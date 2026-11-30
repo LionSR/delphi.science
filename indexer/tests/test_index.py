@@ -193,6 +193,24 @@ class IqoqiOpenProblems(unittest.TestCase):
         self.assertEqual(index.rid(updated), index.rid(e))
         self.assertEqual(updated["problem"]["status"], "solved")
 
+    def test_synopses_on_import_and_existing_index_rows(self) -> None:
+        url = S.IqoqiOqp.HOME + "/undistillability-implies-ppt/"
+        self.pages[S.IqoqiOqp.HOME + "/open-quantum-problems"] = self.list_page(
+            1, ("2", "undistillability-implies-ppt", "NPT problem"))
+        with patch.object(S, "get_text", side_effect=self.pages.__getitem__) as read:
+            entry = self.source.fetch("undistillability-implies-ppt")
+        self.assertEqual(read.call_count, 2)
+        self.assertIn("negative partial transpose", entry["summary"])
+        self.assertEqual(entry["license"], "")
+        self.assertEqual(entry["problem"]["source"], url)
+        old = {**entry, "summary": "", "problem": {"status": "open", "collection": "iqoqi-oqp", "number": "2"}}
+        item = index.to_item(old)
+        self.assertEqual(item["summary"], entry["summary"])
+        self.assertEqual(item["problem"], entry["problem"])
+        self.assertEqual(old["summary"], "")
+        self.assertNotIn("source", old["problem"])
+        self.assertEqual(index.to_item({**old, "summary": "Reviewed synopsis"})["summary"], "Reviewed synopsis")
+
     def test_missing_listing_is_not_treated_as_missing_problem(self) -> None:
         self.pages[S.IqoqiOqp.HOME + "/open-quantum-problems"] = "<html>Service unavailable</html>"
         with patch.object(S, "get_text", side_effect=self.pages.__getitem__), self.assertRaises(S.SourceError):

@@ -774,6 +774,9 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
     r = e.get("review", {})
     if r.get("category") == "harmful" or e.get("merged_into"):
         return None
+    if e.get("source") == S.IqoqiOqp.name and e.get("url") and e.get("problem"):
+        # Existing catalogue rows are not reinserted by harvest. Backfill on ordinary builds.
+        e = S.IqoqiOqp.with_synopsis(e)
     subject = TX.subject_of(e.get("domain"), r.get("subject"))
     links = e.get("discussion") or []
     return _drop_empty({

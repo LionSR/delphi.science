@@ -1017,7 +1017,7 @@ class UnsolvedMath(Source):
 
 
 class IqoqiOqp(Source):
-    """IQOQI Vienna's Open Quantum Problems. Only listing metadata is indexed."""
+    """IQOQI listing metadata plus separately authored Delphi synopses."""
 
     name, label = "iqoqi-oqp", "IQOQI Vienna Open Quantum Problems"
     HOME = "https://oqp.iqoqi.oeaw.ac.at"
@@ -1027,6 +1027,20 @@ class IqoqiOqp(Source):
     def match(self, url: str) -> str | None:
         key = super().match(url)
         return None if key in ("open-quantum-problems", "solved-quantum-problems", "contact", "team", "forum", "forums", "register") else key
+
+    @staticmethod
+    @functools.cache
+    def synopses() -> dict[str, str]:
+        return json.loads(Path(__file__).with_name("iqoqi-synopses.json").read_text(encoding="utf-8"))
+
+    @classmethod
+    def with_synopsis(cls, entry: dict[str, Any]) -> dict[str, Any]:
+        """Add a Delphi synopsis, not original prose or a change to the catalogue status."""
+        summary = cls.synopses().get(entry["key"])
+        if not summary:
+            return entry
+        return {**entry, "summary": entry.get("summary") or summary,
+                "problem": {"source": entry["url"], **entry["problem"]}}
 
     def _listing(self, status: str, path: str, table_id: int) -> Iterator[dict[str, Any]]:
         page = get_text(f"{self.HOME}/{path}")
@@ -1045,11 +1059,11 @@ class IqoqiOqp(Source):
             key = self.match(url)
             if not number.isascii() or not number.isdecimal() or not title or not key:
                 raise SourceError(f"{self.name}: malformed row in the {status} problem table")
-            yield self.entry(
+            yield self.with_synopsis(self.entry(
                 key, url=f"{self.HOME}/{key}/", title=title, summary="", license="", domain="quant-ph",
                 tags=[clean(cells[-1])] if clean(cells[-1]) else [],
                 problem={"status": status, "collection": self.name, "number": number},
-            )
+            ))
 
     @functools.cache
     def _catalog(self) -> dict[str, dict[str, Any]]:

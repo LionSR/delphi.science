@@ -153,7 +153,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			{problem?.posed_by?.length || problem?.source ? (
 				<p className="meta">
 					{problem.posed_by?.length ? <span>Posed by {problem.posed_by.join(', ')}{problem.posed ? `, ${problem.posed}` : ''}</span> : null}
-					{problem.source ? <a href={problem.source} rel="external">Original statement</a> : null}
+					{problem.source ? <a href={problem.source} rel="external">{problem.collection === 'iqoqi-oqp' ? 'Original statement (IQOQI Vienna)' : 'Original statement'}</a> : null}
 				</p>
 			) : null}
 			{formalizes.length > 0 && (

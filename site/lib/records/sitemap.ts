@@ -6,8 +6,14 @@ import { FORUM } from '#lib/posts/visibility.ts';
 import { recordPath } from '#lib/view.ts';
 import { authorPath } from './authors.ts';
 import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
+import prefixes from './prefixes.json' with { type: 'json' };
+import { divisionCounts, sourceCounts } from './query.ts';
 
 const AI_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
+const RETIRED_PREFIXES = new Set(
+	Object.entries(prefixes.prefixes as Record<string, { retired?: string }>).filter(([, info]) => Boolean(info.retired)).map(([k]) => k),
+);
+const CURATED_IS_FILTERS = ['ai-generated', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'problem', 'mission', 'reproduced', 'discrepancy'];
 
 // Shared eligibility joins matching authorProfile() in ./authors.ts so /sitemap/authors.xml emits zero 404s.
 const CITED_PERSON_FROM = `
@@ -22,6 +28,7 @@ export const MAX_URLS = 50_000;
 export const PAGES = [
 	'',
 	'/ai-papers',
+	'/problems',
 	'/authors',
 	'/missions',
 	'/forum',
@@ -87,6 +94,22 @@ export async function sitemapAuthors(db: Db, site: string): Promise<Url[]> {
 	return rows.map((a) => ({ loc: `${site}${authorPath(a.key)}`, ...(a.updated_at ? { lastmod: iso(a.updated_at) } : {}) }));
 }
 
+/** Curated single-filter browse collections (active sources, covered divisions, and high-intent is: filters). */
+export async function sitemapCollections(db: Db, site: string): Promise<Url[]> {
+	const [sources, divisions] = await Promise.all([sourceCounts(db), divisionCounts(db)]);
+	const urls: Url[] = [];
+	for (const r of sources) {
+		if (r.n > 0 && !RETIRED_PREFIXES.has(r.source)) urls.push({ loc: `${site}/?q=${encodeURIComponent(`source:${r.source}`)}` });
+	}
+	for (const d of divisions) {
+		if (d.n > 0) urls.push({ loc: `${site}/?q=${encodeURIComponent(`cat:${d.division}`)}` });
+	}
+	for (const flag of CURATED_IS_FILTERS) {
+		urls.push({ loc: `${site}/?q=${encodeURIComponent(`is:${flag}`)}` });
+	}
+	return urls;
+}
+
 /** All child sitemaps to list in /sitemap.xml, with lastmod when available. */
 export async function sitemapIndexEntries(db: Db, site: string): Promise<Url[]> {
 	const [recMeta, forumMeta, authorMeta] = await Promise.all([
@@ -110,6 +133,9 @@ export async function sitemapIndexEntries(db: Db, site: string): Promise<Url[]> 
 		loc: `${site}/sitemap/${n}.xml`,
 		...(recLastmod ? { lastmod: recLastmod } : {}),
 	}));
+	if (Number(recMeta?.n ?? 0) > 0) {
+		entries.push({ loc: `${site}/sitemap/collections.xml`, ...(recLastmod ? { lastmod: recLastmod } : {}) });
+	}
 	if (Number(forumMeta?.n ?? 0) > 0) {
 		entries.push({ loc: `${site}/sitemap/forum.xml`, ...(forumMeta?.lastmod ? { lastmod: iso(forumMeta.lastmod) } : {}) });
 	}

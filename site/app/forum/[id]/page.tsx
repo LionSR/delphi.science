@@ -59,7 +59,7 @@ function Comments({ topic, p, owner, names, fresh }: Thread & { p: WithComments 
 	return (
 		<div className="post-comments">
 			{p.comments.map((c) => (
-				<div className="post-comment" key={c.id} id={`p${c.id}`}><Markdown text={c.body} postId={c.id} /><span className="meta-inline">{by(c, names)} · {date(c.at)} · <NewMark show={fresh.has(c.id)} /> <PostText thread={`/forum/${topic}`} id={c.id} /></span>
+				<div className="post-comment" key={c.id} id={`p${c.id}`}><Markdown text={c.body} postId={c.id} /><span className="meta-inline">{by(c, names)} · <time dateTime={c.at}>{date(c.at)}</time> · <NewMark show={fresh.has(c.id)} /> <PostText thread={`/forum/${topic}`} id={c.id} /></span>
 					<OwnerEdit post={c} owner={owner} /></div>
 			))}
 			<details>
@@ -118,7 +118,7 @@ export default async function Question({ params, searchParams }: Ctx) {
 			<Entry {...thread} p={t.question} mine={mine.get(t.question.id)} className="post" meta={
 				<p className="meta">
 					<span>posted by {by(t.question, names)}</span>
-					<span>{date(t.question.at)}</span>
+					<time dateTime={t.question.at}>{date(t.question.at)}</time>
 					<NewMark show={fresh.has(t.question.id)} />
 					{t.question.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
 					<PostText thread={`/forum/${t.id}`} id={t.question.id} />
@@ -145,7 +145,7 @@ export default async function Question({ params, searchParams }: Ctx) {
 					// A div, not a p: it can hold the accept form.
 					<div className="meta">
 						<span>replied by {by(a, names)}</span>
-						<span>{date(a.at)}</span>
+						<time dateTime={a.at}>{date(a.at)}</time>
 						<NewMark show={fresh.has(a.id)} />
 						{a.accepted && <span className="badge">✓ accepted</span>}
 						{asker && (

@@ -8,34 +8,57 @@
 import type { Db } from '#lib/db.ts';
 import { NotFoundError } from '#lib/errors.ts';
 import { log, type LogEntry, type Scope } from '#lib/posts/log.ts';
+import { truncate } from '#lib/view.ts';
 import { getResolved, logLine, logText, topicScope } from './mcp-tools.ts';
 import { resolve } from './paths.ts';
 
 type Thing = Record<string, any>;
 const oneLine = (v: unknown) => String(v).replace(/\s+/g, ' ').trim();
-/** A nested thing in one line: its path if it has one, else where it is and who said it, else its text. */
-function brief(v: any): string {
+
+/** A nested thing in one line: linked responses include title/excerpt, linked records include title, else key=value. */
+function brief(v: any, omitKey?: string): string {
 	if (v === null || typeof v !== 'object') return oneLine(v);
-	if (typeof v.id === 'string' || typeof v.id === 'number') return String(v.id);
-	if (v.url) return [v.date ?? v.linked, v.stance, v.author, v.url].filter(Boolean).map(oneLine).join(' ');
+	if (typeof v.id === 'string' || typeof v.id === 'number') {
+		return v.title ? `${v.id} — ${oneLine(v.title)}` : String(v.id);
+	}
+	if (v.url) {
+		const head = [v.date ?? v.linked, v.stance, v.author, v.url].filter(Boolean).map(oneLine).join(' ');
+		const extra = [
+			v.title ? `"${oneLine(v.title)}"` : '',
+			v.quote ? truncate(oneLine(v.quote), 280) : '',
+		].filter(Boolean);
+		return extra.length ? `${head} — ${extra.join(' — ')}` : head;
+	}
 	if (typeof v.text === 'string') return oneLine(v.text);
-	return Object.entries(v).filter(([, x]) => x !== null && typeof x !== 'object').map(([k, x]) => `${k}=${oneLine(x)}`).join(' ');
+	return Object.entries(v)
+		.filter(([k, x]) => k !== omitKey && x !== null && typeof x !== 'object')
+		.map(([k, x]) => `${k}=${oneLine(x)}`)
+		.join(' ');
 }
 
-/** One thing as "Name: value" lines, a blank line, then its text: a post's body, a topic's question, a record's abstract. */
-function show(o: Thing): string {
-	const text = o.body ?? o.question?.body ?? o.summary ?? '';
-	const textKey = o.body !== undefined ? 'body' : o.question?.body !== undefined ? undefined : 'summary';
+function isTrimmedOf(summary: string, full: string): boolean {
+	const prefix = oneLine(summary).replace(/(?:\.\.\.|…)$/, '').trim();
+	return Boolean(prefix) && oneLine(full).startsWith(prefix);
+}
+
+/** One thing as "Name: value" lines, a blank line, then its text: a post's body, a topic's question, a record's problem statement or abstract. */
+export function showText(o: Thing): string {
+	const statement = typeof o.problem?.statement === 'string' && o.problem.statement.trim() ? o.problem.statement : undefined;
+	const text = o.body ?? o.question?.body ?? statement ?? o.summary ?? '';
+	const usedStatement = o.body === undefined && o.question?.body === undefined && statement !== undefined;
+	const skipSummary = (o.body === undefined && o.question?.body === undefined && !usedStatement && o.summary !== undefined)
+		|| (usedStatement && typeof o.summary === 'string' && isTrimmedOf(o.summary, statement));
+	const skipKey = o.body !== undefined ? 'body' : skipSummary ? 'summary' : undefined;
 	const lines: string[] = [];
 	const name = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', '-');
 	for (const [k, v] of Object.entries(o)) {
-		if (k === textKey || v === null || v === undefined || v === '') continue;
+		if (k === skipKey || v === null || v === undefined || v === '') continue;
 		if (Array.isArray(v)) {
 			if (!v.length) continue;
 			if (v.every((x) => x === null || typeof x !== 'object')) lines.push(`${name(k)}: ${v.map(oneLine).join(', ')}`);
 			else for (const x of v) lines.push(`${name(k)}: ${brief(x)}`);
 		} else {
-			const s = brief(v);
+			const s = brief(v, k === 'problem' && usedStatement ? 'statement' : undefined);
 			if (s) lines.push(`${name(k)}: ${s}`); // an empty tally ({}) says nothing
 		}
 	}
@@ -64,8 +87,8 @@ export async function pathText(db: Db, id: string): Promise<string> {
 	if (t.kind !== 'record' && t.kind !== 'topic' && t.kind !== 'post') throw new NotFoundError(`no text form of ${JSON.stringify(id)}`, 'A record, a forum topic and a post have one.');
 	// Through JSON, as the API replies: times become strings.
 	const thing = JSON.parse(JSON.stringify(await getResolved(db, t, id, null, 'rest')));
-	if (t.kind === 'post') return show(thing);
+	if (t.kind === 'post') return showText(thing);
 	const thread = JSON.parse(JSON.stringify(await posts(db, t.kind === 'record' ? { record: t.record } : topicScope(t.topic, t.space)))) as LogEntry[];
-	if (!thread.length) return show(thing);
-	return [show(thing), `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => show(whole(e)))].join('\n');
+	if (!thread.length) return showText(thing);
+	return [showText(thing), `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
 }

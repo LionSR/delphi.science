@@ -90,7 +90,7 @@ export function PublicationCard({ work, impact }: { work: SortableWork; impact?:
 			<p className="authors">{work.authors.join(', ')}</p>
 			<p className="meta">
 				<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
-				<span>{work.published ? work.published.slice(0, 4) : 'Undated'}</span>
+				{work.published ? <time dateTime={work.published}>{work.published.slice(0, 4)}</time> : <span>Undated</span>}
 				{work.subject && <code>{work.subject}</code>}
 				{work.sameAs?.slice(0, 2).map((sid) => <span key={sid} className="pill muted">{shortSameAs(sid)}</span>)}
 			</p>

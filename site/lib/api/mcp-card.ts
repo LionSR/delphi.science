@@ -2,7 +2,7 @@
 // verb definitions and OAuth metadata so it never drifts from the live /mcp server.
 import { protectedResource } from '#lib/accounts/oauth.ts';
 import { AGENT_DESCRIPTION, DISCOVERY_QUERIES } from '#lib/agent-discovery.ts';
-import { MCP_READ_TOOLS, MCP_WRITE_TOOLS } from '#lib/api/mcp-guide.ts';
+import { MCP_PROMPTS, MCP_READ_TOOLS, MCP_RESOURCES, MCP_WRITE_TOOLS } from '#lib/api/mcp-guide.ts';
 import { operationById, VERBS } from '#lib/api/openapi.ts';
 import { REPO } from '#lib/contact.ts';
 import { NAME, SITE } from '#lib/view.ts';
@@ -26,6 +26,8 @@ export function mcpServerCard(site = SITE) {
 		},
 		capabilities: {
 			tools: { listChanged: false },
+			resources: { listChanged: false, subscribe: false },
+			prompts: { listChanged: false },
 		},
 		authentication: {
 			required: false,
@@ -58,6 +60,8 @@ export function mcpServerCard(site = SITE) {
 				auth: name === 'search' ? 'none' : op.auth,
 			};
 		}),
+		resources: MCP_RESOURCES,
+		prompts: MCP_PROMPTS,
 		discovery: {
 			llmsTxt: `${site}/llms.txt`,
 			llmsFullTxt: `${site}/llms-full.txt`,
@@ -66,6 +70,8 @@ export function mcpServerCard(site = SITE) {
 			collections: {
 				aiPapers: `${site}/ai-papers`,
 				aiPapersText: `${site}/ai-papers.txt`,
+				problems: `${site}/problems`,
+				problemsText: `${site}/problems.txt`,
 				missions: `${site}/missions`,
 				missionsText: `${site}/missions.txt`,
 				authors: `${site}/authors`,

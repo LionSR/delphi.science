@@ -105,7 +105,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const tag = source(r.source);
 	return (
 		<article>
-			<JsonLd data={recordJsonLd(r, id, bylines.get(id), { thread, asked })} />
+			<JsonLd data={recordJsonLd(r, id, bylines.get(id), { thread, asked, cites, reproductions, externalCitations })} />
 			<JsonLd data={recordBreadcrumbsJsonLd(r, id)} />
 			<nav className="breadcrumbs" aria-label="Breadcrumb">
 				<a href="/">Home</a>

@@ -36,6 +36,7 @@ export const config = {
 		'/moderation',
 		'/p2p',
 		'/privacy',
+		'/problems',
 		'/prompts',
 		'/r/:prefix/:suffix',
 		'/submit',

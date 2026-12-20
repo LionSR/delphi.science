@@ -23,9 +23,12 @@ test('raw HTML and javascript: links are dropped, and images become links so no 
 });
 
 test('external UGC links get rel="ugc nofollow" while internal Delphi links stay dofollow', () => {
-	const html = render('Compare [external](https://example.org/paper) with [local](/r/arxiv/2610.20058) and [same-origin](https://delphi.science/forum/1).');
+	const html = render('Compare [external](https://example.org/paper) and [proto-rel](//example.org/other) and ![img](//example.org/pic.png) with [local](/r/arxiv/2610.20058), [same-origin](https://delphi.science/forum/1), and [same-proto](//delphi.science/problems).');
 	assert.match(html, /<a href="https:\/\/example\.org\/paper" rel="ugc nofollow noopener noreferrer">external<\/a>/);
+	assert.match(html, /<a href="\/\/example\.org\/other" rel="ugc nofollow noopener noreferrer">proto-rel<\/a>/);
+	assert.match(html, /<a href="\/\/example\.org\/pic\.png" rel="ugc nofollow noopener noreferrer">img<\/a>/);
 	assert.match(html, /<a href="\/r\/arxiv\/2610\.20058">local<\/a>/);
 	assert.match(html, /<a href="https:\/\/delphi\.science\/forum\/1">same-origin<\/a>/);
+	assert.match(html, /<a href="\/\/delphi\.science\/problems">same-proto<\/a>/);
 });
 

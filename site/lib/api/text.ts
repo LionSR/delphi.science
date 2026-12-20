@@ -16,7 +16,7 @@ type Thing = Record<string, any>;
 const oneLine = (v: unknown) => String(v).replace(/\s+/g, ' ').trim();
 
 /** A nested thing in one line: linked responses include title/excerpt, linked records include title, else key=value. */
-function brief(v: any): string {
+function brief(v: any, omitKey?: string): string {
 	if (v === null || typeof v !== 'object') return oneLine(v);
 	if (typeof v.id === 'string' || typeof v.id === 'number') {
 		return v.title ? `${v.id} — ${oneLine(v.title)}` : String(v.id);
@@ -31,25 +31,34 @@ function brief(v: any): string {
 	}
 	if (typeof v.text === 'string') return oneLine(v.text);
 	return Object.entries(v)
-		.filter(([k, x]) => k !== 'statement' && x !== null && typeof x !== 'object')
+		.filter(([k, x]) => k !== omitKey && x !== null && typeof x !== 'object')
 		.map(([k, x]) => `${k}=${oneLine(x)}`)
 		.join(' ');
 }
 
-/** One thing as "Name: value" lines, a blank line, then its text: a post's body, a topic's question, a record's abstract or problem statement. */
+function isTrimmedOf(summary: string, full: string): boolean {
+	const prefix = oneLine(summary).replace(/(?:\.\.\.|…)$/, '').trim();
+	return Boolean(prefix) && oneLine(full).startsWith(prefix);
+}
+
+/** One thing as "Name: value" lines, a blank line, then its text: a post's body, a topic's question, a record's problem statement or abstract. */
 export function showText(o: Thing): string {
-	const text = o.body ?? o.question?.body ?? o.summary ?? o.problem?.statement ?? '';
-	const textKey = o.body !== undefined ? 'body' : o.question?.body !== undefined ? undefined : o.summary !== undefined ? 'summary' : undefined;
+	const statement = typeof o.problem?.statement === 'string' && o.problem.statement.trim() ? o.problem.statement : undefined;
+	const text = o.body ?? o.question?.body ?? statement ?? o.summary ?? '';
+	const usedStatement = o.body === undefined && o.question?.body === undefined && statement !== undefined;
+	const skipSummary = (o.body === undefined && o.question?.body === undefined && !usedStatement && o.summary !== undefined)
+		|| (usedStatement && typeof o.summary === 'string' && isTrimmedOf(o.summary, statement));
+	const skipKey = o.body !== undefined ? 'body' : skipSummary ? 'summary' : undefined;
 	const lines: string[] = [];
 	const name = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', '-');
 	for (const [k, v] of Object.entries(o)) {
-		if (k === textKey || v === null || v === undefined || v === '') continue;
+		if (k === skipKey || v === null || v === undefined || v === '') continue;
 		if (Array.isArray(v)) {
 			if (!v.length) continue;
 			if (v.every((x) => x === null || typeof x !== 'object')) lines.push(`${name(k)}: ${v.map(oneLine).join(', ')}`);
 			else for (const x of v) lines.push(`${name(k)}: ${brief(x)}`);
 		} else {
-			const s = brief(v);
+			const s = brief(v, k === 'problem' && usedStatement ? 'statement' : undefined);
 			if (s) lines.push(`${name(k)}: ${s}`); // an empty tally ({}) says nothing
 		}
 	}

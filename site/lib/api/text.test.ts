@@ -24,11 +24,22 @@ test('showText preserves linked response titles/excerpts, linked record titles, 
 	const problemText = showText({
 		id: 'iqoqi-oqp/demo',
 		title: 'Open Quantum Problem',
-		problem: { status: 'open', statement: 'Does every PPT entangled state satisfy the bound?' },
+		summary: 'Does every PPT entangled state…',
+		problem: { status: 'open', statement: 'Does every PPT entangled state satisfy the full unabridged bound for all local dimensions d?' },
 	});
 	assert.match(problemText, /Problem: status=open/);
 	assert.doesNotMatch(problemText, /Problem:.*statement=/);
-	assert.match(problemText, /\n\nDoes every PPT entangled state satisfy the bound\?\n$/);
+	assert.doesNotMatch(problemText, /^Summary:/m);
+	assert.match(problemText, /\n\nDoes every PPT entangled state satisfy the full unabridged bound for all local dimensions d\?\n$/);
+
+	const distinctSummaryProblem = showText({
+		id: 'tnlean/demo',
+		title: 'PEPS Gap Problem',
+		summary: 'Short editorial overview.',
+		problem: { status: 'open', statement: 'Full technical statement of the spectral gap conjecture.' },
+	});
+	assert.match(distinctSummaryProblem, /^Summary: Short editorial overview\.$/m);
+	assert.match(distinctSummaryProblem, /\n\nFull technical statement of the spectral gap conjecture\.\n$/);
 
 	const postText = showText({ id: 'forum/1/2', revision: '3', voter: 'alice', body: 'Line 1\nLine 2' });
 	assert.equal(postText, 'Id: forum/1/2\nRevision: 3\nVoter: alice\n\nLine 1\nLine 2\n');

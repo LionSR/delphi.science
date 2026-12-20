@@ -12,11 +12,12 @@ import { SITE } from '#lib/view.ts';
 
 const SITE_ORIGIN = new URL(SITE).origin;
 
-/** True for third-party http(s) URLs; internal paths and same-origin Delphi links stay dofollow. */
+/** True for third-party web URLs (including protocol-relative //host); internal and same-origin Delphi links stay dofollow. */
 function isExternalHref(href: string | undefined): boolean {
-	if (!href || !/^https?:\/\//i.test(href)) return false;
+	if (!href) return false;
 	try {
-		return new URL(href).origin !== SITE_ORIGIN;
+		const url = new URL(href, SITE);
+		return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== SITE_ORIGIN;
 	} catch {
 		return true;
 	}

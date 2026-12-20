@@ -1012,14 +1012,34 @@ class Formalization(Source):
         papers = [{"title": clean(x.get("title")), "identifier": clean(str(x.get("id", ""))), "relationship": "formalizes"}
                   for x in doc.get("sources", []) or [] if isinstance(x, dict) and x.get("type") in ("article", None)][:5]
         key = f"{repo.replace('/', '__')}__{folder.replace('/', '__')}" if folder else repo.replace("/", "__")
+        published = iso_date(proj.get("published") or proj.get("date") or doc.get("date"))
+        updated = ""
+        if folder and not published:
+            try:
+                commits = get_json(
+                    f"https://api.github.com/repos/{repo}/commits?path={urllib.parse.quote(folder)}&per_page=100",
+                    max_age=3600,
+                )
+            except (NotFound, SourceError):
+                commits = []
+            if isinstance(commits, list) and commits:
+                dates = [
+                    iso_date(((c.get("commit") or {}).get("committer") or (c.get("commit") or {}).get("author") or {}).get("date"))
+                    for c in commits
+                    if isinstance(c, dict)
+                ]
+                dates = [d for d in dates if d]
+                if dates:
+                    published = min(dates)
+                    updated = max(dates)
         return self.entry(
             key,
             url=f"https://github.com/{repo}/tree/{branch}/{folder}".rstrip("/"),
             title=clean(proj.get("name")) or folder or repo,
             authors=authors or [owner_name(repo.split("/")[0])],
             summary=trim(proj.get("description")),
-            published=iso_date(info.get("created_at")),
-            updated=iso_date(info.get("pushed_at")),
+            published=published or iso_date(info.get("created_at")),
+            updated=updated or iso_date(info.get("pushed_at")),
             formalized=True,
             formalizes=papers,
             ai_models=models,
@@ -1975,38 +1995,57 @@ class Cogentic(Source):
     RAW = f"https://raw.githubusercontent.com/{REPO}/master/{DIR}"
     patterns = [rf"^(?:https?://)?(?:github\.com/{REPO}/(?:blob|tree)/[^/]+|raw\.githubusercontent\.com/{REPO}/[^/]+)/{DIR}/([\w.-]+)(?:/.*)?$"]
     DATE = re.compile(r"^###\s+([A-Z][a-z]+ \d{1,2}, \d{4})\s*$")
-    PAPER = re.compile(r"^\*\s+\[\*?(.+?)\*?\]\(([\w.-]+)/?\)\s*\(\[PDF\]\(([^)]+)\)\)")
-    MODEL = re.compile(r"using (Gemini[\w .-]*?) as the base model")
+    PAPER = re.compile(r"^\*\s+\[\*?(.+?)\*?\]\(([\w.-]+)/?\)\s*\(\[PDF[^\]]*\]\(([^)]+)\)\)")
+    MODEL = re.compile(r"(?:using |used (?:an internal version of )?)(Gemini[\w .-]*?)(?: as the base model|\.(?:\s|$)|[,;\n]| and\b)")
 
-    def _entry(self, folder: str, title: str, pdf: str, published: str) -> dict[str, Any]:
+    def _entry(self, key: str, folder: str, title: str, pdf: str, published: str, *, shared: bool = False) -> dict[str, Any]:
         readme = get_text(f"{self.RAW}/{folder}/README.md", max_age=3600)
         abstract = re.search(r"^## Abstract\s*$(.*?)(?=^## |\Z)", readme, re.M | re.S)
         lead = re.sub(r"^# .*$", "", re.split(r"^## ", readme, maxsplit=1, flags=re.M)[0], count=1, flags=re.M)
+        body = abstract[1] if abstract else lead
+        if shared:
+            pdf_name = pdf.rstrip("/").rsplit("/", 1)[-1]
+            bullet = re.search(rf"^\*\s+[^\n]*{re.escape(pdf_name)}.*?(?=^\*\s+|^## |\Z)", readme, re.M | re.S)
+            if bullet:
+                body = re.sub(r"\s+", " ", re.sub(r"^\*\s+", "", bullet[0])).strip()
         model = self.MODEL.search(readme)
+        pdf_url = pdf if pdf.startswith(("http://", "https://")) else f"https://github.com/{self.REPO}/blob/master/{self.DIR}/{pdf}"
+        url = pdf_url if (shared and pdf.startswith(("http://", "https://"))) else f"https://github.com/{self.REPO}/tree/master/{self.DIR}/{folder}"
+        formalized = bool(re.search(r"^## Lean 4 Formalization\b", readme, re.M))
         return self.entry(
-            folder,
-            url=f"https://github.com/{self.REPO}/tree/master/{self.DIR}/{folder}",
-            pdf=f"https://github.com/{self.REPO}/blob/master/{self.DIR}/{pdf}",
+            key,
+            url=url,
+            pdf=pdf_url,
             title=clean(title),
             authors=["Google"],
-            summary=trim(markdown_text(abstract[1] if abstract else lead)),
+            summary=trim(markdown_text(body)),
             published=published,
-            ai_models=[model[1]] if model else [],
+            ai_models=[model[1].strip()] if model else [],
             license="CC-BY-4.0" if "(CC-BY-4.0)" in readme else "Apache-2.0",  # the folder's own, else the repository's
             repo=f"https://github.com/{self.REPO}",
+            **({"formalized": True} if formalized else {}),
         )
 
     @functools.cached_property
     def catalogue(self) -> dict[str, dict[str, Any]]:
-        records: dict[str, dict[str, Any]] = {}
+        rows: list[tuple[str, str, str, str]] = []
         listed, published = 0, ""
         for line in get_text(f"{self.RAW}/README.md", max_age=3600).splitlines():
             if d := self.DATE.match(line):
                 published = dt.datetime.strptime(d[1], "%B %d, %Y").date().isoformat()
-            elif line.startswith("*   ["):
+            elif re.match(r"^\*\s+\[", line):
                 listed += 1
                 if (p := self.PAPER.match(line)) and published:
-                    records[p[2]] = self._entry(p[2], p[1], p[3], published)
+                    rows.append((p[2], p[1], p[3], published))
+        counts: dict[str, int] = {}
+        for folder, *_ in rows:
+            counts[folder] = counts.get(folder, 0) + 1
+        records: dict[str, dict[str, Any]] = {}
+        for folder, title, pdf, pub in rows:
+            shared = counts[folder] > 1
+            stem = re.sub(r"\.pdf$", "", pdf.rstrip("/").rsplit("/", 1)[-1], flags=re.I)
+            key = f"{folder}__{stem}" if shared else folder
+            records[key] = self._entry(key, folder, title, pdf, pub, shared=shared)
         if not records or len(records) != listed:
             raise SourceError(f"{self.RAW}/README.md lists {listed} papers but {len(records)} were parsed; the layout may have changed")
         return records

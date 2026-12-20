@@ -513,6 +513,57 @@ class Cogentic(unittest.TestCase):
         self.assertEqual((g["summary"], g["published"], g["ai_models"], g["license"], g["origin"]), ("We show CE is hard 1.", "2026-10-30", [], "Apache-2.0", "ai-generated"))
         self.assertTrue(g["pdf"].endswith("/cogentic_research_papers/games/Games.pdf"))
 
+    def test_shared_folder_with_external_pdfs_produces_distinct_records(self) -> None:
+        pages = {
+            "README.md": (
+                "# Cogentic Research Papers\n\n## Papers\n\n### December 2, 2026\n\n"
+                "*   [*Average 5-torsion*](cohen_lenstra/) ([PDF on google-deepmind/superhuman](https://github.com/google-deepmind/superhuman/blob/main/cohen_lenstra/average_5_torsion.pdf))\n"
+                "*   [*Second moment of 3-torsion*](cohen_lenstra/) ([PDF on google-deepmind/superhuman](https://github.com/google-deepmind/superhuman/blob/main/cohen_lenstra/second_moment_3_torsion.pdf))\n"
+            ),
+            "cohen_lenstra/README.md": (
+                "# Cohen–Lenstra Heuristics\n\nIntro paragraph.\n\n"
+                "*   A [proof](https://github.com/google-deepmind/superhuman/blob/main/cohen_lenstra/average_5_torsion.pdf) that average 5-torsion equals 2.\n"
+                "*   A [proof](https://github.com/google-deepmind/superhuman/blob/main/cohen_lenstra/second_moment_3_torsion.pdf) that second moment is bounded.\n\n"
+                "## Human–AI Collaboration\n\nAll work used an internal version of Gemini 4 and was carried out by the team.\n\n"
+                "## Lean 4 Formalization\n\nVerified with no custom axioms.\n"
+            ),
+        }
+        with patch.object(S, "get_text", lambda url, **kw: pages[url.removeprefix(S.Cogentic.RAW + "/")]):
+            papers = S.Cogentic().catalogue
+        self.assertEqual(set(papers), {"cohen_lenstra__average_5_torsion", "cohen_lenstra__second_moment_3_torsion"})
+        a, b = papers["cohen_lenstra__average_5_torsion"], papers["cohen_lenstra__second_moment_3_torsion"]
+        self.assertEqual(a["pdf"], "https://github.com/google-deepmind/superhuman/blob/main/cohen_lenstra/average_5_torsion.pdf")
+        self.assertEqual(a["url"], a["pdf"])
+        self.assertEqual((a["published"], a["ai_models"], a["formalized"]), ("2026-12-02", ["Gemini 4"], True))
+        self.assertIn("average 5-torsion equals 2", a["summary"])
+        self.assertIn("second moment is bounded", b["summary"])
+
+
+class FormalizationDates(unittest.TestCase):
+    def test_subfolder_published_date_uses_path_commits_not_repo_created_at(self) -> None:
+        repo_info = {"default_branch": "main", "created_at": "2026-08-06T00:00:00Z", "pushed_at": "2026-12-05T00:00:00Z"}
+        commits = [
+            {"commit": {"committer": {"date": "2026-12-02T18:00:00Z"}}},
+            {"commit": {"committer": {"date": "2026-11-30T10:00:00Z"}}},
+        ]
+
+        def fake_json(url: str, **kw):
+            if url.endswith("/repos/org/formal-math"):
+                return repo_info
+            if "/commits?path=lattices" in url:
+                return commits
+            raise S.NotFound(url)
+
+        def fake_text(url: str, **kw):
+            if url.endswith("README.md"):
+                return "# Four papers on lattices\n\nA Lean 4 formalization.\n"
+            raise S.NotFound(url)
+
+        with patch.object(S, "get_json", fake_json), patch.object(S, "get_text", fake_text), patch.object(S, "owner_name", lambda o: "Anthropic"):
+            rec = S.Formalization()._read("org/formal-math", "lattices")
+        assert rec is not None
+        self.assertEqual((rec["published"], rec["updated"]), ("2026-11-30", "2026-12-02"))
+
 
 class YangMillsGroup(unittest.TestCase):
     INDEX = ("# Gauge-theory submissions\n\n## OpenAI submissions\n\n| Date received | Original submission | Summary or group assessment |\n|---|---|---|\n"

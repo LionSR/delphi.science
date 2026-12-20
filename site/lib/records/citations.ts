@@ -91,10 +91,12 @@ export type RecordCitations = {
 
 const MAX_SHOWN = 50;
 
-export const AI_RESEARCH_SOURCES = new Set([
+export const AI_RESEARCH_SOURCE_LIST = [
 	'openai-math', 'hexagon', 'palomar', 'app', 'cogentic',
 	'yang-mills-group', 'anthropic-science', 'lean', 'github',
-]);
+] as const;
+
+export const AI_RESEARCH_SOURCES = new Set<string>(AI_RESEARCH_SOURCE_LIST);
 
 /** True when a cited target record belongs to Delphi's AI, formal-proof, or research-software sources. */
 export function isAiResearchSource(source: string): boolean {

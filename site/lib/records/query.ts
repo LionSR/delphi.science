@@ -232,7 +232,8 @@ export class Compiler {
 		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
 		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
 		if (f === 'is') {
-			const flag = IS_FLAGS[v.toLowerCase()];
+			const low = v.toLowerCase();
+			const flag = IS_FLAGS[low === 'challenged' ? 'disputed' : low];
 			if (!flag) throw new QueryError(`unknown flag is:${v}`, `Use ${Object.keys(IS_FLAGS).map((k) => 'is:' + k).join(', ')}.`);
 			return flag[0];
 		}

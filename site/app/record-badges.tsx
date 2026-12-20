@@ -3,20 +3,29 @@ import type { Item } from '#lib/api/schema.ts';
 import type { ReproductionSummary } from '#lib/records/missions.ts';
 import { recordPath } from '#lib/view.ts';
 
+function viaLabel(repro: ReproductionSummary, outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed'): string {
+	const matching = (repro.libraries ?? []).filter((lib) => lib.outcomes.includes(outcome));
+	if (matching.length === 1) return ` · via ${matching[0].label}`;
+	if (matching.length > 1) return ` · via ${matching[0].label} +${matching.length - 1}`;
+	return '';
+}
+
 function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text: string; title: string } | null {
 	if (!repro) return null;
-	const libs = repro.libraries ?? [];
-	const via = libs.length === 1 ? ` · via ${libs[0].label}` : libs.length > 1 ? ` · via ${libs[0].label} +${libs.length - 1}` : '';
 	if (repro.discrepancy > 0) {
+		const via = viaLabel(repro, 'discrepancy');
 		return { cls: 'pill warn', text: `discrepancy${via}`, title: `Numerical discrepancy reported${via ? ` (${via.slice(3)})` : ''}` };
 	}
 	if (repro.reproduced > 0) {
+		const via = viaLabel(repro, 'reproduced');
 		return { cls: 'pill accent', text: `reproduced${via}`, title: `Reproduced${via ? ` (${via.slice(3)})` : ''}` };
 	}
 	if (repro.partial > 0) {
+		const via = viaLabel(repro, 'partial');
 		return { cls: 'pill muted', text: `partial repro${via}`, title: `Partial reproduction${via ? ` (${via.slice(3)})` : ''}` };
 	}
 	if (repro.failed > 0) {
+		const via = viaLabel(repro, 'failed');
 		return { cls: 'pill warn', text: `failed repro${via}`, title: `Failed reproduction attempt${via ? ` (${via.slice(3)})` : ''}` };
 	}
 	return null;

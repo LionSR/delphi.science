@@ -177,12 +177,12 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.equal(paperCits.reproductions[0].verified, true);
 		assert.equal(paperCits.reproductions[0].outcome, 'discrepancy');
 
-		// Batch badge helpers for search cards (including primary reproducing library labels)
+		// Batch badge helpers for search cards (including outcome-matched reproducing library labels)
 		const summaries = await reproductionSummaryByIds(db, ['arxiv/1707.05902', 'arxiv/1305.4577']);
 		assert.equal(summaries.get('arxiv/1707.05902')?.discrepancy, 1);
-		assert.deepEqual(summaries.get('arxiv/1707.05902')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx' }]);
+		assert.deepEqual(summaries.get('arxiv/1707.05902')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['discrepancy'] }]);
 		assert.equal(summaries.get('arxiv/1305.4577')?.reproduced, 1);
-		assert.deepEqual(summaries.get('arxiv/1305.4577')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx' }]);
+		assert.deepEqual(summaries.get('arxiv/1305.4577')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['reproduced'] }]);
 
 		// Per-paper open follow-up mission tasks attach directly onto target paper records with live forum claims.
 		const krausTasks = await missionTasksForRecord(db, 'arxiv/1305.4577');
@@ -263,5 +263,57 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			if (priorKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = priorKey;
 			if (priorOffline === undefined) delete process.env.DELPHI_OFFLINE_VERIFY; else process.env.DELPHI_OFFLINE_VERIFY = priorOffline;
 		}
+	});
+
+	test('mixed outcomes keep per-library outcome attribution separate and SQL task filter handles null tasks', async () => {
+		const mixedId = 'arxiv/2501.99999';
+		assert.equal(await load(db, [
+			{
+				id: mixedId,
+				source: 'arxiv',
+				title: 'Mixed Outcome Paper',
+				authors: ['Tester'],
+				url: 'https://arxiv.org/abs/2501.99999',
+				published: '2025-01-10',
+				category: 'research',
+			},
+			{
+				id: 'github/example__nulltasks',
+				source: 'github',
+				title: 'Mission with null tasks',
+				authors: ['Tester'],
+				url: 'https://github.com/example/nulltasks',
+				published: '2026-12-10',
+				category: 'library',
+				mission: { title: 'Empty mission', kind: 'reproduction' },
+			},
+		]), 2);
+		await db.query(
+			`UPDATE open_index.records SET record = jsonb_set(record, '{mission,tasks}', 'null'::jsonb) WHERE id = 'github/example__nulltasks'`,
+		);
+		await db.query(
+			`INSERT INTO open_index.reproductions
+			   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy, compute, runtime, source_kind, verified)
+			 VALUES
+			   ($1, 'github/LionSR__gaussianx', 'github/LionSR__gaussianx', 'https://example.org/ok', 'All', 'reproduced', '', '1x A100', '5m', 'manifest', true),
+			   ($1, 'app/APP-261217-0000', 'app/APP-261217-0000', 'https://example.org/err', 'Fig. 3', 'discrepancy', 'Factor of 2', '', '', 'community', false)`,
+			[mixedId],
+		);
+		const summary = (await reproductionSummaryByIds(db, [mixedId])).get(mixedId);
+		assert.ok(summary);
+		assert.equal(summary.reproduced, 1);
+		assert.equal(summary.discrepancy, 1);
+		// Verified full reproduction ranks first globally, yet discrepancy attribution filters strictly to libraries with 'discrepancy'.
+		assert.deepEqual(
+			summary.libraries?.filter((l) => l.outcomes.includes('discrepancy')).map((l) => l.id),
+			['app/APP-261217-0000'],
+		);
+		assert.deepEqual(
+			summary.libraries?.filter((l) => l.outcomes.includes('reproduced')).map((l) => l.id),
+			['github/LionSR__gaussianx'],
+		);
+		// Ensure missions with null tasks do not break jsonb_array_elements in missionTasksForRecord.
+		const tasks = await missionTasksForRecord(db, 'ARXIV/1707.05902');
+		assert.deepEqual(tasks.map((t) => t.task.id), ['polaron-linewidths']);
 	});
 });

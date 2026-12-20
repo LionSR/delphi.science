@@ -482,14 +482,15 @@ def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator
             full_name = str((gh or {}).get("fullName") or "").strip()
             if not full_name or "/" not in full_name:
                 continue
-            if CC.is_lean_infra(full_name) or full_name.lower() in CC.DEDICATED_MONOREPOS or CC.is_catalog_repo(full_name):
-                continue
             kws = [clean(str(k)) for k in (meta.get("keywords") or []) if clean(str(k))]
+            desc = trim(meta.get("description"))
+            pkg_name = clean(str(meta.get("name") or ""))
+            if CC.is_non_research_github_repo(full_name, title=pkg_name, description=desc, topics=kws):
+                continue
             kw_low = {k.lower() for k in kws}
             if kw_low and kw_low <= RESERVOIR_DEV_KEYWORDS:
                 continue
             stars = int(meta.get("stars") or 0)
-            desc = trim(meta.get("description"))
             has_research_kw = bool(kw_low & RESERVOIR_RESEARCH_KEYWORDS)
             if stars < min_stars and not (desc and has_research_kw):
                 continue
@@ -642,13 +643,24 @@ class GitHub(Source):
             return
         # Mode 2: Citation-driven discovery from open_index.record_references ("cited:3")
         if m := re.fullmatch(r"cited:(\d+)", q_raw):
+            import citation_common as CC
+
             repos = _cited_github_repos(min_cites=int(m[1]), limit=limit, stored=self.stored)
             for repo in repos:
                 try:
                     d = get_json(f"https://api.github.com/repos/{repo}")
                     if d.get("private") or d.get("fork"):
                         continue
-                    yield self.from_api(d)
+                    entry = self.from_api(d)
+                    if CC.is_non_research_github_repo(
+                        d.get("full_name") or repo,
+                        title=str(entry.get("title") or ""),
+                        description=str(entry.get("summary") or d.get("description") or ""),
+                        topics=entry.get("tags") or d.get("topics") or (),
+                        has_citation_cff=bool(entry.get("citation_cff")),
+                    ):
+                        continue
+                    yield entry
                 except (NotFound, SourceError):
                     continue
             return
@@ -665,10 +677,21 @@ class GitHub(Source):
                     continue
             return
         # Mode 4: GitHub repository search query
+        import citation_common as CC
+
         q = urllib.parse.quote(q_raw)
         items = get_json(f"https://api.github.com/search/repositories?q={q}&sort=updated&per_page={min(limit, 100)}").get("items", [])
         for d in items[:limit]:
-            yield self.from_api(d)
+            entry = self.from_api(d)
+            if CC.is_non_research_github_repo(
+                d.get("full_name") or "",
+                title=str(entry.get("title") or ""),
+                description=str(entry.get("summary") or d.get("description") or ""),
+                topics=entry.get("tags") or d.get("topics") or (),
+                has_citation_cff=bool(entry.get("citation_cff")),
+            ):
+                continue
+            yield entry
 
 
 class ArXiv(Source):

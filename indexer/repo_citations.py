@@ -60,6 +60,8 @@ SPAM_TITLE_RE = CC.SPAM_TITLE_RE
 is_catalog_repo = CC.is_catalog_repo
 is_distinctive_repo_name = CC.is_distinctive_repo_name
 is_lean_infra = CC.is_lean_infra
+is_non_research_infra = CC.is_non_research_infra
+is_non_research_github_repo = CC.is_non_research_github_repo
 norm_gh_repo = CC.norm_gh_repo
 
 parse_citation_cff_refs = RP.parse_citation_cff_companion_and_refs
@@ -331,7 +333,7 @@ def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
             if any(h in u.lower() for h in SKIP_README_HOSTS):
                 continue
             gh = norm_gh_repo(u)
-            if gh and (gh.lower() == owner_repo.lower() or is_lean_infra(gh)):
+            if gh and (gh.lower() == owner_repo.lower() or is_non_research_infra(gh)):
                 continue
             tid, turl, doi = C.canonical_target(url=u, raw_text=u)
             if tid and tid != rec["id"]:
@@ -354,7 +356,7 @@ def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         if tid and tid.startswith("github/"):
             gh = tid[7:].replace("__", "/", 1)
-            if gh.lower() == owner_repo.lower() or is_lean_infra(gh):
+            if gh.lower() == owner_repo.lower() or is_non_research_infra(gh):
                 continue
         pkg_name = (item.get("parsed") or {}).get("package_name") or ""
         dk_target = tid or item.get("target_url") or (f"pkg:{pkg_name}" if pkg_name else "") or item["raw_text"][:160]
@@ -1264,7 +1266,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
     targets: list[tuple[str, str, dict[str, Any]]] = []
     for rid, src, url, rec_json in rows:
         repo = norm_gh_repo((rec_json or {}).get("repo") or url)
-        if not repo or is_lean_infra(repo) or repo.lower() in DEDICATED_MONOREPOS:
+        if not repo or is_non_research_infra(repo) or repo.lower() in DEDICATED_MONOREPOS:
             continue
         if args.owner and repo.split("/", 1)[0].lower() != args.owner.lower():
             continue
@@ -1817,11 +1819,39 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
         for ck, cid, rel in pruned:
             c.execute("DELETE FROM open_index.citations WHERE citing_key=%s AND cited_id=%s AND relation=%s", [ck, cid, rel])
 
+    # 5. Prune non-research developer-tool / Lean-infra GitHub repos (never drops cited repos unless hard-excluded infra)
+    pruned_dev_repos = 0
+    for rid, rec_json, cites in c.execute(
+        """
+        SELECT id, record, citations_count
+        FROM open_index.records
+        WHERE NOT gone AND source = 'github'
+        """
+    ).fetchall():
+        if not isinstance(rec_json, dict) or not rid.startswith("github/"):
+            continue
+        slug = rid[7:].replace("__", "/", 1)
+        if not is_non_research_github_repo(
+            slug,
+            title=str(rec_json.get("title") or ""),
+            description=str(rec_json.get("summary") or ""),
+            topics=rec_json.get("tags") or (),
+            has_citation_cff=bool(rec_json.get("citation_cff")),
+        ):
+            continue
+        if int(cites or 0) > 0 and not is_non_research_infra(slug):
+            continue
+        pruned_dev_repos += 1
+        if not args.dry_run:
+            c.execute("DELETE FROM open_index.record_references WHERE target_id = %s OR resolved_id = %s", [rid, rid])
+            c.execute("DELETE FROM open_index.entries WHERE id = %s", [rid])
+            c.execute("DELETE FROM open_index.records WHERE id = %s", [rid])
+
     mode = "[dry-run] " if args.dry_run else ""
     print(
         f"{mode}Consolidated {merged_gh_pal} GitHub+Palomar duplicates, {merged_pal_dups} Palomar revisions, "
         f"{merged_papers} cross-source paper duplicates, cross-linked {crosslinked} host repos + {linked_companions} companion records, "
-        f"pruned {len(pruned)} noisy provenance edges.",
+        f"pruned {len(pruned)} noisy provenance edges and {pruned_dev_repos} non-research dev-tool repos.",
         flush=True,
     )
     return 0

@@ -585,6 +585,17 @@ class FetchResilience(unittest.TestCase):
             link2 = S.discussion_link("https://youtu.be/5kNVdGQa7pI")
         self.assertEqual(link2["text"], "Lecture on VP != VNP by Srikanth Srinivasan.")
 
+    def test_github_boilerplate_is_stripped(self) -> None:
+        html_gh = (
+            '<html><head><title>math/preprints/BSD at main · openai/math</title>'
+            '<meta property="og:site_name" content="GitHub">'
+            '<meta property="og:description" content="Contribute to openai/math development by creating an account on GitHub."></head></html>'
+        )
+        with patch.object(S, "get", return_value=html_gh.encode()):
+            link = S.discussion_link("https://github.com/openai/math/tree/main/preprints/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q-December-19-2026")
+        self.assertEqual(link["site"], "GitHub")
+        self.assertNotIn("text", link)
+
     def test_stackexchange_includes_crypto_and_quantumcomputing(self) -> None:
         self.assertEqual(S.STACKEXCHANGE["crypto.stackexchange.com"], "crypto")
         self.assertEqual(S.STACKEXCHANGE["quantumcomputing.stackexchange.com"], "quantumcomputing")

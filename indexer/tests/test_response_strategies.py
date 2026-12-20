@@ -117,6 +117,67 @@ class StrategyArchitecture(unittest.TestCase):
         self.assertIn("42", res.posts_by_id)
         self.assertEqual(res.posts_by_id["42"]["records"], ["openai-math/The-abc-conjecture"])
 
+    def test_hexagon_recent_strategy_catches_same_day_family_extensions(self) -> None:
+        page = {
+            "works": [
+                {
+                    "id": "hexagon:2612.04858v1",
+                    "published_date": "2026-12-20",
+                    "title": "Congruent Numbers in the Classes 5, 6 and 7 Modulo 8",
+                    "authors": [{"name": "Mingze Gao"}],
+                    "abstract": "We prove congruent numbers using the rank lower bound in OpenAI's Family 386 preprint.",
+                },
+                {
+                    "id": "hexagon:2612.04859v1",
+                    "published_date": "2026-12-20",
+                    "title": "Unrelated lattice note",
+                    "authors": [{"name": "Someone"}],
+                    "abstract": "Classical results with no mention of labs.",
+                },
+            ],
+            "page": {"has_more": False, "next_cursor": None},
+        }
+        st = RS.HexagonRecentStrategy(max_pages=1, fetch_page_fn=lambda url: page)
+        cands = st.find(RS.SearchContext(dt.date(2026, 12, 19), dt.date(2026, 12, 21)))
+        self.assertEqual(len(cands), 1)
+        self.assertEqual(cands[0]["url"], "https://hexagonmath.org/abs/2612.04858v1")
+        self.assertEqual(cands[0]["authors"], ["Mingze Gao"])
+
+    def test_unlinked_problem_strategy_flags_open_catalog_matches(self) -> None:
+        problems = [
+            ("unsolvedmath/MPP-005", "Birch and Swinnerton-Dyer Conjecture", "unsolvedmath"),
+            ("formal-conjectures/Wikipedia__Schanuel", "Schanuel's Conjecture", "formal-conjectures"),
+            ("unsolvedmath/SHORT", "P vs NP", "unsolvedmath"),
+        ]
+        papers = [
+            (
+                "openai-math/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q",
+                "https://github.com/openai/math/tree/main/preprints/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q-December-19-2026",
+                "On the Birch and Swinnerton-Dyer Conjecture for elliptic curves over Q",
+                "OpenAI",
+                "2026-12-19",
+                "We prove the rank equality in the Birch and Swinnerton-Dyer Conjecture.",
+            ),
+            (
+                "openai-math/Schanuels-conjecture",
+                "https://github.com/openai/math/tree/main/preprints/Schanuels-conjecture-December-11-2026",
+                "Schanuel's conjecture",
+                "OpenAI",
+                "2026-12-11",
+                "We prove Schanuel's conjecture.",
+            ),
+        ]
+        st = RS.UnlinkedProblemStrategy(load_pairs_fn=lambda ctx: (problems, papers))
+        cands = st.find(RS.SearchContext(dt.date(2026, 12, 11), dt.date(2026, 12, 21)))
+        matched = {(c["records"][0], c["how"]) for c in cands}
+        self.assertEqual(
+            matched,
+            {
+                ("unsolvedmath/MPP-005", "solves?"),
+                ("formal-conjectures/Wikipedia__Schanuel", "solves?"),
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,9 +1,10 @@
-"""Preprint archive response discovery strategies: arXiv lab-mention search and IACR ePrint."""
+"""Preprint archive response discovery strategies: arXiv lab-mention search, Hexagon recent API scan, and IACR ePrint."""
 
 from __future__ import annotations
 
 import re
 import urllib.parse
+from typing import Any, Callable
 
 import sources as S
 
@@ -26,6 +27,7 @@ IACR_QUERIES = (
     "OpenAI", "Anthropic", "Claude", "Cogentic", "DeepMind", "Gemini",
     "Boolean tensor", "Exponential Time Hypothesis", "Hexagon", "ECDLP",
 )
+HEXAGON_FAMILY_RE = re.compile(r"\b(?:Family|BSD26|RH26)\s*(\d{3})?\b", re.I)
 
 
 def bibliography(key: str) -> list[str]:
@@ -117,4 +119,85 @@ class IacrEprintStrategy(DiscoveryStrategy):
                         full=f"{title} {abstract}",
                     )
                 )
+        return out
+
+
+class HexagonRecentStrategy(DiscoveryStrategy):
+    """Recent Hexagon preprints whose title or abstract explicitly references an AI lab release or Family NNN paper.
+
+    Catches same-day technical follow-ups (e.g. Dec 20 extensions of Dec 19 OpenAI Math releases) before daily
+    Hexagon harvesting and citation-graph extraction have run.
+    """
+
+    name = "Hexagon recent"
+    category = "preprint"
+
+    def __init__(
+        self,
+        *,
+        max_pages: int = 3,
+        page_size: int = 100,
+        fetch_page_fn: Callable[[str], dict[str, Any]] | None = None,
+    ):
+        self.max_pages = max_pages
+        self.page_size = page_size
+        self._fetch_page = fetch_page_fn
+
+    def find(self, ctx: SearchContext) -> list[Candidate]:
+        fetch = self._fetch_page or (lambda url: S.get_json(url, max_age=1800))
+        api = S.Hexagon.API
+        cursor: str | None = None
+        seen: set[str] = set()
+        out: list[Candidate] = []
+        for _ in range(self.max_pages):
+            url = f"{api}?limit={self.page_size}" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else "")
+            try:
+                page = fetch(url)
+            except (S.NotFound, S.SourceError):
+                break
+            works = page.get("works") or []
+            if not works:
+                break
+            all_older = True
+            for w in works:
+                wid = str(w.get("id") or "").removeprefix("hexagon:")
+                if not wid or wid in seen:
+                    continue
+                seen.add(wid)
+                day = S.iso_date(w.get("published_at") or w.get("published_date") or w.get("created_at") or "")
+                if day:
+                    if day >= ctx.start.isoformat():
+                        all_older = False
+                    if not in_window(day, ctx.start, ctx.end):
+                        continue
+                else:
+                    all_older = False
+                    day = ctx.end.isoformat()
+                title = S.clean(w.get("title") or "")
+                abstract = S.clean(w.get("abstract") or "")
+                blob = f"{title} {abstract}"
+                if not (MENTIONS.search(blob) or re.search(r"\bFamily\s+\d{3}\b", blob, re.I)):
+                    continue
+                authors = [
+                    S.clean(a.get("name") if isinstance(a, dict) else str(a))
+                    for a in (w.get("authors") or [])
+                    if a
+                ]
+                out.append(
+                    candidate(
+                        f"https://hexagonmath.org/abs/{wid}",
+                        title,
+                        authors or ["Hexagon"],
+                        day,
+                        S.trim(abstract),
+                        "Hexagon",
+                        records=named(blob),
+                        how="cites",
+                        full=blob,
+                    )
+                )
+            pg = page.get("page") or {}
+            cursor = pg.get("next_cursor")
+            if all_older or not pg.get("has_more") or not cursor:
+                break
         return out

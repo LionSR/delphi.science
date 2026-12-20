@@ -86,11 +86,12 @@ QUERIES: list[tuple[str, list[str]]] = [
      ["openai-math/Exotic-four-spheres-detected-by-Khovanov-homology", "openai-math/Polynomial-monopole-degrees-and-infinitely-many-exotic-four-spheres"]),
     ('("MIP*=RE" OR "MIP* = RE") (Lean OR Vidick OR channel capacity)',
      ["palomar/PALOMAR-2026-10-09-000012", "github/LionSR__MIPStarRE"]),
-    ('("Birch and Swinnerton-Dyer" OR "BSD conjecture" OR "Tate-Shafarevich") (OpenAI OR Lean OR Sutherland OR Calegari)',
+    ('("Birch and Swinnerton-Dyer" OR "BSD conjecture" OR "Tate-Shafarevich" OR "Tate conjecture" OR "openai-bsd" OR "weakBSD" OR "family 386") (OpenAI OR Lean OR Sutherland OR Calegari OR Gowers OR Kominers)',
      [
          "openai-math/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q",
          "openai-math/Finiteness-of-Tate-Shafarevich-groups-of-abelian-varieties-over-number-fields",
          "openai-math/The-Riemann-hypothesis-for-elliptic-curves-over-Q-and-their-symmetric-powers",
+         "openai-math/The-Tate-conjecture-for-divisors-in-positive-characteristic",
      ]),
 ]
 LAB_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "cogentic", "hexagon", "palomar", "web", "lean")

@@ -43,6 +43,7 @@ from response_strategies import (
     FLAGSHIP_SOURCES,
     GH_LAB_ORGS,
     GH_SEARCH_QUERIES,
+    HEXAGON_FAMILY_RE,
     HEXAGON_RESPONSE_RE,
     IACR_QUERIES,
     IACR_SEARCH,
@@ -58,6 +59,8 @@ from response_strategies import (
     OPENALEX_ARXIV,
     OPENALEX_IDS,
     PAPERS,
+    PROBLEM_CATALOG_SOURCES,
+    PROBLEM_GENERIC_WORDS,
     RESPONSE_RE,
     S2_BATCH,
     S2_IDS,
@@ -81,6 +84,7 @@ from response_strategies import (
     FeedStrategy,
     GitHubFormalizationStrategy,
     GitHubRepoHubStrategy,
+    HexagonRecentStrategy,
     HtmlIndexHubStrategy,
     Hub,
     HubStrategy,
@@ -93,6 +97,7 @@ from response_strategies import (
     StrategyRegistry,
     StrategyRunResult,
     UndiscussedFlagshipStrategy,
+    UnlinkedProblemStrategy,
     ZenodoCitationStrategy,
     attached,
     bibliography,
@@ -124,6 +129,7 @@ from response_strategies import (
     physics,
     post_links,
     posts,
+    problem_core_tokens,
     report,
     reported,
     rss_date,
@@ -144,6 +150,10 @@ _hub_page_author = hub_page_author
 
 def arxiv_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
     return ArxivLabStrategy().find(SearchContext(start, end))
+
+
+def hexagon_recent_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    return HexagonRecentStrategy().find(SearchContext(start, end))
 
 
 def inspire_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
@@ -167,6 +177,10 @@ hexagon_citation_candidates = citation_graph_candidates
 
 def undiscussed_flagship_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
     return UndiscussedFlagshipStrategy().find(SearchContext(start, end))
+
+
+def unlinked_problem_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    return UnlinkedProblemStrategy().find(SearchContext(start, end))
 
 
 def iacr_candidates(start: dt.date, end: dt.date) -> list[Candidate]:

@@ -410,3 +410,106 @@ class UndiscussedFlagshipStrategy(DatabaseCitationStrategy):
             "ORDER BY r2.citations_count DESC, r1.published DESC NULLS LAST",
             (list(CITATION_RELATIONS), targets, list(CITATION_CITING_SOURCES), ctx.end.isoformat()),
         ).fetchall()
+
+
+PROBLEM_CATALOG_SOURCES = ("formal-conjectures", "unsolvedmath", "open-problem-garden")
+PROBLEM_GENERIC_WORDS = frozenset({
+    "a", "an", "and", "conjecture", "conjectures", "for", "hypothesis", "in", "its", "of", "on", "open",
+    "over", "problem", "problems", "proof", "proves", "theorem", "the", "to", "with", "wikipedia",
+})
+
+
+def problem_core_tokens(title: str) -> tuple[str, ...]:
+    """Extracts distinctive lowercase tokens from an open-problem or conjecture title."""
+    cleaned = re.sub(r"['’]s\b", "", S.clean(title).lower())
+    cleaned = re.sub(r"[^a-z0-9]+", " ", cleaned)
+    return tuple(t for t in cleaned.split() if len(t) >= 3 and t not in PROBLEM_GENERIC_WORDS)
+
+
+class UnlinkedProblemStrategy(DiscoveryStrategy):
+    """Audit strategy: flags open/partial catalog problems matching indexed flagship breakthroughs with no solves link.
+
+    Prevents newly claimed resolutions (e.g. Millennium BSD, ERH, Schanuel, Beal, Erdős–Mollin–Walsh) from
+    remaining unlinked and marked `open` in open-problem registries (`formal-conjectures`, `unsolvedmath`,
+    `open-problem-garden`).
+    """
+
+    name = "Unlinked open problems"
+    category = "audit"
+
+    def __init__(
+        self,
+        *,
+        load_pairs_fn: Callable[[SearchContext], tuple[list[tuple[str, str, str]], list[tuple[str, str, str, str, str, str]]]] | None = None,
+        max_candidates: int = 40,
+    ):
+        self._load_pairs = load_pairs_fn
+        self.max_candidates = max_candidates
+
+    def _query_pairs(self, ctx: SearchContext) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str, str, str, str]]]:
+        conn = I.store.conn()
+        problems = conn.execute(
+            "SELECT id, title, source FROM open_index.records "
+            "WHERE source = ANY(%s) AND record ? 'problem' "
+            "AND COALESCE(record->'problem'->>'status', 'open') IN ('open', 'partial') "
+            "AND NOT EXISTS ("
+            "  SELECT 1 FROM jsonb_array_elements(COALESCE(record->'discussion', '[]'::jsonb)) d "
+            "  WHERE d->>'stance' = 'solves'"
+            ")",
+            (list(PROBLEM_CATALOG_SOURCES),),
+        ).fetchall()
+        papers = conn.execute(
+            "SELECT id, url, title, authors, published::text, record->>'summary' FROM open_index.records "
+            "WHERE source = ANY(%s) AND NOT COALESCE(withdrawn, false) "
+            "AND (published >= %s OR citations_count >= 10 OR discussed >= 5) "
+            "ORDER BY published DESC NULLS LAST, citations_count DESC LIMIT 300",
+            (list(FLAGSHIP_SOURCES), ctx.start.isoformat()),
+        ).fetchall()
+        return problems, papers
+
+    def find(self, ctx: SearchContext) -> list[Candidate]:
+        try:
+            problems, papers = self._load_pairs(ctx) if self._load_pairs else self._query_pairs(ctx)
+        except (Exception, SystemExit):
+            return []
+
+        indexed_papers: list[tuple[tuple[str, str, str, str, str, str], set[str], str]] = []
+        for row in papers:
+            _, _, title, _, _, _ = row
+            toks = set(problem_core_tokens(title or ""))
+            if toks:
+                indexed_papers.append((row, toks, S.clean(title or "").lower()))
+
+        out: list[Candidate] = []
+        for pid, ptitle, psource in problems:
+            core = problem_core_tokens(ptitle or "")
+            if not core:
+                continue
+            # Require either >= 2 distinctive tokens or a single distinctive proper-name token (>= 6 chars)
+            # coupled with "conjecture"/"hypothesis"/"problem" in both titles to avoid broad collisions.
+            if len(core) == 1 and len(core[0]) < 6:
+                continue
+            core_set = set(core)
+            is_named_conj = bool(re.search(r"\b(?:conjecture|hypothesis)\b", ptitle or "", re.I))
+            for (rid, url, rtitle, rauthors, rpub, rsummary), paper_toks, paper_low in indexed_papers:
+                if not core_set <= paper_toks:
+                    continue
+                if len(core_set) == 1 and not (is_named_conj and re.search(r"\b(?:conjecture|hypothesis)\b", paper_low)):
+                    continue
+                authors = [a.strip() for a in str(rauthors or "").split(",") if a.strip()] or ["OpenAI"]
+                out.append(
+                    candidate(
+                        url,
+                        rtitle or rid,
+                        authors,
+                        (rpub or "")[:10],
+                        S.trim(rsummary or ""),
+                        f"Problem registry audit ({psource})",
+                        records=[pid],
+                        how="solves?",
+                        full=f"{ptitle} {rtitle} {rsummary or ''}",
+                    )
+                )
+                if len(out) >= self.max_candidates:
+                    return out
+        return out

@@ -194,6 +194,19 @@ class Run(unittest.TestCase):
         ids, _ = X.extract_xai_status_ids(got)
         self.assertEqual(ids, ["999"])
 
+    def test_bsd_family_386_query_covers_all_four_papers(self) -> None:
+        bsd = [rids for q, rids in X.QUERIES if "Birch and Swinnerton-Dyer" in q]
+        self.assertEqual(len(bsd), 1)
+        self.assertEqual(
+            set(bsd[0]),
+            {
+                "openai-math/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q",
+                "openai-math/Finiteness-of-Tate-Shafarevich-groups-of-abelian-varieties-over-number-fields",
+                "openai-math/The-Riemann-hypothesis-for-elliptic-curves-over-Q-and-their-symmetric-powers",
+                "openai-math/The-Tate-conjecture-for-divisors-in-positive-characteristic",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -237,6 +237,8 @@ YOUTUBE_BOILERPLATE = re.compile(
     r"Share your videos with friends)",
     re.I,
 )
+GITHUB_HOSTS = {"github.com", "www.github.com"}
+GITHUB_BOILERPLATE = re.compile(r"^Contribute to [^\s]+ development by creating an account on GitHub\.?$", re.I)
 
 
 def youtube(url: str, page: str) -> dict[str, str]:
@@ -344,7 +346,9 @@ def web_link(url: str, parts: urllib.parse.SplitResult, host: str) -> dict[str, 
     extra = youtube(url, page) if host in YOUTUBE_HOSTS else stackexchange(host, url) if host in STACKEXCHANGE else {}
     author = who or page_author(m)
     text = quoted or extra.get("text") or trim(one("og:description") or one("description") or m.p, LINK_CHARS)
-    if host in YOUTUBE_HOSTS and YOUTUBE_BOILERPLATE.search(text or ""):
+    if (host in YOUTUBE_HOSTS and YOUTUBE_BOILERPLATE.search(text or "")) or (
+        host in GITHUB_HOSTS and GITHUB_BOILERPLATE.search(text or "")
+    ):
         text = ""
     return {
         "kind": "web", "url": url,

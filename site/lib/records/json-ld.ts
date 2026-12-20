@@ -360,7 +360,7 @@ export function authorProfileJsonLd(person: Pick<AuthorProfile, 'key' | 'name' |
 	});
 }
 
-export function organizationProfileJsonLd(profile: Pick<AuthorProfile, 'key' | 'name' | 'workCount' | 'citations'> & { kind: AuthorKind; totalWorks?: number }): JsonLd {
+export function organizationProfileJsonLd(profile: Pick<AuthorProfile, 'key' | 'name' | 'workCount' | 'citations'> & { kind: AuthorKind; aiWorks?: number }): JsonLd {
 	const path = authorPath(profile.key);
 	return profilePageJsonLd(path, {
 		'@type': profile.kind === 'software-agent' ? 'SoftwareApplication' : 'Organization',
@@ -369,7 +369,7 @@ export function organizationProfileJsonLd(profile: Pick<AuthorProfile, 'key' | '
 		url: `${SITE}${path}`,
 		...(profile.kind === 'software-agent' ? { applicationCategory: 'Research AI Agent' } : {}),
 		interactionStatistic: [
-			interactionCounter('WriteAction', profile.totalWorks ?? profile.workCount, 'Indexed works'),
+			interactionCounter('WriteAction', profile.aiWorks ?? profile.workCount, 'AI research works'),
 			interactionCounter('CiteAction', profile.citations, 'AI research citations'),
 		],
 	});

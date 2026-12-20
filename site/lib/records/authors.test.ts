@@ -12,9 +12,11 @@ const FIXTURE: Item[] = [
 	{ id: 'arxiv/2001.00001', source: 'arxiv', title: 'First cited human paper', authors: ['Lovelace, Ada', 'OpenAI', 'The Formal Conjectures Authors'], url: 'https://arxiv.org/abs/2001.00001', published: '2020-01-01', category: 'research' },
 	{ id: 'arxiv/2001.00002', source: 'arxiv', title: 'Second cited human paper', authors: ['Ada Lovelace', 'Alan Turing'], url: 'https://arxiv.org/abs/2001.00002', published: '2020-02-01', category: 'research' },
 	{ id: 'arxiv/2001.00003', source: 'arxiv', title: 'Uncited human paper', authors: ['Grace Hopper'], url: 'https://arxiv.org/abs/2001.00003', published: '2020-03-01', category: 'research' },
+	{ id: 'arxiv/2612.00099', source: 'arxiv', title: 'Uncited bulk arXiv homonym paper', authors: ['Ada Lovelace'], url: 'https://arxiv.org/abs/2612.00099', published: '2026-12-10', category: 'research' },
 	{ id: 'openai-math/First-Result', source: 'openai-math', title: 'First OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/First-Result', published: '2026-10-01', category: 'research', origin: 'ai-generated' },
 	{ id: 'openai-math/Second-Result', source: 'openai-math', title: 'Second OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Second-Result', published: '2026-11-01', category: 'research', origin: 'ai-generated' },
 	{ id: 'hexagon/2612.00001', source: 'hexagon', title: 'Hexagon result', authors: ['Hexagon'], url: 'https://hexagonmath.org/abs/2612.00001', published: '2026-12-01', category: 'research', origin: 'ai-generated' },
+	{ id: 'github/turing__lean-notes', source: 'github', title: 'Turing Lean Notes', authors: ['Alan Turing'], url: 'https://github.com/turing/lean-notes', published: '2026-12-05', category: 'research' },
 ];
 
 test('author migration backfills records that existed before the relation', async () => {
@@ -32,7 +34,7 @@ test('author migration backfills records that existed before the relation', asyn
 	const counts = (await db.query<{ authors: number; authorships: number }>(
 		'SELECT (SELECT count(*)::int FROM open_index.authors) AS authors, (SELECT count(*)::int FROM open_index.record_authors) AS authorships',
 	)).rows[0];
-	assert.deepEqual(counts, { authors: 6, authorships: 9 });
+	assert.deepEqual(counts, { authors: 6, authorships: 11 });
 	await db.close();
 });
 
@@ -108,18 +110,30 @@ describe('author citation profiles', () => {
 		assert.equal(ada.name, 'Ada Lovelace');
 		assert.equal(ada.citations, 4);
 		assert.equal(ada.workCount, 2);
-		assert.equal(ada.totalWorks, 2);
+		assert.equal(ada.aiWorks, 0);
 		assert.equal(ada.hIndex, 1);
 		assert.equal(ada.i10Index, 0);
 		assert.deepEqual(ada.citingSources, { hexagon: 1, 'openai-math': 3 });
 		assert.deepEqual(ada.yearly, { 2026: 4 });
 		assert.deepEqual(ada.monthly, { '2026-10': 2, '2026-11': 1, '2026-12': 1 });
-		assert.equal(ada.works[0].id, 'arxiv/2001.00001');
-		assert.equal(ada.works[0].citations, 3);
+		// Uncited general arXiv records (e.g. bulk-harvested homonyms) are excluded from AI works and profile publications.
+		assert.deepEqual(ada.works.map((w) => [w.id, w.citations]), [
+			['arxiv/2001.00001', 3],
+			['arxiv/2001.00002', 1],
+		]);
 		assert.deepEqual(ada.works[0].authors, ['Ada Lovelace', 'OpenAI', 'The Formal Conjectures Authors']);
-		assert.equal(ada.works[1].citations, 1);
 		assert.deepEqual(ada.coauthors, [{ key: 'alan-turing', name: 'Alan Turing', works: 1 }]);
 		assert.equal(await authorProfile(db, 'grace-hopper'), null);
+
+		// Uncited AI-source works (e.g. GitHub/Lean repos) still count toward aiWorks and appear on the profile.
+		const turing = await authorProfile(db, 'alan-turing');
+		assert.ok(turing);
+		assert.equal(turing.workCount, 1);
+		assert.equal(turing.aiWorks, 1);
+		assert.deepEqual(turing.works.map((w) => [w.id, w.citations]), [
+			['arxiv/2001.00002', 1],
+			['github/turing__lean-notes', 0],
+		]);
 	});
 
 	test('builds unified Google-Scholar AI profiles for organizations including self-citations and outgoing citations', async () => {
@@ -131,7 +145,7 @@ describe('author citation profiles', () => {
 		assert.equal(openai.hIndex, 1);
 		assert.equal(openai.i10Index, 0);
 		assert.equal(openai.workCount, 2);
-		assert.equal(openai.totalWorks, 3);
+		assert.equal(openai.aiWorks, 2);
 		assert.deepEqual(openai.citingSources, { 'openai-math': 3, hexagon: 1 });
 		assert.deepEqual(openai.yearly, { 2026: 4 });
 		assert.deepEqual(openai.monthly, { '2026-10': 1, '2026-11': 2, '2026-12': 1 });
@@ -161,7 +175,7 @@ describe('author citation profiles', () => {
 		assert.ok(filtered);
 		assert.equal(filtered.profile.citations, 1);
 		assert.equal(filtered.profile.workCount, 1);
-		assert.equal(filtered.profile.totalWorks, 3);
+		assert.equal(filtered.profile.aiWorks, 2);
 		assert.deepEqual(filtered.profile.works.map((w) => w.id), ['arxiv/2001.00001']);
 		assert.deepEqual(filtered.allCitingSources, { 'openai-math': 3, hexagon: 1 });
 
@@ -170,7 +184,7 @@ describe('author citation profiles', () => {
 		assert.ok(hexagon);
 		assert.equal(hexagon.citations, 0);
 		assert.equal(hexagon.workCount, 0);
-		assert.equal(hexagon.totalWorks, 1);
+		assert.equal(hexagon.aiWorks, 1);
 		assert.equal(hexagon.references, 1);
 		assert.equal(hexagon.citedAuthorCount, 3);
 	});
@@ -178,10 +192,10 @@ describe('author citation profiles', () => {
 	test('directory and profile share one single source of truth across every author and organization', async () => {
 		const all = await authorDirectory(db, { sort: 'citations' });
 		assert.equal(all.total, 4);
-		assert.deepEqual(all.profiles.map((p) => [p.key, p.kind, p.aiAuthor, p.citations, p.workCount, p.totalWorks]), [
-			['openai', 'organization', true, 4, 2, 3],
-			['ada-lovelace', 'person', false, 4, 2, 2],
-			['the-formal-conjectures-authors', 'organization', false, 3, 1, 1],
+		assert.deepEqual(all.profiles.map((p) => [p.key, p.kind, p.aiAuthor, p.citations, p.workCount, p.aiWorks]), [
+			['openai', 'organization', true, 4, 2, 2],
+			['ada-lovelace', 'person', false, 4, 2, 0],
+			['the-formal-conjectures-authors', 'organization', false, 3, 1, 0],
 			['alan-turing', 'person', false, 1, 1, 1],
 		]);
 
@@ -195,25 +209,26 @@ describe('author citation profiles', () => {
 			assert.equal(profile.hIndex, summary.hIndex);
 			assert.equal(profile.i10Index, summary.i10Index);
 			assert.equal(profile.workCount, summary.workCount);
-			assert.equal(profile.totalWorks, summary.totalWorks);
+			assert.equal(profile.aiWorks, summary.aiWorks);
 			assert.deepEqual(profile.citingSources, summary.citingSources);
 			assert.equal(profile.works.reduce((sum, w) => sum + w.citations, 0), profile.citations);
 			assert.equal(Object.values(profile.citingSources).reduce((sum, c) => sum + c, 0), profile.citations);
 			assert.equal(Object.values(profile.monthly).reduce((sum, c) => sum + c, 0), profile.citations);
 		}
 
-		const byTotalWorks = await authorDirectory(db, { sort: 'works' });
-		assert.deepEqual(byTotalWorks.profiles.map((p) => [p.key, p.totalWorks, p.workCount]), [
-			['openai', 3, 2],
-			['ada-lovelace', 2, 2],
-			['the-formal-conjectures-authors', 1, 1],
+		// Sorting by AI works ranks AI/formal-math/software authors ahead of authors with only bulk arXiv records.
+		const byAiWorks = await authorDirectory(db, { sort: 'works' });
+		assert.deepEqual(byAiWorks.profiles.map((p) => [p.key, p.aiWorks, p.workCount]), [
+			['openai', 2, 2],
 			['alan-turing', 1, 1],
+			['ada-lovelace', 0, 2],
+			['the-formal-conjectures-authors', 0, 1],
 		]);
 		const byCitedWorks = await authorDirectory(db, { sort: 'cited-works' });
-		assert.deepEqual(byCitedWorks.profiles.map((p) => [p.key, p.workCount, p.totalWorks]), [
-			['openai', 2, 3],
-			['ada-lovelace', 2, 2],
-			['the-formal-conjectures-authors', 1, 1],
+		assert.deepEqual(byCitedWorks.profiles.map((p) => [p.key, p.workCount, p.aiWorks]), [
+			['openai', 2, 2],
+			['ada-lovelace', 2, 0],
+			['the-formal-conjectures-authors', 1, 0],
 			['alan-turing', 1, 1],
 		]);
 

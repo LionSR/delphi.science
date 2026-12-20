@@ -53,7 +53,7 @@ export function AuthorControls({
 				<select id="author-sort" name="sort" defaultValue={sort} onChange={submitForm}>
 					<option value="citations">AI citations</option>
 					<option value="hindex">AI h-index</option>
-					<option value="works">Works</option>
+					<option value="works">AI works</option>
 					<option value="cited-works">Cited works</option>
 					<option value="name">Name</option>
 				</select>

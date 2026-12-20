@@ -33,6 +33,9 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	discussed: ['r.discussed > 0', 'has posts or articles about it'],
 	disputed: ['r.disputed', 'a response refutes or questions it'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
+	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],
+	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a structured reproduction report'],
+	discrepancy: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome = 'discrepancy')", 'has a reported numerical discrepancy or erratum'],
 };
 export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
 /** Search's page size (lib/paging.ts). */
@@ -41,9 +44,9 @@ export const SEARCH_PAGE = pageSize('Results', 100, 20);
 // The query language as the docs describe it (OpenAPI, /api/v1, /llms.txt, MCP).
 const IS: Record<string, string> = Object.fromEntries(Object.entries(IS_FLAGS).map(([k, [, meaning]]) => [k, meaning]));
 export const QUERY_FIELDS: Record<string, string> = {
-	'ti au abs all': 'title, author, abstract, every text field (a bare word searches all)',
-	cat: 'arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes',
-	'source category origin family id': 'exact values, e.g. source:openai-math id:app/APP-260923-0000',
+	'ti au abs all': 'title, author, abstract, or all text (bare words search all)',
+	cat: 'arXiv subject/division (cat:math, cat:quant-ph) or quoted name',
+	'source category origin family id': 'exact values (e.g. source:openai-math)',
 	'cites cited_by': 'records citing/cited by an id, source, or ai',
 	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
 	published: 'published:[2026-10-01 TO *], published:2026-09',

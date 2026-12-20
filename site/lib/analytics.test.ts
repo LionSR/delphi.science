@@ -4,7 +4,7 @@ import { analyticsContextSafe, analyticsEvent, analyticsPath } from './analytics
 
 test('page URLs and dynamic paths share a fixed public route allowlist', () => {
 	for (const [path, route] of [
-		['/', '/'], ['/forum', '/forum'], ['/submit', '/submit'],
+		['/', '/'], ['/forum', '/forum'], ['/missions', '/missions'], ['/submit', '/submit'],
 		['/privacy', '/privacy'], ['/support', '/support'],
 		['/forum/123/', '/forum/[id]'], ['/r/arxiv/unique-id', '/r/[prefix]/[suffix]'],
 	]) {

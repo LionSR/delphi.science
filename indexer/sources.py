@@ -548,34 +548,10 @@ def _cited_github_repos(min_cites: int, limit: int, stored: set[str]) -> list[st
 
 
 def _parse_mission_manifest(text: str) -> dict[str, Any]:
-    """Parses reproduction.yaml / mission.yaml for mission prompt, skill path, and open target paper queue."""
-    try:
-        import yaml
-        doc = yaml.safe_load(text) or {}
-    except Exception:
-        return {}
-    if not isinstance(doc, dict):
-        return {}
-    prompt = clean(str(doc.get("prompt") or ""))[:1200]
-    skill = clean(str(doc.get("skill") or ""))[:240]
-    raw_queue = doc.get("queue") or doc.get("targets") or doc.get("open_papers") or []
-    queue: list[str] = []
-    if isinstance(raw_queue, list):
-        for item in raw_queue[:50]:
-            if isinstance(item, str) and item.strip():
-                queue.append(item.strip())
-            elif isinstance(item, dict):
-                ident = str(item.get("id") or item.get("paper") or item.get("target") or item.get("arxiv") or "").strip()
-                if ident:
-                    queue.append(ident)
-    out: dict[str, Any] = {}
-    if prompt:
-        out["prompt"] = prompt
-    if skill:
-        out["skill"] = skill
-    if queue:
-        out["queue"] = queue
-    return out
+    """Parses reproduction.yaml / mission.yaml into an OpenAPI-compliant Mission dict."""
+    import missions as M
+
+    return M.parse_mission_manifest(text)
 
 
 class GitHub(Source):
@@ -606,13 +582,16 @@ class GitHub(Source):
                 cff = _parse_citation_cff(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff"))
             except (NotFound, SourceError):
                 cff = {}
-        manifest_file = next((n for n in ("reproduction.yaml", "mission.yaml") if n in files), "")
-        mission: dict[str, Any] = {}
-        if manifest_file:
+        import missions as M
+
+        def _fetch_raw(rel_path: str) -> str | None:
             try:
-                mission = _parse_mission_manifest(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{manifest_file}"))
+                return get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{rel_path}")
             except (NotFound, SourceError):
-                mission = {}
+                return None
+
+        homepage = str(d.get("homepage") or "").strip()
+        manifest_file, mission = M.discover_repo_mission(repo, branch, files, _fetch_raw, homepage=homepage)
         is_lean = bool(files & {"lakefile.toml", "lakefile.lean"}) or (d.get("language") or "").lower() == "lean"
         spdx = ((d.get("license") or {}).get("spdx_id") or "").strip()
         if spdx == "NOASSERTION":

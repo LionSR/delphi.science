@@ -309,7 +309,10 @@ export async function citationsOf(db: Db, id: string, sort: CitationSort = 'impo
 			 LEFT JOIN open_index.records sr ON sr.id = rep.source_record_id
 			 LEFT JOIN open_index.records lr ON lr.id = rep.library_id
 			 WHERE rep.target_id = $1
-			 ORDER BY rep.verified DESC, (rep.outcome = 'reproduced') DESC, rep.updated_at DESC
+			 ORDER BY rep.verified DESC,
+			          CASE rep.outcome WHEN 'reproduced' THEN 0 WHEN 'discrepancy' THEN 1 WHEN 'partial' THEN 2 ELSE 3 END,
+			          (rep.compute <> '' OR rep.runtime <> '') DESC,
+			          rep.updated_at DESC
 			 LIMIT 30`,
 			[id],
 		),

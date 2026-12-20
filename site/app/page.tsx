@@ -8,6 +8,7 @@ import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, original, recordPath, source, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
+import { missionIdsIn, reproductionSummaryByIds } from '#lib/records/missions.ts';
 import { Hero } from './logo.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { Vote } from './vote.tsx';
@@ -107,7 +108,12 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const classified = divisions.reduce((n, r) => n + r.n, 0);
 	const subjects = divisions.filter((r) => r.n * 100 >= classified).flatMap((r) => DIVISIONS.filter((d) => d.key === r.division).map((d) => ({ ...d, n: r.n })));
 	const { res, error } = found;
-	const mine = person && res?.results.length ? await myVotes(d, person.login, res.results.map((r) => String(r.id))) : new Map();
+	const resultIds = res?.results.map((r) => String(r.id)) ?? [];
+	const [mine, reproById, missionIds] = await Promise.all([
+		person && resultIds.length ? myVotes(d, person.login, resultIds) : Promise.resolve(new Map()),
+		reproductionSummaryByIds(d, resultIds),
+		missionIdsIn(d, resultIds),
+	]);
 	const here = pageHref('/', { feed, q, sort }, page);
 	return (
 		<>
@@ -182,7 +188,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							{from && <a className="external" href={from.href} rel="external" title={from.href}>Source: {from.host}</a>}
 							<span>{date(r.published)}</span>
 							{r.subject ? <code>{String(r.subject)}</code> : null}
-							<RecordBadges record={r} />
+							<RecordBadges record={r} repro={reproById.get(String(r.id))} isMission={missionIds.has(String(r.id))} />
 							<span>{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
 						</p>
 					</li>

@@ -301,6 +301,8 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 .repro-table { width: 100%; border-collapse: collapse; margin: 0.6rem 0; font-size: var(--small); }
 .repro-table th, .repro-table td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .repro-table th { color: var(--muted); font-weight: 600; }
+.mission-card { margin: 1.2rem 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
+.mission-card h2 { margin-top: 0; font-size: 1.15rem; }
 .proposal-form { margin-top: 0.6rem; }
 
 @media (max-width: 640px) {

@@ -343,6 +343,43 @@ preferred-citation:
         pkgs = {r["parsed"].get("package_name") for r in refs if r["extractor"] == "manifest_dep"}
         self.assertEqual(pkgs, {"fermix"})
 
+    def test_lean_subproject_preserves_root_metadata_fallback(self) -> None:
+        def fake_json(url: str, bucket: str, **_kw: object) -> object:
+            if bucket == "github-meta":
+                return {"default_branch": "main", "fork": False}
+            if bucket == "github-dir" and url.endswith("/contents/lattices"):
+                return [{"type": "file", "path": "lattices/formalization.yaml"}]
+            if bucket == "github-dir" and url.endswith("/contents"):
+                return [
+                    {"type": "file", "path": "CITATION.cff"},
+                    {"type": "file", "path": "lakefile.toml"},
+                ]
+            return []
+
+        def fake_text(url: str, _bucket: str, **_kw: object) -> str:
+            if url.endswith("lattices/formalization.yaml"):
+                return 'sources:\n  - title: "Lattice Paper"\n    id: "arXiv:2501.12345"\n'
+            if url.endswith("/CITATION.cff"):
+                return 'cff-version: 1.2.0\ntitle: Mono\nreferences:\n  - type: article\n    title: Prior Work\n    year: 2024\n    doi: 10.1000/rootref\n'
+            if url.endswith("/lakefile.toml"):
+                return '[[require]]\nname = "TNLean"\ngit = "https://github.com/LionSR/TNLean"\n'
+            return ""
+
+        rec = {
+            "id": "lean/org__mono__lattices",
+            "source": "lean",
+            "url": "https://github.com/org/mono/tree/main/lattices",
+            "record": {"repo": "https://github.com/org/mono"},
+        }
+        with mock.patch.object(C, "cached_json", side_effect=fake_json), \
+             mock.patch.object(C, "cached_text", side_effect=fake_text):
+            refs = RC.extract_repo_references(rec)
+
+        targets = {(r["target_id"], r["relation"]) for r in refs}
+        self.assertIn(("arxiv/2501.12345", "formalizes"), targets)
+        self.assertIn(("github/LionSR__TNLean", "uses"), targets)
+        self.assertIn(("doi/10.1000__rootref", "cites"), targets)
+
 
 class TestZenodoCiters(unittest.TestCase):
     def test_class_is_formalization_and_gap_papers_in_harvest_subjects(self) -> None:

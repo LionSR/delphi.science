@@ -81,8 +81,12 @@ jobs:
           python3 indexer/repo_citations.py sync-stars
           python3 indexer/citations.py extract --workers 6
           python3 indexer/citations.py resolve
+          python3 indexer/citations.py sync-reproductions --limit 100
+          python3 indexer/citations.py verify-proposals --limit 50
           python3 indexer/repo_citations.py discover --sources github,lean,app --skip-github --skip-zenodo --workers 6
           python3 indexer/arxiv_citations.py discover --days 14 --workers 6
+          python3 indexer/citations.py index-citing-arxiv --limit 50
+          python3 indexer/citations.py index-cited-ai --min-citations 2 --limit 50
 
       - name: Report attempted classification failure
         if: steps.label.outcome == 'failure'

@@ -39,7 +39,7 @@
 						"schema": {
 							"type": "string",
 							"maxLength": 2000,
-							"description": "For records: arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; cites: cited_by: records citing/cited by an id, source, or ai; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything. For the forum (in=forum): plain words to find in topics and replies (\"quoted phrases\", -excluded words)."
+							"description": "For records: arXiv-style query. ti: au: abs: all: title, author, abstract, or all text (bare words search all); cat: arXiv subject/division (cat:math, cat:quant-ph) or quoted name; source: category: origin: family: id: exact values (e.g. source:openai-math); cites: cited_by: records citing/cited by an id, source, or ai; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited, mission, reproduced, discrepancy; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything. For the forum (in=forum): plain words to find in topics and replies (\"quoted phrases\", -excluded words)."
 						}
 					},
 					{
@@ -942,7 +942,7 @@
 				"deprecated": true,
 				"security": [],
 				"summary": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed).",
-				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, every text field (a bare word searches all)\n- cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes\n- source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000\n- cites: cited_by: records citing/cited by an id, source, or ai\n- is: formalized (has a Lean formalization), verified (Lean checked it at Palomar, or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), app (from agenticpapers.app), gone (its source no longer serves it), problem (a research problem or conjecture, not a paper), open (a problem listed as open, with no linked solution), solved (a problem listed as solved or settled by a linked solution), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work)\n- published: published:[2026-10-01 TO *], published:2026-09\n- Operators: AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed",
+				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, or all text (bare words search all)\n- cat: arXiv subject/division (cat:math, cat:quant-ph) or quoted name\n- source: category: origin: family: id: exact values (e.g. source:openai-math)\n- cites: cited_by: records citing/cited by an id, source, or ai\n- is: formalized (has a Lean formalization), verified (Lean checked it at Palomar, or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), app (from agenticpapers.app), gone (its source no longer serves it), problem (a research problem or conjecture, not a paper), open (a problem listed as open, with no linked solution), solved (a problem listed as solved or settled by a linked solution), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work), mission (has an open reproduction or certification mission), reproduced (has a structured reproduction report), discrepancy (has a reported numerical discrepancy or erratum)\n- published: published:[2026-10-01 TO *], published:2026-09\n- Operators: AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed",
 				"parameters": [
 					{
 						"name": "q",
@@ -952,7 +952,7 @@
 							"maxLength": 2000
 						},
 						"example": "cat:math.NT",
-						"description": "arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; cites: cited_by: records citing/cited by an id, source, or ai; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything."
+						"description": "arXiv-style query. ti: au: abs: all: title, author, abstract, or all text (bare words search all); cat: arXiv subject/division (cat:math, cat:quant-ph) or quoted name; source: category: origin: family: id: exact values (e.g. source:openai-math); cites: cited_by: records citing/cited by an id, source, or ai; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited, mission, reproduced, discrepancy; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything."
 					},
 					{
 						"name": "sort",
@@ -1047,6 +1047,85 @@
 							"text/markdown": {
 								"schema": {
 									"type": "string"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/missions": {
+			"get": {
+				"operationId": "listMissions",
+				"security": [],
+				"summary": "List active research missions (open reproduction, certification, and formalization queues) alongside structured reproduction and numerical discrepancy reports.",
+				"parameters": [
+					{
+						"name": "kind",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"reproduction",
+								"certification",
+								"formalization",
+								"benchmark",
+								"research"
+							]
+						},
+						"description": "Filter missions by kind."
+					},
+					{
+						"name": "outcome",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": [
+								"reproduced",
+								"partial",
+								"discrepancy",
+								"failed"
+							]
+						},
+						"description": "Filter reproduction reports by outcome (e.g. discrepancy, reproduced, partial)."
+					},
+					{
+						"name": "library",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Filter reproductions to a specific library/repository record ID."
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 100,
+							"default": 50
+						},
+						"description": "Maximum reproduction rows returned."
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Active missions and structured reproductions",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MissionsResponse"
 								}
 							}
 						}
@@ -3756,10 +3835,72 @@
 					}
 				}
 			},
+			"MissionTask": {
+				"type": "object",
+				"required": [
+					"id"
+				],
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"paper": {
+						"type": "string",
+						"description": "Target Delphi record ID or arXiv/DOI identifier, when the task targets a specific paper."
+					},
+					"kind": {
+						"type": "string",
+						"description": "Task type, e.g. compute, data, source, certificate, lean."
+					},
+					"group": {
+						"type": "string",
+						"description": "Topic or model group."
+					},
+					"url": {
+						"type": "string",
+						"description": "Direct URL to the task specification, benchmark page, or issue."
+					},
+					"summary": {
+						"type": "string",
+						"description": "Concise description of what is needed and how to verify it."
+					}
+				}
+			},
 			"Mission": {
 				"type": "object",
-				"description": "Declarative reproduction/mission metadata parsed from reproduction.yaml or mission.yaml.",
+				"description": "Declarative mission metadata parsed from mission.yaml, reproduction.yaml, or supported repository queues.",
 				"properties": {
+					"title": {
+						"type": "string"
+					},
+					"summary": {
+						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"reproduction",
+							"certification",
+							"formalization",
+							"benchmark",
+							"research"
+						]
+					},
+					"queue_url": {
+						"type": "string"
+					},
+					"contribute_url": {
+						"type": "string"
+					},
+					"protocol_url": {
+						"type": "string"
+					},
+					"forum_topic": {
+						"type": "integer"
+					},
 					"prompt": {
 						"type": "string"
 					},
@@ -3770,6 +3911,74 @@
 						"type": "array",
 						"items": {
 							"type": "string"
+						}
+					},
+					"tasks": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/MissionTask"
+						}
+					},
+					"stats": {
+						"type": "object",
+						"properties": {
+							"open_tasks": {
+								"type": "integer"
+							},
+							"completed": {
+								"type": "integer"
+							},
+							"discrepancies": {
+								"type": "integer"
+							},
+							"families": {
+								"type": "integer"
+							}
+						}
+					}
+				}
+			},
+			"MissionsResponse": {
+				"type": "object",
+				"required": [
+					"missions",
+					"reproductions",
+					"counts"
+				],
+				"properties": {
+					"missions": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						}
+					},
+					"reproductions": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						}
+					},
+					"counts": {
+						"type": "object",
+						"required": [
+							"missions",
+							"open_tasks",
+							"reproductions",
+							"discrepancies"
+						],
+						"properties": {
+							"missions": {
+								"type": "integer"
+							},
+							"open_tasks": {
+								"type": "integer"
+							},
+							"reproductions": {
+								"type": "integer"
+							},
+							"discrepancies": {
+								"type": "integer"
+							}
 						}
 					}
 				}

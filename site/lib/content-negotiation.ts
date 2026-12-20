@@ -103,7 +103,7 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 			json: apiSearchPath(DISCOVERY_QUERIES.aiGenerated),
 			links: [
 				...SITEWIDE_LINKS,
-				'</ai-papers.txt>; rel="alternate"; type="text/plain"; title="AI and human–AI papers (plain text)"',
+				'</ai-papers.txt>; rel="alternate"; type="text/plain"; title="AI and human-AI papers (plain text)"',
 				`<${feedPath(DISCOVERY_QUERIES.aiGenerated)}>; rel="alternate"; type="application/atom+xml"`,
 			],
 		};
@@ -145,8 +145,12 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 
 	const rec = pathname.match(RECORD_RE);
 	if (rec && !rec[2].endsWith('.txt')) {
-		const [, prefix, suffix] = rec;
-		const id = `${safeDecode(prefix)}/${safeDecode(suffix)}`;
+		const [, rawPrefix, rawSuffix] = rec;
+		const decPrefix = safeDecode(rawPrefix);
+		const decSuffix = safeDecode(rawSuffix);
+		const prefix = encodeURIComponent(decPrefix);
+		const suffix = encodeURIComponent(decSuffix);
+		const id = `${decPrefix}/${decSuffix}`;
 		return {
 			text: `/txt/${prefix}/${suffix}`,
 			json: `/api/v1/records/${prefix}/${suffix}`,

@@ -1,6 +1,7 @@
 // Content negotiation and RFC 8288 Link discovery headers for public HTML pages.
 // Lets AI agents requesting Accept: text/markdown, text/plain, or application/json receive clean machine-readable
 // alternates directly from canonical page URLs without affecting browsers or Next.js RSC requests.
+import { apiSearchPath, DISCOVERY_QUERIES, feedPath } from './agent-discovery.ts';
 
 export type Format = 'html' | 'text' | 'json';
 
@@ -53,11 +54,10 @@ export function negotiateFormat(accept: string | null | undefined): Format {
 		return best;
 	};
 
-	const html = bestOf(['text/html', 'application/xhtml+xml']);
+	const htmlQ = bestOf(['text/html', 'application/xhtml+xml'])?.q ?? 0;
 	const text = bestOf(['text/markdown', 'text/plain']);
 	const json = bestOf(['application/json']);
 
-	const htmlQ = html?.q ?? 0;
 	const candidates: { format: Format; q: number; order: number }[] = [];
 	if (text && text.q > htmlQ) candidates.push({ format: 'text', ...text });
 	if (json && json.q > htmlQ) candidates.push({ format: 'json', ...json });
@@ -100,11 +100,11 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 	if (pathname === '/ai-papers') {
 		return {
 			text: '/ai-papers.txt',
-			json: '/api/v1/find?q=is%3Aai-generated&sort=newest',
+			json: apiSearchPath(DISCOVERY_QUERIES.aiGenerated),
 			links: [
 				...SITEWIDE_LINKS,
-				'</ai-papers.txt>; rel="alternate"; type="text/plain"; title="AI and human-AI papers (plain text)"',
-				'</log.atom?q=is%3Aai-generated>; rel="alternate"; type="application/atom+xml"',
+				'</ai-papers.txt>; rel="alternate"; type="text/plain"; title="AI and human–AI papers (plain text)"',
+				`<${feedPath(DISCOVERY_QUERIES.aiGenerated)}>; rel="alternate"; type="application/atom+xml"`,
 			],
 		};
 	}

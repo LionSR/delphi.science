@@ -60,7 +60,7 @@ export default async function AiPapers() {
 										<p className="meta">
 											<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
 											<code>{String(record.id)}</code>
-											<span>{date(record.published)}</span>
+											{record.published ? <time dateTime={String(record.published)}>{date(record.published)}</time> : null}
 											<RecordBadges record={record} />
 										</p>
 										{record.summary ? <p>{tex(record.summary)}</p> : null}

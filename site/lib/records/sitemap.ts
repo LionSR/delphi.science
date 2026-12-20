@@ -9,6 +9,15 @@ import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
 
 const AI_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
 
+// Shared eligibility joins matching authorProfile() in ./authors.ts so /sitemap/authors.xml emits zero 404s.
+const CITED_PERSON_FROM = `
+	FROM open_index.citations c
+	JOIN open_index.records r ON r.id = c.cited_id AND NOT r.gone
+	JOIN open_index.record_authors ra ON ra.record_id = r.id
+	JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
+	WHERE c.eligible AND NOT c.same_group AND c.citing_source = ANY($1)
+`;
+
 export const MAX_URLS = 50_000;
 export const PAGES = [
 	'',
@@ -68,13 +77,7 @@ export async function sitemapAuthors(db: Db, site: string): Promise<Url[]> {
 		   WHERE a.kind IN ('organization', 'software-agent')
 		   GROUP BY a.key
 		   UNION ALL
-		   SELECT a.key, max(r.updated_at) AS updated_at
-		   FROM open_index.citations c
-		   JOIN open_index.records r ON r.id = c.cited_id AND NOT r.gone
-		   JOIN open_index.record_authors ra ON ra.record_id = r.id
-		   JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
-		   WHERE c.eligible AND NOT c.same_group AND c.citing_source = ANY($1)
-		   GROUP BY a.key
+		   SELECT a.key, max(r.updated_at) AS updated_at ${CITED_PERSON_FROM} GROUP BY a.key
 		 ) combined
 		 GROUP BY key
 		 ORDER BY key
@@ -95,11 +98,7 @@ export async function sitemapIndexEntries(db: Db, site: string): Promise<Url[]> 
 			`SELECT EXISTS (
 			   SELECT 1 FROM open_index.authors WHERE kind IN ('organization', 'software-agent')
 			   UNION ALL
-			   SELECT 1 FROM open_index.citations c
-			   JOIN open_index.records r ON r.id = c.cited_id AND NOT r.gone
-			   JOIN open_index.record_authors ra ON ra.record_id = r.id
-			   JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
-			   WHERE c.eligible AND NOT c.same_group AND c.citing_source = ANY($1)
+			   SELECT 1 ${CITED_PERSON_FROM}
 			 ) AS has_any,
 			 (SELECT max(updated_at) FROM open_index.records WHERE NOT gone) AS lastmod`,
 			[AI_SOURCES],

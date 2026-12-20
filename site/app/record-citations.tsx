@@ -142,7 +142,7 @@ export function RecordMissionSection({
 						</thead>
 						<tbody>
 							{tasks.slice(0, 30).map((t) => {
-								const matched = matchTaskClaims(t.id, missionTopics);
+								const matched = matchTaskClaims(t.id, missionTopics, mission?.forum_topic);
 								const paperLink = t.paper ? taskPaperLink(t.paper) : null;
 								return (
 									<tr key={t.id}>

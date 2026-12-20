@@ -38,6 +38,17 @@ def use(url: str) -> None:
     URL, _conn = url, None
 
 
+def reset() -> None:
+    """Drop the cached connection so the next query reconnects cleanly (e.g. after pooler failover)."""
+    global _conn
+    if _conn:
+        try:
+            _conn.close()
+        except Exception:
+            pass
+    _conn = None
+
+
 def conn() -> psycopg.Connection:
     global _conn
     if _conn is None or _conn.closed:

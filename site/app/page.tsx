@@ -158,7 +158,9 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<li key={String(r.id)} className="item">
 						<div className="item-metrics">
 							{cited > 0 && (
-								<a className="cite-metric" href={`${recordPath(r.id)}#citations`} title={`Cited by ${cited} independent ${cited === 1 ? 'work' : 'works'}`}>
+								<a className="cite-metric" href={`${recordPath(r.id)}#citations`}
+									aria-label={`Cited by ${cited} independent ${cited === 1 ? 'work' : 'works'}`}
+									title={`Cited by ${cited} independent ${cited === 1 ? 'work' : 'works'}`}>
 									Cited <strong>{cited.toLocaleString('en')}</strong>
 								</a>
 							)}

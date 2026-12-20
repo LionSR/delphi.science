@@ -14,7 +14,7 @@ import { Markdown } from '#lib/posts/markdown.ts';
 import { PostForm } from '#app/post-form.tsx';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
-import { citationsOf, shortAuthors } from '#lib/records/citations.ts';
+import { citationsOf, externalCitingUrl, shortAuthors } from '#lib/records/citations.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, STANCES, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
@@ -61,7 +61,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	if (!r) notFound();
 	if (r.id !== id) permanentRedirect(recordPath(r.id));
 	const d = await db();
-	const [thread, voters, who, { notice, new: carried }, shared, asked, { citedBy, cites }] = await Promise.all([
+	const [thread, voters, who, { notice, new: carried }, shared, asked, { citedBy, cites, totalCitedBy, independentCitedBy, totalCites }] = await Promise.all([
 		comments(d, id), votes(d, id), me(), ctx.searchParams, artifacts(d, id), topicsNaming(d, id), citationsOf(d, id),
 	]);
 	// The reader's own spaces that name this record. Shown to them alone.
@@ -131,9 +131,11 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				</section>
 			)}
 			<div className="record-actions">
-				{Number(r.citations ?? 0) > 0 && (
-					<a className="cite-metric" href="#citations" title={`Cited by ${r.citations} independent ${Number(r.citations) === 1 ? 'work' : 'works'}`}>
-						Cited <strong>{Number(r.citations).toLocaleString('en')}</strong>
+				{(Number(r.citations ?? 0) > 0 || totalCitedBy > 0) && (
+					<a className="cite-metric" href="#citations"
+						aria-label={`Cited by ${Number(r.citations ?? 0)} independent ${Number(r.citations ?? 0) === 1 ? 'work' : 'works'}`}
+						title={`Cited by ${Number(r.citations ?? 0)} independent ${Number(r.citations ?? 0) === 1 ? 'work' : 'works'}`}>
+						Cited <strong>{Number(r.citations ?? 0).toLocaleString('en')}</strong>
 					</a>
 				)}
 				<Vote id={id} reactions={r.reactions} mine={mine?.value} back={back} />
@@ -209,13 +211,17 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				<section id="citations" className="record-section" aria-label="Citations">
 					{citedBy.length > 0 && (
 						<>
-							<h2>Cited by ({citedBy.length})</h2>
+							<h2>
+								Cited by {independentCitedBy.toLocaleString('en')}
+								{totalCitedBy > independentCitedBy ? <span className="meta-inline"> ({totalCitedBy.toLocaleString('en')} total incl. same-group)</span> : null}
+							</h2>
+							{totalCitedBy > citedBy.length && (
+								<p className="count">Showing {citedBy.length} of {totalCitedBy.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cites:${id}`)}`}>View all in search</a></p>
+							)}
 							<ul className="voters">
 								{citedBy.map((c) => {
 									const tag = source(c.citing_source || c.citing_key.split('/')[0]);
-									const href = c.citing_id ? recordPath(c.citing_id)
-										: c.citing_key.startsWith('arxiv/') ? `https://arxiv.org/abs/${c.citing_key.slice(6)}`
-										: identifierUrl(c.citing_key);
+									const href = c.citing_id ? recordPath(c.citing_id) : externalCitingUrl(c.citing_key);
 									const by = shortAuthors(c.authors);
 									return (
 										<li key={`${c.citing_key}:${c.relation}`}>
@@ -236,7 +242,10 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					)}
 					{cites.length > 0 && (
 						<details className="panel" open={citedBy.length === 0 && cites.length <= 12}>
-							<summary>References in index ({cites.length})</summary>
+							<summary>References in index ({totalCites.toLocaleString('en')})</summary>
+							{totalCites > cites.length && (
+								<p className="count">Showing {cites.length} of {totalCites.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cited_by:${id}`)}`}>View all in search</a></p>
+							)}
 							<ul className="voters">
 								{cites.map((c) => {
 									const tag = source(c.source);

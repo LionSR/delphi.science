@@ -143,12 +143,25 @@ class TestCitations(unittest.TestCase):
         cands = res.title_candidates("T. Tao, Matrix multiplication exponents over every field, JCTA (2006).", raw_year=2006)
         self.assertEqual(cands, [])
 
-        # Shared monorepo repo URL must not collapse onto one arbitrary record
+        # Shared monorepo repo URL must not collapse onto one arbitrary record, nor match by owner/repo title
         shared_res = C.Resolver([
-            ("palomar/P1", "palomar", "https://github.com/org/mono/tree/abc/A", "Proof A", "Alice", "", "2026-12-01", "", "https://github.com/org/mono"),
-            ("palomar/P2", "palomar", "https://github.com/org/mono/tree/abc/B", "Proof B", "Bob", "", "2026-12-02", "", "https://github.com/org/mono"),
+            ("palomar/P1", "palomar", "https://github.com/org/mono/tree/abc/A", "org/mono", "Alice", "", "2026-12-01", "", "https://github.com/org/mono", "Formal proof of Cuboid Conjecture"),
+            ("palomar/P2", "palomar", "https://github.com/org/mono/tree/abc/B", "Proof B", "Bob", "", "2026-12-02", "", "https://github.com/org/mono", "Proof of something else"),
+            ("open-problem-garden/the_hodge_conjecture", "open-problem-garden", "https://openproblemgarden.org/op/the_hodge_conjecture", "The Hodge conjecture", "", "", "2010-01-01", "", ""),
+            ("openai-math/Beals-conjecture-and-primes", "openai-math", "https://github.com/openai/math/tree/main/preprints/Beals", "Beal's conjecture and primes of order three", "OpenAI", "385", "2026-12-14", "", ""),
+            ("openai-math/EMW-powerful-progressions", "openai-math", "https://github.com/openai/math/tree/main/preprints/EMW", "The Erdos-Mollin-Walsh conjecture and gaps in powerful progressions", "OpenAI", "385", "2026-12-14", "", ""),
         ])
         self.assertEqual(shared_res.resolve_one({"citing_id": "hexagon/2612.00001", "target_url": "https://github.com/org/mono", "raw_text": "org/mono", "parsed": {}})[0], None)
+        self.assertEqual(shared_res.title_candidates("The org/mono repository of formal conjectures (2026)"), [])
+        # Authorless problem-list sources must not match classic book titles via title_exact
+        self.assertEqual(shared_res.resolve_one({"citing_id": "palomar/P2", "raw_text": "The Hodge conjecture (Springer, 2016)", "parsed": {"title": "The Hodge conjecture"}})[0], None)
+        # Multi-paper OpenAI family 385 with ambiguous wording must NOT pick an arbitrary sibling
+        self.assertEqual(shared_res.resolve_one({"citing_id": "hexagon/2612.00001", "target_id": "github/openai__math", "raw_text": "OpenAI, Beal's conjecture and powerful progressions (lean/docs/385.md)", "parsed": {}})[0], None)
+        # Explicit PALOMAR ID in raw_text takes precedence over a GitHub PR URL
+        self.assertEqual(
+            C.canonical_target(url="https://github.com/google-deepmind/formal-conjectures/pull/7858", raw_text="PR 7858, PALOMAR-2026-11-09-000017")[0],
+            "palomar/PALOMAR-2026-11-09-000017",
+        )
 
         # same_group: same openai-math source or shared human surname -> True; independent -> False
         self.assertTrue(res.same_group("openai-math/Other-result", "openai-math/Exact-matrix-multiplication"))

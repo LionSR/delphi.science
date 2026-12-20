@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Iterable
 
+import psycopg
 from psycopg.types.json import Jsonb
 
 import sources as S
@@ -41,6 +42,7 @@ ROOT = HERE.parent
 CACHE = ROOT / ".cache" / "citations"
 
 DEFAULT_SOURCES = ("hexagon", "palomar", "openai-math", "app", "cogentic", "yang-mills-group", "anthropic-science")
+PROBLEM_LIST_SOURCES = frozenset({"open-problem-garden", "unsolvedmath", "formal-conjectures", "qiqc", "iqoqi-oqp"})
 VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "background")
 GENERIC_AUTHORS = {"openai", "google", "anthropic", "deepmind", "google deepmind", "unknown", "anonymous", "et al", "et al."}
 
@@ -54,6 +56,8 @@ HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\
 PALOMAR_RE = re.compile(r"\b(PALOMAR-\d{4}-\d{2}-\d{2}-\d{6})\b")
 APP_RE = re.compile(r"\b(APP-\d{6}-\d{4})\b")
 FC_LEAN_RE = re.compile(r"FormalConjectures/([A-Za-z0-9_./-]+?)\.lean")
+GH_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$)", re.I)
+OWNER_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 BARE_YYMM_RE = re.compile(r"\b(26(?:10|11|12)\.\d{5})(?:v\d+)?\b")
 OAI_FAMILY_RE = re.compile(r"(?:lean/docs/(\d{3})\.md|\b(?:family|project)\s+(\d{3})\b)", re.I)
 YEAR_RE = re.compile(r"\b(19\d{2}|20[0-2]\d)\b")
@@ -187,6 +191,10 @@ def canonical_target(
     if m := FC_LEAN_RE.search(f"{url or ''} {raw_text}"):
         fc_key = m[1].replace("/", "__")
         return f"formal-conjectures/{fc_key}", f"https://github.com/google-deepmind/formal-conjectures/blob/main/FormalConjectures/{m[1]}.lean", norm_doi
+    if m := PALOMAR_RE.search(raw_text):
+        return f"palomar/{m[1]}", f"https://data.palomar-registry.org/entries/{m[1]}", norm_doi
+    if m := APP_RE.search(raw_text):
+        return f"app/{m[1]}", f"https://agenticpapers.app/papers/{m[1]}/", norm_doi
 
     urls = [u for u in (clean_url(url),) if u] or [u for u in (clean_url(x) for x in URL_RE.findall(raw_text)) if u]
     for u in urls:
@@ -197,10 +205,6 @@ def canonical_target(
         except ValueError:
             pass
 
-    if m := PALOMAR_RE.search(raw_text):
-        return f"palomar/{m[1]}", f"https://data.palomar-registry.org/entries/{m[1]}", norm_doi
-    if m := APP_RE.search(raw_text):
-        return f"app/{m[1]}", f"https://agenticpapers.app/papers/{m[1]}/", norm_doi
     if m := HEX_RE.search(raw_text):
         hid = strip_ver(m[1])
         return f"hexagon/{hid}", f"https://hexagonmath.org/abs/{hid}", norm_doi
@@ -637,6 +641,13 @@ def surnames(authors_str: str) -> set[str]:
     return out
 
 
+def github_repo(url: str | None) -> str | None:
+    if not url:
+        return None
+    m = GH_REPO_RE.search(url)
+    return m[1].lower() if m else None
+
+
 class Resolver:
     """Resolves extracted references against all live open_index.records."""
 
@@ -651,13 +662,26 @@ class Resolver:
 
         url_counts: Counter[str] = Counter()
         repo_counts: Counter[str] = Counter()
-        for _, _, url, _, _, _, _, _, repo in rows:
+        gh_repo_counts: Counter[str] = Counter()
+        for row in rows:
+            url, repo = row[2], row[8]
             if url:
                 url_counts[S.identity(url)] += 1
             if repo:
                 repo_counts[S.identity(repo)] += 1
+            # Count distinct records pointing anywhere inside the same GitHub owner/repo (shared monorepos).
+            seen_gh = {g for g in (github_repo(url), github_repo(repo)) if g}
+            for g in seen_gh:
+                gh_repo_counts[g] += 1
+        self.shared_gh_repos = {g for g, c in gh_repo_counts.items() if c > 1}
 
-        for rid, source, url, title, authors, family, published, doi, repo in rows:
+        for row in rows:
+            rid, source, url, title, authors, family, published, doi, repo = row[:9]
+            abstract = row[9] if len(row) > 9 else ""
+            # Records whose title is literally a shared monorepo slug (e.g. "google-deepmind/formal-conjectures")
+            # must never act as title-match magnets for unrelated PRs or general repo citations.
+            title_stripped = (title or "").strip()
+            generic_repo_title = bool(OWNER_REPO_RE.match(title_stripped) and title_stripped.lower() in self.shared_gh_repos)
             info = {
                 "id": rid,
                 "source": source,
@@ -667,6 +691,8 @@ class Resolver:
                 "surnames": surnames(authors or ""),
                 "family": family or "",
                 "published": published,
+                "abstract": abstract or "",
+                "generic_repo_title": generic_repo_title,
             }
             self.by_id[rid] = info
             # Only index a canonical URL / repo when it uniquely identifies one record (never collapse a shared monorepo).
@@ -677,11 +703,14 @@ class Resolver:
             if doi:
                 self.by_doi[doi.lower().strip()] = rid
             nt = norm_title(title)
-            if len(nt) >= 18:
+            if len(nt) >= 18 and source not in PROBLEM_LIST_SOURCES and not generic_repo_title:
                 self.by_norm_title[nt].append(rid)
             if source == "openai-math" and family:
                 self.oai_by_family[family].append(rid)
-            if source in ("openai-math", "hexagon", "palomar", "cogentic", "app", "yang-mills-group", "anthropic-science"):
+            if (
+                source in ("openai-math", "hexagon", "palomar", "cogentic", "app", "yang-mills-group", "anthropic-science")
+                and not generic_repo_title
+            ):
                 ws = set(title_words(title))
                 if len(ws) >= 3:
                     non_arxiv.append((rid, source, ws))
@@ -752,10 +781,19 @@ class Resolver:
                 if len(fam_hits) == 1:
                     return fam_hits[0], "family", 0.95
                 if len(fam_hits) > 1:
+                    # Multi-paper family: require strong IDF title coverage + clear margin so we never pick an arbitrary sibling.
                     have = set(title_words(f"{cand_title} {raw}"))
-                    scored = sorted(((len(set(title_words(self.by_id[h]["title"])) & have), h) for h in fam_hits), reverse=True)
-                    if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
-                        return scored[0][1], "family", 0.92
+                    scored = []
+                    for h in fam_hits:
+                        ws = set(title_words(self.by_id[h]["title"]))
+                        if not ws:
+                            continue
+                        tot_idf = sum(self.idf.get(w, 1.0) for w in ws)
+                        cov = sum(self.idf.get(w, 1.0) for w in (ws & have)) / tot_idf if tot_idf else 0.0
+                        scored.append((cov, len(ws & have), h))
+                    scored.sort(reverse=True)
+                    if scored and scored[0][0] >= 0.65 and scored[0][1] >= 2 and (len(scored) == 1 or scored[0][0] - scored[1][0] >= 0.20):
+                        return scored[0][2], "family", 0.92
 
         # 5b. Bare 2610/2611/2612.NNNNN IDs without prefix: verify with title-word or author-surname overlap
         if not (tid and tid.startswith(("arxiv/", "hexagon/"))):
@@ -859,7 +897,8 @@ def load_resolver() -> Resolver:
     rows = store.conn().execute(
         """
         SELECT id, source, url, title, authors, family, published,
-               coalesce(record->>'doi', ''), coalesce(record->>'repo', '')
+               coalesce(record->>'doi', ''), coalesce(record->>'repo', ''),
+               coalesce(left(abstract, 240), '')
         FROM open_index.records
         """
     ).fetchall()
@@ -913,48 +952,56 @@ def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) 
     if dry_run:
         return len(ref_payload), len(cit_payload)
 
-    with store.conn().cursor() as cur:
-        cur.execute(
-            """
-            INSERT INTO open_index.record_references
-              (citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence)
-            SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence
-            FROM jsonb_to_recordset(%s::jsonb) AS x(
-              citing_id text, ref_index integer, raw_text text, parsed jsonb, target_id text, target_url text,
-              resolved_id text, relation text, extractor text, match_method text, confidence real
-            )
-            ON CONFLICT (citing_id, ref_index) DO UPDATE SET
-              raw_text = excluded.raw_text,
-              parsed = excluded.parsed,
-              target_id = excluded.target_id,
-              target_url = excluded.target_url,
-              resolved_id = coalesce(excluded.resolved_id, open_index.record_references.resolved_id),
-              relation = excluded.relation,
-              extractor = excluded.extractor,
-              match_method = coalesce(excluded.match_method, open_index.record_references.match_method),
-              confidence = excluded.confidence,
-              extracted_at = now()
-            """,
-            [Jsonb(ref_payload)],
-        )
-        if cit_payload:
-            cur.execute(
-                """
-                INSERT INTO open_index.citations
-                  (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
-                SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at
-                FROM jsonb_to_recordset(%s::jsonb) AS x(
-                  citing_key text, citing_id text, citing_source text, cited_id text, relation text,
-                  same_group boolean, extractor text, confidence real, context text, cited_at date
+    for attempt in range(3):
+        try:
+            with store.conn().cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO open_index.record_references
+                      (citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence)
+                    SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence
+                    FROM jsonb_to_recordset(%s::jsonb) AS x(
+                      citing_id text, ref_index integer, raw_text text, parsed jsonb, target_id text, target_url text,
+                      resolved_id text, relation text, extractor text, match_method text, confidence real
+                    )
+                    ON CONFLICT (citing_id, ref_index) DO UPDATE SET
+                      raw_text = excluded.raw_text,
+                      parsed = excluded.parsed,
+                      target_id = excluded.target_id,
+                      target_url = excluded.target_url,
+                      resolved_id = coalesce(excluded.resolved_id, open_index.record_references.resolved_id),
+                      relation = excluded.relation,
+                      extractor = excluded.extractor,
+                      match_method = coalesce(excluded.match_method, open_index.record_references.match_method),
+                      confidence = excluded.confidence,
+                      extracted_at = now()
+                    """,
+                    [Jsonb(ref_payload)],
                 )
-                ON CONFLICT (citing_key, cited_id, relation) DO UPDATE SET
-                  citing_id = excluded.citing_id,
-                  same_group = excluded.same_group,
-                  confidence = greatest(open_index.citations.confidence, excluded.confidence),
-                  cited_at = coalesce(excluded.cited_at, open_index.citations.cited_at)
-                """,
-                [Jsonb(cit_payload)],
-            )
+                if cit_payload:
+                    cur.execute(
+                        """
+                        INSERT INTO open_index.citations
+                          (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
+                        SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at
+                        FROM jsonb_to_recordset(%s::jsonb) AS x(
+                          citing_key text, citing_id text, citing_source text, cited_id text, relation text,
+                          same_group boolean, extractor text, confidence real, context text, cited_at date
+                        )
+                        ON CONFLICT (citing_key, cited_id, relation) DO UPDATE SET
+                          citing_id = excluded.citing_id,
+                          same_group = excluded.same_group,
+                          confidence = greatest(open_index.citations.confidence, excluded.confidence),
+                          cited_at = coalesce(excluded.cited_at, open_index.citations.cited_at)
+                        """,
+                        [Jsonb(cit_payload)],
+                    )
+            break
+        except (psycopg.OperationalError, psycopg.errors.ReadOnlySqlTransaction):
+            store.reset()
+            if attempt == 2:
+                raise
+            time.sleep(1.5 * (attempt + 1))
     return len(ref_payload), len(cit_payload)
 
 
@@ -1303,9 +1350,19 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
         raw_years = [int(y) for y in YEAR_RE.findall(raw_text or "")]
         latest_year = max(raw_years) if raw_years else None
         cands = [(s, rid) for s, rid in resolver.title_candidates(f"{title_str} {raw_text}", raw_year=latest_year, top=3) if rid != citing_id]
+        # For ambiguous multi-paper OpenAI Math family references (e.g. lean/docs/385.md), include family siblings as candidates.
+        if (target_id == "github/openai__math" or "openai" in (raw_text or "").lower()) and (fm := OAI_FAMILY_RE.search(raw_text or "")):
+            fam = fm[1] or fm[2]
+            existing = {rid for _, rid in cands}
+            for h in resolver.oai_by_family.get(fam, []):
+                if h != citing_id and h not in existing and len(cands) < 5:
+                    cands.append((0.60, h))
+                    existing.add(h)
         if not cands:
             continue
-        sig = target_id if (target_id and target_id != "github/openai__math") else norm_title(title_str or raw_text[:160])[:90]
+        # Never collapse distinct citations inside a multi-project GitHub repo purely on target_id.
+        use_tid = bool(target_id and not target_id.startswith("github/"))
+        sig = target_id if use_tid else norm_title(title_str or raw_text[:160])[:90]
         ckey = (sig, tuple(rid for _, rid in cands))
         clusters[ckey].append((citing_id, ref_index, relation, extractor))
         cluster_rep.setdefault(ckey, (citing_id, raw_text, cands))
@@ -1322,20 +1379,24 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
         members = clusters[ckey]
         key = f"c{idx_k}:{rep_citing}"
         meta_by_key[key] = (members, {rid for _, rid in cands})
+        cand_objs = []
+        for _, rid in cands:
+            info = resolver.by_id[rid]
+            obj = {
+                "id": rid,
+                "source": info["source"],
+                "title": info["title"],
+                "authors": info["authors"][:120],
+                "published": str(info["published"] or ""),
+            }
+            if info["abstract"] and (OWNER_REPO_RE.match((info["title"] or "").strip()) or len((info["title"] or "").split()) <= 4):
+                obj["abstract"] = info["abstract"][:180]
+            cand_objs.append(obj)
         items.append({
             "key": key,
             "citing_id": rep_citing,
             "raw_text": rep_raw[:450],
-            "candidates": [
-                {
-                    "id": rid,
-                    "source": resolver.by_id[rid]["source"],
-                    "title": resolver.by_id[rid]["title"],
-                    "authors": resolver.by_id[rid]["authors"][:120],
-                    "published": str(resolver.by_id[rid]["published"] or ""),
-                }
-                for _, rid in cands
-            ],
+            "candidates": cand_objs,
         })
 
     total_member_refs = sum(len(clusters[k]) for k in ordered_keys)

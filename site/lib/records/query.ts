@@ -43,6 +43,7 @@ export const QUERY_FIELDS: Record<string, string> = {
 	'ti au abs all': 'title, author, abstract, every text field (a bare word searches all)',
 	cat: 'arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes',
 	'source category origin family id': 'exact values, e.g. source:openai-math id:app/APP-260923-0000',
+	'cites cited_by': 'records citing or cited by a record id',
 	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
 	published: 'published:[2026-10-01 TO *], published:2026-09',
 };
@@ -137,7 +138,7 @@ function date(s: string, end: boolean): string | null {
 
 
 // The fields suggested when a query uses an unknown one.
-export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'is', 'published'].sort();
+export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'is', 'published', 'cites', 'cited_by'].sort();
 
 /** Compiles a parsed query to SQL over the records table, aliased r. A subclass adds fields of its own by
  * overriding leaf (lib/posts/log.ts does, for the log's events). */
@@ -193,6 +194,8 @@ export class Compiler {
 			return `lower(r.domain) LIKE ${this.p('%' + v.toLowerCase() + '%')}`;
 		}
 		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
+		if (f === 'cites') return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id = r.id AND c.cited_id = ${this.p(v)})`;
+		if (f === 'cited_by') return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.citing_key = ${this.p(v)})`;
 		if (f === 'is') {
 			const flag = IS_FLAGS[v.toLowerCase()];
 			if (!flag) throw new QueryError(`unknown flag is:${v}`, `Use ${Object.keys(IS_FLAGS).map((k) => 'is:' + k).join(', ')}.`);
@@ -257,8 +260,8 @@ const recent = (days: number): Ranked => (where) => ({
 	cold: 'NOT EXISTS (SELECT 1 FROM hot WHERE hot.id = r.id)',
 });
 
-// Filtered inline (index records_mentioned) rather than as a CTE, which can scan every record of a broad
-// filter while the table has no statistics.
+// Filtered inline (partial indexes records_cited / records_mentioned) rather than as a CTE, which can scan every
+// record of a broad filter while the table has no statistics.
 const cited: Ranked = (where) => ({
 	hot: `SELECT r.*, r.citations_count AS points FROM open_index.records r WHERE r.citations_count > 0 AND ${where}`,
 	cold: 'r.citations_count <= 0',

@@ -14,6 +14,7 @@ Reject (`resolved_id: null`) in all of these cases:
 - **Original paper vs. Lean formalization:** when `raw_text` cites an original mathematics paper (e.g. a journal article or arXiv preprint by Tao or Burgin et al.) and the candidate has `source: "palomar"` or `source: "lean"`, return `null` UNLESS `raw_text` explicitly references the formalization, Lean repository, Palomar ID, or the formalizer's name.
 - **Keyword overlap on different papers:** sharing generic terms (e.g. "matrix multiplication", "discrete logarithms", "hypergraph removal") is not a match when the specific claim or title differs.
 - **Different part of a multi-part series:** Part I and Part IV of the same author's series are distinct works; match only the specific part named.
+- **Umbrella repository vs. single PR/theorem:** when `raw_text` cites a large multi-project repository in general (e.g. `google-deepmind/formal-conjectures` or `openai/math`) or a different file/PR/problem inside it, do NOT match it to a single formalization record from that repository unless the citation specifically refers to that same theorem, problem, or PR (check the candidate `abstract` if provided).
 - **Third-party review or audit vs. the original manuscript:** a review/referee report written by another group evaluating a manuscript is NOT the manuscript itself (return `null`).
 
 Provide a `reason` of at most 15 words justifying the match or rejection.

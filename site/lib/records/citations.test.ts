@@ -2,8 +2,8 @@
 import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
-import { get, search } from './query.ts';
-import { citationsOf, shortAuthors } from './citations.ts';
+import { get, QUERY_HELP, search } from './query.ts';
+import { citationsOf, externalCitingUrl, shortAuthors } from './citations.ts';
 import { load, type Item } from './load.ts';
 import { migratedDb } from '#lib/testing.ts';
 
@@ -67,15 +67,35 @@ describe('citations schema and sorting', () => {
 		const onlyCited = await search(db, 'is:cited', { sort: 'cited' });
 		assert.equal(onlyCited.total, 2);
 
-		// citationsOf returns incoming and outgoing edges with authors for record page rendering.
+		// cites:<id> and cited_by:<id> query citation graph neighbors.
+		const citingHex = await search(db, 'cites:hexagon/2612.03822');
+		assert.deepEqual(citingHex.results.map((r) => r.id).sort(), ['hexagon/2612.04969', 'palomar/PALOMAR-2026-12-20-000113']);
+		const citedByPal = await search(db, 'cited_by:palomar/PALOMAR-2026-12-20-000113');
+		assert.deepEqual(citedByPal.results.map((r) => r.id).sort(), ['hexagon/2612.03822', 'openai-math/Example-Result']);
+		assert.ok(QUERY_HELP.length <= 700, `QUERY_HELP length ${QUERY_HELP.length} exceeds 700`);
+
+		// citationsOf returns deduplicated incoming and outgoing edges with authors and exact totals for record page rendering.
 		const hexCits = await citationsOf(db, 'hexagon/2612.03822');
-		assert.equal(hexCits.citedBy.length, 4);
+		assert.equal(hexCits.citedBy.length, 3);
+		assert.equal(hexCits.totalCitedBy, 3);
+		assert.equal(hexCits.independentCitedBy, 3);
+		assert.equal(hexCits.totalCites, 0);
+		assert.equal(hexCits.citedBy.find((c) => c.citing_id === 'palomar/PALOMAR-2026-12-20-000113')?.relation, 'formalizes');
 		assert.equal(hexCits.citedBy.find((c) => c.citing_id === 'hexagon/2612.04969')?.authors, 'B. Researcher');
 		assert.equal(hexCits.cites.length, 0);
 		const palCits = await citationsOf(db, 'palomar/PALOMAR-2026-12-20-000113');
-		assert.equal(palCits.cites.length, 3);
+		assert.equal(palCits.cites.length, 2);
+		assert.equal(palCits.totalCites, 2);
 		assert.equal(palCits.cites[0].cited_id, 'hexagon/2612.03822');
+		assert.equal(palCits.cites[0].relation, 'formalizes');
 		assert.equal(palCits.cites[0].authors, 'A.-A. Le Blanc');
+
+		// externalCitingUrl formats external citing keys across arxiv, doi, hexagon, zenodo, and raw URLs.
+		assert.equal(externalCitingUrl('arxiv/2612.99999'), 'https://arxiv.org/abs/2612.99999');
+		assert.equal(externalCitingUrl('doi/10.5281__zenodo.12345'), 'https://doi.org/10.5281/zenodo.12345');
+		assert.equal(externalCitingUrl('hexagon/2612.00001'), 'https://hexagonmath.org/abs/2612.00001');
+		assert.equal(externalCitingUrl('zenodo/12345'), 'https://zenodo.org/records/12345');
+		assert.equal(externalCitingUrl('https://example.org/paper'), 'https://example.org/paper');
 
 		// Deleting a citing record keeps the citation edge (citing_id becomes NULL, citing_key stays).
 		await db.query("DELETE FROM open_index.records WHERE id = 'hexagon/2612.04969'");

@@ -26,6 +26,9 @@ export type OutgoingCitation = {
 export type RecordCitations = {
 	citedBy: IncomingCitation[];
 	cites: OutgoingCitation[];
+	totalCitedBy: number;
+	independentCitedBy: number;
+	totalCites: number;
 };
 
 const MAX_SHOWN = 50;
@@ -37,29 +40,69 @@ export function shortAuthors(authors: string | null | undefined, max = 3): strin
 	return names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} et al.`;
 }
 
-/** Incoming ("cited by") and outgoing ("references in index") citations for a record. */
+/** Canonical external URL for an unindexed citing_key (<prefix>/<suffix> or URL). */
+export function externalCitingUrl(key: string): string {
+	if (/^https?:\/\//i.test(key)) return key;
+	if (key.startsWith('arxiv/')) return `https://arxiv.org/abs/${key.slice(6)}`;
+	if (key.startsWith('doi/')) return `https://doi.org/${key.slice(4).replaceAll('__', '/')}`;
+	if (key.startsWith('hexagon/')) return `https://hexagonmath.org/abs/${key.slice(8)}`;
+	if (key.startsWith('zenodo/')) return `https://zenodo.org/records/${key.slice(7)}`;
+	return `https://doi.org/${key}`;
+}
+
+/** Incoming ("cited by") and outgoing ("references in index") citations for a record, deduplicated per citing/cited work with exact totals. */
 export async function citationsOf(db: Db, id: string): Promise<RecordCitations> {
-	const [incoming, outgoing] = await Promise.all([
+	const [incoming, outgoing, inCounts, outCount] = await Promise.all([
 		db.query<IncomingCitation>(
-			`SELECT c.citing_key, c.citing_id, c.citing_source, r.title, coalesce(r.authors, '') AS authors,
-			        c.relation, c.same_group, to_char(c.cited_at, 'YYYY-MM-DD') AS cited_at, c.context
-			 FROM open_index.citations c
-			 LEFT JOIN open_index.records r ON r.id = c.citing_id
-			 WHERE c.cited_id = $1
-			 ORDER BY c.same_group ASC, c.cited_at DESC NULLS LAST, c.citing_key
+			`SELECT citing_key, citing_id, citing_source, title, authors, relation, same_group, cited_at, context
+			 FROM (
+			   SELECT DISTINCT ON (c.citing_key)
+			          c.citing_key, c.citing_id, c.citing_source, r.title, coalesce(r.authors, '') AS authors,
+			          c.relation, c.same_group,
+			          coalesce(c.cited_at, r.published) AS sort_date,
+			          to_char(coalesce(c.cited_at, r.published), 'YYYY-MM-DD') AS cited_at, c.context
+			   FROM open_index.citations c
+			   LEFT JOIN open_index.records r ON r.id = c.citing_id
+			   WHERE c.cited_id = $1
+			   ORDER BY c.citing_key, c.same_group ASC, (c.relation = 'cites') ASC, coalesce(c.cited_at, r.published) DESC NULLS LAST
+			 ) dedup
+			 ORDER BY same_group ASC, sort_date DESC NULLS LAST, citing_key
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
 		db.query<OutgoingCitation>(
-			`SELECT c.cited_id, r.source, r.title, coalesce(r.authors, '') AS authors,
-			        c.relation, c.same_group, to_char(r.published, 'YYYY-MM-DD') AS published
-			 FROM open_index.citations c
-			 JOIN open_index.records r ON r.id = c.cited_id
-			 WHERE c.citing_id = $1
-			 ORDER BY (r.source IN ('arxiv', 'doi')) ASC, r.published DESC NULLS LAST, c.cited_id
+			`SELECT cited_id, source, title, authors, relation, same_group, published
+			 FROM (
+			   SELECT DISTINCT ON (c.cited_id)
+			          c.cited_id, r.source, r.title, coalesce(r.authors, '') AS authors,
+			          c.relation, c.same_group, r.published AS sort_date,
+			          to_char(r.published, 'YYYY-MM-DD') AS published
+			   FROM open_index.citations c
+			   JOIN open_index.records r ON r.id = c.cited_id
+			   WHERE c.citing_id = $1
+			   ORDER BY c.cited_id, (c.relation = 'cites') ASC
+			 ) dedup
+			 ORDER BY (source IN ('arxiv', 'doi')) ASC, sort_date DESC NULLS LAST, cited_id
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
+		db.query<{ total: number; indep: number }>(
+			`SELECT count(DISTINCT citing_key)::int AS total,
+			        count(DISTINCT citing_key) FILTER (WHERE NOT same_group)::int AS indep
+			 FROM open_index.citations WHERE cited_id = $1`,
+			[id],
+		),
+		db.query<{ total: number }>(
+			`SELECT count(DISTINCT c.cited_id)::int AS total FROM open_index.citations c
+			 JOIN open_index.records r ON r.id = c.cited_id WHERE c.citing_id = $1`,
+			[id],
+		),
 	]);
-	return { citedBy: incoming.rows, cites: outgoing.rows };
+	return {
+		citedBy: incoming.rows,
+		cites: outgoing.rows,
+		totalCitedBy: Number(inCounts.rows[0]?.total ?? 0),
+		independentCitedBy: Number(inCounts.rows[0]?.indep ?? 0),
+		totalCites: Number(outCount.rows[0]?.total ?? 0),
+	};
 }

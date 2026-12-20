@@ -13,8 +13,9 @@ import citation_common as CC
 import repo_parsers as RP
 
 VALID_MISSION_KINDS = frozenset({"reproduction", "certification", "formalization", "benchmark", "research"})
-DISCREPANCY_SEVERITY_TAGS = frozenset({"s2", "s3", "s4"})
-DISCREPANCY_REASON_TAGS = frozenset({"convention", "formula", "labels", "convergence"})
+DISCREPANCY_REASON_TAGS = frozenset({"convention", "formula", "labels", "convergence", "parameters"})
+SEVERITY_TAG_RE = re.compile(r"^s([1-5])$", re.I)
+CONFIDENCE_TAG_RE = re.compile(r"^c([1-5])$", re.I)
 ARXIV_HINT_RE = re.compile(r"(?:arxiv[_:-]?|/)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 ARXIV_PREFIX_RE = re.compile(r"\b(\d{4})-")
 MEASUREMENT_PLACEHOLDER_RE = re.compile(r"\{measurement:([A-Za-z0-9_-]+)(?:\.(local|paper))?\}")
@@ -63,6 +64,40 @@ def _clean_markdown(text: Any, measurements: Any = None, limit: int = 0) -> str:
     s = re.sub(r"\[([^\]]+)\]\[[^\]]+\]", r"\1", s)
     s = s.replace("`", "").replace("**", "")
     return _clean(s, limit)
+
+
+def _first_sentence(text: str, limit: int = 90) -> str:
+    """Returns the concise leading hardware/summary clause without breaking on Fig./Eq. abbreviations."""
+    s = _clean(text)
+    if not s:
+        return ""
+    if " · " in s:
+        head = s.split(" · ", 1)[0].strip()
+        if head:
+            return _clean(head, limit)
+    m = re.match(r"^(.+?(?<!\bFig)(?<!\bFigs)(?<!\bEq)(?<!\bEqs)(?<!\bSec)(?<!\bRef)(?<!\bvs)[.!?])(?:\s+|$)", s)
+    first = m[1] if m else s
+    return _clean(first, limit)
+
+
+def _extract_scores(tags: set[str]) -> tuple[int | None, int | None]:
+    sevs = [int(m[1]) for t in tags if (m := SEVERITY_TAG_RE.match(t))]
+    confs = [int(m[1]) for t in tags if (m := CONFIDENCE_TAG_RE.match(t))]
+    return (max(sevs) if sevs else None, max(confs) if confs else None)
+
+
+def _merge_score(a: tuple[int | None, int | None], b: tuple[int | None, int | None]) -> tuple[int | None, int | None]:
+    sa, ca = a
+    sb, cb = b
+    if sb is None:
+        if sa is None and cb is not None and (ca is None or cb > ca):
+            return (None, cb)
+        return (sa, ca)
+    if sa is None or sb > sa:
+        return (sb, cb)
+    if sb == sa and cb is not None and (ca is None or cb > ca):
+        return (sa, cb)
+    return (sa, ca)
 
 
 def _resolve_repo_url(link: str, owner_repo: str, branch: str) -> str:
@@ -250,30 +285,49 @@ def parse_benchmark_paper_yaml(
         (m.get("compute") for m in methods if isinstance(m, dict) and str(m.get("compute") or "").strip()),
         doc.get("compute") or "",
     )
-    compute_summary = _clean_markdown(compute_raw, doc.get("measurements"), 160)
+    compute_summary = _first_sentence(_clean_markdown(compute_raw, doc.get("measurements")), 90)
     def _base_ref(raw: Any) -> str:
         return re.sub(r"\(.*$", "", str(raw or "")).strip().lower()
 
-    raw_discrepancies: list[tuple[dict[str, str], set[str]]] = []
+    raw_notes: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
     for n in notes:
         if not isinstance(n, dict):
             continue
-        ntags = {str(t).strip().lower() for t in (n.get("tags") or []) if t}
-        if (ntags & DISCREPANCY_SEVERITY_TAGS) or (ntags & DISCREPANCY_REASON_TAGS):
+        own_tags = {str(t).strip().lower() for t in (n.get("tags") or []) if t}
+        own_refs = {_base_ref(r) for r in (n.get("refs") or []) if _base_ref(r)}
+        own_score = _extract_scores(own_tags)
+        parts_info: list[tuple[tuple[int | None, int | None], set[str], set[str]]] = []
+        all_tags = set(own_tags)
+        for part in (n.get("parts") or []):
+            if not isinstance(part, dict):
+                continue
+            ptags_part = {str(t).strip().lower() for t in (part.get("tags") or []) if t}
+            prefs_part = {_base_ref(r) for r in (part.get("refs") or []) if _base_ref(r)}
+            all_tags.update(ptags_part)
+            parts_info.append((_extract_scores(ptags_part), ptags_part, prefs_part))
+        any_score = own_score
+        for pscore, _, _ in parts_info:
+            any_score = _merge_score(any_score, pscore)
+        if any_score[0] is not None or any_score[1] is not None or (all_tags & DISCREPANCY_REASON_TAGS):
             nid = _clean(n.get("id"), 120)
             ntitle = _clean(n.get("note") or n.get("title") or nid, 120)
             if ntitle and ntitle not in seen_titles:
                 seen_titles.add(ntitle)
-                entry: dict[str, str] = {"title": ntitle}
+                base_entry: dict[str, Any] = {"title": ntitle}
                 if nid:
-                    entry["id"] = nid
+                    base_entry["id"] = nid
                 if base_site and cat_slug and nid:
-                    entry["url"] = f"{artifact_url}#{nid}"
+                    base_entry["url"] = f"{artifact_url}#{nid}"
                 elif artifact_url:
-                    entry["url"] = artifact_url
-                nrefs = {_base_ref(r) for r in (n.get("refs") or []) if _base_ref(r)}
-                raw_discrepancies.append((entry, nrefs))
+                    base_entry["url"] = artifact_url
+                raw_notes.append({
+                    "entry": base_entry,
+                    "own_score": own_score,
+                    "own_tags": own_tags,
+                    "own_refs": own_refs,
+                    "parts": parts_info,
+                })
 
     paper_ref_sets: list[set[str]] = []
     for p in doc["papers"]:
@@ -309,30 +363,122 @@ def parse_benchmark_paper_yaml(
         arxiv_ids.append(tid)
 
         comp = _clean(_expand_measurements(str(p.get("comparison") or ""), doc.get("measurements")), 90)
-        cov_detail = _clean(_expand_measurements(str(p.get("coverage") or ""), doc.get("measurements")), 180)
-        coverage = f"{comp}: {cov_detail}"[:240] if comp and cov_detail else (comp or cov_detail)[:240]
+        cov_detail = _clean(_expand_measurements(str(p.get("coverage") or ""), doc.get("measurements")), 240)
+        coverage = comp[:160] if comp else _first_sentence(cov_detail, 120)
+        paper_anchor = _clean(p.get("anchor"), 160)
+        paper_artifact_url = (
+            f"{artifact_url}#{paper_anchor}"
+            if base_site and cat_slug and paper_anchor
+            else artifact_url
+        )
 
         if "full" in ptags:
             outcome = "reproduced"
+            paper_status = "full"
         elif "unconfirmed" in ptags:
             outcome = "discrepancy"
+            paper_status = "unconfirmed"
+        elif "calculated" in ptags:
+            outcome = "partial"
+            paper_status = "calculated"
         else:
             outcome = "partial"
+            paper_status = "partial"
 
-        paper_discrepancies: list[dict[str, str]] = []
-        if outcome == "discrepancy" and raw_discrepancies:
+        # Scope notes and part-level scores strictly to the paper owning their refs on multi-paper pages.
+        non_theory_count = sum(
+            1
+            for pp in doc["papers"]
+            if isinstance(pp, dict) and "theory-paper" not in {str(t).strip().lower() for t in (pp.get("tags") or []) if t}
+        )
+        matched_notes: list[dict[str, Any]] = []
+        if raw_notes:
             my_refs = paper_ref_sets[idx]
-            if len(doc["papers"]) > 1 and my_refs:
-                paper_discrepancies = [
-                    entry for entry, nrefs in raw_discrepancies
-                    if (nrefs & my_refs) or not (nrefs & all_paper_refs)
-                ]
-            if not paper_discrepancies:
-                paper_discrepancies = [entry for entry, _ in raw_discrepancies]
+            for rn in raw_notes:
+                own_refs = rn["own_refs"]
+                parts_info = rn["parts"]
+                if non_theory_count > 1:
+                    if all_paper_refs:
+                        own_matches = bool(my_refs and (own_refs & my_refs)) or (
+                            outcome == "discrepancy" and not (own_refs & all_paper_refs) and (not parts_info or bool(own_refs))
+                        )
+                        matching_parts = [
+                            (pscore, ptags_part)
+                            for pscore, ptags_part, prefs_part in parts_info
+                            if (my_refs and (prefs_part & my_refs))
+                            or (not prefs_part and own_matches)
+                            or (outcome == "discrepancy" and prefs_part and not (prefs_part & all_paper_refs))
+                        ]
+                        if not own_matches and not matching_parts:
+                            continue
+                        # Combine own score (when note applies to this paper or inherited by matching parts) + matching part scores only.
+                        eff_score = rn["own_score"] if (own_matches or matching_parts) else (None, None)
+                        eff_tags = set(rn["own_tags"]) if (own_matches or matching_parts) else set()
+                        for pscore, ptags_part in matching_parts:
+                            eff_score = _merge_score(eff_score, pscore)
+                            eff_tags.update(ptags_part)
+                    elif outcome == "discrepancy":
+                        eff_score = rn["own_score"]
+                        eff_tags = set(rn["own_tags"])
+                        for pscore, ptags_part, _ in parts_info:
+                            eff_score = _merge_score(eff_score, pscore)
+                            eff_tags.update(ptags_part)
+                    else:
+                        continue
+                else:
+                    eff_score = rn["own_score"]
+                    eff_tags = set(rn["own_tags"])
+                    for pscore, ptags_part, _ in parts_info:
+                        eff_score = _merge_score(eff_score, pscore)
+                        eff_tags.update(ptags_part)
 
-        discrepancy = "; ".join(d["title"] for d in paper_discrepancies[:4])[:480] if paper_discrepancies else ""
+                if eff_score[0] is None and eff_score[1] is None and not (eff_tags & DISCREPANCY_REASON_TAGS):
+                    continue
+                entry = dict(rn["entry"])
+                if eff_score[0] is not None:
+                    entry["severity"] = eff_score[0]
+                if eff_score[1] is not None:
+                    entry["confidence"] = eff_score[1]
+                matched_notes.append(entry)
+
+        scored_notes = [
+            e for e in matched_notes
+            if e.get("severity") is not None or e.get("confidence") is not None
+        ]
+        scored_notes.sort(key=lambda e: (int(e.get("severity") or 0), int(e.get("confidence") or 0)), reverse=True)
+        unscored_notes = [
+            e for e in matched_notes
+            if e.get("severity") is None and e.get("confidence") is None
+        ]
+        if outcome == "discrepancy":
+            paper_discrepancies = scored_notes + unscored_notes
+        else:
+            paper_discrepancies = scored_notes
+
+        max_severity = int(scored_notes[0]["severity"]) if scored_notes and scored_notes[0].get("severity") is not None else None
+        max_confidence = int(scored_notes[0]["confidence"]) if scored_notes and scored_notes[0].get("confidence") is not None else None
+
+        def _fmt_disc(d: dict[str, Any]) -> str:
+            s_val, c_val = d.get("severity"), d.get("confidence")
+            if s_val and c_val:
+                return f"[S{s_val}/C{c_val}] {d['title']}"
+            if s_val:
+                return f"[S{s_val}] {d['title']}"
+            return str(d["title"])
+
+        discrepancy = "; ".join(_fmt_disc(d) for d in paper_discrepancies[:3])[:480] if paper_discrepancies else ""
         verified = audit_verdict == "passed" or ("full" in ptags and audit_verdict != "findings")
-        metrics: dict[str, Any] = {"tags": sorted(ptags), "page": f"{cat_slug}/{stem}" if cat_slug else stem}
+        metrics: dict[str, Any] = {
+            "tags": sorted(ptags),
+            "paper_status": paper_status,
+            "page": f"{cat_slug}/{stem}" if cat_slug else stem,
+        }
+        if cov_detail:
+            metrics["summary"] = cov_detail
+        if max_severity is not None:
+            metrics["max_severity"] = max_severity
+        if max_confidence is not None:
+            metrics["max_confidence"] = max_confidence
         if audit_meta:
             metrics["audit"] = audit_meta
         if paper_discrepancies:
@@ -342,7 +488,7 @@ def parse_benchmark_paper_yaml(
             "target_id": tid,
             "source_record_id": citing_id,
             "library_id": citing_id,
-            "artifact_url": artifact_url,
+            "artifact_url": paper_artifact_url,
             "coverage": coverage,
             "outcome": outcome,
             "discrepancy": discrepancy,
@@ -355,19 +501,19 @@ def parse_benchmark_paper_yaml(
         refs.append({
             "citing_id": citing_id,
             "ref_index": len(refs),
-            "raw_text": f"Benchmark reproduction of {tid} ({coverage or outcome}) {artifact_url}".strip()[:1200],
+            "raw_text": f"Benchmark reproduction of {tid} ({coverage or outcome}) {paper_artifact_url}".strip()[:1200],
             "parsed": {
                 "paper": tid,
                 "coverage": coverage,
                 "outcome": outcome,
                 **({"discrepancy": discrepancy} if discrepancy else {}),
-                "evidence_url": artifact_url,
+                "evidence_url": paper_artifact_url,
             },
             "target_id": tid,
-            "target_url": f"https://arxiv.org/abs/{aid}" if aid else artifact_url,
+            "target_url": f"https://arxiv.org/abs/{aid}" if aid else paper_artifact_url,
             "relation": "reproduces",
             "extractor": "benchmark_yaml",
-            "evidence_url": artifact_url,
+            "evidence_url": paper_artifact_url,
         })
 
     # Map possible queue.yml `page:` slugs (stem, slug, nav_title slug, tokens) to this file's arXiv IDs.

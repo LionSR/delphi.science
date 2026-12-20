@@ -85,22 +85,59 @@ class TestMissions(unittest.TestCase):
         ])
         self.assertIn("Peak heights and widths in Fig. 5", reports[0]["discrepancy"])
         self.assertEqual(reports[0]["artifact_url"], "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/")
+        self.assertEqual(reports[0]["coverage"], "Figs. 1–13")
+        self.assertEqual(reports[0]["metrics"]["paper_status"], "unconfirmed")
+        self.assertEqual(reports[0]["metrics"]["max_severity"], 3)
+        self.assertEqual(reports[0]["metrics"]["max_confidence"], 4)
         self.assertEqual(reports[0]["metrics"]["discrepancies"], [
             {
                 "id": "note-peak-heights",
                 "title": "Peak heights and widths in Fig. 5",
                 "url": "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights",
+                "severity": 3,
+                "confidence": 4,
             },
             {
                 "id": "note-variance-minima",
                 "title": "Variance minima in Figs. 6 and 7",
                 "url": "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-variance-minima",
+                "severity": 2,
+                "confidence": 3,
             },
         ])
         self.assertNotIn("discrepancies", reports[1]["metrics"])
         self.assertTrue(all(r["relation"] == "reproduces" for r in refs))
 
-        # Multi-paper benchmark pages scope each discrepancy note to the paper owning its refs.
+        # Single-paper full/partial records also preserve severity & confidence scores (e.g. S5/C5 findings).
+        scored_partial_yml = """
+        papers:
+          - arxiv: 1907.04837v2
+            tags: [partial]
+            anchor: fig-6-response
+            comparison: Figs. 2–6
+        notes:
+          - id: note-zero-mom
+            note: Density response at zero momentum
+            tags: [s5, c5, parameters]
+          - id: note-norm
+            note: Normalization of the zero-momentum pair
+            tags: [s3, c5, convention]
+        """
+        sp_reps, _, _ = M.parse_benchmark_paper_yaml(
+            scored_partial_yml,
+            "docs/benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.yml",
+            citing_id="github/LionSR__gaussianx",
+            owner_repo="LionSR/gaussianx",
+            site_url="https://sirui-lu.com/gaussianx",
+        )
+        self.assertEqual(sp_reps[0]["outcome"], "partial")
+        self.assertEqual(sp_reps[0]["artifact_url"], "https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/guaita_2019_bose_hubbard/#fig-6-response")
+        self.assertEqual(sp_reps[0]["metrics"]["max_severity"], 5)
+        self.assertEqual(sp_reps[0]["metrics"]["max_confidence"], 5)
+        self.assertEqual([(d["severity"], d["confidence"]) for d in sp_reps[0]["metrics"]["discrepancies"]], [(5, 5), (3, 5)])
+
+        # Multi-paper benchmark pages scope each discrepancy note and part-level score to the paper owning its refs,
+        # and preserve unscored reason-tagged findings after scored findings on unconfirmed papers.
         multi_yml = """
         papers:
           - arxiv: 1705.06673v3
@@ -108,6 +145,7 @@ class TestMissions(unittest.TestCase):
             comparison: PRL Fig. 1
             references:
               prl-fig1: S0.F1
+              prl-eq2: S0.E2
           - arxiv: 1705.06677v3
             tags: [unconfirmed]
             comparison: PRA Fig. 4
@@ -116,12 +154,21 @@ class TestMissions(unittest.TestCase):
         notes:
           - id: note-prl-offset
             note: Offset in PRL Fig. 1
-            tags: [s3, c4]
+            tags: [s2, c3]
             refs: [prl-fig1(a)]
-          - id: note-pra-cut
-            note: Cut contributions in PRA Fig. 4
-            tags: [s3, c4]
-            refs: [pra-fig4(d,e)]
+          - id: note-prl-formula
+            note: Sign convention in PRL Eq. (2)
+            tags: [formula]
+            refs: [prl-eq2]
+          - id: note-shared-parts
+            note: Cross-paper comparison
+            parts:
+              - key: prl
+                refs: [prl-fig1]
+                tags: [s1, c2]
+              - key: pra
+                refs: [pra-fig4(d,e)]
+                tags: [s5, c5]
         """
         multi_reps, _, _ = M.parse_benchmark_paper_yaml(
             multi_yml,
@@ -130,8 +177,20 @@ class TestMissions(unittest.TestCase):
             owner_repo="LionSR/gaussianx",
             site_url="https://sirui-lu.com/gaussianx",
         )
-        self.assertEqual([d["id"] for d in multi_reps[0]["metrics"]["discrepancies"]], ["note-prl-offset"])
-        self.assertEqual([d["id"] for d in multi_reps[1]["metrics"]["discrepancies"]], ["note-pra-cut"])
+        # Paper 0 gets S2/C3 (and S1/C2 from its own part, NOT S5/C5 from paper 1's part) plus the unscored formula note last.
+        self.assertEqual(multi_reps[0]["metrics"]["max_severity"], 2)
+        self.assertEqual(multi_reps[0]["metrics"]["max_confidence"], 3)
+        self.assertEqual([d["id"] for d in multi_reps[0]["metrics"]["discrepancies"]], [
+            "note-prl-offset",
+            "note-shared-parts",
+            "note-prl-formula",
+        ])
+        self.assertEqual(multi_reps[0]["metrics"]["discrepancies"][1]["severity"], 1)
+        self.assertNotIn("severity", multi_reps[0]["metrics"]["discrepancies"][2])
+        # Paper 1 gets S5/C5 strictly from its own part.
+        self.assertEqual(multi_reps[1]["metrics"]["max_severity"], 5)
+        self.assertEqual(multi_reps[1]["metrics"]["max_confidence"], 5)
+        self.assertEqual([d["id"] for d in multi_reps[1]["metrics"]["discrepancies"]], ["note-shared-parts"])
 
         queue_yml = """
         title: Reproduction queue

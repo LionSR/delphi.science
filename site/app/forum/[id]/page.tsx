@@ -31,8 +31,9 @@ type Ctx = { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: s
 export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
 	const t = await topicById(Number((await params).id));
 	// The same page as JSON and as text, and its posts as a feed.
-	return t ? { title: t.title, alternates: { types: { 'application/json': `/api/v1/forum/${t.id}`, 'text/plain': `/forum/${t.id}.txt`,
-		'application/atom+xml': `/log.atom?path=forum/${t.id}` } } } : {};
+	return t ? { title: t.title, description: `Research discussion and technical answers on ${t.title}.`, alternates: { canonical: `/forum/${t.id}`,
+		types: { 'application/json': `/api/v1/forum/${t.id}`, 'text/plain': `/forum/${t.id}.txt`,
+		'application/atom+xml': `/log.atom?path=forum/${t.id}` } }, robots: { index: true, follow: true } } : {};
 }
 
 type Names = Map<string, PublicName>;

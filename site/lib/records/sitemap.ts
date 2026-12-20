@@ -1,10 +1,11 @@
 // The sitemap index at /sitemap.xml and its files at /sitemap/<n>.xml, records split by id. Plain route
 // handlers, because Next.js's generateSitemaps cannot serve an index at /sitemap.xml.
 import type { Db } from '#lib/db.ts';
+import { DOCUMENT } from '#lib/api/cache.ts';
 import { recordPath } from '#lib/view.ts';
 
 export const MAX_URLS = 50_000;
-export const PAGES = ['', '/about', '/connect', '/missions', '/prompts', '/keys']; // the site's own pages, in the first file
+export const PAGES = ['', '/ai-papers', '/about', '/authors', '/missions', '/connect', '/prompts', '/keys']; // the site's own pages, in the first file
 export const RECORDS_PER_FILE = MAX_URLS - 1_000; // leaves room for PAGES
 
 type Url = { loc: string; lastmod?: string };
@@ -38,4 +39,4 @@ export const sitemapIndex = (site: string, files: number) =>
 	`${XML}<sitemapindex ${NS}>\n${Array.from({ length: files }, (_, n) => entry('sitemap', { loc: `${site}/sitemap/${n}.xml` })).join('\n')}\n</sitemapindex>\n`;
 
 export const xmlResponse = (body: string) =>
-	new Response(body, { headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=0, must-revalidate' } });
+	new Response(body, { headers: { 'Content-Type': 'application/xml; charset=utf-8', ...DOCUMENT } });

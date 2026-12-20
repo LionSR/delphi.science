@@ -42,5 +42,5 @@ export function useDb(db?: unknown) {
 	else cache.openIndexDb = Promise.resolve(db);
 }
 
-/** Lets tests import route modules: outside Next, Node finds 'next/server' only by its file name. */
-export const allowRouteImports = () => registerHooks({ resolve: (name, ctx, next) => next(name === 'next/server' ? 'next/server.js' : name, ctx) });
+/** Lets tests import route modules: outside Next, Node finds these entry points only by their file names. */
+export const allowRouteImports = () => registerHooks({ resolve: (name, ctx, next) => next(name === 'next/server' || name === 'next/cache' ? `${name}.js` : name, ctx) });

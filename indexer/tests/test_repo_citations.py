@@ -136,6 +136,11 @@ preferred-citation:
         for cat in ("dududuguo/Awesome-lean4", "leanprover/reservoir-index", "ricfulop/mit-cba-gigalean", "SorryDB/sorrydb-data"):
             self.assertTrue(RC.is_catalog_repo(cat), cat)
         self.assertFalse(RC.is_catalog_repo("AxiomMath/AreaLaw2D", "NOTICE"))
+        # Strict NOTICE filename guard must reject prose files containing "noticed".
+        for good_notice in ("NOTICE", "NOTICE.md", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.md", "LICENSES/leanpool-NOTICE.txt"):
+            self.assertTrue(RC.is_notice_path(good_notice), good_notice)
+        for bad_notice in ("Underrated repos noticed by Superstars.md", "README.md", "notes/unnoticed.txt"):
+            self.assertFalse(RC.is_notice_path(bad_notice), bad_notice)
 
     def test_same_group_handles_short_surnames_and_github_owners(self) -> None:
         res = C.Resolver([
@@ -230,6 +235,19 @@ preferred-citation:
         self.assertEqual(set(by_key), {"github/Kuprel__physics-lean", "github/LionSR__NPTEnt", "github/AxiomMath__AreaLaw2D"})
         self.assertFalse(by_key["github/Kuprel__physics-lean"]["same_group"])
         self.assertEqual(by_key["github/Kuprel__physics-lean"]["relation"], "uses")
+
+        # Generic repo names ("analysis") must require the full "owner/repo" slug in title/abstract.
+        with mock.patch.object(C, "cached_json", side_effect=lambda url, *a, **k: {
+            "results": [
+                {"title": "Modern functional analysis notes", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.77777"}, "authorships": [{"author": {"display_name": "Jane Doe"}}], "publication_date": "2026-12-10", "abstract_inverted_index": {"analysis": [0]}},
+                {"title": "Formalizing teorth/analysis in Lean", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.77778"}, "authorships": [{"author": {"display_name": "John Doe"}}], "publication_date": "2026-12-11", "abstract_inverted_index": {"teorth/analysis": [0]}},
+            ]
+        }):
+            gen_edges = RC.discover_openalex_and_zenodo(
+                "github/teorth__analysis", "teorth/analysis", res,
+                repo_created="2026-01-01", use_openalex=True, use_zenodo=False,
+            )
+        self.assertEqual([e["citing_key"] for e in gen_edges], ["arxiv/2612.77778"])
         self.assertTrue(by_key["github/LionSR__NPTEnt"]["same_group"])
         self.assertEqual(by_key["github/AxiomMath__AreaLaw2D"]["relation"], "adapts")
 
@@ -387,14 +405,22 @@ class TestZenodoCiters(unittest.TestCase):
         self.assertTrue(RC.in_zenodo_citer_class(yes))
         self.assertTrue(RC.in_zenodo_citer_class({**yes, "domain": "math.AP", "title": "Navier-Stokes and the mass gap"}))
         self.assertTrue(RC.in_zenodo_citer_class({"domain": "math-ph", "published": "2026-05-01", "title": "Formalization of QFT"}))
+        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "SU(2) Yang--Mills lattice gauge theory"}))
+        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "Autonomous formalisation of finite-dimensional quantum mechanics"}))
+        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "Spectral-Gap Bounds for Purity Loss"}))
+        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "Formally Verifying Quantum Phase Estimation Circuits"}))
+        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "Formal Verification of Quantum Ancilla Safety"}))
+        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "A formally verified proof of critical connectivity"}))
+        self.assertTrue(RC.in_zenodo_citer_class({**yes, "domain": "math.HO", "title": "An environment for proof assistants"}))
         self.assertFalse(RC.in_zenodo_citer_class({**yes, "domain": "cs.AI", "title": "Choir autoformalization"}))
         self.assertFalse(RC.in_zenodo_citer_class({**yes, "title": "A note on operator algebras"}))
         self.assertFalse(RC.in_zenodo_citer_class({**yes, "published": "2024-01-01"}))
         self.assertFalse(RC.in_zenodo_citer_class({"domain": "quant-ph", "published": "2026-05-01", "title": "A formalism for open systems"}))
+        self.assertFalse(RC.in_zenodo_citer_class({**yes, "title": "Lowest eigenvalues and formally self-adjoint operators"}))
 
     def test_openalex_ids_skip_uncited_arxiv_works(self) -> None:
         def fake(url: str) -> dict[str, object]:
-            self.assertIn("10.48550%2Farxiv.2611.11049", url)
+            self.assertIn("10.48550/arxiv.2611.11049", url)
             return {"results": [
                 {"id": "https://openalex.org/W1", "doi": "https://doi.org/10.48550/arxiv.2611.11049", "cited_by_count": 6},
                 {"id": "https://openalex.org/W2", "doi": "https://doi.org/10.48550/arxiv.2601.00001", "cited_by_count": 0},
@@ -405,7 +431,7 @@ class TestZenodoCiters(unittest.TestCase):
 
     def test_zenodo_cite_pages_continue_while_the_count_is_short(self) -> None:
         def fake(url: str) -> dict[str, object]:
-            if "cursor=%2A" in url:
+            if "cursor=*" in url:
                 return {"meta": {"count": 2, "next_cursor": "MORE"}, "results": [{"id": "https://openalex.org/W1"}]}
             self.assertIn("cursor=MORE", url)
             return {"meta": {"count": 2}, "results": [{"id": "https://openalex.org/W2"}]}
@@ -513,6 +539,7 @@ class TestZenodoCiters(unittest.TestCase):
         import index as IDX
 
         raw_items = [
+            # 1-to-1 pair: should consolidate into github/teorth__pfr with verified, formalizes, better title/authors, and same_as.
             {
                 "id": "github/teorth__pfr", "source": "github", "category": "library",
                 "url": "https://github.com/teorth/pfr", "repo": "https://github.com/teorth/pfr",
@@ -526,6 +553,7 @@ class TestZenodoCiters(unittest.TestCase):
                 "authors": ["Terence Tao", "Timothy Gowers"], "verified": True, "formalized": True,
                 "formalizes": [{"identifier": "arXiv:2311.05762"}], "published": "2026-09-06",
             },
+            # Multi-theorem repo: must keep host repo + both distinct Palomar entries, cross-linked via formalized_by.
             {
                 "id": "github/sthubbar__goldbach-lean", "source": "github", "category": "library",
                 "url": "https://github.com/sthubbar/goldbach-lean", "repo": "https://github.com/sthubbar/goldbach-lean",
@@ -543,6 +571,7 @@ class TestZenodoCiters(unittest.TestCase):
                 "repo": "https://github.com/sthubbar/goldbach-lean",
                 "title": "Pomerance's explicit Polya-Vinogradov inequality", "verified": True,
             },
+            # Exact descriptive-title Palomar duplicate revision: keep newest with same_as.
             {
                 "id": "palomar/PALOMAR-2026-12-15-000070", "source": "palomar", "category": "research",
                 "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-15-000070",
@@ -559,6 +588,7 @@ class TestZenodoCiters(unittest.TestCase):
                 "summary": "A Lean 4 formalization of percolation on random triangulations.",
                 "published": "2026-12-13", "verified": True,
             },
+            # Monorepo host + subpath lean/* entry: keep both and cross-link via formalized_by.
             {
                 "id": "github/anthropics__formal-math", "source": "github", "category": "library",
                 "url": "https://github.com/anthropics/formal-math", "repo": "https://github.com/anthropics/formal-math",
@@ -581,17 +611,21 @@ class TestZenodoCiters(unittest.TestCase):
         self.assertEqual(pfr["authors"], ["Terence Tao", "Timothy Gowers"])
         self.assertEqual(pfr["same_as"], ["palomar/PALOMAR-2026-09-06-000006"])
         self.assertEqual(pfr["formalizes"][0]["identifier"], "arXiv:2311.05762")
+        # Multi-theorem repo keeps all 3 records and links Palomar theorems on host repo.
         self.assertIn("palomar/PALOMAR-2026-12-18-000038", by_id)
         self.assertIn("palomar/PALOMAR-2026-12-16-000010", by_id)
-        self.assertEqual(len(by_id["github/sthubbar__goldbach-lean"]["formalized_by"]), 2)
+        host = by_id["github/sthubbar__goldbach-lean"]
+        self.assertEqual(len(host["formalized_by"]), 2)
+        # Palomar exact revision duplicate keeps newest with same_as.
         self.assertIn("palomar/PALOMAR-2026-12-15-000070", by_id)
         self.assertNotIn("palomar/PALOMAR-2026-12-13-000004", by_id)
         self.assertEqual(by_id["palomar/PALOMAR-2026-12-15-000070"]["same_as"], ["palomar/PALOMAR-2026-12-13-000004"])
+        # Monorepo subpath lean/* cross-linked onto host github/* without collapsing.
         self.assertIn("lean/anthropics__formal-math__lattices", by_id)
         self.assertEqual(by_id["github/anthropics__formal-math"]["formalized_by"][0]["id"], "lean/anthropics__formal-math__lattices")
 
     def test_is_notice_path_strict_filter(self) -> None:
-        for ok in ("NOTICE", "NOTICE.md", "NOTICE.txt", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.txt", "projects/lean/pdeatlas-b/NOTICE", "LICENSES/leanpool-NOTICE.txt", "ATTRIBUTION.md"):
+        for ok in ("NOTICE", "NOTICE.md", "NOTICE.txt", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.txt", "projects/lean/pdeatlas-b/NOTICE", "ATTRIBUTION.md"):
             self.assertTrue(RC.is_notice_path(ok), ok)
         for bad in (
             "Underrated repos noticed by Superstars.md",
@@ -600,24 +634,6 @@ class TestZenodoCiters(unittest.TestCase):
             "README.md",
         ):
             self.assertFalse(RC.is_notice_path(bad), bad)
-
-    def test_generic_repo_name_requires_full_slug_on_openalex(self) -> None:
-        res = C.Resolver([])
-        res.by_id["github/teorth__analysis"] = {
-            "id": "github/teorth__analysis", "source": "github", "title": "Analysis",
-            "authors": "Terence Tao", "surnames": {"tao"}, "full_names": {"terence tao"},
-        }
-        with mock.patch.object(C, "cached_json", side_effect=lambda url, *a, **k: {
-            "results": [
-                {"title": "Modern functional analysis notes", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.77777"}, "authorships": [{"author": {"display_name": "Jane Doe"}}], "publication_date": "2026-12-10", "abstract_inverted_index": {"analysis": [0]}},
-                {"title": "Formalizing teorth/analysis in Lean", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.77778"}, "authorships": [{"author": {"display_name": "John Doe"}}], "publication_date": "2026-12-11", "abstract_inverted_index": {"teorth/analysis": [0]}},
-            ]
-        }):
-            gen_edges = RC.discover_openalex_and_zenodo(
-                "github/teorth__analysis", "teorth/analysis", res,
-                repo_created="2026-01-01", use_openalex=True, use_zenodo=False,
-            )
-        self.assertEqual([e["citing_key"] for e in gen_edges], ["arxiv/2612.77778"])
 
 
 if __name__ == "__main__":

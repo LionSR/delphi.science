@@ -66,6 +66,12 @@ class Detect(unittest.TestCase):
         "PALOMAR-2026-10-23-000018": ("palomar", "PALOMAR-2026-10-23-000018"),
         "https://oqp.iqoqi.oeaw.ac.at/undistillability-implies-ppt/?ref=example": ("iqoqi-oqp", "undistillability-implies-ppt"),
         "https://qiqc-op.com/problem/op_39721600d81c6992/": ("qiqc", "op_39721600d81c6992"),
+        "https://jgmcm.github.io/problems/#problem-042": ("physics-open-problems", "042"),
+        "https://openrsi.foundation/openrsi-physics/#commons/p/PC-254": ("physics-commons", "PC-000254"),
+        "https://openrsi.foundation/openrsi-physics/#task-fermion-encoding-lattice-v2": ("physics-commons", "fermion-encoding-lattice-v2"),
+        "PC-254": ("physics-commons", "PC-000254"),
+        "https://openquantumproblems.com/p/B1": ("open-quantum-problems", "B1"),
+        "https://web.math.princeton.edu/~aizenman/OpenProblems_MathPhys/9901.HeisenbergFerr.html": ("iamp", "9901.HeisenbergFerr"),
         "https://github.com/google-deepmind/formal-conjectures/blob/main/FormalConjectures/Kourovka/1_40.lean": ("formal-conjectures", "Kourovka__1_40"),
         "https://github.com/google-research/google-research/blob/master/cogentic_research_papers/logrank_conjecture/paper.pdf": ("cogentic", "logrank_conjecture"),
         "https://github.com/google-research/google-research": ("github", "google-research__google-research"),
@@ -244,6 +250,28 @@ class Aggregated(unittest.TestCase):
         self.assertEqual(index.one_per_problem([ours, other, lean]), [other, lean])
         self.assertEqual(lean["problem"]["status"], "solved")
 
+    def test_exact_full_statements_merge_conservatively_and_keep_both_sources_evidence(self) -> None:
+        statement = "Let G be a graph.\n\nProve that x > 0."
+        preferred = {"id": "physics-commons/PC-000001", "source": "physics-commons", "title": "Preferred", "problem": {
+            "statement": statement, "status": "open", "checked": "2026-12-19", "evidence": "E3",
+            "references": [{"title": "New status", "url": "https://e.org/new"}],
+        }}
+        duplicate = {"id": "physics-open-problems/001", "source": "physics-open-problems", "title": "Another title", "problem": {
+            "statement": "Let G be a graph. Prove that x > 0.", "status": "solved", "checked": "2026-07-20", "evidence": "provisional literature assessment",
+            "references": [{"title": "Original", "url": "https://e.org/old"}], "related": ["physics-open-problems/002"],
+        }}
+        different_case = {"id": "physics-open-problems/003", "source": "physics-open-problems", "problem": {"statement": statement.replace(" G ", " g ")}}
+        different_claim = {"id": "physics-open-problems/004", "source": "physics-open-problems", "problem": {"statement": statement.replace(">", "<")}}
+        truncated = {"id": "unsolvedmath/A", "source": "unsolvedmath", "summary": "Let G be a graph. Prove that x > 0.…", "problem": {"status": "open"}}
+        kept = index.one_per_problem([duplicate, different_case, different_claim, truncated, preferred])
+        self.assertEqual([it["id"] for it in kept], ["physics-open-problems/003", "physics-open-problems/004", "unsolvedmath/A", "physics-commons/PC-000001"])
+        p = preferred["problem"]
+        self.assertEqual((p["statement"], p["status"], p["checked"]), (statement, "open", "2026-12-19"), 'the newest dated status wins')
+        self.assertEqual(p["same_as"], ["physics-open-problems/001"])
+        self.assertEqual(p["evidence"], "E3; provisional literature assessment")
+        self.assertEqual([r["title"] for r in p["references"]], ["New status", "Original"])
+        self.assertEqual(p["related"], ["physics-open-problems/002"])
+
 
 class IqoqiOpenProblems(unittest.TestCase):
     @staticmethod
@@ -302,6 +330,159 @@ class IqoqiOpenProblems(unittest.TestCase):
         self.pages[S.IqoqiOqp.HOME + "/open-quantum-problems"] = "<html>Service unavailable</html>"
         with patch.object(S, "get_text", side_effect=self.pages.__getitem__), self.assertRaises(S.SourceError):
             self.source.fetch("test-open")
+
+
+class PhysicsSources(unittest.TestCase):
+    def test_physics_open_problems_keeps_the_full_statement_and_refreshes_status(self) -> None:
+        row = {
+            "id": "001", "status": "open", "title": "A lattice gap", "area": "Quantum lattice systems",
+            "tags": ["spectral gap"], "crossReferences": ["002"],
+            "statusChecked": "20 July 2026 — provisional literature assessment; see README.txt.",
+            "problem": "For every even L, prove a uniform gap Δ > 0.", "verificationTarget": "An explicit positive Δ.",
+            "references": [{"number": "1", "citation": "A. Author, arXiv:2606.03836 (2026)."}],
+        }
+        src = S.PhysicsOpenProblems()
+        with patch.object(S, "get_text", return_value="window.PHYSICS_OPEN_PROBLEMS = " + json.dumps([row]) + ";"):
+            entries = list(src.harvest(None, 10))
+            self.assertEqual(src.fetch("001"), entries[0])
+        e = entries[0]
+        self.assertEqual((e["url"], e["domain"], e["license"]), ("https://jgmcm.github.io/problems/#problem-001", "Quantum lattice systems", "CC-BY-4.0"))
+        self.assertEqual(e["problem"]["statement"], row["problem"])
+        self.assertEqual(e["problem"]["checked"], "2026-07-20")
+        self.assertEqual(e["problem"]["evidence"], "provisional literature assessment")
+        self.assertEqual(e["problem"]["target"], "An explicit positive Δ.")
+        self.assertEqual(e["problem"]["references"], [{"title": "A. Author, arXiv:2606.03836 (2026).", "url": "https://arxiv.org/abs/2606.03836", "role": "reference"}])
+        self.assertEqual(e["problem"]["related"], ["physics-open-problems/002"])
+        row["status"] = "solved"
+        with patch.object(S, "get_text", return_value="window.PHYSICS_OPEN_PROBLEMS = " + json.dumps([row]) + ";"):
+            updated = S.PhysicsOpenProblems().refetch(e)
+        self.assertEqual(index.rid(updated), index.rid(e))
+        self.assertEqual(updated["problem"]["status"], "solved")
+
+    def test_physics_commons_separates_aliases_checkers_and_benchmark_status(self) -> None:
+        founding = {
+            "generated": "2026-12-19T10:00:00Z", "count": 1, "fields": [{"key": "quantum_information", "name": "Quantum information"}],
+            "redirects": {"PC-000144": "PC-000002"},
+            "problems": [{
+                "id": "PC-000002", "no": 2, "title": "A canonical question", "statement": "Prove that x > 0.",
+                "field": "quantum_information", "status": "disputed", "year": 2004, "evidence": "E3", "checked": "2026-12-19",
+                "verification": "lean", "still_open": "Which proof applies to the general case?",
+                "still_open_source": {"url": "https://arxiv.org/abs/2609.00620", "locator": "Abstract"},
+                "sources": [{"title": "The question", "url": "https://arxiv.org/abs/quant-ph/0403025", "role": "posed", "year": 2004}],
+            }],
+        }
+        own = {
+            "data_generated": "2026-12-18", "count": 1, "problems": [{
+                "no": 4, "id": "lattice-task", "title": "A benchmark task", "statement": "Construct an encoding with weight at most 4.",
+                "field": "Quantum simulation", "status": "open", "goal": "Give a valid encoding.", "in_openphysics_bench": True,
+                "page": "#task-lattice-task", "record_sources": [{"cite": "A baseline", "url": "https://arxiv.org/abs/2101.10735"}],
+                "community_solutions": [{"result": "A partial construction.", "status": "AI-checked", "url": "https://github.com/o/r/issues/1", "date": "2026-12-06"}],
+            }],
+        }
+        responses = {S.PhysicsCommons.DATA: founding, S.PhysicsCommons.OWN_DATA: own}
+        src = S.PhysicsCommons()
+        with patch.object(S, "get_json", side_effect=responses.__getitem__):
+            entries = list(src.harvest(None, 10))
+            alias = src.fetch("PC-144")
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(alias["key"], "PC-000002")
+        canonical, task = entries
+        self.assertEqual(canonical["problem"]["status"], "open")
+        self.assertTrue(canonical["problem"]["disputed"])
+        self.assertTrue(index.to_item(canonical)["disputed"])
+        self.assertNotIn("disputed", index.to_item(task))
+        self.assertIn("published claims disagree", canonical["problem"]["evidence"])
+        self.assertEqual(canonical["problem"]["variants"], [{"statement": "Which proof applies to the general case?", "source": "https://arxiv.org/abs/2609.00620"}])
+        self.assertTrue(canonical["formalized"])
+        self.assertEqual((task["key"], task["problem"]["benchmark"], task["problem"]["status"]), ("lattice-task", "OpenPhysics-Bench", "open"))
+        self.assertEqual(task["problem"]["checked"], "2026-12-18")
+        self.assertEqual(task["problem"]["verification"], "checker")
+        self.assertEqual(task["problem"]["references"][-1]["role"], "community result (AI-checked)")
+        newer = {"id": "physics-open-problems/002", "source": "physics-open-problems", "problem": {
+            "statement": canonical["problem"]["statement"], "status": "open", "checked": "2026-12-20",
+        }}
+        merged = index.one_per_problem([index.to_item(canonical), newer])
+        self.assertEqual(len(merged), 1)
+        self.assertNotIn("disputed", merged[0]["problem"], "the newest dated listing clears the older dispute")
+
+
+class AdditionalPhysicsSources(unittest.TestCase):
+    def test_open_quantum_problems_preserves_claims_lean_and_cross_catalogue_links(self) -> None:
+        block = '''  { id: "B1", horizon: "sharp", status: "claimed-solved", reviewedAt: "2026-12-18",
+            title: "Area law", statement: r`Prove a boundary entropy bound $S_A > 0$.`,
+            residual: r`The torus remains open.`, lean: { url: "https://github.com/o/r/blob/main/P.lean", note: "Full claim" },
+            evidence: [{ kind: "preprint", role: "claimed-solution", summary: "A claimed proof", url: "https://arxiv.org/abs/2612.00001", date: "2026-12-18" }],
+            refs: [{ label: "Original question", url: "https://arxiv.org/abs/0808.3773" }],
+            relations: [{ id: "B2", type: "related" }] }'''
+        crossrefs = ['{"catalogue": "QIQCOP Zoo", "title": "Same question", "url": "https://qiqc-op.com/problem/op_308ac6c848756630/"}']
+        e = S.OpenQuantumProblems()._entry(block, {"slug": "many-body", "name": "Quantum many-body theory"}, "2026-12-18", crossrefs)
+        self.assertEqual((e["key"], e["problem"]["status"], e["problem"]["claimed_solved"]), ("B1", "open", True))
+        self.assertEqual(index.to_item(e)["problem"]["status"], "open", 'a claimed solution is not a resolution')
+        self.assertEqual(e["problem"]["statement"], "Prove a boundary entropy bound $S_A > 0$.")
+        self.assertEqual(e["problem"]["variants"], [{"statement": "The torus remains open."}])
+        self.assertEqual(e["problem"]["checked"], "2026-12-18")
+        self.assertEqual(e["formalizations"], ["https://github.com/o/r/blob/main/P.lean"])
+        self.assertEqual(e["problem"]["related"], ["open-quantum-problems/B2", "qiqc/op_308ac6c848756630"])
+        self.assertEqual(e["problem"]["references"][0]["role"], "claimed-solution")
+
+    def test_iamp_keeps_historical_attribution_and_solved_marker_without_a_current_check(self) -> None:
+        listing = "9901.HeisenbergFerr"
+        listing_page = f'''<table><tr><td><a href="{listing}.html">LRO for the Quantum<br>Heisenberg Ferromagnet</a></td>
+            <td>E.H. Lieb</td><td>Jan. 27, 1999.</td></tr></table>'''
+        page = '''<h1>LONG RANGE ORDER FOR THE QUANTUM HEISENBERG MODEL</h1>
+            <h3><i>Contributed by:</i> Elliott H. Lieb (Princeton Univ.), Jan. 27, 1999.</h3>
+            <h3>Abstract Prove long-range order for D &gt; 2.</h3><h3>A. Prove the ferromagnetic case.</h3>
+            <h3>Back to: Open Problem page</h3><h2>Mail comments to:</h2>'''
+        responses = {S.IampArchive.HOME + "OPlist.html": listing_page, S.IampArchive.HOME + listing + ".html": page}
+        with patch.object(S, "get_text", side_effect=responses.__getitem__):
+            e = S.IampArchive().fetch(listing)
+        self.assertEqual((e["title"], e["authors"], e["problem"]["posed"]), ("LRO for the Quantum Heisenberg Ferromagnet", ["E.H. Lieb"], 1999))
+        self.assertEqual(e["problem"]["statement"], "Abstract Prove long-range order for D > 2. A. Prove the ferromagnetic case.")
+        self.assertEqual(e["problem"]["status"], "open")
+        self.assertNotIn("checked", e["problem"])
+        self.assertIn("Historical archive", e["problem"]["evidence"])
+        self.assertIn("solved marker", S.IampArchive()._entry({"key": listing, **e, "title": e["title"], "authors": e["authors"]}, page + '<img src="solved.gif">')["problem"]["evidence"])
+
+    def test_tnlean_announcements_are_claims_and_certified_gaps_is_evidence(self) -> None:
+        src = S.TNLeanProblems()
+        announced = src._entry("model-gap", "A gap", "Uniform gap of the spin-$1$ chain", "Haldane", "Proof announced.", False)
+        self.assertEqual((announced["problem"]["status"], announced["problem"]["claimed_solved"]), ("open", True))
+        self.assertEqual(announced["problem"]["references"][-2]["url"], S.TNLeanProblems.CERTIFICATES)
+        proved = src._entry("peps-07", "PEPS 7", "Approximation on a square grid", "", "Proved in the library on open square grids.", True)
+        self.assertEqual(proved["problem"]["status"], "solved")
+        self.assertNotIn("claimed_solved", proved["problem"])
+        self.assertTrue(proved["formalized"])
+
+
+class SourceFormatDrift(unittest.TestCase):
+    def test_unknown_problem_status_is_rejected(self) -> None:
+        with self.assertRaises(S.SourceError):
+            S.OpenQuantumProblems()._entry('{ id: "B1", status: "perhaps", title: "Changed", statement: r`A question.` }',
+                                           {"slug": "many-body", "name": "Many body"}, "2026-12-18", [])
+        with self.assertRaises(S.SourceError):
+            S.PhysicsOpenProblems()._entry({"id": "001", "status": "perhaps", "title": "Changed", "problem": "A question."})
+
+    def test_incomplete_listings_and_declared_count_mismatches_are_rejected(self) -> None:
+        with patch.object(S, "get_text", return_value='<a href="9901.HeisenbergFerr.html">No table cells</a>'), self.assertRaises(S.SourceError):
+            S.IampArchive()._listings()
+        with patch.object(S, "get_text", return_value="# Questions of Cirac, Garre-Rubio and Pérez-García\n"), self.assertRaises(S.SourceError):
+            S.TNLeanProblems()._catalog()
+        missing = {"problems": [], "count": 1}
+        with patch.object(S, "get_json", return_value=missing), self.assertRaises(S.SourceError):
+            S.PhysicsCommons()._catalog()
+
+    def test_open_quantum_data_must_cover_the_sitemap(self) -> None:
+        # Exercise the final membership check with one active entry and a sitemap that names a second, missing one.
+        src = S.OpenQuantumProblems()
+        block = '  { id: "B1", status: "open", title: "Area law", statement: r`Prove the bound.` }'
+        responses = {
+            f"{src.RAW}/problems.js": 'export const CATEGORIES = [{ slug: "many-body", name: "Many body" }]; export const LITERATURE_UPDATES = [];',
+            f"{src.RAW}/crossrefs.js": "export const CROSSREFS = {};",
+            f"{src.RAW}/cat-many-body.js": block,
+            f"{src.HOME}/sitemap.xml": "<urlset><url><loc>https://openquantumproblems.com/p/B1</loc></url><url><loc>https://openquantumproblems.com/p/B2</loc></url></urlset>",
+        }
+        with patch.object(S, "get_text", side_effect=responses.__getitem__), self.assertRaisesRegex(S.SourceError, "missing=.*B2"):
+            src._catalog()
 
 
 class Licensed(unittest.TestCase):
@@ -420,6 +601,12 @@ class Store(Stored):
             tmp.cleanup()
         self.assertEqual(sorted(store.ids()), ["web/new", "web/old"])
         self.assertEqual(store.get("web/new")[1]["added_by"], "harvest:feed")
+
+    def test_bulk_insert_uses_bounded_batches_and_retry_is_idempotent(self) -> None:
+        entries = [(f"web/b{n}", self.entry(f"b{n}")) for n in range(store.INSERT_BATCH * 2 + 1)]
+        self.assertEqual(store.add_all(entries), len(entries))
+        self.assertEqual(store.add_all(entries), 0)
+        self.assertEqual(len(store.ids()), len(entries))
 
     def test_harvest_query_override_reaches_one_job_and_rejects_ambiguity(self) -> None:
         queries = []

@@ -8,6 +8,7 @@ import { Mail } from '#app/mail.tsx';
 export const metadata = {
 	title: `About · ${NAME}`,
 	description: 'Delphi is an open research index linking papers, code, datasets, and formal proofs with post-publication technical responses and discussion.',
+	alternates: { canonical: '/about' },
 };
 
 export default function About() {

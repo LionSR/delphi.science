@@ -11,10 +11,9 @@ import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
-import { citationsOf, libraryReproductionsOf, type CitationSort } from '#lib/records/citations.ts';
+import { citationsOf, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { forumClaimsByRecordIds, type MissionData } from '#lib/records/missions.ts';
-import { CitesAiInline, RecordCitationsSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-citations.tsx';
-import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
+import { recordAuthorLinks } from '#lib/records/authors.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
@@ -22,34 +21,25 @@ import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
 import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
+import { RecordAuthors } from '#app/record-authors.tsx';
+import { RecordMetrics } from '#app/record-metrics.tsx';
+import { CitesAiInline, RecordCitationsSection } from '#app/record-citations.tsx';
+import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
+import { RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
+import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
+import { JsonLd } from '#app/json-ld.tsx';
+import { recordJsonLd, recordMetadata } from '#lib/records/seo.ts';
 
 export const dynamic = 'force-dynamic';
 
-const record = cache(async (id: string) => get(await db(), id));
-const apiPath = (id: string) => `/api/v1/records/${idPath(id)}`;
+const record = cache(async (id: string) => (await get(await db(), id)) as Item | null);
 
-// Highwire citation_* tags (read by Google Scholar, Zotero and most agents) and schema.org JSON-LD.
 export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 	const id = await recordId(ctx);
 	const r = await record(id);
-	if (!r) return {};
-	const path = recordPath(id);
-	const authors = Array.isArray(r.authors) ? r.authors.map(String) : [];
-	const cite: Record<string, string | string[]> = { citation_title: String(r.title), citation_author: authors,
-		citation_abstract_html_url: `${SITE}${path}` };
-	if (r.published) cite.citation_publication_date = String(r.published).replaceAll('-', '/');
-	if (r.pdf) cite.citation_pdf_url = String(r.pdf);
-	if (r.doi) cite.citation_doi = String(r.doi);
-	return {
-		// A reviewed reception summary describes a discussed record better than its abstract.
-		title: String(r.title), description: reception(r)?.text ?? (String(r.summary ?? '').slice(0, 300) || undefined),
-		// The same page as text, as JSON, and its thread as a feed.
-		alternates: { canonical: path, types: { 'application/json': apiPath(id), 'text/plain': `${path}.txt`,
-			'application/atom+xml': `/log.atom?path=${encodeURIComponent(id)}` } },
-		other: cite,
-	};
+	return r ? recordMetadata(r, id) : {};
 }
 
 export default async function Record(ctx: IdParams & { searchParams: Promise<{ notice?: string; new?: string; csort?: string }> }) {
@@ -60,9 +50,11 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const d = await db();
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
-	const [thread, voters, who, shared, asked, citData, libRepros] = await Promise.all([
-		comments(d, id), votes(d, id), me(), artifacts(d, id), topicsNaming(d, id), citationsOf(d, id, csort),
+	const [thread, voters, who, shared, asked, citData, libRepros, bylines] = await Promise.all([
+		comments(d, id), votes(d, id), me(), artifacts(d, id), topicsNaming(d, id),
+		citationsOf(d, id, csort, (r.external_citations as ExternalCitations | null | undefined) ?? null),
 		r.source === 'github' || r.source === 'app' ? libraryReproductionsOf(d, id) : Promise.resolve([]),
+		recordAuthorLinks(d, [id]),
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
 	const mission = r.mission as MissionData | undefined;
@@ -100,7 +92,8 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const problem = r.problem as Item['problem'];
 	const sameAs = (Array.isArray(r.same_as) ? r.same_as : []) as string[];
 	const formalizedBy = (r.formalized_by ?? []) as NonNullable<Item['formalized_by']>;
-	const formalizes = (r.formalizes ?? []) as NonNullable<Item['formalizes']>, formalizations = (r.formalizations ?? []) as NonNullable<Item['formalizations']>;
+	const formalizes = (r.formalizes ?? []) as NonNullable<Item['formalizes']>;
+	const formalizations = (r.formalizations ?? []) as NonNullable<Item['formalizations']>;
 	// Label for a reception link: its author, site, or host.
 	const cite = (url: string) => {
 		const l = links.find((x) => x.url === url);
@@ -110,19 +103,14 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	// The original work at its upstream site.
 	const from = original(r);
 	const tag = source(r.source);
-	const ld = {
-		'@context': 'https://schema.org', '@type': 'ScholarlyArticle', identifier: id, name: r.title, url: `${SITE}${back}`,
-		sameAs: r.url, datePublished: r.published, abstract: r.summary, about: r.subject, keywords: r.tags,
-		author: Array.isArray(r.authors) ? r.authors.map((name) => ({ '@type': 'Person', name })) : undefined,
-	};
 	return (
 		<article>
-			<script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replaceAll('<', '\\u003c') }} />
+			<JsonLd data={recordJsonLd(r, id, bylines.get(id))} />
 			{notice && <p className="count">{notice}</p>}
 			<header className="record-head">
 				<h1>{tex(r.title)}</h1>
 				{from && <p className="origin">Source: <a className="external" href={from.href} rel="external" title={from.href}>{from.label}</a></p>}
-				{Array.isArray(r.authors) && <p className="authors">{r.authors.join(', ')}</p>}
+				{Array.isArray(r.authors) && <RecordAuthors authors={r.authors} links={bylines.get(id)} />}
 				<p className="meta">
 					{/* The source tag filters the index; it is not a link to the paper. */}
 					<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
@@ -146,26 +134,16 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				</section>
 			)}
 			<div className="record-actions">
-				{Number(r.stars ?? 0) > 0 && (
-					<a className="star-metric" href={String(r.repo || r.url)} rel="external"
-						aria-label={`${Number(r.stars).toLocaleString('en')} GitHub ${Number(r.stars) === 1 ? 'star' : 'stars'}`}
-						title={`${Number(r.stars).toLocaleString('en')} GitHub ${Number(r.stars) === 1 ? 'star' : 'stars'}`}>
-						★ <strong>{Number(r.stars).toLocaleString('en')}</strong> {Number(r.stars) === 1 ? 'star' : 'stars'}
-					</a>
-				)}
-				{(Number(r.citations ?? 0) > 0 || totalCitedBy > 0) && (
-					<a className="cite-metric" href="#citations"
-						aria-label={`Cited by ${Number(r.citations ?? 0)} independent ${Number(r.citations ?? 0) === 1 ? 'work' : 'works'}`}
-						title={`Cited by ${Number(r.citations ?? 0)} independent ${Number(r.citations ?? 0) === 1 ? 'work' : 'works'}`}>
-						Cited by <strong>{Number(r.citations ?? 0).toLocaleString('en')}</strong>
-					</a>
-				)}
-				{externalCitations && externalCitations.count > 0 && (
-					<a className="cite-metric" href={externalCitations.url} rel="external"
-						title={`External scholarly citations indexed by ${externalCitations.source}`}>
-						OpenAlex <strong>{externalCitations.count.toLocaleString('en')}</strong>
-					</a>
-				)}
+				<RecordMetrics
+					stars={Number(r.stars ?? 0)}
+					starsHref={String(r.repo || r.url)}
+					starsExternal
+					showStarUnit
+					citations={Number(r.citations ?? 0)}
+					citationsHref="#citations"
+					showZeroCitations={totalCitedBy > 0}
+					externalCitations={externalCitations}
+				/>
 				<Vote id={id} reactions={r.reactions} mine={mine?.value} back={back} />
 			</div>
 			{voters.length > 0 && (
@@ -182,7 +160,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					))}
 				</ul>
 			)}
-			{r.summary ? <p className="abstract">{tex(r.summary)}</p> : null}
+			{(problem?.statement || r.summary) ? <p className="abstract">{tex(problem?.statement || r.summary)}</p> : null}
 			{(r.pdf || r.repo || r.doi) ? (
 				<p className="meta publication-meta">
 					{r.pdf ? <a href={String(r.pdf)}>PDF</a> : null}
@@ -197,54 +175,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				</p>
 			) : null}
 
-			{problem?.posed_by?.length || problem?.source ? (
-				<p className="meta">
-					{problem.posed_by?.length ? <span>Posed by {problem.posed_by.join(', ')}{problem.posed ? `, ${problem.posed}` : ''}</span> : null}
-					{problem.source ? <a href={problem.source} rel="external">{problem.collection === 'iqoqi-oqp' ? 'Original statement (IQOQI Vienna)' : 'Original statement'}</a> : null}
-				</p>
-			) : null}
-			{sameAs.length > 0 && (
-				<p className="meta">
-					<span>Also indexed as</span>
-					{sameAs.map((other) => {
-						const palId = other.startsWith('palomar/') ? other.slice(8) : '';
-						return palId ? (
-							<a key={other} className="external" href={`https://palomar-registry.org/entry.html?id=${encodeURIComponent(palId)}`} rel="external">
-								{palId} (Palomar)
-							</a>
-						) : <code key={other}>{other}</code>;
-					})}
-				</p>
-			)}
-			{formalizes.length > 0 && (
-				<p className="meta">
-					<span>{r.problem ? 'Posed in' : 'Formalizes'}</span>
-					{formalizes.map((f) => <a key={f.identifier} href={f.record ? recordPath(f.record) : identifierUrl(f.identifier)}>{tex(f.title || f.identifier)}</a>)}
-				</p>
-			)}
-			{formalizedBy.length > 0 && (formalizedBy.length > 8 ? (
-				<details className="panel">
-					<summary>
-						{r.source === 'github' ? `Palomar entries in this repository (${formalizedBy.length})` : `Stated in Lean (${formalizedBy.length})`}
-					</summary>
-					<ul className="voters">
-						{formalizedBy.map((b) => (
-							<li key={b.id}><a href={recordPath(b.id ?? '')}>{tex(b.title ?? b.id ?? '')}</a></li>
-						))}
-					</ul>
-				</details>
-			) : (
-				<p className="meta">
-					<span>{r.source === 'github' ? 'Palomar entries in this repository' : 'Stated in Lean'}</span>
-					{formalizedBy.map((b) => <a key={b.id} href={recordPath(b.id ?? '')}>{tex(b.title ?? b.id ?? '')}</a>)}
-				</p>
-			))}
-			{formalizations.length > 0 && (
-				<p className="meta">
-					<span>{r.problem ? 'Formal proofs of its statements' : 'Lean formalizations'}</span>
-					{formalizations.map((u) => <a key={u} href={u}>{u.replace(/^https?:\/\/(www\.)?/, '').split('/').slice(0, 3).join('/')}</a>)}
-				</p>
-			)}
+			<RecordProblem recordSource={String(r.source)} problem={problem} sameAs={sameAs} formalizes={formalizes} formalizedBy={formalizedBy} formalizations={formalizations} />
 
 			<CitesAiInline recordSource={String(r.source)} cites={cites} />
 

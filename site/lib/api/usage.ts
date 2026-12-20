@@ -27,7 +27,7 @@ const CLIENTS = [...KINDS.keys(), ...TOOLS, 'browser', 'none', 'other'];
 // (api_usage_endpoint_category) does not include them, and adding one takes a migration.
 const UNCOUNTED: readonly string[] = ['editPost', 'deleteSpace', 'removeSpaceMember'];
 const ENDPOINTS = [...operations.filter((o) => !UNCOUNTED.includes(o.operationId)).map(endpointName),
-	'GET /api/v1', 'GET /api/v1/openapi.json', 'GET /llms.txt', 'POST /mcp',
+	'GET /api/v1', 'GET /api/v1/openapi.json', 'GET /llms.txt', 'GET /llms-full.txt', 'GET /ai-papers.txt', 'POST /mcp',
 	'GET /id/{prefix}/{suffix}', 'GET /sitemap.xml', 'GET /sitemap/{file}', 'GET /txt/{id}'];
 const RETENTION_DAYS = 90;
 

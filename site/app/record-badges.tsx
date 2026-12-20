@@ -1,6 +1,7 @@
 // Status pills shared by record cards on / and the header on /r/<prefix>/<suffix>.
 import type { Item } from '#lib/api/schema.ts';
 import type { ReproductionSummary } from '#lib/records/missions.ts';
+import { recordPath } from '#lib/view.ts';
 
 export function RecordBadges({
 	record: r,
@@ -12,9 +13,11 @@ export function RecordBadges({
 	isMission?: boolean;
 }) {
 	const problem = r.problem as Item['problem'];
+	const solution = (r.discussion as Item['discussion'] | undefined)?.find((d) => d.stance === 'solves');
+	const solutionHref = solution?.record ? recordPath(solution.record) : solution?.url;
 	return (
 		<>
-			{problem?.status ? <span className={problem.status === 'solved' ? 'pill muted' : 'pill'}>{problem.status} problem</span> : problem ? <span className="pill muted">problem</span> : null}
+			{problem?.claimed_solved ? <span className="pill warn">claimed solved</span> : problem?.status === 'solved' ? solutionHref ? <a className="pill accent" href={solutionHref} title={solution?.title ? `Solution: ${solution.title}` : 'Open solution'}>Solved!</a> : <span className="pill accent">Solved!</span> : problem?.status ? <span className="pill">{problem.status} problem</span> : problem ? <span className="pill muted">problem</span> : null}
 			{r.category === 'library' && <span className="pill muted">library</span>}
 			{(isMission || Boolean(r.mission)) && <span className="pill accent">mission</span>}
 			{r.origin === 'ai-generated' && <span className="pill muted">AI-generated</span>}

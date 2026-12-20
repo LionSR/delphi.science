@@ -6,12 +6,9 @@ Separated from indexer/citations.py so core citation extraction and resolution s
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import os
 import re
 import sys
-import urllib.parse
 from collections import defaultdict
 from datetime import date as dt_date
 from typing import Any
@@ -65,32 +62,32 @@ def cmd_sync_openalex(args: argparse.Namespace) -> int:
     updated = edges_added = 0
     for i in range(0, len(all_dois), 50):
         chunk = all_dois[i : i + 50]
-        qs = urllib.parse.urlencode({
+        url = CC.openalex_works_url({
             "filter": "doi:" + "|".join(f"https://doi.org/{d}" for d in chunk),
             "per-page": "50", "select": "id,doi,cited_by_count,ids", "mailto": mailto,
         })
-        data = C.cached_json(f"https://api.openalex.org/works?{qs}", "openalex", timeout=20)
+        data = C.cached_json(url, "openalex", timeout=20)
         if not isinstance(data, dict):
             continue
         updates: list[tuple[Any, str]] = []
         citing_payload: list[dict[str, Any]] = []
         for work in data.get("results") or []:
             summary = parse_openalex_work(work)
-            w_doi = str(work.get("doi") or "").strip().removeprefix("https://doi.org/").removeprefix("http://doi.org/").lower()
+            w_doi = CC.normalize_doi(str(work.get("doi") or ""))
             if not summary or w_doi not in doi_to_rids:
                 continue
             for rid in doi_to_rids[w_doi]:
                 updates.append((Jsonb(summary), rid))
                 if not (args.ingest_citing and summary["count"] > 0):
                     continue
-                cqs = urllib.parse.urlencode({
+                curl = CC.openalex_works_url({
                     "filter": f"cites:{summary['id']}",
                     "per-page": str(min(50, args.max_citing_per_work)),
                     "sort": "publication_date:desc",
                     "select": "id,doi,ids,display_name,publication_date,publication_year,authorships",
                     "mailto": mailto,
                 })
-                cdata = C.cached_json(f"https://api.openalex.org/works?{cqs}", "openalex-cites", timeout=20)
+                cdata = C.cached_json(curl, "openalex-cites", timeout=20)
                 for cw in (cdata or {}).get("results") or []:
                     parsed_c = parse_openalex_citing_work(cw)
                     if not parsed_c or parsed_c["citing_key"] == rid:
@@ -279,27 +276,7 @@ def _upsert_promoted_entry(cur: Any, entry: dict[str, Any], item: dict[str, Any]
             store.save(store.Ref(item["id"]), entry)
         except store.Conflict:
             pass
-    rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
-    content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
-    pub = item.get("published") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(item.get("published") or "")) else None
-    cur.execute(
-        """
-        INSERT INTO open_index.records
-          (id, source, url, title, authors, abstract, tags, subject, division, domain, published,
-           category, origin, family, agent_ready, formalized, verified, withdrawn, gone, record, content_hash)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (id) DO NOTHING
-        """,
-        [
-            item["id"], item["source"], item["url"], item["title"],
-            "; ".join(item.get("authors") or []), item.get("summary") or "",
-            " ".join(item.get("tags") or []), item.get("subject") or "", item.get("division") or "",
-            item.get("domain") or "", pub, item.get("category") or "research", item.get("origin") or "",
-            item.get("family") or "", bool(item.get("agent_ready")), bool(item.get("formalized")),
-            bool(item.get("verified")), bool(item.get("withdrawn")), bool(item.get("gone")),
-            Jsonb(item), content_hash,
-        ],
-    )
+    store.upsert_record(cur, item)
 
 
 def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:

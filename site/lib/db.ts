@@ -16,10 +16,18 @@ export const migrations = (dir: string) => readdirSync(dir).filter((f) => f.ends
 	.map((name) => ({ name, sql: readFileSync(join(dir, name), 'utf8') }));
 const BUILD = '../dist/index.json';
 
+/** Keep one pooled connection per Vercel function instance; concurrent invocations use separate instances. */
+export const postgresOptions = (env = process.env) => ({
+	prepare: false,
+	max: env.VERCEL ? 1 : 5,
+	idle_timeout: 20,
+	max_lifetime: 60 * 10,
+});
+
 async function open(): Promise<Db> {
 	if (process.env.DATABASE_URL) {
 		const { default: postgres } = await import('postgres');
-		const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 5 });
+		const sql = postgres(process.env.DATABASE_URL, postgresOptions());
 		const queryOn = (conn: typeof sql): Db['query'] =>
 			async (text, params = []) => ({ rows: (await conn.unsafe(text, params as never[])) as never[] });
 		return {
@@ -27,6 +35,9 @@ async function open(): Promise<Db> {
 			// Wrapped in an object so sql.begin does not unwrap a returned array.
 			transaction: async (run) => (await sql.begin(async (tx) => ({ value: await run({ query: queryOn(tx) }) }))).value,
 		};
+	}
+	if (process.env.NODE_ENV === 'production') {
+		throw new Error('DATABASE_URL must point to the Supabase transaction pooler in production.');
 	}
 	const { PGlite } = await import('@electric-sql/pglite');
 	const { vector } = await import('@electric-sql/pglite/vector');

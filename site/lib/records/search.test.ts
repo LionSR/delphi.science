@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
-import { compile, get, parse, search } from './query.ts';
+import { compact, compile, get, parse, search } from './query.ts';
 import { load, type Item } from './load.ts';
 import { agentKeys, createAgentKey, createSession, revokeKey, voterFromKey } from '#lib/accounts/keys.ts';
 import { unvote, vote as actualVote } from './votes.ts';
@@ -61,6 +61,20 @@ describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' },
 		assert.ok((await search(db, 'au:claude')).results.some((x) => String(x.title).startsWith('Zeta23')));
 		assert.ok((await search(db, '"zero-free"')).total >= 1);
 		assert.ok((await search(db, 'lattice*')).total >= r.total);
+	});
+
+	test('compact SQL selection preserves the response in every ranking mode', async () => {
+		for (const sort of ['relevance', 'newest', 'cited', 'stars']) {
+			const options = { sort, limit: 3 } as const;
+			const full = await search(db, 'ti:lattice', { ...options, fields: 'full' });
+			const shortened = await search(db, 'ti:lattice', options);
+			assert.deepEqual(shortened.results, full.results.map((record) => ({ ...compact(record), links: record.links })), sort);
+			for (const record of shortened.results) {
+				assert.equal('abstract' in record, false);
+				assert.equal('discussion' in record, false);
+				assert.equal('external_citations' in record, false);
+			}
+		}
 	});
 
 	test('votes: up or down, an emoji, a note; one per voter; never on your own repo', async () => {

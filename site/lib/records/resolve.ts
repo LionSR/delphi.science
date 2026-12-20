@@ -65,7 +65,8 @@ const BOOKKEEPING = new Set(['key', 'added', 'added_by', 'refreshed']);
 export function itemOf(e: Entry): Item {
 	const fields = Object.fromEntries(Object.entries(e).filter(([k]) => !BOOKKEEPING.has(k)));
 	const out = dropEmpty({ id: `${e.source}/${e.key}`, ...fields, tags: e.tags && [...new Set(e.tags)].slice(0, 10),
-		published: e.published || e.added, category: e.source === 'github' || e.source === 'lean' ? 'library' : 'research', ...subject(e.domain ?? '') });
+		published: e.published || e.added, category: e.source === 'github' || e.source === 'lean' ? 'library' : 'research',
+		disputed: e.problem?.disputed || undefined, ...subject(e.domain ?? '') });
 	check('Record', out, out.id);
 	return out;
 }

@@ -42,6 +42,7 @@ jobs:
           python3 indexer/tests/test_index.py
           python3 indexer/tests/test_candidates.py
           python3 indexer/tests/test_citations.py
+          python3 indexer/tests/test_crossref_authors.py
           python3 indexer/tests/test_repo_citations.py
           python3 indexer/tests/test_arxiv_citations.py
           python3 indexer/tests/test_x_candidates.py

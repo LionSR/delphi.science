@@ -12,6 +12,7 @@ import { accept, startTopic, topicQuery, topics, topicsNaming } from './forum.ts
 import { log } from './log.ts';
 import { addMember, createSpace, MAX_INVITED_AT_OPENING, members, mySpaces, namesRecord, openQuestions, spacesOn, topicsNamed } from './spaces.ts';
 import { FORUM } from './visibility.ts';
+import { get, search } from '#lib/records/query.ts';
 
 const person = (login: string): Voter => ({ login, agent: '' });
 const alice = person('alice'), bob = person('bob'), eve = person('eve');
@@ -82,6 +83,31 @@ describe('a space that works on a topic', () => {
 		const t = await startTopic(pg, bob, { title: 'A bound toward Andrica', body: 'Does formal-conjectures/Wikipedia__Andrica follow from a gap bound?' });
 		assert.deepEqual(await topicsNaming(pg, 'formal-conjectures/Wikipedia__Andrica'), [{ id: t.id, title: 'A bound toward Andrica', open: true }]);
 		assert.deepEqual(await topicsNaming(pg, 'formal-conjectures/Other'), []);
+	});
+
+	test('an accepted answer solves the problem its question names, and unaccepting restores its source status', async () => {
+		const id = 'formal-conjectures/Working__Solved';
+		await load(pg, [{ id, source: 'formal-conjectures', url: 'https://example.org/working-solved', title: 'A connected open problem', problem: { status: 'open' } }]);
+		const status = async () => ((await get(pg, id))?.problem as { status: string }).status;
+		const t = await startTopic(pg, alice, { title: 'Can the connected problem be settled?', body: `Settle ${id}.` });
+		const answer = await post(pg, { topic: t.id }, bob, { body: 'Yes; the recurrence gives the requested bound.' });
+		assert.equal(await status(), 'open', 'an unaccepted answer changes nothing');
+
+		await accept(pg, t.id, Number(answer.id), alice);
+		assert.equal(await status(), 'solved');
+		assert.deepEqual((await search(pg, `id:${id} is:solved`)).results.map((r) => r.id), [id]);
+		assert.equal((await search(pg, `id:${id} is:open`)).total, 0);
+		assert.deepEqual(await topicsNaming(pg, id), [{ id: t.id, title: t.title, open: false }]);
+		assert.equal((await pg.query<{ status: string }>("SELECT record->'problem'->>'status' AS status FROM open_index.records WHERE id = $1", [id])).rows[0].status, 'open', 'source metadata is unchanged');
+
+		await accept(pg, t.id, Number(answer.id), alice);
+		assert.equal(await status(), 'open');
+		assert.equal((await search(pg, `id:${id} is:solved`)).total, 0);
+
+		const other = await startTopic(pg, alice, { title: 'A different question', body: 'What does the recurrence give?' });
+		const mentionsOnly = await post(pg, { topic: other.id }, bob, { body: `Compare ${id}.` });
+		await accept(pg, other.id, Number(mentionsOnly.id), alice);
+		assert.equal(await status(), 'open', 'a mention in an answer alone does not connect the problem being asked');
 	});
 
 	test('a topic\'s page lists a member\'s spaces that name it, and nobody else\'s', async () => {

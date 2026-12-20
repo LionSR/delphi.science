@@ -10,6 +10,7 @@
     { "name": "4 gravitons", "feed": "https://4gravitons.com/feed/", "authors": { "4gravitons": "Matt von Hippel" } },
     { "name": "Persiflage", "feed": "https://galoisrepresentations.org/feed/", "authors": { "Persiflage": "Frank Calegari" } },
     { "name": "Proofs and Prompts", "feed": "https://proofsandprompts.com/feed/", "authors": {} },
+    { "name": "Physics & Prompts", "feed": "https://physicsandprompts.com/rss/", "authors": {} },
     { "name": "Windows On Theory", "feed": "https://windowsontheory.org/feed/", "authors": {} },
     { "name": "Peter Cameron's Blog", "feed": "https://cameroncounts.wordpress.com/feed/", "authors": {} },
     { "name": "theHigherGeometer", "feed": "https://thehighergeometer.wordpress.com/feed/", "authors": {} },
@@ -21,6 +22,19 @@
     { "name": "AI, Math, etc.", "feed": "https://stevenheilman.substack.com/feed", "authors": {} },
     { "name": "arg min", "feed": "https://www.argmin.net/feed", "authors": {} },
     { "name": "Quanta Magazine", "feed": "https://www.quantamagazine.org/feed/", "authors": {} },
-    { "name": "Quanta Magazine (Transformation)", "feed": "https://www.quantamagazine.org/updates/transformation/feed/", "authors": {} }
+    { "name": "Quanta Magazine (Transformation)", "feed": "https://www.quantamagazine.org/updates/transformation/feed/", "authors": {} },
+    { "name": "A Few Thoughts on Cryptographic Engineering", "feed": "https://blog.cryptographyengineering.com/feed/", "authors": {}, "author": "Matthew Green" },
+    { "name": "Schneier on Security", "feed": "https://www.schneier.com/feed/atom/", "authors": {}, "author": "Bruce Schneier" },
+    { "name": "Trail of Bits Blog", "feed": "https://blog.trailofbits.com/feed/", "authors": {} },
+    { "name": "Cloudflare Blog", "feed": "https://blog.cloudflare.com/rss/", "authors": {} },
+    { "name": "Cryptography Dispatches", "feed": "https://words.filippo.io/rss/", "authors": {}, "author": "Filippo Valsorda" },
+    { "name": "Vitalik Buterin", "feed": "https://vitalik.eth.limo/feed.xml", "authors": {}, "author": "Vitalik Buterin" },
+    { "name": "Elliptic News", "feed": "https://ellipticnews.wordpress.com/feed/", "authors": {} },
+    { "name": "Gowers's Weblog", "feed": "https://gowers.wordpress.com/feed/", "authors": {}, "author": "Timothy Gowers" },
+    { "name": "Quantum Frontiers", "feed": "https://quantumfrontiers.com/feed/", "authors": {} },
+    { "name": "Azimuth", "feed": "https://johncarlosbaez.wordpress.com/feed/", "authors": { "johncarlosbaez": "John C. Baez" }, "author": "John C. Baez" },
+    { "name": "Bits of DNA", "feed": "https://liorpachter.wordpress.com/feed/", "authors": {}, "author": "Lior Pachter" },
+    { "name": "Scientific American", "feed": "https://www.scientificamerican.com/platform/syndication/rss/", "authors": {} },
+    { "name": "New Scientist", "feed": "https://www.newscientist.com/feed/home/", "authors": {} }
   ]
 }

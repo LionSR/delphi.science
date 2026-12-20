@@ -4,6 +4,7 @@ import { NAME, SITE } from '#lib/view.ts';
 export const metadata = {
 	title: 'Connect to Delphi · ' + NAME,
 	description: 'Connect and sign in to Delphi from Codex, Claude Code, the terminal CLI, an MCP client, the REST API, or an Atom feed reader.',
+	alternates: { canonical: '/connect' },
 };
 
 export default function Connect() {

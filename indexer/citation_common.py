@@ -14,6 +14,7 @@ import re
 import subprocess
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -423,6 +424,35 @@ def is_distinctive_repo_name(name: str) -> bool:
     return False
 
 
+def _fold_ascii(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(ch))
+
+
+def normalize_doi(raw: str | None) -> str:
+    """Normalizes a DOI URL/prefix into a canonical lowercase DOI, or '' if invalid."""
+    doi = (raw or "").strip()
+    doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", doi, flags=re.I)
+    doi = re.sub(r"^doi:\s*", "", doi, flags=re.I).rstrip(".,;").lower()
+    return doi if re.match(r"^10\.\d{4,9}/\S+$", doi) else ""
+
+
+def normalize_orcid(raw: str | None) -> str:
+    """Validates ISO 7064 Mod 11-2 checksum and returns canonical https://orcid.org/XXXX-XXXX-XXXX-XXXX, or ''."""
+    value = (raw or "").strip().upper()
+    value = re.sub(r"^HTTPS?://ORCID\.ORG/", "", value)
+    value = re.sub(r"^ORCID:\s*", "", value)
+    compact = value.replace("-", "")
+    if not re.match(r"^\d{15}[\dX]$", compact):
+        return ""
+    total = 0
+    for char in compact[:15]:
+        total = (total + int(char)) * 2
+    check = (12 - total % 11) % 11
+    if compact[-1] != ("X" if check == 10 else str(check)):
+        return ""
+    return f"https://orcid.org/{compact[:4]}-{compact[4:8]}-{compact[8:12]}-{compact[12:]}"
+
+
 def surnames(authors_str: str) -> set[str]:
     out = set()
     for part in (authors_str or "").split(";"):
@@ -430,7 +460,7 @@ def surnames(authors_str: str) -> set[str]:
         if not name or name.lower() in GENERIC_AUTHORS:
             continue
         last = name.split(",", 1)[0].strip() if "," in name else name.split()[-1]
-        last = re.sub(r"[^a-zA-Z-]", "", last).lower()
+        last = re.sub(r"[^a-zA-Z-]", "", _fold_ascii(last)).lower()
         if len(last) >= 2 and last not in GENERIC_AUTHORS and last not in TWO_LETTER_NON_SURNAMES:
             out.add(last)
     return out
@@ -446,7 +476,7 @@ def full_names(authors_str: str) -> set[str]:
         if "," in name:
             last, first = [x.strip() for x in name.split(",", 1)]
             name = f"{first} {last}".strip()
-        norm = re.sub(r"[^a-z]+", " ", name.lower()).strip()
+        norm = re.sub(r"[^a-z]+", " ", _fold_ascii(name).lower()).strip()
         if len(norm.split()) >= 2 and norm not in GENERIC_AUTHORS:
             out.add(norm)
     return out
@@ -582,14 +612,24 @@ def openalex_works_url(params: dict[str, Any]) -> str:
         q.setdefault("mailto", mail)
     if key := os.environ.get("OPENALEX_API_KEY", "").strip():
         q.setdefault("api_key", key)
-    return f"{OPENALEX_WORKS}?" + urllib.parse.urlencode(q)
+    return f"{OPENALEX_WORKS}?" + urllib.parse.urlencode(q, safe=":,|*/")
+
+
+def openalex_work_url(doi: str) -> str:
+    """Builds a single-work OpenAlex DOI lookup URL with mailto/api_key parameters attached."""
+    base = f"{OPENALEX_WORKS}/https://doi.org/{urllib.parse.quote(doi)}"
+    q: dict[str, str] = {}
+    if mail := os.environ.get("OPENALEX_MAILTO", "").strip():
+        q["mailto"] = mail
+    if key := os.environ.get("OPENALEX_API_KEY", "").strip():
+        q["api_key"] = key
+    return f"{base}?{urllib.parse.urlencode(q)}" if q else base
 
 
 def openalex_doi_for_record(rid: str, source: str, doi: str = "") -> str | None:
     """Derives the canonical DOI used to look up a human-indexable Delphi record in OpenAlex."""
-    d = (doi or "").strip().removeprefix("https://doi.org/").removeprefix("http://doi.org/").removeprefix("doi:")
-    if d:
-        return d.lower()
+    if d := normalize_doi(doi):
+        return d
     if source == "doi" and "/" in rid:
         return rid.split("/", 1)[1].replace("__", "/").lower()
     if source == "arxiv" and "/" in rid:
@@ -601,6 +641,47 @@ def openalex_doi_for_record(rid: str, source: str, doi: str = "") -> str | None:
         if zid.isdigit():
             return f"10.5281/zenodo.{zid}"
     return None
+
+
+def unresolved_cited_github_repos(
+    min_cites: int,
+    limit: int,
+    *,
+    exclude_stored: set[str] | None = None,
+    exclude_repos: set[str] | None = None,
+) -> list[tuple[str, int, int]]:
+    """Returns unresolved research GitHub repos cited by >= min_cites distinct works as (owner/repo, n_citing, n_refs)."""
+    try:
+        rows = store.conn().execute(
+            """
+            SELECT target_id, count(distinct citing_id) AS n_citing, count(*) AS n_refs
+            FROM open_index.record_references
+            WHERE resolved_id IS NULL AND target_id LIKE 'github/%%'
+            GROUP BY 1
+            HAVING count(distinct citing_id) >= %s
+            ORDER BY 2 DESC, 3 DESC, 1
+            """,
+            [min_cites],
+        ).fetchall()
+    except Exception:
+        return []
+    stored_low = {s.lower() for s in exclude_stored} if exclude_stored else set()
+    claimed_low = {r.lower() for r in exclude_repos} if exclude_repos else set()
+    out: list[tuple[str, int, int]] = []
+    seen: set[str] = set()
+    for tid, n_cit, n_ref in rows:
+        if stored_low and tid.lower() in stored_low:
+            continue
+        repo = tid[7:].replace("__", "/", 1)
+        if "/" not in repo or repo.lower() in seen or repo.lower() in claimed_low:
+            continue
+        if is_lean_infra(repo) or repo.lower() in DEDICATED_MONOREPOS or is_catalog_repo(repo):
+            continue
+        seen.add(repo.lower())
+        out.append((repo, int(n_cit), int(n_ref)))
+        if len(out) >= limit:
+            break
+    return out
 
 
 def openalex_arxiv_id(work: dict[str, Any]) -> str | None:

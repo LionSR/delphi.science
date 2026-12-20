@@ -188,7 +188,7 @@ export function externalCitingUrl(key: string): string {
 		const parts = key.slice(5).split('__');
 		return parts.length >= 2 ? `https://github.com/${parts[0]}/${parts[1]}` : `https://github.com/${key.slice(5)}`;
 	}
-	if (key.startsWith('palomar/')) return `https://palomar-registry.org/entry.html?id=${key.slice(8)}`;
+	if (key.startsWith('palomar/')) return `https://palomar-registry.org/entry.html?id=${encodeURIComponent(key.slice(8))}`;
 	if (key.startsWith('app/')) return `https://agenticpapers.app/papers/${key.slice(4)}/`;
 	if (key.startsWith('certxiv/')) return `https://certxiv.org/abs/certxiv:${key.slice(8)}`;
 	if (key.startsWith('openalex/')) return `https://openalex.org/${key.slice(9)}`;
@@ -206,7 +206,12 @@ type RawProposal = Omit<CitationProposalSummary, 'id' | 'created_at'> & { id: st
 type RawReproduction = Omit<ReproductionReport, 'id' | 'updated_at'> & { id: string | number; updated_at: string | Date };
 
 /** Incoming/outgoing citations, bucket totals, OpenAlex summary, pending proposals, and reproductions for a record. */
-export async function citationsOf(db: Db, id: string, sort: CitationSort = 'important'): Promise<RecordCitations> {
+export async function citationsOf(
+	db: Db,
+	id: string,
+	sort: CitationSort = 'important',
+	preloadedExternal?: ExternalCitations | null,
+): Promise<RecordCitations> {
 	const incomingOrder = sort === 'newest'
 		? 'eligible DESC, same_group ASC, sort_date DESC NULLS LAST, citing_citations DESC, citing_ext_citations DESC, citing_stars DESC, citing_key'
 		: `eligible DESC, same_group ASC,
@@ -286,10 +291,12 @@ export async function citationsOf(db: Db, id: string, sort: CitationSort = 'impo
 			'SELECT count(*)::int AS total FROM open_index.record_references WHERE citing_id = $1',
 			[id],
 		),
-		db.query<{ external_citations: ExternalCitations | null }>(
-			'SELECT external_citations FROM open_index.records WHERE id = $1',
-			[id],
-		),
+		preloadedExternal !== undefined
+			? Promise.resolve({ rows: [{ external_citations: preloadedExternal }] })
+			: db.query<{ external_citations: ExternalCitations | null }>(
+				'SELECT external_citations FROM open_index.records WHERE id = $1',
+				[id],
+			),
 		db.query<RawProposal>(
 			`SELECT p.id, p.citing_id, r.title AS citing_title, p.cited_id, p.relation, p.evidence_url, p.note,
 			        p.proposed_by, p.agent, p.status, p.verification, p.created_at

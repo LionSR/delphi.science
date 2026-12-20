@@ -18,6 +18,12 @@ const TEXT: Record<string, [column: string, config: string]> = {
 	tag: ['tag_tsv', 'english'],
 };
 const EXACT: Record<string, string> = { source: 'source', src: 'source', category: 'category', origin: 'origin', id: 'id', family: 'family' };
+
+// A public question that names a problem and has an accepted answer settles its served status, not its stored source metadata.
+const SOLVED_IN_FORUM = `EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
+	WHERE t.space_id = 'forum' AND t.accepted_id IS NOT NULL AND m.record_id = r.id)`;
+const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.record->'problem'->>'status' END)`;
+
 const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	formalized: ['r.formalized', 'has a Lean formalization'],
 	verified: ['r.verified', 'Lean checked it at Palomar, or it passed APP verification'],
@@ -27,9 +33,9 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	app: ["r.source = 'app'", 'from agenticpapers.app'],
 	gone: ['r.gone', 'its source no longer serves it'],
 	problem: ["r.record ? 'problem'", 'a research problem or conjecture, not a paper'],
-	// The test for a problem comes first in each, so the partial index records_problem serves them.
-	open: ["(r.record ? 'problem' AND r.record->'problem'->>'status' = 'open')", 'a problem listed as open, with no linked solution'],
-	solved: ["(r.record ? 'problem' AND r.record->'problem'->>'status' = 'solved')", 'a problem listed as solved or settled by a linked solution'],
+	// Keep the problem test first so other records can be excluded before checking their forum links.
+	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'a problem listed as open, with no linked solution or accepted forum answer'],
+	solved: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'solved')`, 'a problem listed as solved or settled by a linked solution or accepted forum answer'],
 	discussed: ['r.discussed > 0', 'has posts or articles about it'],
 	disputed: ['r.disputed', 'a response refutes or questions it'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
@@ -61,10 +67,17 @@ export const SORT_HELP = 'relevance (default with a query), newest (default with
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
 	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
-// The stored record plus its live counts and optional external scholarly citation summary.
+// The stored record plus its live counts, forum-solved problem status, and optional external scholarly citation summary.
 const SERVED = `(r.record - 'stars') || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
 	|| CASE WHEN r.stars > 0 THEN jsonb_build_object('stars', r.stars) ELSE '{}'::jsonb END
+	|| CASE WHEN r.record ? 'problem' AND ${SOLVED_IN_FORUM} THEN jsonb_build_object('problem', r.record->'problem' || jsonb_build_object('status', 'solved')) ELSE '{}'::jsonb END
 	|| CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
+
+const COMPACT_SERVED = `(SELECT coalesce(jsonb_object_agg(field.key, field.value), '{}'::jsonb)
+	FROM jsonb_each(${SERVED}) field
+	WHERE field.key = ANY (ARRAY[${[...COMPACT, 'summary'].map((key) => `'${key}'`).join(', ')}]::text[])
+	AND field.value <> 'null'::jsonb AND field.value <> '""'::jsonb
+	AND field.value <> 'false'::jsonb AND field.value <> '[]'::jsonb)`;
 
 // ---- Parsing ----
 
@@ -251,7 +264,7 @@ export function compact(rec: Record<string, unknown>) {
 	return out;
 }
 
-interface SearchOptions extends PageRequest {
+export interface SearchOptions extends PageRequest {
 	sort?: string;
 	fields?: 'compact' | 'full';
 	embedding?: number[]; // the query's embedding, for hybrid ranking
@@ -282,24 +295,17 @@ const recent = (days: number): Ranked => (where) => ({
 	cold: 'NOT EXISTS (SELECT 1 FROM hot WHERE hot.id = r.id)',
 });
 
-// Filtered inline (partial indexes records_cited / records_mentioned) rather than as a CTE, which can scan every
-// record of a broad filter while the table has no statistics.
-const cited: Ranked = (where) => ({
-	hot: `SELECT r.*, r.citations_count AS points FROM open_index.records r WHERE r.citations_count > 0 AND ${where}`,
-	cold: 'r.citations_count <= 0',
+// Filtered inline (partial indexes records_cited / records_stars / records_mentioned) rather than as a CTE, which
+// can scan every record of a broad filter while the table has no statistics.
+const byColumn = (col: string): Ranked => (where) => ({
+	hot: `SELECT r.*, r.${col} AS points FROM open_index.records r WHERE r.${col} > 0 AND ${where}`,
+	cold: `r.${col} <= 0`,
 });
 
-const starred: Ranked = (where) => ({
-	hot: `SELECT r.*, r.stars AS points FROM open_index.records r WHERE r.stars > 0 AND ${where}`,
-	cold: 'r.stars <= 0',
-});
-
-const mentioned: Ranked = (where) => ({
-	hot: `SELECT r.*, r.mentions_count AS points FROM open_index.records r WHERE r.mentions_count > 0 AND ${where}`,
-	cold: 'r.mentions_count <= 0',
-});
-
-const RANKED: Record<string, Ranked> = { day: recent(1), week: recent(7), month: recent(30), cited, stars: starred, mentions: mentioned };
+const RANKED: Record<string, Ranked> = {
+	day: recent(1), week: recent(7), month: recent(30),
+	cited: byColumn('citations_count'), stars: byColumn('stars'), mentions: byColumn('mentions_count'),
+};
 
 const ORDER: Record<string, string> = {
 	newest: 'r.published DESC NULLS LAST, r.id',
@@ -309,7 +315,7 @@ const ORDER: Record<string, string> = {
 	responded: 'r.responded DESC NULLS LAST, r.published DESC NULLS LAST, r.id',
 };
 
-function rankedSql(ranked: Ranked, where: string, n: number): string {
+function rankedSql(ranked: Ranked, where: string, n: number, served: string): string {
 	const { with: ctes = '', hot, cold } = ranked(where);
 	return `WITH ${ctes}
 		cand AS (
@@ -317,7 +323,7 @@ function rankedSql(ranked: Ranked, where: string, n: number): string {
 			UNION ALL
 			(SELECT r.*, 0 FROM open_index.records r WHERE ${where} AND ${cold}
 			 ORDER BY r.published DESC NULLS LAST, r.id LIMIT $${n + 1}::int + $${n + 2}::int))
-		SELECT ${SERVED} AS record FROM cand r ORDER BY r.points DESC, r.published DESC NULLS LAST, r.id LIMIT $${n + 1} OFFSET $${n + 2}`;
+		SELECT ${served} AS record FROM cand r ORDER BY r.points DESC, r.published DESC NULLS LAST, r.id LIMIT $${n + 1} OFFSET $${n + 2}`;
 }
 
 export async function search(db: Db, q: string, opts: SearchOptions = {}) {
@@ -326,6 +332,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	if (!(SORTS as readonly string[]).includes(sort)) throw new QueryError(`unknown sort ${JSON.stringify(sort)}`, `Use sort=${SORTS.join(', sort=')}.`);
 	const fields = opts.fields ?? 'compact';
 	if (fields !== 'compact' && fields !== 'full') throw new QueryError(`unknown fields ${JSON.stringify(fields)}`, 'Use fields=compact (default) or fields=full.');
+	const served = fields === 'full' ? SERVED : COMPACT_SERVED;
 	const start = pageStart(opts, SEARCH_PAGE);
 	// An empty query lists everything.
 	const { where, params, ranks } = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[] };
@@ -343,17 +350,17 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 					: 'SELECT NULL::text AS id, NULL::bigint AS k WHERE false'}),
 				vec AS (SELECT r.id, row_number() OVER (ORDER BY r.embedding OPERATOR(extensions.<=>) ${e}) AS k FROM open_index.records r
 				        WHERE ${where} AND r.embedding IS NOT NULL ORDER BY r.embedding OPERATOR(extensions.<=>) ${e} LIMIT 200)
-				SELECT ${SERVED} AS record FROM open_index.records r
+				SELECT ${served} AS record FROM open_index.records r
 				JOIN (SELECT coalesce(kw.id, vec.id) AS id, coalesce(1.0 / (60 + kw.k), 0) + coalesce(1.0 / (60 + vec.k), 0) AS score
 				      FROM kw FULL JOIN vec ON kw.id = vec.id) s ON s.id = r.id
 				ORDER BY s.score DESC, r.published DESC NULLS LAST LIMIT $${n + 2} OFFSET $${n + 3}`;
 		} else {
-			sql = `SELECT ${SERVED} AS record FROM open_index.records r WHERE ${where} ORDER BY ${rank} DESC, r.published DESC NULLS LAST LIMIT $${n + 1} OFFSET $${n + 2}`;
+			sql = `SELECT ${served} AS record FROM open_index.records r WHERE ${where} ORDER BY ${rank} DESC, r.published DESC NULLS LAST LIMIT $${n + 1} OFFSET $${n + 2}`;
 		}
 	} else if (RANKED[sort]) {
-		sql = rankedSql(RANKED[sort], where, n);
+		sql = rankedSql(RANKED[sort], where, n, served);
 	} else {
-		sql = `SELECT ${SERVED} AS record FROM open_index.records r WHERE ${where} ORDER BY ${ORDER[sort] ?? ORDER.newest} LIMIT $${n + 1} OFFSET $${n + 2}`;
+		sql = `SELECT ${served} AS record FROM open_index.records r WHERE ${where} ORDER BY ${ORDER[sort] ?? ORDER.newest} LIMIT $${n + 1} OFFSET $${n + 2}`;
 	}
 	all.push(start.limit, start.offset);
 	// Count the matches in parallel with the page query, unless the cursor already holds the total.

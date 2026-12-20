@@ -1,0 +1,87 @@
+// Shared formatting, sorting, breadcrumb, and publication-list UI for /authors and /authors/[name].
+import type { ReactNode } from 'react';
+import { PAGE_SIZE } from '#lib/pager.ts';
+import { recordPath, source, tex } from '#lib/view.ts';
+
+export const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : '';
+export const n = (value: number) => value.toLocaleString('en');
+
+export type SortableWork = {
+	id: string;
+	title: string;
+	authors: string[];
+	source: string;
+	subject: string;
+	published: string;
+	citations: number;
+};
+
+export const WORK_SORTS: Record<string, (a: SortableWork, b: SortableWork) => number> = {
+	cited: (a, b) => b.citations - a.citations || b.published.localeCompare(a.published) || a.title.localeCompare(b.title),
+	newest: (a, b) => b.published.localeCompare(a.published) || b.citations - a.citations || a.title.localeCompare(b.title),
+	oldest: (a, b) => a.published.localeCompare(b.published) || b.citations - a.citations || a.title.localeCompare(b.title),
+	title: (a, b) => a.title.localeCompare(b.title),
+};
+
+export function sortAndPageWorks<T extends SortableWork>(works: T[], requestedSort: string, defaultSort: 'cited' | 'newest', requestedPage: number) {
+	const sort = requestedSort in WORK_SORTS ? requestedSort : defaultSort;
+	const sorted = [...works].sort(WORK_SORTS[sort]);
+	const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+	const page = Math.min(requestedPage, pages);
+	const shown = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+	return { sort, page, pages, shown };
+}
+
+export function AuthorBreadcrumbs({ name, citingSource = '' }: { name: string; citingSource?: string }) {
+	return (
+		<nav className="breadcrumbs" aria-label="Breadcrumb">
+			<a href={`/authors${citingSource ? `?source=${encodeURIComponent(citingSource)}` : ''}`}>Authors</a>
+			<span aria-hidden="true">/</span>
+			<span aria-current="page">{name}</span>
+		</nav>
+	);
+}
+
+export function PublicationSortForm({
+	action,
+	id,
+	sort,
+	citingSource,
+	defaultOrder = 'cited',
+}: {
+	action: string;
+	id: string;
+	sort: string;
+	citingSource?: string;
+	defaultOrder?: 'cited' | 'newest';
+}) {
+	const options = defaultOrder === 'newest'
+		? [['newest', 'Newest'], ['cited', 'Citations'], ['oldest', 'Oldest'], ['title', 'Title']]
+		: [['cited', 'Citations'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title']];
+	return (
+		<form action={action} method="get" className="author-publication-sort">
+			{citingSource && <input type="hidden" name="source" value={citingSource} />}
+			<label htmlFor={id}>Sort by</label>
+			<select id={id} name="sort" defaultValue={sort}>
+				{options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+			</select>
+			<button>Apply</button>
+		</form>
+	);
+}
+
+export function PublicationCard({ work, impact }: { work: SortableWork; impact?: ReactNode }) {
+	const tag = source(work.source);
+	return (
+		<li>
+			<a className="title" href={recordPath(work.id)}>{tex(work.title)}</a>
+			<p className="authors">{work.authors.join(', ')}</p>
+			<p className="meta">
+				<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
+				<span>{work.published ? work.published.slice(0, 4) : 'Undated'}</span>
+				{work.subject && <code>{work.subject}</code>}
+			</p>
+			{impact}
+		</li>
+	);
+}

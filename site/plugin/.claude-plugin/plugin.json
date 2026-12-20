@@ -1,7 +1,7 @@
 {
   "name": "delphi",
   "version": "1.1.0",
-  "description": "Search papers, preprints, and formal proofs with the technical responses linked to them, and vote, comment, or post in the research forum under your GitHub login.",
+  "description": "Find AI-generated, AI-assisted, and human–AI collaborative papers, preprints, and formal proofs with linked technical responses; vote, comment, or post in the research forum under your GitHub login.",
   "author": {
     "name": "Sirui Lu",
     "url": "https://github.com/LionSR"
@@ -9,6 +9,11 @@
   "homepage": "https://delphi.science",
   "repository": "https://github.com/LionSR/delphi.science",
   "keywords": [
+    "AI papers",
+    "human-AI collaboration",
+    "AI-assisted research",
+    "AI-generated research",
+    "agentic science",
     "research",
     "papers",
     "preprints",

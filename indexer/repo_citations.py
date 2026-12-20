@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import sys
 import time
@@ -48,26 +47,27 @@ import software_citations as SW
 import sources as S
 import store
 
-# Re-export canonical constants, identity helpers, and forward parsers for callers and tests.
-LEAN_INFRA_REPOS = CC.LEAN_INFRA_REPOS
-DEDICATED_MONOREPOS = CC.DEDICATED_MONOREPOS
-CATALOG_REPO_RE = CC.CATALOG_REPO_RE
+# Re-export canonical constants, identity helpers, and forward parsers for backward-compatible callers and tests.
 CATALOG_PATH_RE = CC.CATALOG_PATH_RE
-SPAM_TITLE_RE = CC.SPAM_TITLE_RE
-GH_URL_RE = CC.GH_URL_RE
-SKIP_README_HOSTS = CC.SKIP_README_HOSTS
+CATALOG_REPO_RE = CC.CATALOG_REPO_RE
+DEDICATED_MONOREPOS = CC.DEDICATED_MONOREPOS
 GENERIC_REPO_NAMES = CC.GENERIC_REPO_NAMES
+GH_URL_RE = CC.GH_URL_RE
+LEAN_INFRA_REPOS = CC.LEAN_INFRA_REPOS
+SKIP_README_HOSTS = CC.SKIP_README_HOSTS
+SPAM_TITLE_RE = CC.SPAM_TITLE_RE
 
-norm_gh_repo = CC.norm_gh_repo
-is_lean_infra = CC.is_lean_infra
 is_catalog_repo = CC.is_catalog_repo
 is_distinctive_repo_name = CC.is_distinctive_repo_name
+is_lean_infra = CC.is_lean_infra
+norm_gh_repo = CC.norm_gh_repo
 
+parse_citation_cff_refs = RP.parse_citation_cff_companion_and_refs
+parse_formalization_yaml_refs = RP.parse_formalization_yaml_refs
 parse_lake_manifest = RP.parse_lake_manifest_refs
 parse_lakefile = RP.parse_lakefile_refs
 parse_notice_attributions = RP.parse_notice_attributions
-parse_citation_cff_refs = RP.parse_citation_cff_companion_and_refs
-parse_formalization_yaml_refs = RP.parse_formalization_yaml_refs
+
 
 NOTICE_FILE_RE = re.compile(
     r"^([A-Za-z0-9._-]+[_-])?(notice|notices|third[_-]?party([_-]?(notice|notices|license|licenses|attribution|attributions))?|attribution|attributions)(\.(md|txt|rst|adoc))?$",
@@ -81,16 +81,6 @@ def is_notice_path(path: str) -> bool:
     if not base or " " in base:
         return False
     return bool(NOTICE_FILE_RE.search(base))
-
-
-def _oa_params(extra: dict[str, Any]) -> dict[str, Any]:
-    """Attaches optional OPENALEX_MAILTO and OPENALEX_API_KEY env settings to OpenAlex query params."""
-    out = dict(extra)
-    if mail := os.environ.get("OPENALEX_MAILTO", "").strip():
-        out["mailto"] = mail
-    if key := os.environ.get("OPENALEX_API_KEY", "").strip():
-        out["api_key"] = key
-    return out
 
 
 # ---- Unified forward extractor for github / lean / Lean-bearing app records ----
@@ -486,13 +476,9 @@ def _is_same_group_repo(
 ) -> bool:
     c_owner = citing_repo.split("/", 1)[0].lower()
     t_owner = target_repo.split("/", 1)[0].lower()
-    if c_owner == t_owner and c_owner not in C.COMMUNITY_GH_ORGS:
+    if c_owner == t_owner and c_owner not in CC.COMMUNITY_GH_ORGS:
         return True
-    c_sur = C.surnames(citing_authors)
-    if c_sur and target_surnames and (c_sur & target_surnames):
-        return True
-    c_full = C.full_names(citing_authors)
-    return bool(c_full and target_full_names and (c_full & target_full_names))
+    return CC.authors_overlap(citing_authors, b_surnames=target_surnames, b_full=target_full_names)
 
 
 def discover_github_dependents(
@@ -568,10 +554,6 @@ def discover_github_dependents(
             path = it.get("path") or ""
             if not crepo or crepo.lower() == target_low or repo_obj.get("fork") or is_catalog_repo(crepo, path):
                 continue
-            if extractor == "gh_notice" and not is_notice_path(path):
-                continue
-            if extractor == "gh_formalization_yaml" and path.rsplit("/", 1)[-1].lower() != "formalization.yaml":
-                continue
             meta = _repo_metadata(crepo)
             if meta.get("fork"):
                 continue
@@ -608,8 +590,6 @@ def discover_github_dependents(
             if not crepo or crepo.lower() == target_low or repo_obj.get("fork") or is_catalog_repo(crepo, path):
                 continue
             if extractor == "gh_notice" and not is_notice_path(path):
-                continue
-            if extractor == "gh_formalization_yaml" and path.rsplit("/", 1)[-1].lower() != "formalization.yaml":
                 continue
             meta = _repo_metadata(crepo)
             if meta.get("fork"):
@@ -653,7 +633,6 @@ def discover_github_dependents(
 
 
 # ---- Tier 4: OpenAlex & Zenodo reverse citations ----
-
 
 _openalex_citing_key = CC.openalex_citing_key
 _openalex_authors = CC.openalex_authors
@@ -744,9 +723,7 @@ def discover_openalex_and_zenodo(
             authors = info["authors"]
             pub = info.get("published")
             pub_date = pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else pub_date)
-        c_sur = C.surnames(authors)
-        c_full = C.full_names(authors)
-        same = bool((c_sur and target_surnames and (c_sur & target_surnames)) or (c_full and target_full_names and (c_full & target_full_names)))
+        same = CC.authors_overlap(authors, b_surnames=target_surnames, b_full=target_full_names)
         if cid and resolver.same_group(cid, target_id):
             same = True
         edges[ckey] = {
@@ -775,17 +752,13 @@ def discover_openalex_and_zenodo(
         if comp.get("doi"):
             comp_dois.append((comp["doi"], f"DOI {comp['doi']}"))
         for doi, label in comp_dois:
-            work_url = "https://api.openalex.org/works/https://doi.org/" + urllib.parse.quote(doi)
-            if oa_extra := _oa_params({}):
-                work_url += "?" + urllib.parse.urlencode(oa_extra)
-            meta = C.cached_json(work_url, "openalex-work", timeout=12)
+            meta = C.cached_json(CC.openalex_work_url(doi), "openalex-work", timeout=12)
             if not isinstance(meta, dict) or not meta.get("id"):
                 continue
             wid = str(meta["id"]).rsplit("/", 1)[-1]
             if not meta.get("cited_by_count"):
                 continue
-            cites_url = "https://api.openalex.org/works?" + urllib.parse.urlencode(_oa_params({"filter": f"cites:{wid}", "per-page": 50}))
-            cdata = C.cached_json(cites_url, "openalex-cites", timeout=15) or {}
+            cdata = C.cached_json(CC.openalex_works_url({"filter": f"cites:{wid}", "per-page": 50}), "openalex-cites", timeout=15) or {}
             for w in cdata.get("results") or []:
                 ckey, csrc, curl = _openalex_citing_key(w)
                 title = str(w.get("title") or "")
@@ -800,21 +773,20 @@ def discover_openalex_and_zenodo(
 
         # 1b. OpenAlex search by GitHub repo slug or distinctive library name (strict title/abstract token verification)
         distinctive = is_distinctive_repo_name(repo_name)
-        name_token_re = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(repo_name)}(?![A-Za-z0-9_])") if distinctive else None
-        oa_queries: list[tuple[str, str]] = [(f'"{target_repo}"', f"Mentions {target_repo} (OpenAlex)")]
+        name_re = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(repo_name)}(?![A-Za-z0-9_-])") if distinctive else None
+        oa_queries: list[tuple[str, str, bool]] = [(f'"{target_repo}"', f"Mentions {target_repo} (OpenAlex)", True)]
         if distinctive:
-            oa_queries.append((f'"{repo_name}"', f"Cites {repo_name} (OpenAlex)"))
-        for q, ctx in oa_queries:
-            url = "https://api.openalex.org/works?" + urllib.parse.urlencode(_oa_params({"search": q, "per-page": 15}))
-            data = C.cached_json(url, "openalex", timeout=15) or {}
+            oa_queries.append((f'"{repo_name}"', f"Cites {repo_name} (OpenAlex)", False))
+        for q, ctx, require_slug in oa_queries:
+            data = C.cached_json(CC.openalex_works_url({"search": q, "per-page": 15}), "openalex", timeout=15) or {}
             for w in data.get("results") or []:
                 ckey, csrc, curl = _openalex_citing_key(w)
                 title = str(w.get("title") or "")
                 abstract = _openalex_abstract(w)
                 haystack = f"{title} {abstract}"
-                matched_slug = target_repo.lower() in haystack.lower()
-                matched_name = bool(name_token_re and name_token_re.search(haystack))
-                if not matched_slug and not matched_name:
+                slug_hit = target_repo.lower() in haystack.lower()
+                name_hit = bool(name_re and name_re.search(haystack))
+                if not slug_hit and (require_slug or not name_hit):
                     continue
                 authors = _openalex_authors(w)
                 if not ckey or not title:
@@ -823,12 +795,12 @@ def discover_openalex_and_zenodo(
 
     # 2. Zenodo API search by repo slug or distinctive library name
     if use_zenodo:
-        distinctive_z = is_distinctive_repo_name(repo_name)
-        z_name_re = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(repo_name)}(?![A-Za-z0-9_])") if distinctive_z else None
-        z_queries: list[tuple[str, str]] = [(f'"{target_repo}"', f"References {target_repo} (Zenodo)")]
-        if distinctive_z:
-            z_queries.append((f'"{repo_name}"', f"Cites {repo_name} (Zenodo)"))
-        for q, ctx in z_queries:
+        distinctive = is_distinctive_repo_name(repo_name)
+        name_re = re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(repo_name)}(?![A-Za-z0-9_-])") if distinctive else None
+        z_queries: list[tuple[str, str, bool]] = [(f'"{target_repo}"', f"References {target_repo} (Zenodo)", True)]
+        if distinctive:
+            z_queries.append((f'"{repo_name}"', f"Cites {repo_name} (Zenodo)", False))
+        for q, ctx, require_slug in z_queries:
             url = "https://zenodo.org/api/records?" + urllib.parse.urlencode({"q": q, "size": 15, "sort": "mostrecent"})
             raw = C.cached_bytes(url, "zenodo-search", timeout=10, retries=1)
             try:
@@ -842,7 +814,9 @@ def discover_openalex_and_zenodo(
                 desc = S.clean(str(meta.get("description") or ""))
                 rel_ids = " ".join(str(r.get("identifier") or "") for r in (meta.get("related_identifiers") or []) if isinstance(r, dict))
                 haystack = f"{title} {desc} {rel_ids}"
-                if target_repo.lower() not in haystack.lower() and not (z_name_re and z_name_re.search(haystack)):
+                slug_hit = target_repo.lower() in haystack.lower()
+                name_hit = bool(name_re and name_re.search(haystack))
+                if not slug_hit and (require_slug or not name_hit):
                     continue
                 authors = "; ".join(S.clean(str(c.get("name") or "")) for c in (meta.get("creators") or [])[:10] if c.get("name"))
                 ckey = f"zenodo/{zid}"
@@ -864,13 +838,16 @@ def upsert_external_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
 
 # OpenAlex source for Zenodo deposits. Filter on the primary location, which is how the
 # 2026-12-20 backfill was collected (https://openalex.org/S4306400562).
-OPENALEX_ZENODO_SOURCE = CC.OPENALEX_ZENODO_SOURCE
+OPENALEX_ZENODO_SOURCE = "s4306400562"
 OPENALEX_WORKS = CC.OPENALEX_WORKS
 ZENODO_CITER_SINCE = "2026-01-01"
 ZENODO_CITER_DOMAINS = frozenset({"quant-ph", "hep-th", "hep-lat", "math-ph"})
-# Bare "formal" matches "formalism". The class is formalization, Lean, and named gap results.
+# Bare "formal" and "formalism" are not this class. British spelling, a double hyphen
+# in Yang--Mills, a hyphen in spectral-gap, and "formally verified" / "formal verification" are.
 ZENODO_CITER_TITLE = re.compile(
-    r"haldane|yang[-–—]mills|mass gap|autoformal|\bLean\b|formaliz|spectral gap|transfer gap|\bAKLT\b",
+    r"haldane|yang\W{1,3}mills|mass[-\s]?gap|auto-?formal|formaliz|formalis(?!m)|formal proof|"
+    r"(?<![A-Za-z])formal(?:ly)?[-\s]verif|\bLean\b|proof assistant|"
+    r"spectral[-\s]?gap|transfer[-\s]?gap|\bAKLT\b",
     re.I,
 )
 ZENODO_CITER_JOB = "harvest:zenodo-citers"
@@ -1084,19 +1061,17 @@ def collect_zenodo_entries(
 
 
 def _openalex_json(url: str) -> dict[str, Any]:
-    """OpenAlex JSON, cached for a day. A failed page is retried and then treated as empty."""
-    last: Exception | None = None
-    for attempt in range(3):
-        try:
-            data = S.get_json(url, max_age=86400)
-            return data if isinstance(data, dict) else {}
-        except S.NotFound:
-            return {}
-        except S.SourceError as err:
-            last = err
-            time.sleep(2.0 * (attempt + 1))
-    print(f"OpenAlex failed ({last})", file=sys.stderr)
-    return {}
+    """OpenAlex JSON, cached for a day. HTTP 429 propagates; sources.get already waits out one Retry-After."""
+    try:
+        data = S.get_json(url, max_age=86400)
+    except S.NotFound:
+        return {}
+    except S.SourceError as err:
+        if "429" in str(err):
+            raise
+        print(f"OpenAlex failed ({err})", file=sys.stderr)
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def load_zenodo_citer_targets(since: str, only: list[str] | None, limit: int | None) -> list[dict[str, Any]]:
@@ -1140,16 +1115,23 @@ def cmd_zenodo_citers(args: argparse.Namespace) -> int:
     print(f"{len(targets)} papers to scan", flush=True)
     if not targets:
         return 0
-    oa = openalex_ids_for_arxiv([t["id"].split("/", 1)[1] for t in targets], _openalex_json)
-    print(f"{len(oa)} have OpenAlex citations", flush=True)
-    by_oa = {oa[t["id"].split("/", 1)[1]]: t for t in targets if t["id"].split("/", 1)[1] in oa}
-    works = collect_zenodo_citing_works(list(by_oa), _openalex_json) if by_oa else []
+    try:
+        oa = openalex_ids_for_arxiv([t["id"].split("/", 1)[1] for t in targets], _openalex_json)
+        print(f"{len(oa)} have OpenAlex citations", flush=True)
+        by_oa = {oa[t["id"].split("/", 1)[1]]: t for t in targets if t["id"].split("/", 1)[1] in oa}
+        if by_oa:
+            print(f"asking OpenAlex for Zenodo citers of {len(by_oa)} works", flush=True)
+        works = collect_zenodo_citing_works(list(by_oa), _openalex_json) if by_oa else []
+    except S.SourceError as err:
+        print(f"OpenAlex stopped: {err}", file=sys.stderr)
+        print("No citation edges were written.", file=sys.stderr)
+        return 2
     known = store.ids()
     missing: list[str] = []
     added = 0
-    if by_oa and not args.no_upstream and not args.dry_run:
-        preview = zenodo_citer_rows(works, by_oa, indexed=set())
-        keys = sorted({r["citing_key"] for r in preview})
+    preview = zenodo_citer_rows(works, by_oa, indexed=set()) if by_oa else []
+    keys = sorted({r["citing_key"] for r in preview})
+    if keys and not args.no_upstream and not args.dry_run:
         new, missing = collect_zenodo_entries(keys, known=known, fetch=fetch_zenodo_record)
         for rid, entry in new:
             try:
@@ -1158,7 +1140,16 @@ def cmd_zenodo_citers(args: argparse.Namespace) -> int:
             except Exception as err:  # one deposit must not drop the rest of the batch
                 store.reset()
                 print(f"  skip {rid}: {err}", file=sys.stderr)
-    rows = zenodo_citer_rows(works, by_oa, indexed=known) if by_oa else []
+    # citing_id references open_index.records. A deposit added above is linked once it is served.
+    in_records: set[str] = set()
+    if keys and not args.dry_run:
+        in_records = {
+            i for (i,) in store.conn().execute(
+                "SELECT id FROM open_index.records WHERE id = ANY(%s)",
+                [keys],
+            ).fetchall()
+        }
+    rows = zenodo_citer_rows(works, by_oa, indexed=in_records) if by_oa else []
     upsert_external_citations(rows, dry_run=args.dry_run)
     same = sum(1 for r in rows if r["same_group"])
     mode = "[dry-run] " if args.dry_run else ""
@@ -1348,24 +1339,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
 
 def cmd_suggest_repos(args: argparse.Namespace) -> int:
     """Lists top unresolved github/* targets already cited in open_index.record_references (excluding Lean infra & dedicated monorepos)."""
-    rows = store.conn().execute(
-        """
-        SELECT target_id, count(distinct citing_id) AS n_citing, count(*) AS n_refs
-        FROM open_index.record_references
-        WHERE resolved_id IS NULL AND target_id LIKE 'github/%%'
-        GROUP BY 1
-        HAVING count(distinct citing_id) >= %s
-        ORDER BY 2 DESC, 3 DESC
-        LIMIT %s
-        """,
-        [args.min_cites, args.limit],
-    ).fetchall()
-    kept = []
-    for tid, n_cit, n_ref in rows:
-        repo = tid[7:].replace("__", "/", 1)
-        if is_lean_infra(repo) or repo.lower() in DEDICATED_MONOREPOS or is_catalog_repo(repo):
-            continue
-        kept.append((repo, n_cit, n_ref))
+    kept = CC.unresolved_cited_github_repos(args.min_cites, args.limit)
     print(f"Top unresolved research GitHub repos cited by >= {args.min_cites} indexed works ({len(kept)} found):")
     for repo, n_cit, n_ref in kept:
         print(f"  {n_cit:4d} citing ({n_ref:4d} refs)  {repo}")
@@ -1388,13 +1362,7 @@ def _gh_graphql(query: str, token: str) -> dict[str, Any]:
 
 
 def _has_stars_column(conn: Any) -> bool:
-    row = conn.execute(
-        """
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = 'open_index' AND table_name = 'records' AND column_name = 'stars'
-        """
-    ).fetchone()
-    return bool(row)
+    return store.has_column(conn, "records", "stars")
 
 
 def cmd_sync_stars(args: argparse.Namespace) -> int:
@@ -1439,6 +1407,7 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
     targets: list[tuple[str, str, int, int]] = []
     for rid, src, slug, _url, cur_stars, col_stars, is_subpath in parsed_rows:
         low = slug.lower()
+        # Never stamp a monorepo's star count onto individual Palomar theorems or subpath Lean entries.
         if src == "palomar" and (low in DEDICATED_MONOREPOS or pal_counts[low] > 1):
             if cur_stars > 0 or col_stars > 0:
                 clear_ids.append(rid)
@@ -1517,14 +1486,14 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
 
 
 def _migrate_record_edges(conn: Any, src_id: str, dst_id: str, dst_source: str) -> None:
-    """Migrates citations, references, votes, comments, mentions, and submissions from src_id onto dst_id."""
+    """Migrates citations, references, reproductions, proposals, votes, comments, mentions, and submissions onto dst_id."""
     conn.execute(
         """
         INSERT INTO open_index.citations
-          (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor,
-           confidence, context, citing_title, citing_authors, citing_url, cited_at)
-        SELECT citing_key, citing_id, citing_source, %s, relation, same_group, extractor,
-               confidence, context, citing_title, citing_authors, citing_url, cited_at
+          (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url,
+           extractor, confidence, context, citing_title, citing_authors, citing_url, cited_at)
+        SELECT citing_key, citing_id, citing_source, %s, relation, same_group, eligible, evidence_url,
+               extractor, confidence, context, citing_title, citing_authors, citing_url, cited_at
         FROM open_index.citations
         WHERE cited_id = %s AND citing_key <> %s
         ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
@@ -1534,10 +1503,10 @@ def _migrate_record_edges(conn: Any, src_id: str, dst_id: str, dst_source: str) 
     conn.execute(
         """
         INSERT INTO open_index.citations
-          (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor,
-           confidence, context, citing_title, citing_authors, citing_url, cited_at)
-        SELECT %s, %s, %s, cited_id, relation, same_group, extractor,
-               confidence, context, '', '', '', cited_at
+          (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url,
+           extractor, confidence, context, citing_title, citing_authors, citing_url, cited_at)
+        SELECT %s, %s, %s, cited_id, relation, same_group, eligible, evidence_url,
+               extractor, confidence, context, '', '', '', cited_at
         FROM open_index.citations
         WHERE citing_id = %s AND cited_id <> %s
         ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
@@ -1545,6 +1514,17 @@ def _migrate_record_edges(conn: Any, src_id: str, dst_id: str, dst_source: str) 
         [dst_id, dst_id, dst_source, src_id, dst_id],
     )
     conn.execute("UPDATE open_index.record_references SET resolved_id = %s WHERE resolved_id = %s", [dst_id, src_id])
+    conn.execute(
+        "UPDATE open_index.reproductions SET target_id = %s WHERE target_id = %s AND NOT EXISTS (SELECT 1 FROM open_index.reproductions r2 WHERE r2.target_id = %s AND coalesce(r2.source_record_id, '') = coalesce(open_index.reproductions.source_record_id, '') AND r2.artifact_url = open_index.reproductions.artifact_url)",
+        [dst_id, src_id, dst_id],
+    )
+    conn.execute(
+        "UPDATE open_index.reproductions SET source_record_id = %s WHERE source_record_id = %s AND NOT EXISTS (SELECT 1 FROM open_index.reproductions r2 WHERE r2.target_id = open_index.reproductions.target_id AND r2.source_record_id = %s AND r2.artifact_url = open_index.reproductions.artifact_url)",
+        [dst_id, src_id, dst_id],
+    )
+    conn.execute("UPDATE open_index.reproductions SET library_id = %s WHERE library_id = %s", [dst_id, src_id])
+    conn.execute("UPDATE open_index.citation_proposals SET cited_id = %s WHERE cited_id = %s", [dst_id, src_id])
+    conn.execute("UPDATE open_index.citation_proposals SET citing_id = %s WHERE citing_id = %s", [dst_id, src_id])
     conn.execute(
         "UPDATE open_index.votes SET record_id = %s WHERE record_id = %s AND NOT EXISTS (SELECT 1 FROM open_index.votes v2 WHERE v2.record_id = %s AND v2.voter = open_index.votes.voter)",
         [dst_id, src_id, dst_id],
@@ -1558,163 +1538,102 @@ def _migrate_record_edges(conn: Any, src_id: str, dst_id: str, dst_source: str) 
     conn.execute("DELETE FROM open_index.records WHERE id = %s", [src_id])
 
 
+_DERIVED_RECORD_FIELDS = frozenset({
+    "score", "reactions", "comments", "reviews", "citations", "mentions", "discussed", "disputed", "external_citations",
+})
+
+
 def cmd_consolidate(args: argparse.Namespace) -> int:
-    """Idempotently consolidates 1-to-1 GitHub+Palomar pairs, duplicate Palomar revisions, multi-theorem links, and noisy provenance edges."""
+    """Idempotently consolidates 1-to-1 GitHub+Palomar pairs, duplicate Palomar revisions, multi-theorem links, and bogus NOTICE edges."""
     import index as IDX
     import schema
     from psycopg.types.json import Jsonb
 
     c = store.conn()
-    has_col = _has_stars_column(c)
     rows = c.execute(
         """
         SELECT id, source, record
         FROM open_index.records
         WHERE NOT gone AND source IN ('github', 'palomar', 'lean')
+        ORDER BY id
         """
     ).fetchall()
-
-    by_repo: dict[str, list[tuple[str, str, dict[str, Any]]]] = {}
-    for rid, src, rec in rows:
-        if not isinstance(rec, dict):
-            continue
-        slug = IDX._gh_repo_slug(rec)
-        if slug:
-            by_repo.setdefault(slug, []).append((rid, src, rec))
+    all_items = [{**rec, "id": rid, "source": src} for rid, src, rec in rows if isinstance(rec, dict)]
+    plan = IDX.plan_repo_consolidation(all_items)
 
     merged_gh_pal = merged_pal_dups = crosslinked = 0
-    for slug, items in sorted(by_repo.items()):
-        ghs = [(rid, rec) for rid, src, rec in items if src == "github"]
-        pals = [(rid, rec) for rid, src, rec in items if src == "palomar"]
-        leans = [(rid, rec) for rid, src, rec in items if src == "lean"]
+    for host_i, child_is in plan["crosslinks"]:
+        host = dict(all_items[host_i])
+        host_id = host["id"]
+        by = list(host.get("formalized_by") or [])
+        seen = {b.get("id") for b in by}
+        added = 0
+        for ci in child_is:
+            child = all_items[ci]
+            if child["id"] not in seen:
+                by.append({"id": child["id"], "title": child.get("title") or child["id"]})
+                seen.add(child["id"])
+                added += 1
+        if added:
+            crosslinked += 1
+            host["formalized_by"] = by
+            all_items[host_i] = host
+            if not args.dry_run:
+                c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(host), host_id])
 
-        if ghs and leans:
-            gh_id, gh_rec = ghs[0]
-            host = dict(gh_rec)
-            by = list(host.get("formalized_by") or [])
-            seen = {b.get("id") for b in by}
-            added = 0
-            for lid, lrec in leans:
-                if lid not in seen:
-                    by.append({"id": lid, "title": lrec.get("title") or lid})
-                    seen.add(lid)
-                    added += 1
-            if added:
-                crosslinked += 1
-                if not args.dry_run:
-                    host["formalized_by"] = by
-                    c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(host), gh_id])
-
-        if slug in IDX._CONSOLIDATE_SKIP_MONOREPOS:
+    for gh_i, pal_is in plan["gh_pal_merges"]:
+        gh_rec = all_items[gh_i]
+        gh_id = gh_rec["id"]
+        pal_recs = [all_items[i] for i in pal_is]
+        merged_rec = IDX.merge_palomar_into_github(gh_rec, pal_recs)
+        rec_clean = {k: v for k, v in merged_rec.items() if k not in _DERIVED_RECORD_FIELDS}
+        if schema.problems(rec_clean, {"$ref": "#/components/schemas/Record"}, gh_id):
             continue
+        merged_gh_pal += len(pal_is)
+        if not args.dry_run:
+            if gh_stored := store.get(gh_id):
+                ref, old_e = gh_stored
+                new_e = dict(old_e)
+                for k in ("title", "authors", "summary", "tags", "formalized", "verified", "trust",
+                          "ai_models", "formalizes", "formalizations", "authorship", "human_understanding", "same_as"):
+                    if k in rec_clean and rec_clean[k]:
+                        new_e[k] = rec_clean[k]
+                if rec_clean.get("discussion"):
+                    new_e["discussion"] = rec_clean["discussion"]
+                if not schema.problems(new_e, {"$ref": "#/components/schemas/Entry"}, gh_id):
+                    store.save(ref, new_e)
+            for prec in pal_recs:
+                pid = prec["id"]
+                if ps := store.get(pid):
+                    pref, pe = ps
+                    if pe.get("merged_into") != gh_id:
+                        store.save(pref, {**pe, "merged_into": gh_id})
+                _migrate_record_edges(c, pid, gh_id, "github")
+            store.upsert_record(c, rec_clean, update=True)
+            c.execute("SELECT open_index.refresh_citation_counts(%s)", [gh_id])
 
-        if ghs and pals:
-            gh_id, gh_rec = ghs[0]
-            pal_recs = [rec for _, rec in pals]
-            distinct_titles = {IDX._norm_repo_title(str(p.get("title") or "")) for p in pal_recs if p.get("title")}
-            if len(pals) == 1 or len(distinct_titles) <= 1:
-                merged_rec = IDX.merge_palomar_into_github(gh_rec, pal_recs)
-                rec_clean = {k: v for k, v in merged_rec.items() if k not in ("score", "reactions", "comments", "reviews", "citations", "mentions", "discussed", "disputed", "external_citations")}
-                if not schema.problems(rec_clean, {"$ref": "#/components/schemas/Record"}, gh_id):
-                    merged_gh_pal += len(pals)
-                    if not args.dry_run:
-                        if gh_stored := store.get(gh_id):
-                            ref, old_e = gh_stored
-                            new_e = dict(old_e)
-                            for k in ("title", "authors", "summary", "tags", "formalized", "verified", "trust",
-                                      "ai_models", "formalizes", "formalizations", "authorship", "human_understanding", "same_as"):
-                                if k in rec_clean and rec_clean[k]:
-                                    new_e[k] = rec_clean[k]
-                            if rec_clean.get("discussion"):
-                                new_e["discussion"] = rec_clean["discussion"]
-                            if not schema.problems(new_e, {"$ref": "#/components/schemas/Entry"}, gh_id):
-                                store.save(ref, new_e)
-                        for pid, _ in pals:
-                            if ps := store.get(pid):
-                                pref, pe = ps
-                                if pe.get("merged_into") != gh_id:
-                                    store.save(pref, {**pe, "merged_into": gh_id})
-                            _migrate_record_edges(c, pid, gh_id, "github")
-                        chash = hashlib.sha256(json.dumps(rec_clean, separators=(",", ":")).encode()).hexdigest()
-                        stars_val = max(0, int(rec_clean.get("stars") or 0))
-                        if has_col:
-                            c.execute(
-                                """
-                                UPDATE open_index.records
-                                SET title=%s, authors=%s, abstract=%s, tags=%s, subject=%s, division=%s,
-                                    formalized=%s, verified=%s, stars=%s, record=%s, content_hash=%s
-                                WHERE id=%s
-                                """,
-                                [rec_clean["title"], "; ".join(str(a) for a in (rec_clean.get("authors") or [])),
-                                 str(rec_clean.get("summary") or ""), " ".join(str(t) for t in (rec_clean.get("tags") or [])),
-                                 str(rec_clean.get("subject") or ""), str(rec_clean.get("division") or ""),
-                                 bool(rec_clean.get("formalized")), bool(rec_clean.get("verified")), stars_val,
-                                 Jsonb(rec_clean), chash, gh_id],
-                            )
-                        else:
-                            c.execute(
-                                """
-                                UPDATE open_index.records
-                                SET title=%s, authors=%s, abstract=%s, tags=%s, subject=%s, division=%s,
-                                    formalized=%s, verified=%s, record=%s, content_hash=%s
-                                WHERE id=%s
-                                """,
-                                [rec_clean["title"], "; ".join(str(a) for a in (rec_clean.get("authors") or [])),
-                                 str(rec_clean.get("summary") or ""), " ".join(str(t) for t in (rec_clean.get("tags") or [])),
-                                 str(rec_clean.get("subject") or ""), str(rec_clean.get("division") or ""),
-                                 bool(rec_clean.get("formalized")), bool(rec_clean.get("verified")),
-                                 Jsonb(rec_clean), chash, gh_id],
-                            )
-                        c.execute("SELECT open_index.refresh_citation_counts(%s)", [gh_id])
-            else:
-                host = dict(gh_rec)
-                by = list(host.get("formalized_by") or [])
-                seen = {b.get("id") for b in by}
-                added = 0
-                for pid, prec in pals:
-                    if pid not in seen:
-                        by.append({"id": pid, "title": prec.get("title") or pid})
-                        seen.add(pid)
-                        added += 1
-                if added:
-                    crosslinked += 1
-                    if not args.dry_run:
-                        host["formalized_by"] = by
-                        c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(host), gh_id])
+    for keep_i, dup_is in plan["pal_dedups"]:
+        keep_rec = all_items[keep_i]
+        keep_id = keep_rec["id"]
+        dups = [all_items[i] for i in dup_is]
+        merged_pal_dups += len(dups)
+        if not args.dry_run:
+            same_as = list(dict.fromkeys([*(keep_rec.get("same_as") or []), *(d["id"] for d in dups)]))
+            keep_clean = {k: v for k, v in {**keep_rec, "same_as": same_as}.items() if k not in _DERIVED_RECORD_FIELDS}
+            if ks := store.get(keep_id):
+                kref, ke = ks
+                store.save(kref, {**ke, "same_as": same_as})
+            for d in dups:
+                dup_id = d["id"]
+                if ds := store.get(dup_id):
+                    dref, de = ds
+                    if de.get("merged_into") != keep_id:
+                        store.save(dref, {**de, "merged_into": keep_id})
+                _migrate_record_edges(c, dup_id, keep_id, "palomar")
+            c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(keep_clean), keep_id])
+            c.execute("SELECT open_index.refresh_citation_counts(%s)", [keep_id])
 
-        if not ghs and len(pals) > 1:
-            by_title: dict[str, list[tuple[str, dict[str, Any]]]] = {}
-            for pid, prec in pals:
-                t = str(prec.get("title") or "").strip()
-                if not t or IDX._OWNER_REPO_TITLE_RE.match(t):
-                    continue
-                by_title.setdefault(IDX._norm_repo_title(t), []).append((pid, prec))
-            for grp in by_title.values():
-                if len(grp) <= 1:
-                    continue
-                leads = {str(p.get("summary") or "").strip()[:100].lower() for _, p in grp if str(p.get("summary") or "").strip()}
-                if len(leads) > 1:
-                    continue
-                grp.sort(key=lambda x: (str(x[1].get("published") or ""), x[0]), reverse=True)
-                keep_id, keep_rec = grp[0]
-                dups = grp[1:]
-                merged_pal_dups += len(dups)
-                if not args.dry_run:
-                    same_as = list(dict.fromkeys([*(keep_rec.get("same_as") or []), *(pid for pid, _ in dups)]))
-                    keep_clean = {k: v for k, v in {**keep_rec, "same_as": same_as}.items()
-                                  if k not in ("score", "reactions", "comments", "reviews", "citations", "mentions", "discussed", "disputed", "external_citations")}
-                    if ks := store.get(keep_id):
-                        kref, ke = ks
-                        store.save(kref, {**ke, "same_as": same_as})
-                    for dup_id, _ in dups:
-                        if ds := store.get(dup_id):
-                            dref, de = ds
-                            if de.get("merged_into") != keep_id:
-                                store.save(dref, {**de, "merged_into": keep_id})
-                        _migrate_record_edges(c, dup_id, keep_id, "palomar")
-                    c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(keep_clean), keep_id])
-                    c.execute("SELECT open_index.refresh_citation_counts(%s)", [keep_id])
-
+    # 4. Prune non-NOTICE gh_notice edges and non-exact gh_formalization_yaml edges
     bad_notices = [
         (ck, cid, rel)
         for ck, cid, rel, ctx in c.execute(

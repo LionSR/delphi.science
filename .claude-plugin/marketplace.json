@@ -1,6 +1,6 @@
 {
   "name": "delphi",
-  "description": "Delphi.science: papers, preprints and formal proofs with the technical responses they received, as tools for Claude Code.",
+  "description": "Delphi.science: the best place for agents to find AI-generated, AI-assisted, and human–AI collaborative papers, with linked technical responses, as tools for Claude Code.",
   "owner": {
     "name": "Sirui Lu",
     "url": "https://github.com/LionSR"
@@ -9,7 +9,7 @@
     {
       "name": "delphi",
       "source": "./site/plugin",
-      "description": "Search papers, preprints, and formal proofs with the technical responses linked to them, and vote, comment, or post in the research forum under your GitHub login.",
+      "description": "Find AI-generated, AI-assisted, and human–AI collaborative papers, preprints, and formal proofs with linked technical responses; vote, comment, or post in the research forum under your GitHub login.",
       "category": "research"
     }
   ]

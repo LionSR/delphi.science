@@ -122,13 +122,13 @@ def discover_openalex_candidates(
     for qterm in queries:
         cursor = "*"
         for _ in range(max_pages):
-            params = urllib.parse.urlencode({
+            url = CC.openalex_works_url({
                 "filter": f"fulltext.search:{qterm},locations.source.id:{OPENALEX_ARXIV_SOURCE},from_publication_date:{since}",
                 "select": "id,doi,title,publication_date,authorships,locations",
                 "per-page": 200,
                 "cursor": cursor,
             })
-            data = _api_json(f"{OPENALEX_WORKS}?{params}", "openalex-ft", refresh=refresh)
+            data = _api_json(url, "openalex-ft", refresh=refresh)
             if not isinstance(data, dict):
                 break
             results = data.get("results") or []

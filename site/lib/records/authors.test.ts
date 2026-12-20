@@ -1,0 +1,172 @@
+import { strict as assert } from 'node:assert';
+import { before, describe, test } from 'node:test';
+import type { PGlite } from '@electric-sql/pglite';
+import { authorCitationSources, authorDirectory, authorKey, authorProfile, authorProfiles, hIndex, organizationProfile, parseAuthorNames, recordAuthorLinks } from './authors.ts';
+import { load, type Item } from './load.ts';
+import { emptyDb, migratedDb, migrations } from '#lib/testing.ts';
+
+const FIXTURE: Item[] = [
+	{ id: 'arxiv/2001.00001', source: 'arxiv', title: 'First cited human paper', authors: ['Lovelace, Ada', 'OpenAI', 'The Formal Conjectures Authors'], url: 'https://arxiv.org/abs/2001.00001', published: '2020-01-01', category: 'research' },
+	{ id: 'arxiv/2001.00002', source: 'arxiv', title: 'Second cited human paper', authors: ['Ada Lovelace', 'Alan Turing'], url: 'https://arxiv.org/abs/2001.00002', published: '2020-02-01', category: 'research' },
+	{ id: 'arxiv/2001.00003', source: 'arxiv', title: 'Uncited human paper', authors: ['Grace Hopper'], url: 'https://arxiv.org/abs/2001.00003', published: '2020-03-01', category: 'research' },
+	{ id: 'openai-math/First-Result', source: 'openai-math', title: 'First OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/First-Result', published: '2026-10-01', category: 'research', origin: 'ai-generated' },
+	{ id: 'openai-math/Second-Result', source: 'openai-math', title: 'Second OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Second-Result', published: '2026-11-01', category: 'research', origin: 'ai-generated' },
+	{ id: 'hexagon/2612.00001', source: 'hexagon', title: 'Hexagon result', authors: ['Hexagon'], url: 'https://hexagonmath.org/abs/2612.00001', published: '2026-12-01', category: 'research', origin: 'ai-generated' },
+];
+
+test('author migration backfills records that existed before the relation', async () => {
+	const db = emptyDb();
+	for (const migration of migrations()) {
+		if (migration.name === '20261220210000_authors.sql') {
+			for (const item of FIXTURE) await db.query(
+				`INSERT INTO open_index.records (id, source, url, title, authors, record, content_hash)
+				 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
+				[item.id, item.source, item.url, item.title, item.authors?.join('; ') ?? '', JSON.stringify(item), item.id],
+			);
+		}
+		await db.exec(migration.sql);
+	}
+	const counts = (await db.query<{ authors: number; authorships: number }>(
+		'SELECT (SELECT count(*)::int FROM open_index.authors) AS authors, (SELECT count(*)::int FROM open_index.record_authors) AS authorships',
+	)).rows[0];
+	assert.deepEqual(counts, { authors: 6, authorships: 9 });
+	await db.close();
+});
+
+describe('author citation profiles', () => {
+	let db: PGlite;
+	before(async () => {
+		db = await migratedDb();
+		await load(db, FIXTURE);
+		await db.query(
+			`INSERT INTO open_index.citations
+			   (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, extractor, cited_at)
+			 VALUES
+			   ('openai-math/First-Result', 'openai-math/First-Result', 'openai-math', 'arxiv/2001.00001', 'cites', false, true, 'bibtex', '2026-10-01'),
+			   ('openai-math/First-Result', 'openai-math/First-Result', 'openai-math', 'arxiv/2001.00001', 'background', false, true, 'bibtex', '2026-10-01'),
+			   ('openai-math/Second-Result', 'openai-math/Second-Result', 'openai-math', 'arxiv/2001.00001', 'cites', false, true, 'bibtex', '2026-11-01'),
+			   ('openai-math/First-Result', 'openai-math/First-Result', 'openai-math', 'arxiv/2001.00002', 'cites', false, true, 'bibtex', '2026-10-01'),
+			   ('hexagon/2612.00001', 'hexagon/2612.00001', 'hexagon', 'arxiv/2001.00001', 'cites', false, true, 'hexagon_api', '2026-12-01'),
+			   ('arxiv/2612.99999', NULL, 'arxiv', 'arxiv/2001.00001', 'cites', false, true, 'arxiv_html', '2026-12-02')`,
+		);
+	});
+
+	test('normalizes person names and classifies entities in SQL', async () => {
+		assert.deepEqual(parseAuthorNames('Lovelace, Ada; Alan Turing'), ['Ada Lovelace', 'Alan Turing']);
+		assert.equal(authorKey('José Álvarez'), 'jose-alvarez');
+		const rows = (await db.query<{ name: string; key: string; kind: string }>(
+			`SELECT name, open_index.author_key(name) AS key, open_index.author_kind(name) AS kind
+			 FROM (VALUES ('Lovelace, Ada'), ('A.-A. Le Blanc'), ('José Álvarez'), ('OpenAI'),
+			              ('Example Collaboration'), ('The Formal Conjectures Authors'), ('Anonymous')) AS x(name)`,
+		)).rows;
+		assert.deepEqual(rows, [
+			{ name: 'Lovelace, Ada', key: 'ada-lovelace', kind: 'person' },
+			{ name: 'A.-A. Le Blanc', key: 'a-a-le-blanc', kind: 'person' },
+			{ name: 'José Álvarez', key: 'jose-alvarez', kind: 'person' },
+			{ name: 'OpenAI', key: 'openai', kind: 'organization' },
+			{ name: 'Example Collaboration', key: 'example-collaboration', kind: 'organization' },
+			{ name: 'The Formal Conjectures Authors', key: 'the-formal-conjectures-authors', kind: 'organization' },
+			{ name: 'Anonymous', key: 'anonymous', kind: 'unknown' },
+		]);
+	});
+
+	test('stores ordered structured bylines with shared canonical entities', async () => {
+		const bylines = await recordAuthorLinks(db, ['arxiv/2001.00001']);
+		assert.deepEqual(bylines.get('arxiv/2001.00001'), [
+			{ record_id: 'arxiv/2001.00001', key: 'ada-lovelace', name: 'Ada Lovelace', kind: 'person', position: 1 },
+			{ record_id: 'arxiv/2001.00001', key: 'openai', name: 'OpenAI', kind: 'organization', position: 2 },
+			{ record_id: 'arxiv/2001.00001', key: 'the-formal-conjectures-authors', name: 'The Formal Conjectures Authors', kind: 'organization', position: 3 },
+		]);
+	});
+
+	test('synchronizes authorship when a record byline changes or is deleted', async () => {
+		await db.query("UPDATE open_index.records SET authors = 'Grace Hopper; OpenAI' WHERE id = 'arxiv/2001.00003'");
+		const updated = await recordAuthorLinks(db, ['arxiv/2001.00003']);
+		assert.deepEqual(updated.get('arxiv/2001.00003')?.map((author) => [author.key, author.kind, author.position]), [
+			['grace-hopper', 'person', 1], ['openai', 'organization', 2],
+		]);
+		await db.query("DELETE FROM open_index.records WHERE id = 'arxiv/2001.00003'");
+		assert.equal((await recordAuthorLinks(db, ['arxiv/2001.00003'])).size, 0);
+	});
+
+	test('computes h-index from per-work citation counts', () => {
+		assert.equal(hIndex([10, 8, 8, 2, 1]), 3);
+		assert.equal(hIndex([4, 4, 4, 4]), 4);
+		assert.equal(hIndex([1, 1, 1]), 1);
+		assert.equal(hIndex([0, 0]), 0);
+	});
+
+	test('aggregates distinct independent AI citations and merges equivalent name order', async () => {
+		const people = await authorProfiles(db);
+		assert.deepEqual(people.map((p) => p.key).sort(), ['ada-lovelace', 'alan-turing']);
+		const ada = await authorProfile(db, 'ada-lovelace');
+		assert.ok(ada);
+		assert.equal(ada.name, 'Ada Lovelace');
+		assert.equal(ada.citations, 4);
+		assert.equal(ada.workCount, 2);
+		assert.equal(ada.hIndex, 1);
+		assert.equal(ada.i10Index, 0);
+		assert.deepEqual(ada.citingSources, { hexagon: 1, 'openai-math': 3 });
+		assert.deepEqual(ada.yearly, { 2026: 4 });
+		assert.equal(ada.works[0].id, 'arxiv/2001.00001');
+		assert.equal(ada.works[0].citations, 3);
+		assert.deepEqual(ada.works[0].authors, ['Ada Lovelace', 'OpenAI', 'The Formal Conjectures Authors']);
+		assert.equal(ada.works[1].citations, 1);
+		assert.deepEqual(ada.coauthors, [{ key: 'alan-turing', name: 'Alan Turing', works: 1 }]);
+		assert.equal(await authorProfile(db, 'openai'), null);
+		assert.equal(await authorProfile(db, 'grace-hopper'), null);
+	});
+
+	test('builds an organization profile from authored works and outgoing citations', async () => {
+		const openai = await organizationProfile(db, 'openai');
+		assert.ok(openai);
+		assert.equal(openai.kind, 'organization');
+		assert.equal(openai.workCount, 3);
+		assert.equal(openai.citations, 4);
+		assert.equal(openai.references, 3);
+		assert.equal(openai.citedAuthorCount, 2);
+		assert.deepEqual(openai.sources, ['arxiv', 'openai-math']);
+		assert.equal(openai.works[0].id, 'openai-math/Second-Result');
+		assert.deepEqual(openai.citedAuthors, [
+			{ key: 'ada-lovelace', name: 'Ada Lovelace', citations: 2, works: 2 },
+			{ key: 'alan-turing', name: 'Alan Turing', citations: 1, works: 1 },
+		]);
+		assert.equal(await organizationProfile(db, 'ada-lovelace'), null);
+	});
+
+	test('pages and filters author metrics in Postgres', async () => {
+		const first = await authorDirectory(db, { limit: 1, sort: 'citations' });
+		assert.equal(first.total, 2);
+		assert.equal(first.pages, 2);
+		assert.equal(first.page, 1);
+		assert.deepEqual(first.profiles.map((person) => person.key), ['ada-lovelace']);
+		assert.equal(first.profiles[0].citations, 4);
+		assert.equal(first.profiles[0].workCount, 2);
+		const second = await authorDirectory(db, { limit: 1, page: 2, sort: 'citations' });
+		assert.deepEqual(second.profiles.map((person) => person.key), ['alan-turing']);
+		const beyondEnd = await authorDirectory(db, { limit: 1, page: 20, sort: 'citations' });
+		assert.equal(beyondEnd.page, 2);
+		assert.deepEqual(beyondEnd.profiles.map((person) => person.key), ['alan-turing']);
+		const named = await authorDirectory(db, { q: 'ada lovelace' });
+		assert.deepEqual(named.profiles.map((person) => person.key), ['ada-lovelace']);
+		const hexagon = await authorDirectory(db, { source: 'hexagon' });
+		assert.equal(hexagon.total, 1);
+		assert.deepEqual(hexagon.profiles[0].citingSources, { hexagon: 1 });
+		assert.equal((await authorDirectory(db, { source: 'unknown' })).total, 0);
+	});
+
+	test('filters profiles and citation years to one AI source', async () => {
+		assert.deepEqual(await authorCitationSources(db), ['hexagon', 'openai-math']);
+		const openai = await authorProfile(db, 'ada-lovelace', 'openai-math');
+		assert.ok(openai);
+		assert.equal(openai.citations, 3);
+		assert.deepEqual(openai.citingSources, { 'openai-math': 3 });
+		assert.deepEqual(openai.yearly, { 2026: 3 });
+		const hexagon = await authorProfile(db, 'ada-lovelace', 'hexagon');
+		assert.ok(hexagon);
+		assert.equal(hexagon.citations, 1);
+		assert.equal(hexagon.workCount, 1);
+		assert.deepEqual(hexagon.yearly, { 2026: 1 });
+		assert.equal(await authorProfile(db, 'alan-turing', 'hexagon'), null);
+	});
+});

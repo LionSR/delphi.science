@@ -4,7 +4,9 @@ import { AccountNavigation } from '#lib/accounts/navigation.ts';
 import { me } from '#lib/accounts/session.ts';
 import { canReadUsage } from '#lib/api/usage-admin.ts';
 import { REPO } from '#lib/contact.ts';
-import { DESCRIPTION, NAME, SITE } from '#lib/view.ts';
+import { DESCRIPTION, DISCOVERY_KEYWORDS, websiteJsonLd } from '#lib/agent-discovery.ts';
+import { NAME, SITE } from '#lib/view.ts';
+import { JsonLd } from './json-ld.tsx';
 import { signOut } from './actions.ts';
 import { PageViews } from './analytics.tsx';
 import { Logo } from './logo.tsx';
@@ -12,8 +14,11 @@ import './globals.css';
 
 export const metadata = {
 	metadataBase: new URL(SITE),
-	title: NAME,
+	title: `${NAME} — AI & human–AI paper discovery`,
 	description: DESCRIPTION,
+	keywords: DISCOVERY_KEYWORDS,
+	openGraph: { type: 'website', siteName: NAME, title: `${NAME} — AI & human–AI paper discovery`, description: DESCRIPTION },
+	twitter: { card: 'summary', title: `${NAME} — AI & human–AI paper discovery`, description: DESCRIPTION },
 };
 
 // Titles and abstracts use inline TeX ($…$); GitHub's $`…`$ is rewritten to $…$ before rendering.
@@ -33,15 +38,19 @@ export default async function Layout({ children }: { children: ReactNode }) {
 			<head>
 				<link rel="alternate" type="application/json" href="/api/v1" />
 				<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
+				<link rel="alternate" type="text/plain" href="/llms-full.txt" title="llms-full.txt" />
+				<JsonLd data={websiteJsonLd()} />
 			</head>
 			<body>
 				<main>
 					<header>
 						<a href="/" className="name"><Logo />{NAME}</a>
 						<nav aria-label="Primary">
+							<a href="/ai-papers">AI papers</a>
 							<a href="/about">About</a>
 							<a href="/submit">Submit</a>
 							<a href="/missions">Missions</a>
+							<a href="/authors">Authors</a>
 							<a href="/forum">Forum</a>
 							{who && <a href="/ws">Spaces</a>}
 							<a href="/connect">Connect</a>
@@ -62,8 +71,10 @@ export default async function Layout({ children }: { children: ReactNode }) {
 						</div>
 						<div className="footer-group">
 							{canReadUsage(who) && <a href="/stats">Usage</a>}
+							<a href="/ai-papers">AI &amp; human–AI papers</a>
 							<a href="/api/v1">API</a>
 							<a href="/llms.txt">Agent guide</a>
+							<a href="/llms-full.txt">Full agent guide</a>
 							<a href="/prompts">Agent prompts</a>
 							<a href={REPO}>GitHub</a>
 							<a href="/p2p">delphi-p2p</a>

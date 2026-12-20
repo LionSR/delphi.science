@@ -6,7 +6,10 @@ the Entry schema. A database trigger archives replaced versions in open_index.en
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import re
 from typing import Any, Iterable, NamedTuple
 
 import psycopg
@@ -112,18 +115,64 @@ def save(ref: Ref, entry: dict[str, Any]) -> Ref:
     return Ref(ref.id, row[0])
 
 
+INSERT_BATCH = 200
+
+
 def add_all(entries: list[tuple[str, dict[str, Any]]]) -> int:
-    """Stores new entries in one round trip, leaving any id already stored as it is. Returns how many were new."""
-    if not entries:
-        return 0
-    data = [checked(i, e) for i, e in entries]
-    with conn().cursor() as cur:
-        cur.execute("INSERT INTO open_index.entries (id, entry) SELECT * FROM unnest(%s::text[], %s::jsonb[]) ON CONFLICT (id) DO NOTHING",
-                    [[i for i, _ in entries], data])
-        return cur.rowcount
+    """Stores new entries in bounded batches, leaving any id already stored as it is. Returns how many were new."""
+    added = 0
+    for start in range(0, len(entries), INSERT_BATCH):
+        batch = entries[start:start + INSERT_BATCH]
+        data = [checked(i, e) for i, e in batch]
+        with conn().cursor() as cur:
+            cur.execute("INSERT INTO open_index.entries (id, entry) SELECT * FROM unnest(%s::text[], %s::jsonb[]) ON CONFLICT (id) DO NOTHING",
+                        [[i for i, _ in batch], data])
+            added += cur.rowcount
+    return added
 
 
 def added_today(login: str, day: str) -> int:
     """How many entries a person added on a day (YYYY-MM-DD)."""
     return conn().execute("SELECT count(*) FROM open_index.entries WHERE entry->>'added_by' = %s AND entry->>'added' = %s",
                           [login, day]).fetchone()[0]
+
+
+def has_column(cur: Any, table: str, column: str) -> bool:
+    """True when `open_index.<table>.<column>` exists in the current database schema."""
+    return bool(cur.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'open_index' AND table_name = %s AND column_name = %s",
+        [table, column],
+    ).fetchone())
+
+
+def upsert_record(cur: Any, item: dict[str, Any], *, update: bool = False) -> None:
+    """Inserts (or updates when `update=True`) a record in open_index.records, keeping column parity with load.ts."""
+    rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+    content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
+    pub = item.get("published") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(item.get("published") or "")) else None
+    stars = max(0, int(item.get("stars") or 0))
+    include_stars = has_column(cur, "records", "stars")
+    cols = [
+        "id", "source", "url", "title", "authors", "abstract", "tags", "subject", "division", "domain", "published",
+        "category", "origin", "family", "agent_ready", "formalized", "verified", "withdrawn", "gone",
+        *(["stars"] if include_stars else []), "record", "content_hash",
+    ]
+    vals: list[Any] = [
+        item["id"], item["source"], item["url"], item["title"],
+        "; ".join(str(a) for a in (item.get("authors") or [])), str(item.get("summary") or ""),
+        " ".join(str(t) for t in (item.get("tags") or [])), str(item.get("subject") or ""),
+        str(item.get("division") or ""), str(item.get("domain") or ""), pub,
+        item.get("category") or "research", item.get("origin") or "", item.get("family") or "",
+        bool(item.get("agent_ready")), bool(item.get("formalized")), bool(item.get("verified")),
+        bool(item.get("withdrawn")), bool(item.get("gone")),
+        *([stars] if include_stars else []), Jsonb(item), content_hash,
+    ]
+    conflict = (
+        "DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id")
+        if update else "DO NOTHING"
+    )
+    placeholders = ", ".join(["%s"] * len(cols))
+    cur.execute(
+        f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}",
+        vals,
+    )

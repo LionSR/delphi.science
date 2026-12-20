@@ -76,12 +76,14 @@ jobs:
         continue-on-error: true
         env:
           OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          PROVE2ME_API_KEY: ${{ secrets.PROVE2ME_API_KEY }}
         run: |
           python3 indexer/repo_citations.py consolidate
           python3 indexer/repo_citations.py sync-stars
           python3 indexer/citations.py extract --workers 6
           python3 indexer/citations.py resolve
           python3 indexer/citations.py sync-reproductions --limit 100
+          python3 indexer/citations.py sync-prove2me --limit 200
           python3 indexer/citations.py verify-proposals --limit 50
           python3 indexer/repo_citations.py discover --sources github,lean,app --skip-github --skip-zenodo --workers 6
           python3 indexer/arxiv_citations.py discover --days 14 --workers 6

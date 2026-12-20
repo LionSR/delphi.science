@@ -46,7 +46,7 @@ export function RecordDiscussion({
 	return (
 		<>
 			{links.length > 0 && (
-				<section className="record-section">
+				<section id="discussed" className="record-section">
 					<h2>Discussed elsewhere</h2>
 					{links.map((l) => l.kind === 'x' ? (
 						<Fragment key={l.url}>

@@ -12,7 +12,7 @@ import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
 import { citationsOf, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
-import { forumClaimsByRecordIds, missionTasksForRecord, shortLibraryLabel, type MissionData } from '#lib/records/missions.ts';
+import { forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { recordAuthorLinks } from '#lib/records/authors.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
@@ -65,28 +65,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		mission?.tasks?.length ? forumClaimsByRecordIds(d, [id]) : Promise.resolve(new Map()),
 	]);
 	const missionTopics = missionClaimsMap.get(id) ?? [];
-	const reproLibs: Array<{ id: string; label: string; outcomes: typeof reproductions[number]['outcome'][] }> = [];
-	const reproLibById = new Map<string, { id: string; label: string; outcomes: typeof reproductions[number]['outcome'][] }>();
-	for (const x of reproductions) {
-		const lid = x.library_id || x.source_record_id;
-		if (!lid) continue;
-		let entry = reproLibById.get(lid);
-		if (!entry) {
-			entry = { id: lid, label: shortLibraryLabel(x.library_title || x.source_title, lid), outcomes: [] };
-			reproLibById.set(lid, entry);
-			reproLibs.push(entry);
-		}
-		if (!entry.outcomes.includes(x.outcome)) entry.outcomes.push(x.outcome);
-	}
-	const reproSummary = reproductions.length ? {
-		total: reproductions.length,
-		reproduced: reproductions.filter((x) => x.outcome === 'reproduced').length,
-		partial: reproductions.filter((x) => x.outcome === 'partial').length,
-		discrepancy: reproductions.filter((x) => x.outcome === 'discrepancy').length,
-		failed: reproductions.filter((x) => x.outcome === 'failed').length,
-		verified: reproductions.filter((x) => x.verified).length,
-		...(reproLibs.length ? { libraries: reproLibs } : {}),
-	} : undefined;
+	const reproSummary = summarizeReproductions(reproductions);
 	// A new space's form, filled in to say what it works on: the record's id in its description is the only tie between them.
 	const workOn = `/ws?${new URLSearchParams({ title: String(r.title), about: `Working on [${id}](${recordPath(id)}).` })}#open`;
 	const stands = reception(r);
@@ -140,7 +119,12 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<code>{id}</code>
 					{r.published ? <time dateTime={String(r.published)}>{date(r.published)}</time> : null}
 					{r.subject ? <code>{String(r.subject)}</code> : null}
-					<RecordBadges record={r} repro={reproSummary} reproHref="#reproductions" />
+					<RecordBadges
+						record={r}
+						repro={reproSummary}
+						reproHref="#reproductions"
+						challengedHref={links.length > 0 ? '#discussed' : undefined}
+					/>
 					<span>{tally(Number(r.citations ?? 0) > 0 ? { ...r, citations: 0 } : r)}</span>
 					{reactions.filter(([k]) => k !== 'up' && k !== 'down').map(([k, n]) => <span key={k}>{k} {n}</span>)}
 				</p>

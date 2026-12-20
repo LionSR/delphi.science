@@ -1637,6 +1637,11 @@ def parser() -> argparse.ArgumentParser:
     sr.add_argument("--index-targets", action="store_true", help="also promote unindexed arXiv target papers referenced by reproductions")
     sr.add_argument("--dry-run", action="store_true")
 
+    sp = sub.add_parser("sync-prove2me", help="sync public Prove2me Lean 4 formal-verification missions into open_index.reproductions")
+    sp.add_argument("--limit", type=int, default=200)
+    sp.add_argument("--with-history", action="store_true", help="also fetch milestone edit histories for statement-mismatch notes")
+    sp.add_argument("--dry-run", action="store_true")
+
     ic = sub.add_parser("index-citing-arxiv", help="auto-index human arXiv papers (any category) that cite indexed AI/formal/code works")
     ic.add_argument("--sources", default=",".join(AI_CITED_SOURCES))
     ic.add_argument("--limit", type=int, default=100)
@@ -1667,6 +1672,9 @@ def main(argv: Iterable[str] | None = None) -> int:
         return cmd_verify_proposals(args)
     if args.cmd == "sync-reproductions":
         return cmd_sync_reproductions(args)
+    if args.cmd == "sync-prove2me":
+        import prove2me as P
+        return P.cmd_sync_prove2me(args)
     if args.cmd == "index-citing-arxiv":
         return cmd_index_citing_arxiv(args)
     if args.cmd == "index-cited-ai":

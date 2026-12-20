@@ -2,7 +2,7 @@ import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, DISCOVERY_QUERIES, UNTRUSTED_DATA_NOTE, type DiscoveryQuery } from '#lib/agent-discovery.ts';
 import { NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
-import { discrepancyEntries, type listMissions } from './missions.ts';
+import { discrepancyEntries, formalVerificationInfo, type listMissions } from './missions.ts';
 import { search } from './query.ts';
 
 const SECTIONS = [
@@ -115,7 +115,8 @@ export function missionsMarkdown(data: MissionsPayload): string {
 
 	const reproLines = reproductions.slice(0, 40).map((rep) => {
 		const target = `${oneLine(rep.target_title || rep.target_id)} (${rep.target_id})`;
-		const impl = rep.library_id || rep.source_record_id || (rep.submitted_by ? `@${rep.submitted_by}` : 'unknown');
+		const formal = formalVerificationInfo(rep);
+		const impl = rep.library_id || rep.source_record_id || formal?.platformLabel || (rep.submitted_by ? `@${rep.submitted_by}` : 'unknown');
 		const outcome = rep.verified ? `${rep.outcome} (verified)` : rep.outcome;
 		const discrepancies = discrepancyEntries(rep);
 		const noteText = discrepancies.length

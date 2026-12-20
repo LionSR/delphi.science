@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import {
-	claimTaskHref, discrepancyEntries, matchTaskClaims, shortLibraryLabel, taskPaperLink,
+	claimTaskHref, discrepancyEntries, formalVerificationInfo, isFormalDisproof, matchTaskClaims, shortLibraryLabel, taskPaperLink,
 	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask,
 } from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
@@ -14,9 +14,15 @@ function outcomePillClass(rep: ReproductionReport): string {
 	return 'pill muted';
 }
 
-function outcomeLabel(outcome: ReproductionReport['outcome']): string {
-	if (outcome === 'reproduced') return 'full match';
-	return outcome;
+function outcomeLabel(rep: ReproductionReport): string {
+	const formal = formalVerificationInfo(rep);
+	if (formal) {
+		if (isFormalDisproof(rep)) return 'disproved';
+		if (rep.outcome === 'reproduced') return 'proved';
+		return rep.outcome;
+	}
+	if (rep.outcome === 'reproduced') return 'full match';
+	return rep.outcome;
 }
 
 const shortLibraryName = shortLibraryLabel;
@@ -114,21 +120,26 @@ export function ReproductionList({
 	return (
 		<ol className="repro-list">
 			{rows.map((rep) => {
-				const compute = [rep.compute, rep.runtime].filter(Boolean).join(' · ');
+				const formal = formalVerificationInfo(rep);
+				const compute = [
+					rep.compute,
+					rep.runtime,
+					formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` · Mathlib ${formal.mathlibRev.slice(0, 7)}` : ''}` : '',
+				].filter(Boolean).join(' · ');
 				const src = renderSource?.(rep);
 				return (
 					<li key={rep.id} className="repro-item">
 						<div className="repro-head">
 							<span className="title">{renderTitle(rep)}</span>
 							<span className="repro-badges">
-								<span className={outcomePillClass(rep)}>{outcomeLabel(rep.outcome)}</span>
-								{rep.verified ? <span className="pill">verified</span> : null}
+								<span className={outcomePillClass(rep)}>{outcomeLabel(rep)}</span>
+								{rep.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
 							</span>
 						</div>
 						{(src || rep.artifact_url) && (
 							<p className="meta">
 								{src}
-								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">Artifact</a> : null}
+								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">{formal ? `${formal.platformLabel} mission` : 'Artifact'}</a> : null}
 							</p>
 						)}
 						<DiscrepancyNote rep={rep} className="repro-note" />
@@ -144,6 +155,12 @@ export function ReproductionList({
 export function shortLibraryLink(rep: ReproductionReport): ReactNode {
 	if (rep.library_id) return <a href={recordPath(rep.library_id)} title={rep.library_title || rep.library_id}>{shortLibraryName(rep.library_title, rep.library_id)}</a>;
 	if (rep.source_record_id) return <a href={recordPath(rep.source_record_id)} title={rep.source_title || rep.source_record_id}>{shortLibraryName(rep.source_title, rep.source_record_id)}</a>;
+	const formal = formalVerificationInfo(rep);
+	if (formal) {
+		return formal.missionUrl
+			? <a className="external" href={formal.missionUrl} rel="external">{formal.platformLabel}</a>
+			: <span>{formal.platformLabel}</span>;
+	}
 	return rep.submitted_by ? <span>@{rep.submitted_by}</span> : null;
 }
 
@@ -293,27 +310,47 @@ export function RecordReproductionCallout({
 			</section>
 		);
 	}
+	const formal = formalVerificationInfo(top);
+	const disproved = isFormalDisproof(top);
 	const isWarn = top.outcome === 'discrepancy' || top.outcome === 'failed';
-	const compute = [top.compute, top.runtime].filter(Boolean).join(' · ');
+	const compute = [
+		top.compute,
+		top.runtime,
+		formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` · Mathlib ${formal.mathlibRev.slice(0, 7)}` : ''}` : '',
+	].filter(Boolean).join(' · ');
 	const extraCount = reproductions.length - 1;
 	const libLink = shortLibraryLink(top);
-	const kicker = top.outcome === 'discrepancy'
-		? 'Numerical reproduction · discrepancy'
-		: top.outcome === 'failed'
-			? 'Numerical reproduction · failed'
-			: 'Numerical reproduction';
-	const leadPrefix = top.outcome === 'reproduced'
-		? 'Reproduced via'
-		: top.outcome === 'partial'
-			? 'Partially reproduced via'
+	const kicker = formal
+		? (disproved
+			? 'Formal verification · disproof'
 			: top.outcome === 'discrepancy'
-				? 'Discrepancy reported via'
-				: 'Reproduction attempt failed via';
+				? 'Formal verification · discrepancy'
+				: 'Formal verification · Lean 4')
+		: (top.outcome === 'discrepancy'
+			? 'Numerical reproduction · discrepancy'
+			: top.outcome === 'failed'
+				? 'Numerical reproduction · failed'
+				: 'Numerical reproduction');
+	const leadPrefix = formal
+		? (disproved
+			? 'Formally disproved via'
+			: top.outcome === 'reproduced'
+				? 'Formally proved via'
+				: top.outcome === 'partial'
+					? 'Partially formalized via'
+					: 'Formalization discrepancy via')
+		: (top.outcome === 'reproduced'
+			? 'Reproduced via'
+			: top.outcome === 'partial'
+				? 'Partially reproduced via'
+				: top.outcome === 'discrepancy'
+					? 'Discrepancy reported via'
+					: 'Reproduction attempt failed via');
 	return (
 		<section
 			id="reproductions"
 			className={isWarn ? 'reception is-warn' : 'reception'}
-			aria-label="Numerical reproduction summary"
+			aria-label={formal ? 'Formal verification summary' : 'Numerical reproduction summary'}
 		>
 			<p className="reception-kicker">{kicker}</p>
 			<div className="repro-callout-head">
@@ -322,15 +359,15 @@ export function RecordReproductionCallout({
 					{extraCount > 0 ? ` (+${extraCount} more ${extraCount === 1 ? 'report' : 'reports'})` : ''}
 				</p>
 				<span className="repro-badges">
-					<span className={outcomePillClass(top)}>{outcomeLabel(top.outcome)}</span>
-					{top.verified ? <span className="pill">verified</span> : null}
+					<span className={outcomePillClass(top)}>{outcomeLabel(top)}</span>
+					{top.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
 				</span>
 			</div>
 			<DiscrepancyNote rep={top} className="repro-callout-note" />
 			{top.coverage ? <p className="repro-callout-detail">{tex(top.coverage)}</p> : null}
 			{compute ? <p className="repro-compute">{tex(compute)}</p> : null}
 			<p className="meta">
-				{top.artifact_url ? <a className="external" href={top.artifact_url} rel="external">Benchmark report</a> : null}
+				{top.artifact_url ? <a className="external" href={top.artifact_url} rel="external">{formal ? `${formal.platformLabel} mission` : 'Benchmark report'}</a> : null}
 				{extraCount > 0 ? <a href="#reproduction-details">Compare all {reproductions.length} reports</a> : null}
 				{openTasks.length > 0 ? (
 					<a href="#reproduction-details">{openTasks.length} open follow-up {openTasks.length === 1 ? 'task' : 'tasks'}</a>

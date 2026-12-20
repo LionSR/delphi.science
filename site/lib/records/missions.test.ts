@@ -6,7 +6,7 @@ import { migratedDb } from '#lib/testing.ts';
 import { load, type Item } from './load.ts';
 import { QUERY_HELP, search } from './query.ts';
 import { citationsOf } from './citations.ts';
-import { claimTaskHref, discrepancyEntries, forumClaimsByRecordIds, listMissions, missionIdsIn, missionTasksForRecord, reproductionSummaryByIds, taskPaperLink } from './missions.ts';
+import { claimTaskHref, discrepancyEntries, formalVerificationInfo, forumClaimsByRecordIds, isFormalDisproof, listMissions, missionIdsIn, missionTasksForRecord, reproductionSummaryByIds, summarizeReproductions, taskPaperLink } from './missions.ts';
 import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
 import { startTopic } from '#lib/posts/forum.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
@@ -344,5 +344,42 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 				{ title: 'Fig. 2 tail', url: 'https://sirui-lu.com/gaussianx/benchmarks/demo/' },
 			],
 		);
+
+		// Formal Prove2me reports (no library_id/source_record_id) surface platform attribution, kind='formal', and disproof detection.
+		const formalId = 'arxiv/1907.00847';
+		assert.equal(await load(db, [{
+			id: formalId,
+			source: 'arxiv',
+			title: 'Induced subgraphs of hypercubes and a proof of the Sensitivity Conjecture',
+			authors: ['Hao Huang'],
+			url: 'https://arxiv.org/abs/1907.00847',
+			published: '2019-07-01',
+			category: 'research',
+		}]), 1);
+		const prove2Metrics = {
+			kind: 'formal',
+			platform: 'prove2me',
+			platform_label: 'Prove2me',
+			mission_id: 'm-1',
+			mission_url: 'https://prove2.me/missions/m-1',
+			mission_status: 'Disproved',
+			goals: { proved: 0, disproved: 1, open: 0, total: 1 },
+			toolchain: 'leanprover/lean4:v4.33.1',
+			discrepancies: [{ id: 'disproved-t1', title: 'Disproved in Lean 4: Lemma 2', url: 'https://prove2.me/theorems/t1' }],
+		};
+		await db.query(
+			`INSERT INTO open_index.reproductions
+			   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy, compute, runtime, metrics, source_kind, verified)
+			 VALUES ($1, NULL, NULL, 'https://prove2.me/missions/m-1', '1/1 goals disproved in Lean 4', 'discrepancy', 'Disproved in Lean 4: Lemma 2', '', '', $2::jsonb, 'manifest', true)`,
+			[formalId, JSON.stringify(prove2Metrics)],
+		);
+		const formalSum = (await reproductionSummaryByIds(db, [formalId])).get(formalId);
+		assert.ok(formalSum);
+		assert.equal(formalSum.formalDisproved, 1);
+		assert.deepEqual(formalSum.libraries, [{ id: 'prove2me', label: 'Prove2me', outcomes: ['discrepancy'], kind: 'formal' }]);
+		const formalCits = await citationsOf(db, formalId);
+		assert.deepEqual(summarizeReproductions(formalCits.reproductions), formalSum);
+		assert.equal(formalVerificationInfo(formalCits.reproductions[0])?.platformLabel, 'Prove2me');
+		assert.equal(isFormalDisproof(formalCits.reproductions[0]), true);
 	});
 });

@@ -41,6 +41,13 @@ export type MissionData = {
 	};
 };
 
+export type ReproductionLibrary = {
+	id: string;
+	label: string;
+	outcomes: ReproductionReport['outcome'][];
+	kind?: 'formal' | 'numerical';
+};
+
 export type ReproductionSummary = {
 	total: number;
 	reproduced: number;
@@ -48,8 +55,101 @@ export type ReproductionSummary = {
 	discrepancy: number;
 	failed: number;
 	verified: number;
-	libraries?: Array<{ id: string; label: string; outcomes: ReproductionReport['outcome'][] }>;
+	formalDisproved?: number;
+	libraries?: ReproductionLibrary[];
 };
+
+export type FormalVerificationInfo = {
+	platform: string;
+	platformLabel: string;
+	missionId?: string;
+	missionName?: string;
+	missionUrl?: string;
+	missionStatus?: string;
+	goals?: { proved: number; disproved: number; open: number; total: number };
+	milestones?: { completed: number; disproved: number; total: number };
+	toolchain?: string;
+	mathlibRev?: string;
+};
+
+/** Extracts structured formal-verification metadata (e.g. Prove2me Lean 4 missions) from a report's metrics JSON. */
+export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url'>): FormalVerificationInfo | null {
+	const m = rep.metrics as Record<string, unknown> | null | undefined;
+	if (!m || m.kind !== 'formal') return null;
+	const platform = typeof m.platform === 'string' && m.platform.trim() ? m.platform.trim() : 'formal';
+	const platformLabel = typeof m.platform_label === 'string' && m.platform_label.trim()
+		? m.platform_label.trim()
+		: (platform === 'prove2me' ? 'Prove2me' : platform);
+	const rawUrl = typeof m.mission_url === 'string' && /^https?:\/\//i.test(m.mission_url.trim())
+		? m.mission_url.trim()
+		: (/^https?:\/\//i.test(rep.artifact_url || '') ? rep.artifact_url : undefined);
+	const num = (obj: unknown, key: string) => (obj && typeof obj === 'object' ? Number((obj as Record<string, unknown>)[key] ?? 0) : 0);
+	const goalsObj = m.goals && typeof m.goals === 'object' ? {
+		proved: num(m.goals, 'proved'),
+		disproved: num(m.goals, 'disproved'),
+		open: num(m.goals, 'open'),
+		total: num(m.goals, 'total'),
+	} : undefined;
+	const msObj = m.milestones && typeof m.milestones === 'object' ? {
+		completed: num(m.milestones, 'completed'),
+		disproved: num(m.milestones, 'disproved'),
+		total: num(m.milestones, 'total'),
+	} : undefined;
+	return {
+		platform,
+		platformLabel,
+		...(typeof m.mission_id === 'string' && m.mission_id.trim() ? { missionId: m.mission_id.trim() } : {}),
+		...(typeof m.mission_name === 'string' && m.mission_name.trim() ? { missionName: m.mission_name.trim() } : {}),
+		...(rawUrl ? { missionUrl: rawUrl } : {}),
+		...(typeof m.mission_status === 'string' && m.mission_status.trim() ? { missionStatus: m.mission_status.trim() } : {}),
+		...(goalsObj && goalsObj.total > 0 ? { goals: goalsObj } : {}),
+		...(msObj && msObj.total > 0 ? { milestones: msObj } : {}),
+		...(typeof m.toolchain === 'string' && m.toolchain.trim() ? { toolchain: m.toolchain.trim() } : {}),
+		...(typeof m.mathlib_rev === 'string' && m.mathlib_rev.trim() ? { mathlibRev: m.mathlib_rev.trim() } : {}),
+	};
+}
+
+/** True when a formal verification report includes a machine-checked Lean disproof (counterexample). */
+export function isFormalDisproof(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url'>): boolean {
+	const info = formalVerificationInfo(rep);
+	if (!info) return false;
+	return info.missionStatus === 'Disproved'
+		|| (info.goals?.disproved ?? 0) > 0
+		|| (info.milestones?.disproved ?? 0) > 0;
+}
+
+/** Summarizes a record's loaded reproduction/verification reports for badges (shared by /r/[prefix]/[suffix]). */
+export function summarizeReproductions(reproductions: ReproductionReport[]): ReproductionSummary | undefined {
+	if (!reproductions.length) return undefined;
+	const libraries: ReproductionLibrary[] = [];
+	const byId = new Map<string, ReproductionLibrary>();
+	for (const x of reproductions) {
+		const formal = formalVerificationInfo(x);
+		const lid = x.library_id || x.source_record_id || formal?.platform || '';
+		if (!lid) continue;
+		let entry = byId.get(lid);
+		if (!entry) {
+			const label = x.library_id || x.source_record_id
+				? shortLibraryLabel(x.library_title || x.source_title, lid)
+				: (formal?.platformLabel ?? lid);
+			entry = { id: lid, label, outcomes: [], ...(formal ? { kind: 'formal' } : {}) };
+			byId.set(lid, entry);
+			libraries.push(entry);
+		}
+		if (!entry.outcomes.includes(x.outcome)) entry.outcomes.push(x.outcome);
+	}
+	const formalDisproved = reproductions.filter((x) => isFormalDisproof(x)).length;
+	return {
+		total: reproductions.length,
+		reproduced: reproductions.filter((x) => x.outcome === 'reproduced').length,
+		partial: reproductions.filter((x) => x.outcome === 'partial').length,
+		discrepancy: reproductions.filter((x) => x.outcome === 'discrepancy').length,
+		failed: reproductions.filter((x) => x.outcome === 'failed').length,
+		verified: reproductions.filter((x) => x.verified).length,
+		...(formalDisproved > 0 ? { formalDisproved } : {}),
+		...(libraries.length ? { libraries } : {}),
+	};
+}
 
 export type PaperMissionTask = {
 	mission_id: string;
@@ -177,7 +277,8 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 	if (!ids.length) return map;
 	const { rows } = await db.query<{
 		target_id: string; total: number; reproduced: number; partial: number; discrepancy: number; failed: number; verified: number;
-		libs: Array<{ id: string | null; title: string | null; outcome: ReproductionReport['outcome'] }>;
+		formal_disproved: number;
+		libs: Array<{ id: string | null; title: string | null; outcome: ReproductionReport['outcome']; kind: string | null }>;
 	}>(
 		`SELECT rep.target_id,
 		        count(*)::int AS total,
@@ -186,8 +287,18 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		        count(*) FILTER (WHERE rep.outcome = 'discrepancy')::int AS discrepancy,
 		        count(*) FILTER (WHERE rep.outcome = 'failed')::int AS failed,
 		        count(*) FILTER (WHERE rep.verified)::int AS verified,
+		        count(*) FILTER (WHERE rep.metrics->>'kind' = 'formal' AND (
+		          rep.metrics->>'mission_status' = 'Disproved'
+		          OR coalesce((rep.metrics->'goals'->>'disproved')::int, 0) > 0
+		          OR coalesce((rep.metrics->'milestones'->>'disproved')::int, 0) > 0
+		        ))::int AS formal_disproved,
 		        jsonb_agg(
-		          jsonb_build_object('id', coalesce(rep.library_id, rep.source_record_id), 'title', lr.title, 'outcome', rep.outcome)
+		          jsonb_build_object(
+		            'id', coalesce(rep.library_id, rep.source_record_id, nullif(rep.metrics->>'platform', '')),
+		            'title', coalesce(lr.title, nullif(rep.metrics->>'platform_label', ''), nullif(rep.metrics->>'platform', '')),
+		            'outcome', rep.outcome,
+		            'kind', nullif(rep.metrics->>'kind', '')
+		          )
 		          ORDER BY ${REPRODUCTION_ORDER_SQL}, rep.id DESC
 		        ) AS libs
 		 FROM open_index.reproductions rep
@@ -197,21 +308,28 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		[ids],
 	);
 	for (const r of rows) {
-		const libraries: Array<{ id: string; label: string; outcomes: ReproductionReport['outcome'][] }> = [];
-		const byId = new Map<string, { id: string; label: string; outcomes: ReproductionReport['outcome'][] }>();
+		const libraries: ReproductionLibrary[] = [];
+		const byId = new Map<string, ReproductionLibrary>();
 		for (const item of Array.isArray(r.libs) ? r.libs : []) {
 			if (!item?.id) continue;
 			let entry = byId.get(item.id);
 			if (!entry) {
-				entry = { id: item.id, label: shortLibraryLabel(item.title, item.id), outcomes: [] };
+				entry = {
+					id: item.id,
+					label: shortLibraryLabel(item.title, item.id),
+					outcomes: [],
+					...(item.kind === 'formal' ? { kind: 'formal' } : {}),
+				};
 				byId.set(item.id, entry);
 				libraries.push(entry);
 			}
 			if (item.outcome && !entry.outcomes.includes(item.outcome)) entry.outcomes.push(item.outcome);
 		}
+		const formalDisproved = Number(r.formal_disproved ?? 0);
 		map.set(r.target_id, {
 			total: Number(r.total), reproduced: Number(r.reproduced), partial: Number(r.partial),
 			discrepancy: Number(r.discrepancy), failed: Number(r.failed), verified: Number(r.verified),
+			...(formalDisproved > 0 ? { formalDisproved } : {}),
 			...(libraries.length ? { libraries } : {}),
 		});
 	}

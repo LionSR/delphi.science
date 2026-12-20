@@ -243,10 +243,11 @@ export async function saveQueries(previous: QueriesFormState, form: FormData): P
 	return state;
 }
 
-/** Proposes a citation, software/Lean dependency, or structured reproduction on a record page. */
+/** Proposes a citation, software/Lean dependency, or structured reproduction on a record page or /submit. */
 export async function submitCitationProposal(form: FormData) {
-	const citedId = text(form, 'cited_id');
-	const back = safeNext(form.get('back')) || recordPath(citedId);
+	const citedId = text(form, 'cited_id').trim();
+	const rawBack = safeNext(form.get('back'));
+	const back = rawBack || (citedId ? recordPath(citedId) : '/submit?tab=report');
 	const who = await signedIn(back);
 	let notice = '';
 	try {
@@ -261,12 +262,13 @@ export async function submitCitationProposal(form: FormData) {
 			compute: text(form, 'compute'),
 			runtime: text(form, 'runtime'),
 		}, who);
-		revalidatePath(recordPath(citedId));
+		revalidatePath(recordPath(res.cited_id));
 		if (res.relation === 'reproduces') revalidatePath('/missions');
 		notice = res.message;
 	} catch (e) {
 		if (!(e instanceof QueryError)) throw e;
 		notice = `${e.message} ${e.fix}`.trim();
 	}
-	redirect(`${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(notice)}#citations`);
+	const hash = back.startsWith('/r/') ? '#citations' : '';
+	redirect(`${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(notice)}${hash}`);
 }

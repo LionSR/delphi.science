@@ -222,26 +222,15 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
             if args.dry_run:
                 print(f"  [dry-run] mission {rid}: {mission.get('title', '')} ({len(mission.get('tasks') or [])} tasks)")
             else:
+                patch = {"mission": mission, **({"reproduction_manifest": manifest_file} if manifest_file else {})}
                 with c.cursor() as cur:
                     cur.execute(
-                        """
-                        UPDATE open_index.records
-                        SET record = record || jsonb_build_object('mission', %s::jsonb)
-                                     || CASE WHEN %s <> '' THEN jsonb_build_object('reproduction_manifest', %s) ELSE '{}'::jsonb END
-                        WHERE id = %s
-                        """,
-                        [Jsonb(mission), manifest_file, manifest_file, rid],
+                        "UPDATE open_index.records SET record = record || %s::jsonb WHERE id = %s",
+                        [Jsonb(patch), rid],
                     )
                     cur.execute(
-                        """
-                        UPDATE open_index.entries
-                        SET entry = entry || jsonb_build_object('mission', %s::jsonb)
-                                    || CASE WHEN %s <> '' THEN jsonb_build_object('reproduction_manifest', %s) ELSE '{}'::jsonb END,
-                            version = version + 1,
-                            updated_at = now()
-                        WHERE id = %s
-                        """,
-                        [Jsonb(mission), manifest_file, manifest_file, rid],
+                        "UPDATE open_index.entries SET entry = entry || %s::jsonb, version = version + 1, updated_at = now() WHERE id = %s",
+                        [Jsonb(patch), rid],
                     )
 
         valid_reports = [rep for rep in reports if rep["target_id"] in resolver.by_id]

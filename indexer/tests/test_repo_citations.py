@@ -285,5 +285,134 @@ preferred-citation:
         self.assertEqual(got[1]["title"], "Iwasawalib")
 
 
+class TestZenodoCiters(unittest.TestCase):
+    def test_class_is_formalization_and_gap_papers_in_harvest_subjects(self) -> None:
+        yes = {"domain": "quant-ph", "published": "2026-11-08", "title": "Bridging Gaps with Tensor Networks: the Haldane Gap"}
+        self.assertTrue(RC.in_zenodo_citer_class(yes))
+        self.assertTrue(RC.in_zenodo_citer_class({**yes, "domain": "math.AP", "title": "Navier-Stokes and the mass gap"}))
+        self.assertTrue(RC.in_zenodo_citer_class({"domain": "math-ph", "published": "2026-05-01", "title": "Formalization of QFT"}))
+        self.assertFalse(RC.in_zenodo_citer_class({**yes, "domain": "cs.AI", "title": "Choir autoformalization"}))
+        self.assertFalse(RC.in_zenodo_citer_class({**yes, "title": "A note on operator algebras"}))
+        self.assertFalse(RC.in_zenodo_citer_class({**yes, "published": "2024-01-01"}))
+        self.assertFalse(RC.in_zenodo_citer_class({"domain": "quant-ph", "published": "2026-05-01", "title": "A formalism for open systems"}))
+
+    def test_openalex_ids_skip_uncited_arxiv_works(self) -> None:
+        def fake(url: str) -> dict[str, object]:
+            self.assertIn("10.48550%2Farxiv.2611.11049", url)
+            return {"results": [
+                {"id": "https://openalex.org/W1", "doi": "https://doi.org/10.48550/arxiv.2611.11049", "cited_by_count": 6},
+                {"id": "https://openalex.org/W2", "doi": "https://doi.org/10.48550/arxiv.2601.00001", "cited_by_count": 0},
+            ]}
+
+        got = RC.openalex_ids_for_arxiv(["2611.11049", "2601.00001"], fake)
+        self.assertEqual(got, {"2611.11049": "W1"})
+
+    def test_zenodo_cite_pages_continue_while_the_count_is_short(self) -> None:
+        def fake(url: str) -> dict[str, object]:
+            if "cursor=%2A" in url:
+                return {"meta": {"count": 2, "next_cursor": "MORE"}, "results": [{"id": "https://openalex.org/W1"}]}
+            self.assertIn("cursor=MORE", url)
+            return {"meta": {"count": 2}, "results": [{"id": "https://openalex.org/W2"}]}
+
+        works = RC.collect_zenodo_citing_works(["W9"], fake, page_size=100)
+        self.assertEqual([RC.oa_short(w["id"]) for w in works], ["W1", "W2"])
+
+    def test_zenodo_citer_rows_keep_zenodo_edges_and_same_group(self) -> None:
+        targets = {
+            "W1": {"id": "arxiv/2611.11049", "authors": "Sirui Lu"},
+            "W2": {"id": "arxiv/2612.00046", "authors": "Dybalski, Wojciech; Tanimoto, Yoh"},
+        }
+        works = [
+            {
+                "id": "https://openalex.org/Z1",
+                "title": "A Lean 4 Formalization of the Haldane Gap",
+                "publication_date": "2026-11-28",
+                "ids": {"doi": "https://doi.org/10.5281/zenodo.24618541"},
+                "authorships": [{"author": {"display_name": "Dale Richards-Smith"}}],
+                "referenced_works": ["https://openalex.org/W1"],
+            },
+            {
+                "id": "https://openalex.org/Z2",
+                "title": "Notes on the mass gap",
+                "publication_date": "2026-12-01",
+                "ids": {"doi": "https://doi.org/10.5281/zenodo.25301908"},
+                "authorships": [{"author": {"display_name": "Ken Umeno"}}, {"author": {"display_name": "Wojciech Dybalski"}}],
+                "referenced_works": ["https://openalex.org/W1", "https://openalex.org/W2"],
+            },
+            {
+                "id": "https://openalex.org/A1",
+                "title": "An arXiv follow-up",
+                "ids": {"doi": "https://doi.org/10.48550/arxiv.2611.39275"},
+                "authorships": [{"author": {"display_name": "Dale Richards-Smith"}}],
+                "referenced_works": ["https://openalex.org/W1"],
+            },
+            {
+                "id": "https://openalex.org/S1",
+                "title": "Theory of Everything proof of the mass gap",
+                "ids": {"doi": "https://doi.org/10.5281/zenodo.20122809"},
+                "authorships": [{"author": {"display_name": "Someone"}}],
+                "referenced_works": ["https://openalex.org/W2"],
+            },
+        ]
+        rows = {(r["citing_key"], r["cited_id"]): r for r in RC.zenodo_citer_rows(works, targets, indexed={"zenodo/25301908"})}
+        self.assertEqual(set(rows), {
+            ("zenodo/24618541", "arxiv/2611.11049"),
+            ("zenodo/25301908", "arxiv/2611.11049"),
+            ("zenodo/25301908", "arxiv/2612.00046"),
+        })
+        haldane = rows[("zenodo/24618541", "arxiv/2611.11049")]
+        self.assertFalse(haldane["same_group"])
+        self.assertIsNone(haldane["citing_id"])
+        self.assertEqual(haldane["extractor"], "openalex_cites")
+        self.assertEqual(haldane["confidence"], 0.98)
+        self.assertEqual(haldane["context"], "Cites arXiv:2611.11049 (OpenAlex)")
+        self.assertEqual(haldane["citing_url"], "https://zenodo.org/records/24618541")
+        gap = rows[("zenodo/25301908", "arxiv/2612.00046")]
+        self.assertTrue(gap["same_group"])
+        self.assertEqual(gap["citing_id"], "zenodo/25301908")
+
+    def test_collect_zenodo_entries_skips_known_and_missing(self) -> None:
+        def fetch(key: str) -> dict[str, object]:
+            if key == "9":
+                raise S.NotFound(key)
+            # Zenodo's API can answer the cited id with a later version. The stored entry keeps the cited id.
+            return {"key": "999", "source": "zenodo", "url": "https://zenodo.org/records/999", "title": "T", "authors": ["A"], "doi": "10.5281/zenodo.999"}
+
+        new, missing = RC.collect_zenodo_entries(
+            ["zenodo/1", "zenodo/9", "zenodo/2"], known={"zenodo/1"}, fetch=fetch, today="2026-12-20",
+        )
+        self.assertEqual([i for i, _ in new], ["zenodo/2"])
+        self.assertEqual(new[0][1]["key"], "2")
+        self.assertEqual(new[0][1]["added_by"], "harvest:zenodo-citers")
+        self.assertEqual(new[0][1]["url"], "https://zenodo.org/records/2")
+        self.assertEqual(new[0][1]["doi"], "10.5281/zenodo.2")
+        self.assertEqual(missing, ["zenodo/9"])
+
+    def test_fetch_zenodo_record_retries_source_errors_and_not_a_missing_deposit(self) -> None:
+        calls = {"n": 0}
+
+        def flaky(key: str) -> dict[str, str]:
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise S.SourceError("HTTP 429")
+            return {"key": key, "title": "ok"}
+
+        with mock.patch.object(S.BY_NAME["zenodo"], "fetch", side_effect=flaky):
+            got = RC.fetch_zenodo_record("24618541", attempts=4, sleep=lambda _s: None)
+        self.assertEqual(got["title"], "ok")
+        self.assertEqual(calls["n"], 3)
+
+        calls["n"] = 0
+
+        def missing(key: str) -> dict[str, str]:
+            calls["n"] += 1
+            raise S.NotFound(key)
+
+        with mock.patch.object(S.BY_NAME["zenodo"], "fetch", side_effect=missing):
+            with self.assertRaises(S.NotFound):
+                RC.fetch_zenodo_record("25143240", attempts=4, sleep=lambda _s: None)
+        self.assertEqual(calls["n"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

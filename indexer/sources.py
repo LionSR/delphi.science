@@ -727,6 +727,8 @@ class ArXiv(Source):
             tags=[c.get("term", "") for c in e.findall("a:category", self.NS)],
             published=iso_date(t("a:published")),
             updated=iso_date(t("a:updated")),
+            doi=clean(t("x:doi")),
+            journal_ref=clean(t("x:journal_ref")),
         )
 
     def fetch(self, key: str) -> dict[str, Any]:
@@ -760,22 +762,30 @@ class Zenodo(Source):
     name, label = "zenodo", "Zenodo"
     patterns = [r"^(?:https?://)?zenodo\.org/(?:records?|doi/10\.5281/zenodo\.)/?(\d+)", r"^(?:https?://doi\.org/)?10\.5281/zenodo\.(\d+)$"]
 
-    def _entry(self, d: dict[str, Any]) -> dict[str, Any]:
+    def _entry(self, d: dict[str, Any], *, key: str | None = None) -> dict[str, Any]:
         m = d.get("metadata", {})
+        # Zenodo answers an older version id with the latest concept record. A fetch
+        # by the id a citation already uses keeps that id, so the record matches the edge.
+        returned = str(d["id"])
+        rid = key or returned
+        pinned = key is not None and key != returned
+        raw_tags = m.get("keywords") or []
+        if not isinstance(raw_tags, list):
+            raw_tags = [raw_tags] if isinstance(raw_tags, str) else []
         return self.entry(
-            str(d["id"]),
-            url=d.get("links", {}).get("self_html") or f"https://zenodo.org/records/{d['id']}",
+            rid,
+            url=f"https://zenodo.org/records/{rid}" if pinned else (d.get("links", {}).get("self_html") or f"https://zenodo.org/records/{returned}"),
             title=clean(m.get("title")),
             authors=[clean(c.get("name")) for c in m.get("creators", [])],
             summary=trim(m.get("description")),
-            tags=m.get("keywords") or [],
+            tags=[t for t in raw_tags if isinstance(t, str)],
             domain=(m.get("resource_type") or {}).get("type", ""),
             published=iso_date(m.get("publication_date")),
-            doi=d.get("doi", ""),
+            doi=f"10.5281/zenodo.{rid}" if pinned else d.get("doi", ""),
         )
 
     def fetch(self, key: str) -> dict[str, Any]:
-        return self._entry(get_json(f"https://zenodo.org/api/records/{key}"))
+        return self._entry(get_json(f"https://zenodo.org/api/records/{key}"), key=key)
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         yielded, page = 0, 1

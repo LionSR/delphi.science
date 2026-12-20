@@ -82,6 +82,17 @@ class Detect(unittest.TestCase):
                 self.assertEqual((s.name, key), want)
 
 
+    def test_arxiv_entry_includes_publication_metadata(self) -> None:
+        feed = S.ET.fromstring("""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+          <entry><id>https://arxiv.org/abs/1706.03762v7</id><title>Attention Is All You Need</title>
+            <published>2017-06-12T00:00:00Z</published><updated>2023-08-02T00:00:00Z</updated>
+            <arxiv:doi>10.48550/arXiv.1706.03762</arxiv:doi>
+            <arxiv:journal_ref>Advances in Neural Information Processing Systems 30 (2017)</arxiv:journal_ref>
+          </entry></feed>""")
+        entry = S.ArXiv()._entry(feed.find("a:entry", S.ArXiv.NS))
+        self.assertEqual(entry["doi"], "10.48550/arXiv.1706.03762")
+        self.assertEqual(entry["journal_ref"], "Advances in Neural Information Processing Systems 30 (2017)")
+
     def test_blocked_venues_are_rejected(self) -> None:
         for url in ["https://ai.vixra.org/abs/2610.0054", "https://vixra.org/abs/2401.0001"]:
             with self.subTest(url=url), self.assertRaises(ValueError):
@@ -111,6 +122,45 @@ class Detect(unittest.TestCase):
         self.assertEqual([e["key"] for e in entries], [str(i) for i in range(26)])
         self.assertEqual([(p, n) for p, n, _ in calls], [(1, 25), (2, 25)])
         self.assertTrue(all("q=resource_type.type%3Apublication" in url for _, _, url in calls))
+
+    def test_zenodo_fetch_keeps_the_cited_id_when_zenodo_redirects(self) -> None:
+        body = {
+            "id": 17762871,
+            "doi": "10.5281/zenodo.17762871",
+            "metadata": {
+                "title": "Later version",
+                "creators": [{"name": "A. Author"}],
+                "keywords": ["Lean", {"term": "11H06"}],
+                "resource_type": {"type": "publication"},
+                "publication_date": "2026-11-01",
+            },
+            "links": {"self_html": "https://zenodo.org/records/17762871"},
+        }
+        with patch.object(S, "get_json", return_value=body):
+            entry = S.Zenodo().fetch("17762870")
+        self.assertEqual(entry["key"], "17762870")
+        self.assertEqual(entry["url"], "https://zenodo.org/records/17762870")
+        self.assertEqual(entry["doi"], "10.5281/zenodo.17762870")
+        self.assertEqual(entry["tags"], ["Lean"])
+
+    def test_zenodo_fetch_keeps_the_current_record_when_the_id_matches(self) -> None:
+        body = {
+            "id": 24618541,
+            "doi": "10.5281/zenodo.24618541",
+            "metadata": {
+                "title": "Current record",
+                "creators": [{"name": "Dale Richards-Smith"}],
+                "keywords": ["Lean"],
+                "resource_type": {"type": "publication"},
+                "publication_date": "2026-11-28",
+            },
+            "links": {"self_html": "https://zenodo.org/records/24618541"},
+        }
+        with patch.object(S, "get_json", return_value=body):
+            entry = S.Zenodo().fetch("24618541")
+        self.assertEqual(entry["key"], "24618541")
+        self.assertEqual(entry["url"], "https://zenodo.org/records/24618541")
+        self.assertEqual(entry["doi"], "10.5281/zenodo.24618541")
 
 
 class Problems(unittest.TestCase):
@@ -370,6 +420,33 @@ class Store(Stored):
             tmp.cleanup()
         self.assertEqual(sorted(store.ids()), ["web/new", "web/old"])
         self.assertEqual(store.get("web/new")[1]["added_by"], "harvest:feed")
+
+    def test_harvest_query_override_reaches_one_job_and_rejects_ambiguity(self) -> None:
+        queries = []
+
+        class Feed:
+            def harvest(_, query: str | None, limit: int):  # noqa: N805
+                queries.append(query)
+                return
+                yield
+
+        tmp = tempfile.TemporaryDirectory()
+        config = Path(tmp.name) / "harvest.json"
+        config.write_text(json.dumps({"jobs": [{"name": "feed", "source": "web", "query": "original"}]}))
+        saved = index.HERE, S.BY_NAME["web"], index.load_entries
+        index.HERE, S.BY_NAME["web"], index.load_entries = Path(tmp.name), Feed(), lambda: []
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                index.harvest("web", 1, True, "category query")
+            self.assertEqual(queries, ["category query"])
+            config.write_text(json.dumps({"jobs": [
+                {"name": "feed-a", "source": "web"}, {"name": "feed-b", "source": "web"},
+            ]}))
+            with self.assertRaisesRegex(SystemExit, "exactly one enabled harvest job"):
+                index.harvest("web", 1, True, "category query")
+        finally:
+            index.HERE, S.BY_NAME["web"], index.load_entries = saved
+            tmp.cleanup()
 
     def test_label_reads_only_unlabelled_entries_outside_the_arxiv_harvest(self) -> None:
         index.save(Ref("web/a"), self.entry("a"))

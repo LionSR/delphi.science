@@ -23,6 +23,7 @@ Usage:
     python3 indexer/repo_citations.py discover [--ids github/LionSR__TNLean,github/LionSR__QICLean] [--owner LionSR] [--dry-run]
     python3 indexer/repo_citations.py discover --all-repos [--skip-github] [--skip-openalex] [--skip-zenodo] [--dry-run]
     python3 indexer/repo_citations.py suggest-repos [--min-cites 5]
+    python3 indexer/repo_citations.py zenodo-citers [--since 2026-01-01] [--ids arxiv/2611.11049] [--limit N] [--no-upstream] [--dry-run]
 """
 
 from __future__ import annotations
@@ -30,14 +31,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 import citations as C
 import sources as S
@@ -1093,6 +1096,343 @@ def upsert_external_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
     return len(rows)
 
 
+# ---- Zenodo works that cite indexed arXiv papers in the formalization / gap class ----
+
+# OpenAlex source for Zenodo deposits. Filter on the primary location, which is how the
+# 2026-12-20 backfill was collected (https://openalex.org/S4306400562).
+OPENALEX_ZENODO_SOURCE = "s4306400562"
+OPENALEX_WORKS = "https://api.openalex.org/works"
+ZENODO_CITER_SINCE = "2026-01-01"
+ZENODO_CITER_DOMAINS = frozenset({"quant-ph", "hep-th", "hep-lat", "math-ph"})
+# Bare "formal" matches "formalism". The class is formalization, Lean, and named gap results.
+ZENODO_CITER_TITLE = re.compile(
+    r"haldane|yang[-–—]mills|mass gap|autoformal|\bLean\b|formaliz|spectral gap|transfer gap|\bAKLT\b",
+    re.I,
+)
+ZENODO_CITER_JOB = "harvest:zenodo-citers"
+_OPENALEX_SELECT = "id,doi,title,publication_date,authorships,ids,referenced_works"
+
+
+def oa_short(value: Any) -> str:
+    return str(value or "").strip().rsplit("/", 1)[-1]
+
+
+def _openalex_works_url(params: dict[str, Any]) -> str:
+    mail = os.environ.get("OPENALEX_MAILTO", "").strip()
+    if mail:
+        params = {**params, "mailto": mail}
+    return OPENALEX_WORKS + "?" + urllib.parse.urlencode(params)
+
+
+def in_zenodo_citer_class(paper: dict[str, Any], *, since: str = ZENODO_CITER_SINCE) -> bool:
+    """2026 arXiv in the harvest subjects whose title names a formalization or a gap result."""
+    domain = str(paper.get("domain") or "")
+    published = str(paper.get("published") or "")
+    if published < since:
+        return False
+    if domain not in ZENODO_CITER_DOMAINS and not domain.startswith("math."):
+        return False
+    return bool(ZENODO_CITER_TITLE.search(str(paper.get("title") or "")))
+
+
+def paper_from_entry(rid: str, entry: dict[str, Any]) -> dict[str, Any]:
+    authors = entry.get("authors") or []
+    if isinstance(authors, list):
+        text = "; ".join(str(a) for a in authors if a)
+    else:
+        text = str(authors)
+    return {
+        "id": rid,
+        "title": entry.get("title") or "",
+        "domain": entry.get("domain") or "",
+        "published": entry.get("published") or "",
+        "authors": text,
+    }
+
+
+def _arxiv_id_from_work(work: dict[str, Any]) -> str | None:
+    raw = str((work.get("ids") or {}).get("doi") or work.get("doi") or "")
+    m = re.search(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})", raw, re.I)
+    return C.strip_ver(m[1]) if m else None
+
+
+def openalex_ids_for_arxiv(aids: list[str], get_json: Callable[[str], Any], *, batch_size: int = 40) -> dict[str, str]:
+    """Maps an arXiv id to its OpenAlex work id when that work has been cited."""
+    best: dict[str, tuple[str, int]] = {}
+    for start in range(0, len(aids), batch_size):
+        chunk = [a for a in aids[start:start + batch_size] if a]
+        if not chunk:
+            continue
+        params = {
+            "filter": "doi:" + "|".join(f"10.48550/arxiv.{a}" for a in chunk),
+            "per-page": min(200, max(len(chunk), 25)),
+            "select": "id,doi,cited_by_count",
+        }
+        data = get_json(_openalex_works_url(params)) or {}
+        for w in data.get("results") or []:
+            if not isinstance(w, dict):
+                continue
+            aid = _arxiv_id_from_work(w)
+            count = int(w.get("cited_by_count") or 0)
+            oid = oa_short(w.get("id"))
+            if not aid or not oid or count <= 0:
+                continue
+            prev = best.get(aid)
+            if prev and prev[1] >= count:
+                continue
+            best[aid] = (oid, count)
+    return {aid: oid for aid, (oid, _) in best.items()}
+
+
+def collect_zenodo_citing_works(
+    oa_ids: list[str],
+    get_json: Callable[[str], Any],
+    *,
+    batch_size: int = 10,
+    page_size: int = 100,
+    max_pages: int = 20,
+) -> list[dict[str, Any]]:
+    """Zenodo-hosted works citing these OpenAlex ids.
+
+    Pages with `cursor`. A page that is shorter than `page_size` but short of `meta.count`
+    is followed when OpenAlex sends `next_cursor` (a 50-result page once hid five works).
+    """
+    found: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for start in range(0, len(oa_ids), batch_size):
+        batch = [i for i in oa_ids[start:start + batch_size] if i]
+        if not batch:
+            continue
+        cursor = "*"
+        collected = 0
+        for _ in range(max_pages):
+            params = {
+                "filter": f"cites:{'|'.join(batch)},primary_location.source.id:{OPENALEX_ZENODO_SOURCE}",
+                "per-page": page_size,
+                "cursor": cursor,
+                "select": _OPENALEX_SELECT,
+            }
+            data = get_json(_openalex_works_url(params)) or {}
+            results = [w for w in (data.get("results") or []) if isinstance(w, dict)]
+            for w in results:
+                wid = oa_short(w.get("id"))
+                if not wid or wid in seen:
+                    continue
+                seen.add(wid)
+                found.append(w)
+            collected += len(results)
+            meta = data.get("meta") or {}
+            nxt = str(meta.get("next_cursor") or "")
+            count = int(meta.get("count") or 0)
+            if not results or not nxt or nxt == cursor:
+                break
+            if len(results) < page_size and collected >= count:
+                break
+            cursor = nxt
+    return found
+
+
+def zenodo_citer_rows(
+    works: list[dict[str, Any]],
+    targets_by_oa: dict[str, dict[str, Any]],
+    *,
+    indexed: set[str],
+) -> list[dict[str, Any]]:
+    """Citation edges from Zenodo works to the indexed papers their OpenAlex references name.
+
+    arXiv citers are dropped. `citing_id` is set only when that Zenodo id is already a record.
+    """
+    rows: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for w in works:
+        ckey, csrc, curl = _openalex_citing_key(w)
+        title = S.clean(str(w.get("title") or ""))
+        if csrc != "zenodo" or not ckey or not title or SPAM_TITLE_RE.search(title):
+            continue
+        authors = _openalex_authors(w)
+        refs = {oa_short(r) for r in (w.get("referenced_works") or [])}
+        for oa_id, target in targets_by_oa.items():
+            cited_id = str(target.get("id") or "")
+            if oa_id not in refs or not cited_id.startswith("arxiv/"):
+                continue
+            target_authors = str(target.get("authors") or "")
+            same = bool(
+                (C.surnames(authors) & C.surnames(target_authors))
+                or (C.full_names(authors) & C.full_names(target_authors))
+            )
+            key = (ckey, cited_id, "cites")
+            if key in rows:
+                continue
+            aid = cited_id.split("/", 1)[1]
+            rows[key] = {
+                "citing_key": ckey,
+                "citing_id": ckey if ckey in indexed else None,
+                "citing_source": "zenodo",
+                "cited_id": cited_id,
+                "relation": "cites",
+                "same_group": same,
+                "extractor": "openalex_cites",
+                "confidence": 0.98,
+                "context": f"Cites arXiv:{aid} (OpenAlex)",
+                "citing_title": title[:240],
+                "citing_authors": S.clean(authors)[:240],
+                "citing_url": curl,
+                "cited_at": S.iso_date(w.get("publication_date")) or None,
+            }
+    return list(rows.values())
+
+
+def fetch_zenodo_record(key: str, *, attempts: int = 4, sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
+    """Fetches one Zenodo record. A missing deposit is not retried; HTTP 429 and transport errors are."""
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            return S.BY_NAME["zenodo"].fetch(key)
+        except S.NotFound:
+            raise
+        except S.SourceError as err:
+            last = err
+            if attempt + 1 == attempts:
+                break
+            sleep(min(30.0, 4.0 * (attempt + 1)))
+    assert last is not None
+    raise last
+
+
+def collect_zenodo_entries(
+    keys: list[str],
+    *,
+    known: set[str],
+    fetch: Callable[[str], dict[str, Any]],
+    today: str | None = None,
+) -> tuple[list[tuple[str, dict[str, Any]]], list[str]]:
+    """Entries for Zenodo citing keys that are not indexed yet, pinned to the cited id.
+
+    Returns `(new entries, citing keys Zenodo does not serve)`.
+    """
+    day = today or S.today()
+    new: list[tuple[str, dict[str, Any]]] = []
+    missing: list[str] = []
+    for ckey in keys:
+        if not ckey.startswith("zenodo/") or ckey in known:
+            continue
+        num = ckey.split("/", 1)[1]
+        try:
+            entry = fetch(num)
+        except S.NotFound:
+            missing.append(ckey)
+            continue
+        # The cited id wins even if a later change to fetch() follows Zenodo's version redirect.
+        entry = {
+            **entry,
+            "key": num,
+            "source": "zenodo",
+            "url": f"https://zenodo.org/records/{num}",
+            "doi": f"10.5281/zenodo.{num}",
+        }
+        entry = {k: v for k, v in entry.items() if v not in (None, "", [], {})}
+        entry.update(added=day, added_by=ZENODO_CITER_JOB, refreshed=day)
+        new.append((ckey, entry))
+    return new, missing
+
+
+def _openalex_json(url: str) -> dict[str, Any]:
+    """OpenAlex JSON, cached for a day. A failed page is retried and then treated as empty."""
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            data = S.get_json(url, max_age=86400)
+            return data if isinstance(data, dict) else {}
+        except S.NotFound:
+            return {}
+        except S.SourceError as err:
+            last = err
+            time.sleep(2.0 * (attempt + 1))
+    print(f"OpenAlex failed ({last})", file=sys.stderr)
+    return {}
+
+
+def load_zenodo_citer_targets(since: str, only: list[str] | None, limit: int | None) -> list[dict[str, Any]]:
+    """Indexed arXiv papers to scan. `--ids` names papers directly; otherwise the title class."""
+    if only:
+        rows = store.conn().execute(
+            "SELECT id, entry FROM open_index.entries WHERE id = ANY(%s)",
+            [only],
+        ).fetchall()
+        found = {i: e for i, e in rows}
+        for i in only:
+            if i not in found:
+                print(f"no entry {i}", file=sys.stderr)
+        papers = [paper_from_entry(i, found[i]) for i in only if i in found and i.startswith("arxiv/")]
+        for i in only:
+            if i in found and not i.startswith("arxiv/"):
+                print(f"skipped {i}: Zenodo citer scan reads arXiv ids", file=sys.stderr)
+    else:
+        rows = store.conn().execute(
+            """
+            SELECT id, entry FROM open_index.entries
+            WHERE source = 'arxiv'
+              AND coalesce(entry->>'published', '') >= %s
+              AND (entry->>'domain' = ANY(%s) OR entry->>'domain' LIKE 'math.%%')
+            """,
+            [since, list(ZENODO_CITER_DOMAINS)],
+        ).fetchall()
+        papers = []
+        for i, e in rows:
+            paper = paper_from_entry(i, e)
+            if in_zenodo_citer_class(paper, since=since):
+                papers.append(paper)
+    papers.sort(key=lambda p: p["id"])
+    return papers[:limit] if limit else papers
+
+
+def cmd_zenodo_citers(args: argparse.Namespace) -> int:
+    """Finds Zenodo citers of the class, stores the edges, and adds the deposits as records."""
+    only = [p.strip() for p in args.ids.split(",") if p.strip()] if args.ids else None
+    targets = load_zenodo_citer_targets(args.since, only, args.limit)
+    print(f"{len(targets)} papers to scan", flush=True)
+    if not targets:
+        return 0
+    oa = openalex_ids_for_arxiv([t["id"].split("/", 1)[1] for t in targets], _openalex_json)
+    print(f"{len(oa)} have OpenAlex citations", flush=True)
+    by_oa = {oa[t["id"].split("/", 1)[1]]: t for t in targets if t["id"].split("/", 1)[1] in oa}
+    works = collect_zenodo_citing_works(list(by_oa), _openalex_json) if by_oa else []
+    known = store.ids()
+    missing: list[str] = []
+    added = 0
+    if by_oa and not args.no_upstream and not args.dry_run:
+        preview = zenodo_citer_rows(works, by_oa, indexed=set())
+        keys = sorted({r["citing_key"] for r in preview})
+        new, missing = collect_zenodo_entries(keys, known=known, fetch=fetch_zenodo_record)
+        for rid, entry in new:
+            try:
+                added += store.add_all([(rid, entry)])
+                known.add(rid)
+            except Exception as err:  # one deposit must not drop the rest of the batch
+                store.reset()
+                print(f"  skip {rid}: {err}", file=sys.stderr)
+    rows = zenodo_citer_rows(works, by_oa, indexed=known) if by_oa else []
+    upsert_external_citations(rows, dry_run=args.dry_run)
+    same = sum(1 for r in rows if r["same_group"])
+    mode = "[dry-run] " if args.dry_run else ""
+    print(
+        f"{mode}{len(rows)} Zenodo citation edges from {len({r['citing_key'] for r in rows})} works "
+        f"onto {len({r['cited_id'] for r in rows})} papers ({same} same-group)",
+        flush=True,
+    )
+    for rid, n in Counter(r["cited_id"] for r in rows).most_common(8):
+        title = next((t["title"] for t in targets if t["id"] == rid), "")
+        print(f"  {n:4d}  {rid}  {title[:70]}", flush=True)
+    if args.dry_run:
+        return 0
+    if args.no_upstream:
+        print("edges only; citing deposits were not fetched", flush=True)
+        return 0
+    print(f"upstream: {added} new records, {len(missing)} not on Zenodo", flush=True)
+    for ckey in missing:
+        print(f"  {ckey}", flush=True)
+    return 0
+
+
 def _build_repo_to_record(resolver: C.Resolver) -> dict[str, str]:
     """Maps lowercase GitHub 'owner/repo' -> unique indexed Delphi record ID (preferring github/ then palomar/ then app/)."""
     counts: dict[str, list[str]] = {}
@@ -1265,6 +1605,13 @@ def parser() -> argparse.ArgumentParser:
     sg = sub.add_parser("suggest-repos", help="list top unresolved GitHub repos already cited in record_references")
     sg.add_argument("--min-cites", type=int, default=5)
     sg.add_argument("--limit", type=int, default=40)
+
+    zc = sub.add_parser("zenodo-citers", help="record Zenodo works that cite indexed arXiv papers in the formalization and gap class")
+    zc.add_argument("--since", default=ZENODO_CITER_SINCE, help="publication date lower bound (YYYY-MM-DD)")
+    zc.add_argument("--ids", help="comma-separated arxiv/<id> papers; skips the title class")
+    zc.add_argument("--limit", type=int, help="max target papers")
+    zc.add_argument("--no-upstream", action="store_true", help="write citation edges only")
+    zc.add_argument("--dry-run", action="store_true")
     return ap
 
 
@@ -1272,6 +1619,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = parser().parse_args(list(argv) if argv is not None else None)
     if args.cmd == "discover":
         return cmd_discover(args)
+    if args.cmd == "zenodo-citers":
+        return cmd_zenodo_citers(args)
     return cmd_suggest_repos(args)
 
 

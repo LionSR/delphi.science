@@ -4044,6 +4044,9 @@
 					"doi": {
 						"type": "string"
 					},
+					"journal_ref": {
+						"type": "string"
+					},
 					"stars": {
 						"type": "integer"
 					},
@@ -4397,6 +4400,10 @@
 					"doi": {
 						"type": "string",
 						"description": "Digital Object Identifier when declared by the source or CITATION.cff."
+					},
+					"journal_ref": {
+						"type": "string",
+						"description": "Journal reference when declared by the source."
 					},
 					"fork_of": {
 						"type": "string",
@@ -5980,6 +5987,10 @@
 									"type": "string",
 									"description": "Digital Object Identifier when declared by the source or CITATION.cff."
 								},
+								"journal_ref": {
+									"type": "string",
+									"description": "Journal reference when declared by the source."
+								},
 								"fork_of": {
 									"type": "string",
 									"description": "Upstream GitHub owner/repo when the repository is a fork or template derivative."
@@ -6477,6 +6488,10 @@
 					"doi": {
 						"type": "string",
 						"description": "Digital Object Identifier when declared by the source or CITATION.cff."
+					},
+					"journal_ref": {
+						"type": "string",
+						"description": "Journal reference when declared by the source."
 					},
 					"fork_of": {
 						"type": "string",

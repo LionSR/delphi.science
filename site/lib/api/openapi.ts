@@ -4,6 +4,7 @@ import { SECTION_SCHEMA } from '#lib/posts/sections.ts';
 import { MAX_AFFILIATION, MAX_ARXIV_INPUT, MAX_BIO, MAX_NAME, MAX_URL } from '#lib/accounts/people.ts';
 import { SUPPORT_EMAIL } from '#lib/contact.ts';
 import { QUERY_GUIDE, QUERY_HELP, SEARCH_PAGE, SORT_HELP, SORTS } from '#lib/records/query.ts';
+import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { NAME, SITE, STANCE_LIST, STANCES } from '#lib/view.ts';
 import { MAX_AGENT_NAME } from '#lib/accounts/keys.ts';
 import { POST_KINDS, POST_TABS, PROFILE_PAGE, TABS } from '#lib/accounts/profile.ts';
@@ -97,6 +98,35 @@ const core = {
 				summary: 'Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to).',
 				parameters: [prefix, suffix],
 				responses: { 200: json('The record', 'Record'), 404: err },
+			},
+		},
+		'/api/v1/records/{prefix}/{suffix}/citations': {
+			get: {
+				operationId: 'getRecordCitations',
+				...open,
+				summary: 'List incoming citations, outgoing references, scholarly/software/reproduction bucket counts, OpenAlex external counts, pending proposals, and structured reproductions for a record.',
+				parameters: [prefix, suffix],
+				responses: { 200: json('Citations and reproductions for this record', 'RecordCitations'), 404: err },
+			},
+			post: {
+				operationId: 'proposeCitation',
+				summary: 'Propose a citation, software/Lean dependency, or structured reproduction linking an indexed citing_id to this record. Moderated before storage; verified automatically when backed by deterministic upstream evidence or by a reviewer.',
+				parameters: [prefix, suffix],
+				...write,
+				requestBody: jsonBody({ type: 'object', additionalProperties: false, required: ['citing_id'], properties: {
+					citing_id: { type: 'string', minLength: 1, maxLength: 320, description: 'Indexed record ID of the citing paper, library, or formalization.' },
+					relation: { type: 'string', enum: [...CITATION_RELATIONS], default: 'uses', description: 'Relationship type (e.g. uses, reproduces, adapts, extends, formalizes, cites).' },
+					evidence_url: { type: 'string', maxLength: 500, description: 'Public HTTPS permalink to the manifest, file, PR, or paper section establishing the link.' },
+					note: { type: 'string', maxLength: 1000, description: 'Concise supporting note explaining the dependency or citation.' },
+					coverage: { type: 'string', maxLength: 240, description: 'For reproductions: which figures, tables, or models were covered.' },
+					outcome: { type: 'string', enum: [...REPRODUCTION_OUTCOMES], description: 'For reproductions: reproduced, partial, discrepancy, or failed.' },
+					discrepancy: { type: 'string', maxLength: 500, description: 'For reproductions: any discrepancy, typo, or errata found in the target work.' },
+					compute: { type: 'string', maxLength: 160, description: 'For reproductions: hardware or compute budget used.' },
+					runtime: { type: 'string', maxLength: 80, description: 'For reproductions: wall-clock runtime.' },
+					library_id: { type: 'string', maxLength: 320, description: 'For reproductions: indexed library record ID used to run the reproduction.' },
+					agent,
+				} }),
+				responses: { 200: json('Edge or proposal already recorded', 'CitationProposalResult'), 201: json('Proposal recorded for verification', 'CitationProposalResult'), ...refusals },
 			},
 		},
 		'/api/v1/records/{prefix}/{suffix}/comments': {
@@ -410,6 +440,37 @@ const core = {
 				source: { type: 'string', description: 'Where the problem is stated in its own collection, when the record comes from a dataset that gathers several.' },
 				same_as: { type: 'array', items: { type: 'string' }, description: 'Record IDs of the same problem in other collections.' },
 			} },
+			ExternalCitations: { type: 'object', description: 'External scholarly citation summary from OpenAlex for human-indexable papers.', properties: {
+				source: { type: 'string' }, id: { type: 'string' }, count: { type: 'integer' }, url: { type: 'string' }, synced_at: { type: 'string', format: 'date' },
+			} },
+			Mission: { type: 'object', description: 'Declarative reproduction/mission metadata parsed from reproduction.yaml or mission.yaml.', properties: {
+				prompt: { type: 'string' }, skill: { type: 'string' }, queue: { type: 'array', items: { type: 'string' } },
+			} },
+			CitationRef: { type: 'object', properties: {
+				id: { type: 'string' }, source: { type: 'string' }, title: { type: 'string' }, relation: { type: 'string' },
+				bucket: { type: 'string', enum: ['scholarly', 'software', 'reproduction'] }, same_group: { type: 'boolean' }, date: { type: 'string' },
+			} },
+			ReproductionEntry: { type: 'object', properties: {
+				source_record_id: { type: 'string' }, library_id: { type: 'string' }, artifact_url: { type: 'string' },
+				coverage: { type: 'string' }, outcome: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] },
+				discrepancy: { type: 'string' }, compute: { type: 'string' }, runtime: { type: 'string' }, verified: { type: 'boolean' },
+			} },
+			RecordCitations: { type: 'object', required: ['id', 'citedBy', 'cites', 'totalCitedBy', 'independentCitedBy', 'scholarlyCitedBy', 'softwareCitedBy', 'reproductionCitedBy', 'totalCites'], properties: {
+				id: { type: 'string' },
+				citedBy: { type: 'array', items: { type: 'object' } },
+				cites: { type: 'array', items: { type: 'object' } },
+				totalCitedBy: { type: 'integer' }, independentCitedBy: { type: 'integer' },
+				scholarlyCitedBy: { type: 'integer' }, softwareCitedBy: { type: 'integer' }, reproductionCitedBy: { type: 'integer' },
+				totalCites: { type: 'integer' },
+				externalCitations: { oneOf: [{ $ref: '#/components/schemas/ExternalCitations' }, { type: 'null' }] },
+				proposals: { type: 'array', items: { type: 'object' } },
+				reproductions: { type: 'array', items: { type: 'object' } },
+			} },
+			CitationProposalResult: { type: 'object', required: ['status', 'citing_id', 'cited_id', 'relation', 'message'], properties: {
+				status: { type: 'string', enum: ['proposed', 'already_cited', 'already_proposed'] },
+				id: { type: 'integer' }, citing_id: { type: 'string' }, cited_id: { type: 'string' },
+				relation: { type: 'string', enum: [...CITATION_RELATIONS] }, message: { type: 'string' },
+			} },
 			Entry: { type: 'object', additionalProperties: false, required: ['key', 'source', 'url', 'title'],
 				description: 'Internal source entry stored in open_index.entries and validated by store.py and the site before building a Record.',
 				properties: {
@@ -421,6 +482,7 @@ const core = {
 					refreshed: { type: 'string', format: 'date', description: 'Date metadata was last re-fetched from the source (index.py refresh).' },
 					origin: { type: 'string' }, pdf: { type: 'string' }, repo: { type: 'string' }, json: { type: 'string' }, doi: { type: 'string' },
 					stars: { type: 'integer' }, agent_ready: { type: 'boolean' }, citation_cff: { type: 'boolean' }, gone: { type: 'boolean' }, merged_into: { type: 'string', description: 'The record that shows this work instead. The entry stays stored so a harvest does not add it again, and is not served.' }, license: { type: 'string' },
+					fork_of: { type: 'string' }, repo_owner: { type: 'string' }, reproduction_manifest: { type: 'string' }, mission: { $ref: '#/components/schemas/Mission' },
 					version: { type: 'integer' }, commit: { type: 'string' }, trust: { type: 'string' }, verified: { type: 'boolean' },
 					reviewer_models: { type: 'array', items: { type: 'string' } }, ai_models: { type: 'array', items: { type: 'string' } },
 					family: { type: 'string' }, family_title: { type: 'string' }, formalized: { type: 'boolean' },
@@ -454,12 +516,23 @@ const core = {
 				ai_models: { type: 'array', items: { type: 'string' }, description: 'AI models and tools declared by the source.' },
 				family: { type: 'string', description: 'Shared identifier across versions of the same manuscript (family: in queries).' }, family_title: { type: 'string' },
 				agent_ready: { type: 'boolean', description: 'Whether the record or repository ships agent instructions.' },
+				citation_cff: { type: 'boolean', description: 'Whether the repository provides a CITATION.cff file.' },
+				doi: { type: 'string', description: 'Digital Object Identifier when declared by the source or CITATION.cff.' },
+				fork_of: { type: 'string', description: 'Upstream GitHub owner/repo when the repository is a fork or template derivative.' },
+				repo_owner: { type: 'string', description: 'Lowercased GitHub owner login for repository records.' },
+				reproduction_manifest: { type: 'string', description: 'Path of reproduction.yaml or mission.yaml in the repository root.' },
+				mission: { $ref: '#/components/schemas/Mission' },
 				problem: { $ref: '#/components/schemas/Problem' }, formalized: { type: 'boolean' }, formalizes: { type: 'array', description: 'Papers or results formalized by this Lean entry.', items: { $ref: '#/components/schemas/Formalizes' } },
 				formalizations: { type: 'array', items: { type: 'string' }, description: 'Lean formalizations associated with this record.' },
 				verified: { type: 'boolean', description: 'Machine-checked in Lean (Palomar) or verified by APP.' }, trust: { type: 'string' },
 				withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, gone: { type: 'boolean', description: 'Upstream URL now returns 404/410.' }, stars: { type: 'integer' },
 				score: { type: 'integer' }, reactions: { type: 'object' }, comments: { type: 'integer' }, reviews: { type: 'integer' },
 				citations: { type: 'integer', description: 'Number of distinct independent works citing this record (sort=cited).' },
+				external_citations: { $ref: '#/components/schemas/ExternalCitations' },
+				cited_by: { type: 'array', items: { $ref: '#/components/schemas/CitationRef' }, description: 'Preview of citing works in the Delphi citation graph.' },
+				cites: { type: 'array', items: { $ref: '#/components/schemas/CitationRef' }, description: 'Preview of indexed works cited by this record.' },
+				cites_ai: { type: 'array', items: { $ref: '#/components/schemas/CitationRef' }, description: 'Indexed AI, formal-proof, and research-software works cited by this record.' },
+				reproductions: { type: 'array', items: { $ref: '#/components/schemas/ReproductionEntry' }, description: 'Structured reproduction and numerical audit reports targeting this record.' },
 				mentions: { type: 'integer', description: 'Number of distinct users whose comments reference this record ID (sort=mentions).' },
 				discussed: { type: 'integer', description: 'Number of linked responses in discussion[].' },
 				disputed: { type: 'boolean', description: 'True when at least one response has stance refutes or questions.' },

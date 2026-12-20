@@ -23,11 +23,13 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date as dt_date
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -41,10 +43,26 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 CACHE = ROOT / ".cache" / "citations"
 
-DEFAULT_SOURCES = ("hexagon", "palomar", "openai-math", "app", "cogentic", "yang-mills-group", "anthropic-science", "zenodo")
+DEFAULT_SOURCES = ("hexagon", "palomar", "openai-math", "app", "cogentic", "yang-mills-group", "anthropic-science", "zenodo", "github", "lean")
 PROBLEM_LIST_SOURCES = frozenset({"open-problem-garden", "unsolvedmath", "formal-conjectures", "qiqc", "iqoqi-oqp"})
-VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "background")
+VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "reproduces", "background")
 GENERIC_AUTHORS = {"openai", "google", "anthropic", "deepmind", "google deepmind", "unknown", "anonymous", "et al", "et al."}
+TWO_LETTER_NON_SURNAMES = frozenset({"jr", "sr", "ii", "iv", "vi", "et", "al", "dr", "mr", "ms", "of", "on", "in", "at", "by", "to", "an", "as", "or", "is", "it", "st"})
+COMMUNITY_GH_ORGS = frozenset({"leanprover-community", "leanprover", "google-deepmind", "google-research", "facebookresearch", "huggingface", "pytorch", "jax-ml"})
+GENERIC_REPO_NAMES = frozenset({"code", "paper", "papers", "data", "docs", "math", "lean", "proof", "proofs", "test", "tests", "scripts", "examples", "benchmarks", "notes", "formalization", "formalizations"})
+LEAN_STDLIB_NAMES = frozenset({
+    "lean4", "mathlib", "mathlib4", "batteries", "std", "std4", "aesop", "proofwidgets", "proofwidgets4",
+    "qq", "quote4", "importgraph", "import-graph", "leansearchclient", "plausible", "cli", "lean4-cli",
+    "doc-gen4", "docgen4", "unicodebasic", "md4lean", "bibtexquery", "subverso", "verso", "checkdecls", "lake",
+})
+LEAN_STDLIB_REPOS = frozenset({
+    "leanprover/lean4", "leanprover-community/mathlib4", "leanprover-community/batteries",
+    "leanprover-community/aesop", "leanprover-community/proofwidgets4", "leanprover-community/quote4",
+    "leanprover-community/import-graph", "leanprover-community/leansearchclient", "leanprover-community/plausible",
+    "leanprover/lean4-cli", "leanprover/doc-gen4", "leanprover/verso", "leanprover/subverso",
+    "leanprover/std4", "leanprover-community/mathlib", "fgdorais/lean4-unicode-basic",
+    "acmepjz/md4lean", "dupuisf/bibtexquery", "patrickmassot/checkdecls",
+})
 
 ARXIV_RE = re.compile(
     r"\b(?:arXiv:\s*|arxiv\.org/(?:abs|pdf|html)/)((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?)\b",
@@ -82,7 +100,7 @@ def github_token() -> str | None:
 GH_TOKEN: str | None = None
 _HOST_LOCKS_GUARD = threading.Lock()
 _HOST_SEMS: dict[str, threading.Semaphore] = {}
-HOST_CONCURRENCY = {"hexagonmath.org": 4, "data.palomar-registry.org": 6, "api.github.com": 6}
+HOST_CONCURRENCY = {"hexagonmath.org": 4, "data.palomar-registry.org": 6, "api.github.com": 6, "api.openalex.org": 5}
 
 
 def _host_sem(url: str) -> threading.Semaphore:
@@ -362,6 +380,16 @@ def extract_palomar(rec: dict[str, Any]) -> list[dict[str, Any]]:
             "extractor": "palomar_api",
         })
         ref_idx += 1
+    # Also extract direct Lean 4 project dependencies (lakefile.toml / lakefile.lean / lake-manifest.json) at the pinned commit.
+    src_info = full.get("source") or {}
+    repo = (src_info.get("repository") or "").strip()
+    commit = (src_info.get("commit") or "").strip() or "main"
+    proj_path = (src_info.get("project_path") or "").strip().strip("/")
+    if repo and OWNER_REPO_RE.match(repo):
+        for dep in extract_lean_deps_from_repo(rec["id"], repo, commit, subpath=proj_path):
+            dep["ref_index"] = ref_idx
+            out.append(dep)
+            ref_idx += 1
     return out
 
 
@@ -581,8 +609,437 @@ def extract_zenodo(rec: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+# ---- Lean & software dependency / CITATION.cff / reproduction manifest parsers ----
+
+
+def _is_lean_stdlib_dep(name: str, url: str) -> bool:
+    if name.strip().lower() in LEAN_STDLIB_NAMES:
+        return True
+    gh = github_repo(url)
+    return bool(gh and gh in LEAN_STDLIB_REPOS)
+
+
+def parse_lakefile_toml(text: str) -> list[dict[str, str]]:
+    """Parses direct [[require]] dependencies from a Lean 4 lakefile.toml."""
+    try:
+        doc = tomllib.loads(text)
+    except Exception:
+        return []
+    reqs = doc.get("require") or []
+    if not isinstance(reqs, list):
+        return []
+    out: list[dict[str, str]] = []
+    for r in reqs:
+        if not isinstance(r, dict):
+            continue
+        name = str(r.get("name") or "").strip()
+        git_url = str(r.get("git") or "").strip()
+        scope = str(r.get("scope") or "").strip()
+        rev = str(r.get("rev") or "").strip()
+        if not git_url and scope and name:
+            git_url = f"https://github.com/{scope}/{name}"
+        if not git_url or _is_lean_stdlib_dep(name, git_url):
+            continue
+        out.append({"name": name or (github_repo(git_url) or git_url), "url": git_url.rstrip("/").removesuffix(".git"), "rev": rev, "source": "lakefile.toml"})
+    return out
+
+
+def parse_lakefile_lean(text: str) -> list[dict[str, str]]:
+    """Parses direct `require ... from git "..."` dependencies from a Lean 4 lakefile.lean."""
+    out: list[dict[str, str]] = []
+    seen: set[str] = set()
+    # require foo from git "https://github.com/org/repo" @ "main"
+    for m in re.finditer(
+        r"""(?m)^\s*require\s+(?:"([^"]+)"|([A-Za-z0-9_.-]+))\s+from\s+git\s+"([^"]+)"(?:\s*@\s*"([^"]+)")?""",
+        text,
+    ):
+        name = (m[1] or m[2] or "").strip()
+        git_url = m[3].strip().rstrip("/").removesuffix(".git")
+        rev = (m[4] or "").strip()
+        if not git_url or _is_lean_stdlib_dep(name, git_url) or git_url.lower() in seen:
+            continue
+        seen.add(git_url.lower())
+        out.append({"name": name, "url": git_url, "rev": rev, "source": "lakefile.lean"})
+    # Reservoir syntax: require "scope" / "pkg"
+    for m in re.finditer(r"""(?m)^\s*require\s+"([A-Za-z0-9_.-]+)"\s*/\s*"([A-Za-z0-9_.-]+)"(?:\s*@\s*(?:git\s+)?"([^"]+)")?""", text):
+        scope, pkg, rev = m[1].strip(), m[2].strip(), (m[3] or "").strip()
+        git_url = f"https://github.com/{scope}/{pkg}"
+        if _is_lean_stdlib_dep(pkg, git_url) or git_url.lower() in seen:
+            continue
+        seen.add(git_url.lower())
+        out.append({"name": pkg, "url": git_url, "rev": rev, "source": "lakefile.lean"})
+    return out
+
+
+def parse_lake_manifest(text: str, direct_names: set[str] | None = None) -> list[dict[str, str]]:
+    """Parses direct (non-inherited) git dependencies from a Lean 4 lake-manifest.json."""
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError:
+        return []
+    pkgs = doc.get("packages") if isinstance(doc, dict) else None
+    if not isinstance(pkgs, list):
+        return []
+    out: list[dict[str, str]] = []
+    for p in pkgs:
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("name") or "").strip()
+        url = str(p.get("url") or "").strip().rstrip("/").removesuffix(".git")
+        rev = str(p.get("rev") or "").strip()
+        inherited = p.get("inherited")
+        # Keep only direct dependencies (inherited is False, or explicitly named in lakefile.*).
+        if inherited is True and (not direct_names or name.lower() not in direct_names):
+            continue
+        if not url or _is_lean_stdlib_dep(name, url):
+            continue
+        out.append({"name": name, "url": url, "rev": rev, "source": "lake-manifest.json"})
+    return out
+
+
+def extract_lean_deps_from_repo(
+    citing_id: str,
+    owner_repo: str,
+    ref: str,
+    *,
+    subpath: str = "",
+    blobs: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Fetches Lake files (lakefile.toml, lakefile.lean, lake-manifest.json) from a repo and emits `uses` references."""
+    prefixes = [f"{subpath.strip('/')}/"] if subpath.strip("/") else []
+    prefixes.append("")
+    blob_set = set(blobs) if blobs is not None else None
+    self_repo = owner_repo.lower()
+
+    def fetch_rel(rel_path: str) -> tuple[str | None, str]:
+        if blob_set is not None and rel_path not in blob_set:
+            return None, ""
+        raw_url = f"https://raw.githubusercontent.com/{owner_repo}/{ref}/{urllib.parse.quote(rel_path)}"
+        ev_url = f"https://github.com/{owner_repo}/blob/{ref}/{rel_path}"
+        return cached_text(raw_url, "github-files"), ev_url
+
+    deps_by_url: dict[str, tuple[dict[str, str], str]] = {}
+    for pref in prefixes:
+        direct_names: set[str] = set()
+        found_any = False
+        for fname, fn in (("lakefile.toml", parse_lakefile_toml), ("lakefile.lean", parse_lakefile_lean)):
+            txt, ev = fetch_rel(f"{pref}{fname}")
+            if txt:
+                found_any = True
+                for dep in fn(txt):
+                    direct_names.add(dep["name"].lower())
+                    deps_by_url.setdefault(dep["url"].lower(), (dep, ev))
+        m_txt, m_ev = fetch_rel(f"{pref}lake-manifest.json")
+        if m_txt:
+            found_any = True
+            for dep in parse_lake_manifest(m_txt, direct_names=direct_names or None):
+                deps_by_url.setdefault(dep["url"].lower(), (dep, m_ev))
+        if found_any:
+            break
+
+    out: list[dict[str, Any]] = []
+    for dep, ev_url in deps_by_url.values():
+        gh = github_repo(dep["url"])
+        if gh and gh == self_repo:
+            continue
+        tid, turl, doi = canonical_target(url=dep["url"], raw_text=dep["url"])
+        if tid == citing_id:
+            continue
+        parsed: dict[str, Any] = {"lean_dep": dep["name"], "url": dep["url"], "manifest": dep["source"]}
+        if dep.get("rev"):
+            parsed["rev"] = dep["rev"]
+        if ev_url:
+            parsed["evidence_url"] = ev_url
+        if doi:
+            parsed["doi"] = doi
+        out.append({
+            "citing_id": citing_id,
+            "ref_index": len(out),
+            "raw_text": f"Lean dependency {dep['name']}: {dep['url']}"[:1200],
+            "parsed": parsed,
+            "target_id": tid,
+            "target_url": turl or dep["url"],
+            "relation": "uses",
+            "extractor": "lean_deps",
+            "evidence_url": ev_url,
+        })
+    return out
+
+
+def parse_citation_cff_refs(text: str, citing_id: str, evidence_url: str = "") -> list[dict[str, Any]]:
+    """Extracts `preferred-citation` and `references:` entries from a CITATION.cff (CFF 1.2) file."""
+    try:
+        import yaml
+        doc = yaml.safe_load(text) or {}
+    except Exception:
+        return []
+    if not isinstance(doc, dict):
+        return []
+
+    def build_ref(item: dict[str, Any], role: str) -> dict[str, Any] | None:
+        if not isinstance(item, dict):
+            return None
+        title = S.clean(str(item.get("title") or ""))
+        doi = str(item.get("doi") or "").strip()
+        arxiv_id = ""
+        url = str(item.get("repository-code") or item.get("url") or "").strip()
+        for ident in item.get("identifiers") or []:
+            if not isinstance(ident, dict):
+                continue
+            it = str(ident.get("type") or "").lower()
+            val = str(ident.get("value") or "").strip()
+            if it == "doi" and val and not doi:
+                doi = val
+            elif it == "url" and val and not url:
+                url = val
+            elif "arxiv" in val.lower() and not arxiv_id:
+                arxiv_id = val
+        if not any((title, doi, url, arxiv_id)):
+            return None
+        authors = []
+        for a in item.get("authors") or []:
+            if isinstance(a, dict):
+                full = a.get("name") or " ".join(str(a.get(k) or "").strip() for k in ("given-names", "family-names") if a.get(k))
+                if full:
+                    authors.append(S.clean(str(full)))
+        year = str(item.get("year") or "")
+        raw_parts = [", ".join(authors[:4]), title, f"({year})" if year else "", doi, url]
+        raw = " ".join(p for p in raw_parts if p).strip()[:1200]
+        tid, turl, norm_doi = canonical_target(arxiv_id=arxiv_id or None, doi=doi or None, url=url or None, raw_text=raw)
+        if tid == citing_id:
+            return None
+        ref_type = str(item.get("type") or "").lower()
+        relation = "uses" if ref_type == "software" and role != "preferred-citation" else "cites"
+        parsed: dict[str, Any] = {"cff_role": role}
+        if title:
+            parsed["title"] = title
+        if norm_doi:
+            parsed["doi"] = norm_doi
+        if url:
+            parsed["url"] = url
+        if ref_type:
+            parsed["type"] = ref_type
+        if evidence_url:
+            parsed["evidence_url"] = evidence_url
+        return {
+            "citing_id": citing_id,
+            "ref_index": 0,
+            "raw_text": raw or url or doi or title,
+            "parsed": parsed,
+            "target_id": tid,
+            "target_url": turl,
+            "relation": relation,
+            "extractor": "citation_cff",
+            "evidence_url": evidence_url,
+        }
+
+    out: list[dict[str, Any]] = []
+    if isinstance(doc.get("preferred-citation"), dict):
+        if built := build_ref(doc["preferred-citation"], "preferred-citation"):
+            out.append(built)
+    for ref in doc.get("references") or []:
+        if isinstance(ref, dict):
+            if built := build_ref(ref, "reference"):
+                out.append(built)
+    return out
+
+
+def parse_pyproject_deps(text: str, citing_id: str, self_repo: str = "", evidence_url: str = "") -> list[dict[str, Any]]:
+    """Extracts git URL dependencies and named packages from pyproject.toml."""
+    try:
+        doc = tomllib.loads(text)
+    except Exception:
+        return []
+    if not isinstance(doc, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def add_url(url: str, pkg: str = "") -> None:
+        clean_u = url.strip().removeprefix("git+").split("@", 1)[0].split("#", 1)[0].rstrip("/").removesuffix(".git")
+        gh = github_repo(clean_u)
+        if not gh or gh == self_repo.lower() or gh in seen:
+            return
+        seen.add(gh)
+        tid, turl, _ = canonical_target(url=clean_u, raw_text=clean_u)
+        if tid == citing_id:
+            return
+        out.append({
+            "citing_id": citing_id,
+            "ref_index": len(out),
+            "raw_text": f"pyproject.toml dependency {pkg or gh}: {clean_u}"[:1200],
+            "parsed": {"package_name": pkg.lower(), "url": clean_u, "manifest": "pyproject.toml", **({"evidence_url": evidence_url} if evidence_url else {})},
+            "target_id": tid,
+            "target_url": turl or clean_u,
+            "relation": "uses",
+            "extractor": "manifest_dep",
+            "evidence_url": evidence_url,
+        })
+
+    def add_pkg(spec: str) -> None:
+        if "github.com/" in spec:
+            if gm := re.search(r"(?:git\+)?(https?://github\.com/[^\s;,\"']+)", spec):
+                pkg = re.split(r"[\s@\[<>=!~;]", spec, maxsplit=1)[0].strip()
+                add_url(gm[1], pkg)
+                return
+        name = re.split(r"[\s\[<>=!~;@]", spec.strip(), maxsplit=1)[0].strip().lower().replace("_", "-")
+        if not name or len(name) < 4 or name in GENERIC_REPO_NAMES or f"pkg:{name}" in seen:
+            return
+        seen.add(f"pkg:{name}")
+        out.append({
+            "citing_id": citing_id,
+            "ref_index": len(out),
+            "raw_text": f"pyproject.toml dependency: {spec.strip()}"[:400],
+            "parsed": {"package_name": name, "manifest": "pyproject.toml", **({"evidence_url": evidence_url} if evidence_url else {})},
+            "target_id": None,
+            "target_url": None,
+            "relation": "uses",
+            "extractor": "manifest_dep",
+            "evidence_url": evidence_url,
+        })
+
+    proj = doc.get("project") or {}
+    if isinstance(proj, dict):
+        for s in proj.get("dependencies") or []:
+            if isinstance(s, str):
+                add_pkg(s)
+        opt = proj.get("optional-dependencies") or {}
+        if isinstance(opt, dict):
+            for vals in opt.values():
+                if isinstance(vals, list):
+                    for s in vals:
+                        if isinstance(s, str):
+                            add_pkg(s)
+    tool = doc.get("tool") or {}
+    if isinstance(tool, dict):
+        poetry_deps = ((tool.get("poetry") or {}).get("dependencies") or {})
+        if isinstance(poetry_deps, dict):
+            for k, v in poetry_deps.items():
+                if isinstance(v, dict) and isinstance(v.get("git"), str):
+                    add_url(v["git"], str(k))
+                elif str(k).lower() != "python":
+                    add_pkg(str(k))
+        uv_sources = ((tool.get("uv") or {}).get("sources") or {})
+        if isinstance(uv_sources, dict):
+            for k, v in uv_sources.items():
+                if isinstance(v, dict) and isinstance(v.get("git"), str):
+                    add_url(v["git"], str(k))
+    return out
+
+
+def parse_git_manifest_urls(manifest_name: str, text: str, citing_id: str, self_repo: str = "", evidence_url: str = "") -> list[dict[str, Any]]:
+    """Extracts explicit GitHub repository URLs from .gitmodules, requirements.txt, Cargo.toml, Project.toml, or package.json."""
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for m in GH_REPO_RE.finditer(text):
+        gh = m[1].lower()
+        if gh == self_repo.lower() or gh in seen:
+            continue
+        seen.add(gh)
+        u = f"https://github.com/{m[1]}"
+        tid, turl, _ = canonical_target(url=u, raw_text=u)
+        if tid == citing_id:
+            continue
+        out.append({
+            "citing_id": citing_id,
+            "ref_index": len(out),
+            "raw_text": f"{manifest_name} dependency: {u}"[:400],
+            "parsed": {"url": u, "manifest": manifest_name, **({"evidence_url": evidence_url} if evidence_url else {})},
+            "target_id": tid,
+            "target_url": turl or u,
+            "relation": "uses",
+            "extractor": "manifest_dep",
+            "evidence_url": evidence_url,
+        })
+    return out
+
+
+def parse_reproduction_manifest(text: str, citing_id: str, manifest_url: str = "") -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Parses reproduction.yaml / mission.yaml into (record_references[], structured reproduction rows[])."""
+    try:
+        import yaml
+        doc = yaml.safe_load(text) or {}
+    except Exception:
+        return [], []
+    if not isinstance(doc, dict):
+        return [], []
+    library_id = str(doc.get("library") or citing_id).strip()
+    entries = doc.get("reproductions") or doc.get("benchmarks") or []
+    if not isinstance(entries, list):
+        return [], []
+    refs: list[dict[str, Any]] = []
+    reports: list[dict[str, Any]] = []
+    valid_outcomes = {"reproduced", "partial", "discrepancy", "failed"}
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        paper = str(item.get("paper") or item.get("target") or item.get("arxiv") or item.get("doi") or item.get("id") or "").strip()
+        if not paper:
+            continue
+        tid, turl, doi = canonical_target(url=paper if paper.startswith("http") else None, raw_text=paper)
+        if not tid and "/" in paper:
+            tid = paper
+        artifact = clean_url(str(item.get("artifact") or item.get("pr") or item.get("url") or "")) or manifest_url
+        coverage = S.clean(str(item.get("coverage") or item.get("figures") or ""))[:240]
+        outcome = str(item.get("outcome") or item.get("status") or "partial").strip().lower()
+        if outcome not in valid_outcomes:
+            outcome = "partial"
+        discrepancy = S.clean(str(item.get("discrepancy") or item.get("errata") or item.get("notes") or ""))[:500]
+        compute = S.clean(str(item.get("compute") or item.get("hardware") or ""))[:160]
+        runtime = S.clean(str(item.get("runtime") or ""))[:80]
+        metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
+        if tid and tid != citing_id:
+            refs.append({
+                "citing_id": citing_id,
+                "ref_index": len(refs),
+                "raw_text": f"Reproduces {paper} ({coverage or outcome}) {artifact}".strip()[:1200],
+                "parsed": {
+                    "paper": paper, "coverage": coverage, "outcome": outcome,
+                    **({"discrepancy": discrepancy} if discrepancy else {}),
+                    **({"doi": doi} if doi else {}),
+                    **({"evidence_url": artifact} if artifact else {}),
+                },
+                "target_id": tid,
+                "target_url": turl,
+                "relation": "reproduces",
+                "extractor": "reproduction_manifest",
+                "evidence_url": artifact,
+            })
+            reports.append({
+                "target_id": tid,
+                "source_record_id": citing_id,
+                "library_id": library_id,
+                "artifact_url": artifact,
+                "coverage": coverage,
+                "outcome": outcome,
+                "discrepancy": discrepancy,
+                "compute": compute,
+                "runtime": runtime,
+                "metrics": metrics,
+                "source_kind": "manifest",
+                "verified": bool(item.get("verified", False)),
+            })
+    return refs, reports
+
+
+def _dedupe_refs(citing_id: str, refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for r in refs:
+        key_target = (r.get("target_id") or r.get("target_url") or (r.get("parsed") or {}).get("package_name") or r.get("raw_text", "")[:120]).lower()
+        dedupe_key = (key_target, r.get("relation") or "cites")
+        if not key_target or dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        item = dict(r)
+        item["citing_id"] = citing_id
+        item["ref_index"] = len(out)
+        out.append(item)
+    return out
+
+
 def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Extracts explicit links, .bib/.tex bibliographies, or PDF reference sections from APP, Cogentic, Yang–Mills, or Anthropic Science."""
+    """Extracts references, Lean/software deps, CITATION.cff, fork lineage, and reproduction manifests from GitHub/Lean/APP/Cogentic/Yang–Mills/Anthropic Science."""
     src = rec["source"]
     if src == "anthropic-science":
         html_text = cached_text(rec["url"], "web")
@@ -637,79 +1094,173 @@ def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
     if not m:
         return []
     owner_repo = m[1]
+    subpath = ""
+    if src == "lean" and (sm := GH_SUBPATH_RE.search(rec.get("url") or "")):
+        subpath = sm[3]
     info = cached_json(f"https://api.github.com/repos/{owner_repo}", "github-meta")
     branch = (info or {}).get("default_branch") or "main"
     tree = cached_json(f"https://api.github.com/repos/{owner_repo}/git/trees/{branch}?recursive=1", "github-tree", timeout=20)
     blobs = [x["path"] for x in (tree or {}).get("tree") or [] if x.get("type") == "blob"]
-    bibs = sorted(p for p in blobs if p.endswith(".bib"))
-    out = []
-    if bibs:
-        text = cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(bibs[0])}", "github-files")
-        if text:
-            for idx, item in enumerate(parse_bibtex(text)):
-                pf = item["parsed"]
-                ep = pf.get("eprint", "")
-                is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
-                tid, turl, doi = canonical_target(
-                    arxiv_id=ep if is_arxiv and ep else None,
-                    doi=pf.get("doi"),
-                    url=pf.get("url"),
-                    raw_text=item["raw_text"],
+    blob_set = set(blobs)
+    collected: list[dict[str, Any]] = []
+
+    def raw_and_blob(rel_path: str) -> tuple[str | None, str]:
+        txt = cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(rel_path)}", "github-files")
+        return txt, f"https://github.com/{owner_repo}/blob/{branch}/{rel_path}"
+
+    # 1. GitHub fork / template lineage (anti-gaming: unmodified mirror forks keep lineage with eligible=False).
+    if isinstance(info, dict):
+        parent_obj = info.get("parent") or info.get("template_repository")
+        parent_full = (parent_obj or {}).get("full_name") if isinstance(parent_obj, dict) else ""
+        if parent_full and parent_full.lower() != owner_repo.lower():
+            parent_url = f"https://github.com/{parent_full}"
+            tid, turl, _ = canonical_target(url=parent_url, raw_text=parent_url)
+            if tid and tid != rec["id"]:
+                # A fork with pushed_at <= created_at (or identical to parent) has no original diverged work yet.
+                diverged = not bool(info.get("fork")) or (
+                    bool(info.get("pushed_at")) and bool(info.get("created_at"))
+                    and str(info["pushed_at"]) > str(info["created_at"])
+                    and str(info["pushed_at"]) != str((parent_obj or {}).get("pushed_at") or "")
                 )
-                if doi and "doi" not in pf:
-                    pf["doi"] = doi
-                out.append({
+                collected.append({
                     "citing_id": rec["id"],
-                    "ref_index": idx,
-                    "raw_text": item["raw_text"],
-                    "parsed": pf,
+                    "ref_index": 0,
+                    "raw_text": f"Forked from {parent_full}: {parent_url}",
+                    "parsed": {"fork_of": parent_full, "diverged": diverged, "url": parent_url},
                     "target_id": tid,
                     "target_url": turl,
-                    "relation": "cites",
-                    "extractor": "bibtex",
+                    "relation": "adapts",
+                    "extractor": "github_fork",
+                    "eligible": diverged,
+                    "evidence_url": f"https://github.com/{owner_repo}",
                 })
-            return out
+
+    # 2. CITATION.cff (preferred-citation + references)
+    if "CITATION.cff" in blob_set:
+        cff_txt, cff_ev = raw_and_blob("CITATION.cff")
+        if cff_txt:
+            collected.extend(parse_citation_cff_refs(cff_txt, rec["id"], evidence_url=cff_ev))
+
+    # 3. Lean 4 Lake dependencies (lakefile.toml / lakefile.lean / lake-manifest.json)
+    if any(p.endswith(("lakefile.toml", "lakefile.lean", "lake-manifest.json")) for p in blobs):
+        collected.extend(extract_lean_deps_from_repo(rec["id"], owner_repo, branch, subpath=subpath, blobs=blobs))
+
+    # 4. Software dependency manifests (pyproject.toml, requirements, Cargo.toml, Project.toml, package.json, .gitmodules)
+    if "pyproject.toml" in blob_set:
+        py_txt, py_ev = raw_and_blob("pyproject.toml")
+        if py_txt:
+            collected.extend(parse_pyproject_deps(py_txt, rec["id"], self_repo=owner_repo, evidence_url=py_ev))
+    for mf in (".gitmodules", "requirements.txt", "Cargo.toml", "Project.toml", "package.json"):
+        if mf in blob_set:
+            mf_txt, mf_ev = raw_and_blob(mf)
+            if mf_txt:
+                collected.extend(parse_git_manifest_urls(mf, mf_txt, rec["id"], self_repo=owner_repo, evidence_url=mf_ev))
+
+    # 5. Declarative reproduction / mission manifest (reproduction.yaml / mission.yaml)
+    for rmf in ("reproduction.yaml", "mission.yaml"):
+        if rmf in blob_set:
+            rmf_txt, rmf_ev = raw_and_blob(rmf)
+            if rmf_txt:
+                r_refs, _ = parse_reproduction_manifest(rmf_txt, rec["id"], manifest_url=rmf_ev)
+                collected.extend(r_refs)
+
+    # 6. ALL .bib files (up to 25; benchmark/reproduction directories tag references as 'reproduces')
+    bibs = sorted(
+        (p for p in blobs if p.endswith(".bib") and (not subpath or p.startswith(f"{subpath}/") or "/" not in p)),
+        key=lambda p: (0 if "/" not in p else 1 if any(k in p.lower() for k in ("benchmark", "reproduc")) else 2, len(p)),
+    )
+    bib_dirs: set[str] = set()
+    for bp in bibs[:25]:
+        bib_dirs.add(bp.rsplit("/", 1)[0] if "/" in bp else "")
+        text, ev = raw_and_blob(bp)
+        if not text:
+            continue
+        rel = "reproduces" if any(k in bp.lower() for k in ("benchmark", "reproduc")) else "cites"
+        for item in parse_bibtex(text):
+            pf = dict(item["parsed"])
+            ep = pf.get("eprint", "")
+            is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
+            tid, turl, doi = canonical_target(
+                arxiv_id=ep if is_arxiv and ep else None,
+                doi=pf.get("doi"),
+                url=pf.get("url"),
+                raw_text=item["raw_text"],
+            )
+            if doi and "doi" not in pf:
+                pf["doi"] = doi
+            pf["evidence_url"] = ev
+            collected.append({
+                "citing_id": rec["id"],
+                "ref_index": 0,
+                "raw_text": item["raw_text"],
+                "parsed": pf,
+                "target_id": tid,
+                "target_url": turl,
+                "relation": rel,
+                "extractor": "bibtex",
+                "evidence_url": ev,
+            })
+
+    # 7. .tex \bibitem blocks (for directories without .bib)
     texs = sorted((p for p in blobs if p.endswith(".tex")), key=lambda x: (0 if "ref" in x.lower() else 1, len(x)))
-    for tp in texs[:3]:
-        text = cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(tp)}", "github-files")
+    for tp in texs[:5]:
+        tdir = tp.rsplit("/", 1)[0] if "/" in tp else ""
+        if tdir in bib_dirs:
+            continue
+        text, ev = raw_and_blob(tp)
         if text and (found := parse_tex_bibitems(text)):
-            for idx, item in enumerate(found):
+            for item in found:
                 tid, turl, doi = canonical_target(raw_text=item["raw_text"])
                 pf = dict(item["parsed"])
                 if doi:
                     pf["doi"] = doi
-                out.append({
+                pf["evidence_url"] = ev
+                collected.append({
                     "citing_id": rec["id"],
-                    "ref_index": idx,
+                    "ref_index": 0,
                     "raw_text": item["raw_text"],
                     "parsed": pf,
                     "target_id": tid,
                     "target_url": turl,
                     "relation": "cites",
                     "extractor": "tex_bibitem",
+                    "evidence_url": ev,
                 })
-            return out
-    # Fallback: README links
-    readmes = [p for p in blobs if p.lower().endswith("readme.md")]
-    if readmes:
-        text = cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(readmes[0])}", "github-files") or ""
+
+    # 8. Root README.md + benchmark/reproduction READMEs (up to 25)
+    root_readmes = [p for p in blobs if p.lower() == "readme.md" or (subpath and p.lower() == f"{subpath.lower()}/readme.md")]
+    bench_readmes = sorted(
+        p for p in blobs
+        if p.lower().endswith("readme.md") and p not in root_readmes
+        and any(seg in p.lower().split("/") for seg in ("benchmarks", "benchmark", "reproductions", "reproduction"))
+    )[:25]
+    for rp in [*root_readmes, *bench_readmes]:
+        text, ev = raw_and_blob(rp)
+        if not text:
+            continue
+        is_bench = rp in bench_readmes
         urls = list(dict.fromkeys(clean_url(u) for u in URL_RE.findall(text)))
-        for u in urls:
+        # Also catch inline arXiv:YYMM.NNNNN mentions in benchmark READMEs.
+        inline_arxiv = [f"https://arxiv.org/abs/{strip_ver(am[1])}" for am in ARXIV_RE.finditer(text)] if is_bench else []
+        for u in dict.fromkeys([*urls, *inline_arxiv]):
             if not u:
+                continue
+            if github_repo(u) == owner_repo.lower():
                 continue
             tid, turl, doi = canonical_target(url=u, raw_text=u)
             if tid and tid != rec["id"]:
-                out.append({
+                collected.append({
                     "citing_id": rec["id"],
-                    "ref_index": len(out),
+                    "ref_index": 0,
                     "raw_text": u,
-                    "parsed": {"url": u, **({"doi": doi} if doi else {})},
+                    "parsed": {"url": u, "evidence_url": ev, **({"doi": doi} if doi else {})},
                     "target_id": tid,
                     "target_url": turl,
-                    "relation": "cites",
-                    "extractor": "readme_url",
+                    "relation": "reproduces" if is_bench and tid.startswith(("arxiv/", "doi/", "app/", "hexagon/")) else "cites",
+                    "extractor": "benchmark_readme" if is_bench else "readme_url",
+                    "evidence_url": ev,
                 })
-    return out
+    return _dedupe_refs(rec["id"], collected)
 
 
 EXTRACTORS = {
@@ -721,6 +1272,8 @@ EXTRACTORS = {
     "yang-mills-group": extract_github_like,
     "anthropic-science": extract_github_like,
     "zenodo": extract_zenodo,
+    "github": extract_github_like,
+    "lean": extract_github_like,
 }
 
 
@@ -735,7 +1288,7 @@ def surnames(authors_str: str) -> set[str]:
             continue
         last = name.split(",", 1)[0].strip() if "," in name else name.split()[-1]
         last = re.sub(r"[^a-zA-Z-]", "", last).lower()
-        if len(last) >= 3 and last not in GENERIC_AUTHORS:
+        if len(last) >= 2 and last not in GENERIC_AUTHORS and last not in TWO_LETTER_NON_SURNAMES:
             out.add(last)
     return out
 
@@ -750,52 +1303,89 @@ def github_repo(url: str | None) -> str | None:
 class Resolver:
     """Resolves extracted references against all live open_index.records."""
 
-    def __init__(self, rows: list[tuple[Any, ...]]):
+    def __init__(self, rows: list[tuple[Any, ...]], people_surnames: dict[str, set[str]] | None = None):
         self.by_id: dict[str, dict[str, Any]] = {}
         self.by_url: dict[str, str] = {}
         self.by_gh_subpath: dict[tuple[str, str, str], str] = {}
         self.by_doi: dict[str, str] = {}
+        self.by_package: dict[str, str] = {}
         self.by_norm_title: dict[str, list[str]] = defaultdict(list)
         self.oai_by_family: dict[str, list[str]] = defaultdict(list)
+        self.people_surnames: dict[str, set[str]] = {k.lower(): set(v) for k, v in (people_surnames or {}).items()}
         # Non-arXiv IDF title index (for repo-root citations like github.com/openai/math + title)
         non_arxiv: list[tuple[str, str, set[str]]] = []
 
         url_counts: Counter[str] = Counter()
         repo_counts: Counter[str] = Counter()
-        gh_repo_counts: Counter[str] = Counter()
+        gh_repo_members: dict[str, list[tuple[str, str, Any]]] = defaultdict(list)
+        pkg_candidates: dict[str, list[str]] = defaultdict(list)
         for row in rows:
-            url, repo = row[2], row[8]
+            rid, source, url = row[0], row[1], row[2]
+            published, repo = row[6], row[8]
             if url:
                 url_counts[S.identity(url)] += 1
             if repo:
                 repo_counts[S.identity(repo)] += 1
-            # Count distinct records pointing anywhere inside the same GitHub owner/repo (shared monorepos).
+            # Count distinct records pointing anywhere inside the same GitHub owner/repo.
             seen_gh = {g for g in (github_repo(url), github_repo(repo)) if g}
             for g in seen_gh:
-                gh_repo_counts[g] += 1
-        self.shared_gh_repos = {g for g, c in gh_repo_counts.items() if c > 1}
+                gh_repo_members[g].append((rid, source, published))
+            if source == "github" and (gh := github_repo(url) or github_repo(repo)):
+                rname = gh.split("/", 1)[1].lower().replace("_", "-")
+                if len(rname) >= 4 and rname not in GENERIC_REPO_NAMES:
+                    pkg_candidates[rname].append(rid)
+
+        # Single-project repos with in-place APP releases (only github/app records sharing the repo root)
+        # are NOT shared monorepos: pick a canonical target (github/ if present, else newest app/ release).
+        self.shared_gh_repos: set[str] = set()
+        self.canonical_gh_repo: dict[str, str] = {}
+        for g, members in gh_repo_members.items():
+            if len(members) <= 1:
+                continue
+            sources_here = {src for _, src, _ in members}
+            if sources_here <= {"github", "app"}:
+                gh_rec = next((rid for rid, src, _ in members if src == "github"), None)
+                if gh_rec:
+                    self.canonical_gh_repo[g] = gh_rec
+                else:
+                    newest = sorted(members, key=lambda x: (str(x[2] or ""), x[0]), reverse=True)[0][0]
+                    self.canonical_gh_repo[g] = newest
+            else:
+                self.shared_gh_repos.add(g)
+
+        for pkg, rids in pkg_candidates.items():
+            if len(rids) == 1:
+                self.by_package[pkg] = rids[0]
 
         for row in rows:
             rid, source, url, title, authors, family, published, doi, repo = row[:9]
             abstract = row[9] if len(row) > 9 else ""
+            explicit_owner = (row[10] if len(row) > 10 else "") or ""
+            gh = github_repo(repo) or github_repo(url)
+            repo_owner = explicit_owner.strip().lower() or (gh.split("/", 1)[0] if gh else "")
             # Records whose title is literally a shared monorepo slug (e.g. "google-deepmind/formal-conjectures")
             # must never act as title-match magnets for unrelated PRs or general repo citations.
             title_stripped = (title or "").strip()
             generic_repo_title = bool(OWNER_REPO_RE.match(title_stripped) and title_stripped.lower() in self.shared_gh_repos)
+            rec_surnames = surnames(authors or "")
+            if repo_owner and repo_owner in self.people_surnames:
+                rec_surnames |= self.people_surnames[repo_owner]
             info = {
                 "id": rid,
                 "source": source,
                 "url": url,
                 "title": title,
                 "authors": authors or "",
-                "surnames": surnames(authors or ""),
+                "surnames": rec_surnames,
                 "family": family or "",
                 "published": published,
                 "abstract": abstract or "",
                 "generic_repo_title": generic_repo_title,
+                "gh_repo": gh or "",
+                "repo_owner": repo_owner,
             }
             self.by_id[rid] = info
-            # Only index a canonical URL / repo when it uniquely identifies one record (never collapse a shared monorepo).
+            # Only index a canonical URL / repo when it uniquely identifies one record (or a single-project in-place APP family).
             if url and url_counts[S.identity(url)] == 1 and repo_counts[S.identity(url)] <= 1:
                 self.by_url[S.identity(url)] = rid
             if repo and repo_counts[S.identity(repo)] == 1 and url_counts[S.identity(repo)] <= 1:
@@ -817,6 +1407,14 @@ class Resolver:
                 ws = set(title_words(title))
                 if len(ws) >= 3:
                     non_arxiv.append((rid, source, ws))
+
+        for g, canon_rid in self.canonical_gh_repo.items():
+            self.by_url.setdefault(S.identity(f"https://github.com/{g}"), canon_rid)
+        # Case-insensitive GitHub repo-root lookup for unique and single-project in-place APP repos (never shared monorepos).
+        self.by_gh_repo: dict[str, str] = dict(self.canonical_gh_repo)
+        for g, members in gh_repo_members.items():
+            if len(members) == 1 and g not in self.shared_gh_repos:
+                self.by_gh_repo.setdefault(g, members[0][0])
 
         df = Counter(w for _, _, ws in non_arxiv for w in ws)
         n_docs = len(non_arxiv) + 1
@@ -849,6 +1447,11 @@ class Resolver:
             hit = self.by_url.get(S.identity(turl))
             if hit and hit != citing:
                 return hit, "url", 1.0
+            # Case-insensitive GitHub repo-root lookup (handles LionSR/CertifiedGaps vs lionsr/certifiedgaps and in-place APP releases).
+            if not GH_SUBPATH_RE.search(turl) and (gh := github_repo(turl)):
+                hit = self.by_gh_repo.get(gh)
+                if hit and hit != citing:
+                    return hit, "url", 1.0
         for text_chunk in (turl or "", raw):
             if text_chunk and (sm := GH_SUBPATH_RE.search(text_chunk)):
                 hit = self.by_gh_subpath.get((sm[1].lower(), sm[2].lower(), sm[3].lower()))
@@ -859,6 +1462,11 @@ class Resolver:
         doi = (parsed.get("doi") or "").lower().strip()
         if doi and (hit := self.by_doi.get(doi)) and hit != citing:
             return hit, "doi", 1.0
+
+        # 3b. Unique indexed scientific software package name (from pyproject.toml dependencies)
+        pkg_name = (parsed.get("package_name") or "").strip().lower().replace("_", "-")
+        if pkg_name and (hit := self.by_package.get(pkg_name)) and hit != citing:
+            return hit, "package", 0.92
 
         # 4. Exact normalized title match (for structured titles; never auto-match an old paper to a Palomar formalization)
         raw_years = [int(y) for y in YEAR_RE.findall(raw)]
@@ -996,21 +1604,39 @@ class Resolver:
             return True
         if a["family"] and a["family"] == b["family"] and a["source"] == b["source"]:
             return True
+        # Same single-project GitHub repo (e.g. a repo and its own in-place APP release tag).
+        if a["gh_repo"] and a["gh_repo"] == b["gh_repo"] and a["gh_repo"] not in self.shared_gh_repos:
+            return True
+        # Same personal/lab GitHub owner (excluding large community/platform orgs where independent teams publish).
+        if (
+            a["repo_owner"]
+            and a["repo_owner"] == b["repo_owner"]
+            and a["repo_owner"] not in COMMUNITY_GH_ORGS
+        ):
+            return True
         if a["surnames"] and b["surnames"] and (a["surnames"] & b["surnames"]):
             return True
         return False
 
 
 def load_resolver() -> Resolver:
-    rows = store.conn().execute(
+    c = store.conn()
+    rows = c.execute(
         """
         SELECT id, source, url, title, authors, family, published,
                coalesce(record->>'doi', ''), coalesce(record->>'repo', ''),
-               coalesce(left(abstract, 240), '')
+               coalesce(left(abstract, 240), ''), coalesce(record->>'repo_owner', '')
         FROM open_index.records
         """
     ).fetchall()
-    return Resolver(rows)
+    people_surnames: dict[str, set[str]] = {}
+    try:
+        for login, name in c.execute("SELECT login, name FROM open_index.people WHERE coalesce(name, '') <> ''").fetchall():
+            if ss := surnames(name):
+                people_surnames[login.lower()] = ss
+    except Exception:
+        pass
+    return Resolver(rows, people_surnames=people_surnames)
 
 
 def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) -> tuple[int, int]:
@@ -1052,6 +1678,8 @@ def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) 
                     "cited_id": resolved_id,
                     "relation": r["relation"],
                     "same_group": resolver.same_group(r["citing_id"], resolved_id),
+                    "eligible": bool(r.get("eligible", True)),
+                    "evidence_url": str(r.get("evidence_url") or (r.get("parsed") or {}).get("evidence_url") or ""),
                     "extractor": r["extractor"],
                     "confidence": conf,
                     "context": "",
@@ -1090,15 +1718,17 @@ def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) 
                     cur.execute(
                         """
                         INSERT INTO open_index.citations
-                          (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
-                        SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at
+                          (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url, extractor, confidence, context, cited_at)
+                        SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url, extractor, confidence, context, cited_at
                         FROM jsonb_to_recordset(%s::jsonb) AS x(
                           citing_key text, citing_id text, citing_source text, cited_id text, relation text,
-                          same_group boolean, extractor text, confidence real, context text, cited_at date
+                          same_group boolean, eligible boolean, evidence_url text, extractor text, confidence real, context text, cited_at date
                         )
                         ON CONFLICT (citing_key, cited_id, relation) DO UPDATE SET
                           citing_id = excluded.citing_id,
                           same_group = excluded.same_group,
+                          eligible = excluded.eligible,
+                          evidence_url = coalesce(nullif(excluded.evidence_url, ''), open_index.citations.evidence_url),
                           confidence = greatest(open_index.citations.confidence, excluded.confidence),
                           cited_at = coalesce(excluded.cited_at, open_index.citations.cited_at)
                         """,
@@ -1628,6 +2258,607 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- OpenAlex human-indexable citations (no reinventing scholarly indexing) ----
+
+
+def openalex_doi_for_record(rid: str, source: str, doi: str = "") -> str | None:
+    """Derives the canonical DOI used to look up a human-indexable Delphi record in OpenAlex."""
+    d = (doi or "").strip().removeprefix("https://doi.org/").removeprefix("http://doi.org/").removeprefix("doi:")
+    if d:
+        return d.lower()
+    if source == "doi" and "/" in rid:
+        return rid.split("/", 1)[1].replace("__", "/").lower()
+    if source == "arxiv" and "/" in rid:
+        aid = strip_ver(rid.split("/", 1)[1])
+        if re.match(r"^\d{4}\.\d{4,5}$", aid):
+            return f"10.48550/arxiv.{aid}".lower()
+    if source == "zenodo" and "/" in rid:
+        zid = rid.split("/", 1)[1]
+        if zid.isdigit():
+            return f"10.5281/zenodo.{zid}"
+    return None
+
+
+def parse_openalex_work(work: dict[str, Any], synced_at: str | None = None) -> dict[str, Any] | None:
+    """Extracts a compact external_citations summary from an OpenAlex work payload."""
+    if not isinstance(work, dict):
+        return None
+    oa_url = str(work.get("id") or "").strip()
+    short_id = oa_url.rsplit("/", 1)[-1] if oa_url else ""
+    if not short_id.startswith("W"):
+        return None
+    count = int(work.get("cited_by_count") or 0)
+    return {
+        "source": "openalex",
+        "id": short_id,
+        "count": count,
+        "url": f"https://openalex.org/works?filter=cites:{short_id}",
+        "synced_at": synced_at or dt_date.today().isoformat(),
+    }
+
+
+def parse_openalex_citing_work(work: dict[str, Any]) -> dict[str, Any] | None:
+    """Maps an OpenAlex citing work into a Delphi citation-edge payload."""
+    if not isinstance(work, dict):
+        return None
+    oa_url = str(work.get("id") or "").strip()
+    short_id = oa_url.rsplit("/", 1)[-1] if oa_url else ""
+    doi = str(work.get("doi") or "").strip().removeprefix("https://doi.org/").removeprefix("http://doi.org/")
+    ids = work.get("ids") or {}
+    arxiv_id = ""
+    if doi.lower().startswith("10.48550/arxiv."):
+        arxiv_id = strip_ver(doi.lower().split("arxiv.", 1)[1])
+    elif isinstance(ids, dict) and isinstance(ids.get("arxiv"), str):
+        if m := ARXIV_RE.search(ids["arxiv"]):
+            arxiv_id = strip_ver(m[1])
+    if arxiv_id:
+        citing_key, citing_source, citing_url = f"arxiv/{arxiv_id}", "arxiv", f"https://arxiv.org/abs/{arxiv_id}"
+    elif doi:
+        citing_key, citing_source, citing_url = f"doi/{doi.replace('/', '__')}", "doi", f"https://doi.org/{doi}"
+    elif short_id:
+        citing_key, citing_source, citing_url = f"openalex/{short_id}", "doi", oa_url
+    else:
+        return None
+    authors = [
+        S.clean(str((a.get("author") or {}).get("display_name") or ""))
+        for a in (work.get("authorships") or [])[:8]
+        if isinstance(a, dict)
+    ]
+    authors = [a for a in authors if a]
+    pub_date = str(work.get("publication_date") or "")
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", pub_date):
+        yr = work.get("publication_year")
+        pub_date = f"{yr}-01-01" if isinstance(yr, int) else ""
+    return {
+        "citing_key": citing_key,
+        "citing_source": citing_source,
+        "citing_title": S.clean(str(work.get("display_name") or work.get("title") or ""))[:300],
+        "citing_authors": "; ".join(authors),
+        "citing_url": citing_url,
+        "cited_at": pub_date or None,
+    }
+
+
+def cmd_sync_openalex(args: argparse.Namespace) -> int:
+    """Syncs OpenAlex scholarly citation counts (and optionally citing edges) for human-indexable records."""
+    sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+    resolver = load_resolver()
+    c = store.conn()
+    rows = c.execute(
+        """
+        SELECT id, source, coalesce(record->>'doi', '')
+        FROM open_index.records
+        WHERE NOT gone AND source = ANY(%s)
+        ORDER BY published DESC NULLS LAST, id
+        """,
+        [sources],
+    ).fetchall()
+    doi_to_rids: dict[str, list[str]] = defaultdict(list)
+    for rid, src, doi in rows:
+        if d := openalex_doi_for_record(rid, src, doi):
+            doi_to_rids[d].append(rid)
+    all_dois = list(doi_to_rids.keys())
+    if args.limit:
+        all_dois = all_dois[: args.limit]
+    print(f"Querying OpenAlex for {len(all_dois):,} DOI-addressable records ({', '.join(sources)})...", flush=True)
+    if not all_dois:
+        return 0
+
+    mailto = os.environ.get("OPENALEX_MAILTO", "admin@delphi.science")
+    updated = edges_added = 0
+    BATCH = 50
+    for i in range(0, len(all_dois), BATCH):
+        chunk = all_dois[i : i + BATCH]
+        filt = "|".join(f"https://doi.org/{d}" for d in chunk)
+        qs = urllib.parse.urlencode({
+            "filter": f"doi:{filt}",
+            "per-page": str(BATCH),
+            "select": "id,doi,cited_by_count,ids",
+            "mailto": mailto,
+        })
+        data = cached_json(f"https://api.openalex.org/works?{qs}", "openalex", timeout=20)
+        if not isinstance(data, dict):
+            continue
+        updates: list[tuple[Any, str]] = []
+        citing_payload: list[dict[str, Any]] = []
+        for work in data.get("results") or []:
+            summary = parse_openalex_work(work)
+            w_doi = str(work.get("doi") or "").strip().removeprefix("https://doi.org/").removeprefix("http://doi.org/").lower()
+            if not summary or w_doi not in doi_to_rids:
+                continue
+            for rid in doi_to_rids[w_doi]:
+                updates.append((Jsonb(summary), rid))
+                if args.ingest_citing and summary["count"] > 0:
+                    cqs = urllib.parse.urlencode({
+                        "filter": f"cites:{summary['id']}",
+                        "per-page": str(min(50, args.max_citing_per_work)),
+                        "sort": "publication_date:desc",
+                        "select": "id,doi,ids,display_name,publication_date,publication_year,authorships",
+                        "mailto": mailto,
+                    })
+                    cdata = cached_json(f"https://api.openalex.org/works?{cqs}", "openalex-cites", timeout=20)
+                    for cw in (cdata or {}).get("results") or []:
+                        parsed_c = parse_openalex_citing_work(cw)
+                        if not parsed_c or parsed_c["citing_key"] == rid:
+                            continue
+                        cid = parsed_c["citing_key"] if parsed_c["citing_key"] in resolver.by_id else None
+                        c_surnames = surnames(parsed_c["citing_authors"])
+                        target_surnames = (resolver.by_id.get(rid) or {}).get("surnames") or set()
+                        same_grp = resolver.same_group(cid, rid) if cid else bool(c_surnames and target_surnames and (c_surnames & target_surnames))
+                        citing_payload.append({
+                            **parsed_c,
+                            "citing_id": cid,
+                            "cited_id": rid,
+                            "relation": "cites",
+                            "same_group": same_grp,
+                            "eligible": True,
+                            "evidence_url": summary["url"],
+                            "extractor": "openalex",
+                            "confidence": 1.0,
+                            "context": "",
+                        })
+        updated += len(updates)
+        edges_added += len(citing_payload)
+        if not args.dry_run and updates:
+            with c.cursor() as cur:
+                cur.executemany("UPDATE open_index.records SET external_citations = %s WHERE id = %s", updates)
+                if citing_payload:
+                    cur.execute(
+                        """
+                        INSERT INTO open_index.citations
+                          (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url,
+                           citing_title, citing_authors, citing_url, extractor, confidence, context, cited_at)
+                        SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url,
+                               citing_title, citing_authors, citing_url, extractor, confidence, context, cited_at
+                        FROM jsonb_to_recordset(%s::jsonb) AS x(
+                          citing_key text, citing_id text, citing_source text, cited_id text, relation text,
+                          same_group boolean, eligible boolean, evidence_url text,
+                          citing_title text, citing_authors text, citing_url text,
+                          extractor text, confidence real, context text, cited_at date
+                        )
+                        ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
+                        """,
+                        [Jsonb(citing_payload)],
+                    )
+    mode = "[dry-run] " if args.dry_run else ""
+    print(f"{mode}OpenAlex sync complete: {updated:,} records updated, {edges_added:,} citing edges synced.")
+    return 0
+
+
+# ---- Agent verification of community citation proposals ----
+
+
+def verify_proposal_evidence(
+    proposal: dict[str, Any],
+    citing_rec: dict[str, Any],
+    cited_rec: dict[str, Any],
+    *,
+    evidence_text: str | None = None,
+    github_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Deterministically verifies whether upstream evidence backs a proposed (citing -> cited) edge."""
+    today = dt_date.today().isoformat()
+    cited_id = cited_rec["id"]
+    cited_url = (cited_rec.get("url") or "").strip().lower()
+    cited_repo = github_repo(cited_rec.get("repo") or cited_rec.get("url"))
+    cited_doi = (cited_rec.get("doi") or "").strip().lower()
+    cited_suffix = cited_id.split("/", 1)[1].lower() if "/" in cited_id else cited_id.lower()
+
+    # 1. Fork / template lineage from GitHub API metadata
+    if isinstance(github_meta, dict) and cited_repo:
+        parent_obj = github_meta.get("parent") or github_meta.get("template_repository")
+        parent_full = ((parent_obj or {}).get("full_name") or "").lower() if isinstance(parent_obj, dict) else ""
+        if parent_full == cited_repo:
+            diverged = not bool(github_meta.get("fork")) or (
+                bool(github_meta.get("pushed_at")) and bool(github_meta.get("created_at"))
+                and str(github_meta["pushed_at"]) > str(github_meta["created_at"])
+                and str(github_meta["pushed_at"]) != str((parent_obj or {}).get("pushed_at") or "")
+            )
+            return {
+                "verified": True, "deterministic": True, "method": "github_fork",
+                "eligible": diverged,
+                "evidence_snippet": f"GitHub parent repository matches {parent_full} (diverged={diverged}).",
+                "checked_at": today,
+            }
+
+    # 2. Direct identifier / URL / repo / DOI match in fetched evidence text (CITATION.cff, lakefile, pyproject.toml, .bib, PR, etc.)
+    if evidence_text:
+        low = evidence_text.lower()
+        needles = [
+            ("doi", cited_doi),
+            ("github_repo", f"github.com/{cited_repo}" if cited_repo else ""),
+            ("url", cited_url),
+            ("record_id", cited_id.lower()),
+            ("arxiv_or_id", cited_suffix if cited_rec.get("source") in ("arxiv", "hexagon", "palomar", "app") and len(cited_suffix) >= 8 else ""),
+        ]
+        for kind, needle in needles:
+            if needle and needle in low:
+                pos = low.find(needle)
+                snippet = re.sub(r"\s+", " ", evidence_text[max(0, pos - 60) : pos + len(needle) + 120]).strip()[:280]
+                return {
+                    "verified": True, "deterministic": True, "method": f"evidence_{kind}",
+                    "eligible": True, "evidence_snippet": snippet, "checked_at": today,
+                }
+        # Check Lake / pyproject dependency parsing on evidence text
+        if cited_repo:
+            for dep in (*parse_lakefile_toml(evidence_text), *parse_lakefile_lean(evidence_text), *parse_lake_manifest(evidence_text)):
+                if github_repo(dep["url"]) == cited_repo:
+                    return {
+                        "verified": True, "deterministic": True, "method": "lean_deps",
+                        "eligible": True, "evidence_snippet": f"Direct Lean dependency {dep['name']} -> {dep['url']}", "checked_at": today,
+                    }
+    return {
+        "verified": False, "deterministic": False, "method": "needs_human_review",
+        "eligible": True,
+        "evidence_snippet": "No deterministic upstream identifier match found automatically; awaiting reviewer confirmation.",
+        "checked_at": today,
+    }
+
+
+def cmd_verify_proposals(args: argparse.Namespace) -> int:
+    """Runs automated upstream evidence checks on pending open_index.citation_proposals."""
+    global GH_TOKEN
+    GH_TOKEN = github_token()
+    resolver = load_resolver()
+    c = store.conn()
+    rows = c.execute(
+        """
+        SELECT id, citing_id, cited_id, relation, evidence_url, note
+        FROM open_index.citation_proposals
+        WHERE status = 'pending'
+        ORDER BY created_at ASC
+        LIMIT %s
+        """,
+        [args.limit],
+    ).fetchall()
+    print(f"Checking {len(rows)} pending citation proposals...", flush=True)
+    promoted = held = 0
+    for pid, citing_id, cited_id, relation, ev_url, note in rows:
+        citing_info = resolver.by_id.get(citing_id)
+        cited_info = resolver.by_id.get(cited_id)
+        if not citing_info or not cited_info:
+            continue
+        ev_text: str | None = None
+        if ev_url:
+            fetch_u = ev_url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/")
+            ev_text = cached_text(fetch_u, "proposal-evidence", timeout=15)
+        gh_meta = None
+        if citing_gh := citing_info.get("gh_repo"):
+            gh_meta = cached_json(f"https://api.github.com/repos/{citing_gh}", "github-meta")
+            if not ev_text and isinstance(gh_meta, dict):
+                branch = gh_meta.get("default_branch") or "main"
+                for probe in ("CITATION.cff", "lakefile.toml", "lakefile.lean", "lake-manifest.json", "pyproject.toml", "reproduction.yaml", "mission.yaml"):
+                    if txt := cached_text(f"https://raw.githubusercontent.com/{citing_gh}/{branch}/{probe}", "github-files"):
+                        ev_text = (ev_text or "") + "\n" + txt
+        cited_rec = {**cited_info, "repo": f"https://github.com/{cited_info['gh_repo']}" if cited_info.get("gh_repo") else "", "doi": next((d for d, r in resolver.by_doi.items() if r == cited_id), "")}
+        verdict = verify_proposal_evidence(
+            {"id": pid, "citing_id": citing_id, "cited_id": cited_id, "relation": relation, "evidence_url": ev_url, "note": note},
+            citing_info, cited_rec, evidence_text=ev_text, github_meta=gh_meta,
+        )
+        if verdict["verified"] and verdict["deterministic"]:
+            promoted += 1
+            print(f"  + proposal #{pid}: {citing_id} -[{relation}]-> {cited_id} ({verdict['method']})")
+            if not args.dry_run:
+                pub = citing_info.get("published")
+                with c.cursor() as cur:
+                    cur.execute(
+                        "UPDATE open_index.citation_proposals SET status = 'verified', verification = %s, reviewed_by = 'delphi-agent', reviewed_at = now() WHERE id = %s",
+                        [Jsonb(verdict), pid],
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO open_index.citations
+                          (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url, extractor, confidence, context, cited_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'proposal+agent', 1.0, %s, %s)
+                        ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
+                        """,
+                        [
+                            citing_id, citing_id, citing_info["source"], cited_id, relation,
+                            resolver.same_group(citing_id, cited_id), bool(verdict.get("eligible", True)),
+                            ev_url or "", (note or verdict.get("evidence_snippet") or "")[:280],
+                            pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                        ],
+                    )
+        else:
+            held += 1
+            print(f"  ? proposal #{pid}: {citing_id} -> {cited_id} held for human review")
+            if not args.dry_run:
+                c.execute("UPDATE open_index.citation_proposals SET verification = %s WHERE id = %s", [Jsonb(verdict), pid])
+    mode = "[dry-run] " if args.dry_run else ""
+    print(f"{mode}Done: {promoted} auto-verified, {held} awaiting human review.")
+    return 0
+
+
+# ---- Reproduction / mission manifest sync ----
+
+
+def cmd_sync_reproductions(args: argparse.Namespace) -> int:
+    """Harvests reproduction.yaml / mission.yaml manifests from indexed repos into open_index.reproductions and open_index.citations."""
+    global GH_TOKEN
+    GH_TOKEN = github_token()
+    resolver = load_resolver()
+    c = store.conn()
+    rows = c.execute(
+        """
+        SELECT id, source, url, record
+        FROM open_index.records
+        WHERE NOT gone AND source IN ('github', 'app')
+          AND (coalesce(record->>'reproduction_manifest', '') <> '' OR agent_ready)
+        ORDER BY published DESC NULLS LAST, id
+        LIMIT %s
+        """,
+        [args.limit],
+    ).fetchall()
+    total_reports = total_edges = 0
+    for rid, _src, url, rec_json in rows:
+        repo = (rec_json or {}).get("repo") or url or ""
+        gh = github_repo(repo)
+        if not gh:
+            continue
+        info = cached_json(f"https://api.github.com/repos/{gh}", "github-meta")
+        branch = (info or {}).get("default_branch") or "main"
+        candidates = [rec_json["reproduction_manifest"]] if (rec_json or {}).get("reproduction_manifest") else ["reproduction.yaml", "mission.yaml"]
+        for fname in candidates:
+            txt = cached_text(f"https://raw.githubusercontent.com/{gh}/{branch}/{fname}", "github-files")
+            if not txt:
+                continue
+            ev_url = f"https://github.com/{gh}/blob/{branch}/{fname}"
+            refs, reports = parse_reproduction_manifest(txt, rid, manifest_url=ev_url)
+            valid_reports = [rp for rp in reports if rp["target_id"] in resolver.by_id]
+            total_reports += len(valid_reports)
+            if not args.dry_run and valid_reports:
+                with c.cursor() as cur:
+                    for rp in valid_reports:
+                        lib_id = rp["library_id"] if rp["library_id"] in resolver.by_id else rid
+                        cur.execute(
+                            """
+                            INSERT INTO open_index.reproductions
+                              (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
+                               compute, runtime, metrics, source_kind, verified)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'manifest', %s)
+                            ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url) DO UPDATE SET
+                              library_id = excluded.library_id,
+                              coverage = excluded.coverage,
+                              outcome = excluded.outcome,
+                              discrepancy = excluded.discrepancy,
+                              compute = excluded.compute,
+                              runtime = excluded.runtime,
+                              metrics = excluded.metrics,
+                              verified = excluded.verified,
+                              updated_at = now()
+                            """,
+                            [
+                                rp["target_id"], rid, lib_id, rp["artifact_url"], rp["coverage"], rp["outcome"],
+                                rp["discrepancy"], rp["compute"], rp["runtime"], Jsonb(rp["metrics"]), rp["verified"],
+                            ],
+                        )
+            _, nc = upsert_batch(refs, resolver, args.dry_run)
+            total_edges += nc
+            break
+    mode = "[dry-run] " if args.dry_run else ""
+    print(f"{mode}Synced {total_reports} structured reproduction reports and {total_edges} reproduction citation edges.")
+    return 0
+
+
+# ---- Auto-index human arXiv papers that cite indexed AI / formal / software works ----
+
+
+AI_CITED_SOURCES = (
+    "openai-math", "hexagon", "palomar", "app", "cogentic",
+    "yang-mills-group", "anthropic-science", "lean", "github",
+)
+
+
+def citing_arxiv_id_from_key(citing_key: str) -> str | None:
+    """Extracts a clean versionless arXiv identifier from a citing_key like `arxiv/2612.12345v2`."""
+    if not citing_key or not citing_key.startswith("arxiv/"):
+        return None
+    aid = strip_ver(citing_key[6:])
+    return aid if re.match(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})$", aid) else None
+
+
+def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
+    """Promotes unindexed human arXiv papers that cite AI/formal/code works into open_index.entries + open_index.records."""
+    import index as I  # reuse to_item + save helpers
+
+    target_sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+    c = store.conn()
+    rows = c.execute(
+        """
+        SELECT DISTINCT c.citing_key
+        FROM open_index.citations c
+        JOIN open_index.records r ON r.id = c.cited_id
+        WHERE c.citing_source = 'arxiv'
+          AND c.citing_id IS NULL
+          AND c.eligible
+          AND (r.source = ANY(%s) OR r.origin = 'ai-generated')
+        ORDER BY c.citing_key DESC
+        LIMIT %s
+        """,
+        [target_sources, args.limit],
+    ).fetchall()
+    keys = [r[0] for r in rows if citing_arxiv_id_from_key(r[0])]
+    print(f"Found {len(keys)} unindexed arXiv papers citing AI/formal/code works.", flush=True)
+    if not keys:
+        return 0
+
+    arxiv = S.ArXiv()
+    day = S.today()
+    added = backfilled = failed = 0
+    for key in keys:
+        aid = citing_arxiv_id_from_key(key)
+        if not aid:
+            continue
+        # If the record already exists (race/prior harvest), just backfill citing_id.
+        exists = c.execute("SELECT 1 FROM open_index.records WHERE id = %s", [key]).fetchone()
+        if exists:
+            if not args.dry_run:
+                c.execute("UPDATE open_index.citations SET citing_id = %s WHERE citing_key = %s AND citing_id IS NULL", [key, key])
+            backfilled += 1
+            continue
+        try:
+            entry = arxiv.fetch(aid)
+        except (S.NotFound, S.SourceError) as err:
+            print(f"  skip {key}: {err}", file=sys.stderr)
+            failed += 1
+            continue
+        entry = {**entry, "added": day, "added_by": "harvest:citing-ai", "refreshed": day}
+        item = I.to_item(entry)
+        if not item:
+            continue
+        if args.dry_run:
+            print(f"  [dry-run] would index {item['id']} — {item['title'][:75]}")
+            added += 1
+            continue
+        if not store.get(item["id"]):
+            try:
+                store.save(store.Ref(item["id"]), entry)
+            except store.Conflict:
+                pass
+        rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+        content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
+        pub = item.get("published") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(item.get("published") or "")) else None
+        with c.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO open_index.records
+                  (id, source, url, title, authors, abstract, tags, subject, division, domain, published,
+                   category, origin, family, agent_ready, formalized, verified, withdrawn, gone, record, content_hash)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                [
+                    item["id"], item["source"], item["url"], item["title"],
+                    "; ".join(item.get("authors") or []), item.get("summary") or "",
+                    " ".join(item.get("tags") or []), item.get("subject") or "", item.get("division") or "",
+                    item.get("domain") or "", pub, item.get("category") or "research", item.get("origin") or "",
+                    item.get("family") or "", bool(item.get("agent_ready")), bool(item.get("formalized")),
+                    bool(item.get("verified")), bool(item.get("withdrawn")), bool(item.get("gone")),
+                    Jsonb(item), content_hash,
+                ],
+            )
+            cur.execute("UPDATE open_index.citations SET citing_id = %s WHERE citing_key = %s AND citing_id IS NULL", [item["id"], key])
+        added += 1
+        print(f"  + indexed {item['id']} ({item.get('subject') or item.get('domain') or 'arxiv'}) — {item['title'][:70]}", flush=True)
+    mode = "[dry-run] " if args.dry_run else ""
+    print(f"{mode}Done: {added} newly indexed, {backfilled} backfilled, {failed} failed.")
+    return 0
+
+
+def _upsert_promoted_entry(c: Any, entry: dict[str, Any], item: dict[str, Any]) -> None:
+    if not store.get(item["id"]):
+        try:
+            store.save(store.Ref(item["id"]), entry)
+        except store.Conflict:
+            pass
+    rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+    content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
+    pub = item.get("published") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(item.get("published") or "")) else None
+    c.execute(
+        """
+        INSERT INTO open_index.records
+          (id, source, url, title, authors, abstract, tags, subject, division, domain, published,
+           category, origin, family, agent_ready, formalized, verified, withdrawn, gone, record, content_hash)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (id) DO NOTHING
+        """,
+        [
+            item["id"], item["source"], item["url"], item["title"],
+            "; ".join(item.get("authors") or []), item.get("summary") or "",
+            " ".join(item.get("tags") or []), item.get("subject") or "", item.get("division") or "",
+            item.get("domain") or "", pub, item.get("category") or "research", item.get("origin") or "",
+            item.get("family") or "", bool(item.get("agent_ready")), bool(item.get("formalized")),
+            bool(item.get("verified")), bool(item.get("withdrawn")), bool(item.get("gone")),
+            Jsonb(item), content_hash,
+        ],
+    )
+
+
+def promotable_ai_target(target_id: str) -> tuple[str, str] | None:
+    """Returns (source, key) when an unresolved target_id is a fetchable AI/formal/software work worth auto-indexing."""
+    if not target_id or "/" not in target_id:
+        return None
+    src, key = target_id.split("/", 1)
+    if src not in ("hexagon", "palomar", "openai-math", "cogentic", "yang-mills-group", "anthropic-science", "zenodo", "github"):
+        return None
+    if src == "github":
+        repo = key.replace("__", "/", 1).lower()
+        if repo in LEAN_STDLIB_REPOS or repo in ("openai/math", "google-deepmind/formal-conjectures", "google-research/google-research", "anthropics/formal-math"):
+            return None
+    return (src, key) if src in S.BY_NAME else None
+
+
+def cmd_index_cited_ai(args: argparse.Namespace) -> int:
+    """Auto-indexes unindexed AI/formal/software targets cited by records (including normal arXiv/DOI papers), then resolves those edges."""
+    import index as I
+
+    c = store.conn()
+    rows = c.execute(
+        """
+        SELECT target_id, count(DISTINCT citing_id)::int AS n_citing
+        FROM open_index.record_references
+        WHERE resolved_id IS NULL AND target_id IS NOT NULL
+        GROUP BY target_id
+        HAVING count(DISTINCT citing_id) >= %s
+        ORDER BY n_citing DESC, target_id
+        LIMIT %s
+        """,
+        [args.min_citations, args.limit],
+    ).fetchall()
+    candidates = [(tid, n, pair) for tid, n in rows if (pair := promotable_ai_target(tid))]
+    print(f"Found {len(candidates)} unindexed AI/formal/software targets cited >= {args.min_citations} time(s).", flush=True)
+    if not candidates:
+        return 0
+    day = S.today()
+    added = failed = 0
+    for tid, n_citing, (src, key) in candidates:
+        if c.execute("SELECT 1 FROM open_index.records WHERE id = %s", [tid]).fetchone():
+            continue
+        try:
+            entry = S.BY_NAME[src].fetch(key)
+        except (S.NotFound, S.SourceError) as err:
+            print(f"  skip {tid}: {err}", file=sys.stderr)
+            failed += 1
+            continue
+        entry = {**entry, "added": day, "added_by": "harvest:cited-ai", "refreshed": day}
+        item = I.to_item(entry)
+        if not item:
+            continue
+        if args.dry_run:
+            print(f"  [dry-run] would index {item['id']} (cited by {n_citing}) — {item['title'][:70]}")
+            added += 1
+            continue
+        with c.cursor() as cur:
+            _upsert_promoted_entry(cur, entry, item)
+        added += 1
+        print(f"  + indexed {item['id']} (cited by {n_citing}) — {item['title'][:70]}", flush=True)
+    if added and not args.dry_run:
+        cmd_resolve(argparse.Namespace(dry_run=False))
+    mode = "[dry-run] " if args.dry_run else ""
+    print(f"{mode}Done: {added} cited AI/formal targets indexed, {failed} failed.")
+    return 0
+
+
 def cmd_stats(_: argparse.Namespace) -> int:
     c = store.conn()
     ref_tot, ref_res = c.execute("SELECT count(*), count(resolved_id) FROM open_index.record_references").fetchone()
@@ -1703,6 +2934,31 @@ def parser() -> argparse.ArgumentParser:
     rl.add_argument("--dry-run", action="store_true")
     rl.add_argument("--verbose", action="store_true")
 
+    oa = sub.add_parser("sync-openalex", help="sync external scholarly citations from OpenAlex for human-indexable papers")
+    oa.add_argument("--sources", default="arxiv,doi,zenodo,github,app")
+    oa.add_argument("--limit", type=int, default=500)
+    oa.add_argument("--ingest-citing", action="store_true", help="also pull citing papers from OpenAlex into open_index.citations")
+    oa.add_argument("--max-citing-per-work", type=int, default=25)
+    oa.add_argument("--dry-run", action="store_true")
+
+    vp = sub.add_parser("verify-proposals", help="verify pending community citation proposals against upstream evidence")
+    vp.add_argument("--limit", type=int, default=50)
+    vp.add_argument("--dry-run", action="store_true")
+
+    sr = sub.add_parser("sync-reproductions", help="harvest reproduction.yaml / mission.yaml manifests into open_index.reproductions")
+    sr.add_argument("--limit", type=int, default=200)
+    sr.add_argument("--dry-run", action="store_true")
+
+    ic = sub.add_parser("index-citing-arxiv", help="auto-index human arXiv papers (any category) that cite indexed AI/formal/code works")
+    ic.add_argument("--sources", default=",".join(AI_CITED_SOURCES))
+    ic.add_argument("--limit", type=int, default=100)
+    ic.add_argument("--dry-run", action="store_true")
+
+    ia = sub.add_parser("index-cited-ai", help="auto-index unindexed AI/formal/software works cited by normal or indexed papers")
+    ia.add_argument("--min-citations", type=int, default=1)
+    ia.add_argument("--limit", type=int, default=100)
+    ia.add_argument("--dry-run", action="store_true")
+
     sub.add_parser("stats", help="summarize citation graph and top cited records")
     return ap
 
@@ -1717,6 +2973,16 @@ def main(argv: Iterable[str] | None = None) -> int:
         return cmd_inspect_unresolved(args)
     if args.cmd == "resolve-llm":
         return cmd_resolve_llm(args)
+    if args.cmd == "sync-openalex":
+        return cmd_sync_openalex(args)
+    if args.cmd == "verify-proposals":
+        return cmd_verify_proposals(args)
+    if args.cmd == "sync-reproductions":
+        return cmd_sync_reproductions(args)
+    if args.cmd == "index-citing-arxiv":
+        return cmd_index_citing_arxiv(args)
+    if args.cmd == "index-cited-ai":
+        return cmd_index_cited_ai(args)
     return cmd_stats(args)
 
 

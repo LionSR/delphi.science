@@ -161,7 +161,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 								<a className="cite-metric" href={`${recordPath(r.id)}#citations`}
 									aria-label={`Cited by ${cited} independent ${cited === 1 ? 'work' : 'works'}`}
 									title={`Cited by ${cited} independent ${cited === 1 ? 'work' : 'works'}`}>
-									Cited <strong>{cited.toLocaleString('en')}</strong>
+									Cited by <strong>{cited.toLocaleString('en')}</strong>
 								</a>
 							)}
 							<Vote id={String(r.id)} reactions={r.reactions} mine={mine.get(String(r.id))?.value} back={here} />

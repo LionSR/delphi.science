@@ -757,7 +757,8 @@ def reception(record: str | None, draft: bool, text: str | None, reviewed_by: st
 # ---- build ----
 
 # Entry fields served as they are; to_item adds id, tags, published, category and subject.
-PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "gone", "stars", "pdf",
+PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi",
+               "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "pdf",
                "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
                "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json", "problem")
 PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]

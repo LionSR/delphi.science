@@ -3,9 +3,14 @@ import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
-import { citationsOf, externalCitingUrl, shortAuthors } from './citations.ts';
+import { citationBucket, citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors } from './citations.ts';
+import { proposeCitation, reviewProposal } from './proposals.ts';
+import { parseCitationCff } from './resolve.ts';
+import { type Moderator } from '#lib/moderation/moderate.ts';
 import { load, type Item } from './load.ts';
 import { migratedDb } from '#lib/testing.ts';
+
+const yes: Moderator = async () => ({ decision: 'ACCEPT', reason: 'Test fixture only.', verification_needed: false });
 
 const FIXTURE: Item[] = [
 	{ id: 'hexagon/2612.03822', source: 'hexagon', title: 'Absolute arithmetic geometry and the Frobenius flow', authors: ['A.-A. Le Blanc'], url: 'https://hexagonmath.org/abs/2612.03822', published: '2026-12-10', category: 'research' },
@@ -113,5 +118,121 @@ describe('citations schema and sorting', () => {
 		// Citations updates must not emit spurious record content changes.
 		const updated = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM open_index.changes WHERE kind = 'updated'")).rows[0].n;
 		assert.equal(updated, 0);
+	});
+
+	test('buckets, mirror-fork eligibility, OpenAlex external counts, proposals, reproductions, and CITATION.cff', async () => {
+		await load(db, [
+			{ id: 'github/LionSR__gaussianx', source: 'github', title: 'GaussianX', authors: ['Sirui Lu'], url: 'https://github.com/LionSR/gaussianx', repo: 'https://github.com/LionSR/gaussianx', published: '2026-12-18', category: 'research', agent_ready: true },
+			{ id: 'github/alice__tn-sim', source: 'github', title: 'TN Sim', authors: ['Alice Chen'], url: 'https://github.com/alice/tn-sim', repo: 'https://github.com/alice/tn-sim', published: '2026-12-19', category: 'research' },
+			{ id: 'github/bob__mirror', source: 'github', title: 'Mirror Fork', authors: ['Bob'], url: 'https://github.com/bob/mirror', repo: 'https://github.com/bob/mirror', published: '2026-12-20', category: 'research' },
+			{ id: 'arxiv/1804.07241', source: 'arxiv', title: 'Variational non-Gaussian states', authors: ['Tao Shi', 'Eugene Demler', 'Ignacio Cirac'], url: 'https://arxiv.org/abs/1804.07241', published: '2018-04-19', category: 'research' },
+		]);
+
+		// Mirror fork with eligible=false must NOT inflate citations_count.
+		await db.query(
+			`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, extractor)
+			 VALUES ('github/bob__mirror', 'github/bob__mirror', 'github', 'github/LionSR__gaussianx', 'adapts', false, false, 'github_fork')`,
+		);
+		assert.equal((await get(db, 'github/LionSR__gaussianx'))?.citations, 0);
+
+		// OpenAlex external scholarly citations are served separately from Delphi's graph count.
+		await db.query(
+			`UPDATE open_index.records SET external_citations = $1 WHERE id = 'arxiv/1804.07241'`,
+			[{ source: 'openalex', id: 'W2800000001', count: 142, url: 'https://openalex.org/works?filter=cites:W2800000001', synced_at: '2026-12-20' }],
+		);
+		const paper = await get(db, 'arxiv/1804.07241');
+		assert.equal((paper?.external_citations as { count?: number })?.count, 142);
+
+		// Community/agent proposes a software dependency + a reproduction report.
+		const dep = await proposeCitation(db, 'github/LionSR__gaussianx', {
+			citing_id: 'github/alice__tn-sim',
+			relation: 'uses',
+			evidence_url: 'https://github.com/alice/tn-sim/blob/main/pyproject.toml',
+			note: 'Depends on gaussianx>=0.2 in pyproject.toml.',
+		}, { login: 'alice', agent: 'Claude Code' }, yes);
+		assert.equal(dep.status, 'proposed');
+		// Duplicate proposal returns already_proposed.
+		const dup = await proposeCitation(db, 'github/LionSR__gaussianx', {
+			citing_id: 'github/alice__tn-sim', relation: 'uses', note: 'Duplicate check.',
+		}, { login: 'alice', agent: '' }, yes);
+		assert.equal(dup.status, 'already_proposed');
+
+		// Reviewer verifies the dependency proposal -> promotes to open_index.citations & updates software bucket!
+		const verified = await reviewProposal(db, dep.id!, 'verified', 'editor');
+		assert.equal(verified.status, 'verified');
+		const gxCits = await citationsOf(db, 'github/LionSR__gaussianx');
+		assert.equal(gxCits.independentCitedBy, 1);
+		assert.equal(gxCits.softwareCitedBy, 1);
+		assert.equal(gxCits.scholarlyCitedBy, 0);
+		assert.equal(gxCits.proposals.length, 0);
+
+		// Structured reproduction proposal creates both a proposal and a reproduction comparison row.
+		const rep = await proposeCitation(db, 'arxiv/1804.07241', {
+			citing_id: 'github/LionSR__gaussianx',
+			relation: 'reproduces',
+			evidence_url: 'https://github.com/LionSR/gaussianx/pull/149',
+			note: 'Reproduces Figs. 2-5 with JAX variational solver.',
+			coverage: 'Figs. 2-5',
+			outcome: 'reproduced',
+			compute: '1x A100',
+			runtime: '12m',
+		}, { login: 'lionsr', agent: '' }, yes);
+		assert.equal(rep.status, 'proposed');
+		await reviewProposal(db, rep.id!, 'verified', 'editor');
+
+		const paperCits = await citationsOf(db, 'arxiv/1804.07241');
+		assert.equal(paperCits.reproductionCitedBy, 1);
+		assert.equal(paperCits.externalCitations?.count, 142);
+		assert.equal(paperCits.reproductions.length, 1);
+		assert.equal(paperCits.reproductions[0].coverage, 'Figs. 2-5');
+		assert.equal(paperCits.reproductions[0].verified, true);
+		const libReps = await libraryReproductionsOf(db, 'github/LionSR__gaussianx');
+		assert.equal(libReps.length, 1);
+		assert.equal(libReps[0].target_id, 'arxiv/1804.07241');
+
+		// Helpers: buckets, labels, external URLs, and pure-TS CITATION.cff parser.
+		assert.equal(citationBucket('github', 'uses'), 'software');
+		assert.equal(citationBucket('arxiv', 'cites'), 'scholarly');
+		assert.equal(citationBucket('app', 'reproduces'), 'reproduction');
+		assert.equal(externalCitingLabel('github/LionSR__gaussianx'), 'LionSR/gaussianx');
+		assert.equal(externalCitingUrl('github/LionSR__gaussianx'), 'https://github.com/LionSR/gaussianx');
+		assert.equal(externalCitingUrl('openalex/W2800000001'), 'https://openalex.org/W2800000001');
+
+		const parsedCff = parseCitationCff([
+			'cff-version: 1.2.0',
+			'title: "GaussianX: Generalized Gaussian States in JAX"',
+			'doi: 10.5281/zenodo.999999',
+			'authors:',
+			'  - given-names: Sirui',
+			'    family-names: Lu',
+			'  - name: Eugene Demler',
+		].join('\n'));
+		assert.deepEqual(parsedCff, {
+			title: 'GaussianX: Generalized Gaussian States in JAX',
+			authors: ['Sirui Lu', 'Eugene Demler'],
+			doi: '10.5281/zenodo.999999',
+		});
+
+		// Source-level and AI-level citation search: `source:arxiv cites:ai` & `cited_by:arxiv`.
+		await load(db, [
+			{ id: 'arxiv/2612.77777', source: 'arxiv', title: 'Human arXiv follow-up citing OpenAI Math', authors: ['Jane Human'], url: 'https://arxiv.org/abs/2612.77777', published: '2026-12-20', category: 'research' },
+		]);
+		await db.query(
+			`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, extractor)
+			 VALUES ('arxiv/2612.77777', 'arxiv/2612.77777', 'arxiv', 'openai-math/Example-Result', 'cites', false, true, 'arxiv_html')`,
+		);
+		const humanCitingAi = await search(db, 'source:arxiv cites:ai');
+		assert.deepEqual(humanCitingAi.results.map((r) => r.id), ['arxiv/2612.77777']);
+		const humanCitingOai = await search(db, 'source:arxiv cites:openai-math');
+		assert.deepEqual(humanCitingOai.results.map((r) => r.id), ['arxiv/2612.77777']);
+		const aiCitedByArxiv = await search(db, 'source:openai-math cited_by:arxiv');
+		assert.deepEqual(aiCitedByArxiv.results.map((r) => r.id), ['openai-math/Example-Result']);
+		const citedByGithub = await search(db, 'cited_by:github');
+		assert.ok(citedByGithub.results.some((r) => r.id === 'github/LionSR__gaussianx'));
+
+		// Normal paper record exposes the AI papers it cites via `cites` and `cites_ai`.
+		const enriched = await recordCitationFields(db, 'arxiv/2612.77777');
+		assert.equal(enriched.cites_ai?.length, 1);
+		assert.equal(enriched.cites_ai?.[0].id, 'openai-math/Example-Result');
 	});
 });

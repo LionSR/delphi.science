@@ -385,6 +385,78 @@ def repo_title(name: str) -> str:
     return " ".join(w if i > 0 and w in MINOR_WORDS else w[:1].upper() + w[1:] for i, w in enumerate(words.split()))
 
 
+def _parse_citation_cff(text: str) -> dict[str, Any]:
+    """Parses a CITATION.cff (YAML) file into clean title, authors, summary, doi, license, and keywords."""
+    try:
+        import yaml
+        doc = yaml.safe_load(text) or {}
+    except Exception:
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    authors: list[str] = []
+    for a in doc.get("authors") or []:
+        if not isinstance(a, dict):
+            continue
+        if a.get("name"):
+            authors.append(clean(str(a["name"])))
+        else:
+            parts = [str(a.get(k) or "").strip() for k in ("given-names", "name-particle", "family-names", "name-suffix")]
+            full = clean(" ".join(p for p in parts if p))
+            if full:
+                authors.append(full)
+    doi = str(doc.get("doi") or "").strip()
+    if not doi:
+        for ident in doc.get("identifiers") or []:
+            if isinstance(ident, dict) and str(ident.get("type") or "").lower() == "doi" and ident.get("value"):
+                doi = str(ident["value"]).strip()
+                break
+    if not doi and isinstance(doc.get("preferred-citation"), dict):
+        doi = str(doc["preferred-citation"].get("doi") or "").strip()
+    if doi.lower().startswith("https://doi.org/"):
+        doi = doi.split("doi.org/", 1)[1]
+    keywords = [clean(str(k)) for k in (doc.get("keywords") or []) if clean(str(k))]
+    return {
+        "title": clean(str(doc.get("title") or "")),
+        "authors": authors,
+        "summary": trim(str(doc.get("abstract") or "")),
+        "doi": doi,
+        "license": clean(str(doc.get("license") or "")),
+        "keywords": keywords,
+    }
+
+
+def _parse_mission_manifest(text: str) -> dict[str, Any]:
+    """Parses reproduction.yaml / mission.yaml for mission prompt, skill path, and open target paper queue."""
+    try:
+        import yaml
+        doc = yaml.safe_load(text) or {}
+    except Exception:
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    prompt = clean(str(doc.get("prompt") or ""))[:1200]
+    skill = clean(str(doc.get("skill") or ""))[:240]
+    raw_queue = doc.get("queue") or doc.get("targets") or doc.get("open_papers") or []
+    queue: list[str] = []
+    if isinstance(raw_queue, list):
+        for item in raw_queue[:50]:
+            if isinstance(item, str) and item.strip():
+                queue.append(item.strip())
+            elif isinstance(item, dict):
+                ident = str(item.get("id") or item.get("paper") or item.get("target") or item.get("arxiv") or "").strip()
+                if ident:
+                    queue.append(ident)
+    out: dict[str, Any] = {}
+    if prompt:
+        out["prompt"] = prompt
+    if skill:
+        out["skill"] = skill
+    if queue:
+        out["queue"] = queue
+    return out
+
+
 class GitHub(Source):
     name, label = "github", "GitHub"
     patterns = [r"^(?:https?://)?github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/.*)?$", r"^(?!10\.\d)([\w.-]+/[\w.-]+)$"]
@@ -401,26 +473,73 @@ class GitHub(Source):
 
     def from_api(self, d: dict[str, Any]) -> dict[str, Any]:
         repo = d["full_name"]
+        branch = d.get("default_branch") or "main"
         try:
-            files = {f["name"] for f in get_json(f"https://api.github.com/repos/{repo}/contents/")}
+            listing = get_json(f"https://api.github.com/repos/{repo}/contents/")
+            files = {f["name"] for f in listing} if isinstance(listing, list) else set()
         except (NotFound, SourceError):
             files = set()
+        cff: dict[str, Any] = {}
+        if "CITATION.cff" in files:
+            try:
+                cff = _parse_citation_cff(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff"))
+            except (NotFound, SourceError):
+                cff = {}
+        manifest_file = next((n for n in ("reproduction.yaml", "mission.yaml") if n in files), "")
+        mission: dict[str, Any] = {}
+        if manifest_file:
+            try:
+                mission = _parse_mission_manifest(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{manifest_file}"))
+            except (NotFound, SourceError):
+                mission = {}
+        is_lean = bool(files & {"lakefile.toml", "lakefile.lean"}) or (d.get("language") or "").lower() == "lean"
+        spdx = ((d.get("license") or {}).get("spdx_id") or "").strip()
+        if spdx == "NOASSERTION":
+            spdx = ""
+        topics = list(dict.fromkeys([*(d.get("topics") or []), *(cff.get("keywords") or [])]))[:12]
+        summary = trim(d.get("description")) or cff.get("summary") or ""
+        if not summary and "README.md" in files:
+            try:
+                _, para = readme_lead(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/README.md"))
+                summary = trim(markdown_text(para))
+            except (NotFound, SourceError):
+                pass
+        parent = (d.get("parent") or {}).get("full_name") or (d.get("template_repository") or {}).get("full_name") or ""
+        owner_login = ((d.get("owner") or {}).get("login") or "").strip()
         return self.entry(
             repo.replace("/", "__"),
             url=d["html_url"],
             repo=d["html_url"],
-            title=repo_title(d["name"]),
-            authors=[owner_name(d["owner"]["login"])],
-            summary=trim(d.get("description")),
-            tags=d.get("topics") or [],
+            title=cff.get("title") or repo_title(d["name"]),
+            authors=cff.get("authors") or ([owner_name(owner_login)] if owner_login else []),
+            summary=summary,
+            tags=topics,
             published=iso_date(d.get("created_at")),
             updated=iso_date(d.get("pushed_at")),
             stars=d.get("stargazers_count", 0),
-            agent_ready=bool(files & {"AGENTS.md", "CLAUDE.md"}),
+            agent_ready=bool(files & {"AGENTS.md", "CLAUDE.md"}) or bool(manifest_file),
             citation_cff="CITATION.cff" in files,
+            formalized=is_lean,
+            doi=cff.get("doi") or "",
+            license=cff.get("license") or spdx,
+            fork_of=parent,
+            repo_owner=owner_login.lower(),
+            reproduction_manifest=manifest_file,
+            mission=mission or None,
         )
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
+        tokens = (query or "").split()
+        if tokens and all(re.fullmatch(r"[\w.-]+/[\w.-]+", tok) for tok in tokens):
+            for tok in tokens[:limit]:
+                key = tok.replace("/", "__")
+                if f"github/{key}" in self.stored:
+                    continue
+                try:
+                    yield self.fetch(key)
+                except (NotFound, SourceError):
+                    continue
+            return
         q = urllib.parse.quote(query or "")
         items = get_json(f"https://api.github.com/search/repositories?q={q}&sort=updated&per_page={min(limit, 100)}").get("items", [])
         for d in items[:limit]:

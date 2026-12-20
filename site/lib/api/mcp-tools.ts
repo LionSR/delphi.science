@@ -6,6 +6,7 @@
 // whatever it reads, so a private space's topics and posts reach its members and nobody else; to anyone else its
 // paths answer as paths that name nothing.
 import { compact, get, search, SORTS } from '#lib/records/query.ts';
+import { recordCitationFields } from '#lib/records/citations.ts';
 import type { PageRequest } from '#lib/paging.ts';
 import { NotFoundError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
@@ -95,8 +96,14 @@ export async function searchTool(db: Db, { in: where = 'records', q = '', ...opt
 async function getRecord(db: Db, id: string) {
 	const rec = await get(db, id);
 	if (!rec) throw new NotFoundError(`no record ${JSON.stringify(id)}`, 'Use an id that search returns, e.g. openai-math/The-Quasi-Riemann-Hypothesis.');
+	const extra = await recordCitationFields(db, String(rec.id));
 	const out = shown(rec);
-	return { ...out, discussion: out.discussion ?? [], discusses: Array.isArray(rec.discusses) ? rec.discusses : [] };
+	return {
+		...out,
+		discussion: out.discussion ?? [],
+		discusses: Array.isArray(rec.discusses) ? rec.discusses : [],
+		...extra,
+	};
 }
 
 type ThreadPost = { id: number; parent: number | null; comments?: ThreadPost[] } & Record<string, unknown>;

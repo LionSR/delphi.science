@@ -99,7 +99,7 @@ test('fetchArxivAuthorPapers enriches indexed records and handles 404/HTML/netwo
 	assert.equal(ok.papers.length, 2);
 	assert.deepEqual(ok.papers[0].indexed, {
 		permalink: '/r/arxiv/2611.09118',
-		score: 4, discussed: 2, disputed: true, reviews: 1, comments: 0, mentions: 0,
+		score: 4, citations: 0, discussed: 2, disputed: true, reviews: 1, comments: 0, mentions: 0,
 	});
 	assert.equal(ok.papers[1].indexed, undefined);
 

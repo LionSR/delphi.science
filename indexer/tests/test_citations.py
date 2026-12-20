@@ -185,6 +185,186 @@ class TestCitations(unittest.TestCase):
         self.assertTrue(res.same_group("hexagon/2612.04969", "hexagon/2612.03822"))
         self.assertFalse(res.same_group("palomar/PALOMAR-2026-12-20-000113", "openai-math/Exact-matrix-multiplication"))
 
+    def test_lean_deps_parsers(self) -> None:
+        toml_text = """
+        name = "MyFormalProof"
+        [[require]]
+        name = "mathlib"
+        scope = "leanprover-community"
+
+        [[require]]
+        name = "TNLean"
+        git = "https://github.com/LionSR/TNLean"
+        rev = "main"
+
+        [[require]]
+        name = "PrimeNumberTheoremAnd"
+        scope = "AlexKontorovich"
+        """
+        deps_toml = C.parse_lakefile_toml(toml_text)
+        self.assertEqual([d["url"] for d in deps_toml], [
+            "https://github.com/LionSR/TNLean",
+            "https://github.com/AlexKontorovich/PrimeNumberTheoremAnd",
+        ])
+
+        lean_text = '''
+        require mathlib from git "https://github.com/leanprover-community/mathlib4"
+        require QICLean from git "https://github.com/LionSR/QICLean.git" @ "v0.1"
+        require "leanprover-community" / "physlib"
+        '''
+        deps_lean = C.parse_lakefile_lean(lean_text)
+        self.assertEqual([d["url"] for d in deps_lean], [
+            "https://github.com/LionSR/QICLean",
+            "https://github.com/leanprover-community/physlib",
+        ])
+
+        manifest = """
+        {
+          "packages": [
+            {"name": "mathlib", "url": "https://github.com/leanprover-community/mathlib4", "inherited": false},
+            {"name": "batteries", "url": "https://github.com/leanprover-community/batteries", "inherited": true},
+            {"name": "TransitiveLib", "url": "https://github.com/someone/TransitiveLib", "inherited": true},
+            {"name": "TNLean", "url": "https://github.com/LionSR/TNLean", "rev": "abc123", "inherited": false}
+          ]
+        }
+        """
+        # Transitive (inherited=true) and stdlib deps are excluded; only direct research deps remain.
+        deps_man = C.parse_lake_manifest(manifest)
+        self.assertEqual([d["name"] for d in deps_man], ["TNLean"])
+
+    def test_citation_cff_pyproject_and_reproduction_manifest(self) -> None:
+        cff = """
+        cff-version: 1.2.0
+        title: GaussianX
+        preferred-citation:
+          type: article
+          title: Variational study of fermionic and bosonic systems with non-Gaussian states
+          doi: 10.1016/j.aop.2018.04.004
+          year: 2018
+        references:
+          - type: software
+            title: CertifiedGaps
+            repository-code: https://github.com/LionSR/CertifiedGaps
+          - type: article
+            title: Example arXiv reference
+            identifiers:
+              - type: other
+                value: arXiv:2501.00001
+        """
+        refs = C.parse_citation_cff_refs(cff, "github/LionSR__gaussianx", evidence_url="https://github.com/LionSR/gaussianx/blob/main/CITATION.cff")
+        self.assertEqual([(r["target_id"], r["relation"]) for r in refs], [
+            ("doi/10.1016__j.aop.2018.04.004", "cites"),
+            ("github/LionSR__CertifiedGaps", "uses"),
+            ("arxiv/2501.00001", "cites"),
+        ])
+
+        py = """
+        [project]
+        name = "downstream-sim"
+        dependencies = [
+          "gaussianx>=0.2",
+          "otherlib @ git+https://github.com/org/OtherLib.git@main"
+        ]
+        """
+        py_refs = C.parse_pyproject_deps(py, "github/alice__sim", self_repo="alice/sim")
+        self.assertEqual(py_refs[0]["parsed"]["package_name"], "gaussianx")
+        self.assertEqual(py_refs[1]["target_id"], "github/org__OtherLib")
+
+        repro = """
+        library: github/LionSR__gaussianx
+        reproductions:
+          - paper: arXiv:1804.07241
+            artifact: https://github.com/LionSR/gaussianx/pull/149
+            coverage: "Figs. 2-5"
+            outcome: reproduced
+            compute: "1x A100"
+            runtime: "12m"
+            metrics:
+              max_rel_err: 0.0001
+        """
+        r_refs, reports = C.parse_reproduction_manifest(repro, "github/LionSR__gaussianx")
+        self.assertEqual([(r["target_id"], r["relation"]) for r in r_refs], [("arxiv/1804.07241", "reproduces")])
+        self.assertEqual(reports[0]["outcome"], "reproduced")
+        self.assertEqual(reports[0]["coverage"], "Figs. 2-5")
+
+    def test_two_letter_surnames_inplace_app_and_github_same_group(self) -> None:
+        self.assertIn("lu", C.surnames("Sirui Lu; Alice Smith"))
+        self.assertIn("li", C.surnames("Wei Li"))
+        self.assertNotIn("jr", C.surnames("John Smith Jr"))
+
+        rows = [
+            ("github/LionSR__CertifiedGaps", "github", "https://github.com/LionSR/CertifiedGaps", "CertifiedGaps",
+             "LionSR", "", "2026-11-01", "", "https://github.com/LionSR/CertifiedGaps", "", "lionsr"),
+            ("app/APP-261217-0000", "app", "https://agenticpapers.app/papers/APP-261217-0000/", "Certified spectral gaps",
+             "Sirui Lu", "", "2026-12-17", "", "https://github.com/LionSR/CertifiedGaps", "", ""),
+            ("github/LionSR__gaussianx", "github", "https://github.com/LionSR/gaussianx", "GaussianX",
+             "Sirui Lu", "", "2026-12-18", "", "https://github.com/LionSR/gaussianx", "", "lionsr"),
+            ("github/alice__sim", "github", "https://github.com/alice/sim", "Downstream Sim",
+             "Alice Chen", "", "2026-12-20", "", "https://github.com/alice/sim", "", "alice"),
+            ("github/leanprover-community__physlib", "github", "https://github.com/leanprover-community/physlib", "PhysLib",
+             "Bob Jones", "", "2026-10-01", "", "https://github.com/leanprover-community/physlib", "", "leanprover-community"),
+            ("github/leanprover-community__other", "github", "https://github.com/leanprover-community/other", "Other Lean",
+             "Carol Wu", "", "2026-10-02", "", "https://github.com/leanprover-community/other", "", "leanprover-community"),
+        ]
+        res = C.Resolver(rows, people_surnames={"lionsr": {"lu"}})
+        # Single-project repo with in-place APP release resolves repo URL cleanly instead of dropping it
+        self.assertEqual(
+            res.resolve_one({"citing_id": "github/alice__sim", "target_url": "https://github.com/LionSR/CertifiedGaps", "raw_text": "CertifiedGaps", "parsed": {}})[:2],
+            ("github/LionSR__CertifiedGaps", "url"),
+        )
+        # Unique package name from pyproject.toml resolves to indexed GitHub library
+        self.assertEqual(
+            res.resolve_one({"citing_id": "github/alice__sim", "raw_text": "gaussianx>=0.2", "parsed": {"package_name": "gaussianx"}})[:2],
+            ("github/LionSR__gaussianx", "package"),
+        )
+        # same_group detects 2-letter surname ("lu"), same repo owner, and github <-> in-place APP release
+        self.assertTrue(res.same_group("github/LionSR__CertifiedGaps", "app/APP-261217-0000"))
+        self.assertTrue(res.same_group("github/LionSR__gaussianx", "app/APP-261217-0000"))
+        # Independent author citing LionSR repo is NOT same_group; community org repos by different authors are NOT same_group
+        self.assertFalse(res.same_group("github/alice__sim", "github/LionSR__gaussianx"))
+        self.assertFalse(res.same_group("github/leanprover-community__other", "github/leanprover-community__physlib"))
+
+    def test_openalex_and_proposal_verification(self) -> None:
+        self.assertEqual(C.openalex_doi_for_record("arxiv/2406.01234", "arxiv"), "10.48550/arxiv.2406.01234")
+        self.assertEqual(C.openalex_doi_for_record("zenodo/25308524", "zenodo"), "10.5281/zenodo.25308524")
+        self.assertEqual(C.openalex_doi_for_record("doi/10.1000__xyz", "doi"), "10.1000/xyz")
+        summary = C.parse_openalex_work({"id": "https://openalex.org/W4399123456", "cited_by_count": 42}, synced_at="2026-12-20")
+        self.assertEqual(summary, {
+            "source": "openalex", "id": "W4399123456", "count": 42,
+            "url": "https://openalex.org/works?filter=cites:W4399123456", "synced_at": "2026-12-20",
+        })
+        citing = C.parse_openalex_citing_work({
+            "id": "https://openalex.org/W111", "doi": "https://doi.org/10.48550/arXiv.2612.00001",
+            "display_name": "Follow-up paper", "publication_date": "2026-12-19",
+            "authorships": [{"author": {"display_name": "Jane Doe"}}],
+        })
+        self.assertEqual(citing["citing_key"], "arxiv/2612.00001")
+        self.assertEqual(citing["citing_authors"], "Jane Doe")
+
+        # Proposal verification: deterministic match on Lakefile / fork metadata
+        v_lean = C.verify_proposal_evidence(
+            {"citing_id": "github/alice__proof", "cited_id": "github/LionSR__TNLean", "relation": "uses"},
+            {"id": "github/alice__proof"},
+            {"id": "github/LionSR__TNLean", "source": "github", "url": "https://github.com/LionSR/TNLean", "repo": "https://github.com/LionSR/TNLean"},
+            evidence_text='require TNLean from git "https://github.com/LionSR/TNLean"',
+        )
+        self.assertTrue(v_lean["verified"] and v_lean["deterministic"] and v_lean["eligible"])
+        v_mirror = C.verify_proposal_evidence(
+            {"citing_id": "github/bob__TNLean", "cited_id": "github/LionSR__TNLean", "relation": "adapts"},
+            {"id": "github/bob__TNLean"},
+            {"id": "github/LionSR__TNLean", "source": "github", "url": "https://github.com/LionSR/TNLean", "repo": "https://github.com/LionSR/TNLean"},
+            github_meta={"fork": True, "created_at": "2026-12-20T10:00:00Z", "pushed_at": "2026-12-19T10:00:00Z", "parent": {"full_name": "LionSR/TNLean", "pushed_at": "2026-12-19T10:00:00Z"}},
+        )
+        self.assertTrue(v_mirror["verified"])
+        self.assertFalse(v_mirror["eligible"])
+        self.assertEqual(C.citing_arxiv_id_from_key("arxiv/2612.12345v2"), "2612.12345")
+        self.assertEqual(C.citing_arxiv_id_from_key("arxiv/hep-th/0601001"), "hep-th/0601001")
+        self.assertIsNone(C.citing_arxiv_id_from_key("doi/10.1000__xyz"))
+        self.assertEqual(C.promotable_ai_target("hexagon/2612.03822"), ("hexagon", "2612.03822"))
+        self.assertEqual(C.promotable_ai_target("github/LionSR__gaussianx"), ("github", "LionSR__gaussianx"))
+        self.assertIsNone(C.promotable_ai_target("github/leanprover-community__mathlib4"))
+        self.assertIsNone(C.promotable_ai_target("github/openai__math"))
+
 
 if __name__ == "__main__":
     unittest.main()

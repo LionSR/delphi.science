@@ -291,6 +291,10 @@ ol.feed .item.new { border-left: 2px solid var(--accent); padding-left: 0.7rem; 
 ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--small); font-weight: 600; color: var(--accent); border-top: 2px solid var(--accent); border-bottom: 1px solid var(--rule); }
 .badge.new-post { font-size: var(--small); }
 .choices { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin: 0.4rem 0; }
+.repro-table { width: 100%; border-collapse: collapse; margin: 0.6rem 0; font-size: var(--small); }
+.repro-table th, .repro-table td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.repro-table th { color: var(--muted); font-weight: 600; }
+.proposal-form { margin-top: 0.6rem; }
 
 @media (max-width: 640px) {
 	.option-grid, .feature-grid, .profile-edit-grid { grid-template-columns: 1fr; }

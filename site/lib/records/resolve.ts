@@ -70,7 +70,48 @@ export function itemOf(e: Entry): Item {
 	return out;
 }
 
-// ---- The sources ----
+/** Lightweight zero-dep parser for common top-level CITATION.cff fields (title, doi, abstract, authors). */
+export function parseCitationCff(text: string): { title?: string; authors?: string[]; doi?: string; summary?: string } {
+	const unquote = (s: string) => s.trim().replace(/^(['"])([\s\S]*)\1$/, '$2').trim();
+	const lines = text.split(/\r?\n/);
+	let title = '', doi = '', summary = '';
+	const authors: string[] = [];
+	let inAuthors = false;
+	let cur: Record<string, string> | null = null;
+	const flushAuthor = () => {
+		if (!cur) return;
+		const full = cur.name || [cur['given-names'], cur['name-particle'], cur['family-names'], cur['name-suffix']].filter(Boolean).join(' ');
+		if (clean(full)) authors.push(clean(full));
+		cur = null;
+	};
+	for (const raw of lines) {
+		if (/^\s*#/.test(raw) || !raw.trim()) continue;
+		const top = raw.match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+		if (top) {
+			flushAuthor();
+			const [, key, val] = top;
+			inAuthors = key === 'authors';
+			if (key === 'title' && val && !title) title = clean(unquote(val));
+			else if (key === 'doi' && val && !doi) doi = unquote(val).replace(/^https?:\/\/doi\.org\//i, '');
+			else if (key === 'abstract' && val && !/^[\|>][-+]?$/.test(val.trim()) && !summary) summary = summarize(unquote(val));
+			continue;
+		}
+		if (inAuthors) {
+			const item = raw.match(/^\s*-\s*([a-zA-Z0-9_-]+):\s*(.*)$/);
+			if (item) {
+				flushAuthor();
+				cur = { [item[1]]: unquote(item[2]) };
+			} else if (cur) {
+				const kv = raw.match(/^\s+([a-zA-Z0-9_-]+):\s*(.*)$/);
+				if (kv) cur[kv[1]] = unquote(kv[2]);
+			}
+		}
+	}
+	flushAuthor();
+	return { ...(title ? { title } : {}), ...(authors.length ? { authors } : {}), ...(doi ? { doi } : {}), ...(summary ? { summary } : {}) };
+}
+
+	// ---- The sources ----
 
 const SOURCES: Source[] = [
 	{
@@ -111,10 +152,28 @@ const SOURCES: Source[] = [
 			if (d.private) throw new NotFound(key);
 			const files = await get(`https://api.github.com/repos/${d.full_name}/contents/`, 'application/vnd.github+json')
 				.then(async (r) => new Set<string>((await r.json()).map((f: { name: string }) => f.name)), () => new Set<string>());
+			const branch = String(d.default_branch || 'main');
+			const cff: ReturnType<typeof parseCitationCff> = files.has('CITATION.cff')
+				? await get(`https://raw.githubusercontent.com/${d.full_name}/${branch}/CITATION.cff`, 'text/plain')
+					.then(async (r) => parseCitationCff(await r.text()), () => ({}))
+				: {};
+			const manifestFile = files.has('reproduction.yaml') ? 'reproduction.yaml' : files.has('mission.yaml') ? 'mission.yaml' : '';
+			const isLean = files.has('lakefile.toml') || files.has('lakefile.lean') || String(d.language ?? '').toLowerCase() === 'lean';
+			const forkOf = String(d.parent?.full_name || d.template_repository?.full_name || '');
+			const repoOwner = String(d.owner?.login || '').toLowerCase();
 			return entry('github', d.full_name.replace('/', '__'), {
-				url: d.html_url, repo: d.html_url, title: repoTitle(String(d.name)), authors: [d.owner?.login],
-				summary: summarize(d.description), tags: d.topics ?? [], published: isoDate(d.created_at), stars: d.stargazers_count ?? 0,
-				agent_ready: files.has('AGENTS.md') || files.has('CLAUDE.md'),
+				url: d.html_url, repo: d.html_url,
+				title: cff.title || repoTitle(String(d.name)),
+				authors: cff.authors?.length ? cff.authors : [d.owner?.login],
+				summary: summarize(d.description) || cff.summary,
+				tags: d.topics ?? [], published: isoDate(d.created_at), stars: d.stargazers_count ?? 0,
+				agent_ready: files.has('AGENTS.md') || files.has('CLAUDE.md') || Boolean(manifestFile),
+				citation_cff: files.has('CITATION.cff'),
+				...(isLean ? { formalized: true } : {}),
+				...(cff.doi ? { doi: cff.doi } : {}),
+				...(forkOf ? { fork_of: forkOf } : {}),
+				...(repoOwner ? { repo_owner: repoOwner } : {}),
+				...(manifestFile ? { reproduction_manifest: manifestFile } : {}),
 			});
 		},
 	},

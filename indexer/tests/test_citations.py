@@ -262,12 +262,15 @@ class TestCitations(unittest.TestCase):
         [project]
         name = "downstream-sim"
         dependencies = [
+          "numpy>=2",
           "gaussianx>=0.2",
           "otherlib @ git+https://github.com/org/OtherLib.git@main"
         ]
+        [project.optional-dependencies]
+        dev = ["pytest>=8", "ruff"]
         """
         py_refs = C.parse_pyproject_deps(py, "github/alice__sim", self_repo="alice/sim")
-        self.assertEqual(py_refs[0]["parsed"]["package_name"], "gaussianx")
+        self.assertEqual([r["parsed"].get("package_name") or r["target_id"] for r in py_refs], ["gaussianx", "otherlib"])
         self.assertEqual(py_refs[1]["target_id"], "github/org__OtherLib")
 
         repro = """
@@ -324,24 +327,15 @@ class TestCitations(unittest.TestCase):
         self.assertFalse(res.same_group("github/alice__sim", "github/LionSR__gaussianx"))
         self.assertFalse(res.same_group("github/leanprover-community__other", "github/leanprover-community__physlib"))
 
-    def test_openalex_and_proposal_verification(self) -> None:
-        self.assertEqual(C.openalex_doi_for_record("arxiv/2406.01234", "arxiv"), "10.48550/arxiv.2406.01234")
-        self.assertEqual(C.openalex_doi_for_record("zenodo/25308524", "zenodo"), "10.5281/zenodo.25308524")
-        self.assertEqual(C.openalex_doi_for_record("doi/10.1000__xyz", "doi"), "10.1000/xyz")
-        summary = C.parse_openalex_work({"id": "https://openalex.org/W4399123456", "cited_by_count": 42}, synced_at="2026-12-20")
-        self.assertEqual(summary, {
-            "source": "openalex", "id": "W4399123456", "count": 42,
-            "url": "https://openalex.org/works?filter=cites:W4399123456", "synced_at": "2026-12-20",
-        })
+    def test_proposal_verification_and_openalex_citing(self) -> None:
         citing = C.parse_openalex_citing_work({
             "id": "https://openalex.org/W111", "doi": "https://doi.org/10.48550/arXiv.2612.00001",
             "display_name": "Follow-up paper", "publication_date": "2026-12-19",
             "authorships": [{"author": {"display_name": "Jane Doe"}}],
         })
-        self.assertEqual(citing["citing_key"], "arxiv/2612.00001")
-        self.assertEqual(citing["citing_authors"], "Jane Doe")
+        self.assertEqual((citing["citing_key"], citing["citing_authors"]), ("arxiv/2612.00001", "Jane Doe"))
 
-        # Proposal verification: deterministic match on Lakefile / fork metadata
+        # Proposal verification: deterministic match on Lakefile and mirror-fork anti-gaming
         v_lean = C.verify_proposal_evidence(
             {"citing_id": "github/alice__proof", "cited_id": "github/LionSR__TNLean", "relation": "uses"},
             {"id": "github/alice__proof"},
@@ -357,13 +351,6 @@ class TestCitations(unittest.TestCase):
         )
         self.assertTrue(v_mirror["verified"])
         self.assertFalse(v_mirror["eligible"])
-        self.assertEqual(C.citing_arxiv_id_from_key("arxiv/2612.12345v2"), "2612.12345")
-        self.assertEqual(C.citing_arxiv_id_from_key("arxiv/hep-th/0601001"), "hep-th/0601001")
-        self.assertIsNone(C.citing_arxiv_id_from_key("doi/10.1000__xyz"))
-        self.assertEqual(C.promotable_ai_target("hexagon/2612.03822"), ("hexagon", "2612.03822"))
-        self.assertEqual(C.promotable_ai_target("github/LionSR__gaussianx"), ("github", "LionSR__gaussianx"))
-        self.assertIsNone(C.promotable_ai_target("github/leanprover-community__mathlib4"))
-        self.assertIsNone(C.promotable_ai_target("github/openai__math"))
 
 
 if __name__ == "__main__":

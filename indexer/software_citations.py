@@ -34,6 +34,20 @@ GENERIC_REPO_NAMES = frozenset({
     "code", "paper", "papers", "data", "docs", "math", "lean", "proof", "proofs",
     "test", "tests", "scripts", "examples", "benchmarks", "notes", "formalization", "formalizations",
 })
+PYTHON_STD_ECOSYSTEM_PKGS = frozenset({
+    "numpy", "scipy", "jax", "jaxlib", "torch", "torchvision", "tensorflow", "flax", "optax", "equinox",
+    "lineax", "optimistix", "diffrax", "jaxtyping", "chex", "einops", "matplotlib", "seaborn", "plotly",
+    "pandas", "polars", "pyarrow", "scikit-learn", "sympy", "networkx", "h5py", "zarr", "numba", "cython",
+    "pillow", "opencv-python", "pydantic", "msgspec", "attrs", "pyyaml", "toml", "tomli", "click", "typer",
+    "tqdm", "rich", "httpx", "requests", "aiohttp", "urllib3", "fastapi", "uvicorn", "flask", "gradio",
+    "pytest", "pytest-cov", "pytest-xdist", "hypothesis", "ruff", "mypy", "pyright", "black", "isort",
+    "flake8", "pre-commit", "coverage", "tox", "nox", "setuptools", "wheel", "hatchling", "flit-core",
+    "poetry-core", "typing-extensions", "packaging", "jinja2", "markdown", "sphinx", "mkdocs", "mkdocs-material",
+    "ipython", "jupyter", "jupyterlab", "notebook", "ipykernel", "wandb", "tensorboard", "psutil",
+})
+DEV_OPTIONAL_GROUPS = frozenset({"dev", "test", "tests", "testing", "lint", "docs", "doc", "typing", "ci", "format", "build"})
+MAX_BIB_ENTRIES = 500
+MAX_BENCH_READMES = 100
 VALID_OUTCOMES = frozenset({"reproduced", "partial", "discrepancy", "failed"})
 GH_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$)", re.I)
 
@@ -237,13 +251,25 @@ def parse_pyproject_deps(text: str, citing_id: str, self_repo: str = "", evidenc
             "relation": "uses", "extractor": "manifest_dep", "evidence_url": evidence_url,
         })
 
-    def add_pkg(spec: str) -> None:
+    proj = doc.get("project") or {}
+    self_names = {
+        n.strip().lower().replace("_", "-")
+        for n in (
+            str(proj.get("name") or "") if isinstance(proj, dict) else "",
+            self_repo.split("/", 1)[-1] if self_repo else "",
+        )
+        if n.strip()
+    }
+
+    def add_pkg(spec: str, *, urls_only: bool = False) -> None:
         if "github.com/" in spec:
             if gm := re.search(r"(?:git\+)?(https?://github\.com/[^\s;,\"']+)", spec):
                 add_url(gm[1], re.split(r"[\s@\[<>=!~;]", spec, maxsplit=1)[0].strip())
                 return
+        if urls_only:
+            return
         name = re.split(r"[\s\[<>=!~;@]", spec.strip(), maxsplit=1)[0].strip().lower().replace("_", "-")
-        if not name or len(name) < 4 or name in GENERIC_REPO_NAMES or f"pkg:{name}" in seen:
+        if not name or len(name) < 4 or name in self_names or name in GENERIC_REPO_NAMES or name in PYTHON_STD_ECOSYSTEM_PKGS or f"pkg:{name}" in seen:
             return
         seen.add(f"pkg:{name}")
         out.append({
@@ -254,18 +280,18 @@ def parse_pyproject_deps(text: str, citing_id: str, self_repo: str = "", evidenc
             "relation": "uses", "extractor": "manifest_dep", "evidence_url": evidence_url,
         })
 
-    proj = doc.get("project") or {}
     if isinstance(proj, dict):
         for s in proj.get("dependencies") or []:
             if isinstance(s, str):
                 add_pkg(s)
         opt = proj.get("optional-dependencies") or {}
         if isinstance(opt, dict):
-            for vals in opt.values():
+            for grp, vals in opt.items():
                 if isinstance(vals, list):
+                    is_dev = str(grp).lower() in DEV_OPTIONAL_GROUPS
                     for s in vals:
                         if isinstance(s, str):
-                            add_pkg(s)
+                            add_pkg(s, urls_only=is_dev)
     tool = doc.get("tool") or {}
     if isinstance(tool, dict):
         for k, v in ((tool.get("poetry") or {}).get("dependencies") or {}).items():
@@ -482,12 +508,16 @@ def _extract_repo_bibliographies(
     )
     bib_dirs: set[str] = set()
     for bp in bibs[:25]:
-        bib_dirs.add(bp.rsplit("/", 1)[0] if "/" in bp else "")
         text, ev = raw_and_blob(bp)
         if not text:
             continue
+        entries = C.parse_bibtex(text)
+        # Skip raw personal Zotero/JabRef library dumps (e.g. a 4,000+ entry library.bib).
+        if len(entries) > MAX_BIB_ENTRIES:
+            continue
+        bib_dirs.add(bp.rsplit("/", 1)[0] if "/" in bp else "")
         rel = "reproduces" if any(k in bp.lower() for k in ("benchmark", "reproduc")) else "cites"
-        for item in C.parse_bibtex(text):
+        for item in entries:
             pf = dict(item["parsed"])
             ep = pf.get("eprint", "")
             is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
@@ -519,7 +549,7 @@ def _extract_repo_bibliographies(
         p for p in blobs
         if p.lower().endswith("readme.md") and p not in root_readmes
         and any(seg in p.lower().split("/") for seg in ("benchmarks", "benchmark", "reproductions", "reproduction"))
-    )[:25]
+    )[:MAX_BENCH_READMES]
     for rp in [*root_readmes, *bench_readmes]:
         text, ev = raw_and_blob(rp)
         if not text:

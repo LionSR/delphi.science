@@ -583,6 +583,21 @@ class ArXiv(Source):
             raise NotFound(f"arXiv:{key}")
         return self._entry(found[0])
 
+    def fetch_many(self, keys: list[str], batch: int = 25) -> dict[str, dict[str, Any]]:
+        """Batch-fetches up to `batch` arXiv IDs per API call, keyed by versionless arXiv ID."""
+        out: dict[str, dict[str, Any]] = {}
+        for i in range(0, len(keys), batch):
+            chunk = keys[i : i + batch]
+            ids = ",".join(urllib.parse.quote(k) for k in chunk)
+            try:
+                _, found = self._feed(f"id_list={ids}&max_results={len(chunk)}")
+            except SourceError:
+                continue
+            for el in found:
+                entry = self._entry(el)
+                out[entry["key"]] = entry
+        return out
+
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         q = urllib.parse.quote(query or "")
         start, total = 0, limit

@@ -405,14 +405,18 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
 
     target_sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     c = store.conn()
+    has_eligible = bool(c.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'open_index' AND table_name = 'citations' AND column_name = 'eligible'"
+    ).fetchone())
+    eligible_clause = "AND c.eligible" if has_eligible else ""
     rows = c.execute(
-        """
+        f"""
         SELECT DISTINCT c.citing_key
         FROM open_index.citations c
         JOIN open_index.records r ON r.id = c.cited_id
         WHERE c.citing_source = 'arxiv'
           AND c.citing_id IS NULL
-          AND c.eligible
+          {eligible_clause}
           AND (r.source = ANY(%s) OR r.origin = 'ai-generated')
         ORDER BY c.citing_key DESC
         LIMIT %s
@@ -425,27 +429,29 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
         return 0
 
     arxiv, day = S.ArXiv(), S.today()
+    existing = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s)", [keys]).fetchall()}
+    to_fetch = [aid for key in keys if key not in existing and (aid := citing_arxiv_id_from_key(key))]
+    fetched = arxiv.fetch_many(to_fetch) if to_fetch else {}
     added = backfilled = failed = 0
     for key in keys:
         aid = citing_arxiv_id_from_key(key)
         if not aid:
             continue
-        if c.execute("SELECT 1 FROM open_index.records WHERE id = %s", [key]).fetchone():
+        if key in existing:
             if not args.dry_run:
                 c.execute("UPDATE open_index.citations SET citing_id = %s WHERE citing_key = %s AND citing_id IS NULL", [key, key])
             backfilled += 1
             continue
-        try:
-            entry = {**arxiv.fetch(aid), "added": day, "added_by": "harvest:citing-ai", "refreshed": day}
-        except (S.NotFound, S.SourceError) as err:
-            print(f"  skip {key}: {err}", file=sys.stderr)
+        raw_entry = fetched.get(aid)
+        if not raw_entry:
             failed += 1
             continue
+        entry = {**raw_entry, "added": day, "added_by": "harvest:citing-ai", "refreshed": day}
         item = I.to_item(entry)
         if not item:
             continue
         if args.dry_run:
-            print(f"  [dry-run] would index {item['id']} — {item['title'][:75]}")
+            print(f"  [dry-run] would index {item['id']} ({item.get('subject') or item.get('domain') or 'arxiv'}) — {item['title'][:70]}")
             added += 1
             continue
         with c.cursor() as cur:

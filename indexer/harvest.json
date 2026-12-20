@@ -9,7 +9,6 @@
     { "name": "lean-reservoir", "source": "github", "query": "reservoir:min_stars=3", "limit": 1000 },
     { "name": "github-cited", "source": "github", "query": "cited:3", "limit": 300 },
     { "name": "openai-math", "source": "openai-math", "limit": 1000 },
-    { "name": "zenodo-publications", "source": "zenodo", "query": "resource_type.type:publication", "limit": 1000 },
     { "name": "arxiv-quant-ph-2026q1", "source": "arxiv", "query": "cat:quant-ph AND submittedDate:[202601010000 TO 202603312359]", "limit": 10000 },
     { "name": "arxiv-quant-ph-2026q2", "source": "arxiv", "query": "cat:quant-ph AND submittedDate:[202604010000 TO 202606302359]", "limit": 10000 },
     { "name": "arxiv-quant-ph-2026q3", "source": "arxiv", "query": "cat:quant-ph AND submittedDate:[202607010000 TO 202609302359]", "limit": 10000 },

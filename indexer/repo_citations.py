@@ -821,6 +821,14 @@ def discover_openalex_and_zenodo(
                 if not slug_hit and (require_slug or not name_hit):
                     continue
                 authors = "; ".join(S.clean(str(c.get("name") or "")) for c in (meta.get("creators") or [])[:10] if c.get("name"))
+                if CC.is_suspicious_zenodo_record(
+                    title,
+                    authors=authors,
+                    summary=desc,
+                    language=str(meta.get("language") or ""),
+                    published=S.iso_date(meta.get("publication_date")),
+                ):
+                    continue
                 ckey = f"zenodo/{zid}"
                 curl = (hit.get("links") or {}).get("self_html") or f"https://zenodo.org/records/{zid}"
                 _add_work(ckey, "zenodo", curl, title, authors, meta.get("publication_date"), "zenodo_search", ctx)
@@ -976,9 +984,14 @@ def zenodo_citer_rows(
     for w in works:
         ckey, csrc, curl = _openalex_citing_key(w)
         title = S.clean(str(w.get("title") or ""))
-        if csrc != "zenodo" or not ckey or not title or SPAM_TITLE_RE.search(title):
-            continue
         authors = _openalex_authors(w)
+        if csrc != "zenodo" or not ckey or not title or CC.is_suspicious_zenodo_record(
+            title,
+            authors=authors,
+            language=str(w.get("language") or ""),
+            published=S.iso_date(w.get("publication_date")),
+        ):
+            continue
         refs = {oa_short(r) for r in (w.get("referenced_works") or [])}
         for oa_id, target in targets_by_oa.items():
             cited_id = str(target.get("id") or "")
@@ -1847,11 +1860,36 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             c.execute("DELETE FROM open_index.entries WHERE id = %s", [rid])
             c.execute("DELETE FROM open_index.records WHERE id = %s", [rid])
 
+    # 6. Prune suspicious / Russian / Cyrillic uncited Zenodo records
+    pruned_zenodo = 0
+    for rid, rec_json in c.execute(
+        """
+        SELECT id, record
+        FROM open_index.records
+        WHERE NOT gone AND source = 'zenodo'
+          AND citations_count = 0 AND discussed = 0 AND comments_count = 0 AND reviews_count = 0 AND score = 0
+        """
+    ).fetchall():
+        if not isinstance(rec_json, dict):
+            continue
+        if not CC.is_suspicious_zenodo_record(
+            str(rec_json.get("title") or ""),
+            authors=rec_json.get("authors") or (),
+            summary=str(rec_json.get("summary") or ""),
+            published=str(rec_json.get("published") or ""),
+        ):
+            continue
+        pruned_zenodo += 1
+        if not args.dry_run:
+            c.execute("DELETE FROM open_index.record_references WHERE citing_id = %s OR target_id = %s OR resolved_id = %s", [rid, rid, rid])
+            c.execute("DELETE FROM open_index.entries WHERE id = %s", [rid])
+            c.execute("DELETE FROM open_index.records WHERE id = %s", [rid])
+
     mode = "[dry-run] " if args.dry_run else ""
     print(
         f"{mode}Consolidated {merged_gh_pal} GitHub+Palomar duplicates, {merged_pal_dups} Palomar revisions, "
         f"{merged_papers} cross-source paper duplicates, cross-linked {crosslinked} host repos + {linked_companions} companion records, "
-        f"pruned {len(pruned)} noisy provenance edges and {pruned_dev_repos} non-research dev-tool repos.",
+        f"pruned {len(pruned)} noisy provenance edges, {pruned_dev_repos} non-research dev-tool repos, and {pruned_zenodo} suspicious Zenodo records.",
         flush=True,
     )
     return 0

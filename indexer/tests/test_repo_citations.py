@@ -181,6 +181,29 @@ preferred-citation:
                 f"Expected {repo} to be kept as research",
             )
 
+    def test_suspicious_zenodo_filter(self) -> None:
+        # Rejects Russian/Cyrillic uploads, ALL-CAPS bulk conference dumps, future dates, and crackpot titles.
+        rejected = [
+            dict(title="ОСОБЛИВОСТІ ВІЗУАЛЬНИХ СИСТЕМ ОСВІТНІХ ВЕБПЛАТФОРМ", authors=["Карібова, Ніяр"]),
+            dict(title="English Title", authors=["Иванов, Иван"]),
+            dict(title="PSIXOMOTOR RIVOJLANTIRIŞ JARAYONIDA TARBIYAÇINING PEDAGOGIK FAOLIYATI", authors=["Author"]),
+            dict(title="Prime Harmonics and the Riemann Hypothesis", authors=["Ursachi, Andrei"]),
+            dict(title="P = NP", authors=["Someone"]),
+            dict(title="Post Einstein's General Relativity-Quantum Mechanics Unification 100 Conjectures Across All Fields", authors=["Someone"]),
+            dict(title="Future-dated upload", authors=["Someone"], published="2026-12-30", today="2026-12-20"),
+            dict(title="Normal English title", authors=["Someone"], language="ru"),
+        ]
+        for kw in rejected:
+            self.assertTrue(RC.CC.is_suspicious_zenodo_record(**kw), f"Expected rejected: {kw}")
+        # Keeps legitimate English/Latin-script Zenodo formalization & research records.
+        kept = [
+            dict(title="A Pure-Kernel Lean 4 Proof of R_5(6, 6) >= 87", authors=["Researcher"], published="2026-12-06", today="2026-12-20"),
+            dict(title="The Most Magic Ququint States: Proof of the Maximal Mana and Its Exact Stability", authors=["Mittermeier, Rainer Andreas"], published="2026-12-20", today="2026-12-20"),
+            dict(title="The Alpöge–Claude Lean 4 Proof of the Riemann Hypothesis: A Review of Preprints on It", authors=["Reviewer"], published="2026-12-12", today="2026-12-20"),
+        ]
+        for kw in kept:
+            self.assertFalse(RC.CC.is_suspicious_zenodo_record(**kw), f"Expected kept: {kw}")
+
     def test_same_group_handles_short_surnames_and_github_owners(self) -> None:
         res = C.Resolver([
             ("github/LionSR__QICLean", "github", "https://github.com/LionSR/QICLean", "QICLean", "Sirui Lu", "", "2026-08-01", "", "https://github.com/LionSR/QICLean"),

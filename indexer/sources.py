@@ -799,6 +799,8 @@ class Zenodo(Source):
         return self._entry(get_json(f"https://zenodo.org/api/records/{key}"), key=key)
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
+        import citation_common as CC
+
         yielded, page = 0, 1
         seen: set[str] = set()
         while yielded < limit:
@@ -811,6 +813,14 @@ class Zenodo(Source):
                 if key in seen:
                     continue
                 seen.add(key)
+                m = d.get("metadata") or {}
+                title = clean(m.get("title"))
+                authors = [clean(c.get("name")) for c in (m.get("creators") or []) if isinstance(c, dict)]
+                desc = trim(m.get("description"))
+                lang = str(m.get("language") or "")
+                pub = iso_date(m.get("publication_date"))
+                if CC.is_suspicious_zenodo_record(title, authors=authors, summary=desc, language=lang, published=pub):
+                    continue
                 yield self._entry(d)
                 yielded += 1
                 if yielded >= limit:

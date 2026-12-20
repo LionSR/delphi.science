@@ -18,7 +18,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date as dt_date
+from datetime import date as dt_date, timedelta
 from pathlib import Path
 from collections.abc import Iterable
 from typing import Any
@@ -247,6 +247,22 @@ CATALOG_PATH_RE = re.compile(
 )
 SPAM_TITLE_RE = re.compile(
     r"\b(?:theory of everything|all (?:seven|7) millennium|grand unified.*proof|disproof of relativity|perpetual motion)\b",
+    re.I,
+)
+CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
+ZENODO_EXCLUDED_LANGUAGES: frozenset[str] = frozenset({"ru", "rus", "uk", "ukr", "be", "bel"})
+ZENODO_SUSPICIOUS_RE = re.compile(
+    r"^\s*p\s*=\s*np\s*$|"
+    r"^\s*(?:the\s+)?yang[-– ]mills\s+(?:existence\s+and\s+)?mass\s+gap(?:\s*\(mechanically addressed\))?\s*$|"
+    r"\b(?:prime\s+harmonics\s+and\s+the\s+riemann\s+hypothesis|"
+    r"causal\s+field\s+theory\s+of\s+interaction\s+geometry|"
+    r"1155[- ]?d(?:imensional)?\b|"
+    r"prelocal\s+(?:quantum|ot[-– ]gksl)|"
+    r"homeopathy\s+for|"
+    r"fundamental\s+science\s+of\s+the\s+matrix|"
+    r"metric\s+limit\s+mechanics|"
+    r"post[- ]darwinian\b|"
+    r"100\s+(?:new\s+)?conjectures\s+across)\b",
     re.I,
 )
 SKIP_README_HOSTS = (
@@ -520,6 +536,38 @@ def is_non_research_github_repo(
         return True
     if DEV_TOOL_NAME_RE.match(name):
         return True
+    return False
+
+
+def is_suspicious_zenodo_record(
+    title: str,
+    *,
+    authors: str | Iterable[str] = "",
+    summary: str = "",
+    language: str = "",
+    published: str = "",
+    today: str | None = None,
+) -> bool:
+    """Rejects Russian/Cyrillic Zenodo dumps, ALL-CAPS conference dumps, future-dated uploads, and crackpot titles."""
+    t = (title or "").strip()
+    if not t:
+        return True
+    lang = (language or "").strip().lower()
+    if lang in ZENODO_EXCLUDED_LANGUAGES:
+        return True
+    author_text = authors if isinstance(authors, str) else " ".join(str(a) for a in (authors or ()))
+    if CYRILLIC_RE.search(t) or CYRILLIC_RE.search(author_text) or CYRILLIC_RE.search(summary or ""):
+        return True
+    alpha = [ch for ch in t if ch.isalpha()]
+    if len(alpha) >= 20 and sum(ch.isupper() for ch in alpha) / len(alpha) >= 0.75:
+        return True
+    if SPAM_TITLE_RE.search(t) or ZENODO_SUSPICIOUS_RE.search(t):
+        return True
+    pub = (published or "").strip()[:10]
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", pub):
+        ref_day = dt_date.fromisoformat(today) if today else dt_date.today()
+        if pub > (ref_day + timedelta(days=1)).isoformat():
+            return True
     return False
 
 

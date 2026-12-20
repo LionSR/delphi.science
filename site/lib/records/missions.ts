@@ -119,7 +119,7 @@ export function claimTaskHref(missionId: string, task: { id: string; title?: str
 		'',
 		'Planned setup / compute / questions:',
 	].filter((line, idx, arr) => line !== '' || idx === arr.length - 2).join('\n');
-	return `/forum?${new URLSearchParams({ title, body })}#start-topic`;
+	return `/forum?${new URLSearchParams({ section: 'reproduction', title, body })}#start-topic`;
 }
 
 /** Summarizes structured reproduction outcomes per target record ID (for card & header status badges). */

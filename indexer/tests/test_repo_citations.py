@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Unit tests for indexer/repo_citations.py and CITATION.cff enrichment in indexer/sources.py."""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import citations as C  # noqa: E402
+import repo_citations as RC  # noqa: E402
+import sources as S  # noqa: E402
+
+
+class TestRepoCitations(unittest.TestCase):
+    def test_parse_lake_manifest_filters_infra_and_tracks_direct_vs_transitive(self) -> None:
+        manifest = json.dumps({
+            "version": "1.1.0",
+            "packages": [
+                {"type": "git", "url": "https://github.com/leanprover-community/mathlib4.git", "name": "mathlib", "rev": "abc123", "inherited": False},
+                {"type": "git", "url": "https://github.com/leanprover-community/batteries", "name": "batteries", "rev": "def456", "inherited": True},
+                {"type": "git", "url": "https://github.com/LionSR/QICLean.git", "name": "QICLean", "rev": "111222333444", "inherited": False},
+                {"type": "git", "url": "https://github.com/LionSR/MIPStarRE", "name": "MIPStarRE", "rev": "555666777888", "inherited": True},
+                {"type": "git", "url": "https://github.com/LionSR/TNLean", "name": "TNLean", "rev": "999", "inherited": False},
+            ],
+        })
+        refs = RC.parse_lake_manifest(manifest, self_repo="LionSR/TNLean")
+        self.assertEqual([r["target_id"] for r in refs], ["github/LionSR__QICLean", "github/LionSR__MIPStarRE"])
+        self.assertEqual([r["extractor"] for r in refs], ["lake_manifest", "lake_manifest_transitive"])
+        self.assertTrue(all(r["relation"] == "uses" for r in refs))
+
+    def test_parse_lakefile_toml_and_lean(self) -> None:
+        toml = """
+name = "NPTEnt"
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4.git"
+
+[[require]]
+name = "QICLean"
+git = "https://github.com/LionSR/QICLean"
+rev = "main"
+"""
+        refs_toml = RC.parse_lakefile(toml, self_repo="LionSR/NPTEnt")
+        self.assertEqual([r["target_id"] for r in refs_toml], ["github/LionSR__QICLean"])
+        self.assertEqual(refs_toml[0]["extractor"], "lakefile")
+
+        lean = """
+import Lake
+open Lake DSL
+require mathlib from git "https://github.com/leanprover-community/mathlib4"
+require CertifiedGaps from git "https://github.com/LionSR/CertifiedGaps" @ "main"
+"""
+        refs_lean = RC.parse_lakefile(lean, self_repo="wstrinz/su2-plaquette-ladder")
+        self.assertEqual([r["target_id"] for r in refs_lean], ["github/LionSR__CertifiedGaps"])
+
+    def test_parse_notice_attributions(self) -> None:
+        notice = """
+This repository incorporates ported modules from:
+- QICLean (https://github.com/LionSR/QICLean), Apache-2.0
+- TNLean (https://github.com/LionSR/TNLean), Apache-2.0
+- Mathlib (https://github.com/leanprover-community/mathlib4), Apache-2.0
+- Self (https://github.com/AxiomMath/AreaLaw2D)
+"""
+        refs = RC.parse_notice_attributions(notice, "NOTICE", self_repo="AxiomMath/AreaLaw2D")
+        self.assertEqual([r["target_id"] for r in refs], ["github/LionSR__QICLean", "github/LionSR__TNLean"])
+        self.assertTrue(all(r["relation"] == "adapts" and r["extractor"] == "notice_file" for r in refs))
+
+    def test_parse_citation_cff_and_github_source_enrichment(self) -> None:
+        cff = """
+cff-version: 1.2.0
+title: "TNLean: Tensor-Network Theory and Many-Body Area Laws in Lean 4"
+authors:
+  - family-names: Lu
+    given-names: Sirui
+  - family-names: Tjoa
+    given-names: Erickson
+license: Apache-2.0
+doi: "10.5281/zenodo.25309650"
+keywords:
+  - Lean 4
+  - tensor networks
+preferred-citation:
+  type: article
+  title: "Multi-agent Autoformalization of Tensor Network Theory"
+  identifiers:
+    - type: other
+      value: "arXiv:2607.07857"
+  url: "https://arxiv.org/abs/2607.07857"
+"""
+        comp, refs = RC.parse_citation_cff_refs(cff, self_repo="LionSR/TNLean")
+        self.assertEqual(comp["doi"], "10.5281/zenodo.25309650")
+        self.assertEqual(comp["paper_arxiv"], "2607.07857")
+        self.assertEqual(len(refs), 1)
+        self.assertEqual(refs[0]["target_id"], "arxiv/2607.07857")
+
+        parsed = S._parse_citation_cff(cff)
+        self.assertEqual(parsed["title"], "TNLean: Tensor-Network Theory and Many-Body Area Laws in Lean 4")
+        self.assertEqual(parsed["authors"], ["Sirui Lu", "Erickson Tjoa"])
+        self.assertEqual(parsed["doi"], "10.5281/zenodo.25309650")
+        self.assertEqual(parsed["license"], "Apache-2.0")
+
+        fake_api = {
+            "full_name": "LionSR/TNLean",
+            "name": "TNLean",
+            "html_url": "https://github.com/LionSR/TNLean",
+            "default_branch": "main",
+            "owner": {"login": "LionSR"},
+            "description": "Tensor networks in Lean 4",
+            "topics": ["lean4"],
+            "language": "Lean",
+            "created_at": "2026-01-15T00:00:00Z",
+            "pushed_at": "2026-12-20T00:00:00Z",
+            "stargazers_count": 52,
+            "license": {"spdx_id": "Apache-2.0"},
+        }
+        with mock.patch.object(S, "get_json", return_value=[{"name": "lakefile.toml"}, {"name": "CITATION.cff"}, {"name": "AGENTS.md"}]), \
+             mock.patch.object(S, "get_text", return_value=cff):
+            entry = S.GitHub().from_api(fake_api)
+        self.assertEqual(entry["title"], "TNLean: Tensor-Network Theory and Many-Body Area Laws in Lean 4")
+        self.assertEqual(entry["authors"], ["Sirui Lu", "Erickson Tjoa"])
+        self.assertTrue(entry["formalized"])
+        self.assertTrue(entry["agent_ready"])
+        self.assertTrue(entry["citation_cff"])
+        self.assertEqual(entry["doi"], "10.5281/zenodo.25309650")
+
+    def test_distinctive_names_and_catalog_filters(self) -> None:
+        for good in ("TNLean", "QICLean", "MIPStarRE", "CertifiedGaps", "RigorousNN", "AreaLaw2D", "lean-qec-sslp"):
+            self.assertTrue(RC.is_distinctive_repo_name(good), good)
+        for generic in ("math", "lean", "tengoku", "intmul", "research", "yui", "solved-conjectures", "formal-papers"):
+            self.assertFalse(RC.is_distinctive_repo_name(generic), generic)
+        for cat in ("dududuguo/Awesome-lean4", "leanprover/reservoir-index", "ricfulop/mit-cba-gigalean", "SorryDB/sorrydb-data"):
+            self.assertTrue(RC.is_catalog_repo(cat), cat)
+        self.assertFalse(RC.is_catalog_repo("AxiomMath/AreaLaw2D", "NOTICE"))
+
+    def test_same_group_handles_short_surnames_and_github_owners(self) -> None:
+        res = C.Resolver([
+            ("github/LionSR__QICLean", "github", "https://github.com/LionSR/QICLean", "QICLean", "Sirui Lu", "", "2026-08-01", "", "https://github.com/LionSR/QICLean"),
+            ("github/LionSR__NPTEnt", "github", "https://github.com/LionSR/NPTEnt", "NPTEnt", "Sirui Lu", "", "2026-11-28", "", "https://github.com/LionSR/NPTEnt"),
+            ("arxiv/2611.11049", "arxiv", "https://arxiv.org/abs/2611.11049", "Bridging Gaps", "Sirui Lu", "", "2026-11-08", "", ""),
+            ("github/AxiomMath__AreaLaw2D", "github", "https://github.com/AxiomMath/AreaLaw2D", "AreaLaw2D", "Ruiz Chen", "", "2026-12-01", "", "https://github.com/AxiomMath/AreaLaw2D"),
+            ("github/leanprover-community__physlib", "github", "https://github.com/leanprover-community/physlib", "PhysLib", "Joseph Tooby-Smith", "", "2025-01-01", "", "https://github.com/leanprover-community/physlib"),
+            ("github/leanprover-community__riemann-hypothesis", "github", "https://github.com/leanprover-community/riemann-hypothesis", "RH", "Alex Kontorovich", "", "2026-11-20", "", "https://github.com/leanprover-community/riemann-hypothesis"),
+        ])
+        self.assertTrue(res.same_group("github/LionSR__NPTEnt", "github/LionSR__QICLean"))
+        self.assertTrue(res.same_group("arxiv/2611.11049", "github/LionSR__QICLean"))
+        self.assertFalse(res.same_group("github/AxiomMath__AreaLaw2D", "github/LionSR__QICLean"))
+        # Community org repos by different authors must NOT be collapsed as same_group.
+        self.assertFalse(res.same_group("github/leanprover-community__physlib", "github/leanprover-community__riemann-hypothesis"))
+
+    def test_reverse_discovery_verifies_lake_notice_and_filters_self_archives_and_spam(self) -> None:
+        res = C.Resolver([
+            ("github/LionSR__QICLean", "github", "https://github.com/LionSR/QICLean",
+             "QICLean: Quantum Information and Channels in Lean 4", "Sirui Lu; Erickson Tjoa", "", "2026-08-01", "", "https://github.com/LionSR/QICLean"),
+        ])
+        repo_map = RC._build_repo_to_record(res)
+
+        def fake_gh_search(query: str, **_kw: object) -> list[dict[str, object]]:
+            if "filename:lake-manifest.json" in query:
+                return [
+                    {"repository": {"full_name": "Kuprel/physics-lean", "fork": False}, "path": "lean/math/area-law/lake-manifest.json"},
+                    {"repository": {"full_name": "someone/forked-qiclean", "fork": True}, "path": "lake-manifest.json"},
+                    {"repository": {"full_name": "LionSR/NPTEnt", "fork": False}, "path": "lake-manifest.json"},
+                ]
+            if "filename:NOTICE" in query:
+                return [
+                    {"repository": {"full_name": "AxiomMath/AreaLaw2D", "fork": False}, "path": "NOTICE"},
+                    {"repository": {"full_name": "dududuguo/Awesome-lean4", "fork": False}, "path": "NOTICE"},
+                ]
+            return []
+
+        def fake_cached_json(url: str, bucket: str, **_kw: object) -> object:
+            if bucket == "github-meta":
+                return {"default_branch": "main", "fork": False, "description": "Formal area law", "pushed_at": "2026-12-18T00:00:00Z"}
+            if bucket == "github-users":
+                login = url.rsplit("/", 1)[-1]
+                return {"name": "Sirui Lu" if login == "LionSR" else login}
+            if bucket == "openalex-work":
+                return {"id": "https://openalex.org/W7167921757", "cited_by_count": 1}
+            if bucket == "openalex-cites":
+                return {"results": [
+                    {"title": "Choir: Distributed Autoformalization", "ids": {"doi": "https://doi.org/10.48550/arxiv.2609.31903"}, "authorships": [{"author": {"display_name": "Bob Researcher"}}], "publication_date": "2026-09-25"},
+                ]}
+            if bucket == "openalex":
+                return {"results": [
+                    {"title": "QICLean: Quantum Information and Channels in Lean 4", "ids": {"doi": "https://doi.org/10.5281/zenodo.25309645"}, "authorships": [{"author": {"display_name": "Sirui Lu"}}], "publication_date": "2026-12-17"},
+                    {"title": "Definitive Proof of the Physics Theory of Everything", "ids": {"doi": "https://doi.org/10.5281/zenodo.99999999"}, "authorships": [{"author": {"display_name": "Crank"}}], "publication_date": "2026-12-01", "abstract_inverted_index": {"QICLean": [0]}},
+                    {"title": "Pre-dating false positive mentioning QICLean", "ids": {"doi": "https://doi.org/10.5281/zenodo.11111111"}, "authorships": [{"author": {"display_name": "Early Author"}}], "publication_date": "2026-01-01", "abstract_inverted_index": {"QICLean": [0]}},
+                    {"title": "Loose BM25 hit without exact token", "ids": {"doi": "https://doi.org/10.5281/zenodo.22222222"}, "authorships": [{"author": {"display_name": "Unrelated Author"}}], "publication_date": "2026-12-01", "abstract_inverted_index": {"quantum": [0], "channels": [1]}},
+                    {"title": "Sharp Spectral Bounds via QICLean", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.88888"}, "authorships": [{"author": {"display_name": "Alice Smith"}}], "publication_date": "2026-12-15"},
+                ]}
+            if bucket == "zenodo-search":
+                return {"hits": {"hits": [
+                    {"id": 23579771, "metadata": {"title": "Entanglement cost of antisymmetric state", "description": "Uses QICLean library", "creators": [{"name": "Matthew Liston"}], "publication_date": "2026-10-22"}},
+                    {"id": 23579772, "metadata": {"title": "Entanglement cost of antisymmetric state", "description": "Uses QICLean library (v2)", "creators": [{"name": "Matthew Liston"}], "publication_date": "2026-10-23"}},
+                ]}}
+            return {}
+
+        def fake_cached_text(url: str, _bucket: str, **_kw: object) -> str:
+            if "lake-manifest.json" in url:
+                return json.dumps({"packages": [{"type": "git", "url": "https://github.com/LionSR/QICLean", "name": "QICLean", "inherited": False}]})
+            if url.endswith("/NOTICE"):
+                return "Ported from https://github.com/LionSR/QICLean under Apache-2.0."
+            return ""
+
+        def fake_cached_bytes(url: str, bucket: str, **_kw: object) -> bytes | None:
+            if bucket == "zenodo-search":
+                return json.dumps({"hits": {"hits": [
+                    {"id": 23579771, "metadata": {"title": "Entanglement cost of antisymmetric state", "description": "Uses QICLean library", "creators": [{"name": "Matthew Liston"}], "publication_date": "2026-10-22"}},
+                    {"id": 23579772, "metadata": {"title": "Entanglement cost of antisymmetric state", "description": "Uses QICLean library (v2)", "creators": [{"name": "Matthew Liston"}], "publication_date": "2026-10-23"}},
+                ]}}).encode()
+            return None
+
+        with mock.patch.object(RC, "gh_code_search", side_effect=fake_gh_search), \
+             mock.patch.object(C, "cached_json", side_effect=fake_cached_json), \
+             mock.patch.object(C, "cached_bytes", side_effect=fake_cached_bytes), \
+             mock.patch.object(C, "cached_text", side_effect=fake_cached_text):
+            gh_edges = RC.discover_github_dependents("github/LionSR__QICLean", "LionSR/QICLean", res, repo_map, include_code_refs=False)
+            oa_edges = RC.discover_openalex_and_zenodo(
+                "github/LionSR__QICLean", "LionSR/QICLean", res,
+                companion={"paper_arxiv": "2607.07857"},
+                repo_created="2026-08-01",
+            )
+
+        by_key = {e["citing_key"]: e for e in gh_edges}
+        self.assertEqual(set(by_key), {"github/Kuprel__physics-lean", "github/LionSR__NPTEnt", "github/AxiomMath__AreaLaw2D"})
+        self.assertFalse(by_key["github/Kuprel__physics-lean"]["same_group"])
+        self.assertEqual(by_key["github/Kuprel__physics-lean"]["relation"], "uses")
+        self.assertTrue(by_key["github/LionSR__NPTEnt"]["same_group"])
+        self.assertEqual(by_key["github/AxiomMath__AreaLaw2D"]["relation"], "adapts")
+
+        oa_by_key = {e["citing_key"]: e for e in oa_edges}
+        # Self-archive, crank hit, pre-repo-creation hit, and loose BM25 hit must all be filtered out.
+        self.assertEqual(set(oa_by_key), {"arxiv/2609.31903", "arxiv/2612.88888", "zenodo/23579771"})
+        self.assertEqual(oa_by_key["arxiv/2609.31903"]["extractor"], "openalex_cites")
+        self.assertFalse(oa_by_key["arxiv/2612.88888"]["same_group"])
+        self.assertFalse(oa_by_key["zenodo/23579771"]["same_group"])
+
+    def test_reservoir_harvester_filters_infra_devtools_and_case_duplicates(self) -> None:
+        import io
+        import tarfile
+
+        buf = io.BytesIO()
+        pkgs = {
+            "reservoir-index-master/leanprover-community/mathlib/metadata.json": {
+                "name": "mathlib", "stars": 4888, "description": "Mathlib", "keywords": ["math"],
+                "sources": [{"host": "github", "fullName": "leanprover-community/mathlib4", "repoUrl": "https://github.com/leanprover-community/mathlib4"}],
+            },
+            "reservoir-index-master/imperialcollegelondon/flt/metadata.json": {
+                "name": "FLT", "stars": 1074, "description": "Fermat's Last Theorem in Lean 4", "keywords": ["math"],
+                "license": "Apache-2.0", "createdAt": "2024-03-01T00:00:00Z", "updatedAt": "2026-12-20T00:00:00Z",
+                "sources": [{"host": "github", "fullName": "ImperialCollegeLondon/FLT", "repoUrl": "https://github.com/ImperialCollegeLondon/FLT"}],
+            },
+            "reservoir-index-master/leanprover-community/physlib/metadata.json": {
+                "name": "Physlib", "stars": 989, "description": "Physics in Lean", "keywords": ["physics"],
+                "sources": [{"host": "github", "fullName": "leanprover-community/Physlib", "repoUrl": "https://github.com/leanprover-community/Physlib"}],
+            },
+            "reservoir-index-master/someone/webtool/metadata.json": {
+                "name": "webtool", "stars": 50, "description": "HTTP server", "keywords": ["web", "http"],
+                "sources": [{"host": "github", "fullName": "someone/webtool", "repoUrl": "https://github.com/someone/webtool"}],
+            },
+            "reservoir-index-master/acmepjz/iwasawalib/metadata.json": {
+                "name": "Iwasawalib", "stars": 13, "description": "Iwasawa theory in Lean 4", "keywords": ["math"],
+                "sources": [{"host": "github", "fullName": "acmepjz/lean-iwasawa", "repoUrl": "https://github.com/acmepjz/lean-iwasawa"}],
+            },
+        }
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            for name, obj in pkgs.items():
+                data = json.dumps(obj).encode()
+                ti = tarfile.TarInfo(name=name)
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+
+        gh = S.GitHub()
+        gh.stored = {"github/leanprover-community__physlib"}  # lowercase stored copy must dedup Physlib
+        with mock.patch.object(S, "get", return_value=buf.getvalue()):
+            got = list(gh.harvest("reservoir:min_stars=3", 50))
+        self.assertEqual([e["key"] for e in got], ["ImperialCollegeLondon__FLT", "acmepjz__lean-iwasawa"])
+        self.assertEqual(got[0]["title"], "FLT")
+        self.assertTrue(got[0]["formalized"])
+        self.assertEqual(got[1]["title"], "Iwasawalib")
+
+
+if __name__ == "__main__":
+    unittest.main()

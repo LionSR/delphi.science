@@ -70,6 +70,73 @@ class TestCitations(unittest.TestCase):
         self.assertEqual(C.canonical_target(raw_text=items[0]["raw_text"])[0], "arxiv/2501.00001")
         self.assertEqual(C.canonical_target(raw_text=items[1]["raw_text"])[0], "hexagon/2612.00001")
 
+    def test_parse_numbered_pdf_references(self) -> None:
+        text = """
+        References and prior art
+           1. B. C. B. Symons, A. Rajput and D. E. Browne, Sequences of Bivariate Bicycle Codes from
+              Covering Graphs, arXiv:2511.13560v3, Section 4.4, Conjecture 2.
+              https://arxiv.org/abs/2511.13560.
+           2. Chen-chy, BB double-cover distance counterexamples, existing binary counterexamples and
+              distortion bounds. https://github.com/Chen-chy/bb-double-cover-distance-
+
+              counterexamples.
+           3. Dated public deposit of the strict family, version 0.2:
+              https://doi.org/10.5281/zenodo.25306487.
+
+        Contributions and review status
+        This following section is not part of the bibliography.
+        """
+        refs = C.parse_reference_text(text)
+        self.assertEqual([r["parsed"]["citation_key"] for r in refs], ["1", "2", "3"])
+        self.assertEqual(C.canonical_target(raw_text=refs[0]["raw_text"])[0], "arxiv/2511.13560")
+        self.assertEqual(
+            C.canonical_target(raw_text=refs[1]["raw_text"])[0],
+            "github/Chen-chy__bb-double-cover-distance-counterexamples",
+        )
+        self.assertEqual(C.canonical_target(raw_text=refs[2]["raw_text"])[0], "zenodo/25306487")
+        self.assertNotIn("Contributions and review status", refs[-1]["raw_text"])
+
+        bracketed = C.parse_reference_text(
+            "References\n[1] A sufficiently long first reference, https://arxiv.org/abs/2501.00001.\n"
+            "[Author26] A sufficiently long second reference, https://arxiv.org/abs/2501.00002."
+        )
+        self.assertEqual([r["parsed"]["citation_key"] for r in bracketed], ["1", "Author26"])
+
+    def test_extract_zenodo(self) -> None:
+        rec = {"id": "zenodo/25308524"}
+        data = {
+            "metadata": {"references": None},
+            "files": [
+                {"key": "supplement.pdf", "links": {"self": "https://zenodo.org/supp.pdf"}},
+                {"key": "manuscript_v03.pdf", "links": {"self": "https://zenodo.org/manuscript.pdf"}},
+            ],
+        }
+        parsed = [{"raw_text": "A cited work, https://arxiv.org/abs/2511.13560.", "parsed": {"citation_key": "1"}}]
+        with (
+            mock.patch.object(C, "cached_json", return_value=data),
+            mock.patch.object(C, "cached_bytes", return_value=b"pdf") as fetch_pdf,
+            mock.patch.object(C, "parse_pdf_references", return_value=parsed),
+        ):
+            refs = C.extract_zenodo(rec)
+        fetch_pdf.assert_called_once_with("https://zenodo.org/manuscript.pdf", "pdf", timeout=30)
+        self.assertEqual(refs[0]["target_id"], "arxiv/2511.13560")
+        self.assertEqual(refs[0]["extractor"], "pdf_refs")
+
+        structured = {
+            "metadata": {
+                "references": [{
+                    "reference": "Earlier version",
+                    "identifier": "10.5281/zenodo.25306487",
+                    "scheme": "doi",
+                }],
+            },
+        }
+        with mock.patch.object(C, "cached_json", return_value=structured):
+            refs = C.extract_zenodo(rec)
+        self.assertEqual(refs[0]["target_id"], "doi/10.5281__zenodo.25306487")
+        self.assertEqual(refs[0]["parsed"]["doi"], "10.5281/zenodo.25306487")
+        self.assertEqual(refs[0]["extractor"], "zenodo_api")
+
     def test_resolver_and_same_group(self) -> None:
         rows = [
             ("openai-math/Exact-matrix-multiplication", "openai-math",

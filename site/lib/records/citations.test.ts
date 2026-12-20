@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
-import { citationsOf, externalCitingUrl, shortAuthors } from './citations.ts';
+import { citationsOf, externalCitingLabel, externalCitingUrl, shortAuthors } from './citations.ts';
 import { load, type Item } from './load.ts';
 import { migratedDb } from '#lib/testing.ts';
 
@@ -13,6 +13,7 @@ const FIXTURE: Item[] = [
 	{ id: 'palomar/PALOMAR-2026-12-20-000113', source: 'palomar', title: 'Formalization of Frobenius flow', authors: ['J. Formalizer'], url: 'https://data.palomar-registry.org/entries/PALOMAR-2026-12-20-000113', published: '2026-12-20', category: 'research', formalized: true, verified: true },
 	{ id: 'openai-math/Example-Result', source: 'openai-math', title: 'Example OpenAI math result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Example-Result', published: '2026-10-05', category: 'research', origin: 'ai-generated' },
 	{ id: 'openai-math/Followup-Result', source: 'openai-math', title: 'Follow-up OpenAI math result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Followup-Result', published: '2026-10-12', category: 'research', origin: 'ai-generated' },
+	{ id: 'github/LionSR__TNLean', source: 'github', title: 'TNLean: Tensor-Network Theory in Lean 4', authors: ['Sirui Lu'], url: 'https://github.com/LionSR/TNLean', repo: 'https://github.com/LionSR/TNLean', published: '2026-02-07', category: 'library', formalized: true },
 ];
 
 describe('citations schema and sorting', () => {
@@ -67,6 +68,14 @@ describe('citations schema and sorting', () => {
 		const onlyCited = await search(db, 'is:cited', { sort: 'cited' });
 		assert.equal(onlyCited.total, 2);
 
+		// category:library isolates standalone Lean/code libraries while empty global search includes both research and library.
+		const libs = await search(db, 'category:library', { sort: 'cited' });
+		assert.deepEqual(libs.results.map((r) => r.id), ['github/LionSR__TNLean']);
+		const papersOnly = await search(db, 'category:research', { sort: 'newest', limit: 20 });
+		assert.ok(!papersOnly.results.some((r) => r.id === 'github/LionSR__TNLean'));
+		const allGlobal = await search(db, '', { sort: 'newest', limit: 20 });
+		assert.ok(allGlobal.results.some((r) => r.id === 'github/LionSR__TNLean'));
+
 		// cites:<id> and cited_by:<id> query citation graph neighbors.
 		const citingHex = await search(db, 'cites:hexagon/2612.03822');
 		assert.deepEqual(citingHex.results.map((r) => r.id).sort(), ['hexagon/2612.04969', 'palomar/PALOMAR-2026-12-20-000113']);
@@ -79,6 +88,8 @@ describe('citations schema and sorting', () => {
 		assert.equal(hexCits.citedBy.length, 3);
 		assert.equal(hexCits.totalCitedBy, 3);
 		assert.equal(hexCits.independentCitedBy, 3);
+		assert.equal(hexCits.arxivCitedBy, 1);
+		assert.equal(hexCits.citedBy[0].citing_key, 'arxiv/2612.99999');
 		assert.equal(hexCits.totalCites, 0);
 		assert.equal(hexCits.citedBy.find((c) => c.citing_id === 'palomar/PALOMAR-2026-12-20-000113')?.relation, 'formalizes');
 		assert.equal(hexCits.citedBy.find((c) => c.citing_id === 'hexagon/2612.04969')?.authors, 'B. Researcher');
@@ -90,12 +101,33 @@ describe('citations schema and sorting', () => {
 		assert.equal(palCits.cites[0].relation, 'formalizes');
 		assert.equal(palCits.cites[0].authors, 'A.-A. Le Blanc');
 
-		// externalCitingUrl formats external citing keys across arxiv, doi, hexagon, zenodo, and raw URLs.
+		// externalCitingUrl formats external citing keys across arxiv, doi, hexagon, zenodo, github, palomar, app, certxiv, and raw URLs.
 		assert.equal(externalCitingUrl('arxiv/2612.99999'), 'https://arxiv.org/abs/2612.99999');
 		assert.equal(externalCitingUrl('doi/10.5281__zenodo.12345'), 'https://doi.org/10.5281/zenodo.12345');
 		assert.equal(externalCitingUrl('hexagon/2612.00001'), 'https://hexagonmath.org/abs/2612.00001');
 		assert.equal(externalCitingUrl('zenodo/12345'), 'https://zenodo.org/records/12345');
+		assert.equal(externalCitingUrl('github/AxiomMath__AreaLaw2D'), 'https://github.com/AxiomMath/AreaLaw2D');
+		assert.equal(externalCitingUrl('palomar/PALOMAR-2026-10-09-000012'), 'https://palomar-registry.org/entry.html?id=PALOMAR-2026-10-09-000012');
+		assert.equal(externalCitingUrl('app/APP-261217-0000'), 'https://agenticpapers.app/papers/APP-261217-0000/');
+		assert.equal(externalCitingUrl('certxiv/2612.00093'), 'https://certxiv.org/abs/certxiv:2612.00093');
 		assert.equal(externalCitingUrl('https://example.org/paper'), 'https://example.org/paper');
+		assert.equal(externalCitingLabel('github/AxiomMath__AreaLaw2D'), 'AxiomMath/AreaLaw2D');
+
+		// External citing work with stored citing_title, citing_authors, and citing_url surfaces metadata cleanly.
+		await db.query(
+			`INSERT INTO open_index.citations
+			   (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, context, citing_title, citing_authors, citing_url, cited_at)
+			 VALUES
+			   ('github/AxiomMath__AreaLaw2D', NULL, 'github', 'hexagon/2612.03822', 'adapts', false, 'gh_notice',
+			    'Attributed in NOTICE', 'AxiomMath/AreaLaw2D', 'Ruiz Chen; Michał Mogielnicki',
+			    'https://github.com/AxiomMath/AreaLaw2D/blob/main/NOTICE', '2026-12-19')`,
+		);
+		const withExt = await citationsOf(db, 'hexagon/2612.03822');
+		const extEdge = withExt.citedBy.find((c) => c.citing_key === 'github/AxiomMath__AreaLaw2D');
+		assert.equal(extEdge?.title, 'AxiomMath/AreaLaw2D');
+		assert.equal(extEdge?.authors, 'Ruiz Chen; Michał Mogielnicki');
+		assert.equal(extEdge?.citing_url, 'https://github.com/AxiomMath/AreaLaw2D/blob/main/NOTICE');
+		await db.query("DELETE FROM open_index.citations WHERE citing_key = 'github/AxiomMath__AreaLaw2D'");
 
 		// Deleting a citing record keeps the citation edge (citing_id becomes NULL, citing_key stays).
 		await db.query("DELETE FROM open_index.records WHERE id = 'hexagon/2612.04969'");

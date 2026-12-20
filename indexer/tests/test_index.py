@@ -87,6 +87,31 @@ class Detect(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 S.detect(url)
 
+    def test_zenodo_harvest_paginates_up_to_the_limit(self) -> None:
+        records = [{
+            "id": i,
+            "metadata": {
+                "title": f"Paper {i}", "creators": [], "resource_type": {"type": "publication"},
+                "publication_date": "2026-12-20",
+            },
+            "links": {},
+        } for i in range(26)]
+        calls = []
+
+        def fake_get_json(url):
+            page = int(re.search(r"[?&]page=(\d+)", url)[1])
+            size = int(re.search(r"[?&]size=(\d+)", url)[1])
+            calls.append((page, size, url))
+            start = (page - 1) * 25
+            return {"hits": {"hits": records[start:start + size]}}
+
+        with patch.object(S, "get_json", side_effect=fake_get_json):
+            entries = list(S.Zenodo().harvest("resource_type.type:publication", 26))
+        self.assertEqual(len(entries), 26)
+        self.assertEqual([e["key"] for e in entries], [str(i) for i in range(26)])
+        self.assertEqual([(p, n) for p, n, _ in calls], [(1, 25), (2, 25)])
+        self.assertTrue(all("q=resource_type.type%3Apublication" in url for _, _, url in calls))
+
 
 class Problems(unittest.TestCase):
     LEAN = """/-!
@@ -123,6 +148,16 @@ theorem main : True := by sorry
         self.assertEqual((posed["formalizes"][0]["record"], posed["formalizes"][0]["title"], paper["formalized_by"]), ("arxiv/2602.05192", "First Proof", [{"id": problem["id"], "title": posed["title"]}]))
         self.assertIsNone(src._entry("Other/Helpers", "@[category test, AMS 11]\ntheorem t : True := by sorry"))
 
+    def test_a_curated_solution_marks_the_served_problem_solved(self) -> None:
+        link = {"kind": "web", "url": "https://e.org/proof", "title": "A proof", "stance": "solves"}
+        e = {"key": "k", "source": "web", "url": "https://e.org/problem", "title": "A conjecture",
+             "problem": {"status": "open"}, "discussion": [link]}
+        item = index.to_item(e)
+        self.assertEqual(item["problem"], {"status": "solved"})
+        self.assertEqual(item["discussion"], [link])
+        self.assertEqual(e["problem"], {"status": "open"})  # the stored source status is unchanged
+        self.assertEqual(index.to_item({**e, "discussion": [{**link, "stance": "extends"}]})["problem"], {"status": "open"})
+
 
 
 class Garden(unittest.TestCase):
@@ -155,7 +190,9 @@ class Aggregated(unittest.TestCase):
         self.assertEqual(S.detect(e["url"])[1], "KOU-1.40")
         ours, lean = index.to_item(e), {"id": "formal-conjectures/Kourovka__1_40", "source": "formal-conjectures", "problem": {"collection": "kourovka", "number": "1.40"}}
         other = {"id": "unsolvedmath/KOU-1.41", "source": "unsolvedmath", "problem": {"collection": "kourovka", "number": "1.41"}}
+        ours["problem"]["status"] = "solved"
         self.assertEqual(index.one_per_problem([ours, other, lean]), [other, lean])
+        self.assertEqual(lean["problem"]["status"], "solved")
 
 
 class IqoqiOpenProblems(unittest.TestCase):

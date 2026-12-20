@@ -45,7 +45,9 @@ class SourceError(Exception):
 # ---- HTTP: cached, with a per-host delay ----
 
 _last_hit: dict[str, float] = {}
-DELAY = {"data.palomar-registry.org": 0.1, "www.anthropic.com": 1.0, "export.arxiv.org": 3.0, "arxiv.org": 1.0, "hexagonmath.org": 0.5, "www.openproblemgarden.org": 0.5}
+DELAY = {"data.palomar-registry.org": 0.1, "www.anthropic.com": 1.0, "export.arxiv.org": 3.0, "arxiv.org": 1.0, "hexagonmath.org": 0.5,
+         "www.openproblemgarden.org": 0.5, "api.semanticscholar.org": 1.5, "api.stackexchange.com": 1.0, "api.openalex.org": 0.12,
+         "api.x.ai": 0.5}
 TOKEN: str | None = None  # GitHub token, set by index.py
 
 
@@ -385,6 +387,173 @@ def repo_title(name: str) -> str:
     return " ".join(w if i > 0 and w in MINOR_WORDS else w[:1].upper() + w[1:] for i, w in enumerate(words.split()))
 
 
+def _parse_citation_cff(text: str) -> dict[str, Any]:
+    """Parses a CITATION.cff (YAML) file into clean title, authors, abstract, doi, license, and keywords."""
+    try:
+        import yaml
+        doc = yaml.safe_load(text) or {}
+    except Exception:
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    authors: list[str] = []
+    for a in doc.get("authors") or []:
+        if not isinstance(a, dict):
+            continue
+        if a.get("name"):
+            authors.append(clean(str(a["name"])))
+        else:
+            parts = [str(a.get(k) or "").strip() for k in ("given-names", "name-particle", "family-names", "name-suffix")]
+            full = clean(" ".join(p for p in parts if p))
+            if full:
+                authors.append(full)
+    doi = str(doc.get("doi") or "").strip()
+    if not doi:
+        for ident in doc.get("identifiers") or []:
+            if isinstance(ident, dict) and str(ident.get("type") or "").lower() == "doi" and ident.get("value"):
+                doi = str(ident["value"]).strip()
+                break
+    if doi.lower().startswith("https://doi.org/"):
+        doi = doi.split("doi.org/", 1)[1]
+    keywords = [clean(str(k)) for k in (doc.get("keywords") or []) if clean(str(k))]
+    return {
+        "title": clean(str(doc.get("title") or "")),
+        "authors": authors,
+        "summary": trim(str(doc.get("abstract") or "")),
+        "doi": doi,
+        "license": clean(str(doc.get("license") or "")),
+        "keywords": keywords,
+    }
+
+
+RESERVOIR_TARBALL = "https://codeload.github.com/leanprover/reservoir-index/tar.gz/refs/heads/master"
+RESERVOIR_DEV_KEYWORDS = frozenset({
+    "devtool", "web", "http", "database", "ffi", "cli", "tui", "gui", "game",
+    "editor", "lsp", "parser", "serialization", "json", "xml", "yaml",
+})
+RESERVOIR_RESEARCH_KEYWORDS = frozenset({
+    "math", "mathematics", "physics", "formalization", "formal-verification", "palomar",
+    "combinatorics", "additive-combinatorics", "number-theory", "probability", "measure-theory",
+    "algebra", "algebraic-geometry", "analysis", "geometry", "topology", "cryptography", "logic",
+    "quantum", "verification", "category-theory", "analysis", "spectral-theory",
+})
+
+
+def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator[dict[str, Any]]:
+    """Harvests Lean 4 research libraries from the official leanprover/reservoir-index tarball (1 HTTP request)."""
+    import repo_citations as RC
+
+    raw = get(RESERVOIR_TARBALL)
+    pkgs: list[tuple[int, str, dict[str, Any], dict[str, Any]]] = []
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
+        for member in tf.getmembers():
+            if not (member.isfile() and member.name.endswith("/metadata.json")):
+                continue
+            f = tf.extractfile(member)
+            if not f:
+                continue
+            try:
+                meta = json.loads(f.read().decode("utf-8", "replace"))
+            except json.JSONDecodeError:
+                continue
+            gh = next((s for s in (meta.get("sources") or []) if isinstance(s, dict) and s.get("host") == "github"), None)
+            full_name = str((gh or {}).get("fullName") or "").strip()
+            if not full_name or "/" not in full_name:
+                continue
+            if RC.is_lean_infra(full_name) or full_name.lower() in RC.DEDICATED_MONOREPOS or RC.is_catalog_repo(full_name):
+                continue
+            kws = [clean(str(k)) for k in (meta.get("keywords") or []) if clean(str(k))]
+            kw_low = {k.lower() for k in kws}
+            if kw_low and kw_low <= RESERVOIR_DEV_KEYWORDS:
+                continue
+            stars = int(meta.get("stars") or 0)
+            desc = trim(meta.get("description"))
+            has_research_kw = bool(kw_low & RESERVOIR_RESEARCH_KEYWORDS)
+            if stars < min_stars and not (desc and has_research_kw):
+                continue
+            if not desc and stars < max(5, min_stars):
+                continue
+            pkgs.append((stars, full_name, meta, gh or {}))
+
+    # Highest-starred libraries first, deduplicated by canonical GitHub owner/repo.
+    pkgs.sort(key=lambda x: (-x[0], x[1].lower()))
+    stored_low = {s.lower() for s in stored}
+    seen: set[str] = set()
+    yielded = 0
+    gh_src = GitHub()
+    for stars, full_name, meta, gh in pkgs:
+        low = full_name.lower()
+        if low in seen:
+            continue
+        seen.add(low)
+        key = full_name.replace("/", "__")
+        if f"github/{key}".lower() in stored_low:
+            continue
+        owner, repo_name = full_name.split("/", 1)
+        pkg_name = clean(str(meta.get("name") or ""))
+        title = pkg_name if pkg_name and pkg_name.lower() != repo_name.lower() and any(c.isupper() for c in pkg_name) else repo_title(repo_name)
+        repo_url = str(gh.get("repoUrl") or f"https://github.com/{full_name}").rstrip("/")
+        lic = clean(str(meta.get("license") or ""))
+        if lic == "NOASSERTION":
+            lic = ""
+        kws = [clean(str(k)) for k in (meta.get("keywords") or []) if clean(str(k))]
+        tags = list(dict.fromkeys(["lean4", *kws]))[:12]
+        yield gh_src.entry(
+            key,
+            url=repo_url,
+            repo=repo_url,
+            title=title,
+            authors=[owner],
+            summary=trim(meta.get("description")),
+            tags=tags,
+            published=iso_date(meta.get("createdAt")),
+            updated=iso_date(meta.get("updatedAt")),
+            stars=stars,
+            formalized=True,
+            license=lic,
+        )
+        yielded += 1
+        if yielded >= limit:
+            break
+
+
+def _cited_github_repos(min_cites: int, limit: int, stored: set[str]) -> list[str]:
+    """Finds unresolved research GitHub owner/repo slugs cited by >= min_cites distinct indexed works."""
+    import repo_citations as RC
+    import store
+
+    try:
+        rows = store.conn().execute(
+            """
+            SELECT target_id, count(distinct citing_id) AS n_cit
+            FROM open_index.record_references
+            WHERE resolved_id IS NULL AND target_id LIKE 'github/%%'
+            GROUP BY 1
+            HAVING count(distinct citing_id) >= %s
+            ORDER BY 2 DESC, 1
+            """,
+            [min_cites],
+        ).fetchall()
+    except Exception:
+        return []
+    stored_low = {s.lower() for s in stored}
+    out: list[str] = []
+    seen: set[str] = set()
+    for tid, _ in rows:
+        if tid.lower() in stored_low:
+            continue
+        repo = tid[7:].replace("__", "/", 1)
+        if "/" not in repo or repo.lower() in seen:
+            continue
+        if RC.is_lean_infra(repo) or repo.lower() in RC.DEDICATED_MONOREPOS or RC.is_catalog_repo(repo):
+            continue
+        seen.add(repo.lower())
+        out.append(repo)
+        if len(out) >= limit:
+            break
+    return out
+
+
 class GitHub(Source):
     name, label = "github", "GitHub"
     patterns = [r"^(?:https?://)?github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/.*)?$", r"^(?!10\.\d)([\w.-]+/[\w.-]+)$"]
@@ -401,27 +570,83 @@ class GitHub(Source):
 
     def from_api(self, d: dict[str, Any]) -> dict[str, Any]:
         repo = d["full_name"]
+        branch = d.get("default_branch") or "main"
         try:
-            files = {f["name"] for f in get_json(f"https://api.github.com/repos/{repo}/contents/")}
+            listing = get_json(f"https://api.github.com/repos/{repo}/contents/")
+            files = {f["name"] for f in listing} if isinstance(listing, list) else set()
         except (NotFound, SourceError):
             files = set()
+        cff: dict[str, Any] = {}
+        if "CITATION.cff" in files:
+            try:
+                cff = _parse_citation_cff(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff"))
+            except (NotFound, SourceError):
+                cff = {}
+        is_lean = bool(files & {"lakefile.toml", "lakefile.lean"}) or (d.get("language") or "").lower() == "lean"
+        spdx = ((d.get("license") or {}).get("spdx_id") or "").strip()
+        if spdx == "NOASSERTION":
+            spdx = ""
+        topics = list(dict.fromkeys([*(d.get("topics") or []), *(cff.get("keywords") or [])]))[:12]
+        summary = trim(d.get("description")) or cff.get("summary") or ""
+        if not summary and "README.md" in files:
+            try:
+                _, para = readme_lead(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/README.md"))
+                summary = trim(markdown_text(para))
+            except (NotFound, SourceError):
+                pass
         return self.entry(
             repo.replace("/", "__"),
             url=d["html_url"],
             repo=d["html_url"],
-            title=repo_title(d["name"]),
-            authors=[owner_name(d["owner"]["login"])],
-            summary=trim(d.get("description")),
-            tags=d.get("topics") or [],
+            title=cff.get("title") or repo_title(d["name"]),
+            authors=cff.get("authors") or [owner_name(d["owner"]["login"])],
+            summary=summary,
+            tags=topics,
             published=iso_date(d.get("created_at")),
             updated=iso_date(d.get("pushed_at")),
             stars=d.get("stargazers_count", 0),
             agent_ready=bool(files & {"AGENTS.md", "CLAUDE.md"}),
             citation_cff="CITATION.cff" in files,
+            formalized=is_lean,
+            doi=cff.get("doi") or "",
+            license=cff.get("license") or spdx,
         )
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        q = urllib.parse.quote(query or "")
+        q_raw = (query or "").strip()
+        # Mode 1: Official Lean 4 Reservoir index tarball ("reservoir" or "reservoir:min_stars=3")
+        if q_raw == "reservoir" or q_raw.startswith("reservoir:"):
+            min_stars = 3
+            if m := re.search(r"min_stars=(\d+)", q_raw):
+                min_stars = int(m[1])
+            yield from _reservoir_entries(min_stars=min_stars, limit=limit, stored=self.stored)
+            return
+        # Mode 2: Citation-driven discovery from open_index.record_references ("cited:3")
+        if m := re.fullmatch(r"cited:(\d+)", q_raw):
+            repos = _cited_github_repos(min_cites=int(m[1]), limit=limit, stored=self.stored)
+            for repo in repos:
+                try:
+                    d = get_json(f"https://api.github.com/repos/{repo}")
+                    if d.get("private") or d.get("fork"):
+                        continue
+                    yield self.from_api(d)
+                except (NotFound, SourceError):
+                    continue
+            return
+        # Mode 3: Explicit space-separated owner/repo list
+        tokens = q_raw.split()
+        if tokens and all(re.fullmatch(r"[\w.-]+/[\w.-]+", tok) for tok in tokens):
+            for tok in tokens[:limit]:
+                key = tok.replace("/", "__")
+                if f"github/{key}" in self.stored:
+                    continue
+                try:
+                    yield self.fetch(key)
+                except (NotFound, SourceError):
+                    continue
+            return
+        # Mode 4: GitHub repository search query
+        q = urllib.parse.quote(q_raw)
         items = get_json(f"https://api.github.com/search/repositories?q={q}&sort=updated&per_page={min(limit, 100)}").get("items", [])
         for d in items[:limit]:
             yield self.from_api(d)
@@ -507,10 +732,25 @@ class Zenodo(Source):
         return self._entry(get_json(f"https://zenodo.org/api/records/{key}"))
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        q = urllib.parse.quote(query or "")
-        hits = get_json(f"https://zenodo.org/api/records?q={q}&sort=mostrecent&size={min(limit, 25)}").get("hits", {}).get("hits", [])
-        for d in hits[:limit]:
-            yield self._entry(d)
+        yielded, page = 0, 1
+        seen: set[str] = set()
+        while yielded < limit:
+            params = urllib.parse.urlencode({"q": query or "", "sort": "mostrecent", "size": 25, "page": page})
+            hits = get_json(f"https://zenodo.org/api/records?{params}").get("hits", {}).get("hits", [])
+            if not hits:
+                return
+            for d in hits:
+                key = str(d["id"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                yield self._entry(d)
+                yielded += 1
+                if yielded >= limit:
+                    return
+            if len(hits) < 25:
+                return
+            page += 1
 
 
 class HuggingFace(Source):

@@ -12,15 +12,15 @@
     { "name": "Proofs and Prompts", "feed": "https://proofsandprompts.com/feed/", "authors": {} },
     { "name": "Windows On Theory", "feed": "https://windowsontheory.org/feed/", "authors": {} },
     { "name": "Peter Cameron's Blog", "feed": "https://cameroncounts.wordpress.com/feed/", "authors": {} },
-    { "name": "Asaf Karagila", "feed": "https://karagila.org/feed.xml", "author": "Asaf Karagila" },
     { "name": "theHigherGeometer", "feed": "https://thehighergeometer.wordpress.com/feed/", "authors": {} },
     { "name": "ETH: Community Examination and Discussion", "feed": "https://ethdiscussion.blog/feed/", "authors": { "rpaturi7da97240c3": "Ramamohan Paturi" } },
     { "name": "Gödel's Lost Letter and P=NP", "feed": "https://rjlipton.com/feed/", "authors": { "rjlipton": "Richard J. Lipton", "KWRegan": "Kenneth W. Regan" } },
-    { "name": "The n-Category Café", "feed": "https://golem.ph.utexas.edu/category/atom10.xml", "authors": { "john": "John Baez" } },
+    { "name": "The n-Category Café", "feed": "https://golem.ph/category/atom10.xml", "authors": { "john": "John Baez" } },
     { "name": "Sean Carroll", "feed": "https://www.preposterousuniverse.com/blog/feed/", "authors": {} },
     { "name": "Crunch Time for Humanity", "feed": "https://haggstrom.substack.com/feed", "authors": {} },
     { "name": "AI, Math, etc.", "feed": "https://stevenheilman.substack.com/feed", "authors": {} },
     { "name": "arg min", "feed": "https://www.argmin.net/feed", "authors": {} },
-    { "name": "Quanta Magazine", "feed": "https://www.quantamagazine.org/feed/", "authors": {} }
+    { "name": "Quanta Magazine", "feed": "https://www.quantamagazine.org/feed/", "authors": {} },
+    { "name": "Quanta Magazine (Transformation)", "feed": "https://www.quantamagazine.org/updates/transformation/feed/", "authors": {} }
   ]
 }

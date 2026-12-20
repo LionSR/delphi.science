@@ -42,6 +42,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 							<a href="/about">About</a>
 							<a href="/submit">Submit</a>
 							<a href="/?q=is%3Aproblem+is%3Aopen">Problems</a>
+							<a href="/?q=category%3Alibrary&sort=cited">Libraries</a>
 							<a href="/forum">Forum</a>
 							{who && <a href="/ws">Spaces</a>}
 							<a href="/connect">Connect</a>

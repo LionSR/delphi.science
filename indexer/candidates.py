@@ -1,5 +1,5 @@
-"""Finds new items that may respond to indexed records: posts on the research blogs in indexer/blogs.json, arXiv papers that
-name an AI lab or cite a record and name it in their abstract, MathOverflow, CSTheory and Physics Stack Exchange
+"""Finds new items that may respond to indexed records: posts on the research blogs in indexer/blogs.json, arXiv and Zenodo
+papers that name an AI lab or cite a record and name it in their abstract, MathOverflow, CSTheory and Physics Stack Exchange
 posts, and Bluesky posts that link the labs' records.
 
 An item names its records when it links them (any URL or arXiv id that an adapter in sources.py recognizes) or cites
@@ -34,14 +34,23 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Literal, TypedDict
 
+import citations as CG
 import index as I
 import sources as S
 
 # The AI labs, by the names that mark a text as being about their work, with the sources that hold their records. Names
 # match whole and with their case, so "hexagonal" and "the hexagon of exponents" are not mentions.
-LABS: dict[str, tuple[str, ...]] = {"OpenAI": ("openai-math", "yang-mills-group"), "GPT": ("openai-math", "yang-mills-group"),
-                                    "Anthropic": ("anthropic-science", "lean"), "Claude": ("anthropic-science", "lean"),
-                                    "Cogentic": ("cogentic",)}
+LABS: dict[str, tuple[str, ...]] = {
+    "OpenAI": ("openai-math", "yang-mills-group"),
+    "GPT": ("openai-math", "yang-mills-group"),
+    "Anthropic": ("anthropic-science", "lean"),
+    "Claude": ("anthropic-science", "lean"),
+    "Cogentic": ("cogentic",),
+    "Hexagon": ("hexagon",),
+    "Palomar": ("palomar",),
+}
+# arXiv's abs: search is case-insensitive, so generic words like "hexagon" or "palomar" would flood its 500-paper cap.
+ARXIV_LABS = ("OpenAI", "GPT", "Anthropic", "Claude", "Cogentic")
 MENTIONS = re.compile(rf"\b(?:{'|'.join(LABS)})\b")
 # arXiv categories whose papers name the labs as vendors of the models they study, not as authors of a result.
 VENDOR_CATEGORIES = ("cs.AI", "cs.CL", "cs.LG", "cs.SE", "cs.CR", "cs.HC", "cs.CY", "cs.MA", "cs.IR", "cs.RO", "cs.CV")
@@ -56,14 +65,29 @@ SE_SITES = ("mathoverflow.net", "cstheory.stackexchange.com", "physics.stackexch
 S2_BATCH = ("https://api.semanticscholar.org/graph/v1/paper/batch"
             "?fields=title,abstract,authors,publicationDate,externalIds,references.externalIds,references.authors")
 S2_IDS = 100  # papers per batch request, to keep replies with their references small
+OPENALEX = "https://api.openalex.org/works"
+OPENALEX_ARXIV = "S4306400194"  # arXiv's OpenAlex source id
+OPENALEX_IDS = 50
 INSPIRE = "https://inspirehep.net/api/literature"
 INSPIRE_FIELDS = "arxiv_eprints,titles,authors.full_name,abstracts.value,preprint_date,references.reference.arxiv_eprint,references.reference.authors.full_name"
 INSPIRE_DOMAINS = ("hep-", "gr-qc", "nucl-", "quant-ph", "math-ph")  # arXiv categories INSPIRE lists
 INSPIRE_IDS = 50
 BSKY = "https://api.bsky.app/xrpc"
-# Searches for posts linking the labs' pages; posts about other records are found by the record's URL.
-BSKY_SEARCHES = ({"url": "https://github.com/openai/math"}, {"domain": "mathcommunity.github.io"},
-                 {"url": "https://www.anthropic.com/research"}, {"domain": "hexagonmath.org"})
+# Searches for posts linking the labs' pages or verification indices; other records are found by URL.
+BSKY_SEARCHES: tuple[dict[str, str], ...] = (
+    {"url": "https://github.com/openai/math"},
+    {"domain": "mathcommunity.github.io"},
+    {"url": "https://www.anthropic.com/research"},
+    {"domain": "hexagonmath.org"},
+    {"domain": "palomar-registry.org"},
+    {"q": "math.mit.edu/~drew"},
+)
+BSKY_RECENT_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "cogentic", "lean", "web")
+SUTHERLAND = "https://math.mit.edu/~drew/"
+FEED_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+}
 BOT = re.compile(r"bot\b|arxiv", re.I)  # accounts that post every new paper
 
 
@@ -208,7 +232,7 @@ def bibliography(key: str) -> list[str]:
 def arxiv_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
     window = f"submittedDate:[{start:%Y%m%d}0000 TO {end:%Y%m%d}2359]"
     vendors = " OR ".join(f"cat:{c}" for c in VENDOR_CATEGORIES)
-    query = f"({' OR '.join(f'abs:{name}' for name in LABS)}) AND {window} ANDNOT ({vendors})"
+    query = f"({' OR '.join(f'abs:{name}' for name in ARXIV_LABS)}) AND {window} ANDNOT ({vendors})"
     return [candidate(e["url"], e["title"], e.get("authors", []), e.get("published", ""), e.get("summary", ""), "arXiv",
                       records=[*named(e.get("summary")), *bibliography(e["key"])], how="cites", full=f"{e['title']} {e.get('summary', '')}")
             for e in S.ArXiv().harvest(query, 500) if MENTIONS.search(f"{e['title']} {e.get('summary', '')}")]
@@ -245,6 +269,61 @@ def new_papers(start: dt.date, end: dt.date) -> tuple[dict[str, Any], ...]:
     return tuple(live("source = 'arxiv' AND entry->>'published' BETWEEN %s AND %s", [start.isoformat(), end.isoformat()]))
 
 
+def cited_record_id(ref: dict[str, Any]) -> str:
+    """Canonical indexed id for an extracted reference, including a DOI that names a Zenodo record."""
+    tid, url = ref.get("target_id") or "", ref.get("target_url") or ""
+    if url:
+        try:
+            src, key = S.detect(url)
+        except ValueError:
+            pass
+        else:
+            if src.name != "web":
+                return f"{src.name}/{key}"
+    return tid
+
+
+def zenodo_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    """Zenodo works whose abstracts name an independently authored indexed work in their bibliography."""
+    papers = live("source = 'zenodo' AND entry->>'published' BETWEEN %s AND %s", [start.isoformat(), end.isoformat()])
+    refs_by_id = {
+        I.rid(e): CG.extract_zenodo({"id": I.rid(e), "source": e["source"], "url": e.get("url"), "record": e})
+        for e in papers
+    }
+    ids = sorted({rid for refs in refs_by_id.values() for ref in refs if (rid := cited_record_id(ref))})
+    linked = {I.rid(e): e for e in live("id = ANY(%s)", [ids])} if ids else {}
+    out = []
+    for e in papers:
+        citing_id = I.rid(e)
+        own = {surname(a) for a in e.get("authors") or []} - {""}
+        abstract = S.clean(e.get("summary"))
+        records = []
+        for ref in refs_by_id[citing_id]:
+            rid = cited_record_id(ref)
+            target = linked.get(rid)
+            if not target or rid == citing_id:
+                continue
+            names = {surname(a) for a in target.get("authors") or []} - {""}
+            if names & own:
+                continue
+            identifiers = [target.get("url") or "", target.get("doi") or ""]
+            if target["source"] in ("arxiv", "zenodo"):
+                identifiers.append(target["key"])
+            named_in_abstract = any(x and x.lower() in abstract.lower() for x in identifiers)
+            named_in_abstract = named_in_abstract or any(
+                re.search(rf"\b{re.escape(n)}\b", abstract, re.I) for n in names
+            )
+            if named_in_abstract:
+                records.append(rid)
+        if records:
+            out.append(candidate(
+                e.get("url") or f"https://zenodo.org/records/{e['key']}", e.get("title") or "", e.get("authors") or [],
+                e.get("published") or "", S.trim(abstract), "Zenodo", records=dict.fromkeys(records), how="cites",
+                full=f"{e.get('title', '')} {abstract}",
+            ))
+    return out
+
+
 def physics(e: dict[str, Any]) -> bool:
     return (e.get("domain") or "").startswith(INSPIRE_DOMAINS)
 
@@ -269,8 +348,73 @@ def inspire_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
     return out
 
 
+def openalex_abstract(inv: dict[str, list[int]] | None) -> str:
+    """Reconstructs an abstract string from OpenAlex's inverted index."""
+    if not inv:
+        return ""
+    words_by_pos = sorted((pos, word) for word, positions in inv.items() for pos in positions)
+    return " ".join(word for _, word in words_by_pos)
+
+
+ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
+ARXIV_URL = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
+
+
+def openalex_arxiv_id(w: dict[str, Any]) -> str:
+    """Extracts an arXiv id from an OpenAlex work's DOI or locations."""
+    if m := ARXIV_DOI.search(w.get("doi") or ""):
+        return m[1]
+    for loc in w.get("locations") or []:
+        if m := ARXIV_URL.search(loc.get("landing_page_url") or loc.get("pdf_url") or ""):
+            return m[1]
+    return ""
+
+
+def openalex_authors(w: dict[str, Any]) -> list[dict[str, str]]:
+    return [{"name": (a.get("author") or {}).get("display_name") or ""} for a in w.get("authorships") or []]
+
+
+def openalex_papers(keys: list[str]) -> list[dict[str, Any]]:
+    """OpenAlex fallback when Semantic Scholar rate-limits keyless requests; returns Semantic Scholar's paper shape."""
+    works: list[dict[str, Any]] = []
+    for i in range(0, len(keys), OPENALEX_IDS):
+        dois = "|".join(f"https://doi.org/10.48550/arXiv.{k}" for k in keys[i:i + OPENALEX_IDS])
+        q = urllib.parse.urlencode({
+            "filter": f"doi:{dois}",
+            "select": "id,doi,title,publication_date,authorships,abstract_inverted_index,referenced_works,locations",
+            "per-page": OPENALEX_IDS,
+        })
+        works.extend(S.get_json(f"{OPENALEX}?{q}", cache=False).get("results") or [])
+    ref_ids = sorted({r.rsplit("/", 1)[-1] for w in works if w.get("abstract_inverted_index") for r in w.get("referenced_works") or []})
+    resolved: dict[str, dict[str, Any]] = {}
+    for i in range(0, len(ref_ids), OPENALEX_IDS):
+        ids = "|".join(ref_ids[i:i + OPENALEX_IDS])
+        q = urllib.parse.urlencode({
+            "filter": f"ids.openalex:{ids},locations.source.id:{OPENALEX_ARXIV}",
+            "select": "id,doi,locations,authorships",
+            "per-page": OPENALEX_IDS,
+        })
+        for rw in S.get_json(f"{OPENALEX}?{q}", cache=False).get("results") or []:
+            if arxiv := openalex_arxiv_id(rw):
+                resolved[rw["id"]] = {"externalIds": {"ArXiv": arxiv}, "authors": openalex_authors(rw)}
+    out = []
+    for w in works:
+        if not (arxiv := openalex_arxiv_id(w)):
+            continue
+        out.append({
+            "externalIds": {"ArXiv": arxiv},
+            "title": w.get("title") or "",
+            "authors": openalex_authors(w),
+            "abstract": openalex_abstract(w.get("abstract_inverted_index")),
+            "publicationDate": w.get("publication_date") or "",
+            "references": [resolved[r] for r in w.get("referenced_works") or [] if r in resolved],
+        })
+    return out
+
+
 def semantic_scholar_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
-    """New papers outside physics that cite a record and name it in their abstract, with references from Semantic Scholar."""
+    """New papers outside physics that cite a record and name it in their abstract, with references from Semantic Scholar
+    (falling back to OpenAlex when Semantic Scholar returns HTTP 429)."""
     keys = [e["key"] for e in new_papers(start, end) if not physics(e)]
     api_key = os.environ.get("S2_API_KEY", "").strip()
     out = []
@@ -279,6 +423,9 @@ def semantic_scholar_candidates(start: dt.date, end: dt.date) -> list[Candidate]
         try:
             out += citing(S.get_json(S2_BATCH, data=body, cache=False, headers={"x-api-key": api_key} if api_key else None))
         except S.SourceError as err:
+            if "HTTP 429" in str(err):
+                out += citing(openalex_papers(keys[i:]))
+                break
             raise S.SourceError(f"{err}{'' if api_key else '; set S2_API_KEY'}") from None
     return out
 
@@ -300,7 +447,7 @@ def stackexchange_candidates(host: str, start: dt.date, end: dt.date) -> list[Ca
                     url = item["link"] if kind == "questions" else f"https://{host}/a/{item['answer_id']}"  # an answer link credits its author
                     out.append(candidate(url, link["title"] or f"An answer on {host}", [link["author"]], link["date"], link["text"], host,
                                          records=ids, full=full))
-            if not data.get("has_more"):
+            if not data.get("has_more") or data.get("quota_remaining") == 0:
                 break
     return out
 
@@ -339,14 +486,99 @@ def posts(feed: bytes) -> Iterator[dict[str, str]]:
                "date": S.iso_date(t(it, "a:published", "a:updated")), "body": body(it, "a:content", "a:summary")}
 
 
+def fetch_feed(url: str) -> bytes:
+    """Fetches an RSS/Atom feed; retries once with browser headers when a host (e.g. Substack) returns HTTP 403."""
+    try:
+        return S.get(url, cache=False)
+    except S.SourceError as err:
+        if "HTTP 403" not in str(err):
+            raise
+        return S.get(url, cache=False, headers=FEED_HEADERS)
+
+
 def blog_candidates(blog: Blog, start: dt.date, end: dt.date) -> list[Candidate]:
     """The blog's posts dated in the window, credited to the full name blogs.json gives for the feed's author."""
     out = []
-    for p in posts(S.get(blog["feed"], cache=False)):
+    for p in posts(fetch_feed(blog["feed"])):
         if in_window(p["date"], start, end):
+            body = p["body"]
+            records = named(body)
+            full = f"{p['title']} {body}"
+            excerpt = S.trim(body, 4000)
+            has_direct = any(not r.startswith("https://") for r in records)
+            # Summary-only RSS feeds (e.g. Quanta) truncate the post; fetch the full page when an in-window teaser has no match yet.
+            if p["link"] and not has_direct and not MENTIONS.search(full) and len(S.clean(body)) < 500:
+                try:
+                    page = fetch_feed(p["link"]).decode("utf-8", "replace")
+                    body_html = (m[0] if (m := re.search(r"<(?:article|main)\b[^>]*>.*?</(?:article|main)>", page, flags=re.S | re.I)) else page)
+                    records = named(body_html)
+                    clean_page = S.clean(re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", body_html, flags=re.S | re.I))
+                    full = f"{p['title']} {clean_page}"
+                    excerpt = S.trim(clean_page, 4000)
+                except (S.NotFound, S.SourceError):
+                    pass
             author = blog.get("authors", {}).get(p["author"], "") if p["author"] else blog.get("author", "")
-            out.append(candidate(p["link"], S.clean(p["title"]), [author or p["author"]], p["date"], S.trim(p["body"]), blog["name"],
-                                 records=named(p["body"]), full=f"{p['title']} {p['body']}", author=author))
+            out.append(candidate(p["link"], S.clean(p["title"]), [author or p["author"]], p["date"], excerpt, blog["name"],
+                                 records=records, full=full, author=author))
+    return out
+
+
+MONTH_DATE = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})(?:,\s*(\d{4}))?\b")
+MONTHS = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
+
+
+def parse_line_dates(line: str, ref_date: dt.date) -> list[dt.date]:
+    """Parses human dates like 'Dec 12, 2026' or 'Dec 19' in an index line."""
+    out = []
+    for m in MONTH_DATE.finditer(line):
+        month, day = MONTHS[m[1][:3]], int(m[2])
+        year = int(m[3]) if m[3] else ref_date.year
+        try:
+            d = dt.date(year, month, day)
+        except ValueError:
+            continue
+        if not m[3] and d > ref_date:
+            try:
+                d = dt.date(year - 1, month, day)
+            except ValueError:
+                continue
+        out.append(d)
+    return out
+
+
+def sutherland_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    """Independent Lean verification reports listed on Andrew Sutherland's MIT homepage (math.mit.edu/~drew/)."""
+    index_html = S.get_text(SUTHERLAND, cache=False)
+    out = []
+    seen: set[str] = set()
+    for line in index_html.splitlines():
+        if "Verification of" not in line:
+            continue
+        dates = parse_line_dates(line, end)
+        if not dates or not any(start <= d <= end for d in dates):
+            continue
+        fallback_date = max(d for d in dates if d <= end).isoformat()
+        for href in re.findall(r'href=["\']([^"\']+)["\']', line):
+            if href.startswith(("http://", "https://", "#", "mailto:")) or href.endswith(".pdf"):
+                continue
+            url = urllib.parse.urljoin(SUTHERLAND, href)
+            if url in seen:
+                continue
+            seen.add(url)
+            try:
+                page = S.get_text(url, cache=False)
+            except (S.NotFound, S.SourceError):
+                continue
+            m = S.MetaParser(page)
+            title = S.clean(m.title or m.h1 or href)
+            body = S.clean(re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", page, flags=re.S | re.I))
+            day = S.iso_date(body[:600]) or fallback_date
+            if not in_window(day, start, end):
+                continue
+            # Ensure case-sensitive lab matching triggers when pages write lowercase "openai/math".
+            extra_labs = (" OpenAI" if "openai/math" in page.lower() else "") + (" Anthropic Claude" if "anthropic" in page.lower() or "claude" in page.lower() else "")
+            out.append(candidate(url, title, ["Andrew Sutherland"], day, S.trim(body), "math.mit.edu/~drew",
+                                 records=named(page), full=f"{title} {body[:1200]}{extra_labs}", author="Andrew Sutherland"))
     return out
 
 
@@ -357,18 +589,55 @@ def post_links(p: dict[str, Any]) -> list[str]:
     return [u for u in [*facets, ((record.get("embed") or {}).get("external") or {}).get("uri", "")] if u]
 
 
+def bluesky_record_targets(end: dt.date) -> list[tuple[dict[str, str], str]]:
+    """Records to check on Bluesky by URL: already-discussed records, recent lab records, and top-cited records."""
+    cutoff = (end - dt.timedelta(days=30)).isoformat()
+    targets: dict[str, str] = {}
+    for e in live(I.DISCUSSED, []):
+        if e.get("url"):
+            targets[e["url"]] = I.rid(e)
+    recent = sorted(live("source = ANY(%s) AND entry->>'published' >= %s", [list(BSKY_RECENT_SOURCES), cutoff]),
+                    key=lambda e: e.get("published") or "", reverse=True)
+    for e in recent[:50]:
+        if e.get("url"):
+            targets.setdefault(e["url"], I.rid(e))
+    try:
+        rows = I.store.conn().execute(
+            "SELECT id, url FROM open_index.records WHERE citations_count > 0 AND url IS NOT NULL "
+            "ORDER BY citations_count DESC LIMIT 50"
+        ).fetchall()
+        for rid, url in rows:
+            if url:
+                targets.setdefault(url, rid)
+    except (Exception, SystemExit):
+        pass
+    return [({"url": url}, rid) for url, rid in targets.items()]
+
+
 def bluesky_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
-    """Posts in the window that link the labs' records, or a record that already has responses (found by its URL).
+    """Posts in the window that link the labs' records, verification pages, or discussed/recent/top-cited records.
     Accounts that post every new paper are left out; each author's profile text is shown so a person can tell who they are."""
-    searches = [(q, None) for q in BSKY_SEARCHES] + [({"url": e["url"]}, I.rid(e)) for e in live(I.DISCUSSED, [])]
+    searches: list[tuple[dict[str, str], str | None]] = [(q, None) for q in BSKY_SEARCHES] + bluesky_record_targets(end)
     found: dict[str, tuple[dict[str, Any], list[str]]] = {}
+    ok = 0
+    last_err: Exception | None = None
     for search, rid in searches:
-        q = urllib.parse.urlencode({"q": "*", **search, "sort": "latest", "limit": 100})
-        for p in S.get_json(f"{BSKY}/app.bsky.feed.searchPosts?{q}", cache=False).get("posts", []):
+        params = {**({"q": "*"} if "q" not in search else {}), **search, "sort": "latest", "limit": 100}
+        q = urllib.parse.urlencode(params)
+        try:
+            posts_list = S.get_json(f"{BSKY}/app.bsky.feed.searchPosts?{q}", cache=False).get("posts", [])
+            ok += 1
+        except S.SourceError as err:
+            last_err = err
+            continue
+        for p in posts_list:
             a = p.get("author") or {}
+            text = (p.get("record") or {}).get("text") or ""
             ids = [rid] if rid else linked_ids(post_links(p))
-            if ids and in_window(p["record"].get("createdAt", ""), start, end) and not BOT.search(f"{a.get('handle', '')} {a.get('displayName', '')}"):
+            if (ids or MENTIONS.search(text)) and in_window(p["record"].get("createdAt", ""), start, end) and not BOT.search(f"{a.get('handle', '')} {a.get('displayName', '')}"):
                 found.setdefault(p["uri"], (p, []))[1].extend(ids)
+    if not ok and last_err:
+        raise last_err
     dids = sorted({p["author"]["did"] for p, _ in found.values()})
     bios = {}
     for i in range(0, len(dids), 25):
@@ -377,15 +646,18 @@ def bluesky_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
     out = []
     for p, ids in found.values():
         a = p["author"]
+        text = p["record"].get("text") or ""
         name = f"{a.get('displayName') or a['handle']} (@{a['handle']}; {S.trim(bios.get(a['did']), 120) or 'no profile text'})"
         out.append(candidate(f"https://bsky.app/profile/{a['handle']}/post/{p['uri'].rsplit('/', 1)[-1]}", "", [name], p["record"]["createdAt"][:10],
-                             S.trim(p["record"].get("text")), "Bluesky", records=dict.fromkeys(ids)))
+                             S.trim(text), "Bluesky", records=dict.fromkeys(ids), full=text))
     return out
 
 
 FINDERS = (("arXiv", arxiv_candidates), ("INSPIRE citations", inspire_candidates), ("Semantic Scholar citations", semantic_scholar_candidates),
+           ("Zenodo citations", zenodo_candidates),
            *((host, functools.partial(stackexchange_candidates, host)) for host in SE_SITES),
-           *((b["name"], functools.partial(blog_candidates, b)) for b in BLOGS), ("Bluesky", bluesky_candidates))
+           *((b["name"], functools.partial(blog_candidates, b)) for b in BLOGS),
+           ("Andrew Sutherland (MIT)", sutherland_candidates), ("Bluesky", bluesky_candidates))
 
 
 def report(candidates: list[Candidate], matcher: Matcher, linked: dict[str, dict[str, Any]], known: set[tuple[str, str]],

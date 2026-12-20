@@ -14,7 +14,7 @@ import { Markdown } from '#lib/posts/markdown.ts';
 import { PostForm } from '#app/post-form.tsx';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
-import { citationsOf, externalCitingUrl, shortAuthors } from '#lib/records/citations.ts';
+import { citationsOf, externalCitingLabel, externalCitingUrl, shortAuthors } from '#lib/records/citations.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, STANCES, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
@@ -61,7 +61,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	if (!r) notFound();
 	if (r.id !== id) permanentRedirect(recordPath(r.id));
 	const d = await db();
-	const [thread, voters, who, { notice, new: carried }, shared, asked, { citedBy, cites, totalCitedBy, independentCitedBy, totalCites }] = await Promise.all([
+	const [thread, voters, who, { notice, new: carried }, shared, asked, { citedBy, cites, totalCitedBy, independentCitedBy, arxivCitedBy, totalCites }] = await Promise.all([
 		comments(d, id), votes(d, id), me(), ctx.searchParams, artifacts(d, id), topicsNaming(d, id), citationsOf(d, id),
 	]);
 	// The reader's own spaces that name this record. Shown to them alone.
@@ -213,7 +213,14 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						<>
 							<h2>
 								Cited by {independentCitedBy.toLocaleString('en')}
-								{totalCitedBy > independentCitedBy ? <span className="meta-inline"> ({totalCitedBy.toLocaleString('en')} total incl. same-group)</span> : null}
+								{(arxivCitedBy > 0 || totalCitedBy > independentCitedBy) ? (
+									<span className="meta-inline">
+										{' '}({[
+											arxivCitedBy > 0 ? `${arxivCitedBy.toLocaleString('en')} from arXiv/journals` : '',
+											totalCitedBy > independentCitedBy ? `${totalCitedBy.toLocaleString('en')} total incl. same-group` : '',
+										].filter(Boolean).join('; ')})
+									</span>
+								) : null}
 							</h2>
 							{totalCitedBy > citedBy.length && (
 								<p className="count">Showing {citedBy.length} of {totalCitedBy.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cites:${id}`)}`}>View all in search</a></p>
@@ -221,13 +228,13 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 							<ul className="voters">
 								{citedBy.map((c) => {
 									const tag = source(c.citing_source || c.citing_key.split('/')[0]);
-									const href = c.citing_id ? recordPath(c.citing_id) : externalCitingUrl(c.citing_key);
+									const href = c.citing_id ? recordPath(c.citing_id) : (c.citing_url || externalCitingUrl(c.citing_key));
 									const by = shortAuthors(c.authors);
 									return (
 										<li key={`${c.citing_key}:${c.relation}`}>
 											<span className="meta">
 												<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
-												<a href={href}>{tex(c.title || c.citing_key)}</a>
+												<a href={href} rel={c.citing_id ? undefined : 'external'}>{tex(c.title || externalCitingLabel(c.citing_key))}</a>
 												{by ? <span>{by}</span> : null}
 												{c.relation !== 'cites' ? <span className="pill muted">{c.relation}</span> : null}
 												{c.same_group ? <span className="pill muted">same group</span> : null}

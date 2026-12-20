@@ -401,8 +401,8 @@ const core = {
 				identifier: { type: 'string', description: 'Target paper or result identifier (arXiv ID, DOI, or URL).' }, title: { type: 'string' }, record: { type: 'string', description: 'Record ID when the target is itself indexed; that record then lists this one under formalized_by.' },
 				relationship: { type: 'string', enum: ['formalizes', 'adapts'], description: 'formalizes: proves the statement as written; adapts: formalizes a variant.' },
 			} },
-			Problem: { type: 'object', description: 'Present on a record that is an open problem or conjecture, not a paper. The statement is the record\'s summary. The paper that poses it is under formalizes, formal proofs under formalizations, and papers that settle it are linked responses with stance solves.', properties: {
-				status: { type: 'string', enum: ['open', 'partial', 'solved'], description: 'As the source states it. A claimed solution in the index does not change it. Omitted when the source gives none.' },
+			Problem: { type: 'object', description: 'Present on a record that is a research problem or conjecture, not a paper. The statement is the record\'s summary. The paper that poses it is under formalizes, formal proofs under formalizations, and papers that settle it are linked responses with stance solves.', properties: {
+				status: { type: 'string', enum: ['open', 'partial', 'solved'], description: 'The source status on a stored entry. A served record uses the most resolved status among duplicate source listings, and an editor-linked response with stance solves marks it solved. Omitted when no source or linked solution gives one.' },
 				collection: { type: 'string', description: 'The named list the problem belongs to, e.g. kourovka, hilbert, oeis.' },
 				number: { type: 'string', description: 'Its label in that list, e.g. 1.40.' },
 				posed_by: { type: 'array', items: { type: 'string' } }, posed: { type: 'integer', description: 'Year it was posed.' },
@@ -428,7 +428,7 @@ const core = {
 					authorship: { type: 'string' }, human_understanding: { type: 'string', enum: ['none', 'some', 'all'] },
 					withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, problem: { $ref: '#/components/schemas/Problem' },
 					review: { type: 'object', additionalProperties: false, required: ['category'], description: 'Automated classification output (index.py label).', properties: {
-						category: { type: 'string', enum: ['research', 'non-research', 'fiction', 'low-info', 'harmful'] }, subject: { type: 'string' },
+						category: { type: 'string', enum: ['research', 'library', 'non-research', 'fiction', 'low-info', 'harmful'] }, subject: { type: 'string' },
 						tags: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, by: { type: 'string' }, at: { type: 'string', format: 'date' },
 					} },
 					discussion: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'url'], description: 'Stored external response link (X posts omit text).', properties: {
@@ -447,7 +447,7 @@ const core = {
 				summary: { type: 'string', description: 'Abstract (truncated to ~240 characters in compact search results).' }, published: { type: 'string', format: 'date' },
 				subject: { type: 'string', description: 'arXiv subject code, e.g. math.NT (cat: in queries).' }, division: { type: 'string', description: 'arXiv division, e.g. math.' },
 				domain: { type: 'string', description: 'Upstream subject classification.' }, tags: { type: 'array', items: { type: 'string' } },
-				category: { type: 'string', enum: ['research', 'non-research', 'fiction', 'low-info'], description: 'Classified record category.' },
+				category: { type: 'string', enum: ['research', 'library', 'non-research', 'fiction', 'low-info'], description: 'Classified record category (library for Lean libraries and research repositories).' },
 				origin: { type: 'string', description: 'ai-generated when declared AI-authored by the source.' },
 				authorship: { type: 'string', description: 'Hexagon declared authorship (human, mixed, no-human-author-claimed).' },
 				human_understanding: { type: 'string', enum: ['none', 'some', 'all'], description: 'Hexagon declared level of human understanding.' },

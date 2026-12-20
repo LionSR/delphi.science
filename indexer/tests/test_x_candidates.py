@@ -83,8 +83,76 @@ class Run(unittest.TestCase):
         self.assertIn("Not searched: X API HTTP 429", text)
 
     def test_no_token_no_search(self):
-        with patch.dict(os.environ, {"X_BEARER_TOKEN": ""}), patch.object(X, "search", side_effect=AssertionError("searched")):
+        with patch.dict(os.environ, {"X_BEARER_TOKEN": "", "XAI_API_KEY": ""}), \
+                patch.object(X, "search", side_effect=AssertionError("searched")), \
+                patch.object(X, "xai_search", side_effect=AssertionError("xai searched")):
             self.assertEqual(X.main([]), 2)
+
+    def test_dynamic_queries_prioritize_undiscussed_cited_and_recent_records(self):
+        entries = [
+            *ENTRIES,
+            {"source": "openai-math", "key": "The-abc-conjecture", "title": "The abc conjecture",
+             "published": "2026-12-11", "family": "383",
+             "url": "https://github.com/openai/math/tree/main/preprints/The-abc-conjecture-December-11-2026"},
+            {"source": "openai-math", "key": "The-abc-conjecture-v2", "title": "The abc conjecture (v2)",
+             "published": "2026-12-12", "family": "383",
+             "url": "https://github.com/openai/math/tree/main/preprints/The-abc-conjecture-v2"},
+            {"source": "openai-math", "key": "Arithmetic-tensor-geometry", "title": "Arithmetic tensor geometry",
+             "published": "2026-12-11", "family": "381",
+             "url": "https://github.com/openai/math/tree/main/preprints/Arithmetic-tensor-geometry-December-11-2026"},
+        ]
+        qs = X.dynamic_queries(entries, citations={"openai-math/Arithmetic-tensor-geometry": 72, "openai-math/The-abc-conjecture": 47},
+                               since=X.dt.date(2026, 11, 20), limit=5)
+        rids = [rids[0] for _, rids in qs]
+        self.assertEqual(rids, ["openai-math/Arithmetic-tensor-geometry", "openai-math/The-abc-conjecture"])
+        self.assertIn('"abc conjecture"', qs[1][0])
+
+    def test_xai_backend_verifies_oembed_and_filters_known_and_bots(self):
+        entries = [
+            *ENTRIES,
+            {"source": "openai-math", "key": "The-abc-conjecture", "title": "The abc conjecture",
+             "published": "2026-12-11", "family": "383",
+             "url": "https://github.com/openai/math/tree/main/preprints/The-abc-conjecture-December-11-2026"},
+        ]
+        reply = {
+            "output": [{
+                "type": "message",
+                "content": [{
+                    "type": "output_text",
+                    "text": (
+                        "https://x.com/ada/status/101 | Professor of Mathematics at MIT\n"
+                        "https://x.com/grok/status/102 | AI bot\n"
+                        "https://x.com/old/status/7 | Already attached\n"
+                    ),
+                    "annotations": [{"url": "https://x.com/i/status/103"}],
+                }],
+            }]
+        }
+        today = X.dt.datetime.now(X.dt.timezone.utc).date().isoformat()
+
+        def fake_verify(sid):
+            if sid == "101":
+                return {"id": "101", "url": "https://x.com/ada/status/101", "author": "Ada Prof", "handle": "ada",
+                        "date": today, "text": "Verified OpenAI abc Lean proof", "links": []}
+            if sid == "102":
+                return {"id": "102", "url": "https://x.com/grok/status/102", "author": "Grok", "handle": "grok",
+                        "date": today, "text": "bot reply", "links": []}
+            return None  # 103 deleted/invalid
+
+        out = io.StringIO()
+        with patch.dict(os.environ, {"X_BEARER_TOKEN": "", "XAI_API_KEY": "xai-test"}), \
+                patch.object(X, "lab_entries", return_value=entries), \
+                patch.object(X, "xai_search", return_value=reply), \
+                patch.object(X, "verify_oembed", fake_verify), redirect_stdout(out):
+            rc = X.main(["--record", "openai-math/The-abc-conjecture", "--days", "10"])
+        self.assertEqual(rc, 0)
+        text = out.getvalue()
+        self.assertIn("(xai backend)", text)
+        self.assertIn("python3 indexer/index.py discuss openai-math/The-abc-conjecture https://x.com/ada/status/101", text)
+        self.assertIn("bio suggests a researcher", text)
+        self.assertNotIn("status/102", text)
+        self.assertNotIn("status/103", text)
+        self.assertNotIn("status/7`", text)
 
 
 if __name__ == "__main__":

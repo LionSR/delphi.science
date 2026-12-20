@@ -41,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 CACHE = ROOT / ".cache" / "citations"
 
-DEFAULT_SOURCES = ("hexagon", "palomar", "openai-math", "app", "cogentic", "yang-mills-group", "anthropic-science", "zenodo")
+DEFAULT_SOURCES = ("hexagon", "palomar", "openai-math", "app", "cogentic", "yang-mills-group", "anthropic-science", "zenodo", "github", "lean")
 PROBLEM_LIST_SOURCES = frozenset({"open-problem-garden", "unsolvedmath", "formal-conjectures", "qiqc", "iqoqi-oqp"})
 VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "background")
 GENERIC_AUTHORS = {"openai", "google", "anthropic", "deepmind", "google deepmind", "unknown", "anonymous", "et al", "et al."}
@@ -468,7 +468,7 @@ def parse_reference_text(full: str) -> list[dict[str, Any]]:
         ref_text = ref_text[:end.start()]
     for _ in range(4):
         repaired = re.sub(
-            r"(https?://[^\s]+)-[ \t]*\n[ \t]*([A-Za-z0-9_.-]+)",
+            r"(https?://[^\s]+)-\s+([A-Za-z0-9_.-]+)",
             r"\1-\2",
             ref_text,
         )
@@ -712,6 +712,11 @@ def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def extract_repo(rec: dict[str, Any]) -> list[dict[str, Any]]:
+    import repo_citations
+    return repo_citations.extract_repo_references(rec)
+
+
 EXTRACTORS = {
     "hexagon": extract_hexagon,
     "palomar": extract_palomar,
@@ -721,6 +726,8 @@ EXTRACTORS = {
     "yang-mills-group": extract_github_like,
     "anthropic-science": extract_github_like,
     "zenodo": extract_zenodo,
+    "github": extract_repo,
+    "lean": extract_repo,
 }
 
 
@@ -738,6 +745,25 @@ def surnames(authors_str: str) -> set[str]:
         if len(last) >= 3 and last not in GENERIC_AUTHORS:
             out.add(last)
     return out
+
+
+def full_names(authors_str: str) -> set[str]:
+    """Normalized full author names ('first last'), so 2-letter surnames like 'Sirui Lu' or 'Xi He' match accurately."""
+    out = set()
+    for part in (authors_str or "").split(";"):
+        name = part.strip()
+        if not name or name.lower() in GENERIC_AUTHORS:
+            continue
+        if "," in name:
+            last, first = [x.strip() for x in name.split(",", 1)]
+            name = f"{first} {last}".strip()
+        norm = re.sub(r"[^a-z]+", " ", name.lower()).strip()
+        if len(norm.split()) >= 2 and norm not in GENERIC_AUTHORS:
+            out.add(norm)
+    return out
+
+
+COMMUNITY_GH_ORGS = frozenset({"leanprover-community", "leanprover"})
 
 
 def github_repo(url: str | None) -> str | None:
@@ -782,6 +808,8 @@ class Resolver:
             # must never act as title-match magnets for unrelated PRs or general repo citations.
             title_stripped = (title or "").strip()
             generic_repo_title = bool(OWNER_REPO_RE.match(title_stripped) and title_stripped.lower() in self.shared_gh_repos)
+            gh_slug = github_repo(repo) or github_repo(url)
+            gh_owner = gh_slug.split("/", 1)[0] if gh_slug else ""
             info = {
                 "id": rid,
                 "source": source,
@@ -789,6 +817,8 @@ class Resolver:
                 "title": title,
                 "authors": authors or "",
                 "surnames": surnames(authors or ""),
+                "full_names": full_names(authors or ""),
+                "gh_owner": "" if gh_owner in COMMUNITY_GH_ORGS else gh_owner,
                 "family": family or "",
                 "published": published,
                 "abstract": abstract or "",
@@ -997,6 +1027,10 @@ class Resolver:
         if a["family"] and a["family"] == b["family"] and a["source"] == b["source"]:
             return True
         if a["surnames"] and b["surnames"] and (a["surnames"] & b["surnames"]):
+            return True
+        if a["full_names"] and b["full_names"] and (a["full_names"] & b["full_names"]):
+            return True
+        if a["gh_owner"] and a["gh_owner"] == b["gh_owner"]:
             return True
         return False
 

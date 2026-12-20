@@ -6,7 +6,8 @@ Concise metadata, non-native language, AI authorship, explicit uncertainty, and 
 
 Assign each entry one category:
 
-- `research`: a genuine research or scholarly output in any discipline, including research software, datasets, and formalizations, regardless of correctness or novelty.
+- `research`: a genuine research paper, preprint, or scholarly publication in any discipline, regardless of correctness or novelty.
+- `library`: a standalone research code repository, formal-proof library (e.g., Lean 4), benchmark, or dataset (distinct from a paper or preprint).
 - `non-research`: legitimate content that is not research (product announcements, tutorials, general-purpose software, or essays).
 - `fiction`: creative writing, role-play, or narrative fiction formatted as a paper.
 - `low-info`: placeholder, test, spam, advertising, incoherent text, or insufficient metadata to classify.

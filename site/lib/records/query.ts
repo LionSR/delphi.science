@@ -25,10 +25,10 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	'ai-generated': ["r.origin = 'ai-generated'", 'the source says AI made it'],
 	app: ["r.source = 'app'", 'from agenticpapers.app'],
 	gone: ['r.gone', 'its source no longer serves it'],
-	problem: ["r.record ? 'problem'", 'an open problem or conjecture, not a paper'],
+	problem: ["r.record ? 'problem'", 'a research problem or conjecture, not a paper'],
 	// The test for a problem comes first in each, so the partial index records_problem serves them.
-	open: ["(r.record ? 'problem' AND r.record->'problem'->>'status' = 'open')", 'a problem its source lists as open'],
-	solved: ["(r.record ? 'problem' AND r.record->'problem'->>'status' = 'solved')", 'a problem its source lists as solved'],
+	open: ["(r.record ? 'problem' AND r.record->'problem'->>'status' = 'open')", 'a problem listed as open, with no linked solution'],
+	solved: ["(r.record ? 'problem' AND r.record->'problem'->>'status' = 'solved')", 'a problem listed as solved or settled by a linked solution'],
 	discussed: ['r.discussed > 0', 'has posts or articles about it'],
 	disputed: ['r.disputed', 'a response refutes or questions it'],
 	cited: ['r.citations_count > 0', 'cited by another work'],

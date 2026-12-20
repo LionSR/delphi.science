@@ -941,7 +941,7 @@
 				"deprecated": true,
 				"security": [],
 				"summary": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed).",
-				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, every text field (a bare word searches all)\n- cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes\n- source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000\n- cites: cited_by: records citing or cited by a record id\n- is: formalized (has a Lean formalization), verified (Lean checked it at Palomar, or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), app (from agenticpapers.app), gone (its source no longer serves it), problem (an open problem or conjecture, not a paper), open (a problem its source lists as open), solved (a problem its source lists as solved), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work)\n- published: published:[2026-10-01 TO *], published:2026-09\n- Operators: AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed",
+				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, every text field (a bare word searches all)\n- cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes\n- source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000\n- cites: cited_by: records citing or cited by a record id\n- is: formalized (has a Lean formalization), verified (Lean checked it at Palomar, or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), app (from agenticpapers.app), gone (its source no longer serves it), problem (a research problem or conjecture, not a paper), open (a problem listed as open, with no linked solution), solved (a problem listed as solved or settled by a linked solution), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work)\n- published: published:[2026-10-01 TO *], published:2026-09\n- Operators: AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed",
 				"parameters": [
 					{
 						"name": "q",
@@ -3426,7 +3426,7 @@
 			},
 			"Problem": {
 				"type": "object",
-				"description": "Present on a record that is an open problem or conjecture, not a paper. The statement is the record's summary. The paper that poses it is under formalizes, formal proofs under formalizations, and papers that settle it are linked responses with stance solves.",
+				"description": "Present on a record that is a research problem or conjecture, not a paper. The statement is the record's summary. The paper that poses it is under formalizes, formal proofs under formalizations, and papers that settle it are linked responses with stance solves.",
 				"properties": {
 					"status": {
 						"type": "string",
@@ -3435,7 +3435,7 @@
 							"partial",
 							"solved"
 						],
-						"description": "As the source states it. A claimed solution in the index does not change it. Omitted when the source gives none."
+						"description": "The source status on a stored entry. A served record uses the most resolved status among duplicate source listings, and an editor-linked response with stance solves marks it solved. Omitted when no source or linked solution gives one."
 					},
 					"collection": {
 						"type": "string",
@@ -3653,6 +3653,7 @@
 								"type": "string",
 								"enum": [
 									"research",
+									"library",
 									"non-research",
 									"fiction",
 									"low-info",
@@ -3847,11 +3848,12 @@
 						"type": "string",
 						"enum": [
 							"research",
+							"library",
 							"non-research",
 							"fiction",
 							"low-info"
 						],
-						"description": "Classified record category."
+						"description": "Classified record category (library for Lean libraries and research repositories)."
 					},
 					"origin": {
 						"type": "string",
@@ -5374,11 +5376,12 @@
 									"type": "string",
 									"enum": [
 										"research",
+										"library",
 										"non-research",
 										"fiction",
 										"low-info"
 									],
-									"description": "Classified record category."
+									"description": "Classified record category (library for Lean libraries and research repositories)."
 								},
 								"origin": {
 									"type": "string",
@@ -5817,11 +5820,12 @@
 						"type": "string",
 						"enum": [
 							"research",
+							"library",
 							"non-research",
 							"fiction",
 							"low-info"
 						],
-						"description": "Classified record category."
+						"description": "Classified record category (library for Lean libraries and research repositories)."
 					},
 					"origin": {
 						"type": "string",

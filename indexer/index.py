@@ -50,6 +50,7 @@ APP_INDEX = f"{SITE}/papers/index.json"
 # Display labels for the labeller's categories; they describe the entry, not who added it.
 CATEGORIES = {
     "research": "Research",
+    "library": "Library / code",
     "non-research": "Not research",
     "fiction": "Fiction / creative work",
     "low-info": "Little information",
@@ -756,10 +757,10 @@ def reception(record: str | None, draft: bool, text: str | None, reviewed_by: st
 
 # ---- build ----
 
-# Entry fields served as they are; to_item adds id, tags, published, category and subject.
+# Entry fields served as they are; to_item adds id, tags, published, category, subject and problem status.
 PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "gone", "stars", "pdf",
                "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
-               "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json", "problem")
+               "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json")
 PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]
 # An X post's text is shown by X's own embed, so it is never served.
 X_FIELDS = ("kind", "url", "author", "handle", "date", "added", "stance")
@@ -779,12 +780,19 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
         e = S.IqoqiOqp.with_synopsis(e)
     subject = TX.subject_of(e.get("domain"), r.get("subject"))
     links = e.get("discussion") or []
+    problem = e.get("problem")
+    if problem and any(d.get("stance") == "solves" for d in links):
+        problem = {**problem, "status": "solved"}
+    is_repo = e.get("source") in ("github", "lean")
+    cat = r.get("category")
+    if cat is None or (cat == "research" and is_repo):
+        cat = "library" if is_repo else "research"
     return _drop_empty({
         # A problem has no publication date, so it sorts after dated work instead of taking the day it was added.
-        "id": rid(e), **{k: e.get(k) for k in PASSTHROUGH}, "discussion": [served_link(d) for d in links],
+        "id": rid(e), **{k: e.get(k) for k in PASSTHROUGH}, "problem": problem, "discussion": [served_link(d) for d in links],
         "disputed": disputed(links) or None, "reception": published_reception(e),
         "tags": list(dict.fromkeys([*(e.get("tags") or []), *(r.get("tags") or [])]))[:10],
-        "published": e.get("published") or (None if e.get("problem") else e.get("added")), "category": r.get("category", "research"),
+        "published": e.get("published") or (None if e.get("problem") else e.get("added")), "category": cat,
         "subject": subject, "division": TX.division_of(subject) if subject else None,
     })
 
@@ -827,8 +835,9 @@ def crosslink(all_items: list[dict[str, Any]]) -> None:
 
 def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Two sources may list one problem: the same collection and number. The source that comes first in S.SOURCES is
-    served and the other listings are left out."""
+    served and the other listings are left out. The most resolved status among them is kept."""
     rank = {s.name: i for i, s in enumerate(S.SOURCES)}
+    resolution = {"open": 0, "partial": 1, "solved": 2}
     first: dict[tuple[str, str], dict[str, Any]] = {}
     for it in all_items:
         p = it.get("problem") or {}
@@ -836,6 +845,14 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             key = (p["collection"], p["number"])
             if key not in first or rank.get(it["source"], len(rank)) < rank.get(first[key]["source"], len(rank)):
                 first[key] = it
+    for it in all_items:
+        p = it.get("problem") or {}
+        if not (p.get("collection") and p.get("number")):
+            continue
+        chosen = first[(p["collection"], p["number"])]
+        current = chosen.get("problem") or {}
+        if resolution.get(p.get("status"), -1) > resolution.get(current.get("status"), -1):
+            chosen["problem"] = {**current, "status": p["status"]}
     return [it for it in all_items if not ((p := it.get("problem") or {}).get("collection") and p.get("number")) or first[(p["collection"], p["number"])] is it]
 
 

@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import candidates as C  # noqa: E402
@@ -89,6 +90,118 @@ class Finding(unittest.TestCase):
                   "references": [ref("2610.09093", "Craig, N."), ref("1909.08775", "Witten, E.", "Yonekura, K."), ref("2610.29019", "Hsu, S.D.H.")]}
         (got,) = C.citing([C.inspire_paper(witten), None])
         self.assertEqual([got["url"], got["records"], got["how"]], ["https://arxiv.org/abs/2611.05051", ["arxiv/2610.09093"], "cites"])
+
+    def test_zenodo_response_requires_independent_author_and_abstract_mention(self):
+        target = rec("zenodo", "200", "Earlier construction", authors=["Gaifi, Aleksandr"],
+                     url="https://zenodo.org/records/200", doi="10.5281/zenodo.200")
+        papers = [
+            rec("zenodo", "300", "Independent follow-up", authors=["Dana Reporter"],
+                summary="We extend Gaifi's construction.", url="https://zenodo.org/records/300", published="2026-11-03"),
+            rec("zenodo", "301", "Own revised version", authors=["Gaifi, Aleksandr"],
+                summary="We extend Gaifi's construction.", url="https://zenodo.org/records/301", published="2026-11-03"),
+            rec("zenodo", "302", "Unrelated citation", authors=["Dana Reporter"],
+                summary="A separate result with no mention of the cited work.", url="https://zenodo.org/records/302", published="2026-11-03"),
+        ]
+        ref = {"target_id": "doi/10.5281__zenodo.200", "target_url": "https://doi.org/10.5281/zenodo.200"}
+
+        def fake_live(where, params):
+            if where.startswith("source = 'zenodo'"):
+                return papers
+            self.assertEqual(where, "id = ANY(%s)")
+            self.assertEqual(params, [["zenodo/200"]])
+            return [target]
+
+        with patch.object(C, "live", side_effect=fake_live), patch.object(C.CG, "extract_zenodo", return_value=[ref]):
+            got = C.zenodo_candidates(*WEEK)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["url"], "https://zenodo.org/records/300")
+        self.assertEqual(got[0]["records"], ["zenodo/200"])
+        self.assertEqual(got[0]["where"], "Zenodo")
+
+    def test_labs_include_hexagon_and_palomar_without_polluting_arxiv_query(self):
+        self.assertIn("Hexagon", C.LABS)
+        self.assertIn("Palomar", C.LABS)
+        self.assertNotIn("Hexagon", C.ARXIV_LABS)
+        self.assertNotIn("Palomar", C.ARXIV_LABS)
+        c = C.candidate("https://example.org/p", "Note", ["A"], "2026-12-15", "text", "Blog", full="A new Hexagon and Palomar result.")
+        self.assertEqual(c["labs"], ["hexagon", "palomar"])
+
+    def test_fetch_feed_retries_403_with_browser_headers(self):
+        calls = []
+
+        def fake_get(url, **kw):
+            calls.append(kw.get("headers"))
+            if len(calls) == 1:
+                raise C.S.SourceError(f"HTTP 403 from {url}")
+            return b"<rss/>"
+
+        with patch.object(C.S, "get", fake_get):
+            self.assertEqual(C.fetch_feed("https://haggstrom.substack.com/feed"), b"<rss/>")
+        self.assertEqual(calls, [None, C.FEED_HEADERS])
+
+    def test_semantic_scholar_falls_back_to_openalex_on_429(self):
+        C.new_papers.cache_clear()
+        paper = {"source": "arxiv", "key": "2612.21913", "domain": "math.NT"}
+        oa_work = {
+            "id": "https://openalex.org/W1",
+            "doi": "https://doi.org/10.48550/arxiv.2612.21913",
+            "title": "Follow-up",
+            "publication_date": "2026-12-14",
+            "authorships": [{"author": {"display_name": "Ada Lovelace"}}],
+            "abstract_inverted_index": {"We": [0], "extend": [1], "Craig": [2]},
+            "referenced_works": ["https://openalex.org/W2"],
+        }
+        oa_ref = {
+            "id": "https://openalex.org/W2",
+            "doi": "https://doi.org/10.48550/arxiv.2610.09093",
+            "authorships": [{"author": {"display_name": "Nathaniel Craig"}}],
+        }
+
+        def fake_get_json(url, **kw):
+            if "semanticscholar.org" in url:
+                raise C.S.SourceError("HTTP 429 from s2")
+            if "doi%3A" in url or "doi:" in url:
+                return {"results": [oa_work]}
+            return {"results": [oa_ref]}
+
+        with patch.object(C, "new_papers", return_value=(paper,)), patch.object(C.S, "get_json", fake_get_json):
+            got = C.semantic_scholar_candidates(dt.date(2026, 12, 11), dt.date(2026, 12, 14))
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["records"], ["arxiv/2610.09093"])
+        self.assertEqual(got[0]["url"], "https://arxiv.org/abs/2612.21913")
+
+    def test_sutherland_candidates_parses_index_and_rollover_dates(self):
+        self.assertEqual(C.parse_line_dates("(Dec 19)", dt.date(2027, 1, 2)), [dt.date(2026, 12, 19)])
+        index_html = (
+            '&emsp; Verification of Lean proofs of the <a href="abc/">ABC conjecture</a> (Dec 12, 2026, updated Dec 15).<br>\n'
+            '&emsp; Verification of a Lean proof of <a href="flt/">Fermat\'s Last Theorem</a> (Sep 14, 2026).<br>\n'
+        )
+        abc_html = "<html><head><title>The abc conjecture: verification status</title></head><body><h1>The abc conjecture</h1><p>Updated 2026-12-15. Source: openai/math family 383.</p></body></html>"
+
+        def fake_get_text(url, **kw):
+            return index_html if url == C.SUTHERLAND else abc_html
+
+        with patch.object(C.S, "get_text", fake_get_text):
+            got = C.sutherland_candidates(dt.date(2026, 12, 12), dt.date(2026, 12, 16))
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["url"], "https://math.mit.edu/~drew/abc/")
+        self.assertEqual(got[0]["author"], "Andrew Sutherland")
+        self.assertIn("openai-math", got[0]["labs"])
+
+    def test_teaser_only_blog_feed_fetches_article_body(self):
+        rss = b"""<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><item>
+            <title>Big AI proofs</title><link>https://example.org/post</link><dc:creator>Ada</dc:creator>
+            <pubDate>Thu, 17 Dec 2026 15:22:12 +0000</pubDate><description>Short teaser.</description></item></channel></rss>"""
+        article = b'<html><body><p>OpenAI announced a proof at <a href="https://arxiv.org/abs/2612.21913">arXiv</a>.</p></body></html>'
+
+        def fake_fetch(url):
+            return rss if url.endswith("/feed/") else article
+
+        with patch.object(C, "fetch_feed", fake_fetch):
+            (got,) = C.blog_candidates({"name": "Quanta", "feed": "https://example.org/feed/", "authors": {}},
+                                       dt.date(2026, 12, 15), dt.date(2026, 12, 18))
+        self.assertEqual(got["records"], ["arxiv/2612.21913"])
+        self.assertIn("openai-math", got["labs"])
 
 if __name__ == "__main__":
     unittest.main()

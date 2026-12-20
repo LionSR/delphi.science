@@ -77,6 +77,8 @@ jobs:
         run: |
           python3 indexer/citations.py extract --workers 6
           python3 indexer/citations.py resolve
+          python3 indexer/repo_citations.py discover --sources github,lean,app --skip-github --skip-zenodo --workers 6
+          python3 indexer/arxiv_citations.py discover --days 14 --workers 6
 
       - name: Report attempted classification failure
         if: steps.label.outcome == 'failure'

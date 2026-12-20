@@ -65,7 +65,7 @@ const BOOKKEEPING = new Set(['key', 'added', 'added_by', 'refreshed']);
 export function itemOf(e: Entry): Item {
 	const fields = Object.fromEntries(Object.entries(e).filter(([k]) => !BOOKKEEPING.has(k)));
 	const out = dropEmpty({ id: `${e.source}/${e.key}`, ...fields, tags: e.tags && [...new Set(e.tags)].slice(0, 10),
-		published: e.published || e.added, category: 'research', ...subject(e.domain ?? '') });
+		published: e.published || e.added, category: e.source === 'github' || e.source === 'lean' ? 'library' : 'research', ...subject(e.domain ?? '') });
 	check('Record', out, out.id);
 	return out;
 }
@@ -115,6 +115,7 @@ const SOURCES: Source[] = [
 				url: d.html_url, repo: d.html_url, title: repoTitle(String(d.name)), authors: [d.owner?.login],
 				summary: summarize(d.description), tags: d.topics ?? [], published: isoDate(d.created_at), stars: d.stargazers_count ?? 0,
 				agent_ready: files.has('AGENTS.md') || files.has('CLAUDE.md'),
+				formalized: files.has('lakefile.toml') || files.has('lakefile.lean') || String(d.language ?? '').toLowerCase() === 'lean',
 			});
 		},
 	},

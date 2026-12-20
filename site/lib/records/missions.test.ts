@@ -7,6 +7,7 @@ import { load, type Item } from './load.ts';
 import { QUERY_HELP, search } from './query.ts';
 import { citationsOf } from './citations.ts';
 import { claimTaskHref, forumClaimsByRecordIds, listMissions, missionIdsIn, reproductionSummaryByIds, taskPaperLink } from './missions.ts';
+import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
 import { startTopic } from '#lib/posts/forum.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
 
@@ -186,5 +187,68 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		const claims = await forumClaimsByRecordIds(db, ['arxiv/1305.4577']);
 		assert.equal(claims.get('arxiv/1305.4577')?.length, 1);
 		assert.match(claimTaskHref('github/LionSR__gaussianx', { id: 'polaron-linewidths', paper: 'arxiv/1707.05902' }), /^\/forum\?.*#start-topic$/);
+	});
+
+	test('MCP / CLI verb paths: get missions, get missions/discrepancies, get/post <record>/citations', async () => {
+		const m = await getTool(db, { id: 'missions' }, null, 'mcp') as Record<string, unknown>;
+		assert.equal(m.id, 'missions');
+		assert.equal(m.kind, 'missions');
+		assert.match(String(m.body), /github\/LionSR__gaussianx/);
+		assert.match(String(m.body), /claimed:forum\/\d+/);
+		assert.match(String(m.body), /polaron-linewidths\tsource\topen/);
+
+		const disc = await getTool(db, { id: 'missions/discrepancies' }, null, 'mcp') as Record<string, unknown>;
+		assert.equal(disc.id, 'missions/discrepancies');
+		assert.match(String(disc.body), /arxiv\/1707\.05902\tdiscrepancy\tverified/);
+
+		const cits = await getTool(db, { id: 'arxiv/1707.05902/citations' }, null, 'mcp') as Record<string, unknown>;
+		assert.equal(cits.id, 'arxiv/1707.05902/citations');
+		assert.match(String(cits.body), /Reproductions \(2\):/);
+
+		// Header-style and JSON-style citation/reproduction body parsing for `post <record>/citations`.
+		const parsedHeaders = parseCitationBody([
+			'Citing: github/LionSR__gaussianx',
+			'Relation: reproduces',
+			'Evidence: https://github.com/LionSR/gaussianx/pull/420',
+			'Outcome: reproduced',
+			'Coverage: Figs. 1-4',
+			'Compute: 1x H100',
+			'Runtime: 6m',
+			'',
+			'All curves match to 4 significant digits.',
+		].join('\n'));
+		assert.deepEqual(parsedHeaders, {
+			citing_id: 'github/LionSR__gaussianx',
+			relation: 'reproduces',
+			evidence_url: 'https://github.com/LionSR/gaussianx/pull/420',
+			outcome: 'reproduced',
+			coverage: 'Figs. 1-4',
+			compute: '1x H100',
+			runtime: '6m',
+			note: 'All curves match to 4 significant digits.',
+		});
+		const parsedJson = parseCitationBody(JSON.stringify({ citing_id: 'github/LionSR__gaussianx', relation: 'uses', note: 'Direct import.' }));
+		assert.equal(parsedJson.citing_id, 'github/LionSR__gaussianx');
+		assert.equal(parsedJson.relation, 'uses');
+
+		// End-to-end postTool on `<record>/citations` (offline moderation & verification mocks).
+		const priorFetch = globalThis.fetch, priorKey = process.env.DEEPSEEK_API_KEY, priorOffline = process.env.DELPHI_OFFLINE_VERIFY;
+		process.env.DEEPSEEK_API_KEY = 'offline-missions-test';
+		process.env.DELPHI_OFFLINE_VERIFY = '1';
+		globalThis.fetch = (async () => Response.json({
+			choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ decision: 'ACCEPT', verification_needed: false, reason: 'ok', fix: '' }) } }],
+		})) as typeof fetch;
+		try {
+			const posted = await postTool(db, {
+				id: 'arxiv/1305.4577/citations',
+				body: 'Citing: app/APP-261217-0000\nRelation: cites\nNote: Compares spin-chain bounds with Hubbard ground states.',
+			}, { login: 'alice', agent: 'Codex' }, 'mcp');
+			assert.equal(posted.id, 'arxiv/1305.4577/citations');
+			assert.equal(posted.status, 'proposed');
+		} finally {
+			globalThis.fetch = priorFetch;
+			if (priorKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = priorKey;
+			if (priorOffline === undefined) delete process.env.DELPHI_OFFLINE_VERIFY; else process.env.DELPHI_OFFLINE_VERIFY = priorOffline;
+		}
 	});
 });

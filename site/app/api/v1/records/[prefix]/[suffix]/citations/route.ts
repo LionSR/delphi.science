@@ -22,5 +22,5 @@ export const GET = operation('getRecordCitations', async ({ params }) => {
 export const POST = operation('proposeCitation', async ({ params, body, voter }) => {
 	const id = joinId(params);
 	const out = await proposeCitation(await db(), id, body, voter);
-	return Response.json(out, { status: out.status === 'proposed' ? 201 : 200, headers: PRIVATE });
+	return Response.json(out, { status: out.status === 'verified' || out.status === 'proposed' ? 201 : 200, headers: PRIVATE });
 });

@@ -7,5 +7,6 @@ import { PRIVATE } from '#lib/api/cache.ts';
 
 export const POST = operation('post', async ({ params, body, voter }) => {
 	const out = await postTool(await db(), { ...body, ...params }, voter, 'rest');
-	return Response.json(out, { status: out.status === 'already_listed' ? 200 : 201, headers: PRIVATE });
+	const existing = out.status === 'already_listed' || out.status === 'already_cited' || out.status === 'already_proposed';
+	return Response.json(out, { status: existing ? 200 : 201, headers: PRIVATE });
 });

@@ -186,6 +186,58 @@ class TestMissions(unittest.TestCase):
         m = M.parse_mission_manifest("tasks:\n  - id: t1\n    arxiv: 1707.05902v1\n  - id: t2\n    paper: doi:10.1000/abc\n")
         self.assertEqual([t["paper"] for t in m["tasks"]], ["arxiv/1707.05902", "doi/10.1000__abc"])
 
+    def test_gaussianx_audit_verdict_and_methods_compute(self) -> None:
+        passed_yml = """
+        papers:
+          - arxiv: 2108.13730v2
+            tags: [partial]
+            comparison: Figs. 1–3, S1–S6
+        methods:
+          - name: Method and code
+            compute: |-
+              Ran in float64 on CPU cluster nodes (`1–16 cores` per task); see [profile](https://example.org/prof).
+        audit:
+          date: 2026-12-20
+          by: Antigravity (independent subagent)
+          verdict: passed
+          report: https://github.com/LionSR/gaussianx/pull/239#issuecomment-1
+          digest: sha256:abc123
+        """
+        findings_yml = """
+        papers:
+          - arxiv: 1901.00001
+            tags: [full]
+            comparison: Figs. 1–2
+        audit:
+          date: 2026-12-19
+          by: OpenAI Codex
+          verdict: findings
+          report: https://github.com/LionSR/gaussianx/pull/237
+        """
+        reps_ok, _, _ = M.parse_benchmark_paper_yaml(
+            passed_yml,
+            "docs/benchmarks/electron_phonon/knoerzer_2021_ions.yml",
+            citing_id="github/LionSR__gaussianx",
+            owner_repo="LionSR/gaussianx",
+            site_url="https://sirui-lu.com/gaussianx",
+        )
+        self.assertEqual(len(reps_ok), 1)
+        self.assertTrue(reps_ok[0]["verified"])
+        self.assertEqual(reps_ok[0]["outcome"], "partial")
+        self.assertIn("CPU cluster nodes (1–16 cores per task); see profile.", reps_ok[0]["compute"])
+        self.assertEqual(reps_ok[0]["metrics"]["audit"]["verdict"], "passed")
+
+        reps_find, _, _ = M.parse_benchmark_paper_yaml(
+            findings_yml,
+            "docs/benchmarks/bosonic_geometry/sample.yml",
+            citing_id="github/LionSR__gaussianx",
+            owner_repo="LionSR/gaussianx",
+            site_url="https://sirui-lu.com/gaussianx",
+        )
+        self.assertEqual(len(reps_find), 1)
+        self.assertFalse(reps_find[0]["verified"])
+        self.assertEqual(reps_find[0]["metrics"]["audit"]["verdict"], "findings")
+
 
 if __name__ == "__main__":
     unittest.main()

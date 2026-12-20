@@ -15,10 +15,12 @@ import type { Db } from '#lib/db.ts';
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
 import { NAMED } from '#lib/records/query.ts';
+import { MISSION_KINDS, type MissionKind } from '#lib/records/missions.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
 export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'source'; source: string }
-	| { kind: 'record'; record: string } | { kind: 'topic'; topic: number; space: string }
+	| { kind: 'missions'; view?: 'discrepancies' | 'reproductions'; missionKind?: MissionKind }
+	| { kind: 'record'; record: string } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
 	| { kind: 'spaces' } | { kind: 'space'; space: string } | { kind: 'members'; space: string } | { kind: 'member'; space: string; login: string };
 
@@ -59,6 +61,12 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 		const topic = Number(parts[2]);
 		return parts.length === 3 ? { kind: 'topic', topic, space } : { kind: 'post', post: Number(parts[3]), thread: `ws/${space}/${topic}`, topic, space };
 	}
+	if (parts[0] === 'missions') {
+		if (parts.length === 1) return { kind: 'missions' };
+		if (parts.length === 2 && (parts[1] === 'discrepancies' || parts[1] === 'reproductions')) return { kind: 'missions', view: parts[1] };
+		if (parts.length === 2 && (MISSION_KINDS as readonly string[]).includes(parts[1])) return { kind: 'missions', missionKind: parts[1] as MissionKind };
+		throw new NotFoundError(`no ${path}`, `Use missions, missions/discrepancies, missions/reproductions, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
+	}
 	if (parts[0] === 'forum') {
 		if (parts.length === 2 && isSection(parts[1])) return { kind: 'forum', section: parts[1] };
 		if (parts.length > 3 || !parts.slice(1).every((p) => NUMBER.test(p))) throw new NotFoundError(`no ${path}`, `A topic is forum/<number> and a post in it forum/<number>/<number>; search with in=forum to find one. A section is forum/<name>: ${SECTION_IDS.join(', ')}.`);
@@ -72,6 +80,10 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 	const whole = await recordAt(db, path);
 	if (whole) return { kind: 'record', record: whole };
 	const last = parts.at(-1)!;
+	if (parts.length > 2 && last === 'citations') {
+		const cited = await recordAt(db, parts.slice(0, -1).join('/'));
+		if (cited) return { kind: 'citations', record: cited };
+	}
 	const record = parts.length > 2 && NUMBER.test(last) ? await recordAt(db, parts.slice(0, -1).join('/')) : null;
 	if (record) return { kind: 'post', post: Number(last), thread: record, record };
 	throw new NotFoundError(`no record ${JSON.stringify(path)}`, 'Use an id that search returns, e.g. arxiv/2610.20058.');

@@ -4,7 +4,7 @@ import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
 import { citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors, visibleCitationContext } from './citations.ts';
-import { proposeCitation, reviewProposal } from './proposals.ts';
+import { evidenceFetchTargets, isEvidenceAnchoredToCiting, proposeCitation, reviewProposal, verifyEvidence, type EvidenceFetcher } from './proposals.ts';
 import { parseCitationCff } from './resolve.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
 import { load, type Item } from './load.ts';
@@ -204,18 +204,18 @@ describe('citations schema and sorting', () => {
 		const paper = await get(db, 'arxiv/1804.07241');
 		assert.equal((paper?.external_citations as { count?: number })?.count, 142);
 
-		// Community/agent proposes a software dependency + a reproduction report.
+		// Community/agent proposes a software dependency + a reproduction report (explicitly offline verifier null to test pending + manual review path).
 		const dep = await proposeCitation(db, 'github/LionSR__gaussianx', {
 			citing_id: 'github/alice__tn-sim',
 			relation: 'uses',
 			evidence_url: 'https://github.com/alice/tn-sim/blob/main/pyproject.toml',
 			note: 'Depends on gaussianx>=0.2 in pyproject.toml.',
-		}, { login: 'alice', agent: 'Claude Code' }, yes);
+		}, { login: 'alice', agent: 'Claude Code' }, yes, null);
 		assert.equal(dep.status, 'proposed');
 		// Duplicate proposal returns already_proposed.
 		const dup = await proposeCitation(db, 'github/LionSR__gaussianx', {
 			citing_id: 'github/alice__tn-sim', relation: 'uses', note: 'Duplicate check.',
-		}, { login: 'alice', agent: '' }, yes);
+		}, { login: 'alice', agent: '' }, yes, null);
 		assert.equal(dup.status, 'already_proposed');
 
 		// Reviewer verifies the dependency proposal -> promotes to open_index.citations & updates software bucket!
@@ -237,18 +237,89 @@ describe('citations schema and sorting', () => {
 			outcome: 'reproduced',
 			compute: '1x A100',
 			runtime: '12m',
-		}, { login: 'lionsr', agent: '' }, yes);
+		}, { login: 'lionsr', agent: '' }, yes, null);
 		assert.equal(rep.status, 'proposed');
 		await reviewProposal(db, rep.id!, 'verified', 'editor');
 
+		// Instant deterministic evidence verification on submit: anchored PR naming target arXiv ID promotes immediately to verified!
+		const fakeFetch: EvidenceFetcher = async (url) => {
+			if (url === 'https://api.github.com/repos/LionSR/gaussianx/pulls/420') {
+				return { status: 200, url, text: JSON.stringify({ title: 'Reproduce Fig. 6 of arXiv:1804.07241', body: 'Matches Fig. 6 within 1e-4.' }) };
+			}
+			if (url === 'https://raw.githubusercontent.com/alice/tn-sim/main/README.md') {
+				return { status: 200, url, text: 'Built on https://github.com/LionSR/gaussianx and reproduces 1804.07241.' };
+			}
+			return { status: 404, url, text: '' };
+		};
+		const autoVerifier = (citing: Parameters<typeof verifyEvidence>[0], cited: Parameters<typeof verifyEvidence>[1], u: string) =>
+			verifyEvidence(citing, cited, u, fakeFetch);
+
+		// Additional reproduction PR on an already-linked (library -> paper) pair verifies synchronously and adds a verified reproduction row.
+		const extraRep = await proposeCitation(db, 'arxiv/1804.07241', {
+			citing_id: 'github/LionSR__gaussianx',
+			relation: 'reproduces',
+			evidence_url: 'https://github.com/LionSR/gaussianx/pull/420',
+			coverage: 'Fig. 6',
+			outcome: 'reproduced',
+			compute: '1x H100',
+			runtime: '5m',
+		}, { login: 'alice', agent: 'Codex' }, yes, autoVerifier);
+		assert.equal(extraRep.status, 'verified');
+
+		// Spoofing evidence_url with the cited paper's own arXiv URL or another repo under the same GitHub owner is rejected.
+		assert.equal(
+			isEvidenceAnchoredToCiting(
+				{ id: 'github/bob__mirror', source: 'github', authors: 'Bob', family: '', url: 'https://github.com/bob/mirror', repo: 'https://github.com/bob/mirror', repo_owner: 'bob', doi: '', published: null, mission_urls: ['https://github.com/bob/mirror/blob/main/CONTRIBUTING.md'] },
+				'https://arxiv.org/abs/1804.07241',
+			),
+			false,
+		);
+		assert.equal(
+			isEvidenceAnchoredToCiting(
+				{ id: 'github/bob__mirror', source: 'github', authors: 'Bob', family: '', url: 'https://github.com/bob/mirror', repo: 'https://github.com/bob/mirror', repo_owner: 'bob', doi: '', published: null, mission_urls: ['https://github.com/bob/mirror/blob/main/CONTRIBUTING.md'] },
+				'https://github.com/bob/other-repo/blob/main/README.md',
+			),
+			false,
+		);
+		assert.equal(
+			isEvidenceAnchoredToCiting(
+				{ id: 'arxiv/1707.0590', source: 'arxiv', authors: 'A', family: '', url: 'https://arxiv.org/abs/1707.0590', repo: '', repo_owner: '', doi: '', published: null, mission_urls: [] },
+				'https://arxiv.org/abs/1707.05902',
+			),
+			false,
+		);
+		assert.deepEqual(
+			evidenceFetchTargets('https://github.com/LionSR/gaussianx/blob/main/docs/benchmarks/a.yml'),
+			[{ url: 'https://raw.githubusercontent.com/LionSR/gaussianx/main/docs/benchmarks/a.yml', kind: 'raw' }],
+		);
+		const spoofed = await proposeCitation(db, 'arxiv/1804.07241', {
+			citing_id: 'github/bob__mirror',
+			relation: 'reproduces',
+			evidence_url: 'https://arxiv.org/abs/1804.07241',
+			coverage: 'Fake claim',
+			outcome: 'reproduced',
+		}, { login: 'bob', agent: '' }, yes, autoVerifier);
+		assert.equal(spoofed.status, 'proposed');
+
+		// Anchored raw file naming target arXiv ID auto-verifies both citation edge and reproduction row synchronously!
+		const autoRep = await proposeCitation(db, 'arxiv/1804.07241', {
+			citing_id: 'github/alice__tn-sim',
+			relation: 'reproduces',
+			evidence_url: 'https://github.com/alice/tn-sim/blob/main/README.md',
+			coverage: 'Fig. 1',
+			outcome: 'partial',
+			compute: '1x A100',
+		}, { login: 'alice', agent: 'Claude Code' }, yes, autoVerifier);
+		assert.equal(autoRep.status, 'verified');
+
 		const paperCits = await citationsOf(db, 'arxiv/1804.07241');
-		assert.equal(paperCits.reproductionCitedBy, 1);
+		assert.equal(paperCits.reproductionCitedBy, 2);
 		assert.equal(paperCits.externalCitations?.count, 142);
-		assert.equal(paperCits.reproductions.length, 1);
-		assert.equal(paperCits.reproductions[0].coverage, 'Figs. 2-5');
+		assert.equal(paperCits.reproductions.length, 4);
+		assert.equal(paperCits.reproductions.filter((r) => r.verified).length, 3);
 		assert.equal(paperCits.reproductions[0].verified, true);
 		const libReps = await libraryReproductionsOf(db, 'github/LionSR__gaussianx');
-		assert.equal(libReps.length, 1);
+		assert.equal(libReps.length, 2);
 		assert.equal(libReps[0].target_id, 'arxiv/1804.07241');
 
 		// Pure-TS CITATION.cff parser.

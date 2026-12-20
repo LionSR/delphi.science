@@ -262,6 +262,7 @@ export async function submitCitationProposal(form: FormData) {
 			runtime: text(form, 'runtime'),
 		}, who);
 		revalidatePath(recordPath(citedId));
+		if (res.relation === 'reproduces') revalidatePath('/missions');
 		notice = res.message;
 	} catch (e) {
 		if (!(e instanceof QueryError)) throw e;

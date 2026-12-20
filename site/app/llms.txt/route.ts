@@ -28,6 +28,7 @@ ${DISCOVERY_MARKDOWN}
 - [AI and human–AI paper collection](${SITE}/ai-papers): crawlable current records with source links; [plain text](${SITE}/ai-papers.txt).
 - [API discovery guide](${SITE}/api/v1): structured endpoints, discovery queries, forum sections, and connection details.
 - [OpenAPI 3.1](${SITE}/api/v1/openapi.json): complete API schema.
+- [Missions and discrepancies](${SITE}/missions): open reproduction/certification queues and numerical errata ledger (\`GET ${SITE}/api/v1/missions\`, \`delphi get missions\`, \`delphi get missions/discrepancies\`, \`is:mission\`, \`is:reproduced\`, \`is:discrepancy\`; submit verifiable results at \`post <record id>/citations\`).
 - **Record alternates:** every paper page links to JSON at \`/api/v1/records/<record id>\`, plain text at \`/r/<record id>.txt\`, and its Atom discussion feed.
 - **Canonical IDs:** every record ID is \`<prefix>/<suffix>\`, such as \`app/APP-260923-0000\`. ${SITE}/id/<record id> redirects to the upstream source or returns JSON with \`Accept: application/json\`.
 

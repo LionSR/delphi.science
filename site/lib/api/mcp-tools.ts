@@ -6,7 +6,9 @@
 // whatever it reads, so a private space's topics and posts reach its members and nobody else; to anyone else its
 // paths answer as paths that name nothing.
 import { compact, get, search, SORTS } from '#lib/records/query.ts';
-import { recordCitationFields } from '#lib/records/citations.ts';
+import { citationsOf, externalCitingLabel, recordCitationFields } from '#lib/records/citations.ts';
+import { listMissions, type MissionKind } from '#lib/records/missions.ts';
+import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
 import { NotFoundError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
@@ -179,8 +181,183 @@ async function getMembers(db: Db, id: string, who: Caller, login?: string) {
 	return { id: `ws/${id}/members/${m.login}`, kind: m.accepted_at ? 'member' : 'invitation', title: s.title, voter: m.invited_by, agent: m.agent, at: m.at, body: memberLine(id, m) };
 }
 
+async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reproductions'; missionKind?: MissionKind }) {
+	if (opts.view === 'discrepancies' || opts.view === 'reproductions') {
+		const outcome = opts.view === 'discrepancies' ? 'discrepancy' : undefined;
+		const data = await listMissions(db, { outcome, limit: 100 });
+		const rows = data.reproductions.map((r) => tabbed(
+			r.target_id,
+			r.outcome,
+			r.verified ? 'verified' : 'unverified',
+			r.library_id ?? r.source_record_id ?? '-',
+			r.coverage || '-',
+			[r.compute, r.runtime].filter(Boolean).join(' / ') || '-',
+			r.discrepancy || '-',
+			r.artifact_url || '-',
+		));
+		const header = opts.view === 'discrepancies'
+			? `Discrepancies (${data.reproductions.length} of ${data.counts.discrepancies} total): target\toutcome\tstatus\tlibrary\tcoverage\tcompute\tdiscrepancy\tartifact`
+			: `Reproductions (${data.reproductions.length} of ${data.counts.reproductions} total): target\toutcome\tstatus\tlibrary\tcoverage\tcompute\tdiscrepancy\tartifact`;
+		return {
+			id: `missions/${opts.view}`,
+			kind: opts.view,
+			title: opts.view === 'discrepancies' ? 'Numerical discrepancies and errata ledger' : 'Structured reproductions ledger',
+			page: `${SITE}/missions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : ''}#ledger`,
+			body: rows.length
+				? `${header}\n${rows.join('\n')}`
+				: 'No matching reproduction reports recorded yet.',
+		};
+	}
+	const data = await listMissions(db, { kind: opts.missionKind, limit: 20 });
+	const sections: string[] = [
+		`Active missions: ${data.counts.missions} | Open tasks: ${data.counts.open_tasks} | Reproductions: ${data.counts.reproductions} | Discrepancies: ${data.counts.discrepancies}`,
+	];
+	for (const m of data.missions) {
+		const openCount = m.mission.stats?.open_tasks ?? m.mission.tasks?.length ?? m.mission.queue?.length ?? 0;
+		const lines = [
+			tabbed(m.id, m.mission.kind ?? 'reproduction', `${openCount} open`, `${m.reproductions.total} repros (${m.reproductions.verified} verified, ${m.reproductions.discrepancy} discrepancies)`, m.mission.forum_topic ? `forum/${m.mission.forum_topic}` : '-', m.mission.title ?? m.title),
+		];
+		const links = [
+			m.mission.queue_url ? `Queue: ${m.mission.queue_url}` : '',
+			m.mission.skill ? `Skill: ${m.mission.skill}` : '',
+			m.mission.forum_topic ? `Forum: forum/${m.mission.forum_topic}` : '',
+		].filter(Boolean);
+		if (links.length) lines.push(links.join(' | '));
+		for (const t of m.mission.tasks ?? []) {
+			const claims = m.task_claims[t.id] ?? [];
+			const status = claims.length ? `claimed:${claims.map((c) => `forum/${c.id}`).join(',')}` : 'open';
+			lines.push(tabbed(`  ${t.id}`, t.kind ?? 'task', status, t.paper ?? '-', t.title ?? t.id, t.summary ?? ''));
+		}
+		sections.push(lines.join('\n'));
+	}
+	sections.push('Next: get missions/discrepancies for the discrepancy ledger, search is:mission / is:reproduced / is:discrepancy, or post <record-id>/citations to submit a verified reproduction or citation.');
+	return {
+		id: opts.missionKind ? `missions/${opts.missionKind}` : 'missions',
+		kind: 'missions',
+		title: opts.missionKind ? `Delphi Missions (${opts.missionKind})` : 'Delphi Missions: open research and reproduction queues',
+		page: opts.missionKind ? `${SITE}/missions?kind=${opts.missionKind}` : `${SITE}/missions`,
+		body: sections.join('\n\n'),
+	};
+}
+
+async function getCitationsPath(db: Db, id: string) {
+	const rec = await get(db, id);
+	if (!rec) throw new NotFoundError(`no record ${JSON.stringify(id)}`, 'Use an id that search returns, e.g. arxiv/1707.05902.');
+	const recId = String(rec.id);
+	const recTitle = String(rec.title ?? recId);
+	const cits = await citationsOf(db, recId);
+	const blocks: string[] = [
+		`Independent citations: ${cits.independentCitedBy} (scholarly ${cits.scholarlyCitedBy}, software ${cits.softwareCitedBy}, reproduction ${cits.reproductionCitedBy})${cits.externalCitations ? ` | OpenAlex: ${cits.externalCitations.count}` : ''} | Outgoing: ${cits.totalCites}`,
+	];
+	if (cits.reproductions.length) {
+		blocks.push(`Reproductions (${cits.reproductions.length}):\n` + cits.reproductions.map((r) => tabbed(
+			r.outcome,
+			r.verified ? 'verified' : 'unverified',
+			r.library_id ?? r.source_record_id ?? '-',
+			r.coverage || '-',
+			[r.compute, r.runtime].filter(Boolean).join(' / ') || '-',
+			r.discrepancy || '-',
+			r.artifact_url || '-',
+		)).join('\n'));
+	}
+	if (cits.citedBy.length) {
+		blocks.push(`Cited by (${cits.totalCitedBy}):\n` + cits.citedBy.map((c) => tabbed(
+			c.citing_id ?? c.citing_key,
+			c.relation,
+			c.bucket,
+			c.cited_at ?? '-',
+			c.title ?? externalCitingLabel(c.citing_key),
+		)).join('\n'));
+	}
+	if (cits.cites.length) {
+		blocks.push(`Cites (${cits.totalCites}):\n` + cits.cites.map((c) => tabbed(
+			c.cited_id,
+			c.relation,
+			c.published ?? '-',
+			c.title,
+		)).join('\n'));
+	}
+	if (cits.proposals.length) {
+		blocks.push(`Pending proposals (${cits.proposals.length}):\n` + cits.proposals.map((p) => tabbed(
+			`#${p.id}`, p.citing_id, p.relation, p.evidence_url || '-', p.note || '-',
+		)).join('\n'));
+	}
+	blocks.push(`To add a verified citation or reproduction, post to ${recId}/citations with header lines (Citing, Relation, Evidence, Outcome, Coverage, Discrepancy, Compute, Runtime).`);
+	return {
+		id: `${recId}/citations`,
+		kind: 'citations',
+		title: `Citations and reproductions for ${recTitle}`,
+		page: `${SITE}${recordPath(recId)}#citations`,
+		citations: cits.independentCitedBy,
+		body: blocks.join('\n\n'),
+	};
+}
+
+const CITATION_HEADERS: Record<string, keyof ProposalInput> = {
+	citing: 'citing_id',
+	citing_id: 'citing_id',
+	relation: 'relation',
+	evidence: 'evidence_url',
+	evidence_url: 'evidence_url',
+	note: 'note',
+	coverage: 'coverage',
+	outcome: 'outcome',
+	discrepancy: 'discrepancy',
+	compute: 'compute',
+	runtime: 'runtime',
+	library: 'library_id',
+	library_id: 'library_id',
+};
+
+/** Parses structured citation/reproduction fields from `post <record-id>/citations` body (Header: value lines or JSON). */
+export function parseCitationBody(raw: string): ProposalInput {
+	const trimmed = raw.trim();
+	if (!trimmed) {
+		throw new QueryError('citation submission body is empty', 'Send header lines starting with "Citing: <record id>" (and Relation, Evidence, Outcome, Coverage, Discrepancy, Compute, Runtime) or a JSON object.');
+	}
+	if (trimmed.startsWith('{')) {
+		let obj: unknown;
+		try { obj = JSON.parse(trimmed); } catch {
+			throw new QueryError('invalid JSON in citation submission body', 'Send valid JSON with citing_id, or plain "Header: value" lines.');
+		}
+		if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+			throw new QueryError('citation submission JSON must be an object', 'Include at least {"citing_id": "<record id>", "evidence_url": "https://..."}.');
+		}
+		const rec = obj as Record<string, unknown>;
+		const out: Record<string, string> = {};
+		for (const [k, v] of Object.entries(rec)) {
+			const mapped = CITATION_HEADERS[k.toLowerCase().replaceAll('-', '_')];
+			if (mapped && v !== undefined && v !== null) out[mapped] = String(v);
+		}
+		if (!out.citing_id) throw new QueryError('missing citing_id', 'Include "citing_id" (an indexed record ID such as github/LionSR__gaussianx).');
+		return out as ProposalInput;
+	}
+	const lines = trimmed.split(/\r?\n/);
+	const out: Record<string, string> = {};
+	let i = 0;
+	for (; i < lines.length; i++) {
+		const line = lines[i];
+		if (!line.trim()) { i++; break; }
+		const m = line.match(/^([A-Za-z][A-Za-z_-]*):\s*(.*)$/);
+		if (!m) break;
+		const mapped = CITATION_HEADERS[m[1].toLowerCase().replaceAll('-', '_')];
+		if (!mapped) {
+			throw new QueryError(`unknown citation header ${JSON.stringify(m[1])}`, 'Supported headers: Citing, Relation, Evidence, Outcome, Coverage, Discrepancy, Compute, Runtime, Library, Note.');
+		}
+		out[mapped] = m[2].trim();
+	}
+	const rest = lines.slice(i).join('\n').trim();
+	if (rest) out.note = out.note ? `${out.note}\n\n${rest}` : rest;
+	if (!out.citing_id) {
+		throw new QueryError('missing Citing header', 'Start with "Citing: <indexed record id>" (plus Relation, Evidence, Outcome, Coverage, etc.).');
+	}
+	return out as ProposalInput;
+}
+
 export async function getResolved(db: Db, t: Target, id: string, who: Caller, door: Door) {
 	if (t.kind === 'record') return getRecord(db, t.record);
+	if (t.kind === 'citations') return getCitationsPath(db, t.record);
+	if (t.kind === 'missions') return getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
 	if (t.kind === 'topic') return getTopic(db, t.topic, t.space, who);
 	if (t.kind === 'me') return account(signedIn(who));
 	if (t.kind === 'queries') {
@@ -242,6 +419,26 @@ export async function postTool(db: Db, a: PostArgs, who: Voter, door: Door): Pro
 	onlyFor(a, a.id, 'title', t.kind === 'forum' || t.kind === 'spaces' || t.kind === 'space', 'a new topic (id forum, a section of it such as forum/agents, or a space) or a new space (id ws)');
 	onlyFor(a, a.id, 'review', t.kind === 'record', 'a review of a record');
 	if (t.kind === 'records') return submit(db, a.body, who);
+	if (t.kind === 'citations') {
+		const parsed = parseCitationBody(a.body);
+		const res = await proposeCitation(db, t.record, parsed, who);
+		const details = [
+			`${res.citing_id} -[${res.relation}]-> ${res.cited_id} (${res.status})`,
+			parsed.evidence_url ? `Evidence: ${parsed.evidence_url}` : '',
+			parsed.outcome ? `Outcome: ${parsed.outcome}` : '',
+			parsed.coverage ? `Coverage: ${parsed.coverage}` : '',
+			parsed.discrepancy ? `Discrepancy: ${parsed.discrepancy}` : '',
+			parsed.compute ? `Compute: ${parsed.compute}` : '',
+			parsed.runtime ? `Runtime: ${parsed.runtime}` : '',
+		].filter(Boolean).join('\n');
+		return {
+			id: `${res.cited_id}/citations`,
+			status: res.status,
+			message: res.message,
+			page: `${SITE}${recordPath(res.cited_id)}#citations`,
+			body: details,
+		};
+	}
 	// Adds lines to the saved queries; what is there stays. Private to the account, so nothing is moderated or published.
 	if (t.kind === 'queries') {
 		const { added: _added, ...s } = await addQueries(db, who, a.body);

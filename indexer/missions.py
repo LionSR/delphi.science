@@ -56,6 +56,15 @@ def _clean(text: Any, limit: int = 0) -> str:
     return s
 
 
+def _clean_markdown(text: Any, measurements: Any = None, limit: int = 0) -> str:
+    """Strips markdown links, emphasis, and backticks after expanding gaussianx measurement placeholders."""
+    s = _expand_measurements(str(text or ""), measurements)
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    s = re.sub(r"\[([^\]]+)\]\[[^\]]+\]", r"\1", s)
+    s = s.replace("`", "").replace("**", "")
+    return _clean(s, limit)
+
+
 def _resolve_repo_url(link: str, owner_repo: str, branch: str) -> str:
     s = (link or "").strip()
     if not s:
@@ -230,7 +239,18 @@ def parse_benchmark_paper_yaml(
 
     notes = doc.get("notes") if isinstance(doc.get("notes"), list) else []
     audit = doc.get("audit") if isinstance(doc.get("audit"), dict) else {}
-    audit_status = str(audit.get("status") or "").strip().lower()
+    audit_verdict = str(audit.get("verdict") or audit.get("status") or "").strip().lower()
+    audit_meta = {
+        k: _clean(audit.get(k), 240)
+        for k in ("verdict", "by", "date", "report")
+        if audit.get(k)
+    }
+    methods = doc.get("methods") if isinstance(doc.get("methods"), list) else []
+    compute_raw = next(
+        (m.get("compute") for m in methods if isinstance(m, dict) and str(m.get("compute") or "").strip()),
+        doc.get("compute") or "",
+    )
+    compute_summary = _clean_markdown(compute_raw, doc.get("measurements"), 160)
     discrepancy_titles: list[str] = []
     for n in notes:
         if not isinstance(n, dict):
@@ -273,7 +293,10 @@ def parse_benchmark_paper_yaml(
             outcome = "partial"
 
         discrepancy = "; ".join(discrepancy_titles[:4])[:480] if (outcome == "discrepancy" and discrepancy_titles) else ""
-        verified = audit_status == "passed" or ("full" in ptags and audit_status != "findings")
+        verified = audit_verdict == "passed" or ("full" in ptags and audit_verdict != "findings")
+        metrics: dict[str, Any] = {"tags": sorted(ptags), "page": f"{cat_slug}/{stem}" if cat_slug else stem}
+        if audit_meta:
+            metrics["audit"] = audit_meta
 
         reports.append({
             "target_id": tid,
@@ -283,9 +306,9 @@ def parse_benchmark_paper_yaml(
             "coverage": coverage,
             "outcome": outcome,
             "discrepancy": discrepancy,
-            "compute": "",
+            "compute": compute_summary,
             "runtime": "",
-            "metrics": {"tags": sorted(ptags), "page": f"{cat_slug}/{stem}" if cat_slug else stem},
+            "metrics": metrics,
             "source_kind": "manifest",
             "verified": verified,
         })

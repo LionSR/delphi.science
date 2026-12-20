@@ -22,6 +22,7 @@ type TransportOptions = {
 const MAX_SOURCE_BYTES = 65_536;
 const MAX_METADATA_BYTES = 262_144;
 const SOURCE_DEADLINE_MS = 8_000;
+const EVIDENCE_DEADLINE_MS = 6_000;
 const MAX_REDIRECTS = 2;
 const CREDENTIAL = /oik_[a-f0-9]{48}/i;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
@@ -377,4 +378,92 @@ export async function readPublicWeb(url: string, transport: SourceTransport = de
 		summary: short(summary, 600),
 		...(published ? { published } : {}),
 	};
+}
+
+/** Validates a public HTTPS URL for bounded evidence verification (allows GitHub/arXiv/research hosts, blocks local/private/blocked hosts). */
+export function publicEvidenceUrl(value: string): URL {
+	const clean = value.split('#', 1)[0];
+	const url = inputURL(clean);
+	const host = url.hostname;
+	if (!host.includes('.') || /^[0-9.]+$/.test(host) || host.endsWith('.')
+		|| /(?:^|\.)(?:localhost|local|internal|test|invalid)$/.test(host)
+		|| isBlockedHost(host)) throw inputError();
+	return url;
+}
+
+/** Reads up to `maxBytes` from a public HTTPS evidence URL (DNS pinned to public IPv4, no credentials or proxy). Returns null on non-200 or unreadable content. */
+export async function boundedPublicText(
+	rawUrl: string,
+	options: TransportOptions & { accept?: string; maxBytes?: number } = {},
+): Promise<{ status: number; text: string; url: string } | null> {
+	let at: URL;
+	try { at = publicEvidenceUrl(rawUrl); } catch { return null; }
+	const maxBytes = Math.min(options.maxBytes ?? MAX_METADATA_BYTES, MAX_METADATA_BYTES);
+	const deadlineAt = Math.min(options.deadlineAt ?? Infinity, Date.now() + EVIDENCE_DEADLINE_MS);
+	const deadlineError = new RetrievalError('unavailable', 'The public evidence retrieval deadline expired.');
+	const remaining = deadlineAt - Date.now();
+	if (!Number.isFinite(remaining) || remaining <= 0) return null;
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(deadlineError), remaining);
+	const signal = controller.signal;
+	const connect = options.connect ?? nativeConnect;
+	const resolver = options.resolve4 ?? resolve4;
+	const checkDeadline = () => { if (signal.aborted || Date.now() >= deadlineAt) throw signal.reason ?? deadlineError; };
+	const accept = options.accept ?? 'text/plain, application/json, application/vnd.github+json, text/html;q=0.8';
+	try {
+		for (let redirects = 0; ; redirects++) {
+			checkDeadline();
+			const ips = await abortable(resolver(at.hostname), signal);
+			checkDeadline();
+			if (!ips.length || ips.length > 32 || !ips.every(isPublicIPv4)) return null;
+			const agent = new Agent({ keepAlive: false, maxSockets: 1, maxFreeSockets: 0, maxCachedSessions: 0, proxyEnv: {} as NodeJS.ProcessEnv });
+			try {
+				const response = await abortable(connect({
+					protocol: 'https:', hostname: at.hostname, servername: at.hostname, method: 'GET', port: 443, maxHeaderSize: 16_384,
+					path: `${at.pathname}${at.search}`, agent, family: 4, autoSelectFamily: false, rejectUnauthorized: true,
+					lookup: pinnedLookup(at.hostname, ips[0]),
+					headers: { Host: at.hostname, Accept: accept, 'Accept-Encoding': 'identity', 'User-Agent': 'delphi-evidence-verifier/1', Connection: 'close' },
+				}, signal), signal);
+				try {
+					checkDeadline();
+					if ([301, 302, 303, 307, 308].includes(response.status)) {
+						if (redirects >= MAX_REDIRECTS) return null;
+						const location = header(response.headers, 'location');
+						if (!location || location.length > 4096 || /[\\\u0000- \u007f]/.test(location)) return null;
+						try { at = publicEvidenceUrl(new URL(location, at).href); } catch { return null; }
+						continue;
+					}
+					if (response.status !== 200) return { status: response.status, text: '', url: at.href };
+					const encoding = header(response.headers, 'content-encoding').trim().toLowerCase();
+					if (encoding && encoding !== 'identity') return null;
+					const chunks: Uint8Array[] = [];
+					let length = 0;
+					const iterator = response.body[Symbol.asyncIterator]();
+					while (true) {
+						const chunk = await abortable(iterator.next(), signal);
+						checkDeadline();
+						if (chunk.done) break;
+						if (!(chunk.value instanceof Uint8Array)) return null;
+						const take = Math.min(chunk.value.byteLength, maxBytes - length);
+						if (take > 0) {
+							chunks.push(take === chunk.value.byteLength ? chunk.value : chunk.value.subarray(0, take));
+							length += take;
+						}
+						if (length >= maxBytes) break;
+					}
+					const body = new Uint8Array(length);
+					let offset = 0;
+					for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+					const text = new TextDecoder('utf-8', { fatal: false }).decode(body);
+					if (CREDENTIAL.test(text)) return null;
+					return { status: 200, text, url: at.href };
+				} finally { response.close?.(); }
+			} finally { agent.destroy(); }
+		}
+	} catch {
+		return null;
+	} finally {
+		clearTimeout(timer);
+		controller.abort(deadlineError);
+	}
 }

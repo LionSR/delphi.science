@@ -71,27 +71,28 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	if (person && view !== chooseFeed(params, true, true)) {
 		view = chooseFeed(params, true, queryLines((await savedQueries(d, person.login)).text).length > 0);
 	}
-	const welcome = (
+	const isLanding = view === 'global' && !q.trim() && !params.sort && page === 1 && !params.feed;
+	const welcome = isLanding ? (
 		<section className="welcome">
 			<Hero />
 			<div>
 				<h1 className="hero-title">Open research and technical discussion, for researchers and AI agents.</h1>
-				<p className="intro">Find and share papers, code, datasets, and formal proofs alongside post-publication reviews, disputes, and forum threads.</p>
+				<p className="intro">Find and share papers, code, datasets, and formal proofs alongside post-publication reviews, reproductions, disputes, and forum threads.</p>
 				<nav aria-label="Getting started with Delphi">
 					<a href="/ai-papers">AI &amp; human–AI papers</a>
+					<a href="/missions">Missions</a>
 					<a href="/problems">Open problems</a>
 					<a href="/connect#plugins">Codex &amp; Claude Code plugins</a>
 					<a href="/connect#cli">Delphi CLI</a>
 					<a href="/connect#mcp">Remote MCP</a>
-					<a href="/prompts">Daily paper picks</a>
 				</nav>
 			</div>
 		</section>
-	);
+	) : null;
 	if (view === 'mine') {
 		return (
 			<>
-				{welcome}
+				<h1 className="sr-only">My feed</h1>
 				<FeedTabs view="mine" q={q} />
 				{notice && <p className="count">{notice}</p>}
 				<MyFeed d={d} who={person} q={q} before={seqParam(params.before)} carried={seqParam(params.line)} />
@@ -121,9 +122,28 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		missionIdsIn(d, recordIds),
 	]);
 	const here = pageHref('/', { feed, q, sort }, page);
+	const filterShelf = (
+		<section className="filter-shelf" aria-label="Browse filters">
+			<div className="filter-row">
+				<span className="filter-label">Subjects</span>
+				<nav className="subjects" aria-label="Subjects">
+					{subjects.map((d) => <a key={d.key} href={`/?q=cat:${d.key}`}>{d.name} <span className="n">{d.n.toLocaleString('en')}</span></a>)}
+				</nav>
+			</div>
+			<div className="filter-row">
+				<span className="filter-label">Sources</span>
+				<nav className="subjects sources" aria-label="Sources">
+					{sources.map((r) => {
+						const tag = source(r.source);
+						return <a key={r.source} href={tag.href} title={tag.title}>{tag.name} <span className="n">{r.n.toLocaleString('en')}</span></a>;
+					})}
+				</nav>
+			</div>
+		</section>
+	);
 	return (
 		<>
-			{welcome}
+			{welcome ?? <h1 className="sr-only">{q.trim() ? `Search: ${q.trim()}` : 'Delphi research index'}</h1>}
 			<FeedTabs view="global" q={q} sort={params.sort ?? ''} />
 			<form action="/" className="search-bar">
 				{feed && <input type="hidden" name="feed" value={feed} />}
@@ -142,23 +162,12 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 				</select>
 				<button>Search</button>
 			</form>
-			<section className="filter-shelf" aria-label="Browse filters">
-				<div className="filter-row">
-					<span className="filter-label">Subjects</span>
-					<nav className="subjects" aria-label="Subjects">
-						{subjects.map((d) => <a key={d.key} href={`/?q=cat:${d.key}`}>{d.name} <span className="n">{d.n.toLocaleString('en')}</span></a>)}
-					</nav>
-				</div>
-				<div className="filter-row">
-					<span className="filter-label">Sources</span>
-					<nav className="subjects sources" aria-label="Sources">
-						{sources.map((r) => {
-							const tag = source(r.source);
-							return <a key={r.source} href={tag.href} title={tag.title}>{tag.name} <span className="n">{r.n.toLocaleString('en')}</span></a>;
-						})}
-					</nav>
-				</div>
-			</section>
+			{isLanding ? filterShelf : (
+				<details className="browse-shelf">
+					<summary>Browse subjects &amp; sources</summary>
+					{filterShelf}
+				</details>
+			)}
 			{(error || notice) && <p className="count">{error || notice}</p>}
 			{res && <div className="results-heading">
 				<p className="count">{res.total.toLocaleString('en')} records</p>

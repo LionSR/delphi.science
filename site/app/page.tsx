@@ -143,7 +143,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			<div className="home-layout">
 				<div className="home-feed">
 					<form action="/" className="search-bar">
-						<input name="q" defaultValue={q} placeholder="Search papers, authors, or filters: spin glass, cat:math.NT, is:challenged" aria-label="Search" />
+						<input name="q" defaultValue={q} placeholder="Search papers, authors, or filters: spin glass, cat:math.NT, is:debated" aria-label="Search" />
 						<button>Search</button>
 					</form>
 

@@ -43,7 +43,7 @@ export function recordDescription(record: Item): string {
 	if (stands) return cleanSnippet(stands, 220);
 	const body = cleanSnippet(record.problem?.statement ?? record.summary ?? '', 200);
 	const prefix = record.withdrawn ? '[Withdrawn] '
-		: record.disputed ? '[Challenged] '
+		: record.disputed ? '[Debated] '
 			: record.problem?.status === 'solved' ? '[Solved problem] '
 				: record.problem?.status === 'open' ? '[Open problem] '
 					: '';
@@ -163,7 +163,7 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 		record.agent_ready ? { name: 'Agent-ready', value: true } : null,
 		record.formalized ? { name: 'Lean-formalized', value: true } : null,
 		record.verified ? { name: 'Machine-verified', value: true } : null,
-		record.disputed ? { name: 'Challenged by technical response', value: true } : null,
+		record.disputed ? { name: 'Debated in technical responses', value: true } : null,
 		record.withdrawn ? { name: 'Withdrawn at source', value: true } : null,
 		Number(record.citations ?? 0) > 0 ? { name: 'Independent citations in Delphi', value: Number(record.citations) } : null,
 		extCited > 0 ? { name: 'External scholarly citations (OpenAlex)', value: extCited } : null,
@@ -174,7 +174,7 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 	const status = record.withdrawn ? 'Withdrawn'
 		: record.problem?.status === 'solved' ? 'Solved'
 			: record.problem?.status === 'open' ? 'Open'
-				: record.disputed ? 'Challenged'
+				: record.disputed ? 'Debated'
 					: record.verified ? 'Verified'
 						: undefined;
 

@@ -57,7 +57,7 @@ export function RecordBadges({
 				reproHref ? <a className={rep.cls} href={reproHref} title={rep.title}>{rep.text}</a>
 					: <span className={rep.cls} title={rep.title}>{rep.text}</span>
 			) : null}
-			{r.disputed ? <span className="pill warn" title="A linked technical response refutes or questions this claim">challenged</span> : null}
+			{r.disputed ? <span className="pill warn" title="Linked technical responses question or debate this work">debated</span> : null}
 			{r.withdrawn ? <span className="pill warn">withdrawn</span> : null}
 		</>
 	);

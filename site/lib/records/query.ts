@@ -233,7 +233,7 @@ export class Compiler {
 		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
 		if (f === 'is') {
 			const low = v.toLowerCase();
-			const flag = IS_FLAGS[low === 'challenged' ? 'disputed' : low];
+			const flag = IS_FLAGS[low === 'debated' || low === 'challenged' ? 'disputed' : low];
 			if (!flag) throw new QueryError(`unknown flag is:${v}`, `Use ${Object.keys(IS_FLAGS).map((k) => 'is:' + k).join(', ')}.`);
 			return flag[0];
 		}

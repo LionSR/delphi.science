@@ -43,7 +43,7 @@ function recordStatusLine(record: Record<string, unknown>): string {
 	if (record.origin === 'ai-generated') flags.push('AI-generated');
 	if (record.verified) flags.push('machine-checked');
 	else if (record.formalized) flags.push('Lean');
-	if (record.disputed) flags.push('challenged');
+	if (record.disputed) flags.push('debated');
 	if (record.withdrawn) flags.push('withdrawn');
 	const discussed = Number(record.discussed ?? 0);
 	if (discussed > 0) flags.push(`${discussed} ${discussed === 1 ? 'response' : 'responses'}`);

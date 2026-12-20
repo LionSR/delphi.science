@@ -56,7 +56,7 @@ test('paper structured data preserves AI provenance, organization links, respons
 	assert.equal(data['@type'], 'ScholarlyArticle');
 	assert.equal(data.url, `${SITE}/r/app/Human-AI`);
 	assert.equal(data.commentCount, 3);
-	assert.equal(data.creativeWorkStatus, 'Challenged');
+	assert.equal(data.creativeWorkStatus, 'Debated');
 	assert.equal(data.discussionUrl, `${SITE}/forum/12`);
 	assert.deepEqual(data.author.map((author) => author['@type']), ['Person', 'Organization']);
 	assert.equal('url' in data.author[0], false);

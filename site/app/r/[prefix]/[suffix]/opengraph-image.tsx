@@ -30,7 +30,7 @@ export default async function RecordOpenGraphImage({
 	if (record?.verified) badges.push({ label: 'Machine-checked', tone: 'accent' });
 	else if (record?.formalized) badges.push({ label: 'Lean formalized', tone: 'accent' });
 	if (record?.withdrawn) badges.push({ label: 'Withdrawn', tone: 'warn' });
-	if (record?.disputed) badges.push({ label: 'Challenged', tone: 'warn' });
+	if (record?.disputed) badges.push({ label: 'Debated', tone: 'warn' });
 	const citations = Number(record?.citations ?? 0);
 	if (citations > 0) badges.push({ label: `${citations.toLocaleString('en')} ${citations === 1 ? 'citation' : 'citations'}`, tone: 'accent' });
 	const discussed = Number(record?.discussed ?? 0);

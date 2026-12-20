@@ -11,13 +11,10 @@ import { date, SITE, tex, truncate } from '#lib/view.ts';
 export type FeedView = 'mine' | 'global';
 const EDITOR = `/${QUERIES_PATH}`;
 
-/** Which feed a request for the home page opens. A feed that is asked for is the one shown. With none asked for, a
- * link that carries a search, an order or a page opens the global list, so the same link shows everyone the same
- * thing; the bare home page opens My feed for a signed-in person who has saved queries, and the global list otherwise. */
-export function chooseFeed(params: { feed?: string; q?: string; sort?: string; page?: string }, signedIn: boolean, hasQueries: boolean): FeedView {
-	if (params.feed === 'mine' || params.feed === 'global') return params.feed;
-	if (params.q?.trim() || params.sort || params.page) return 'global';
-	return signedIn && hasQueries ? 'mine' : 'global';
+/** Which view a request for the home page opens. Bare `/` always opens the unified feed;
+ * `/?feed=mine` remains directly reachable for the saved-query unread activity log. */
+export function chooseFeed(params: { feed?: string; q?: string; sort?: string; page?: string }, _signedIn?: boolean, _hasQueries?: boolean): FeedView {
+	return params.feed === 'mine' ? 'mine' : 'global';
 }
 
 /** A ?before= or ?line= value as a seq, if it is one. */
@@ -53,20 +50,20 @@ function FeedSources({ queries }: { queries: string[] }) {
 }
 
 /** Nobody is signed in: My feed belongs to an account. */
-const SignInForFeed = () => h('p', { className: 'notice' }, 'My feed shows new records and discussions matching your saved queries. ',
-	h('a', { href: `/auth/github?next=${encodeURIComponent('/?feed=mine')}` }, 'Sign in with GitHub'), ' to see yours, or browse the ', h('a', { href: '/?feed=global' }, 'global feed'), '.');
+const SignInForFeed = () => h('p', { className: 'notice' }, 'This activity log shows new records and discussions matching your saved queries. ',
+	h('a', { href: `/auth/github?next=${encodeURIComponent('/?feed=mine')}` }, 'Sign in with GitHub'), ' to see yours, or ', h('a', { href: '/' }, 'browse the feed'), '.');
 
 /** Signed in, with no saved queries: say what one is and where to add it. */
 const NoQueries = () => h('div', { className: 'notice' },
 	h('p', null, h('strong', null, 'You have no saved queries yet.'), ' Add one topic or filter per line (such as ', h('code', null, 'cat:math.NT'), ', ', h('code', null, 'spin glass'), ', or ', h('code', null, 'to:@me'),
 		') to follow matching new records and discussions here or from your agent.'),
-	h('p', null, h('a', { href: EDITOR }, 'Add saved queries'), ' · ', h('a', { href: '/?feed=global' }, 'Global feed')));
+	h('p', null, h('a', { href: EDITOR }, 'Add saved queries'), ' · ', h('a', { href: '/' }, 'Back to feed')));
 
-/** Saved queries, and nothing matches. The global list is offered as a link, never shown in its place. */
+/** Saved queries, and nothing matches. The main feed is offered as a link, never shown in its place. */
 function NoMatches({ q, older }: { q: string; older: boolean }) {
 	return h('p', { className: 'notice' },
-		older ? 'Nothing older in your feed.' : q ? h(Fragment, null, 'Nothing in your feed matches ', h('code', { className: 'tex2jax_ignore' }, q), '.') : 'Nothing matches your saved queries yet.',
-		' ', q && !older ? h('a', { href: pageHref('/', { feed: 'global', q }) }, 'Search everything for it') : h('a', { href: EDITOR }, 'Edit your saved queries'), '.');
+		older ? 'Nothing older in your activity log.' : q ? h(Fragment, null, 'Nothing in your saved queries matches ', h('code', { className: 'tex2jax_ignore' }, q), '.') : 'Nothing matches your saved queries yet.',
+		' ', q && !older ? h('a', { href: pageHref('/', { q }) }, 'Search everything for it') : h('a', { href: EDITOR }, 'Edit your saved queries'), '.');
 }
 
 const KIND: Record<string, string> = { record: 'New record', question: 'Question', answer: 'Reply', comment: 'Comment', review: 'Review' };

@@ -17,9 +17,13 @@ export default async function Queries() {
 	const saved = await savedQueries(await db(), who.login);
 	return (
 		<article>
-			<p className="meta"><a href="/?feed=mine">My feed</a><a href="/?feed=global">Global feed</a></p>
+			<nav className="breadcrumbs" aria-label="Breadcrumb">
+				<a href="/">Feed</a>
+				<span aria-hidden="true">/</span>
+				<span aria-current="page">Saved queries</span>
+			</nav>
 			<h1>Saved queries</h1>
-			<p className="lead">Add one query per line. <a href="/?feed=mine">My feed</a> shows new records and discussions matching any line, newest first. Blank lines and lines starting with <code>#</code> are ignored.</p>
+			<p className="lead">Add one query per line. Saved queries appear as quick filters in your homepage sidebar and power your <a href="/?feed=mine">unread activity log</a>. Blank lines and lines starting with <code>#</code> are ignored.</p>
 			<QueriesForm text={saved.text} revision={saved.revision} max={MAX_QUERIES_TEXT} />
 			{saved.at && <p className="count">Last changed {date(saved.at)}.</p>}
 

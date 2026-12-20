@@ -17,4 +17,7 @@ test('homepage order exposes ranking and chronological choices and marks the act
 	assert.match(newest, /href="\/\?q=cat%3Amath.NT&amp;sort=stars">Most starred/);
 	assert.match(newest, /href="\/\?q=cat%3Amath.NT&amp;sort=newest" aria-current="page">Newest/);
 	assert.doesNotMatch(newest, /cursor=/, 'changing order starts at the first page');
+
+	const rel = renderToStaticMarkup(createElement(HomeOrder, { q: 'spin glass', sort: 'relevance' }));
+	assert.match(rel, /href="\/\?q=spin\+glass&amp;sort=relevance" aria-current="page">Relevance/);
 });

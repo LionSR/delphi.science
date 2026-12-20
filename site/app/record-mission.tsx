@@ -259,18 +259,28 @@ export function RecordReproductionCallout({
 	const compute = [top.compute, top.runtime].filter(Boolean).join(' · ');
 	const extraCount = reproductions.length - 1;
 	const libLink = shortLibraryLink(top);
+	const kicker = top.outcome === 'discrepancy'
+		? 'Numerical reproduction · discrepancy'
+		: top.outcome === 'failed'
+			? 'Numerical reproduction · failed'
+			: 'Numerical reproduction';
+	const leadPrefix = top.outcome === 'reproduced'
+		? 'Reproduced via'
+		: top.outcome === 'partial'
+			? 'Partially reproduced via'
+			: top.outcome === 'discrepancy'
+				? 'Discrepancy reported via'
+				: 'Reproduction attempt failed via';
 	return (
 		<section
 			id={hasLowerSection ? undefined : 'reproductions'}
 			className={isWarn ? 'reception is-warn' : 'reception'}
 			aria-label="Numerical reproduction summary"
 		>
-			<p className="reception-kicker">
-				{isWarn ? 'Numerical reproduction · discrepancy' : 'Numerical reproduction'}
-			</p>
+			<p className="reception-kicker">{kicker}</p>
 			<div className="repro-callout-head">
 				<p>
-					Reproduced via <strong>{libLink ?? 'community report'}</strong>
+					{leadPrefix} <strong>{libLink ?? 'community report'}</strong>
 					{extraCount > 0 ? ` (+${extraCount} more ${extraCount === 1 ? 'report' : 'reports'})` : ''}
 				</p>
 				<span className="repro-badges">

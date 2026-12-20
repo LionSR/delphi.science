@@ -48,7 +48,7 @@ export type ReproductionSummary = {
 	discrepancy: number;
 	failed: number;
 	verified: number;
-	libraries?: Array<{ id: string; label: string }>;
+	libraries?: Array<{ id: string; label: string; outcomes: ReproductionReport['outcome'][] }>;
 };
 
 export type PaperMissionTask = {
@@ -150,7 +150,7 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 	if (!ids.length) return map;
 	const { rows } = await db.query<{
 		target_id: string; total: number; reproduced: number; partial: number; discrepancy: number; failed: number; verified: number;
-		libs: Array<{ id: string | null; title: string | null }>;
+		libs: Array<{ id: string | null; title: string | null; outcome: ReproductionReport['outcome'] }>;
 	}>(
 		`SELECT rep.target_id,
 		        count(*)::int AS total,
@@ -160,7 +160,7 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		        count(*) FILTER (WHERE rep.outcome = 'failed')::int AS failed,
 		        count(*) FILTER (WHERE rep.verified)::int AS verified,
 		        jsonb_agg(
-		          jsonb_build_object('id', coalesce(rep.library_id, rep.source_record_id), 'title', lr.title)
+		          jsonb_build_object('id', coalesce(rep.library_id, rep.source_record_id), 'title', lr.title, 'outcome', rep.outcome)
 		          ORDER BY ${REPRODUCTION_ORDER_SQL}, rep.id DESC
 		        ) AS libs
 		 FROM open_index.reproductions rep
@@ -170,12 +170,17 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		[ids],
 	);
 	for (const r of rows) {
-		const libraries: Array<{ id: string; label: string }> = [];
-		const seen = new Set<string>();
+		const libraries: Array<{ id: string; label: string; outcomes: ReproductionReport['outcome'][] }> = [];
+		const byId = new Map<string, { id: string; label: string; outcomes: ReproductionReport['outcome'][] }>();
 		for (const item of Array.isArray(r.libs) ? r.libs : []) {
-			if (!item?.id || seen.has(item.id)) continue;
-			seen.add(item.id);
-			libraries.push({ id: item.id, label: shortLibraryLabel(item.title, item.id) });
+			if (!item?.id) continue;
+			let entry = byId.get(item.id);
+			if (!entry) {
+				entry = { id: item.id, label: shortLibraryLabel(item.title, item.id), outcomes: [] };
+				byId.set(item.id, entry);
+				libraries.push(entry);
+			}
+			if (item.outcome && !entry.outcomes.includes(item.outcome)) entry.outcomes.push(item.outcome);
 		}
 		map.set(r.target_id, {
 			total: Number(r.total), reproduced: Number(r.reproduced), partial: Number(r.partial),
@@ -188,15 +193,24 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 
 /** Finds open mission tasks targeting a specific Delphi record ID (attached to the paper's record page). */
 export async function missionTasksForRecord(db: Db, recordId: string): Promise<PaperMissionTask[]> {
+	const needle = recordId.trim().toLowerCase();
+	if (!needle) return [];
 	const { rows } = await db.query<{ id: string; title: string; mission: MissionData }>(
 		`SELECT r.id, r.title, r.record->'mission' AS mission
 		 FROM open_index.records r
 		 WHERE NOT r.gone AND r.record ? 'mission'
+		   AND EXISTS (
+		     SELECT 1
+		     FROM jsonb_array_elements(
+		       CASE WHEN jsonb_typeof(r.record->'mission'->'tasks') = 'array' THEN r.record->'mission'->'tasks' ELSE '[]'::jsonb END
+		     ) elem
+		     WHERE lower(trim(coalesce(elem->>'paper', ''))) = $1
+		   )
 		 ORDER BY r.citations_count DESC, r.published DESC NULLS LAST, r.id
 		 LIMIT 50`,
+		[needle],
 	);
 	const matchedMissions: Array<{ row: { id: string; title: string; mission: MissionData }; tasks: MissionTask[] }> = [];
-	const needle = recordId.trim().toLowerCase();
 	for (const row of rows) {
 		const tasks = (row.mission?.tasks ?? []).filter((t) => (t.paper ?? '').trim().toLowerCase() === needle);
 		if (tasks.length) matchedMissions.push({ row, tasks });

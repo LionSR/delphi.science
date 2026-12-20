@@ -65,13 +65,18 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		mission?.tasks?.length ? forumClaimsByRecordIds(d, [id]) : Promise.resolve(new Map()),
 	]);
 	const missionTopics = missionClaimsMap.get(id) ?? [];
-	const reproLibs: Array<{ id: string; label: string }> = [];
-	const seenLib = new Set<string>();
+	const reproLibs: Array<{ id: string; label: string; outcomes: typeof reproductions[number]['outcome'][] }> = [];
+	const reproLibById = new Map<string, { id: string; label: string; outcomes: typeof reproductions[number]['outcome'][] }>();
 	for (const x of reproductions) {
 		const lid = x.library_id || x.source_record_id;
-		if (!lid || seenLib.has(lid)) continue;
-		seenLib.add(lid);
-		reproLibs.push({ id: lid, label: shortLibraryLabel(x.library_title || x.source_title, lid) });
+		if (!lid) continue;
+		let entry = reproLibById.get(lid);
+		if (!entry) {
+			entry = { id: lid, label: shortLibraryLabel(x.library_title || x.source_title, lid), outcomes: [] };
+			reproLibById.set(lid, entry);
+			reproLibs.push(entry);
+		}
+		if (!entry.outcomes.includes(x.outcome)) entry.outcomes.push(x.outcome);
 	}
 	const reproSummary = reproductions.length ? {
 		total: reproductions.length,

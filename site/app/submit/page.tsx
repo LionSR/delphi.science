@@ -37,12 +37,26 @@ Compute: 1x A100
 Runtime: 12m
 EOF`;
 
-type SubmitParams = Promise<{ tab?: string; target?: string; citing?: string; notice?: string }>;
+type SubmitParams = Promise<{
+	tab?: string; target?: string; citing?: string; notice?: string;
+	relation?: string; outcome?: string; evidence?: string; coverage?: string;
+	compute?: string; runtime?: string; discrepancy?: string; note?: string;
+}>;
 
 export default async function Submit({ searchParams }: { searchParams: SubmitParams }) {
-	const { tab: rawTab, target = '', citing = '', notice } = await searchParams;
+	const {
+		tab: rawTab, target = '', citing = '', notice,
+		relation = '', outcome, evidence = '', coverage = '',
+		compute = '', runtime = '', discrepancy = '', note = '',
+	} = await searchParams;
 	const tab = rawTab === 'report' || rawTab === 'mission' ? rawTab : 'work';
 	const who = await me();
+	const reportRelation = (CITATION_RELATIONS as readonly string[]).includes(relation) ? relation : 'reproduces';
+	const reportOutcome = outcome === '' ? '' : outcome && (REPRODUCTION_OUTCOMES as readonly string[]).includes(outcome) ? outcome : 'reproduced';
+	const reportBackParams = new URLSearchParams({ tab: 'report' });
+	if (target) reportBackParams.set('target', target);
+	if (citing) reportBackParams.set('citing', citing);
+	const reportBack = `/submit?${reportBackParams.toString()}`;
 
 	return (
 		<article className="submit-page">
@@ -94,57 +108,64 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 						Attach a numerical reproduction, discrepancy, software/Lean dependency, or citation directly to an indexed paper.
 						When <strong>Evidence URL</strong> is a merged PR, committed file, or mission page on the citing repository that names the target paper’s arXiv ID, DOI, or URL, Delphi verifies and attaches it immediately.
 					</p>
-					<form action={submitCitationProposal} className="proposal-form submit-report-form">
-						<input type="hidden" name="back" value="/submit?tab=report" />
-						<div className="profile-edit-grid">
-							<label>
-								Target record ID
-								<input name="cited_id" required defaultValue={target} placeholder="e.g. arxiv/1707.05902" />
-							</label>
-							<label>
-								Citing library or paper ID
-								<input name="citing_id" required defaultValue={citing} placeholder="e.g. github/LionSR__gaussianx" />
-							</label>
-							<label>
-								Relation
-								<select name="relation" defaultValue="reproduces">
-									{CITATION_RELATIONS.map((rel) => <option key={rel} value={rel}>{rel}</option>)}
-								</select>
-							</label>
-							<label>
-								Reproduction outcome
-								<select name="outcome" defaultValue="reproduced">
-									<option value="">(not a reproduction)</option>
-									{REPRODUCTION_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
-								</select>
-							</label>
-							<label className="full">
-								Evidence URL (merged PR, committed file, or benchmark report on the citing repo)
-								<input name="evidence_url" type="url" placeholder="https://github.com/owner/repo/blob/main/docs/benchmarks/paper.yml or /pull/123" />
-							</label>
-							<label>
-								Coverage
-								<input name="coverage" placeholder="e.g. Figs. 1–6, Table I" />
-							</label>
-							<label>
-								Compute &amp; hardware
-								<input name="compute" placeholder="e.g. 1x A100, float64" />
-							</label>
-							<label>
-								Runtime
-								<input name="runtime" placeholder="e.g. 12m" />
-							</label>
-							<label>
-								Discrepancy / errata
-								<input name="discrepancy" placeholder="Optional: sign mismatch, window sensitivity, convergence gap" />
-							</label>
-							<label className="full">
-								Supporting note
-								<textarea name="note" rows={2} placeholder="Brief technical summary of what was checked or cited." />
-							</label>
+					{who ? (
+						<form action={submitCitationProposal} className="proposal-form submit-report-form">
+							<input type="hidden" name="back" value="/submit?tab=report" />
+							<div className="profile-edit-grid">
+								<label>
+									Target record ID
+									<input name="cited_id" required defaultValue={target} placeholder="e.g. arxiv/1707.05902" />
+								</label>
+								<label>
+									Citing library or paper ID
+									<input name="citing_id" required defaultValue={citing} placeholder="e.g. github/LionSR__gaussianx" />
+								</label>
+								<label>
+									Relation
+									<select name="relation" defaultValue={reportRelation}>
+										{CITATION_RELATIONS.map((rel) => <option key={rel} value={rel}>{rel}</option>)}
+									</select>
+								</label>
+								<label>
+									Reproduction outcome
+									<select name="outcome" defaultValue={reportOutcome}>
+										<option value="">(not a reproduction)</option>
+										{REPRODUCTION_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
+									</select>
+								</label>
+								<label className="full">
+									Evidence URL (merged PR, committed file, or benchmark report on the citing repo)
+									<input name="evidence_url" type="url" defaultValue={evidence} placeholder="https://github.com/owner/repo/blob/main/docs/benchmarks/paper.yml or /pull/123" />
+								</label>
+								<label>
+									Coverage
+									<input name="coverage" defaultValue={coverage} placeholder="e.g. Figs. 1–6, Table I" />
+								</label>
+								<label>
+									Compute &amp; hardware
+									<input name="compute" defaultValue={compute} placeholder="e.g. 1x A100, float64" />
+								</label>
+								<label>
+									Runtime
+									<input name="runtime" defaultValue={runtime} placeholder="e.g. 12m" />
+								</label>
+								<label>
+									Discrepancy / errata
+									<input name="discrepancy" defaultValue={discrepancy} placeholder="Optional: sign mismatch, window sensitivity, convergence gap" />
+								</label>
+								<label className="full">
+									Supporting note
+									<textarea name="note" rows={2} defaultValue={note} placeholder="Brief technical summary of what was checked or cited." />
+								</label>
+							</div>
+							<button className="btn-primary">Submit &amp; verify</button>
+						</form>
+					) : (
+						<div className="submit-signin">
+							<p>Sign in with GitHub to attach a reproduction, discrepancy, or citation through the web form.</p>
+							<a className="btn-primary" href={`/auth/github?next=${encodeURIComponent(reportBack)}`}>Sign in with GitHub</a>
 						</div>
-						<button className="btn-primary">{who ? 'Submit & verify' : 'Sign in to submit'}</button>
-					</form>
+					)}
 					<details className="mission-disclosure">
 						<summary>
 							<span>Submit from CLI or MCP</span>

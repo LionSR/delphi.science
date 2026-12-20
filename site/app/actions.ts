@@ -243,13 +243,43 @@ export async function saveQueries(previous: QueriesFormState, form: FormData): P
 	return state;
 }
 
+function submitReportDraftUrl(back: string, form: FormData, notice?: string): string {
+	const base = back.split('?')[0];
+	if (base !== '/submit') {
+		return notice ? `${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(notice)}` : back;
+	}
+	const params = new URLSearchParams({ tab: 'report' });
+	const fields: Array<[string, string, number]> = [
+		['target', text(form, 'cited_id').trim(), 120],
+		['citing', text(form, 'citing_id').trim(), 120],
+		['relation', text(form, 'relation', 'reproduces').trim(), 40],
+		['outcome', text(form, 'outcome').trim(), 40],
+		['evidence', text(form, 'evidence_url').trim(), 300],
+		['coverage', text(form, 'coverage').trim(), 120],
+		['compute', text(form, 'compute').trim(), 120],
+		['runtime', text(form, 'runtime').trim(), 80],
+		['discrepancy', text(form, 'discrepancy').trim(), 240],
+		['note', text(form, 'note').trim(), 320],
+	];
+	for (const [k, v, cap] of fields) {
+		if (!v && k !== 'outcome') continue;
+		const trimmed = v.slice(0, cap);
+		const probe = new URLSearchParams(params);
+		probe.set(k, trimmed);
+		if (probe.toString().length <= 1400) params.set(k, trimmed);
+	}
+	if (notice) params.set('notice', notice);
+	return `/submit?${params.toString()}`;
+}
+
 /** Proposes a citation, software/Lean dependency, or structured reproduction on a record page or /submit. */
 export async function submitCitationProposal(form: FormData) {
 	const citedId = text(form, 'cited_id').trim();
 	const rawBack = safeNext(form.get('back'));
 	const back = rawBack || (citedId ? recordPath(citedId) : '/submit?tab=report');
-	const who = await signedIn(back);
+	const who = await signedIn(submitReportDraftUrl(back, form));
 	let notice = '';
+	let failed = false;
 	try {
 		const res = await proposeCitation(await db(), citedId, {
 			citing_id: text(form, 'citing_id'),
@@ -267,7 +297,11 @@ export async function submitCitationProposal(form: FormData) {
 		notice = res.message;
 	} catch (e) {
 		if (!(e instanceof QueryError)) throw e;
+		failed = true;
 		notice = `${e.message} ${e.fix}`.trim();
+	}
+	if (failed && back.split('?')[0] === '/submit') {
+		redirect(submitReportDraftUrl(back, form, notice));
 	}
 	const hash = back.startsWith('/r/') ? '#citations' : '';
 	redirect(`${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(notice)}${hash}`);

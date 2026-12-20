@@ -3,18 +3,40 @@ import type { Item } from '#lib/api/schema.ts';
 import type { ReproductionSummary } from '#lib/records/missions.ts';
 import { recordPath } from '#lib/view.ts';
 
+function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text: string; title: string } | null {
+	if (!repro) return null;
+	const libs = repro.libraries ?? [];
+	const via = libs.length === 1 ? ` · via ${libs[0].label}` : libs.length > 1 ? ` · via ${libs[0].label} +${libs.length - 1}` : '';
+	if (repro.discrepancy > 0) {
+		return { cls: 'pill warn', text: `discrepancy${via}`, title: `Numerical discrepancy reported${via ? ` (${via.slice(3)})` : ''}` };
+	}
+	if (repro.reproduced > 0) {
+		return { cls: 'pill accent', text: `reproduced${via}`, title: `Reproduced${via ? ` (${via.slice(3)})` : ''}` };
+	}
+	if (repro.partial > 0) {
+		return { cls: 'pill muted', text: `partial repro${via}`, title: `Partial reproduction${via ? ` (${via.slice(3)})` : ''}` };
+	}
+	if (repro.failed > 0) {
+		return { cls: 'pill warn', text: `failed repro${via}`, title: `Failed reproduction attempt${via ? ` (${via.slice(3)})` : ''}` };
+	}
+	return null;
+}
+
 export function RecordBadges({
 	record: r,
 	repro,
+	reproHref,
 	isMission,
 }: {
 	record: Record<string, unknown>;
 	repro?: ReproductionSummary;
+	reproHref?: string;
 	isMission?: boolean;
 }) {
 	const problem = r.problem as Item['problem'];
 	const solution = (r.discussion as Item['discussion'] | undefined)?.find((d) => d.stance === 'solves');
 	const solutionHref = solution?.record ? recordPath(solution.record) : solution?.url;
+	const rep = reproBadge(repro);
 	return (
 		<>
 			{problem?.claimed_solved ? <span className="pill warn">claimed solved</span> : problem?.status === 'solved' ? solutionHref ? <a className="pill accent" href={solutionHref} title={solution?.title ? `Solution: ${solution.title}` : 'Open solution'}>Solved!</a> : <span className="pill accent">Solved!</span> : problem?.status ? <span className="pill">{problem.status} problem</span> : problem ? <span className="pill muted">problem</span> : null}
@@ -22,9 +44,10 @@ export function RecordBadges({
 			{(isMission || Boolean(r.mission)) && <span className="pill accent">mission</span>}
 			{r.origin === 'ai-generated' && <span className="pill muted">AI-generated</span>}
 			{r.verified ? <span className="pill accent">machine-checked</span> : r.formalized ? <span className="pill accent">Lean</span> : null}
-			{repro && repro.discrepancy > 0 ? <span className="pill warn">discrepancy</span>
-				: repro && repro.reproduced > 0 ? <span className="pill accent">reproduced</span>
-					: repro && repro.partial > 0 ? <span className="pill muted">partial repro</span> : null}
+			{rep ? (
+				reproHref ? <a className={rep.cls} href={reproHref} title={rep.title}>{rep.text}</a>
+					: <span className={rep.cls} title={rep.title}>{rep.text}</span>
+			) : null}
 			{r.disputed ? <span className="pill warn">disputed</span> : null}
 			{r.withdrawn ? <span className="pill warn">withdrawn</span> : null}
 		</>

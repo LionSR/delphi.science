@@ -12,7 +12,7 @@ import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
 import { citationsOf, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
-import { forumClaimsByRecordIds, type MissionData } from '#lib/records/missions.ts';
+import { forumClaimsByRecordIds, missionTasksForRecord, shortLibraryLabel, type MissionData } from '#lib/records/missions.ts';
 import { recordAuthorLinks } from '#lib/records/authors.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
@@ -25,7 +25,7 @@ import { RecordAuthors } from '#app/record-authors.tsx';
 import { RecordMetrics } from '#app/record-metrics.tsx';
 import { CitesAiInline, RecordCitationsSection } from '#app/record-citations.tsx';
 import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
-import { RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
+import { RecordMissionSection, RecordReproductionCallout, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
@@ -50,11 +50,12 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const d = await db();
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
-	const [thread, voters, who, shared, asked, citData, libRepros, bylines] = await Promise.all([
+	const [thread, voters, who, shared, asked, citData, libRepros, bylines, paperTasks] = await Promise.all([
 		comments(d, id), votes(d, id), me(), artifacts(d, id), topicsNaming(d, id),
 		citationsOf(d, id, csort, (r.external_citations as ExternalCitations | null | undefined) ?? null),
 		r.source === 'github' || r.source === 'app' ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		recordAuthorLinks(d, [id]),
+		missionTasksForRecord(d, id),
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
 	const mission = r.mission as MissionData | undefined;
@@ -64,6 +65,14 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		mission?.tasks?.length ? forumClaimsByRecordIds(d, [id]) : Promise.resolve(new Map()),
 	]);
 	const missionTopics = missionClaimsMap.get(id) ?? [];
+	const reproLibs: Array<{ id: string; label: string }> = [];
+	const seenLib = new Set<string>();
+	for (const x of reproductions) {
+		const lid = x.library_id || x.source_record_id;
+		if (!lid || seenLib.has(lid)) continue;
+		seenLib.add(lid);
+		reproLibs.push({ id: lid, label: shortLibraryLabel(x.library_title || x.source_title, lid) });
+	}
 	const reproSummary = reproductions.length ? {
 		total: reproductions.length,
 		reproduced: reproductions.filter((x) => x.outcome === 'reproduced').length,
@@ -71,6 +80,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		discrepancy: reproductions.filter((x) => x.outcome === 'discrepancy').length,
 		failed: reproductions.filter((x) => x.outcome === 'failed').length,
 		verified: reproductions.filter((x) => x.verified).length,
+		...(reproLibs.length ? { libraries: reproLibs } : {}),
 	} : undefined;
 	// A new space's form, filled in to say what it works on: the record's id in its description is the only tie between them.
 	const workOn = `/ws?${new URLSearchParams({ title: String(r.title), about: `Working on [${id}](${recordPath(id)}).` })}#open`;
@@ -125,7 +135,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<code>{id}</code>
 					{r.published ? <time dateTime={String(r.published)}>{date(r.published)}</time> : null}
 					{r.subject ? <code>{String(r.subject)}</code> : null}
-					<RecordBadges record={r} repro={reproSummary} />
+					<RecordBadges record={r} repro={reproSummary} reproHref="#reproductions" />
 					<span>{tally(Number(r.citations ?? 0) > 0 ? { ...r, citations: 0 } : r)}</span>
 					{reactions.filter(([k]) => k !== 'up' && k !== 'down').map(([k, n]) => <span key={k}>{k} {n}</span>)}
 				</p>
@@ -141,6 +151,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					</p>
 				</section>
 			)}
+			<RecordReproductionCallout reproductions={reproductions} openTasks={paperTasks} />
 			<div className="record-actions">
 				<RecordMetrics
 					stars={Number(r.stars ?? 0)}
@@ -208,7 +219,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			{r.problem ? <p className="count">To work on this problem privately first, <a href={workOn}>open a private space</a>.</p> : null}
 
 			<RecordMissionSection id={id} record={r} libRepros={libRepros} missionTopics={missionTopics} />
-			<RecordReproductionsSection reproductions={reproductions} />
+			<RecordReproductionsSection reproductions={reproductions} openTasks={paperTasks} />
 			<RecordCitationsSection id={id} back={back} citData={citData} sort={csort} />
 
 			<SharedFiles artifacts={shared} />

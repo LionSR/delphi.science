@@ -48,7 +48,29 @@ export type ReproductionSummary = {
 	discrepancy: number;
 	failed: number;
 	verified: number;
+	libraries?: Array<{ id: string; label: string }>;
 };
+
+export type PaperMissionTask = {
+	mission_id: string;
+	mission_title: string;
+	forum_topic?: number;
+	skill?: string;
+	task: MissionTask;
+	claims: ForumClaim[];
+};
+
+/** Compact display name for a reproducing library/repository (e.g. "gaussianx: Variational ..." -> "gaussianx"). */
+export function shortLibraryLabel(title: string | null | undefined, id: string | null | undefined): string {
+	const raw = (title || '').trim();
+	if (raw) {
+		const colon = raw.indexOf(':');
+		return colon > 0 && colon <= 40 ? raw.slice(0, colon).trim() : raw.slice(0, 40);
+	}
+	const fallback = (id || '').trim();
+	if (fallback.startsWith('github/')) return fallback.slice(7).split('__').slice(1).join('__') || fallback.slice(7);
+	return fallback;
+}
 
 export type ForumClaim = {
 	id: number;
@@ -122,32 +144,81 @@ export function claimTaskHref(missionId: string, task: { id: string; title?: str
 	return `/forum?${new URLSearchParams({ section: 'reproduction', title, body })}#start-topic`;
 }
 
-/** Summarizes structured reproduction outcomes per target record ID (for card & header status badges). */
+/** Summarizes structured reproduction outcomes and primary reproducing libraries per target record ID (for card & header badges). */
 export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<Map<string, ReproductionSummary>> {
 	const map = new Map<string, ReproductionSummary>();
 	if (!ids.length) return map;
 	const { rows } = await db.query<{
 		target_id: string; total: number; reproduced: number; partial: number; discrepancy: number; failed: number; verified: number;
+		libs: Array<{ id: string | null; title: string | null }>;
 	}>(
-		`SELECT target_id,
+		`SELECT rep.target_id,
 		        count(*)::int AS total,
-		        count(*) FILTER (WHERE outcome = 'reproduced')::int AS reproduced,
-		        count(*) FILTER (WHERE outcome = 'partial')::int AS partial,
-		        count(*) FILTER (WHERE outcome = 'discrepancy')::int AS discrepancy,
-		        count(*) FILTER (WHERE outcome = 'failed')::int AS failed,
-		        count(*) FILTER (WHERE verified)::int AS verified
-		 FROM open_index.reproductions
-		 WHERE target_id = ANY($1)
-		 GROUP BY target_id`,
+		        count(*) FILTER (WHERE rep.outcome = 'reproduced')::int AS reproduced,
+		        count(*) FILTER (WHERE rep.outcome = 'partial')::int AS partial,
+		        count(*) FILTER (WHERE rep.outcome = 'discrepancy')::int AS discrepancy,
+		        count(*) FILTER (WHERE rep.outcome = 'failed')::int AS failed,
+		        count(*) FILTER (WHERE rep.verified)::int AS verified,
+		        jsonb_agg(
+		          jsonb_build_object('id', coalesce(rep.library_id, rep.source_record_id), 'title', lr.title)
+		          ORDER BY ${REPRODUCTION_ORDER_SQL}, rep.id DESC
+		        ) AS libs
+		 FROM open_index.reproductions rep
+		 LEFT JOIN open_index.records lr ON lr.id = coalesce(rep.library_id, rep.source_record_id)
+		 WHERE rep.target_id = ANY($1)
+		 GROUP BY rep.target_id`,
 		[ids],
 	);
 	for (const r of rows) {
+		const libraries: Array<{ id: string; label: string }> = [];
+		const seen = new Set<string>();
+		for (const item of Array.isArray(r.libs) ? r.libs : []) {
+			if (!item?.id || seen.has(item.id)) continue;
+			seen.add(item.id);
+			libraries.push({ id: item.id, label: shortLibraryLabel(item.title, item.id) });
+		}
 		map.set(r.target_id, {
 			total: Number(r.total), reproduced: Number(r.reproduced), partial: Number(r.partial),
 			discrepancy: Number(r.discrepancy), failed: Number(r.failed), verified: Number(r.verified),
+			...(libraries.length ? { libraries } : {}),
 		});
 	}
 	return map;
+}
+
+/** Finds open mission tasks targeting a specific Delphi record ID (attached to the paper's record page). */
+export async function missionTasksForRecord(db: Db, recordId: string): Promise<PaperMissionTask[]> {
+	const { rows } = await db.query<{ id: string; title: string; mission: MissionData }>(
+		`SELECT r.id, r.title, r.record->'mission' AS mission
+		 FROM open_index.records r
+		 WHERE NOT r.gone AND r.record ? 'mission'
+		 ORDER BY r.citations_count DESC, r.published DESC NULLS LAST, r.id
+		 LIMIT 50`,
+	);
+	const matchedMissions: Array<{ row: { id: string; title: string; mission: MissionData }; tasks: MissionTask[] }> = [];
+	const needle = recordId.trim().toLowerCase();
+	for (const row of rows) {
+		const tasks = (row.mission?.tasks ?? []).filter((t) => (t.paper ?? '').trim().toLowerCase() === needle);
+		if (tasks.length) matchedMissions.push({ row, tasks });
+	}
+	if (!matchedMissions.length) return [];
+	const claimsByMission = await forumClaimsByRecordIds(db, matchedMissions.map((m) => m.row.id));
+	const out: PaperMissionTask[] = [];
+	for (const { row, tasks } of matchedMissions) {
+		const topics = claimsByMission.get(row.id) ?? [];
+		const mTitle = shortLibraryLabel(row.mission?.title || row.title, row.id);
+		for (const task of tasks) {
+			out.push({
+				mission_id: row.id,
+				mission_title: mTitle,
+				forum_topic: row.mission?.forum_topic,
+				skill: row.mission?.skill,
+				task,
+				claims: matchTaskClaims(task.id, topics, row.mission?.forum_topic).map(({ body: _body, ...rest }) => rest),
+			});
+		}
+	}
+	return out;
 }
 
 /** Returns the subset of record IDs that declare an active mission (avoids inflating COMPACT search JSON). */

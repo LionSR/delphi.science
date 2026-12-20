@@ -84,9 +84,16 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 											<span className="author-tag">org</span>
 										)}
 									</div>
-									<p className="author-source-line">
-										{sources.map(([src, count], index) => <span key={src}>{index > 0 && ' · '}{source(src).name} <span className="n">{n(count)}</span></span>)}
-									</p>
+									{sources.length > 0 && (
+										<p className="author-source-line">
+											{sources.map(([src, count], index) => (
+												<span key={src}>
+													{index === 0 ? 'Cited by ' : '· '}
+													{source(src).name} <span className="n">{n(count)}</span>
+												</span>
+											))}
+										</p>
+									)}
 								</div>
 								<dl className="author-row-metrics">
 									<div><dt>AI citations</dt><dd>{n(person.citations)}</dd></div>

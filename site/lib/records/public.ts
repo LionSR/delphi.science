@@ -36,13 +36,13 @@ export const publicAuthorDirectory = cachedPublic(
 );
 
 const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v1', 300, AUTHORS,
+	'public-author-profile-v2', 300, AUTHORS,
 	async (key: string, source: string) => authorProfile(await db(), key, source),
 );
 export const publicAuthorProfile = (key: string, source = '') => cachedAuthorProfile(key, source);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v1', 300, AUTHORS,
+	'public-author-profile-sources-v2', 300, AUTHORS,
 	async (key: string, source: string) => authorProfileWithSources(await db(), key, source),
 );
 export const publicAuthorProfileWithSources = (key: string, source = '') => cachedAuthorProfileWithSources(key, source);

@@ -31,30 +31,55 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	};
 }
 
-function CitationChart({ yearly }: { yearly: Record<number, number> }) {
-	const entries = Object.entries(yearly).map(([year, count]) => ({ year: Number(year), count })).sort((a, b) => a.year - b.year);
-	if (!entries.length) return <p className="count">The independent AI citations to these works do not have citation dates yet.</p>;
-	const lastYear = entries.at(-1)!.year;
-	const firstYear = Math.max(entries[0].year, lastYear - 7);
-	const years = Array.from({ length: lastYear - firstYear + 1 }, (_, index) => ({
-		year: firstYear + index,
-		count: yearly[firstYear + index] ?? 0,
-	}));
-	const max = Math.max(...years.map((item) => item.count), 1);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+function CitationChart({ monthly }: { monthly: Record<string, number> }) {
+	const parsed = Object.entries(monthly)
+		.map(([ym, count]) => {
+			const m = /^(\d{4})-(\d{2})$/.exec(ym);
+			if (!m) return null;
+			const year = Number(m[1]), month = Number(m[2]) - 1;
+			if (month < 0 || month > 11) return null;
+			return { ym, idx: year * 12 + month, year, month, count };
+		})
+		.filter((x): x is NonNullable<typeof x> => x !== null)
+		.sort((a, b) => a.idx - b.idx);
+	if (!parsed.length) return <p className="count">The independent AI citations to these works do not have citation dates yet.</p>;
+
+	const lastIdx = parsed.at(-1)!.idx;
+	const firstIdx = Math.max(parsed[0].idx, lastIdx - 11);
+	const earlierCount = parsed.filter((item) => item.idx < firstIdx).reduce((sum, item) => sum + item.count, 0);
+	const months = Array.from({ length: lastIdx - firstIdx + 1 }, (_, offset) => {
+		const idx = firstIdx + offset;
+		const year = Math.floor(idx / 12);
+		const month = idx % 12;
+		const ym = `${year}-${String(month + 1).padStart(2, '0')}`;
+		const showYear = offset === 0 || month === 0;
+		return {
+			ym,
+			label: showYear ? `${MONTHS[month]} ’${String(year).slice(-2)}` : MONTHS[month],
+			fullLabel: `${MONTHS[month]} ${year}`,
+			count: monthly[ym] ?? 0,
+		};
+	});
+	const max = Math.max(...months.map((item) => item.count), 1);
 	return (
 		<figure className="citation-chart">
-			<ul className="citation-bars" aria-label="Independent AI citations by year">
-				{years.map((item) => (
-					<li key={item.year}>
-						<span className="citation-bar-value">{n(item.count)}</span>
+			<ul className="citation-bars" aria-label="Independent AI citations by month">
+				{months.map((item) => (
+					<li key={item.ym} title={`${item.fullLabel}: ${n(item.count)} ${item.count === 1 ? 'citation' : 'citations'}`}>
+						<span className={`citation-bar-value${item.count ? '' : ' is-zero'}`}>{n(item.count)}</span>
 						<span className="citation-bar-track" aria-hidden="true">
 							<span className="citation-bar" style={{ height: `${item.count ? Math.max(8, item.count / max * 100) : 0}%` }} />
 						</span>
-						<span className="citation-bar-label">{item.year}</span>
+						<span className="citation-bar-label">{item.label}</span>
 					</li>
 				))}
 			</ul>
-			<figcaption>Independent AI citations by citing work’s publication year.</figcaption>
+			<figcaption>
+				Independent AI citations by citing work’s publication month
+				{earlierCount > 0 ? ` (last ${months.length} months; ${n(earlierCount)} earlier).` : '.'}
+			</figcaption>
 		</figure>
 	);
 }
@@ -101,7 +126,7 @@ export default async function Author({ params, searchParams }: Context) {
 					<div><dt>i10-index</dt><dd>{n(person.i10Index)}</dd></div>
 					<div><dt>Cited works</dt><dd>{n(person.workCount)}</dd></div>
 				</dl>
-				<CitationChart yearly={person.yearly} />
+				<CitationChart monthly={person.monthly} />
 				<nav className="author-source-filter" aria-label="Filter profile by citing source">
 					<a className="pill" href={authorPath(person.key)} aria-current={!citingSource ? 'page' : undefined}>All AI sources</a>
 					{impactSources.map(([src, count]) => (

@@ -20,6 +20,7 @@ export type AuthorWork = {
 	citations: number;
 	citingSources: Record<string, number>;
 	yearly: Record<number, number>;
+	monthly: Record<string, number>;
 };
 
 export type Coauthor = { key: string; name: string; works: number };
@@ -34,6 +35,7 @@ export type AuthorProfile = {
 	i10Index: number;
 	citingSources: Record<string, number>;
 	yearly: Record<number, number>;
+	monthly: Record<string, number>;
 	coauthors: Coauthor[];
 };
 
@@ -48,7 +50,7 @@ type CitationRow = {
 	author_name: string;
 	work_authors: WorkAuthor[];
 	citing_source: string;
-	year: number | null;
+	month: string | null;
 	n: number;
 };
 
@@ -94,7 +96,7 @@ const AI_CITATIONS = `WITH ai_citations AS (
    ORDER BY c.cited_id, c.citing_key, (c.relation = 'cites') DESC, c.cited_at DESC NULLS LAST
  )`;
 
-/** One row per cited person, work, AI source, and year; duplicate relations from one citing work count once. */
+/** One row per cited person, work, AI source, and month; duplicate relations from one citing work count once. */
 const citationRows = cache(async (d: Db, key = ''): Promise<CitationRow[]> => (await d.query<CitationRow>(
 	`${AI_CITATIONS}
 	 SELECT r.id, r.title, r.url, r.source, r.subject, to_char(r.published, 'YYYY-MM-DD') AS published,
@@ -103,7 +105,7 @@ const citationRows = cache(async (d: Db, key = ''): Promise<CitationRow[]> => (a
 	         FROM open_index.record_authors wra
 	         JOIN open_index.authors wa ON wa.id = wra.author_id
 	         WHERE wra.record_id = r.id) AS work_authors,
-	        ai.citing_source, extract(year FROM ai.cited_at)::int AS year, count(*)::int AS n
+	        ai.citing_source, to_char(ai.cited_at, 'YYYY-MM') AS month, count(*)::int AS n
 	 FROM ai_citations ai
 	 JOIN open_index.records r ON r.id = ai.cited_id
 	 JOIN open_index.record_authors ra ON ra.record_id = r.id
@@ -114,8 +116,8 @@ const citationRows = cache(async (d: Db, key = ''): Promise<CitationRow[]> => (a
 	   WHERE target_a.key = $2 AND target_a.kind = 'person'
 	 ))
 	 GROUP BY r.id, r.title, r.url, r.source, r.subject, r.published, a.id, a.key, ra.byline,
-	          ai.citing_source, extract(year FROM ai.cited_at)
-	 ORDER BY r.id, a.key, ai.citing_source, year`,
+	          ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')
+	 ORDER BY r.id, a.key, ai.citing_source, month`,
 	[AI_SOURCES, key],
 )).rows);
 
@@ -144,7 +146,7 @@ function aggregate(rows: CitationRow[], source = ''): AuthorProfile[] {
 			work = {
 				id: row.id, title: row.title, authors: workAuthors.map((author) => author.name),
 				url: row.url, source: row.source, subject: row.subject, published: row.published ?? '', citations: 0,
-				citingSources: {}, yearly: {},
+				citingSources: {}, yearly: {}, monthly: {},
 				authorKeys: workAuthors.filter((author) => author.kind === 'person').map((author) => author.key),
 			};
 			person.works.set(row.id, work);
@@ -152,7 +154,10 @@ function aggregate(rows: CitationRow[], source = ''): AuthorProfile[] {
 		const n = Number(row.n);
 		work.citations += n;
 		addCount(work.citingSources, row.citing_source, n);
-		if (row.year !== null) addCount(work.yearly, Number(row.year), n);
+		if (row.month) {
+			addCount(work.monthly, row.month, n);
+			addCount(work.yearly, Number(row.month.slice(0, 4)), n);
+		}
 	}
 	const out: AuthorProfile[] = [];
 	for (const person of profiles.values()) {
@@ -160,9 +165,11 @@ function aggregate(rows: CitationRow[], source = ''): AuthorProfile[] {
 		const citations = works.reduce((sum, work) => sum + work.citations, 0);
 		const citingSources: Record<string, number> = {};
 		const yearly: Record<number, number> = {};
+		const monthly: Record<string, number> = {};
 		for (const work of works) {
 			for (const [src, n] of Object.entries(work.citingSources)) addCount(citingSources, src, n);
 			for (const [year, n] of Object.entries(work.yearly)) addCount(yearly, Number(year), n);
+			for (const [month, n] of Object.entries(work.monthly)) addCount(monthly, month, n);
 		}
 		const coauthorCounts = new Map<string, number>();
 		for (const work of works) {
@@ -173,7 +180,7 @@ function aggregate(rows: CitationRow[], source = ''): AuthorProfile[] {
 			key: person.key, name, workCount: works.length, citations,
 			hIndex: hIndex(works.map((work) => work.citations)),
 			i10Index: works.filter((work) => work.citations >= 10).length,
-			citingSources, yearly,
+			citingSources, yearly, monthly,
 			coauthors: [...coauthorCounts].map(([key, count]) => {
 				const coauthor = profiles.get(key);
 				return { key, name: coauthor ? preferredName(coauthor) : key, works: count };

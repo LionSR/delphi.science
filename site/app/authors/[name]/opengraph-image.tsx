@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
 import { authorKey } from '#lib/records/authors.ts';
-import { publicAuthorProfile, publicOrganizationProfile } from '#lib/records/public.ts';
+import { publicAuthorProfile } from '#lib/records/public.ts';
 import { NAME, source, truncate } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
@@ -33,38 +33,38 @@ function MetricBox({ label, value }: { label: string; value: string }) {
 
 export default async function AuthorOpenGraphImage({ params }: { params: Promise<{ name: string }> }) {
 	const key = authorKey((await params).name);
-	const org = await publicOrganizationProfile(key).catch(() => null);
-	const person = org ? null : await publicAuthorProfile(key).catch(() => null);
+	const profile = await publicAuthorProfile(key).catch(() => null);
 
-	const name = org?.name ?? person?.name ?? key;
-	const kicker = org
-		? (org.kind === 'software-agent' ? 'Software agent' : 'Research organization')
-		: 'AI citation profile';
+	const name = profile?.name ?? key;
+	const kicker = !profile || profile.kind === 'person'
+		? 'AI citation profile'
+		: (profile.aiAuthor ? 'AI author' : 'Organization');
 
-	const metrics = org
-		? [
-			{ label: 'Works', value: fmt(org.workCount) },
-			{ label: 'Citations', value: fmt(org.citations) },
-			{ label: 'References', value: fmt(org.references) },
-			{ label: 'Cited authors', value: fmt(org.citedAuthorCount) },
-		]
-		: person
+	const metrics = !profile
+		? []
+		: profile.citations > 0 || profile.kind === 'person'
 			? [
-				{ label: 'AI citations', value: fmt(person.citations) },
-				{ label: 'AI h-index', value: fmt(person.hIndex) },
-				{ label: 'AI i10-index', value: fmt(person.i10Index) },
-				{ label: 'Cited works', value: fmt(person.workCount) },
+				{ label: 'AI citations', value: fmt(profile.citations) },
+				{ label: 'AI h-index', value: fmt(profile.hIndex) },
+				{ label: 'AI i10-index', value: fmt(profile.i10Index) },
+				{ label: 'Cited works', value: fmt(profile.workCount) },
 			]
-			: [];
+			: [
+				{ label: 'Works', value: fmt(profile.totalWorks) },
+				{ label: 'AI citations', value: fmt(profile.citations) },
+				{ label: 'References', value: fmt(profile.references) },
+				{ label: 'Cited authors', value: fmt(profile.citedAuthorCount) },
+			];
 
-	const chips = org
-		? org.sources.slice(0, 4).map((s) => source(s).name)
-		: person
-			? Object.entries(person.citingSources)
-				.sort((a, b) => b[1] - a[1])
-				.slice(0, 4)
-				.map(([s, count]) => `${source(s).name} · ${fmt(count)}`)
-			: [];
+	const citingChips = profile
+		? Object.entries(profile.citingSources)
+			.sort((a, b) => b[1] - a[1])
+			.slice(0, 4)
+			.map(([s, count]) => `${source(s).name} · ${fmt(count)}`)
+		: [];
+	const chips = citingChips.length > 0
+		? citingChips
+		: (profile?.sources.slice(0, 4).map((s) => source(s).name) ?? []);
 
 	return new ImageResponse(
 		(

@@ -2,12 +2,12 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '#app/json-ld.tsx';
 import { authorKey, authorPath } from '#lib/records/authors.ts';
-import { publicAuthorProfile, publicAuthorProfileWithSources, publicOrganizationProfile } from '#lib/records/public.ts';
-import { authorProfileJsonLd, breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
+import { isAiResearchSource } from '#lib/records/citations.ts';
+import { publicAuthorProfile, publicAuthorProfileWithSources } from '#lib/records/public.ts';
+import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
-import { OrganizationView } from './organization-profile.tsx';
 
 export const dynamic = 'force-dynamic';
 type Context = {
@@ -17,24 +17,19 @@ type Context = {
 
 export async function generateMetadata({ params, searchParams }: Context): Promise<Metadata> {
 	const [{ name }, query] = await Promise.all([params, searchParams]);
+	const citingSource = one(query.source);
 	const sort = one(query.sort);
 	const page = pageParam(one(query.page));
-	const organization = await publicOrganizationProfile(authorKey(name));
-	if (organization) return pageMetadata({
-		title: organization.name,
-		description: `${organization.name}: ${n(organization.workCount)} works, ${n(organization.citations)} citations, ${n(organization.citedAuthorCount)} cited authors.`,
-		path: authorPath(organization.key),
-		type: 'profile',
-		noIndex: Boolean(sort && sort !== 'newest') || page > 1,
-	});
-	const citingSource = one(query.source);
-	const person = await publicAuthorProfile(authorKey(name), citingSource);
-	if (!person) return {};
+	const profile = await publicAuthorProfile(authorKey(name), citingSource);
+	if (!profile) return {};
 	const sourceLabel = citingSource ? source(citingSource).name : 'indexed AI research';
+	const description = profile.citations > 0 || profile.kind === 'person'
+		? `${profile.name}: ${n(profile.citations)} AI citations from ${sourceLabel}, AI h-index ${profile.hIndex}, across ${n(profile.workCount)} cited works.`
+		: `${profile.name}: ${n(profile.totalWorks)} works, ${n(profile.references)} references, ${n(profile.citedAuthorCount)} cited authors.`;
 	return pageMetadata({
-		title: person.name,
-		description: `${person.name}: ${n(person.citations)} AI citations from ${sourceLabel}, AI h-index ${person.hIndex}, across ${person.workCount} works.`,
-		path: authorPath(person.key),
+		title: profile.name,
+		description,
+		path: authorPath(profile.key),
 		type: 'profile',
 		noIndex: Boolean(citingSource || (sort && sort !== 'cited') || page > 1),
 	});
@@ -92,61 +87,84 @@ function CitationChart({ monthly }: { monthly: Record<string, number> }) {
 	);
 }
 
+function avatarText(name: string, kind: 'person' | 'organization' | 'software-agent'): string {
+	if (kind !== 'person') return Array.from(name)[0]?.toUpperCase() ?? '?';
+	const initials = name.split(/\s+/).filter((part) => /[\p{L}\p{N}]/u.test(part));
+	const parts = initials.length > 1 ? [initials[0], initials.at(-1)] : initials.slice(0, 1);
+	return parts.filter(Boolean).map((part) => Array.from(part!)[0]).join('').toUpperCase() || '?';
+}
+
 export default async function Author({ params, searchParams }: Context) {
 	const [{ name: rawName }, query] = await Promise.all([params, searchParams]);
 	const key = authorKey(rawName);
-	const organization = await publicOrganizationProfile(key);
-	if (organization) return <OrganizationView profile={organization} requestedSort={one(query.sort)} requestedPage={pageParam(one(query.page))} />;
 	const citingSource = one(query.source);
 	const bundle = await publicAuthorProfileWithSources(key, citingSource);
 	if (!bundle) notFound();
-	const { profile: person, allCitingSources } = bundle;
-	const { sort, page, pages, shown } = sortAndPageWorks(person.works, one(query.sort), 'cited', pageParam(one(query.page)));
+	const { profile, allCitingSources } = bundle;
+	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, one(query.sort), pageParam(one(query.page)));
 	const activeTag = citingSource ? source(citingSource) : null;
 	const impactSources = Object.entries(allCitingSources).sort((a, b) => b[1] - a[1]);
-	const initials = person.name.split(/\s+/).filter((part) => /[\p{L}\p{N}]/u.test(part));
-	const avatarParts = initials.length > 1 ? [initials[0], initials.at(-1)] : initials.slice(0, 1);
-	const avatar = avatarParts.filter(Boolean).map((part) => Array.from(part!)[0]).join('').toUpperCase();
+	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
+	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
 
 	return (
 		<article className="author-profile">
-			<JsonLd data={authorProfileJsonLd(person)} />
-			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }, { name: person.name, path: authorPath(person.key) }])} />
-			<AuthorBreadcrumbs name={person.name} citingSource={citingSource} />
+			<JsonLd data={profile.kind === 'person' ? authorProfileJsonLd(profile) : organizationProfileJsonLd(profile)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }, { name: profile.name, path: authorPath(profile.key) }])} />
+			<AuthorBreadcrumbs name={profile.name} citingSource={citingSource} />
 			<header className="author-header">
-				<div className="author-avatar" aria-hidden="true">{avatar}</div>
+				<div className="author-avatar" aria-hidden="true">{avatarText(profile.name, profile.kind)}</div>
 				<div>
-					<h1>{person.name}</h1>
+					{kicker && <p className="author-kicker">{kicker}</p>}
+					<h1>{profile.name}</h1>
 					{activeTag && <p className="lead">Cited by {activeTag.name}</p>}
 				</div>
 			</header>
+			{profile.sources.length > 0 && (
+				<nav className="author-source-filter" aria-label="Sources">
+					{profile.sources.map((src) => {
+						const tag = source(src);
+						return <a className="pill" href={tag.href} key={src}>{tag.name}</a>;
+					})}
+				</nav>
+			)}
 
 			<section aria-labelledby="impact-heading">
 				<div className="author-section-heading">
 					<h2 id="impact-heading">AI citations</h2>
 				</div>
 				<dl className="author-metrics">
-					<div><dt>AI citations</dt><dd>{n(person.citations)}</dd></div>
-					<div><dt>AI h-index</dt><dd>{n(person.hIndex)}</dd></div>
-					<div><dt>AI i10-index</dt><dd>{n(person.i10Index)}</dd></div>
-					<div><dt>Cited works</dt><dd>{n(person.workCount)}</dd></div>
+					<div><dt>AI citations</dt><dd>{n(profile.citations)}</dd></div>
+					<div><dt>AI h-index</dt><dd>{n(profile.hIndex)}</dd></div>
+					<div><dt>AI i10-index</dt><dd>{n(profile.i10Index)}</dd></div>
+					<div>
+						<dt>Cited works</dt>
+						<dd>
+							{n(profile.workCount)}
+							{profile.totalWorks > profile.workCount && (
+								<span className="author-metric-sub">of {n(profile.totalWorks)} works</span>
+							)}
+						</dd>
+					</div>
 				</dl>
-				<CitationChart monthly={person.monthly} />
-				<nav className="author-source-filter" aria-label="Filter by citing source">
-					<a className="pill" href={authorPath(person.key)} aria-current={!citingSource ? 'page' : undefined}>All sources</a>
-					{impactSources.map(([src, count]) => (
-						<a className="pill" href={authorPath(person.key, src)} aria-current={citingSource === src ? 'page' : undefined} key={src}>
-							{source(src).name} <span className="n">{n(count)}</span>
-						</a>
-					))}
-				</nav>
+				<CitationChart monthly={profile.monthly} />
+				{impactSources.length > 0 && (
+					<nav className="author-source-filter" aria-label="Filter by citing source">
+						<a className="pill" href={authorPath(profile.key)} aria-current={!citingSource ? 'page' : undefined}>All sources</a>
+						{impactSources.map(([src, count]) => (
+							<a className="pill" href={authorPath(profile.key, src)} aria-current={citingSource === src ? 'page' : undefined} key={src}>
+								{source(src).name} <span className="n">{n(count)}</span>
+							</a>
+						))}
+					</nav>
+				)}
 			</section>
 
-			{person.coauthors.length > 0 && (
+			{profile.coauthors.length > 0 && (
 				<section className="author-coauthors" aria-labelledby="coauthors-heading">
 					<h2 id="coauthors-heading">Co-authors</h2>
 					<ul>
-						{person.coauthors.slice(0, 12).map((coauthor) => (
+						{profile.coauthors.slice(0, 12).map((coauthor) => (
 							<li key={coauthor.key}>
 								<a href={authorPath(coauthor.key, citingSource)}>{coauthor.name}</a>
 								<span className="n"> ({n(coauthor.works)})</span>
@@ -156,30 +174,64 @@ export default async function Author({ params, searchParams }: Context) {
 				</section>
 			)}
 
+			{profile.citedAuthors.length > 0 && (
+				<section aria-labelledby="cited-authors-heading">
+					<div className="author-section-heading publications-heading">
+						<h2 id="cited-authors-heading">Cited by {profile.name}</h2>
+						<p className="count">
+							{n(profile.references)} {profile.references === 1 ? 'reference' : 'references'} · {n(profile.citedAuthorCount)} {profile.citedAuthorCount === 1 ? 'author' : 'authors'}
+							{directorySource && <> · <a href={`/authors?source=${encodeURIComponent(directorySource)}`}>View all</a></>}
+						</p>
+					</div>
+					<ol className="author-rankings">
+						{profile.citedAuthors.map((author) => (
+							<li className="author-ranking" key={author.key}>
+								<div className="author-ranking-main">
+									<div className="author-name-line">
+										<a className="author-ranking-name" href={authorPath(author.key, directorySource)}>{author.name}</a>
+										{author.aiAuthor ? (
+											<span className="author-tag accent">AI</span>
+										) : author.kind !== 'person' && (
+											<span className="author-tag">org</span>
+										)}
+									</div>
+								</div>
+								<dl className="author-row-metrics">
+									<div><dt>Citations</dt><dd>{n(author.citations)}</dd></div>
+									<div><dt>Cited works</dt><dd>{n(author.works)}</dd></div>
+								</dl>
+							</li>
+						))}
+					</ol>
+				</section>
+			)}
+
 			<section aria-labelledby="publications-heading">
 				<div className="author-section-heading publications-heading">
 					<h2 id="publications-heading">Publications</h2>
-					<PublicationSortForm action={authorPath(person.key)} id="publication-sort" sort={sort} citingSource={citingSource} />
+					<PublicationSortForm action={authorPath(profile.key)} id="publication-sort" sort={sort} citingSource={citingSource} />
 				</div>
-				<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1}>
-					{shown.map((work) => (
-						<PublicationCard
-							key={work.id}
-							work={work}
-							impact={(
-								<p className="author-work-impact">
-									<a className="cite-metric" href={`${recordPath(work.id)}#citations`} aria-label={`${work.citations} citations to ${work.title}`}>
-										Cited by <strong>{n(work.citations)}</strong>
-									</a>
-									<span className="author-source-line">
-										{Object.entries(work.citingSources).sort((a, b) => b[1] - a[1]).map(([src, count]) => <span key={src}>{source(src).name} <span className="n">{n(count)}</span></span>)}
-									</span>
-								</p>
-							)}
-						/>
-					))}
-				</ol>
-				<Pager page={page} pages={pages} path={authorPath(person.key)} params={{ source: citingSource, sort }} />
+				{shown.length ? (
+					<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1}>
+						{shown.map((work) => (
+							<PublicationCard
+								key={work.id}
+								work={work}
+								impact={work.citations > 0 ? (
+									<p className="author-work-impact">
+										<a className="cite-metric" href={`${recordPath(work.id)}#citations`} aria-label={`${work.citations} AI citations to ${work.title}`}>
+											Cited by <strong>{n(work.citations)}</strong>
+										</a>
+										<span className="author-source-line">
+											{Object.entries(work.citingSources).sort((a, b) => b[1] - a[1]).map(([src, count]) => <span key={src}>{source(src).name} <span className="n">{n(count)}</span></span>)}
+										</span>
+									</p>
+								) : null}
+							/>
+						))}
+					</ol>
+				) : <p className="count">No indexed works yet.</p>}
+				<Pager page={page} pages={pages} path={authorPath(profile.key)} params={{ source: citingSource, sort }} />
 			</section>
 		</article>
 	);

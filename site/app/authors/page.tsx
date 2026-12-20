@@ -72,9 +72,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 				<ol className="author-rankings" start={(page - 1) * PAGE_SIZE + 1}>
 					{shown.map((person) => {
 						const sources = Object.entries(person.citingSources).sort((a, b) => b[1] - a[1]);
-						const href = person.kind === 'person'
-							? authorPath(person.key, activeSource)
-							: authorPath(person.key);
+						const href = authorPath(person.key, activeSource);
 						return (
 							<li key={person.key} className="author-ranking">
 								<div className="author-ranking-main">
@@ -87,7 +85,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 										)}
 									</div>
 									<p className="author-source-line">
-										{sources.slice(0, 4).map(([src, count], index) => <span key={src}>{index > 0 && ' · '}{source(src).name} <span className="n">{n(count)}</span></span>)}
+										{sources.map(([src, count], index) => <span key={src}>{index > 0 && ' · '}{source(src).name} <span className="n">{n(count)}</span></span>)}
 									</p>
 								</div>
 								<dl className="author-row-metrics">

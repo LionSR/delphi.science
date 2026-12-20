@@ -8,7 +8,7 @@ import type { Post } from '#lib/posts/comments.ts';
 import type { Topic } from '#lib/posts/forum.ts';
 import { SECTIONS, SECTION_ABOUT, type Section } from '#lib/posts/sections.ts';
 import { identifierUrl, NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
-import { authorPath, type AuthorKind, type AuthorProfile, type OrganizationProfile, type RecordAuthorLink } from './authors.ts';
+import { authorPath, type AuthorKind, type AuthorProfile, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
@@ -360,7 +360,7 @@ export function authorProfileJsonLd(person: Pick<AuthorProfile, 'key' | 'name' |
 	});
 }
 
-export function organizationProfileJsonLd(profile: Pick<OrganizationProfile, 'key' | 'name' | 'workCount' | 'citations'> & { kind: AuthorKind }): JsonLd {
+export function organizationProfileJsonLd(profile: Pick<AuthorProfile, 'key' | 'name' | 'workCount' | 'citations'> & { kind: AuthorKind; totalWorks?: number }): JsonLd {
 	const path = authorPath(profile.key);
 	return profilePageJsonLd(path, {
 		'@type': profile.kind === 'software-agent' ? 'SoftwareApplication' : 'Organization',
@@ -369,8 +369,8 @@ export function organizationProfileJsonLd(profile: Pick<OrganizationProfile, 'ke
 		url: `${SITE}${path}`,
 		...(profile.kind === 'software-agent' ? { applicationCategory: 'Research AI Agent' } : {}),
 		interactionStatistic: [
-			interactionCounter('WriteAction', profile.workCount, 'Indexed works'),
-			interactionCounter('CiteAction', profile.citations, 'Independent citations'),
+			interactionCounter('WriteAction', profile.totalWorks ?? profile.workCount, 'Indexed works'),
+			interactionCounter('CiteAction', profile.citations, 'AI research citations'),
 		],
 	});
 }

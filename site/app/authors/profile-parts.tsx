@@ -24,8 +24,8 @@ export const WORK_SORTS: Record<string, (a: SortableWork, b: SortableWork) => nu
 	title: (a, b) => a.title.localeCompare(b.title),
 };
 
-export function sortAndPageWorks<T extends SortableWork>(works: T[], requestedSort: string, defaultSort: 'cited' | 'newest', requestedPage: number) {
-	const sort = requestedSort in WORK_SORTS ? requestedSort : defaultSort;
+export function sortAndPageWorks<T extends SortableWork>(works: T[], requestedSort: string, requestedPage: number) {
+	const sort = requestedSort in WORK_SORTS ? requestedSort : 'cited';
 	const sorted = [...works].sort(WORK_SORTS[sort]);
 	const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
 	const page = Math.min(requestedPage, pages);
@@ -43,28 +43,25 @@ export function AuthorBreadcrumbs({ name, citingSource = '' }: { name: string; c
 	);
 }
 
+const SORT_OPTIONS = [['cited', 'Citations'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title']] as const;
+
 export function PublicationSortForm({
 	action,
 	id,
 	sort,
 	citingSource,
-	defaultOrder = 'cited',
 }: {
 	action: string;
 	id: string;
 	sort: string;
 	citingSource?: string;
-	defaultOrder?: 'cited' | 'newest';
 }) {
-	const options = defaultOrder === 'newest'
-		? [['newest', 'Newest'], ['cited', 'Citations'], ['oldest', 'Oldest'], ['title', 'Title']]
-		: [['cited', 'Citations'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title']];
 	return (
 		<form action={action} method="get" className="author-publication-sort">
 			{citingSource && <input type="hidden" name="source" value={citingSource} />}
 			<label htmlFor={id}>Sort</label>
 			<select id={id} name="sort" defaultValue={sort}>
-				{options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+				{SORT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
 			</select>
 			<button>Apply</button>
 		</form>

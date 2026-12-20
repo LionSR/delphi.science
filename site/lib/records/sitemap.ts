@@ -4,25 +4,14 @@ import type { Db } from '#lib/db.ts';
 import { DOCUMENT } from '#lib/api/cache.ts';
 import { FORUM } from '#lib/posts/visibility.ts';
 import { recordPath } from '#lib/view.ts';
-import { authorPath } from './authors.ts';
-import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
+import { AI_CITATIONS_SOURCES, authorPath, CITED_PERSON_FROM } from './authors.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 import { divisionCounts, sourceCounts } from './query.ts';
 
-const AI_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
 const RETIRED_PREFIXES = new Set(
 	Object.entries(prefixes.prefixes as Record<string, { retired?: string }>).filter(([, info]) => Boolean(info.retired)).map(([k]) => k),
 );
 const CURATED_IS_FILTERS = ['ai-generated', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'problem', 'mission', 'reproduced', 'discrepancy'];
-
-// Shared eligibility joins matching authorProfile() in ./authors.ts so /sitemap/authors.xml emits zero 404s.
-const CITED_PERSON_FROM = `
-	FROM open_index.citations c
-	JOIN open_index.records r ON r.id = c.cited_id AND NOT r.gone
-	JOIN open_index.record_authors ra ON ra.record_id = r.id
-	JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
-	WHERE c.eligible AND NOT c.same_group AND c.citing_source = ANY($1)
-`;
 
 export const MAX_URLS = 50_000;
 export const PAGES = [
@@ -89,7 +78,7 @@ export async function sitemapAuthors(db: Db, site: string): Promise<Url[]> {
 		 GROUP BY key
 		 ORDER BY key
 		 LIMIT $2`,
-		[AI_SOURCES, MAX_URLS],
+		[AI_CITATIONS_SOURCES, MAX_URLS],
 	);
 	return rows.map((a) => ({ loc: `${site}${authorPath(a.key)}`, ...(a.updated_at ? { lastmod: iso(a.updated_at) } : {}) }));
 }
@@ -124,7 +113,7 @@ export async function sitemapIndexEntries(db: Db, site: string): Promise<Url[]> 
 			   SELECT 1 ${CITED_PERSON_FROM}
 			 ) AS has_any,
 			 (SELECT max(updated_at) FROM open_index.records WHERE NOT gone) AS lastmod`,
-			[AI_SOURCES],
+			[AI_CITATIONS_SOURCES],
 		).then((r) => r.rows[0]),
 	]);
 	const files = fileCount(Number(recMeta?.n ?? 0));

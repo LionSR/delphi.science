@@ -1,9 +1,10 @@
 // Author-level citation impact from indexed AI research sources, backed by open_index.authors and record_authors.
-import { cache } from 'react';
+// Single source of truth for /authors, /authors/[name], and /sitemap/authors.xml using Google Scholar semantics:
+// every distinct eligible (cited_id, citing_key) edge from AI_RESEARCH_SOURCE_LIST counts once, including self-citations.
 import type { Db } from '#lib/db.ts';
 import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
 
-const AI_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
+export const AI_CITATIONS_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
 
 export type AuthorKind = 'person' | 'organization' | 'software-agent';
 export type WorkAuthor = { key: string; name: string; kind: AuthorKind };
@@ -23,6 +24,32 @@ export function isAiAuthor(key: string, kind: AuthorKind): boolean {
 	return kind === 'software-agent' || AI_AUTHOR_KEY_SET.has(key);
 }
 
+/**
+ * Single source of truth for AI-research citation edges (Google Scholar semantics):
+ * every distinct eligible (cited_id, citing_key) edge from AI_RESEARCH_SOURCE_LIST counts once,
+ * including self-citations, collapsing multiple relations from one citing work to one.
+ */
+export function aiCitationsCte(aiSourcesParam = '$1', citedFilter = ''): string {
+	return `ai_citations AS (
+   SELECT DISTINCT ON (c.cited_id, c.citing_key)
+          c.cited_id, c.citing_key, c.citing_source,
+          coalesce(c.cited_at, citing.published) AS cited_at
+   FROM open_index.citations c
+   LEFT JOIN open_index.records citing ON citing.id = c.citing_id
+   WHERE c.eligible AND c.citing_source = ANY(${aiSourcesParam})${citedFilter ? ` AND ${citedFilter}` : ''}
+   ORDER BY c.cited_id, c.citing_key, (c.relation = 'cites') DESC, c.cited_at DESC NULLS LAST
+ )`;
+}
+
+/** Shared SQL FROM/WHERE matching person profile eligibility in authorProfile() so /sitemap/authors.xml emits zero 404s. */
+export const CITED_PERSON_FROM = `
+	FROM open_index.citations c
+	JOIN open_index.records r ON r.id = c.cited_id AND NOT r.gone
+	JOIN open_index.record_authors ra ON ra.record_id = r.id
+	JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
+	WHERE c.eligible AND c.citing_source = ANY($1)
+`;
+
 export type AuthorWork = {
 	id: string;
 	title: string;
@@ -40,11 +67,25 @@ export type AuthorWork = {
 
 export type Coauthor = { key: string; name: string; works: number };
 
+export type CitedAuthorSummary = {
+	key: string;
+	name: string;
+	kind: AuthorKind;
+	aiAuthor: boolean;
+	citations: number;
+	works: number;
+};
+
 export type AuthorProfile = {
 	key: string;
 	name: string;
+	kind: AuthorKind;
+	aiAuthor: boolean;
 	works: AuthorWork[];
+	/** Authored works with at least one AI citation in the active scope. */
 	workCount: number;
+	/** All live indexed works authored by this entity. */
+	totalWorks: number;
 	citations: number;
 	hIndex: number;
 	i10Index: number;
@@ -52,30 +93,25 @@ export type AuthorProfile = {
 	yearly: Record<number, number>;
 	monthly: Record<string, number>;
 	coauthors: Coauthor[];
+	/** Distinct indexed sources where an organization or agent publishes. */
+	sources: string[];
+	/** Outgoing reference count and cited authors/organizations (populated for organizations and agents). */
+	references: number;
+	citedAuthorCount: number;
+	citedAuthors: CitedAuthorSummary[];
 };
 
-type CitationRow = {
-	id: string;
-	title: string;
-	url: string;
-	source: string;
-	subject: string;
-	published: string | null;
-	same_as: string[] | null;
-	author_key: string;
-	author_name: string;
-	work_authors: WorkAuthor[];
-	citing_source: string;
-	month: string | null;
-	n: number;
+export type AuthorSummary = Pick<AuthorProfile, 'key' | 'name' | 'kind' | 'aiAuthor' | 'workCount' | 'totalWorks' | 'citations' | 'hIndex' | 'i10Index' | 'citingSources'>;
+export type AuthorDirectoryKind = '' | 'ai' | 'person' | 'organization';
+export type AuthorDirectoryOptions = {
+	q?: string;
+	source?: string;
+	kind?: AuthorDirectoryKind;
+	sort?: string;
+	page?: number;
+	limit?: number;
 };
-
-type MutableWork = AuthorWork & { authorKeys: string[] };
-type MutableProfile = {
-	key: string;
-	names: Map<string, number>;
-	works: Map<string, MutableWork>;
-};
+export type AuthorDirectory = { profiles: AuthorSummary[]; total: number; page: number; pages: number };
 
 /** Splits the legacy semicolon-delimited byline and puts "Family, Given" names into reading order. */
 export function parseAuthorNames(byline: string | null | undefined): string[] {
@@ -102,135 +138,14 @@ export function hIndex(citationCounts: number[]): number {
 	return h;
 }
 
-const AI_CITATIONS = `WITH ai_citations AS (
-   SELECT DISTINCT ON (c.cited_id, c.citing_key)
-          c.cited_id, c.citing_key, c.citing_source,
-          coalesce(c.cited_at, citing.published) AS cited_at
-   FROM open_index.citations c
-   LEFT JOIN open_index.records citing ON citing.id = c.citing_id
-   WHERE c.eligible AND c.citing_source = ANY($1)
-   ORDER BY c.cited_id, c.citing_key, (c.relation = 'cites') DESC, c.cited_at DESC NULLS LAST
- )`;
-
-/** One row per cited person, work, AI source, and month; duplicate relations from one citing work count once. */
-const citationRows = cache(async (d: Db, key = ''): Promise<CitationRow[]> => (await d.query<CitationRow>(
-	`${AI_CITATIONS}
-	 SELECT r.id, r.title, r.url, r.source, r.subject, to_char(r.published, 'YYYY-MM-DD') AS published,
-	        r.record->'same_as' AS same_as,
-	        a.key AS author_key, ra.byline AS author_name,
-	        (SELECT jsonb_agg(jsonb_build_object('key', wa.key, 'name', wra.byline, 'kind', wa.kind) ORDER BY wra.position)
-	         FROM open_index.record_authors wra
-	         JOIN open_index.authors wa ON wa.id = wra.author_id
-	         WHERE wra.record_id = r.id) AS work_authors,
-	        ai.citing_source, to_char(ai.cited_at, 'YYYY-MM') AS month, count(*)::int AS n
-	 FROM ai_citations ai
-	 JOIN open_index.records r ON r.id = ai.cited_id
-	 JOIN open_index.record_authors ra ON ra.record_id = r.id
-	 JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
-	 WHERE NOT r.gone AND ($2 = '' OR ra.record_id IN (
-	   SELECT target_ra.record_id FROM open_index.record_authors target_ra
-	   JOIN open_index.authors target_a ON target_a.id = target_ra.author_id
-	   WHERE target_a.key = $2 AND target_a.kind = 'person'
-	 ))
-	 GROUP BY r.id, r.title, r.url, r.source, r.subject, r.published, a.id, a.key, ra.byline,
-	          ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')
-	 ORDER BY r.id, a.key, ai.citing_source, month`,
-	[AI_SOURCES, key],
-)).rows);
-
 function addCount(target: Record<string, number>, key: string | number, n: number) {
 	target[key] = (target[key] ?? 0) + n;
 }
 
-function preferredName(person: MutableProfile): string {
-	return [...person.names.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0]))[0][0];
+function pickPreferredName(counts: Map<string, number>, fallback: string): string {
+	if (!counts.size) return fallback;
+	return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length || a[0].localeCompare(b[0]))[0][0];
 }
-
-function aggregate(rows: CitationRow[], source = ''): AuthorProfile[] {
-	const profiles = new Map<string, MutableProfile>();
-	for (const row of rows) {
-		if (source && row.citing_source !== source) continue;
-		const key = row.author_key, name = row.author_name;
-		let person = profiles.get(key);
-		if (!person) {
-			person = { key, names: new Map(), works: new Map() };
-			profiles.set(key, person);
-		}
-		person.names.set(name, (person.names.get(name) ?? 0) + 1);
-		let work = person.works.get(row.id);
-		if (!work) {
-			const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
-			const sameAs = Array.isArray(row.same_as) ? row.same_as.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
-			work = {
-				id: row.id, title: row.title, authors: workAuthors.map((author) => author.name),
-				url: row.url, source: row.source, subject: row.subject, published: row.published ?? '',
-				...(sameAs.length ? { sameAs } : {}),
-				citations: 0,
-				citingSources: {}, yearly: {}, monthly: {},
-				authorKeys: workAuthors.filter((author) => author.kind === 'person').map((author) => author.key),
-			};
-			person.works.set(row.id, work);
-		}
-		const n = Number(row.n);
-		work.citations += n;
-		addCount(work.citingSources, row.citing_source, n);
-		if (row.month) {
-			addCount(work.monthly, row.month, n);
-			addCount(work.yearly, Number(row.month.slice(0, 4)), n);
-		}
-	}
-	const out: AuthorProfile[] = [];
-	for (const person of profiles.values()) {
-		const works = [...person.works.values()];
-		const citations = works.reduce((sum, work) => sum + work.citations, 0);
-		const citingSources: Record<string, number> = {};
-		const yearly: Record<number, number> = {};
-		const monthly: Record<string, number> = {};
-		for (const work of works) {
-			for (const [src, n] of Object.entries(work.citingSources)) addCount(citingSources, src, n);
-			for (const [year, n] of Object.entries(work.yearly)) addCount(yearly, Number(year), n);
-			for (const [month, n] of Object.entries(work.monthly)) addCount(monthly, month, n);
-		}
-		const coauthorCounts = new Map<string, number>();
-		for (const work of works) {
-			for (const key of new Set(work.authorKeys)) if (key !== person.key) coauthorCounts.set(key, (coauthorCounts.get(key) ?? 0) + 1);
-		}
-		const name = preferredName(person);
-		out.push({
-			key: person.key, name, workCount: works.length, citations,
-			hIndex: hIndex(works.map((work) => work.citations)),
-			i10Index: works.filter((work) => work.citations >= 10).length,
-			citingSources, yearly, monthly,
-			coauthors: [...coauthorCounts].map(([key, count]) => {
-				const coauthor = profiles.get(key);
-				return { key, name: coauthor ? preferredName(coauthor) : key, works: count };
-			}).sort((a, b) => b.works - a.works || a.name.localeCompare(b.name)),
-			works: works.map(({ authorKeys: _, ...work }) => work)
-				.sort((a, b) => b.citations - a.citations || b.published.localeCompare(a.published) || a.title.localeCompare(b.title)),
-		});
-	}
-	return out;
-}
-
-export async function authorProfiles(d: Db, source = ''): Promise<AuthorProfile[]> {
-	return aggregate(await citationRows(d), source);
-}
-
-export type AuthorSummary = Pick<AuthorProfile, 'key' | 'name' | 'workCount' | 'citations' | 'hIndex' | 'i10Index' | 'citingSources'> & {
-	kind: AuthorKind;
-	aiAuthor: boolean;
-	totalWorks: number;
-};
-export type AuthorDirectoryKind = '' | 'ai' | 'person' | 'organization';
-export type AuthorDirectoryOptions = {
-	q?: string;
-	source?: string;
-	kind?: AuthorDirectoryKind;
-	sort?: string;
-	page?: number;
-	limit?: number;
-};
-export type AuthorDirectory = { profiles: AuthorSummary[]; total: number; page: number; pages: number };
 
 type AuthorSummaryRow = {
 	key: string;
@@ -261,7 +176,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 	const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 50)));
 	async function read(page: number) {
 		const result = (await d.query<{ total: number; profiles: AuthorSummaryRow[] }>(
-			`${AI_CITATIONS},
+			`WITH ${aiCitationsCte('$1')},
 			 filtered AS (
 			   SELECT r.id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name, ai.citing_source, count(*)::int AS n
 			   FROM ai_citations ai
@@ -281,7 +196,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			 ),
 			 works AS (SELECT author_id, key, kind, id, sum(n)::int AS citations FROM filtered GROUP BY author_id, key, kind, id),
 			 ranked_works AS (
-			   SELECT author_id, key, kind, citations, row_number() OVER (PARTITION BY key ORDER BY citations DESC) AS rank
+			   SELECT author_id, key, kind, citations, row_number() OVER (PARTITION BY author_id ORDER BY citations DESC) AS rank
 			   FROM works
 			 ),
 			 stats AS (
@@ -301,25 +216,25 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			   WHERE NOT r.gone
 			   GROUP BY fs.author_id
 			 ),
-			 name_counts AS (SELECT key, author_name, sum(n) AS n FROM filtered GROUP BY key, author_name),
+			 name_counts AS (SELECT author_id, author_name, sum(n) AS n FROM filtered GROUP BY author_id, author_name),
 			 names AS (
-			   SELECT key, author_name AS name FROM (
-			     SELECT key, author_name, row_number() OVER (
-			       PARTITION BY key ORDER BY n DESC, length(author_name) DESC, author_name
+			   SELECT author_id, author_name AS name FROM (
+			     SELECT author_id, author_name, row_number() OVER (
+			       PARTITION BY author_id ORDER BY n DESC, length(author_name) DESC, author_name
 			     ) AS rank
 			     FROM name_counts
 			   ) named WHERE rank = 1
 			 ),
-			 source_counts AS (SELECT key, citing_source, sum(n)::int AS n FROM filtered GROUP BY key, citing_source),
-			 sources AS (SELECT key, jsonb_object_agg(citing_source, n) AS citing_sources FROM source_counts GROUP BY key),
+			 source_counts AS (SELECT author_id, citing_source, sum(n)::int AS n FROM filtered GROUP BY author_id, citing_source),
+			 sources AS (SELECT author_id, jsonb_object_agg(citing_source, n) AS citing_sources FROM source_counts GROUP BY author_id),
 			 matching AS (
 			   SELECT s.key, s.kind, s.citations, s.work_count,
 			          coalesce(ac.total_works, s.work_count)::int AS total_works,
 			          s.h_index, s.i10_index, n.name, sources.citing_sources
 			   FROM filtered_stats s
 			   LEFT JOIN authored_counts ac ON ac.author_id = s.author_id
-			   JOIN names n USING (key)
-			   JOIN sources USING (key)
+			   JOIN names n ON n.author_id = s.author_id
+			   JOIN sources ON sources.author_id = s.author_id
 			 )
 			 SELECT (SELECT count(*)::int FROM matching) AS total,
 			        coalesce((
@@ -328,7 +243,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			            'citations', citations, 'h_index', h_index, 'i10_index', i10_index, 'citing_sources', citing_sources
 			          )) FROM (SELECT * FROM matching ORDER BY ${order} LIMIT $4 OFFSET $5) page
 			        ), '[]'::jsonb) AS profiles`,
-			[AI_SOURCES, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST],
+			[AI_CITATIONS_SOURCES, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST],
 		)).rows[0];
 		const profiles: AuthorSummary[] = result.profiles.map((person) => ({
 			key: person.key,
@@ -351,182 +266,229 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 	return { ...(page === requested ? result : await read(page)), page };
 }
 
-export async function authorProfile(d: Db, key: string, source = ''): Promise<AuthorProfile | null> {
-	return aggregate(await citationRows(d, key), source).find((person) => person.key === key) ?? null;
-}
+type EntityRow = { id: string | number; key: string; name: string; kind: AuthorKind };
+type AuthoredWorkRow = {
+	id: string;
+	title: string;
+	url: string;
+	source: string;
+	subject: string;
+	published: string | null;
+	same_as: string[] | null;
+	author_name: string;
+	work_authors: WorkAuthor[];
+};
+type WorkCitationRow = {
+	id: string;
+	citing_source: string;
+	month: string | null;
+	n: number;
+};
+type OutgoingSummaryRow = {
+	references: number;
+	cited_author_count: number;
+	cited_authors: Omit<CitedAuthorSummary, 'aiAuthor'>[];
+};
 
-/** Loads an author profile and its unfiltered citing-source breakdown in one DB query. */
+/** Loads a unified Google-Scholar-style profile for any person, organization, or software agent, plus its unfiltered citing sources. */
 export async function authorProfileWithSources(
 	d: Db,
 	key: string,
 	source = '',
 ): Promise<{ profile: AuthorProfile; allCitingSources: Record<string, number> } | null> {
-	const rows = await citationRows(d, key);
-	const profile = aggregate(rows, source).find((person) => person.key === key);
-	if (!profile) return null;
-	const allCitingSources = source
-		? (aggregate(rows).find((person) => person.key === key)?.citingSources ?? profile.citingSources)
-		: profile.citingSources;
-	return { profile, allCitingSources };
-}
-
-export async function authorCitationSources(d: Db): Promise<string[]> {
-	return (await d.query<{ source: string }>(
-		`SELECT DISTINCT citing_source AS source FROM open_index.citations
-		 WHERE eligible AND citing_source = ANY($1) ORDER BY source`,
-		[AI_SOURCES],
-	)).rows.map((row) => row.source);
-}
-
-export type OrganizationWork = {
-	id: string;
-	title: string;
-	authors: string[];
-	url: string;
-	source: string;
-	subject: string;
-	published: string;
-	citations: number;
-};
-
-export type OrganizationCitedAuthor = {
-	key: string;
-	name: string;
-	kind: AuthorKind;
-	aiAuthor: boolean;
-	citations: number;
-	works: number;
-};
-export type OrganizationProfile = {
-	key: string;
-	name: string;
-	kind: AuthorKind;
-	aiAuthor: boolean;
-	workCount: number;
-	aiCitedWorkCount: number;
-	citations: number;
-	aiCitations: number;
-	references: number;
-	citedAuthorCount: number;
-	sources: string[];
-	works: OrganizationWork[];
-	citedAuthors: OrganizationCitedAuthor[];
-};
-
-type OrganizationWorkRow = Omit<OrganizationWork, 'published'> & { published: string | null };
-type OrganizationMetricsRow = {
-	work_count: number;
-	ai_cited_works: number;
-	citations: number;
-	ai_citations: number;
-	references: number;
-	cited_authors: number;
-};
-type OrganizationCitedRow = Omit<OrganizationCitedAuthor, 'aiAuthor'>;
-
-/** Authored works, incoming citations, and authors/organizations cited by an organization or software agent. */
-export async function organizationProfile(d: Db, key: string): Promise<OrganizationProfile | null> {
-	const entity = (await d.query<{ key: string; name: string; kind: AuthorKind }>(
-		"SELECT key, name, kind FROM open_index.authors WHERE key = $1 AND kind IN ('organization', 'software-agent')",
+	const entity = (await d.query<EntityRow>(
+		"SELECT id, key, name, kind FROM open_index.authors WHERE key = $1 AND kind <> 'unknown'",
 		[key],
 	)).rows[0];
 	if (!entity) return null;
-	const orgWorks = `WITH org_works AS (
-		SELECT ra.record_id FROM open_index.record_authors ra
-		JOIN open_index.authors a ON a.id = ra.author_id
-		JOIN open_index.records r ON r.id = ra.record_id
-		WHERE a.key = $1 AND a.kind IN ('organization', 'software-agent') AND NOT r.gone
-	)`;
-	const [works, metrics, citedAuthors] = await Promise.all([
-		d.query<OrganizationWorkRow>(
+
+	const isOrg = entity.kind !== 'person';
+	const [workRows, citationRows, outgoing] = await Promise.all([
+		d.query<AuthoredWorkRow>(
 			`SELECT r.id, r.title, r.url, r.source, r.subject, to_char(r.published, 'YYYY-MM-DD') AS published,
-			        r.total_citations_count AS citations,
-			        (SELECT jsonb_agg(wra.byline ORDER BY wra.position) FROM open_index.record_authors wra WHERE wra.record_id = r.id) AS authors
+			        r.record->'same_as' AS same_as,
+			        ra.byline AS author_name,
+			        (SELECT jsonb_agg(jsonb_build_object('key', wa.key, 'name', wra.byline, 'kind', wa.kind) ORDER BY wra.position)
+			         FROM open_index.record_authors wra
+			         JOIN open_index.authors wa ON wa.id = wra.author_id
+			         WHERE wra.record_id = r.id) AS work_authors
 			 FROM open_index.record_authors ra
-			 JOIN open_index.authors a ON a.id = ra.author_id
 			 JOIN open_index.records r ON r.id = ra.record_id
-			 WHERE a.key = $1 AND a.kind IN ('organization', 'software-agent') AND NOT r.gone
+			 WHERE ra.author_id = $1 AND NOT r.gone
 			 ORDER BY r.published DESC NULLS LAST, r.id`,
-			[key],
-		).then((result) => result.rows),
-		d.query<OrganizationMetricsRow>(
-			`${orgWorks},
-			 incoming AS (
-			   SELECT DISTINCT c.cited_id, c.citing_key
-			   FROM open_index.citations c
-			   JOIN org_works w ON w.record_id = c.cited_id
-			   WHERE c.eligible
+			[entity.id],
+		).then((r) => r.rows),
+		d.query<WorkCitationRow>(
+			`WITH author_works AS (
+			   SELECT ra.record_id
+			   FROM open_index.record_authors ra
+			   JOIN open_index.records r ON r.id = ra.record_id
+			   WHERE ra.author_id = $2 AND NOT r.gone
 			 ),
-			 ai_incoming AS (
-			   SELECT DISTINCT c.cited_id, c.citing_key
-			   FROM open_index.citations c
-			   JOIN org_works w ON w.record_id = c.cited_id
-			   WHERE c.eligible AND c.citing_source = ANY($2)
-			 ),
-			 outgoing AS (
-			   SELECT DISTINCT c.citing_key, c.cited_id
-			   FROM open_index.citations c
-			   JOIN org_works w ON w.record_id = c.citing_id
-			   WHERE c.eligible
-			 )
-			 SELECT (SELECT count(*)::int FROM org_works) AS work_count,
-			        (SELECT count(DISTINCT cited_id)::int FROM ai_incoming) AS ai_cited_works,
-			        (SELECT count(*)::int FROM incoming) AS citations,
-			        (SELECT count(*)::int FROM ai_incoming) AS ai_citations,
-			        (SELECT count(*)::int FROM outgoing) AS references,
-			        (SELECT count(DISTINCT a.id)::int FROM outgoing o
-			         JOIN open_index.record_authors ra ON ra.record_id = o.cited_id
-			         JOIN open_index.authors a ON a.id = ra.author_id
-			         WHERE a.kind <> 'unknown') AS cited_authors`,
-			[key, AI_SOURCES],
-		).then((result) => result.rows[0]),
-		d.query<OrganizationCitedRow>(
-			`${orgWorks},
-			 outgoing AS (
-			   SELECT DISTINCT c.citing_key, c.cited_id
-			   FROM open_index.citations c
-			   JOIN org_works w ON w.record_id = c.citing_id
-			   WHERE c.eligible
-			 )
-			 SELECT a.key, a.kind, a.name,
-			        count(*)::int AS citations,
-			        count(DISTINCT o.cited_id)::int AS works
-			 FROM outgoing o
-			 JOIN open_index.record_authors ra ON ra.record_id = o.cited_id
-			 JOIN open_index.authors a ON a.id = ra.author_id
-			 WHERE a.kind <> 'unknown'
-			 GROUP BY a.id, a.key, a.kind, a.name
-			 ORDER BY citations DESC, works DESC, a.name
-			 LIMIT $2`,
-			[key, 24],
-		).then((result) => result.rows),
+			 ${aiCitationsCte('$1', 'c.cited_id IN (SELECT record_id FROM author_works)')}
+			 SELECT ai.cited_id AS id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM') AS month, count(*)::int AS n
+			 FROM ai_citations ai
+			 GROUP BY ai.cited_id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')`,
+			[AI_CITATIONS_SOURCES, entity.id],
+		).then((r) => r.rows),
+		isOrg
+			? d.query<OutgoingSummaryRow>(
+				`WITH author_works AS (
+				   SELECT ra.record_id
+				   FROM open_index.record_authors ra
+				   JOIN open_index.records r ON r.id = ra.record_id
+				   WHERE ra.author_id = $1 AND NOT r.gone
+				 ),
+				 outgoing AS (
+				   SELECT DISTINCT c.citing_key, c.cited_id
+				   FROM open_index.citations c
+				   JOIN author_works w ON w.record_id = c.citing_id
+				   JOIN open_index.records cited ON cited.id = c.cited_id
+				   WHERE c.eligible AND NOT cited.gone
+				 ),
+				 per_author AS (
+				   SELECT a.key, a.kind, a.name,
+				          count(*)::int AS citations,
+				          count(DISTINCT o.cited_id)::int AS works
+				   FROM outgoing o
+				   JOIN open_index.record_authors ra ON ra.record_id = o.cited_id
+				   JOIN open_index.authors a ON a.id = ra.author_id
+				   WHERE a.kind <> 'unknown'
+				   GROUP BY a.id, a.key, a.kind, a.name
+				 )
+				 SELECT (SELECT count(*)::int FROM outgoing) AS references,
+				        (SELECT count(*)::int FROM per_author) AS cited_author_count,
+				        coalesce((
+				          SELECT jsonb_agg(jsonb_build_object(
+				            'key', key, 'kind', kind, 'name', name, 'citations', citations, 'works', works
+				          )) FROM (SELECT * FROM per_author ORDER BY citations DESC, works DESC, name LIMIT $2) top
+				        ), '[]'::jsonb) AS cited_authors`,
+				[entity.id, 24],
+			).then((r) => r.rows[0])
+			: Promise.resolve(undefined),
 	]);
-	const count = metrics ?? {
-		work_count: 0, ai_cited_works: 0, citations: 0, ai_citations: 0, references: 0, cited_authors: 0,
-	};
-	return {
-		...entity,
+
+	const allCitingSources: Record<string, number> = {};
+	for (const row of citationRows) addCount(allCitingSources, row.citing_source, Number(row.n));
+
+	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[] };
+	const worksById = new Map<string, WorkBucket>();
+	for (const row of workRows) {
+		const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
+		const sameAs = Array.isArray(row.same_as) ? row.same_as.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
+		worksById.set(row.id, {
+			id: row.id,
+			title: row.title,
+			authors: workAuthors.map((a) => a.name),
+			url: row.url,
+			source: row.source,
+			subject: row.subject,
+			published: row.published ?? '',
+			...(sameAs.length ? { sameAs } : {}),
+			citations: 0,
+			citingSources: {},
+			yearly: {},
+			monthly: {},
+			authorName: row.author_name,
+			personAuthors: workAuthors.filter((a) => a.kind === 'person'),
+		});
+	}
+
+	for (const row of citationRows) {
+		if (source && row.citing_source !== source) continue;
+		const work = worksById.get(row.id);
+		if (!work) continue;
+		const count = Number(row.n);
+		work.citations += count;
+		addCount(work.citingSources, row.citing_source, count);
+		if (row.month) {
+			addCount(work.monthly, row.month, count);
+			addCount(work.yearly, Number(row.month.slice(0, 4)), count);
+		}
+	}
+
+	const allWorks = [...worksById.values()];
+	const citedWorks = allWorks.filter((work) => work.citations > 0);
+	if (!isOrg && citedWorks.length === 0) return null;
+
+	const nameWeights = new Map<string, number>();
+	const citingSources: Record<string, number> = {};
+	const yearly: Record<number, number> = {};
+	const monthly: Record<string, number> = {};
+	for (const work of citedWorks) {
+		nameWeights.set(work.authorName, (nameWeights.get(work.authorName) ?? 0) + work.citations);
+		for (const [src, count] of Object.entries(work.citingSources)) addCount(citingSources, src, count);
+		for (const [year, count] of Object.entries(work.yearly)) addCount(yearly, Number(year), count);
+		for (const [month, count] of Object.entries(work.monthly)) addCount(monthly, month, count);
+	}
+
+	// Compute person co-authors over cited works only so every co-author link resolves to a live profile.
+	const coauthorWorks = new Map<string, number>();
+	const coauthorNames = new Map<string, Map<string, number>>();
+	if (!isOrg) {
+		for (const work of citedWorks) {
+			const seen = new Set<string>();
+			for (const author of work.personAuthors) {
+				if (author.key === entity.key || seen.has(author.key)) continue;
+				seen.add(author.key);
+				coauthorWorks.set(author.key, (coauthorWorks.get(author.key) ?? 0) + 1);
+				let names = coauthorNames.get(author.key);
+				if (!names) {
+					names = new Map();
+					coauthorNames.set(author.key, names);
+				}
+				names.set(author.name, (names.get(author.name) ?? 0) + work.citations);
+			}
+		}
+	}
+
+	const visibleWorks = (source ? citedWorks : allWorks)
+		.map(({ authorName: _, personAuthors: __, ...work }) => work)
+		.sort((a, b) => b.citations - a.citations || b.published.localeCompare(a.published) || a.title.localeCompare(b.title));
+	const citations = citedWorks.reduce((sum, work) => sum + work.citations, 0);
+
+	const profile: AuthorProfile = {
+		key: entity.key,
+		name: pickPreferredName(nameWeights, entity.name),
+		kind: entity.kind,
 		aiAuthor: isAiAuthor(entity.key, entity.kind),
-		workCount: Number(count.work_count),
-		aiCitedWorkCount: Number(count.ai_cited_works),
-		citations: Number(count.citations),
-		aiCitations: Number(count.ai_citations),
-		references: Number(count.references),
-		citedAuthorCount: Number(count.cited_authors),
-		sources: [...new Set(works.map((work) => work.source))].sort(),
-		works: works.map((work) => ({
-			...work,
-			published: work.published ?? '',
-			authors: Array.isArray(work.authors) ? work.authors : [],
-			citations: Number(work.citations),
-		})),
-		citedAuthors: citedAuthors.map((author) => ({
+		works: visibleWorks,
+		workCount: citedWorks.length,
+		totalWorks: allWorks.length,
+		citations,
+		hIndex: hIndex(citedWorks.map((work) => work.citations)),
+		i10Index: citedWorks.filter((work) => work.citations >= 10).length,
+		citingSources,
+		yearly,
+		monthly,
+		coauthors: [...coauthorWorks].map(([coKey, count]) => ({
+			key: coKey,
+			name: pickPreferredName(coauthorNames.get(coKey) ?? new Map(), coKey),
+			works: count,
+		})).sort((a, b) => b.works - a.works || a.name.localeCompare(b.name)),
+		sources: isOrg ? [...new Set(allWorks.map((work) => work.source))].sort() : [],
+		references: Number(outgoing?.references ?? 0),
+		citedAuthorCount: Number(outgoing?.cited_author_count ?? 0),
+		citedAuthors: (outgoing?.cited_authors ?? []).map((author) => ({
 			...author,
 			aiAuthor: isAiAuthor(author.key, author.kind),
 			citations: Number(author.citations),
 			works: Number(author.works),
 		})),
 	};
+	return { profile, allCitingSources };
+}
+
+export async function authorProfile(d: Db, key: string, source = ''): Promise<AuthorProfile | null> {
+	return (await authorProfileWithSources(d, key, source))?.profile ?? null;
+}
+
+export async function authorCitationSources(d: Db): Promise<string[]> {
+	return (await d.query<{ source: string }>(
+		`SELECT DISTINCT citing_source AS source FROM open_index.citations
+		 WHERE eligible AND citing_source = ANY($1) ORDER BY source`,
+		[AI_CITATIONS_SOURCES],
+	)).rows.map((row) => row.source);
 }
 
 /** Structured bylines for a batch of record ids, ordered as they appear on each work. */

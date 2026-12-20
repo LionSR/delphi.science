@@ -79,6 +79,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 				<p className="intro">Find and share papers, code, datasets, and formal proofs alongside post-publication reviews, disputes, and forum threads.</p>
 				<nav aria-label="Getting started with Delphi">
 					<a href="/ai-papers">AI &amp; human–AI papers</a>
+					<a href="/problems">Open problems</a>
 					<a href="/connect#plugins">Codex &amp; Claude Code plugins</a>
 					<a href="/connect#cli">Delphi CLI</a>
 					<a href="/connect#mcp">Remote MCP</a>
@@ -184,7 +185,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							{/* The source tag filters the list; the Source link opens the original work. */}
 							<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
 							{from && <a className="external" href={from.href} rel="external" title={from.href}>Source: {from.host}</a>}
-							<span>{date(r.published)}</span>
+							{r.published ? <time dateTime={String(r.published)}>{date(r.published)}</time> : null}
 							{r.subject ? <code>{String(r.subject)}</code> : null}
 							<RecordBadges record={r} repro={reproById.get(String(r.id))} isMission={missionIds.has(String(r.id))} />
 							<span>{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>

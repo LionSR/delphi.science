@@ -1,9 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { AI_DISCOVERY, apiCatalog, apiSearchPath, DISCOVERY_QUERIES, feedPath, jsonLdText, opensearchXml, searchPath, websiteJsonLd } from './agent-discovery.ts';
+import { AI_DISCOVERY, apiCatalog, apiSearchPath, DISCOVERY_QUERIES, feedPath, jsonLdText, llmsGuide, opensearchXml, searchPath, websiteJsonLd } from './agent-discovery.ts';
 import { mcpServerCard } from './api/mcp-card.ts';
 import { VERBS } from './api/openapi.ts';
 import { aiPapersMarkdown, missionsMarkdown } from './records/discovery.ts';
+import { problemsHub, problemsJsonLd, problemsMarkdown } from './records/problems.ts';
+import { load } from './records/load.ts';
+import { migratedDb } from './testing.ts';
 import { SITE } from './view.ts';
 
 test('discovery surfaces share valid web, API, and feed query URLs', () => {
@@ -46,8 +49,12 @@ test('RFC 9727 api-catalog, OpenSearch XML, and MCP Server Card are well-formed 
 	assert.equal(card.transport.endpoint, 'https://example.org/mcp');
 	assert.equal(card.authentication.required, false);
 	assert.deepEqual(card.tools.map((t) => t.name), [...VERBS]);
+	assert.equal(card.resources.length, 4);
+	assert.equal(card.prompts.length, 3);
+	assert.equal(card.discovery.collections.problems, 'https://example.org/problems');
 	assert.equal(card.discovery.openApi, 'https://example.org/api/v1/openapi.json');
 	assert.equal(card.discovery.apiCatalog, 'https://example.org/.well-known/api-catalog');
+	assert.match(llmsGuide('https://example.org'), /delphi:\/\/problems/);
 });
 
 test('plain-text collection and mission mirrors include rich metadata for agents', () => {
@@ -86,4 +93,33 @@ test('plain-text collection and mission mirrors include rich metadata for agents
 	assert.match(missionsMd, /`task-1`: Model A \[target: arxiv\/2501\.00001\] \(claimed\/discussed in forum\/9\)/);
 	assert.match(missionsMd, /discrepancy \(verified\)/);
 	assert.match(missionsMd, /Sign flip in Eq\. 4/);
+});
+
+test('problemsHub aggregates problem catalogs and renders JSON-LD and Markdown', async () => {
+	const db = await migratedDb();
+	try {
+		await load(db, [
+			{
+				id: 'iqoqi-oqp/demo-open', source: 'iqoqi-oqp', title: 'Open Quantum Problem',
+				url: 'https://oqp.iqoqi.oeaw.ac.at/demo-open', division: 'physics', subject: 'quant-ph',
+				problem: { status: 'open', statement: 'Does the bound hold for all bipartite states?' },
+			},
+			{
+				id: 'formal-conjectures/Demo', source: 'formal-conjectures', title: 'Formalized Open Conjecture',
+				url: 'https://github.com/google-deepmind/formal-conjectures', division: 'math', subject: 'math.NT',
+				formalized: true, problem: { status: 'open', statement: 'Every even n > 2...' },
+			},
+		]);
+		const data = await problemsHub(db, 10);
+		assert.deepEqual(data.counts, { total: 2, open: 2, solved: 0, formalized: 1 });
+		assert.equal(data.catalogs.length, 2);
+		const md = problemsMarkdown(data);
+		assert.match(md, /Total problems: 2 \| Open: 2 \| Solved: 0 \| Lean-formalized: 1/);
+		assert.match(md, /Does the bound hold for all bipartite states\?/);
+		const ld = problemsJsonLd(data);
+		assert.equal(ld['@type'], 'CollectionPage');
+		assert.equal((ld.mainEntity as { numberOfItems: number }).numberOfItems, 2);
+	} finally {
+		await db.close();
+	}
 });

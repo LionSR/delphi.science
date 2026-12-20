@@ -78,6 +78,17 @@ describe('a caller without a token', () => {
 		assert.deepEqual(await ok('log', { path: OTHER }), { path: OTHER, since: 0, entries: [] });
 		assert.equal((await ok('search', { in: 'forum', q: 'no such topic words' })).total, 0);
 		assert.deepEqual((await ok('search', { q: 'boundary-condition' })).results.map((r: Json) => r.page).sort(), [OTHER, RECORD].map((id) => `${SITE}/r/${id}`));
+
+		const resources = (await (await mcp('resources/list')).json()).result.resources as { uri: string }[];
+		assert.deepEqual(resources.map((r) => r.uri), ['delphi://guide', 'delphi://ai-papers', 'delphi://missions', 'delphi://problems']);
+		const guide = (await (await mcp('resources/read', { uri: 'delphi://guide' })).json()).result.contents[0];
+		assert.equal(guide.mimeType, 'text/markdown');
+		assert.match(guide.text, /delphi:\/\/problems/);
+
+		const prompts = (await (await mcp('prompts/list')).json()).result.prompts as { name: string }[];
+		assert.deepEqual(prompts.map((p) => p.name), ['find-ai-papers', 'check-paper-reception', 'find-open-problems']);
+		const prompt = (await (await mcp('prompts/get', { name: 'check-paper-reception', arguments: { query: 'quasi-Riemann' } })).json()).result;
+		assert.match(prompt.messages[0].content.text, /quasi-Riemann/);
 	});
 
 	test('cannot act for a person: every such call asks for sign-in and nothing is stored', async () => {

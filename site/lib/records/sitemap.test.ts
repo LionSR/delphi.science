@@ -6,7 +6,7 @@ import { load } from './load.ts';
 import { startTopic } from '#lib/posts/forum.ts';
 import { createSpace } from '#lib/posts/spaces.ts';
 import {
-	fileCount, MAX_URLS, PAGES, RECORDS_PER_FILE, sitemapAuthors, sitemapFile, sitemapForum,
+	fileCount, MAX_URLS, PAGES, RECORDS_PER_FILE, sitemapAuthors, sitemapCollections, sitemapFile, sitemapForum,
 	sitemapIndex, sitemapIndexEntries, urlset, xmlResponse,
 } from './sitemap.ts';
 
@@ -15,7 +15,7 @@ const yes = async () => ({ decision: 'ACCEPT' as const, reason: 'Test fixture.',
 describe('sitemap', () => {
 	test('no file holds more than 50,000 URLs, with room for the site pages', () => {
 		assert.ok(RECORDS_PER_FILE + PAGES.length <= MAX_URLS);
-		assert.ok(PAGES.includes('/forum') && PAGES.includes('/ai-papers') && PAGES.includes('/authors') && PAGES.includes('/missions'));
+		assert.ok(PAGES.includes('/forum') && PAGES.includes('/ai-papers') && PAGES.includes('/problems') && PAGES.includes('/authors') && PAGES.includes('/missions'));
 		assert.equal(PAGES.includes('/keys'), false);
 		assert.deepEqual([fileCount(0), fileCount(RECORDS_PER_FILE), fileCount(RECORDS_PER_FILE + 1)], [1, 1, 2]);
 	});
@@ -72,9 +72,14 @@ describe('sitemap', () => {
 			assert.ok(locs.includes('https://delphi.science/authors/openai'), 'organization included');
 			assert.equal(locs.includes('https://delphi.science/authors/nobody-cited'), false, 'uncited person excluded so sitemap has zero 404s');
 
+			const collections = await sitemapCollections(db, 'https://delphi.science');
+			assert.ok(collections.some((u) => u.loc === 'https://delphi.science/?q=source%3Aopenai-math'));
+			assert.ok(collections.some((u) => u.loc === 'https://delphi.science/?q=is%3Aproblem'));
+
 			const indexEntries = await sitemapIndexEntries(db, 'https://delphi.science');
 			assert.deepEqual(indexEntries.map((e) => e.loc), [
 				'https://delphi.science/sitemap/0.xml',
+				'https://delphi.science/sitemap/collections.xml',
 				'https://delphi.science/sitemap/forum.xml',
 				'https://delphi.science/sitemap/authors.xml',
 			]);

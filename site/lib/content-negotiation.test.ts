@@ -44,6 +44,11 @@ describe('public route alternate resolution & Link headers', () => {
 		assert.equal(aiPapers.text, '/ai-papers.txt');
 		assert.ok(aiPapers.links.some((l) => l.includes('</ai-papers.txt>')));
 
+		const problems = resolvePublicRoute('/problems');
+		assert.equal(problems.text, '/problems.txt');
+		assert.match(problems.json!, /is%3Aproblem/);
+		assert.ok(problems.links.some((l) => l.includes('</problems.txt>')));
+
 		const missions = resolvePublicRoute('/missions', '?kind=reproduction');
 		assert.equal(missions.text, '/missions.txt');
 		assert.equal(missions.json, '/api/v1/missions?kind=reproduction');

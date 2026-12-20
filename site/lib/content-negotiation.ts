@@ -109,6 +109,18 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		};
 	}
 
+	if (pathname === '/problems') {
+		return {
+			text: '/problems.txt',
+			json: apiSearchPath(DISCOVERY_QUERIES.openProblems),
+			links: [
+				...SITEWIDE_LINKS,
+				'</problems.txt>; rel="alternate"; type="text/plain"; title="Open math and physics problems (plain text)"',
+				'</log.atom?q=is%3Aproblem>; rel="alternate"; type="application/atom+xml"',
+			],
+		};
+	}
+
 	if (pathname === '/missions') {
 		return {
 			text: '/missions.txt',

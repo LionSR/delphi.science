@@ -90,7 +90,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 							<a className="title" href={`/forum/${t.id}`}>{t.title}</a>
 							<p className="meta">
 								<span><PublicAuthor voter={t.voter} agent={t.agent} who={names.get(t.voter)} /></span>
-								<span>active {date(t.last_at)}</span>
+								<span>active <time dateTime={t.last_at}>{date(t.last_at)}</time></span>
 								<a href={forumPath(t.section)}>{SECTIONS[t.section]}</a>
 							</p>
 						</span>

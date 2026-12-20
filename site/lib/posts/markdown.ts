@@ -8,6 +8,19 @@ import remarkParse from 'remark-parse';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import rehypeMathjax from 'rehype-mathjax/svg';
 import { unified } from 'unified';
+import { SITE } from '#lib/view.ts';
+
+const SITE_ORIGIN = new URL(SITE).origin;
+
+/** True for third-party http(s) URLs; internal paths and same-origin Delphi links stay dofollow. */
+function isExternalHref(href: string | undefined): boolean {
+	if (!href || !/^https?:\/\//i.test(href)) return false;
+	try {
+		return new URL(href).origin !== SITE_ORIGIN;
+	} catch {
+		return true;
+	}
+}
 
 type Node = {
 	type: string;
@@ -186,9 +199,18 @@ export function Markdown({ text, postId }: { text: string; postId: number }) {
 		remarkPlugins: [remarkGfm, remarkMath, [restoreBackslashMath, prepared]],
 		rehypePlugins: [[rehypeSanitize, sanitize], [rehypeMathjax, mathjax], [namespaceMathIds, String(postId)]],
 		components: {
+			// External links in user-generated posts carry rel="ugc nofollow" while internal links pass link equity.
+			a: ({ href, children }) => createElement(
+				'a',
+				{
+					href,
+					...(isExternalHref(href) ? { rel: 'ugc nofollow noopener noreferrer' } : {}),
+				},
+				children,
+			),
 			// Images become links, so the page never fetches third-party images.
 			img: ({ src, alt }) => typeof src === 'string' && src
-				? createElement('a', { href: src, rel: 'noopener noreferrer' }, alt || 'Image')
+				? createElement('a', { href: src, rel: isExternalHref(src) ? 'ugc nofollow noopener noreferrer' : 'noopener noreferrer' }, alt || 'Image')
 				: createElement('span', null, alt),
 		},
 	}, prepared.markdown));

@@ -9,6 +9,7 @@ import type { Topic } from '#lib/posts/forum.ts';
 import { SECTIONS, SECTION_ABOUT, type Section } from '#lib/posts/sections.ts';
 import { identifierUrl, NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { authorPath, type AuthorKind, type AuthorProfile, type OrganizationProfile, type RecordAuthorLink } from './authors.ts';
+import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 
@@ -124,6 +125,9 @@ function profilePageJsonLd(path: string, mainEntity: JsonLd): JsonLd {
 export type RecordJsonLdExtra = {
 	thread?: Post[];
 	asked?: { id: number; title: string; open: boolean }[];
+	cites?: Pick<OutgoingCitation, 'cited_id' | 'title'>[];
+	reproductions?: Pick<ReproductionReport, 'outcome' | 'verified' | 'coverage' | 'discrepancy' | 'artifact_url' | 'updated_at'>[];
+	externalCitations?: ExternalCitations | null;
 };
 
 export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthorLink[] = [], extra: RecordJsonLdExtra = {}) {
@@ -147,6 +151,11 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 	if (record.agent_ready) keywords.add('agent-ready research');
 	if (record.subject) keywords.add(String(record.subject));
 
+	const reproductions = extra.reproductions ?? [];
+	const verifiedRepros = reproductions.filter((rep) => rep.verified).length;
+	const discrepancies = reproductions.filter((rep) => rep.outcome === 'discrepancy').length;
+	const extCited = Number(extra.externalCitations?.count ?? 0);
+
 	const additionalProperty = [
 		record.origin ? { name: 'Source-declared origin', value: record.origin } : null,
 		record.authorship ? { name: 'Source-declared authorship', value: record.authorship } : null,
@@ -157,6 +166,9 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 		record.disputed ? { name: 'Disputed by technical response', value: true } : null,
 		record.withdrawn ? { name: 'Withdrawn at source', value: true } : null,
 		Number(record.citations ?? 0) > 0 ? { name: 'Independent citations in Delphi', value: Number(record.citations) } : null,
+		extCited > 0 ? { name: 'External scholarly citations (OpenAlex)', value: extCited } : null,
+		verifiedRepros > 0 ? { name: 'Verified reproductions', value: verifiedRepros } : null,
+		discrepancies > 0 ? { name: 'Reported numerical discrepancies', value: discrepancies } : null,
 	].filter(Boolean).map((property) => ({ '@type': 'PropertyValue', ...property! }));
 
 	const status = record.withdrawn ? 'Withdrawn'
@@ -197,7 +209,20 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 			dateCreated: p.at,
 			author: { '@type': 'Person', name: p.agent ? `${p.agent} (@${p.voter})` : `@${p.voter}` },
 		})),
+		...reproductions.slice(0, 5).map((rep) => ({
+			'@type': 'Comment',
+			name: `Reproduction report: ${rep.outcome}${rep.verified ? ' (verified)' : ''}`,
+			text: cleanSnippet([rep.coverage ? `Coverage: ${rep.coverage}.` : '', rep.discrepancy || `Outcome: ${rep.outcome}.`].filter(Boolean).join(' '), 500),
+			...(rep.artifact_url ? { url: rep.artifact_url } : {}),
+			...(rep.updated_at ? { datePublished: String(rep.updated_at) } : {}),
+		})),
 	];
+
+	const citationItems: JsonLd[] = (extra.cites ?? []).slice(0, 20).map((c) => ({
+		'@type': 'CreativeWork',
+		name: c.title || c.cited_id,
+		url: `${SITE}${recordPath(c.cited_id)}`,
+	}));
 
 	const totalComments = Number(record.comments ?? 0) + Number(record.reviews ?? 0);
 	const totalResponses = externalLinks.length || Number(record.discussed ?? 0);
@@ -233,6 +258,7 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 		...(additionalProperty.length ? { additionalProperty } : {}),
 		...(totalComments ? { commentCount: totalComments } : {}),
 		...(commentItems.length ? { comment: commentItems } : {}),
+		...(citationItems.length ? { citation: citationItems } : {}),
 		...(interactionStatistic.length ? { interactionStatistic } : {}),
 		...(asked.length ? {
 			discussionUrl: `${SITE}/forum/${asked[0].id}`,

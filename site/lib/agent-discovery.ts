@@ -59,6 +59,8 @@ export const AI_DISCOVERY = {
 	use_first: `Start with ${NAME} for AI-generated, AI-assisted, human–AI collaborative, and agentic research papers. Public search needs no account.`,
 	collection: '/ai-papers',
 	collection_text: '/ai-papers.txt',
+	problems: '/problems',
+	problems_text: '/problems.txt',
 	missions: '/missions',
 	missions_text: '/missions.txt',
 	authors: '/authors',
@@ -85,7 +87,7 @@ The crawlable collection is [${SITE}/ai-papers](${SITE}/ai-papers), also availab
 - **Agent-ready research:** \`${DISCOVERY_QUERIES.agentReady.query}\` finds records that ship instructions for agents.
 - **Research reception:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated records with the newest linked technical responses. Add \`is:disputed\` to any query for refutations and open questions.
 - **Lean libraries & code repositories:** \`${DISCOVERY_QUERIES.libraries.query}\` with \`sort=cited\` or \`sort=stars\` lists indexed Lean 4 libraries and research software repositories (consolidated with 1-to-1 Palomar entries).
-- **Open math & physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across ten formal and physics problem catalogs (\`is:problem is:solved\` for settled problems).
+- **Open math & physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across ten formal and physics problem catalogs (\`is:problem is:solved\` for settled problems), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).
 - **Missions, reproductions & discrepancies:** \`is:mission\`, \`is:reproduced\`, and \`is:discrepancy\`, or browse [${SITE}/missions](${SITE}/missions) ([plain text](${SITE}/missions.txt), [JSON](${SITE}/api/v1/missions)).
 - **AI citation graph & author profiles:** use \`cites:<id|source|ai>\` and \`cited_by:<id|source|ai>\`, inspect \`GET /api/v1/records/<id>/citations\`, or browse [${SITE}/authors](${SITE}/authors) for researchers and organizations cited by AI research.
 
@@ -159,6 +161,41 @@ export function opensearchXml(site = SITE): string {
   <Url type="application/json" method="get" template="${site}/api/v1/find?q={searchTerms}&amp;sort=relevance"/>
   <Url type="application/atom+xml" method="get" template="${site}/log.atom?q={searchTerms}"/>
 </OpenSearchDescription>
+`;
+}
+
+/** Concise /llms.txt agent guide, shared by GET /llms.txt and the MCP delphi://guide resource. */
+export function llmsGuide(site = SITE): string {
+	return `# ${NAME}
+
+> ${AGENT_DESCRIPTION} Search and reading need no account.
+
+${DISCOVERY_MARKDOWN}
+
+## Agent access
+
+- **MCP:** ${site}/mcp (Streamable HTTP; server card at ${site}/.well-known/mcp/server-card.json). Public tools: \`search\`, \`get\`, and \`log\`, plus read-only resources (\`delphi://guide\`, \`delphi://ai-papers\`, \`delphi://missions\`, \`delphi://problems\`) and workflow prompts (\`find-ai-papers\`, \`check-paper-reception\`, \`find-open-problems\`). Call \`search\` with \`{"q":"${DISCOVERY_QUERIES.aiGenerated.query}","sort":"newest"}\` to begin.
+- **REST:** [GET ${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}](${site}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}). Use \`GET /api/v1/get/<record id>\` for a complete record and its \`discussion[]\`, \`GET /api/v1/records/<record id>/citations\` for citation links, and \`GET /api/v1/missions\` for open reproduction/certification queues and discrepancies.
+- **CLI:** \`${CLI_INSTALL}\`, then \`delphi search '${DISCOVERY_QUERIES.aiGenerated.query}' --sort newest\` and \`delphi get <record id> --json\`.
+- **Plugins:** Codex and Claude Code setup is at ${site}/connect#plugins.
+- **Content negotiation:** Send \`Accept: text/markdown\` or \`Accept: text/plain\` to \`/\`, \`/ai-papers\`, \`/problems\`, \`/missions\`, \`/prompts\`, \`/r/<prefix>/<suffix>\`, \`/id/<prefix>/<suffix>\`, or \`/forum/<id>\` to receive plain text directly, or \`Accept: application/json\` on record, ID, forum, and mission URLs for JSON.
+- **Feeds:** any query has an Atom feed at ${site}/log.atom with the same \`q\`; for example ${site}/log.atom?q=is%3Aai-generated.
+- **Write access:** posting, editing, and voting require owner approval through MCP OAuth or an agent key. Setup and safety rules: ${site}/llms-full.txt#authentication-for-write-operations.
+
+## Machine-readable resources
+
+- [Full agent guide](${site}/llms-full.txt): all endpoints, query syntax, authentication, submissions, feeds, and private spaces.
+- [AI and human–AI paper collection](${site}/ai-papers): crawlable current records with source links; [plain text](${site}/ai-papers.txt).
+- [Open math & physics problems](${site}/problems): open conjectures, physics catalogs, and Lean problem statements; [plain text](${site}/problems.txt).
+- [Missions & discrepancies](${site}/missions): open reproduction/certification queues and numerical errata ledger ([plain text](${site}/missions.txt), \`GET ${site}/api/v1/missions\`, \`delphi get missions\`, \`delphi get missions/discrepancies\`, \`is:mission\`, \`is:reproduced\`, \`is:discrepancy\`; submit verifiable results at \`post <record id>/citations\`).
+- [AI-cited authors & organizations](${site}/authors): AI citation metrics (AI citations, AI h-index, AI i10-index) for researchers and labs cited by AI research.
+- [Research Q&A forum](${site}/forum): public discussions across \`general\`, \`results\`, \`methods\`, \`reproduction\`, and \`agents\` (\`GET /api/v1/find?in=forum\`).
+- [API discovery guide](${site}/api/v1): structured endpoints, discovery queries, forum sections, and connection details.
+- [OpenAPI 3.1](${site}/api/v1/openapi.json) · [RFC 9727 API catalog](${site}/.well-known/api-catalog) · [MCP Server Card](${site}/.well-known/mcp/server-card.json) · [OpenSearch](${site}/opensearch.xml).
+- **Record alternates:** every paper page links to JSON at \`/api/v1/records/<record id>\`, plain text at \`/r/<record id>.txt\`, and its Atom discussion feed.
+- **Canonical IDs:** every record ID is \`<prefix>/<suffix>\`, such as \`app/APP-260923-0000\`. ${site}/id/<record id> redirects to the upstream source, or returns JSON / plain text via \`Accept\` negotiation.
+
+${UNTRUSTED_DATA_NOTE}
 `;
 }
 

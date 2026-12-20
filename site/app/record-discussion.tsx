@@ -53,7 +53,7 @@ export function RecordDiscussion({
 					<div key={c.id} id={`p${c.id}`} className={c.parent ? 'comment reply' : 'comment'}>
 						<p className="meta">
 							<span><PublicAuthor voter={c.voter} agent={c.agent} who={names.get(c.voter)} /></span>
-							<span>{date(c.at)}</span>
+							<time dateTime={c.at}>{date(c.at)}</time>
 							<NewMark show={fresh.has(c.id)} />
 							{c.review && <span className="pill accent">review</span>}
 							{c.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
@@ -86,7 +86,7 @@ export function RecordDiscussion({
 								<a href={l.url}>{l.title || l.url}</a>
 								{l.site ? <span>{l.site}</span> : null}
 								{l.author ? <span>{l.author}</span> : null}
-								<span>{date(l.date)}</span>
+								{l.date ? <time dateTime={l.date}>{date(l.date)}</time> : null}
 								{l.record ? <a href={recordPath(l.record)}>in the index</a> : null}
 							</p>
 							{l.text ? <p>{l.text}</p> : null}

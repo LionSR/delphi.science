@@ -6,6 +6,7 @@ import {
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
 import { listMissions } from './missions.ts';
+import { problemsHub } from './problems.ts';
 import { divisionCounts, search, sourceCounts, type SearchOptions } from './query.ts';
 
 const RECORDS = ['records'];
@@ -33,6 +34,9 @@ export const publicAiPaperSections = (limit = 12) => cachedAiPaperSections(limit
 
 const cachedMissions = cachedPublic('public-missions-v1', 60, RECORDS, async (limit: number) => listMissions(await db(), { limit }));
 export const publicMissions = (limit = 80) => cachedMissions(limit);
+
+const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
+export const publicProblems = (limit = 12) => cachedProblems(limit);
 
 export const publicAuthorDirectory = cachedPublic(
 	'public-author-directory-v3', 300, AUTHORS,

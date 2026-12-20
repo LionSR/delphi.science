@@ -9,7 +9,11 @@ import * as z from 'zod';
 import { inputSchema, operationById, spec, VERBS, type Auth } from './openapi.ts';
 import { CodedError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
-import { AGENT_DESCRIPTION, DISCOVERY_QUERIES } from '#lib/agent-discovery.ts';
+import { AGENT_DESCRIPTION, DISCOVERY_QUERIES, llmsGuide } from '#lib/agent-discovery.ts';
+import { MCP_PROMPTS, MCP_RESOURCES } from '#lib/api/mcp-guide.ts';
+import { aiPaperSections, aiPapersMarkdown, missionsMarkdown } from '#lib/records/discovery.ts';
+import { listMissions } from '#lib/records/missions.ts';
+import { problemsHub, problemsMarkdown } from '#lib/records/problems.ts';
 import { NAME, SITE } from '#lib/view.ts';
 import { voterFromKey } from '#lib/accounts/keys.ts';
 import { challenge, SCOPE } from '#lib/accounts/oauth.ts';
@@ -101,12 +105,68 @@ const NO_AUTH = { type: 'noauth' }, OAUTH = { type: 'oauth2', scopes: [SCOPE] };
 const LISTED: Record<string, Auth> = { search: 'none' };
 const securitySchemes = (name: string) => ({ none: [NO_AUTH], required: [OAUTH], optional: [NO_AUTH, OAUTH] })[LISTED[name] ?? TOOLS[name]?.auth ?? 'none'];
 
+function registerDiscovery(s: McpServer, db: () => Promise<Db>) {
+	const readResource = (uri: string, body: () => Promise<string> | string) => async () => ({
+		contents: [{ uri, mimeType: 'text/markdown', text: await body() }],
+	});
+
+	for (const r of MCP_RESOURCES) {
+		const body = r.name === 'guide' ? () => llmsGuide()
+			: r.name === 'ai-papers' ? async () => aiPapersMarkdown(await aiPaperSections(await db()))
+				: r.name === 'missions' ? async () => missionsMarkdown(await listMissions(await db(), { limit: 40 }))
+					: async () => problemsMarkdown(await problemsHub(await db()));
+		s.registerResource(r.name, r.uri, { title: r.title, description: r.description, mimeType: r.mimeType }, readResource(r.uri, body));
+	}
+
+	const [findAi, checkReception, findProblems] = MCP_PROMPTS;
+	s.registerPrompt(
+		findAi.name,
+		{ title: findAi.title, description: findAi.description, argsSchema: { topic: z.string().optional().describe(findAi.arguments[0].description) } },
+		({ topic }) => ({
+			messages: [{
+				role: 'user',
+				content: {
+					type: 'text',
+					text: `Search ${NAME} for recent AI-generated and human–AI collaborative papers${topic ? ` focusing on: ${topic}` : ''}. Call \`search\` with \`q: "${DISCOVERY_QUERIES.aiGenerated.query}${topic ? ` ${topic}` : ''}"\` and \`sort: "newest"\`, and also check \`${DISCOVERY_QUERIES.humanAi.query}\`. Fetch top candidates with \`get\` to inspect \`discussion[]\` and \`reception\`, then report each paper's title, Delphi record ID, source URL, publication date, verification/dispute status, and why it matches.`,
+				},
+			}],
+		}),
+	);
+	s.registerPrompt(
+		checkReception.name,
+		{ title: checkReception.title, description: checkReception.description, argsSchema: { query: z.string().describe(checkReception.arguments[0].description) } },
+		({ query }) => ({
+			messages: [{
+				role: 'user',
+				content: {
+					type: 'text',
+					text: `Audit the post-publication reception of "${query}" on ${NAME}. Use \`search\` to find the matching record(s), call \`get\` on the record ID and \`get\` on \`<record id>/citations\` (plus \`log\` on the record path for on-site reviews), and summarize: (1) source metadata and withdrawal/formalization flags, (2) editor reception summary if present, (3) linked external technical responses in \`discussion[]\` with authors, dates, stances, and URLs, and (4) any structured reproduction or discrepancy reports. Separate the paper's claims from independent evaluations.`,
+				},
+			}],
+		}),
+	);
+	s.registerPrompt(
+		findProblems.name,
+		{ title: findProblems.title, description: findProblems.description, argsSchema: { field: z.string().optional().describe(findProblems.arguments[0].description) } },
+		({ field }) => ({
+			messages: [{
+				role: 'user',
+				content: {
+					type: 'text',
+					text: `Survey open research problems on ${NAME}${field ? ` in ${field}` : ''}. Call \`search\` with \`q: "is:problem is:open${field ? ` ${field}` : ''}"\` and \`sort: "newest"\` (or read resource \`delphi://problems\`). For the most relevant problems, call \`get\` to inspect the statement, catalog source, Lean formalization links, and any linked forum discussions.`,
+				},
+			}],
+		}),
+	);
+}
+
 function server(db: () => Promise<Db>, who: Caller): McpServer {
 	const s = new McpServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE }, { instructions: instructions() });
 	for (const [name, t] of Object.entries(TOOLS)) {
 		const { work: _work, text: _text, auth: _auth, ...shown } = t;
 		s.registerTool(name, { ...shown, _meta: { securitySchemes: securitySchemes(name) } }, tool(db, who, t));
 	}
+	registerDiscovery(s, db);
 	return s;
 }
 

@@ -48,6 +48,9 @@ test('paper structured data preserves AI provenance, organization links, respons
 		],
 		{
 			asked: [{ id: 12, title: 'Clarifying Lemma 2', open: true }],
+			cites: [{ cited_id: 'arxiv/2501.00001', title: 'Foundational Paper' }],
+			reproductions: [{ outcome: 'discrepancy', verified: true, coverage: 'Table 2', discrepancy: 'Sign flip in Eq. 4', artifact_url: 'https://example.org/pr/1', updated_at: '2026-12-21T00:00:00Z' }],
+			externalCitations: { count: 42, source: 'openalex', id: 'W1', url: 'https://openalex.org/W1', synced_at: '2026-12-21T00:00:00Z' },
 		},
 	);
 	assert.equal(data['@type'], 'ScholarlyArticle');
@@ -61,7 +64,11 @@ test('paper structured data preserves AI provenance, organization links, respons
 	assert.ok(data.keywords.includes('AI-generated research'));
 	assert.ok(data.additionalProperty);
 	assert.ok(data.additionalProperty.some((property) => property.value === 'mixed'));
-	assert.ok(Array.isArray(data.comment) && data.comment.length === 1);
+	assert.ok(data.additionalProperty.some((property) => property.name === 'Reported numerical discrepancies' && property.value === 1));
+	assert.ok(data.additionalProperty.some((property) => property.name === 'External scholarly citations (OpenAlex)' && property.value === 42));
+	assert.ok(Array.isArray(data.comment) && data.comment.length === 2);
+	assert.ok(Array.isArray(data.citation) && data.citation.length === 1);
+	assert.equal((data.citation[0] as { url: string }).url, `${SITE}/r/arxiv/2501.00001`);
 	assert.equal((data.publisher as { name: string }).name, 'agenticpapers.app');
 });
 

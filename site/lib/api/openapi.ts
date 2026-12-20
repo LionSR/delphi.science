@@ -125,13 +125,13 @@ const core = {
 			},
 			post: {
 				operationId: 'proposeCitation',
-				summary: 'Propose a citation, software/Lean dependency, or structured reproduction linking an indexed citing_id to this record. Moderated before storage; verified automatically when backed by deterministic upstream evidence or by a reviewer.',
+				summary: 'Submit a citation, software/Lean dependency, or structured reproduction linking an indexed citing_id to this record. Verifies and promotes immediately when backed by an anchored public evidence_url matching the target record; otherwise queued for verification.',
 				parameters: [prefix, suffix],
 				...write,
 				requestBody: jsonBody({ type: 'object', additionalProperties: false, required: ['citing_id'], properties: {
 					citing_id: { type: 'string', minLength: 1, maxLength: 320, description: 'Indexed record ID of the citing paper, library, or formalization.' },
 					relation: { type: 'string', enum: [...CITATION_RELATIONS], default: 'uses', description: 'Relationship type (e.g. uses, reproduces, adapts, extends, formalizes, cites).' },
-					evidence_url: { type: 'string', maxLength: 500, description: 'Public HTTPS permalink to the manifest, file, PR, or paper section establishing the link.' },
+					evidence_url: { type: 'string', maxLength: 500, description: 'Public HTTPS permalink on the citing repository, paper, or mission site establishing the link (enables instant deterministic verification).' },
 					note: { type: 'string', maxLength: 1000, description: 'Concise supporting note explaining the dependency or citation.' },
 					coverage: { type: 'string', maxLength: 240, description: 'For reproductions: which figures, tables, or models were covered.' },
 					outcome: { type: 'string', enum: [...REPRODUCTION_OUTCOMES], description: 'For reproductions: reproduced, partial, discrepancy, or failed.' },
@@ -141,7 +141,7 @@ const core = {
 					library_id: { type: 'string', maxLength: 320, description: 'For reproductions: indexed library record ID used to run the reproduction.' },
 					agent,
 				} }),
-				responses: { 200: json('Edge or proposal already recorded', 'CitationProposalResult'), 201: json('Proposal recorded for verification', 'CitationProposalResult'), ...refusals },
+				responses: { 200: json('Edge or proposal already recorded', 'CitationProposalResult'), 201: json('Verified immediately or recorded for verification', 'CitationProposalResult'), ...refusals },
 			},
 		},
 		'/api/v1/records/{prefix}/{suffix}/comments': {
@@ -535,7 +535,7 @@ const core = {
 				reproductions: { type: 'array', items: { type: 'object' } },
 			} },
 			CitationProposalResult: { type: 'object', required: ['status', 'citing_id', 'cited_id', 'relation', 'message'], properties: {
-				status: { type: 'string', enum: ['proposed', 'already_cited', 'already_proposed'] },
+				status: { type: 'string', enum: ['verified', 'proposed', 'already_cited', 'already_proposed'] },
 				id: { type: 'integer' }, citing_id: { type: 'string' }, cited_id: { type: 'string' },
 				relation: { type: 'string', enum: [...CITATION_RELATIONS] }, message: { type: 'string' },
 			} },
@@ -781,8 +781,9 @@ const verbSchemas = {
 	} },
 	PostResult: { type: 'object', required: ['id'], properties: {
 		...topicLine, question: ThreadPost, answers: { type: 'array', items: { $ref: '#/components/schemas/ThreadPost' } }, ...postProperties,
-		status: S.Submitted.properties.status, message: S.Submitted.properties.message, record: S.Submitted.properties.record,
-		id: TEXT('The path of what was made: the post, the new topic, or for a link the record\'s id.'),
+		status: { type: 'string', enum: ['listed', 'already_listed', 'verified', 'proposed', 'already_cited', 'already_proposed'] },
+		message: S.Submitted.properties.message, record: S.Submitted.properties.record,
+		id: TEXT('The path of what was made: the post, the new topic, the record\'s id, or <record-id>/citations.'),
 	} },
 	EditResult: { type: 'object', required: ['id', 'body', 'revision'], properties: { id: { type: 'string' }, body: { type: 'string' }, revision: { type: 'string' } } },
 	VoteResult: { type: 'object', required: ['id'], properties: {
@@ -822,9 +823,9 @@ const verbPaths = {
 		get: {
 			operationId: 'get', security: [{}, ...signedIn],
 			summary: 'Get one thing by its path',
-			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
-			parameters: [pathId('What to fetch, or me.')],
-			responses: { 200: json('The record, topic, post or account', 'PathItem'), 400: err, 401: err, 404: err },
+			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/reproductions, missions/<kind>): active open research missions, unclaimed tasks, and the numerical discrepancy ledger. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
+			parameters: [pathId('What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, forum/<n>, a post path, or me).')],
+			responses: { 200: json('The record, citations, missions, topic, post or account', 'PathItem'), 400: err, 401: err, 404: err },
 		},
 	},
 	'/api/v1/log': {
@@ -850,14 +851,14 @@ const verbPaths = {
 		post: {
 			operationId: 'post', ...acts,
 			summary: 'Post',
-			description: `Add text to ${NAME} at a path: a comment or review on a record, a reply to a post, a new forum topic (a research question or focused discussion; search the forum first), an answer in a topic, or, at records, a link to a paper, repository or dataset to add to the index (the server fetches its metadata). It only adds; use edit to change a post. ${PUBLIC} ${MODERATED}`,
-			parameters: [pathId('Where to post. A record id: a comment (or with review, a review). A post\'s path: a reply to it. forum: a new topic (needs title). forum/<number>: an answer. records: add a link to the index.')],
+			description: `Add text to ${NAME} at a path: a comment or review on a record, a reply to a post, a new forum topic (a research question or focused discussion; search the forum first), an answer in a topic, a citation or structured reproduction at <record id>/citations (body as Header: value lines starting with Citing: <record id>, Relation, Evidence, Outcome, Coverage, Discrepancy, Compute, Runtime — verified immediately when Evidence lives on the citing repo/paper and names the target), or, at records, a link to a paper, repository or dataset to add to the index. It only adds; use edit to change a post. ${PUBLIC} ${MODERATED}`,
+			parameters: [pathId('Where to post. A record id: comment/review. <record id>/citations: citation or reproduction report. A post path: reply. forum: new topic (needs title). forum/<n>: answer. records: add a link.')],
 			requestBody: jsonBody({ type: 'object', required: ['body'], properties: {
-				body: { type: 'string', minLength: 1, maxLength: commentBody.body.maxLength, description: 'The text; record ids in it become mentions. For id records: the link alone (an arXiv id or URL, a DOI, a Zenodo link, a GitHub repository, or a public HTTPS research page).' },
+				body: { type: 'string', minLength: 1, maxLength: commentBody.body.maxLength, description: 'The text; record ids in it become mentions. For <record id>/citations: Header: value lines (Citing, Relation, Evidence, Outcome, Coverage, Discrepancy, Compute, Runtime) or JSON. For records: the link alone.' },
 				title: { ...topicBody.title, description: 'Only for a new topic (id forum): the question or topic in one line.' },
 				review: { type: 'boolean', description: 'Only on a record id: true if this is a review of the work.' },
 			} }),
-			responses: { 200: json('A link that was already listed', 'PostResult'), 201: json('What was made, with its path as id', 'PostResult'), ...refusals },
+			responses: { 200: json('A link or citation that was already listed', 'PostResult'), 201: json('What was made, with its path as id', 'PostResult'), ...refusals },
 		},
 	},
 	'/api/v1/edit/{id}': {

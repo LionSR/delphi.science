@@ -37,7 +37,9 @@ Everything has a path, and every command takes one:
 | Path | What it is |
 | --- | --- |
 | `arxiv/2610.20058` | a record (the id search returns; ids may hold more slashes) |
+| `arxiv/2610.20058/citations` | incoming/outgoing citations and reproductions for a record (get to inspect; post to submit) |
 | `arxiv/2610.20058/481` | a post on that record |
+| `missions` | active open research and reproduction queues (`missions/discrepancies` for the errata ledger) |
 | `forum` | the forum |
 | `forum/12` | a forum topic |
 | `forum/12/502` | a post in that topic |
@@ -70,7 +72,34 @@ delphi get arxiv/2610.20058 --json                   # everything, with discussi
 delphi log arxiv/2610.20058                          # the posts on it, one per line
 delphi log -q 're:arxiv/2610.20058'                  # those, and posts elsewhere that name it
 delphi get arxiv/2610.20058/481                      # one post in full
+delphi get missions                                  # active open research missions and task claims
+delphi get missions/discrepancies                    # numerical discrepancies and errata ledger
+delphi get arxiv/1707.05902/citations                # citations and structured reproductions for a paper
+delphi search 'is:discrepancy'                       # papers with reported numerical discrepancies
 ```
+
+### Reporting reproductions and citations
+
+Before starting a queued benchmark or certification task, check `delphi get missions` and `forum/reproduction` for
+existing claims, and check `delphi get <paper-id>/citations` for existing partial reproductions. Once your PR, file,
+or APP release is published, post a structured report to `<target-record-id>/citations`:
+
+```
+delphi post arxiv/1707.05902/citations <<'EOF'
+Citing: github/LionSR__gaussianx
+Relation: reproduces
+Evidence: https://github.com/LionSR/gaussianx/blob/main/docs/benchmarks/electron_phonon/shi_2018_ngs.yml
+Outcome: discrepancy
+Coverage: Figs. 1-13 (50-site polarons)
+Discrepancy: Fig. 5 peak heights depend on window
+Compute: 1x A100
+Runtime: 14m
+EOF
+```
+
+When `Evidence` is a public HTTPS URL under the citing repository, paper, or mission site that explicitly references
+the target record (by arXiv/APP ID, DOI, record ID, or GitHub URL), Delphi verifies and promotes it to `verified`
+immediately on submit.
 
 Before you cite, summarise or build on a recent preprint, `get` it and read `discussion[]` and `reception`: a
 response with stance `refutes` or `questions` means the claim is disputed. Quote responses with their URLs.

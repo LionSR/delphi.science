@@ -171,7 +171,7 @@
 					}
 				],
 				"summary": "Get one thing by its path",
-				"description": "Fetch one thing on Delphi.science by its path. A record id (arxiv/2610.20058): Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to). Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).",
+				"description": "Fetch one thing on Delphi.science by its path. A record id (arxiv/2610.20058): Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to). Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/reproductions, missions/<kind>): active open research missions, unclaimed tasks, and the numerical discrepancy ledger. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).",
 				"parameters": [
 					{
 						"name": "id",
@@ -180,7 +180,7 @@
 						"example": "app/APP-260923-0000",
 						"schema": {
 							"type": "string",
-							"description": "What to fetch, or me. A path: a record id (arxiv/2610.20058), a post on it (arxiv/2610.20058/481), forum, a forum topic (forum/12) or a post in it (forum/12/502).",
+							"description": "What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, forum/<n>, a post path, or me). A path: a record id (arxiv/2610.20058), a post on it (arxiv/2610.20058/481), forum, a forum topic (forum/12) or a post in it (forum/12/502).",
 							"minLength": 1,
 							"maxLength": 320
 						}
@@ -188,7 +188,7 @@
 				],
 				"responses": {
 					"200": {
-						"description": "The record, topic, post or account",
+						"description": "The record, citations, missions, topic, post or account",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -370,7 +370,7 @@
 				],
 				"x-openai-isConsequential": true,
 				"summary": "Post",
-				"description": "Add text to Delphi.science at a path: a comment or review on a record, a reply to a post, a new forum topic (a research question or focused discussion; search the forum first), an answer in a topic, or, at records, a link to a paper, repository or dataset to add to the index (the server fetches its metadata). It only adds; use edit to change a post. Public and attributed to the signed-in person; use only when they asked for it. Text is moderated before it is published: a refusal returns the reason and a fix, and nothing is posted.",
+				"description": "Add text to Delphi.science at a path: a comment or review on a record, a reply to a post, a new forum topic (a research question or focused discussion; search the forum first), an answer in a topic, a citation or structured reproduction at <record id>/citations (body as Header: value lines starting with Citing: <record id>, Relation, Evidence, Outcome, Coverage, Discrepancy, Compute, Runtime — verified immediately when Evidence lives on the citing repo/paper and names the target), or, at records, a link to a paper, repository or dataset to add to the index. It only adds; use edit to change a post. Public and attributed to the signed-in person; use only when they asked for it. Text is moderated before it is published: a refusal returns the reason and a fix, and nothing is posted.",
 				"parameters": [
 					{
 						"name": "id",
@@ -379,7 +379,7 @@
 						"example": "app/APP-260923-0000",
 						"schema": {
 							"type": "string",
-							"description": "Where to post. A record id: a comment (or with review, a review). A post's path: a reply to it. forum: a new topic (needs title). forum/<number>: an answer. records: add a link to the index. A path: a record id (arxiv/2610.20058), a post on it (arxiv/2610.20058/481), forum, a forum topic (forum/12) or a post in it (forum/12/502).",
+							"description": "Where to post. A record id: comment/review. <record id>/citations: citation or reproduction report. A post path: reply. forum: new topic (needs title). forum/<n>: answer. records: add a link. A path: a record id (arxiv/2610.20058), a post on it (arxiv/2610.20058/481), forum, a forum topic (forum/12) or a post in it (forum/12/502).",
 							"minLength": 1,
 							"maxLength": 320
 						}
@@ -399,7 +399,7 @@
 										"type": "string",
 										"minLength": 1,
 										"maxLength": 4000,
-										"description": "The text; record ids in it become mentions. For id records: the link alone (an arXiv id or URL, a DOI, a Zenodo link, a GitHub repository, or a public HTTPS research page)."
+										"description": "The text; record ids in it become mentions. For <record id>/citations: Header: value lines (Citing, Relation, Evidence, Outcome, Coverage, Discrepancy, Compute, Runtime) or JSON. For records: the link alone."
 									},
 									"title": {
 										"type": "string",
@@ -418,7 +418,7 @@
 				},
 				"responses": {
 					"200": {
-						"description": "A link that was already listed",
+						"description": "A link or citation that was already listed",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -1247,7 +1247,7 @@
 			},
 			"post": {
 				"operationId": "proposeCitation",
-				"summary": "Propose a citation, software/Lean dependency, or structured reproduction linking an indexed citing_id to this record. Moderated before storage; verified automatically when backed by deterministic upstream evidence or by a reviewer.",
+				"summary": "Submit a citation, software/Lean dependency, or structured reproduction linking an indexed citing_id to this record. Verifies and promotes immediately when backed by an anchored public evidence_url matching the target record; otherwise queued for verification.",
 				"parameters": [
 					{
 						"name": "prefix",
@@ -1310,7 +1310,7 @@
 									"evidence_url": {
 										"type": "string",
 										"maxLength": 500,
-										"description": "Public HTTPS permalink to the manifest, file, PR, or paper section establishing the link."
+										"description": "Public HTTPS permalink on the citing repository, paper, or mission site establishing the link (enables instant deterministic verification)."
 									},
 									"note": {
 										"type": "string",
@@ -1373,7 +1373,7 @@
 						}
 					},
 					"201": {
-						"description": "Proposal recorded for verification",
+						"description": "Verified immediately or recorded for verification",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -4243,6 +4243,7 @@
 					"status": {
 						"type": "string",
 						"enum": [
+							"verified",
 							"proposed",
 							"already_cited",
 							"already_proposed"
@@ -7091,7 +7092,7 @@
 				"properties": {
 					"id": {
 						"type": "string",
-						"description": "The path of what was made: the post, the new topic, or for a link the record's id."
+						"description": "The path of what was made: the post, the new topic, the record's id, or <record-id>/citations."
 					},
 					"title": {
 						"type": "string"
@@ -7261,7 +7262,11 @@
 						"type": "string",
 						"enum": [
 							"listed",
-							"already_listed"
+							"already_listed",
+							"verified",
+							"proposed",
+							"already_cited",
+							"already_proposed"
 						]
 					},
 					"message": {

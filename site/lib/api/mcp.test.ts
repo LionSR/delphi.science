@@ -57,6 +57,9 @@ describe('what the tools return fits their output schemas, closed', { skip: !exi
 		assert.deepEqual(problems(tools.get.outputSchema, { ...rec, secret: 1 }), ['(body) serves secret, which is not documented']);
 		assert.deepEqual(problems(tools.get.outputSchema, { ...rec, discussion: [{ ...rec.discussion[0], kind: 'web' }] }),
 			['/discussion[] serves kind, which is not documented']);
+		for (const id of ['missions', 'missions/discrepancies', `${discussed}/citations`]) {
+			assert.deepEqual(problems(tools.get.outputSchema, await call('get', { id })), [], id);
+		}
 	});
 
 	test('search: records compact and full, by newest response with that response, and the forum', async () => {

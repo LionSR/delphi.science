@@ -27,40 +27,26 @@ import gzip
 import html
 import io
 import json
-import os
 import re
 import sys
 import tarfile
-import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from typing import Any, Iterable
 
+import citation_common as CC
 import citations as C
 import sources as S
 import store
 
-CACHE = C.CACHE / "arxiv-ai"
-OPENALEX_WORKS = "https://api.openalex.org/works"
-OPENALEX_ARXIV_SOURCE = "S4306400194"
+CACHE = CC.CACHE / "arxiv-ai"
+OPENALEX_WORKS = CC.OPENALEX_WORKS
+OPENALEX_ARXIV_SOURCE = CC.OPENALEX_ARXIV_SOURCE
 INSPIRE_LIT = "https://inspirehep.net/api/literature"
-
-# Delphi record sources whose works are AI-lab / non-arXiv research outputs targeted by reverse arXiv discovery.
-AI_TARGET_SOURCES: frozenset[str] = frozenset({
-    "openai-math",
-    "hexagon",
-    "palomar",
-    "anthropic-science",
-    "cogentic",
-    "yang-mills-group",
-    "app",
-    "lean",
-    "web",
-})
+AI_TARGET_SOURCES = CC.AI_TARGET_SOURCES
 
 # Full-text search phrases for OpenAlex (filtered to arXiv) and INSPIRE-HEP.
 OPENALEX_FULLTEXT_QUERIES: tuple[str, ...] = (
@@ -94,8 +80,8 @@ OAI_FOLDER_RE = re.compile(
     r"|mathcommunity\.github\.io/oai-math-revised/papers/)([^/?#\"'<>)\s]+)",
     re.I,
 )
-ARXIV_DOI_RE = re.compile(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
-ARXIV_URL_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
+ARXIV_DOI_RE = CC.ARXIV_DOI_RE
+ARXIV_URL_RE = CC.ARXIV_URL_RE
 LTX_BIBITEM_RE = re.compile(r'<li\b[^>]*class="[^"]*ltx_bibitem[^"]*"[^>]*>(.*?)</li>', re.S | re.I)
 HREF_RE = re.compile(r'href=["\'](https?://[^"\']+)["\']', re.I)
 AI_VENUE_HINT_RE = re.compile(
@@ -104,101 +90,24 @@ AI_VENUE_HINT_RE = re.compile(
     re.I,
 )
 
-# Polite per-host throttling for arxiv.org fetches across worker threads.
-_ARXIV_LOCK = threading.Lock()
-_ARXIV_LAST = 0.0
-ARXIV_DELAY = 0.45
-
 
 def _arxiv_fetch(url: str, bucket: str, *, timeout: int = 25, refresh: bool = False) -> bytes | None:
     """Fetches an arxiv.org URL with persistent disk caching and polite cross-thread rate limiting."""
-    global _ARXIV_LAST
-    key = C.hashlib.sha256(url.encode()).hexdigest()[:24]
-    path = CACHE / bucket / key
-    if not refresh and path.exists():
-        raw = path.read_bytes()
-        return None if raw == b"__404__" else raw
-    path.parent.mkdir(parents=True, exist_ok=True)
-    headers = {"User-Agent": S.USER_AGENT}
-    for attempt in range(3):
-        with _ARXIV_LOCK:
-            wait = ARXIV_DELAY - (time.time() - _ARXIV_LAST)
-            if wait > 0:
-                time.sleep(wait)
-            _ARXIV_LAST = time.time()
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as r:
-                raw = r.read()
-            path.write_bytes(raw)
-            return raw
-        except urllib.error.HTTPError as err:
-            if err.code in (404, 410):
-                path.write_bytes(b"__404__")
-                return None
-            if err.code in (429, 500, 502, 503, 504) and attempt < 2:
-                retry_after = err.headers.get("Retry-After") if err.headers else None
-                time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else 3.0 * (attempt + 1))
-                continue
-            return None
-        except (OSError, urllib.error.URLError, TimeoutError):
-            if attempt < 2:
-                time.sleep(2.0 * (attempt + 1))
-                continue
-            return None
-    return None
+    return CC.cached_bytes(url, bucket, timeout=timeout, retries=3, refresh=refresh, cache_root=CACHE, user_agent=S.USER_AGENT)
 
 
 def _api_json(url: str, bucket: str, *, timeout: int = 20, refresh: bool = False) -> Any:
     """Fetches a JSON API endpoint with disk cache (overridable via refresh=True)."""
-    key = C.hashlib.sha256(url.encode()).hexdigest()[:24]
-    path = CACHE / bucket / key
-    if not refresh and path.exists():
-        raw = path.read_bytes()
-        if raw == b"__404__":
-            return None
-        try:
-            return json.loads(raw.decode("utf-8", "replace"))
-        except json.JSONDecodeError:
-            pass
-    path.parent.mkdir(parents=True, exist_ok=True)
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": S.USER_AGENT}), timeout=timeout) as r:
-                raw = r.read()
-            path.write_bytes(raw)
-            return json.loads(raw.decode("utf-8", "replace"))
-        except urllib.error.HTTPError as err:
-            if err.code in (404, 410):
-                path.write_bytes(b"__404__")
-                return None
-            if err.code in (429, 500, 502, 503, 504) and attempt < 2:
-                time.sleep(2.0 * (attempt + 1))
-                continue
-            return None
-        except (OSError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-            if attempt < 2:
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            return None
-    return None
+    return CC.cached_json(url, bucket, timeout=timeout, refresh=refresh, cache_root=CACHE, user_agent=S.USER_AGENT)
 
 
 # ---- Stage 1: Candidate citing arXiv papers ----
 
-
-def openalex_arxiv_id(w: dict[str, Any]) -> str | None:
-    """Extracts a canonical arXiv id (without version suffix) from an OpenAlex work."""
-    if m := ARXIV_DOI_RE.search(w.get("doi") or ""):
-        return m[1]
-    for loc in w.get("locations") or []:
-        if m := ARXIV_URL_RE.search((loc.get("landing_page_url") or "") + " " + (loc.get("pdf_url") or "")):
-            return m[1]
-    return None
+openalex_arxiv_id = CC.openalex_arxiv_id
 
 
 def openalex_authors(w: dict[str, Any]) -> str:
-    names = [S.clean((a.get("author") or {}).get("display_name") or "") for a in (w.get("authorships") or [])[:12]]
-    return "; ".join(n for n in names if n)
+    return CC.openalex_authors(w, max_authors=12)
 
 
 def discover_openalex_candidates(
@@ -481,8 +390,10 @@ def resolve_arxiv_ai_citations(
             return
         same = bool(
             (citing_id and resolver.same_group(citing_id, target_id))
-            or (c_surnames and tinfo.get("surnames") and (c_surnames & tinfo["surnames"]))
-            or (c_full and tinfo.get("full_names") and (c_full & tinfo["full_names"]))
+            or CC.authors_overlap(
+                a_surnames=c_surnames, b_surnames=tinfo.get("surnames") or set(),
+                a_full=c_full, b_full=tinfo.get("full_names") or set(),
+            )
         )
         edges[target_id] = {
             "citing_key": citing_key,
@@ -600,39 +511,7 @@ def extract_one_arxiv(
 
 def upsert_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
     """Upserts discovered arXiv citation edges into open_index.citations (triggering citations_count refresh)."""
-    if not rows:
-        return 0
-    if dry_run:
-        return len(rows)
-    from psycopg.types.json import Jsonb
-
-    with store.conn().cursor() as cur:
-        cur.execute(
-            """
-            INSERT INTO open_index.citations
-              (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor,
-               confidence, context, citing_title, citing_authors, citing_url, cited_at)
-            SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor,
-                   confidence, context, citing_title, citing_authors, citing_url, cited_at
-            FROM jsonb_to_recordset(%s::jsonb) AS x(
-              citing_key text, citing_id text, citing_source text, cited_id text, relation text,
-              same_group boolean, extractor text, confidence real, context text,
-              citing_title text, citing_authors text, citing_url text, cited_at date
-            )
-            ON CONFLICT (citing_key, cited_id, relation) DO UPDATE SET
-              citing_id      = coalesce(excluded.citing_id, open_index.citations.citing_id),
-              citing_source  = CASE WHEN open_index.citations.citing_source = '' THEN excluded.citing_source ELSE open_index.citations.citing_source END,
-              same_group     = excluded.same_group,
-              confidence     = greatest(open_index.citations.confidence, excluded.confidence),
-              context        = CASE WHEN open_index.citations.context = '' THEN excluded.context ELSE open_index.citations.context END,
-              citing_title   = CASE WHEN open_index.citations.citing_title = '' THEN excluded.citing_title ELSE open_index.citations.citing_title END,
-              citing_authors = CASE WHEN open_index.citations.citing_authors = '' THEN excluded.citing_authors ELSE open_index.citations.citing_authors END,
-              citing_url     = CASE WHEN open_index.citations.citing_url = '' THEN excluded.citing_url ELSE open_index.citations.citing_url END,
-              cited_at       = coalesce(excluded.cited_at, open_index.citations.cited_at)
-            """,
-            [Jsonb(rows)],
-        )
-    return len(rows)
+    return CC.upsert_citations(rows, mode="external", dry_run=dry_run)
 
 
 def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> C.Resolver:
@@ -642,7 +521,7 @@ def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> C.Resolver:
         """
         SELECT id, source, url, title, authors, family, published,
                coalesce(record->>'doi', ''), coalesce(record->>'repo', ''),
-               coalesce(left(abstract, 240), '')
+               coalesce(left(abstract, 240), ''), coalesce(record->>'repo_owner', '')
         FROM open_index.records
         WHERE source = ANY(%s) OR id = ANY(%s)
         """,

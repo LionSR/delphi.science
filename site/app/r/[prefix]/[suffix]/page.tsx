@@ -1,23 +1,21 @@
 // One record: metadata, votes, the files and checks the peer-to-peer network holds for it, comments and reviews,
 // and external discussion.
 import type { Metadata } from 'next';
-import Script from 'next/script';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { cache, Fragment } from 'react';
+import { cache } from 'react';
 import { comments } from '#lib/posts/comments.ts';
 import { topicsNaming } from '#lib/posts/forum.ts';
 import { spacesOn } from '#lib/posts/spaces.ts';
 import { newInThread } from '#lib/accounts/queries.ts';
-import { NewInThread, NewMark, seqParam } from '#lib/feed-view.ts';
+import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
-import { Markdown } from '#lib/posts/markdown.ts';
-import { PostForm } from '#app/post-form.tsx';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
 import { citationsOf, libraryReproductionsOf } from '#lib/records/citations.ts';
 import { CitesAiInline, RecordCitationsSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-citations.tsx';
+import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
 import { me } from '#lib/accounts/session.ts';
-import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, STANCES, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
+import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
 import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
@@ -25,15 +23,11 @@ import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
-import { OwnerEdit } from '#app/owner-edit.tsx';
-import { PostText } from '#app/post-text.tsx';
 
 export const dynamic = 'force-dynamic';
 
 const record = cache(async (id: string) => get(await db(), id));
 const apiPath = (id: string) => `/api/v1/records/${idPath(id)}`;
-
-const Stance = ({ stance }: { stance?: string }) => (stance ? <span className={`stance ${stance}`} title={STANCES[stance]}>{stance}</span> : null);
 
 // Highwire citation_* tags (read by Google Scholar, Zotero and most agents) and schema.org JSON-LD.
 export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
@@ -83,7 +77,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const back = recordPath(id), slug = idPath(id);
 	const reactions = Object.entries((r.reactions ?? {}) as Record<string, number>);
 	// External posts and articles about the record (index.py discuss).
-	const links = (Array.isArray(r.discussion) ? r.discussion : []) as { kind: string; url: string; author?: string; handle?: string; site?: string; title?: string; text?: string; date?: string; record?: string; stance?: string }[];
+	const links = (Array.isArray(r.discussion) ? r.discussion : []) as DiscussionLink[];
 	// Records whose discussion links this one, set at build time.
 	const discusses = (Array.isArray(r.discusses) ? r.discusses : []) as { id: string; title: string }[];
 	// What a Lean record formalizes (for a problem: the paper or question that poses it), and a record's Lean formalizations.
@@ -232,56 +226,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 
 			<SharedFiles artifacts={shared} />
 
-			<section className="record-section">
-				<h2>Comments and reviews</h2>
-				{thread.length === 0 && <p className="count">No comments yet.</p>}
-				<NewInThread ids={fresh} order={thread.map((c) => c.id)} />
-				{thread.map((c) => (
-					<div key={c.id} id={`p${c.id}`} className={c.parent ? 'comment reply' : 'comment'}>
-						<p className="meta">
-							<span><PublicAuthor voter={c.voter} agent={c.agent} who={names.get(c.voter)} /></span>
-							<span>{date(c.at)}</span>
-							<NewMark show={fresh.has(c.id)} />
-							{c.review && <span className="pill accent">review</span>}
-							{c.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
-							<PostText thread={back} id={c.id} />
-						</p>
-						<Markdown text={c.body} postId={c.id} />
-						<OwnerEdit post={c} owner={owner} />
-					</div>
-				))}
-
-				<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
-					placeholder="Comment, or review the paper. Name other records by id to mention them." />
-			</section>
-
-			{links.length > 0 && (
-				<section className="record-section">
-					<h2>Discussed elsewhere</h2>
-					{links.map((l) => l.kind === 'x' ? (
-						<Fragment key={l.url}>
-							{l.stance ? <p className="meta"><Stance stance={l.stance} /></p> : null}
-							{/* widgets.js turns this into an embedded post; without it only author and date show. */}
-							<blockquote className="twitter-tweet" data-dnt="true">
-								— {l.author} (@{l.handle}) <a href={l.url}>{date(l.date) || 'Post on X'}</a>
-							</blockquote>
-						</Fragment>
-					) : (
-						<div key={l.url} className="comment">
-							<p className="meta">
-								<Stance stance={l.stance} />
-								<a href={l.url}>{l.title || l.url}</a>
-								{l.site ? <span>{l.site}</span> : null}
-								{l.author ? <span>{l.author}</span> : null}
-								<span>{date(l.date)}</span>
-								{l.record ? <a href={recordPath(l.record)}>in the index</a> : null}
-							</p>
-							{l.text ? <p>{l.text}</p> : null}
-						</div>
-					))}
-					{links.some((l) => l.kind === 'x') && <Script src="https://platform.twitter.com/widgets.js" strategy="lazyOnload" />}
-				</section>
-			)}
+			<RecordDiscussion id={id} back={back} owner={owner} thread={thread} fresh={fresh} names={names} links={links} />
 
 			<details className="panel">
 				<summary>CLI and API for this record</summary>

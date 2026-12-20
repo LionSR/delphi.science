@@ -18,99 +18,22 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
+import citation_common as CC
+import repo_parsers as RP
 import software_citations as SW
 import sources as S
 import store
 
-AI_CITED_SOURCES = (
-    "openai-math", "hexagon", "palomar", "app", "cogentic",
-    "yang-mills-group", "anthropic-science", "lean", "github",
-)
-MONOREPO_ROOTS = frozenset({
-    "openai/math", "google-deepmind/formal-conjectures",
-    "google-research/google-research", "anthropics/formal-math",
-})
+AI_CITED_SOURCES = CC.AI_CITED_SOURCES
+MONOREPO_ROOTS = CC.MONOREPO_ROOTS
+
+# Re-export canonical OpenAlex parsers from citation_common.
+openalex_doi_for_record = CC.openalex_doi_for_record
+parse_openalex_work = CC.parse_openalex_work
+parse_openalex_citing_work = CC.parse_openalex_citing_work
 
 
 # ---- OpenAlex human-indexable scholarly citations ----
-
-
-def openalex_doi_for_record(rid: str, source: str, doi: str = "") -> str | None:
-    """Derives the canonical DOI used to look up a human-indexable Delphi record in OpenAlex."""
-    d = (doi or "").strip().removeprefix("https://doi.org/").removeprefix("http://doi.org/").removeprefix("doi:")
-    if d:
-        return d.lower()
-    if source == "doi" and "/" in rid:
-        return rid.split("/", 1)[1].replace("__", "/").lower()
-    if source == "arxiv" and "/" in rid:
-        aid = re.sub(r"v\d+$", "", rid.split("/", 1)[1].strip())
-        if re.match(r"^\d{4}\.\d{4,5}$", aid):
-            return f"10.48550/arxiv.{aid}".lower()
-    if source == "zenodo" and "/" in rid:
-        zid = rid.split("/", 1)[1]
-        if zid.isdigit():
-            return f"10.5281/zenodo.{zid}"
-    return None
-
-
-def parse_openalex_work(work: dict[str, Any], synced_at: str | None = None) -> dict[str, Any] | None:
-    """Extracts a compact external_citations summary from an OpenAlex work payload."""
-    if not isinstance(work, dict):
-        return None
-    oa_url = str(work.get("id") or "").strip()
-    short_id = oa_url.rsplit("/", 1)[-1] if oa_url else ""
-    if not short_id.startswith("W"):
-        return None
-    return {
-        "source": "openalex",
-        "id": short_id,
-        "count": int(work.get("cited_by_count") or 0),
-        "url": f"https://openalex.org/works?filter=cites:{short_id}",
-        "synced_at": synced_at or dt_date.today().isoformat(),
-    }
-
-
-def parse_openalex_citing_work(work: dict[str, Any]) -> dict[str, Any] | None:
-    """Maps an OpenAlex citing work into a Delphi citation-edge payload."""
-    import citations as C
-
-    if not isinstance(work, dict):
-        return None
-    oa_url = str(work.get("id") or "").strip()
-    short_id = oa_url.rsplit("/", 1)[-1] if oa_url else ""
-    doi = str(work.get("doi") or "").strip().removeprefix("https://doi.org/").removeprefix("http://doi.org/")
-    ids = work.get("ids") or {}
-    arxiv_id = ""
-    if doi.lower().startswith("10.48550/arxiv."):
-        arxiv_id = C.strip_ver(doi.lower().split("arxiv.", 1)[1])
-    elif isinstance(ids, dict) and isinstance(ids.get("arxiv"), str):
-        if m := C.ARXIV_RE.search(ids["arxiv"]):
-            arxiv_id = C.strip_ver(m[1])
-    if arxiv_id:
-        citing_key, citing_source, citing_url = f"arxiv/{arxiv_id}", "arxiv", f"https://arxiv.org/abs/{arxiv_id}"
-    elif doi:
-        citing_key, citing_source, citing_url = f"doi/{doi.replace('/', '__')}", "doi", f"https://doi.org/{doi}"
-    elif short_id:
-        citing_key, citing_source, citing_url = f"openalex/{short_id}", "doi", oa_url
-    else:
-        return None
-    authors = [
-        S.clean(str((a.get("author") or {}).get("display_name") or ""))
-        for a in (work.get("authorships") or [])[:8]
-        if isinstance(a, dict)
-    ]
-    pub_date = str(work.get("publication_date") or "")
-    if not re.match(r"^\d{4}-\d{2}-\d{2}$", pub_date):
-        yr = work.get("publication_year")
-        pub_date = f"{yr}-01-01" if isinstance(yr, int) else ""
-    return {
-        "citing_key": citing_key,
-        "citing_source": citing_source,
-        "citing_title": S.clean(str(work.get("display_name") or work.get("title") or ""))[:300],
-        "citing_authors": "; ".join(a for a in authors if a),
-        "citing_url": citing_url,
-        "cited_at": pub_date or None,
-    }
 
 
 def cmd_sync_openalex(args: argparse.Namespace) -> int:
@@ -173,9 +96,10 @@ def cmd_sync_openalex(args: argparse.Namespace) -> int:
                     if not parsed_c or parsed_c["citing_key"] == rid:
                         continue
                     cid = parsed_c["citing_key"] if parsed_c["citing_key"] in resolver.by_id else None
-                    c_surnames = C.surnames(parsed_c["citing_authors"])
-                    t_surnames = (resolver.by_id.get(rid) or {}).get("surnames") or set()
-                    same_grp = resolver.same_group(cid, rid) if cid else bool(c_surnames and t_surnames and (c_surnames & t_surnames))
+                    tinfo = resolver.by_id.get(rid) or {}
+                    same_grp = resolver.same_group(cid, rid) if cid else CC.authors_overlap(
+                        parsed_c["citing_authors"], b_surnames=tinfo.get("surnames") or set(), b_full=tinfo.get("full_names") or set(),
+                    )
                     citing_payload.append({
                         **parsed_c, "citing_id": cid, "cited_id": rid, "relation": "cites",
                         "same_group": same_grp, "eligible": True, "evidence_url": summary["url"],
@@ -187,23 +111,7 @@ def cmd_sync_openalex(args: argparse.Namespace) -> int:
             with c.cursor() as cur:
                 cur.executemany("UPDATE open_index.records SET external_citations = %s WHERE id = %s", updates)
                 if citing_payload:
-                    cur.execute(
-                        """
-                        INSERT INTO open_index.citations
-                          (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url,
-                           citing_title, citing_authors, citing_url, extractor, confidence, context, cited_at)
-                        SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url,
-                               citing_title, citing_authors, citing_url, extractor, confidence, context, cited_at
-                        FROM jsonb_to_recordset(%s::jsonb) AS x(
-                          citing_key text, citing_id text, citing_source text, cited_id text, relation text,
-                          same_group boolean, eligible boolean, evidence_url text,
-                          citing_title text, citing_authors text, citing_url text,
-                          extractor text, confidence real, context text, cited_at date
-                        )
-                        ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
-                        """,
-                        [Jsonb(citing_payload)],
-                    )
+                    CC.upsert_citations(citing_payload, mode="ignore", cursor=cur)
     mode = "[dry-run] " if args.dry_run else ""
     print(f"{mode}OpenAlex sync complete: {updated:,} records updated, {edges_added:,} citing edges synced.")
     return 0
@@ -258,8 +166,8 @@ def verify_proposal_evidence(
                     "eligible": True, "evidence_snippet": snippet, "checked_at": today,
                 }
         if cited_repo:
-            for dep in (*SW.parse_lakefile_toml(evidence_text), *SW.parse_lakefile_lean(evidence_text), *SW.parse_lake_manifest(evidence_text)):
-                if SW._gh_repo(dep["url"]) == cited_repo:
+            for dep in (*RP.parse_lakefile_toml(evidence_text), *RP.parse_lakefile_lean(evidence_text), *RP.parse_lake_manifest(evidence_text)):
+                if CC.github_repo(dep["url"]) == cited_repo:
                     return {
                         "verified": True, "deterministic": True, "method": "lean_deps",
                         "eligible": True, "evidence_snippet": f"Direct Lean dependency {dep['name']} -> {dep['url']}", "checked_at": today,
@@ -320,20 +228,15 @@ def cmd_verify_proposals(args: argparse.Namespace) -> int:
                         "UPDATE open_index.citation_proposals SET status = 'verified', verification = %s, reviewed_by = 'delphi-agent', reviewed_at = now() WHERE id = %s",
                         [Jsonb(verdict), pid],
                     )
-                    cur.execute(
-                        """
-                        INSERT INTO open_index.citations
-                          (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url, extractor, confidence, context, cited_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'proposal+agent', 1.0, %s, %s)
-                        ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
-                        """,
-                        [
-                            citing_id, citing_id, citing_info["source"], cited_id, relation,
-                            resolver.same_group(citing_id, cited_id), bool(verdict.get("eligible", True)),
-                            ev_url or "", (note or verdict.get("evidence_snippet") or "")[:280],
-                            pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
-                        ],
-                    )
+                    CC.upsert_citations([{
+                        "citing_key": citing_id, "citing_id": citing_id, "citing_source": citing_info["source"],
+                        "cited_id": cited_id, "relation": relation,
+                        "same_group": resolver.same_group(citing_id, cited_id),
+                        "eligible": bool(verdict.get("eligible", True)),
+                        "evidence_url": ev_url or "", "extractor": "proposal+agent", "confidence": 1.0,
+                        "context": (note or verdict.get("evidence_snippet") or "")[:280],
+                        "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                    }], mode="ignore", cursor=cur)
         else:
             held += 1
             print(f"  ? proposal #{pid}: {citing_id} -> {cited_id} held for human review")

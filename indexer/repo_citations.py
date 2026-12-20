@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import sys
 import time
@@ -39,328 +38,35 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
-from pathlib import Path
 from typing import Any, Callable, Iterable
 
+import citation_common as CC
 import citations as C
+import repo_parsers as RP
 import software_citations as SW
 import sources as S
 import store
 
-# Single shared source of truth for Lean 4 / Mathlib toolchain & build-infrastructure repositories.
-# Every Lean 4 project transitively imports Mathlib and these build tools; counting them as research citations
-# would drown out actual domain-library dependencies (TNLean, QICLean, PhysLib, PrimeNumberTheoremAnd, etc.).
-LEAN_INFRA_REPOS: frozenset[str] = SW.LEAN_STDLIB_REPOS
+# Re-export canonical constants, identity helpers, and forward parsers for callers and tests.
+LEAN_INFRA_REPOS = CC.LEAN_INFRA_REPOS
+DEDICATED_MONOREPOS = CC.DEDICATED_MONOREPOS
+CATALOG_REPO_RE = CC.CATALOG_REPO_RE
+CATALOG_PATH_RE = CC.CATALOG_PATH_RE
+SPAM_TITLE_RE = CC.SPAM_TITLE_RE
+GH_URL_RE = CC.GH_URL_RE
+SKIP_README_HOSTS = CC.SKIP_README_HOSTS
+GENERIC_REPO_NAMES = CC.GENERIC_REPO_NAMES
 
-# Shared multi-paper monorepos already represented by dedicated Delphi source adapters (never auto-promote as one GitHub record).
-DEDICATED_MONOREPOS: frozenset[str] = frozenset({
-    "openai/math",
-    "google-deepmind/formal-conjectures",
-    "google-research/google-research",
-    "anthropics/formal-math",
-    "anthropics/fermats-last-theorem",
-    "google-deepmind/formal-quantum-computation",
-})
+norm_gh_repo = CC.norm_gh_repo
+is_lean_infra = CC.is_lean_infra
+is_catalog_repo = CC.is_catalog_repo
+is_distinctive_repo_name = CC.is_distinctive_repo_name
 
-# Catalogs, awesome-lists, package indexes, mirror farms, and submodule aggregators excluded from citation counts.
-CATALOG_REPO_RE = re.compile(
-    r"(?:^|/)(?:awesome[-_.]|reservoir-index$|sorrydb|mit-cba-gigalean$|ai_repo_submodules$|lean-index|"
-    r"open_quantum_problems$|awesome-lean|lean-builds|paper-list|curated-list)",
-    re.I,
-)
-CATALOG_PATH_RE = re.compile(
-    r"(?:^|/)(?:awesome|directory/by-repo|directory/by-domain|catalog|census/raw|update_report\.md|metadata\.json)",
-    re.I,
-)
-# Crank / spam filter for unrefereed text-search hits (e.g. Zenodo full-text matches).
-SPAM_TITLE_RE = re.compile(
-    r"\b(?:theory of everything|all (?:seven|7) millennium|grand unified.*proof|disproof of relativity|perpetual motion)\b",
-    re.I,
-)
-GH_URL_RE = re.compile(r"https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$|[)\]>\"',;:\s])")
-LAKE_TOML_REQ_RE = re.compile(r"\[\[require\]\](.*?)(?=\n\[|\Z)", re.S)
-LAKE_TOML_GIT_RE = re.compile(r'git\s*=\s*"([^"]+)"')
-LAKE_LEAN_GIT_RE = re.compile(r'require\s+[^\n]*?\bfrom\s+git\s+"([^"]+)"', re.S)
-SKIP_README_HOSTS = (
-    "img.shields.io", "badge.fury.io", "codecov.io", "github.com/actions",
-    "opensource.org", "spdx.org", "creativecommons.org", "apache.org",
-    "lean-lang.org", "leanprover.github.io", "leanprover-community.github.io",
-)
-
-# Common English / generic repo names that must NOT be used as standalone text-search queries on OpenAlex/Zenodo.
-GENERIC_REPO_NAMES: frozenset[str] = frozenset({
-    "math", "lean", "lean4", "research", "papers", "proofs", "code", "formal", "physics",
-    "quantum", "models", "theory", "notes", "book", "index", "bench", "benchmark", "intmul",
-    "tengoku", "descent", "yui", "clew", "atlas", "corpus", "kernel", "bridge", "delphi",
-})
-
-
-def norm_gh_repo(url_or_slug: str | None) -> str | None:
-    """Extracts canonical 'owner/repo' from a GitHub URL or bare slug, or None."""
-    if not url_or_slug:
-        return None
-    s = url_or_slug.strip().rstrip("/")
-    if m := GH_URL_RE.search(s):
-        slug = m[1]
-    elif re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", s):
-        slug = s
-    else:
-        return None
-    if slug.lower().endswith(".git"):
-        slug = slug[:-4]
-    owner, name = slug.split("/", 1)
-    if owner.lower() in ("topics", "orgs", "users", "settings", "features", "marketplace", "sponsors", "apps"):
-        return None
-    return f"{owner}/{name}"
-
-
-def is_lean_infra(owner_repo: str) -> bool:
-    return owner_repo.lower() in LEAN_INFRA_REPOS
-
-
-def is_catalog_repo(owner_repo: str, path: str = "") -> bool:
-    return bool(CATALOG_REPO_RE.search(owner_repo) or (path and CATALOG_PATH_RE.search(path)))
-
-
-def is_distinctive_repo_name(name: str) -> bool:
-    """Whether a repository name is specific enough to query by bare name in OpenAlex/Zenodo without false positives."""
-    if len(name) < 6 or name.lower() in GENERIC_REPO_NAMES:
-        return False
-    # CamelCase / technical acronym identifier (QICLean, TNLean, MIPStarRE, CertifiedGaps, AreaLaw2D, PrimeNumberTheoremAnd)
-    has_upper = any(c.isupper() for c in name)
-    has_lower = any(c.islower() for c in name)
-    internal_upper = any(c.isupper() for c in name[1:])
-    if has_upper and has_lower and internal_upper and "-" not in name and "_" not in name:
-        return True
-    # Only allow hyphenated lowercase slugs when they include an unambiguous technical token (e.g. lean-qec-sslp)
-    low = name.lower()
-    if "-" in low and len(low) >= 10 and any(tok in low.split("-") for tok in ("lean", "lean4", "qec", "sslp", "mipstarre", "qiclean", "tnlean")):
-        return True
-    return False
-
-
-# ---- Forward parsers (pure, offline-testable) ----
-
-
-def parse_lake_manifest(text: str, *, self_repo: str = "") -> list[dict[str, Any]]:
-    """Parses a Lean 4 lake-manifest.json and returns non-infrastructure upstream GitHub dependencies."""
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return []
-    pkgs = data.get("packages") if isinstance(data, dict) else None
-    if not isinstance(pkgs, list):
-        return []
-    self_low = self_repo.lower()
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for pkg in pkgs:
-        if not isinstance(pkg, dict) or pkg.get("type") not in ("git", None):
-            continue
-        repo = norm_gh_repo(pkg.get("url"))
-        if not repo or is_lean_infra(repo) or repo.lower() == self_low:
-            continue
-        key = repo.lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        inherited = bool(pkg.get("inherited"))
-        rev = str(pkg.get("rev") or "")[:12]
-        pkg_name = str(pkg.get("name") or repo.split("/", 1)[1])
-        kind = "Transitive Lake dependency" if inherited else "Pinned Lake dependency"
-        raw = f"{kind}: {pkg_name} ({repo}" + (f" @ {rev})" if rev else ")")
-        out.append({
-            "raw_text": raw,
-            "parsed": {"repo": repo, "package": pkg_name, "rev": rev, "inherited": inherited},
-            "target_id": f"github/{repo.replace('/', '__')}",
-            "target_url": f"https://github.com/{repo}",
-            "relation": "uses",
-            "extractor": "lake_manifest_transitive" if inherited else "lake_manifest",
-        })
-    return out
-
-
-def parse_lakefile(text: str, *, self_repo: str = "") -> list[dict[str, Any]]:
-    """Parses lakefile.toml or lakefile.lean for direct GitHub git and Reservoir dependencies."""
-    self_low = self_repo.lower()
-    urls: list[str] = []
-    for block in LAKE_TOML_REQ_RE.findall(text):
-        urls.extend(LAKE_TOML_GIT_RE.findall(block))
-    urls.extend(LAKE_LEAN_GIT_RE.findall(text))
-    # Also catch Reservoir scope/name declarations in lakefile.toml and lakefile.lean.
-    for dep in (*SW.parse_lakefile_toml(text), *SW.parse_lakefile_lean(text)):
-        urls.append(dep["url"])
-    # Also catch inline `git = "https://github.com/..."` inside [[require]] or table syntax.
-    if not urls and "require" in text:
-        urls.extend(LAKE_TOML_GIT_RE.findall(text))
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for u in urls:
-        repo = norm_gh_repo(u)
-        if not repo or is_lean_infra(repo) or repo.lower() == self_low or repo.lower() in seen:
-            continue
-        seen.add(repo.lower())
-        out.append({
-            "raw_text": f"Direct Lake dependency: https://github.com/{repo}",
-            "parsed": {"repo": repo, "url": f"https://github.com/{repo}"},
-            "target_id": f"github/{repo.replace('/', '__')}",
-            "target_url": f"https://github.com/{repo}",
-            "relation": "uses",
-            "extractor": "lakefile",
-        })
-    return out
-
-
-def parse_notice_attributions(text: str, filename: str = "NOTICE", *, self_repo: str = "") -> list[dict[str, Any]]:
-    """Extracts upstream repository attributions from NOTICE / THIRD_PARTY*.md files."""
-    self_low = self_repo.lower()
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for m in GH_URL_RE.finditer(text):
-        repo = norm_gh_repo(m[0])
-        if not repo or is_lean_infra(repo) or repo.lower() == self_low or repo.lower() in seen:
-            continue
-        seen.add(repo.lower())
-        out.append({
-            "raw_text": f"Attributed in {filename}: https://github.com/{repo}",
-            "parsed": {"repo": repo, "file": filename, "url": f"https://github.com/{repo}"},
-            "target_id": f"github/{repo.replace('/', '__')}",
-            "target_url": f"https://github.com/{repo}",
-            "relation": "adapts",
-            "extractor": "notice_file",
-        })
-    return out
-
-
-def parse_citation_cff_refs(text: str, *, self_repo: str = "", evidence_url: str = "") -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Parses CITATION.cff and returns (companion_info, reference_items)."""
-    try:
-        import yaml
-        doc = yaml.safe_load(text) or {}
-    except Exception:
-        return {}, []
-    if not isinstance(doc, dict):
-        return {}, []
-
-    companion: dict[str, Any] = {}
-    refs: list[dict[str, Any]] = []
-
-    # Top-level DOI (e.g. Zenodo software DOI)
-    if doc.get("doi"):
-        companion["doi"] = str(doc["doi"]).strip()
-    for ident in doc.get("identifiers") or []:
-        if isinstance(ident, dict) and str(ident.get("type") or "").lower() == "doi" and ident.get("value"):
-            companion.setdefault("doi", str(ident["value"]).strip())
-
-    def _entry_to_ref(obj: dict[str, Any], *, is_preferred: bool = False) -> dict[str, Any] | None:
-        title = S.clean(str(obj.get("title") or ""))
-        doi = str(obj.get("doi") or "").strip()
-        url = str(obj.get("repository-code") or obj.get("url") or "").strip()
-        arxiv_id = ""
-        for ident in obj.get("identifiers") or []:
-            if not isinstance(ident, dict):
-                continue
-            val = str(ident.get("value") or "").strip()
-            t = str(ident.get("type") or "").lower()
-            if t == "doi" and not doi:
-                doi = val
-            elif t == "url" and val and not url:
-                url = val
-            elif m := C.ARXIV_RE.search(val):
-                arxiv_id = m[1]
-            elif re.match(r"^(?:arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?$", val, re.I):
-                arxiv_id = re.sub(r"^arXiv:", "", val, flags=re.I)
-        if not arxiv_id and url:
-            if m := C.ARXIV_RE.search(url):
-                arxiv_id = m[1]
-        if is_preferred:
-            if arxiv_id:
-                companion["paper_arxiv"] = C.strip_ver(arxiv_id)
-            if doi:
-                companion["paper_doi"] = doi
-            if title:
-                companion["paper_title"] = title
-        raw_parts = [p for p in (title, f"arXiv:{arxiv_id}" if arxiv_id else "", doi, url) if p]
-        if not raw_parts:
-            return None
-        raw = " — ".join(raw_parts)[:1200]
-        tid, turl, norm_doi = C.canonical_target(
-            arxiv_id=arxiv_id or None,
-            doi=doi or None,
-            url=url or None,
-            raw_text=raw,
-        )
-        if tid and self_repo and tid.lower() == f"github/{self_repo.replace('/', '__').lower()}":
-            return None
-        ref_type = str(obj.get("type") or "").lower()
-        relation = "uses" if ref_type == "software" and not is_preferred else "cites"
-        parsed: dict[str, Any] = {}
-        if title:
-            parsed["title"] = title
-        if norm_doi:
-            parsed["doi"] = norm_doi
-        if arxiv_id:
-            parsed["arxivId"] = C.strip_ver(arxiv_id)
-        if url:
-            parsed["url"] = url
-        if ref_type:
-            parsed["type"] = ref_type
-        if is_preferred:
-            parsed["preferred_citation"] = True
-        if evidence_url:
-            parsed["evidence_url"] = evidence_url
-        return {
-            "raw_text": raw,
-            "parsed": parsed,
-            "target_id": tid,
-            "target_url": turl,
-            "relation": relation,
-            "extractor": "citation_cff",
-            **({"evidence_url": evidence_url} if evidence_url else {}),
-        }
-
-    pref = doc.get("preferred-citation")
-    if isinstance(pref, dict):
-        if item := _entry_to_ref(pref, is_preferred=True):
-            refs.append(item)
-    for ref in doc.get("references") or []:
-        if isinstance(ref, dict):
-            if item := _entry_to_ref(ref, is_preferred=False):
-                refs.append(item)
-    return companion, refs
-
-
-def parse_formalization_yaml_refs(text: str) -> list[dict[str, Any]]:
-    """Extracts source papers from mathlib-initiative formalization.yaml."""
-    try:
-        import yaml
-        doc = yaml.safe_load(text) or {}
-    except Exception:
-        return []
-    if not isinstance(doc, dict):
-        return []
-    out: list[dict[str, Any]] = []
-    for src in doc.get("sources") or []:
-        if not isinstance(src, dict):
-            continue
-        title = S.clean(str(src.get("title") or ""))
-        ident = S.clean(str(src.get("id") or src.get("url") or ""))
-        if not title and not ident:
-            continue
-        raw = f"{title} ({ident})".strip() if title and ident else (title or ident)
-        tid, turl, doi = C.canonical_target(url=ident if ident.startswith("http") else None, raw_text=raw)
-        parsed = {k: str(src[k]) for k in ("title", "id", "type", "url") if src.get(k)}
-        if doi:
-            parsed["doi"] = doi
-        out.append({
-            "raw_text": raw[:1200],
-            "parsed": parsed,
-            "target_id": tid,
-            "target_url": turl,
-            "relation": "formalizes",
-            "extractor": "formalization_yaml",
-        })
-    return out
+parse_lake_manifest = RP.parse_lake_manifest_refs
+parse_lakefile = RP.parse_lakefile_refs
+parse_notice_attributions = RP.parse_notice_attributions
+parse_citation_cff_refs = RP.parse_citation_cff_companion_and_refs
+parse_formalization_yaml_refs = RP.parse_formalization_yaml_refs
 
 
 # ---- Unified forward extractor for github / lean / Lean-bearing app records ----
@@ -910,51 +616,9 @@ def discover_github_dependents(
 # ---- Tier 4: OpenAlex & Zenodo reverse citations ----
 
 
-def _openalex_citing_key(work: dict[str, Any]) -> tuple[str | None, str, str]:
-    """Canonicalizes an OpenAlex work dict into (citing_key, citing_source, citing_url)."""
-    ids = work.get("ids") or {}
-    doi = str(ids.get("doi") or work.get("doi") or "").strip()
-    if doi.lower().startswith("https://doi.org/"):
-        doi = doi.split("doi.org/", 1)[1]
-    if doi.lower().startswith("10.48550/arxiv."):
-        aid = C.strip_ver(doi.lower().split("arxiv.", 1)[1])
-        return f"arxiv/{aid}", "arxiv", f"https://arxiv.org/abs/{aid}"
-    if m := re.match(r"^10\.5281/zenodo\.(\d+)$", doi, re.I):
-        return f"zenodo/{m[1]}", "zenodo", f"https://zenodo.org/records/{m[1]}"
-    # Check locations for arXiv landing page
-    for loc in [work.get("primary_location") or {}, *(work.get("locations") or [])]:
-        lu = str((loc or {}).get("landing_page_url") or "")
-        if m := C.ARXIV_RE.search(lu):
-            aid = C.strip_ver(m[1])
-            return f"arxiv/{aid}", "arxiv", f"https://arxiv.org/abs/{aid}"
-    if doi:
-        return f"doi/{doi.replace('/', '__')}", "doi", f"https://doi.org/{doi}"
-    oa_id = str(work.get("id") or "")
-    return (oa_id, "web", oa_id) if oa_id.startswith("http") else (None, "", "")
-
-
-def _openalex_authors(work: dict[str, Any]) -> str:
-    names = []
-    for a in (work.get("authorships") or [])[:10]:
-        name = S.clean(str(((a or {}).get("author") or {}).get("display_name") or ""))
-        if name:
-            names.append(name)
-    return "; ".join(names)
-
-
-def _openalex_abstract(work: dict[str, Any]) -> str:
-    """Reconstructs plain text from OpenAlex's abstract_inverted_index (for exact-mention verification)."""
-    inv = work.get("abstract_inverted_index")
-    if not isinstance(inv, dict) or not inv:
-        return ""
-    words: list[tuple[int, str]] = []
-    for word, positions in inv.items():
-        if isinstance(positions, list):
-            for pos in positions:
-                if isinstance(pos, int):
-                    words.append((pos, word))
-    words.sort()
-    return " ".join(w for _, w in words)
+_openalex_citing_key = CC.openalex_citing_key
+_openalex_authors = CC.openalex_authors
+_openalex_abstract = CC.openalex_abstract
 
 
 def _date_before_repo(pub_date: str | None, repo_created: str | None) -> bool:
@@ -1146,55 +810,15 @@ def discover_openalex_and_zenodo(
 
 def upsert_external_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
     """Upserts discovered citation edges (including external citing metadata) into open_index.citations."""
-    if not rows:
-        return 0
-    if dry_run:
-        return len(rows)
-    import psycopg
-    from psycopg.types.json import Jsonb
-
-    for attempt in range(3):
-        try:
-            with store.conn().cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO open_index.citations
-                      (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor,
-                       confidence, context, citing_title, citing_authors, citing_url, cited_at)
-                    SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor,
-                           confidence, context, citing_title, citing_authors, citing_url, cited_at
-                    FROM jsonb_to_recordset(%s::jsonb) AS x(
-                      citing_key text, citing_id text, citing_source text, cited_id text, relation text,
-                      same_group boolean, extractor text, confidence real, context text,
-                      citing_title text, citing_authors text, citing_url text, cited_at date
-                    )
-                    ON CONFLICT (citing_key, cited_id, relation) DO UPDATE SET
-                      citing_id      = coalesce(excluded.citing_id, open_index.citations.citing_id),
-                      same_group     = excluded.same_group,
-                      confidence     = greatest(open_index.citations.confidence, excluded.confidence),
-                      context        = CASE WHEN open_index.citations.context = '' THEN excluded.context ELSE open_index.citations.context END,
-                      citing_title   = CASE WHEN open_index.citations.citing_title = '' THEN excluded.citing_title ELSE open_index.citations.citing_title END,
-                      citing_authors = CASE WHEN open_index.citations.citing_authors = '' THEN excluded.citing_authors ELSE open_index.citations.citing_authors END,
-                      citing_url     = CASE WHEN open_index.citations.citing_url = '' THEN excluded.citing_url ELSE open_index.citations.citing_url END,
-                      cited_at       = coalesce(excluded.cited_at, open_index.citations.cited_at)
-                    """,
-                    [Jsonb(rows)],
-                )
-            break
-        except (psycopg.OperationalError, psycopg.errors.ReadOnlySqlTransaction):
-            store.reset()
-            if attempt == 2:
-                raise
-            time.sleep(1.5 * (attempt + 1))
-    return len(rows)
+    return CC.upsert_citations(rows, mode="external", dry_run=dry_run)
 
 
 # ---- Zenodo works that cite indexed arXiv papers in the formalization / gap class ----
 
 # OpenAlex source for Zenodo deposits. Filter on the primary location, which is how the
 # 2026-12-20 backfill was collected (https://openalex.org/S4306400562).
-OPENALEX_ZENODO_SOURCE = "s4306400562"
-OPENALEX_WORKS = "https://api.openalex.org/works"
+OPENALEX_ZENODO_SOURCE = CC.OPENALEX_ZENODO_SOURCE
+OPENALEX_WORKS = CC.OPENALEX_WORKS
 ZENODO_CITER_SINCE = "2026-01-01"
 ZENODO_CITER_DOMAINS = frozenset({"quant-ph", "hep-th", "hep-lat", "math-ph"})
 # Bare "formal" matches "formalism". The class is formalization, Lean, and named gap results.
@@ -1205,16 +829,9 @@ ZENODO_CITER_TITLE = re.compile(
 ZENODO_CITER_JOB = "harvest:zenodo-citers"
 _OPENALEX_SELECT = "id,doi,title,publication_date,authorships,ids,referenced_works"
 
-
-def oa_short(value: Any) -> str:
-    return str(value or "").strip().rsplit("/", 1)[-1]
-
-
-def _openalex_works_url(params: dict[str, Any]) -> str:
-    mail = os.environ.get("OPENALEX_MAILTO", "").strip()
-    if mail:
-        params = {**params, "mailto": mail}
-    return OPENALEX_WORKS + "?" + urllib.parse.urlencode(params)
+oa_short = CC.oa_short
+_openalex_works_url = CC.openalex_works_url
+_arxiv_id_from_work = CC.openalex_arxiv_id
 
 
 def in_zenodo_citer_class(paper: dict[str, Any], *, since: str = ZENODO_CITER_SINCE) -> bool:
@@ -1241,12 +858,6 @@ def paper_from_entry(rid: str, entry: dict[str, Any]) -> dict[str, Any]:
         "published": entry.get("published") or "",
         "authors": text,
     }
-
-
-def _arxiv_id_from_work(work: dict[str, Any]) -> str | None:
-    raw = str((work.get("ids") or {}).get("doi") or work.get("doi") or "")
-    m = re.search(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})", raw, re.I)
-    return C.strip_ver(m[1]) if m else None
 
 
 def openalex_ids_for_arxiv(aids: list[str], get_json: Callable[[str], Any], *, batch_size: int = 40) -> dict[str, str]:
@@ -1348,10 +959,7 @@ def zenodo_citer_rows(
             if oa_id not in refs or not cited_id.startswith("arxiv/"):
                 continue
             target_authors = str(target.get("authors") or "")
-            same = bool(
-                (C.surnames(authors) & C.surnames(target_authors))
-                or (C.full_names(authors) & C.full_names(target_authors))
-            )
+            same = CC.authors_overlap(authors, target_authors)
             key = (ckey, cited_id, "cites")
             if key in rows:
                 continue

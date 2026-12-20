@@ -389,43 +389,8 @@ def repo_title(name: str) -> str:
 
 def _parse_citation_cff(text: str) -> dict[str, Any]:
     """Parses a CITATION.cff (YAML) file into clean title, authors, summary, doi, license, and keywords."""
-    try:
-        import yaml
-        doc = yaml.safe_load(text) or {}
-    except Exception:
-        return {}
-    if not isinstance(doc, dict):
-        return {}
-    authors: list[str] = []
-    for a in doc.get("authors") or []:
-        if not isinstance(a, dict):
-            continue
-        if a.get("name"):
-            authors.append(clean(str(a["name"])))
-        else:
-            parts = [str(a.get(k) or "").strip() for k in ("given-names", "name-particle", "family-names", "name-suffix")]
-            full = clean(" ".join(p for p in parts if p))
-            if full:
-                authors.append(full)
-    doi = str(doc.get("doi") or "").strip()
-    if not doi:
-        for ident in doc.get("identifiers") or []:
-            if isinstance(ident, dict) and str(ident.get("type") or "").lower() == "doi" and ident.get("value"):
-                doi = str(ident["value"]).strip()
-                break
-    if not doi and isinstance(doc.get("preferred-citation"), dict):
-        doi = str(doc["preferred-citation"].get("doi") or "").strip()
-    if doi.lower().startswith("https://doi.org/"):
-        doi = doi.split("doi.org/", 1)[1]
-    keywords = [clean(str(k)) for k in (doc.get("keywords") or []) if clean(str(k))]
-    return {
-        "title": clean(str(doc.get("title") or "")),
-        "authors": authors,
-        "summary": trim(str(doc.get("abstract") or "")),
-        "doi": doi,
-        "license": clean(str(doc.get("license") or "")),
-        "keywords": keywords,
-    }
+    import repo_parsers as RP
+    return RP.parse_citation_cff_metadata(text)
 
 
 RESERVOIR_TARBALL = "https://codeload.github.com/leanprover/reservoir-index/tar.gz/refs/heads/master"
@@ -443,7 +408,7 @@ RESERVOIR_RESEARCH_KEYWORDS = frozenset({
 
 def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator[dict[str, Any]]:
     """Harvests Lean 4 research libraries from the official leanprover/reservoir-index tarball (1 HTTP request)."""
-    import repo_citations as RC
+    import citation_common as CC
 
     raw = get(RESERVOIR_TARBALL)
     pkgs: list[tuple[int, str, dict[str, Any], dict[str, Any]]] = []
@@ -462,7 +427,7 @@ def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator
             full_name = str((gh or {}).get("fullName") or "").strip()
             if not full_name or "/" not in full_name:
                 continue
-            if RC.is_lean_infra(full_name) or full_name.lower() in RC.DEDICATED_MONOREPOS or RC.is_catalog_repo(full_name):
+            if CC.is_lean_infra(full_name) or full_name.lower() in CC.DEDICATED_MONOREPOS or CC.is_catalog_repo(full_name):
                 continue
             kws = [clean(str(k)) for k in (meta.get("keywords") or []) if clean(str(k))]
             kw_low = {k.lower() for k in kws}
@@ -521,7 +486,7 @@ def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator
 
 def _cited_github_repos(min_cites: int, limit: int, stored: set[str]) -> list[str]:
     """Finds unresolved research GitHub owner/repo slugs cited by >= min_cites distinct indexed works."""
-    import repo_citations as RC
+    import citation_common as CC
     import store
 
     try:
@@ -547,7 +512,7 @@ def _cited_github_repos(min_cites: int, limit: int, stored: set[str]) -> list[st
         repo = tid[7:].replace("__", "/", 1)
         if "/" not in repo or repo.lower() in seen:
             continue
-        if RC.is_lean_infra(repo) or repo.lower() in RC.DEDICATED_MONOREPOS or RC.is_catalog_repo(repo):
+        if CC.is_lean_infra(repo) or repo.lower() in CC.DEDICATED_MONOREPOS or CC.is_catalog_repo(repo):
             continue
         seen.add(repo.lower())
         out.append(repo)

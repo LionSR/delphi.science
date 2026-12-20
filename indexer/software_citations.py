@@ -1,468 +1,109 @@
 """Software, Lean 4 Lake, CITATION.cff, GitHub fork, and reproduction.yaml/mission.yaml citation extractors.
 
-Separated from indexer/citations.py so core bibliographic parsing and resolution stay small and focused.
+Pure parsers live in `repo_parsers.py`; shared constants live in `citation_common.py`; single-pass
+repository extraction lives in `repo_citations.extract_repo_references`. This module retains the
+public re-exports, fork-divergence gating, Lean dependency helper, and `cmd_sync_reproductions`.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import re
-import tomllib
 import urllib.parse
 from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import sources as S
+import citation_common as CC
+import repo_parsers as RP
 import store
 
-LEAN_STDLIB_NAMES = frozenset({
-    "lean4", "mathlib", "mathlib4", "batteries", "std", "std4", "aesop", "proofwidgets", "proofwidgets4",
-    "qq", "quote4", "importgraph", "import-graph", "leansearchclient", "plausible", "cli", "lean4-cli",
-    "doc-gen4", "docgen4", "unicodebasic", "md4lean", "bibtexquery", "subverso", "verso", "checkdecls", "lake",
-    "leanarchitect", "lean4checker", "elan", "leansqlite", "lean4-parser", "alloy", "lean4-alloy",
-})
-LEAN_STDLIB_REPOS = frozenset({
-    "leanprover/lean4", "leanprover-community/mathlib4", "leanprover-community/mathlib",
-    "leanprover-community/batteries", "leanprover-community/aesop",
-    "leanprover-community/proofwidgets4", "leanprover-community/proofwidgets",
-    "leanprover-community/quote4", "leanprover-community/import-graph",
-    "leanprover-community/leansearchclient", "leanprover-community/plausible",
-    "leanprover-community/lean4-cli", "leanprover-community/llm", "leanprover-community/repl",
-    "leanprover/lean4-cli", "leanprover/doc-gen4", "leanprover/verso", "leanprover/subverso",
-    "leanprover/std4", "leanprover/lean4checker", "leanprover/reservoir-index", "leanprover/elan",
-    "leanprover/verso-blueprint", "leanprover/verso-slides", "leanprover/leansqlite", "leanprover/illuminate",
-    "fgdorais/lean4-unicode-basic", "fgdorais/lean4-parser", "acmepjz/md4lean", "dupuisf/bibtexquery",
-    "patrickmassot/checkdecls", "patrickmassot/leanarchitect", "mhuisi/lean4-cli",
-    "edayers/proofwidgets4", "tydeu/lean4-alloy",
-})
-GENERIC_REPO_NAMES = frozenset({
-    "code", "paper", "papers", "data", "docs", "math", "lean", "proof", "proofs",
-    "test", "tests", "scripts", "examples", "benchmarks", "notes", "formalization", "formalizations",
-})
-PYTHON_STD_ECOSYSTEM_PKGS = frozenset({
-    "numpy", "scipy", "pandas", "matplotlib", "seaborn", "sympy", "numba", "cython",
-    "jax", "jaxlib", "optax", "equinox", "diffrax", "flax", "chex", "orbax-checkpoint",
-    "torch", "torchvision", "torchaudio", "tensorflow", "keras", "scikit-learn", "sklearn",
-    "pytest", "pytest-cov", "pytest-xdist", "hypothesis", "ruff", "black", "isort", "mypy",
-    "flake8", "pylint", "pre-commit", "tox", "nox", "coverage", "twine", "build", "wheel",
-    "setuptools", "hatch", "hatchling", "poetry", "flit", "pdm", "pip", "uv",
-    "sphinx", "mkdocs", "mkdocs-material", "jupyter", "jupyterlab", "notebook", "ipython", "ipykernel",
-    "tqdm", "click", "typer", "rich", "pydantic", "pyyaml", "yaml", "toml", "tomli", "tomlkit",
-    "requests", "httpx", "aiohttp", "urllib3", "fastapi", "uvicorn", "flask", "django", "starlette",
-    "h5py", "zarr", "netcdf4", "xarray", "dask", "pillow", "opencv-python", "networkx",
-    "typing-extensions", "packaging", "attrs", "dataclasses", "einops", "safetensors",
-    "transformers", "datasets", "accelerate", "huggingface-hub", "tokenizers", "openai", "anthropic",
-})
-DEV_OPTIONAL_GROUPS = frozenset({
-    "dev", "test", "tests", "testing", "docs", "doc", "lint", "linting", "format",
-    "typing", "ci", "build", "release", "notebook", "notebooks",
-})
-MAX_BIB_ENTRIES = 500
-MAX_BENCH_READMES = 100
-VALID_OUTCOMES = frozenset({"reproduced", "partial", "discrepancy", "failed"})
-GH_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$)", re.I)
+# Re-export canonical constants and pure parsers for callers and unit tests.
+LEAN_STDLIB_NAMES = CC.LEAN_STDLIB_NAMES
+LEAN_STDLIB_REPOS = CC.LEAN_STDLIB_REPOS
+GENERIC_REPO_NAMES = CC.GENERIC_REPO_NAMES
+PYTHON_STD_ECOSYSTEM_PKGS = CC.PYTHON_STD_ECOSYSTEM_PKGS
+DEV_OPTIONAL_GROUPS = CC.DEV_OPTIONAL_GROUPS
+MAX_BIB_ENTRIES = CC.MAX_BIB_ENTRIES
+MAX_BENCH_READMES = CC.MAX_BENCH_READMES
+VALID_OUTCOMES = CC.VALID_OUTCOMES
+GH_REPO_RE = CC.GH_REPO_RE
+
+_gh_repo = CC.github_repo
+_is_lean_stdlib_dep = CC.is_lean_stdlib_dep
+
+parse_lakefile_toml = RP.parse_lakefile_toml
+parse_lakefile_lean = RP.parse_lakefile_lean
+parse_lake_manifest = RP.parse_lake_manifest
+parse_citation_cff_refs = RP.parse_citation_cff_refs
+parse_pyproject_deps = RP.parse_pyproject_deps
+parse_git_manifest_urls = RP.parse_git_manifest_urls
+parse_reproduction_manifest = RP.parse_reproduction_manifest
 
 
-def _gh_repo(url: str | None) -> str | None:
-    if not url:
-        return None
-    m = GH_REPO_RE.search(url)
-    return m[1].lower() if m else None
-
-
-def _is_lean_stdlib_dep(name: str, url: str) -> bool:
-    if name.strip().lower() in LEAN_STDLIB_NAMES:
+def is_diverged_fork(repo_meta: dict[str, Any] | None) -> bool:
+    """True unless the GitHub repo is an unmodified mirror fork (created after parent's last push with no new pushes)."""
+    if not isinstance(repo_meta, dict) or not repo_meta.get("fork"):
         return True
-    gh = _gh_repo(url)
-    return bool(gh and gh in LEAN_STDLIB_REPOS)
-
-
-def is_diverged_fork(info: dict[str, Any]) -> bool:
-    """True unless the GitHub repo is an unmodified fork with no commits pushed after creation."""
-    if not bool(info.get("fork")):
-        return True
-    parent_obj = info.get("parent") or info.get("template_repository") or {}
-    return (
-        bool(info.get("pushed_at"))
-        and bool(info.get("created_at"))
-        and str(info["pushed_at"]) > str(info["created_at"])
-        and str(info["pushed_at"]) != str(parent_obj.get("pushed_at") or "")
-    )
-
-
-# ---- Pure parsers (fully unit-testable offline) ----
-
-
-def parse_lakefile_toml(text: str) -> list[dict[str, str]]:
-    """Parses direct [[require]] dependencies from a Lean 4 lakefile.toml."""
-    try:
-        doc = tomllib.loads(text)
-    except Exception:
-        return []
-    reqs = doc.get("require") or []
-    if not isinstance(reqs, list):
-        return []
-    out: list[dict[str, str]] = []
-    for r in reqs:
-        if not isinstance(r, dict):
-            continue
-        name = str(r.get("name") or "").strip()
-        git_url = str(r.get("git") or "").strip()
-        scope = str(r.get("scope") or "").strip()
-        rev = str(r.get("rev") or "").strip()
-        if not git_url and scope and name:
-            git_url = f"https://github.com/{scope}/{name}"
-        if not git_url or _is_lean_stdlib_dep(name, git_url):
-            continue
-        out.append({"name": name or (_gh_repo(git_url) or git_url), "url": git_url.rstrip("/").removesuffix(".git"), "rev": rev, "source": "lakefile.toml"})
-    return out
-
-
-def parse_lakefile_lean(text: str) -> list[dict[str, str]]:
-    """Parses direct `require ... from git "..."` and Reservoir dependencies from lakefile.lean."""
-    out: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for m in re.finditer(
-        r"""(?m)^\s*require\s+(?:"([^"]+)"|([A-Za-z0-9_.-]+))\s+from\s+git\s+"([^"]+)"(?:\s*@\s*"([^"]+)")?""",
-        text,
-    ):
-        name = (m[1] or m[2] or "").strip()
-        git_url = m[3].strip().rstrip("/").removesuffix(".git")
-        rev = (m[4] or "").strip()
-        if not git_url or _is_lean_stdlib_dep(name, git_url) or git_url.lower() in seen:
-            continue
-        seen.add(git_url.lower())
-        out.append({"name": name, "url": git_url, "rev": rev, "source": "lakefile.lean"})
-    for m in re.finditer(r"""(?m)^\s*require\s+"([A-Za-z0-9_.-]+)"\s*/\s*"([A-Za-z0-9_.-]+)"(?:\s*@\s*(?:git\s+)?"([^"]+)")?""", text):
-        scope, pkg, rev = m[1].strip(), m[2].strip(), (m[3] or "").strip()
-        git_url = f"https://github.com/{scope}/{pkg}"
-        if _is_lean_stdlib_dep(pkg, git_url) or git_url.lower() in seen:
-            continue
-        seen.add(git_url.lower())
-        out.append({"name": pkg, "url": git_url, "rev": rev, "source": "lakefile.lean"})
-    return out
-
-
-def parse_lake_manifest(text: str, direct_names: set[str] | None = None) -> list[dict[str, str]]:
-    """Parses direct (non-inherited) git dependencies from a Lean 4 lake-manifest.json."""
-    try:
-        doc = json.loads(text)
-    except json.JSONDecodeError:
-        return []
-    pkgs = doc.get("packages") if isinstance(doc, dict) else None
-    if not isinstance(pkgs, list):
-        return []
-    out: list[dict[str, str]] = []
-    for p in pkgs:
-        if not isinstance(p, dict):
-            continue
-        name = str(p.get("name") or "").strip()
-        url = str(p.get("url") or "").strip().rstrip("/").removesuffix(".git")
-        rev = str(p.get("rev") or "").strip()
-        if p.get("inherited") is True and (not direct_names or name.lower() not in direct_names):
-            continue
-        if not url or _is_lean_stdlib_dep(name, url):
-            continue
-        out.append({"name": name, "url": url, "rev": rev, "source": "lake-manifest.json"})
-    return out
-
-
-def parse_citation_cff_refs(text: str, citing_id: str, evidence_url: str = "") -> list[dict[str, Any]]:
-    """Extracts `preferred-citation` and `references:` entries from a CITATION.cff (CFF 1.2) file."""
-    import citations as C
-
-    try:
-        import yaml
-        doc = yaml.safe_load(text) or {}
-    except Exception:
-        return []
-    if not isinstance(doc, dict):
-        return []
-
-    def build_ref(item: dict[str, Any], role: str) -> dict[str, Any] | None:
-        if not isinstance(item, dict):
-            return None
-        title = S.clean(str(item.get("title") or ""))
-        doi = str(item.get("doi") or "").strip()
-        arxiv_id = ""
-        url = str(item.get("repository-code") or item.get("url") or "").strip()
-        for ident in item.get("identifiers") or []:
-            if not isinstance(ident, dict):
-                continue
-            it, val = str(ident.get("type") or "").lower(), str(ident.get("value") or "").strip()
-            if it == "doi" and val and not doi:
-                doi = val
-            elif it == "url" and val and not url:
-                url = val
-            elif "arxiv" in val.lower() and not arxiv_id:
-                arxiv_id = val
-        if not any((title, doi, url, arxiv_id)):
-            return None
-        authors = []
-        for a in item.get("authors") or []:
-            if isinstance(a, dict):
-                full = a.get("name") or " ".join(str(a.get(k) or "").strip() for k in ("given-names", "family-names") if a.get(k))
-                if full:
-                    authors.append(S.clean(str(full)))
-        year = str(item.get("year") or "")
-        raw = " ".join(p for p in (", ".join(authors[:4]), title, f"({year})" if year else "", doi, url) if p).strip()[:1200]
-        tid, turl, norm_doi = C.canonical_target(arxiv_id=arxiv_id or None, doi=doi or None, url=url or None, raw_text=raw)
-        if tid == citing_id:
-            return None
-        ref_type = str(item.get("type") or "").lower()
-        relation = "uses" if ref_type == "software" and role != "preferred-citation" else "cites"
-        parsed: dict[str, Any] = {"cff_role": role}
-        for k, v in (("title", title), ("doi", norm_doi), ("url", url), ("type", ref_type), ("evidence_url", evidence_url)):
-            if v:
-                parsed[k] = v
-        return {
-            "citing_id": citing_id, "ref_index": 0, "raw_text": raw or url or doi or title,
-            "parsed": parsed, "target_id": tid, "target_url": turl,
-            "relation": relation, "extractor": "citation_cff", "evidence_url": evidence_url,
-        }
-
-    out: list[dict[str, Any]] = []
-    if isinstance(doc.get("preferred-citation"), dict):
-        if built := build_ref(doc["preferred-citation"], "preferred-citation"):
-            out.append(built)
-    for ref in doc.get("references") or []:
-        if isinstance(ref, dict):
-            if built := build_ref(ref, "reference"):
-                out.append(built)
-    return out
-
-
-def parse_pyproject_deps(text: str, citing_id: str, self_repo: str = "", evidence_url: str = "") -> list[dict[str, Any]]:
-    """Extracts git URL dependencies and named scientific packages from pyproject.toml."""
-    import citations as C
-
-    try:
-        doc = tomllib.loads(text)
-    except Exception:
-        return []
-    if not isinstance(doc, dict):
-        return []
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    proj = doc.get("project") or {}
-    self_names: set[str] = set()
-    if self_repo:
-        self_names.add(self_repo.rsplit("/", 1)[-1].strip().lower().replace("_", "-"))
-    if isinstance(proj, dict) and isinstance(proj.get("name"), str) and proj["name"].strip():
-        self_names.add(proj["name"].strip().lower().replace("_", "-"))
-
-    def add_url(url: str, pkg: str = "") -> None:
-        clean_u = url.strip().removeprefix("git+").split("@", 1)[0].split("#", 1)[0].rstrip("/").removesuffix(".git")
-        gh = _gh_repo(clean_u)
-        if not gh or gh == self_repo.lower() or gh in seen:
-            return
-        seen.add(gh)
-        tid, turl, _ = C.canonical_target(url=clean_u, raw_text=clean_u)
-        if tid == citing_id:
-            return
-        out.append({
-            "citing_id": citing_id, "ref_index": len(out),
-            "raw_text": f"pyproject.toml dependency {pkg or gh}: {clean_u}"[:1200],
-            "parsed": {"package_name": pkg.lower(), "url": clean_u, "manifest": "pyproject.toml", **({"evidence_url": evidence_url} if evidence_url else {})},
-            "target_id": tid, "target_url": turl or clean_u,
-            "relation": "uses", "extractor": "manifest_dep", "evidence_url": evidence_url,
-        })
-
-    def add_pkg(spec: str, *, allow_named: bool = True) -> None:
-        if "github.com/" in spec:
-            if gm := re.search(r"(?:git\+)?(https?://github\.com/[^\s;,\"']+)", spec):
-                add_url(gm[1], re.split(r"[\s@\[<>=!~;]", spec, maxsplit=1)[0].strip())
-                return
-        if not allow_named:
-            return
-        name = re.split(r"[\s\[<>=!~;@]", spec.strip(), maxsplit=1)[0].strip().lower().replace("_", "-")
-        if (
-            not name or len(name) < 4
-            or name in GENERIC_REPO_NAMES
-            or name in PYTHON_STD_ECOSYSTEM_PKGS
-            or name in self_names
-            or f"pkg:{name}" in seen
-        ):
-            return
-        seen.add(f"pkg:{name}")
-        out.append({
-            "citing_id": citing_id, "ref_index": len(out),
-            "raw_text": f"pyproject.toml dependency: {spec.strip()}"[:400],
-            "parsed": {"package_name": name, "manifest": "pyproject.toml", **({"evidence_url": evidence_url} if evidence_url else {})},
-            "target_id": None, "target_url": None,
-            "relation": "uses", "extractor": "manifest_dep", "evidence_url": evidence_url,
-        })
-
-    if isinstance(proj, dict):
-        for s in proj.get("dependencies") or []:
-            if isinstance(s, str):
-                add_pkg(s)
-        opt = proj.get("optional-dependencies") or {}
-        if isinstance(opt, dict):
-            for grp, vals in opt.items():
-                allow_named = str(grp).strip().lower() not in DEV_OPTIONAL_GROUPS
-                if isinstance(vals, list):
-                    for s in vals:
-                        if isinstance(s, str):
-                            add_pkg(s, allow_named=allow_named)
-    tool = doc.get("tool") or {}
-    if isinstance(tool, dict):
-        for k, v in ((tool.get("poetry") or {}).get("dependencies") or {}).items():
-            if isinstance(v, dict) and isinstance(v.get("git"), str):
-                add_url(v["git"], str(k))
-            elif str(k).lower() != "python":
-                add_pkg(str(k))
-        for k, v in ((tool.get("uv") or {}).get("sources") or {}).items():
-            if isinstance(v, dict) and isinstance(v.get("git"), str):
-                add_url(v["git"], str(k))
-    return out
-
-
-def parse_git_manifest_urls(manifest_name: str, text: str, citing_id: str, self_repo: str = "", evidence_url: str = "") -> list[dict[str, Any]]:
-    """Extracts explicit GitHub repository URLs from .gitmodules, requirements.txt, Cargo.toml, Project.toml, or package.json."""
-    import citations as C
-
-    out: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for m in GH_REPO_RE.finditer(text):
-        gh = m[1].lower()
-        if gh == self_repo.lower() or gh in seen:
-            continue
-        seen.add(gh)
-        u = f"https://github.com/{m[1]}"
-        tid, turl, _ = C.canonical_target(url=u, raw_text=u)
-        if tid == citing_id:
-            continue
-        out.append({
-            "citing_id": citing_id, "ref_index": len(out),
-            "raw_text": f"{manifest_name} dependency: {u}"[:400],
-            "parsed": {"url": u, "manifest": manifest_name, **({"evidence_url": evidence_url} if evidence_url else {})},
-            "target_id": tid, "target_url": turl or u,
-            "relation": "uses", "extractor": "manifest_dep", "evidence_url": evidence_url,
-        })
-    return out
-
-
-def parse_reproduction_manifest(text: str, citing_id: str, manifest_url: str = "") -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Parses reproduction.yaml / mission.yaml into (record_references[], structured reproduction rows[])."""
-    import citations as C
-
-    try:
-        import yaml
-        doc = yaml.safe_load(text) or {}
-    except Exception:
-        return [], []
-    if not isinstance(doc, dict):
-        return [], []
-    library_id = str(doc.get("library") or citing_id).strip()
-    entries = doc.get("reproductions") or doc.get("benchmarks") or []
-    if not isinstance(entries, list):
-        return [], []
-    refs: list[dict[str, Any]] = []
-    reports: list[dict[str, Any]] = []
-    for item in entries:
-        if not isinstance(item, dict):
-            continue
-        paper = str(item.get("paper") or item.get("target") or item.get("arxiv") or item.get("doi") or item.get("id") or "").strip()
-        if not paper:
-            continue
-        tid, turl, doi = C.canonical_target(url=paper if paper.startswith("http") else None, raw_text=paper)
-        if not tid and "/" in paper:
-            tid = paper
-        if not tid or tid == citing_id:
-            continue
-        artifact = C.clean_url(str(item.get("artifact") or item.get("pr") or item.get("url") or "")) or manifest_url
-        coverage = S.clean(str(item.get("coverage") or item.get("figures") or ""))[:240]
-        outcome = str(item.get("outcome") or item.get("status") or "partial").strip().lower()
-        if outcome not in VALID_OUTCOMES:
-            outcome = "partial"
-        discrepancy = S.clean(str(item.get("discrepancy") or item.get("errata") or item.get("notes") or ""))[:500]
-        compute = S.clean(str(item.get("compute") or item.get("hardware") or ""))[:160]
-        runtime = S.clean(str(item.get("runtime") or ""))[:80]
-        metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
-        refs.append({
-            "citing_id": citing_id, "ref_index": len(refs),
-            "raw_text": f"Reproduces {paper} ({coverage or outcome}) {artifact}".strip()[:1200],
-            "parsed": {
-                "paper": paper, "coverage": coverage, "outcome": outcome,
-                **({"discrepancy": discrepancy} if discrepancy else {}),
-                **({"doi": doi} if doi else {}),
-                **({"evidence_url": artifact} if artifact else {}),
-            },
-            "target_id": tid, "target_url": turl,
-            "relation": "reproduces", "extractor": "reproduction_manifest", "evidence_url": artifact,
-        })
-        reports.append({
-            "target_id": tid, "source_record_id": citing_id, "library_id": library_id,
-            "artifact_url": artifact, "coverage": coverage, "outcome": outcome,
-            "discrepancy": discrepancy, "compute": compute, "runtime": runtime,
-            "metrics": metrics, "source_kind": "manifest", "verified": bool(item.get("verified", False)),
-        })
-    return refs, reports
-
-
-# ---- Repository-level extractors ----
+    pushed = str(repo_meta.get("pushed_at") or "")
+    created = str(repo_meta.get("created_at") or "")
+    parent_pushed = str((repo_meta.get("parent") or {}).get("pushed_at") or "")
+    if not pushed:
+        return False
+    if parent_pushed and pushed <= parent_pushed:
+        return False
+    if created and pushed <= created:
+        return False
+    return True
 
 
 def extract_lean_deps_from_repo(
     citing_id: str,
     owner_repo: str,
-    ref: str,
-    *,
+    branch: str,
     subpath: str = "",
     blobs: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetches Lake files (lakefile.toml, lakefile.lean, lake-manifest.json) and emits direct `uses` references."""
+    """Fetches lakefile.toml / lakefile.lean / lake-manifest.json and emits `uses` reference rows for non-stdlib Lean deps."""
     import citations as C
 
-    prefixes = [f"{subpath.strip('/')}/"] if subpath.strip("/") else []
-    prefixes.append("")
+    prefixes = [f"{subpath.rstrip('/')}/", ""] if subpath else [""]
     blob_set = set(blobs) if blobs is not None else None
-    self_repo = owner_repo.lower()
+    found: dict[str, tuple[dict[str, str], str]] = {}
 
-    def fetch_rel(rel_path: str) -> tuple[str | None, str]:
-        if blob_set is not None and rel_path not in blob_set:
-            return None, ""
-        raw_url = f"https://raw.githubusercontent.com/{owner_repo}/{ref}/{urllib.parse.quote(rel_path)}"
-        return C.cached_text(raw_url, "github-files"), f"https://github.com/{owner_repo}/blob/{ref}/{rel_path}"
+    def fetch_rel(rel: str) -> str | None:
+        if blob_set is not None and rel not in blob_set:
+            return None
+        return C.cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(rel)}", "github-files")
 
-    deps_by_url: dict[str, tuple[dict[str, str], str]] = {}
     for pref in prefixes:
-        direct_names: set[str] = set()
-        found_any = False
-        for fname, fn in (("lakefile.toml", parse_lakefile_toml), ("lakefile.lean", parse_lakefile_lean)):
-            txt, ev = fetch_rel(f"{pref}{fname}")
-            if txt:
-                found_any = True
-                for dep in fn(txt):
-                    direct_names.add(dep["name"].lower())
-                    deps_by_url.setdefault(dep["url"].lower(), (dep, ev))
-        m_txt, m_ev = fetch_rel(f"{pref}lake-manifest.json")
-        if m_txt:
-            found_any = True
-            for dep in parse_lake_manifest(m_txt, direct_names=direct_names or None):
-                deps_by_url.setdefault(dep["url"].lower(), (dep, m_ev))
-        if found_any:
-            break
+        for fname, fn in (("lakefile.toml", parse_lakefile_toml), ("lakefile.lean", parse_lakefile_lean), ("lake-manifest.json", parse_lake_manifest)):
+            rel = f"{pref}{fname}"
+            txt = fetch_rel(rel)
+            if not txt:
+                continue
+            ev_url = f"https://github.com/{owner_repo}/blob/{branch}/{rel}"
+            for dep in fn(txt):
+                u = dep.get("url") or ""
+                key = _gh_repo(u) or dep.get("name", "").lower()
+                if key and key != owner_repo.lower() and key not in found:
+                    found[key] = (dep, ev_url)
 
     out: list[dict[str, Any]] = []
-    for dep, ev_url in deps_by_url.values():
-        if _gh_repo(dep["url"]) == self_repo:
-            continue
-        tid, turl, doi = C.canonical_target(url=dep["url"], raw_text=dep["url"])
+    for dep, ev_url in found.values():
+        u = dep.get("url") or ""
+        tid, turl, _ = C.canonical_target(url=u, raw_text=u)
         if tid == citing_id:
             continue
-        parsed: dict[str, Any] = {"lean_dep": dep["name"], "url": dep["url"], "manifest": dep["source"]}
-        for k, v in (("rev", dep.get("rev")), ("evidence_url", ev_url), ("doi", doi)):
-            if v:
-                parsed[k] = v
         out.append({
             "citing_id": citing_id, "ref_index": len(out),
-            "raw_text": f"Lean dependency {dep['name']}: {dep['url']}"[:1200],
-            "parsed": parsed, "target_id": tid, "target_url": turl or dep["url"],
-            "relation": "uses", "extractor": "lean_deps", "evidence_url": ev_url,
+            "raw_text": f"Lean Lake dependency {dep['name']}: {u}"[:1200],
+            "parsed": {
+                "package_name": dep["name"], "url": u, "manifest": dep["manifest"],
+                "evidence_url": ev_url, **({"rev": dep["rev"]} if dep.get("rev") else {}),
+            },
+            "target_id": tid, "target_url": turl or u,
+            "relation": "uses", "extractor": "lean_lake", "evidence_url": ev_url,
         })
     return out
 
@@ -475,62 +116,56 @@ def extract_github_repo_refs(rec: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def cmd_sync_reproductions(args: argparse.Namespace) -> int:
-    """Harvests reproduction.yaml / mission.yaml manifests from indexed repos into open_index.reproductions and open_index.citations."""
+    """Scans github/app/lean records for reproduction.yaml / mission.yaml and syncs open_index.reproductions."""
     import citations as C
 
     C.GH_TOKEN = C.github_token()
-    resolver = C.load_resolver()
     c = store.conn()
+    sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     rows = c.execute(
-        """
-        SELECT id, source, url, record
-        FROM open_index.records
-        WHERE NOT gone AND source IN ('github', 'app')
-          AND (coalesce(record->>'reproduction_manifest', '') <> '' OR agent_ready)
-        ORDER BY published DESC NULLS LAST, id
-        LIMIT %s
-        """,
-        [args.limit],
+        "SELECT id, source, url, record FROM open_index.records WHERE source = ANY(%s) AND NOT gone ORDER BY id",
+        [sources],
     ).fetchall()
-    total_reports = total_edges = 0
-    for rid, _src, url, rec_json in rows:
-        gh = _gh_repo((rec_json or {}).get("repo") or url or "")
-        if not gh:
+    resolver = C.load_resolver()
+    synced = 0
+    for rid, _src, url, rec in rows:
+        repo = (rec or {}).get("repo") or url or ""
+        m = re.match(r"^https?://github\.com/([^/]+/[^/]+?)(?:\.git|/|$)", repo)
+        if not m:
             continue
-        info = C.cached_json(f"https://api.github.com/repos/{gh}", "github-meta")
+        owner_repo = m[1]
+        info = C.cached_json(f"https://api.github.com/repos/{owner_repo}", "github-meta")
         branch = (info or {}).get("default_branch") or "main"
-        candidates = [rec_json["reproduction_manifest"]] if (rec_json or {}).get("reproduction_manifest") else ["reproduction.yaml", "mission.yaml"]
-        for fname in candidates:
-            txt = C.cached_text(f"https://raw.githubusercontent.com/{gh}/{branch}/{fname}", "github-files")
+        for rmf in ("reproduction.yaml", "mission.yaml"):
+            txt = C.cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{rmf}", "github-files")
             if not txt:
                 continue
-            ev_url = f"https://github.com/{gh}/blob/{branch}/{fname}"
-            refs, reports = parse_reproduction_manifest(txt, rid, manifest_url=ev_url)
-            valid_reports = [rp for rp in reports if rp["target_id"] in resolver.by_id]
-            total_reports += len(valid_reports)
-            if not args.dry_run and valid_reports:
-                with c.cursor() as cur:
-                    for rp in valid_reports:
-                        lib_id = rp["library_id"] if rp["library_id"] in resolver.by_id else rid
-                        cur.execute(
-                            """
-                            INSERT INTO open_index.reproductions
-                              (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
-                               compute, runtime, metrics, source_kind, verified)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'manifest', %s)
-                            ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url) DO UPDATE SET
-                              library_id = excluded.library_id, coverage = excluded.coverage, outcome = excluded.outcome,
-                              discrepancy = excluded.discrepancy, compute = excluded.compute, runtime = excluded.runtime,
-                              metrics = excluded.metrics, verified = excluded.verified, updated_at = now()
-                            """,
-                            [
-                                rp["target_id"], rid, lib_id, rp["artifact_url"], rp["coverage"], rp["outcome"],
-                                rp["discrepancy"], rp["compute"], rp["runtime"], Jsonb(rp["metrics"]), rp["verified"],
-                            ],
-                        )
-            _, nc = C.upsert_batch(refs, resolver, args.dry_run)
-            total_edges += nc
-            break
-    mode = "[dry-run] " if args.dry_run else ""
-    print(f"{mode}Synced {total_reports} structured reproduction reports and {total_edges} reproduction citation edges.")
+            ev = f"https://github.com/{owner_repo}/blob/{branch}/{rmf}"
+            _, reports = parse_reproduction_manifest(txt, rid, manifest_url=ev)
+            for rep in reports:
+                resolved = rep["target_id"] if rep["target_id"] in resolver.by_id else None
+                if not resolved:
+                    continue
+                lib_id = rep["library_id"] if rep["library_id"] in resolver.by_id else rid
+                synced += 1
+                if args.dry_run:
+                    print(f"  [dry-run] {rid} reproduces {resolved} ({rep['outcome']}, {rep['coverage']})")
+                    continue
+                c.execute(
+                    """
+                    INSERT INTO open_index.reproductions
+                      (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
+                       compute, runtime, metrics, source_kind, verified)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'manifest', %s)
+                    ON CONFLICT (target_id, library_id, artifact_url) WHERE library_id IS NOT NULL
+                    DO UPDATE SET coverage = excluded.coverage, outcome = excluded.outcome,
+                      discrepancy = excluded.discrepancy, compute = excluded.compute, runtime = excluded.runtime,
+                      metrics = excluded.metrics, verified = excluded.verified, updated_at = now()
+                    """,
+                    [
+                        resolved, rid, lib_id, rep["artifact_url"], rep["coverage"], rep["outcome"],
+                        rep["discrepancy"], rep["compute"], rep["runtime"], Jsonb(rep["metrics"]), rep["verified"],
+                    ],
+                )
+    print(f"{'[dry-run] ' if args.dry_run else ''}Synced {synced} structured reproduction reports.")
     return 0

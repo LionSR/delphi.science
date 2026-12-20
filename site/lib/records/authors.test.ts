@@ -157,6 +157,22 @@ describe('author citation profiles', () => {
 		assert.equal(openaiWithSelf?.citations, 4);
 		assert.equal(openaiWithSelf?.selfCitations, 1);
 		assert.equal(openaiWithSelf?.workCount, 2);
+		assert.equal(openaiWithSelf?.totalWorks, 3);
+
+		const byTotalWorks = await authorDirectory(db, { sort: 'works' });
+		assert.deepEqual(byTotalWorks.profiles.map((p) => [p.key, p.totalWorks, p.workCount]), [
+			['openai', 3, 1],
+			['ada-lovelace', 2, 2],
+			['the-formal-conjectures-authors', 1, 1],
+			['alan-turing', 1, 1],
+		]);
+		const byCitedWorks = await authorDirectory(db, { sort: 'cited-works' });
+		assert.deepEqual(byCitedWorks.profiles.map((p) => [p.key, p.workCount, p.totalWorks]), [
+			['ada-lovelace', 2, 2],
+			['openai', 1, 3],
+			['the-formal-conjectures-authors', 1, 1],
+			['alan-turing', 1, 1],
+		]);
 
 		const ai = await authorDirectory(db, { kind: 'ai' });
 		assert.deepEqual(ai.profiles.map((p) => p.key), ['openai']);

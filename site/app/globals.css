@@ -344,7 +344,7 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 .author-source-line { display: flex; flex-wrap: wrap; gap: 0.15rem 0.7rem; margin: 0.22rem 0 0; color: var(--muted); font-size: 0.78rem; }
 .author-source-line .n, .author-coauthors .n, .author-source-filter .n { color: var(--subtle); font-variant-numeric: tabular-nums; }
 .author-source-filter .n { margin-left: 0.25rem; }
-.author-row-metrics { display: flex; gap: 1rem; margin: 0; }
+.author-row-metrics { display: flex; gap: 0.9rem; margin: 0; }
 .author-row-metrics > div { min-width: 3rem; text-align: right; }
 .author-row-metrics dt { color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
 .author-row-metrics dd { margin: 0; font-size: 1.02rem; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -402,7 +402,7 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 	.author-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.author-search-field { grid-column: 1 / -1; }
 	.author-ranking { grid-template-columns: 1fr; }
-	.author-row-metrics { justify-content: space-between; gap: 0.5rem; }
+	.author-row-metrics { flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 0.85rem; }
 	.author-row-metrics > div { text-align: left; }
 	.author-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.author-coauthors ul { grid-template-columns: 1fr; }

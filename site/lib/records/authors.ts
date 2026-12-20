@@ -219,6 +219,7 @@ export async function authorProfiles(d: Db, source = '', includeSelf = false): P
 export type AuthorSummary = Pick<AuthorProfile, 'key' | 'name' | 'workCount' | 'citations' | 'hIndex' | 'i10Index' | 'citingSources'> & {
 	kind: AuthorKind;
 	aiAuthor: boolean;
+	totalWorks: number;
 	selfCitations: number;
 };
 export type AuthorDirectoryKind = '' | 'ai' | 'person' | 'organization';
@@ -238,6 +239,7 @@ type AuthorSummaryRow = {
 	kind: AuthorKind;
 	name: string;
 	work_count: number;
+	total_works: number;
 	citations: number;
 	self_citations: number;
 	h_index: number;
@@ -246,9 +248,10 @@ type AuthorSummaryRow = {
 };
 
 const DIRECTORY_SORT: Record<string, string> = {
-	citations: 'citations DESC, h_index DESC, work_count DESC, name',
-	hindex: 'h_index DESC, citations DESC, name',
-	works: 'work_count DESC, citations DESC, name',
+	citations: 'citations DESC, h_index DESC, work_count DESC, total_works DESC, name',
+	hindex: 'h_index DESC, citations DESC, work_count DESC, name',
+	works: 'total_works DESC, work_count DESC, citations DESC, name',
+	'cited-works': 'work_count DESC, citations DESC, total_works DESC, name',
 	name: 'name',
 };
 
@@ -264,7 +267,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 		const result = (await d.query<{ total: number; profiles: AuthorSummaryRow[] }>(
 			`${AI_CITATIONS},
 			 all_rows AS (
-			   SELECT r.id, a.key, a.kind, ra.byline AS author_name, ai.citing_source, ai.same_group, count(*)::int AS n
+			   SELECT r.id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name, ai.citing_source, ai.same_group, count(*)::int AS n
 			   FROM ai_citations ai
 			   JOIN open_index.records r ON r.id = ai.cited_id
 			   JOIN open_index.record_authors ra ON ra.record_id = r.id
@@ -281,16 +284,27 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			 ),
 			 source_rows AS (SELECT * FROM all_rows WHERE ($2 = '' OR citing_source = $2)),
 			 filtered AS (SELECT * FROM source_rows WHERE ($7::boolean OR NOT same_group)),
-			 works AS (SELECT key, kind, id, sum(n)::int AS citations FROM filtered GROUP BY key, kind, id),
+			 works AS (SELECT author_id, key, kind, id, sum(n)::int AS citations FROM filtered GROUP BY author_id, key, kind, id),
 			 ranked_works AS (
-			   SELECT key, kind, citations, row_number() OVER (PARTITION BY key ORDER BY citations DESC) AS rank
+			   SELECT author_id, key, kind, citations, row_number() OVER (PARTITION BY key ORDER BY citations DESC) AS rank
 			   FROM works
 			 ),
 			 stats AS (
-			   SELECT key, kind, sum(citations)::int AS citations, count(*)::int AS work_count,
+			   SELECT author_id, key, kind, sum(citations)::int AS citations, count(*)::int AS work_count,
 			          count(*) FILTER (WHERE citations >= rank)::int AS h_index,
 			          count(*) FILTER (WHERE citations >= 10)::int AS i10_index
-			   FROM ranked_works GROUP BY key, kind
+			   FROM ranked_works GROUP BY author_id, key, kind
+			 ),
+			 filtered_stats AS (
+			   SELECT * FROM stats WHERE ($3 = '' OR strpos(key, $3) > 0)
+			 ),
+			 authored_counts AS (
+			   SELECT fs.author_id, count(*)::int AS total_works
+			   FROM filtered_stats fs
+			   JOIN open_index.record_authors ra ON ra.author_id = fs.author_id
+			   JOIN open_index.records r ON r.id = ra.record_id
+			   WHERE NOT r.gone
+			   GROUP BY fs.author_id
 			 ),
 			 self_stats AS (SELECT key, sum(n)::int AS self_citations FROM source_rows WHERE same_group GROUP BY key),
 			 name_counts AS (SELECT key, author_name, sum(n) AS n FROM filtered GROUP BY key, author_name),
@@ -305,18 +319,22 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			 source_counts AS (SELECT key, citing_source, sum(n)::int AS n FROM filtered GROUP BY key, citing_source),
 			 sources AS (SELECT key, jsonb_object_agg(citing_source, n) AS citing_sources FROM source_counts GROUP BY key),
 			 matching AS (
-			   SELECT s.*, coalesce(ss.self_citations, 0)::int AS self_citations, n.name, sources.citing_sources
-			   FROM stats s
+			   SELECT s.key, s.kind, s.citations, s.work_count,
+			          coalesce(ac.total_works, s.work_count)::int AS total_works,
+			          s.h_index, s.i10_index,
+			          coalesce(ss.self_citations, 0)::int AS self_citations, n.name, sources.citing_sources
+			   FROM filtered_stats s
+			   LEFT JOIN authored_counts ac ON ac.author_id = s.author_id
 			   JOIN names n USING (key)
 			   JOIN sources USING (key)
 			   LEFT JOIN self_stats ss USING (key)
-			   WHERE ($3 = '' OR strpos(s.key, $3) > 0)
 			 )
 			 SELECT (SELECT count(*)::int FROM matching) AS total,
 			        coalesce((
 			          SELECT jsonb_agg(jsonb_build_object(
-			            'key', key, 'kind', kind, 'name', name, 'work_count', work_count, 'citations', citations,
-			            'self_citations', self_citations, 'h_index', h_index, 'i10_index', i10_index, 'citing_sources', citing_sources
+			            'key', key, 'kind', kind, 'name', name, 'work_count', work_count, 'total_works', total_works,
+			            'citations', citations, 'self_citations', self_citations, 'h_index', h_index,
+			            'i10_index', i10_index, 'citing_sources', citing_sources
 			          )) FROM (SELECT * FROM matching ORDER BY ${order} LIMIT $4 OFFSET $5) page
 			        ), '[]'::jsonb) AS profiles`,
 			[AI_SOURCES, source, q, limit, (page - 1) * limit, kind, includeSelf, AI_AUTHOR_KEY_LIST],
@@ -327,6 +345,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			aiAuthor: isAiAuthor(person.key, person.kind),
 			name: person.name,
 			workCount: Number(person.work_count),
+			totalWorks: Number(person.total_works),
 			citations: Number(person.citations),
 			selfCitations: Number(person.self_citations),
 			hIndex: Number(person.h_index),

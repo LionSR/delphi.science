@@ -93,13 +93,7 @@ export function authorKey(name: string): string {
 	return folded(name).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 }
 
-export function authorPath(key: string, source = '', includeSelf = false): string {
-	const params = new URLSearchParams();
-	if (source) params.set('source', source);
-	if (includeSelf) params.set('self', '1');
-	const qs = params.toString();
-	return `/authors/${encodeURIComponent(key)}${qs ? `?${qs}` : ''}`;
-}
+export const authorPath = (key: string, source = '') => `/authors/${encodeURIComponent(key)}${source ? `?source=${encodeURIComponent(source)}` : ''}`;
 
 export function hIndex(citationCounts: number[]): number {
 	const sorted = citationCounts.filter((n) => n > 0).sort((a, b) => b - a);
@@ -110,16 +104,16 @@ export function hIndex(citationCounts: number[]): number {
 
 const AI_CITATIONS = `WITH ai_citations AS (
    SELECT DISTINCT ON (c.cited_id, c.citing_key)
-          c.cited_id, c.citing_key, c.citing_source, c.same_group,
+          c.cited_id, c.citing_key, c.citing_source,
           coalesce(c.cited_at, citing.published) AS cited_at
    FROM open_index.citations c
    LEFT JOIN open_index.records citing ON citing.id = c.citing_id
    WHERE c.eligible AND c.citing_source = ANY($1)
-   ORDER BY c.cited_id, c.citing_key, c.same_group ASC, (c.relation = 'cites') DESC, c.cited_at DESC NULLS LAST
+   ORDER BY c.cited_id, c.citing_key, (c.relation = 'cites') DESC, c.cited_at DESC NULLS LAST
  )`;
 
 /** One row per cited person, work, AI source, and month; duplicate relations from one citing work count once. */
-const citationRows = cache(async (d: Db, key = '', includeSelf = false): Promise<CitationRow[]> => (await d.query<CitationRow>(
+const citationRows = cache(async (d: Db, key = ''): Promise<CitationRow[]> => (await d.query<CitationRow>(
 	`${AI_CITATIONS}
 	 SELECT r.id, r.title, r.url, r.source, r.subject, to_char(r.published, 'YYYY-MM-DD') AS published,
 	        r.record->'same_as' AS same_as,
@@ -133,7 +127,7 @@ const citationRows = cache(async (d: Db, key = '', includeSelf = false): Promise
 	 JOIN open_index.records r ON r.id = ai.cited_id
 	 JOIN open_index.record_authors ra ON ra.record_id = r.id
 	 JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
-	 WHERE NOT r.gone AND ($3::boolean OR NOT ai.same_group) AND ($2 = '' OR ra.record_id IN (
+	 WHERE NOT r.gone AND ($2 = '' OR ra.record_id IN (
 	   SELECT target_ra.record_id FROM open_index.record_authors target_ra
 	   JOIN open_index.authors target_a ON target_a.id = target_ra.author_id
 	   WHERE target_a.key = $2 AND target_a.kind = 'person'
@@ -141,7 +135,7 @@ const citationRows = cache(async (d: Db, key = '', includeSelf = false): Promise
 	 GROUP BY r.id, r.title, r.url, r.source, r.subject, r.published, a.id, a.key, ra.byline,
 	          ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')
 	 ORDER BY r.id, a.key, ai.citing_source, month`,
-	[AI_SOURCES, key, includeSelf],
+	[AI_SOURCES, key],
 )).rows);
 
 function addCount(target: Record<string, number>, key: string | number, n: number) {
@@ -218,15 +212,14 @@ function aggregate(rows: CitationRow[], source = ''): AuthorProfile[] {
 	return out;
 }
 
-export async function authorProfiles(d: Db, source = '', includeSelf = false): Promise<AuthorProfile[]> {
-	return aggregate(await citationRows(d, '', includeSelf), source);
+export async function authorProfiles(d: Db, source = ''): Promise<AuthorProfile[]> {
+	return aggregate(await citationRows(d), source);
 }
 
 export type AuthorSummary = Pick<AuthorProfile, 'key' | 'name' | 'workCount' | 'citations' | 'hIndex' | 'i10Index' | 'citingSources'> & {
 	kind: AuthorKind;
 	aiAuthor: boolean;
 	totalWorks: number;
-	selfCitations: number;
 };
 export type AuthorDirectoryKind = '' | 'ai' | 'person' | 'organization';
 export type AuthorDirectoryOptions = {
@@ -234,7 +227,6 @@ export type AuthorDirectoryOptions = {
 	source?: string;
 	kind?: AuthorDirectoryKind;
 	sort?: string;
-	includeSelf?: boolean;
 	page?: number;
 	limit?: number;
 };
@@ -247,7 +239,6 @@ type AuthorSummaryRow = {
 	work_count: number;
 	total_works: number;
 	citations: number;
-	self_citations: number;
 	h_index: number;
 	i10_index: number;
 	citing_sources: Record<string, number>;
@@ -266,30 +257,28 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 	const q = authorKey(options.q?.trim() ?? '');
 	const source = options.source ?? '';
 	const kind: AuthorDirectoryKind = options.kind === 'ai' || options.kind === 'person' || options.kind === 'organization' ? options.kind : '';
-	const includeSelf = Boolean(options.includeSelf);
 	const order = DIRECTORY_SORT[options.sort ?? ''] ?? DIRECTORY_SORT.citations;
 	const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 50)));
 	async function read(page: number) {
 		const result = (await d.query<{ total: number; profiles: AuthorSummaryRow[] }>(
 			`${AI_CITATIONS},
-			 all_rows AS (
-			   SELECT r.id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name, ai.citing_source, ai.same_group, count(*)::int AS n
+			 filtered AS (
+			   SELECT r.id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name, ai.citing_source, count(*)::int AS n
 			   FROM ai_citations ai
 			   JOIN open_index.records r ON r.id = ai.cited_id
 			   JOIN open_index.record_authors ra ON ra.record_id = r.id
 			   JOIN open_index.authors a ON a.id = ra.author_id
 			   WHERE NOT r.gone
 			     AND a.kind <> 'unknown'
+			     AND ($2 = '' OR ai.citing_source = $2)
 			     AND (
 			       $6 = ''
-			       OR ($6 = 'ai' AND (a.kind = 'software-agent' OR a.key = ANY($8)))
-			       OR ($6 = 'person' AND a.kind = 'person' AND NOT (a.key = ANY($8)))
-			       OR ($6 = 'organization' AND a.kind = 'organization' AND NOT (a.key = ANY($8)))
+			       OR ($6 = 'ai' AND (a.kind = 'software-agent' OR a.key = ANY($7)))
+			       OR ($6 = 'person' AND a.kind = 'person' AND NOT (a.key = ANY($7)))
+			       OR ($6 = 'organization' AND a.kind = 'organization' AND NOT (a.key = ANY($7)))
 			     )
-			   GROUP BY r.id, a.id, a.key, a.kind, ra.byline, ai.citing_source, ai.same_group
+			   GROUP BY r.id, a.id, a.key, a.kind, ra.byline, ai.citing_source
 			 ),
-			 source_rows AS (SELECT * FROM all_rows WHERE ($2 = '' OR citing_source = $2)),
-			 filtered AS (SELECT * FROM source_rows WHERE ($7::boolean OR NOT same_group)),
 			 works AS (SELECT author_id, key, kind, id, sum(n)::int AS citations FROM filtered GROUP BY author_id, key, kind, id),
 			 ranked_works AS (
 			   SELECT author_id, key, kind, citations, row_number() OVER (PARTITION BY key ORDER BY citations DESC) AS rank
@@ -312,7 +301,6 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			   WHERE NOT r.gone
 			   GROUP BY fs.author_id
 			 ),
-			 self_stats AS (SELECT key, sum(n)::int AS self_citations FROM source_rows WHERE same_group GROUP BY key),
 			 name_counts AS (SELECT key, author_name, sum(n) AS n FROM filtered GROUP BY key, author_name),
 			 names AS (
 			   SELECT key, author_name AS name FROM (
@@ -327,23 +315,20 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			 matching AS (
 			   SELECT s.key, s.kind, s.citations, s.work_count,
 			          coalesce(ac.total_works, s.work_count)::int AS total_works,
-			          s.h_index, s.i10_index,
-			          coalesce(ss.self_citations, 0)::int AS self_citations, n.name, sources.citing_sources
+			          s.h_index, s.i10_index, n.name, sources.citing_sources
 			   FROM filtered_stats s
 			   LEFT JOIN authored_counts ac ON ac.author_id = s.author_id
 			   JOIN names n USING (key)
 			   JOIN sources USING (key)
-			   LEFT JOIN self_stats ss USING (key)
 			 )
 			 SELECT (SELECT count(*)::int FROM matching) AS total,
 			        coalesce((
 			          SELECT jsonb_agg(jsonb_build_object(
 			            'key', key, 'kind', kind, 'name', name, 'work_count', work_count, 'total_works', total_works,
-			            'citations', citations, 'self_citations', self_citations, 'h_index', h_index,
-			            'i10_index', i10_index, 'citing_sources', citing_sources
+			            'citations', citations, 'h_index', h_index, 'i10_index', i10_index, 'citing_sources', citing_sources
 			          )) FROM (SELECT * FROM matching ORDER BY ${order} LIMIT $4 OFFSET $5) page
 			        ), '[]'::jsonb) AS profiles`,
-			[AI_SOURCES, source, q, limit, (page - 1) * limit, kind, includeSelf, AI_AUTHOR_KEY_LIST],
+			[AI_SOURCES, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST],
 		)).rows[0];
 		const profiles: AuthorSummary[] = result.profiles.map((person) => ({
 			key: person.key,
@@ -353,7 +338,6 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			workCount: Number(person.work_count),
 			totalWorks: Number(person.total_works),
 			citations: Number(person.citations),
-			selfCitations: Number(person.self_citations),
 			hIndex: Number(person.h_index),
 			i10Index: Number(person.i10_index),
 			citingSources: person.citing_sources,
@@ -367,8 +351,8 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 	return { ...(page === requested ? result : await read(page)), page };
 }
 
-export async function authorProfile(d: Db, key: string, source = '', includeSelf = false): Promise<AuthorProfile | null> {
-	return aggregate(await citationRows(d, key, includeSelf), source).find((person) => person.key === key) ?? null;
+export async function authorProfile(d: Db, key: string, source = ''): Promise<AuthorProfile | null> {
+	return aggregate(await citationRows(d, key), source).find((person) => person.key === key) ?? null;
 }
 
 /** Loads an author profile and its unfiltered citing-source breakdown in one DB query. */
@@ -376,9 +360,8 @@ export async function authorProfileWithSources(
 	d: Db,
 	key: string,
 	source = '',
-	includeSelf = false,
 ): Promise<{ profile: AuthorProfile; allCitingSources: Record<string, number> } | null> {
-	const rows = await citationRows(d, key, includeSelf);
+	const rows = await citationRows(d, key);
 	const profile = aggregate(rows, source).find((person) => person.key === key);
 	if (!profile) return null;
 	const allCitingSources = source
@@ -404,7 +387,6 @@ export type OrganizationWork = {
 	subject: string;
 	published: string;
 	citations: number;
-	selfCitations: number;
 };
 
 export type OrganizationCitedAuthor = {
@@ -414,7 +396,6 @@ export type OrganizationCitedAuthor = {
 	aiAuthor: boolean;
 	citations: number;
 	works: number;
-	sameGroup: boolean;
 };
 export type OrganizationProfile = {
 	key: string;
@@ -425,32 +406,23 @@ export type OrganizationProfile = {
 	aiCitedWorkCount: number;
 	citations: number;
 	aiCitations: number;
-	selfCitations: number;
 	references: number;
-	selfReferences: number;
 	citedAuthorCount: number;
-	selfCitedAuthorCount: number;
 	sources: string[];
 	works: OrganizationWork[];
 	citedAuthors: OrganizationCitedAuthor[];
 };
 
-type OrganizationWorkRow = Omit<OrganizationWork, 'published' | 'selfCitations'> & {
-	published: string | null;
-	self_citations: number;
-};
+type OrganizationWorkRow = Omit<OrganizationWork, 'published'> & { published: string | null };
 type OrganizationMetricsRow = {
 	work_count: number;
 	ai_cited_works: number;
 	citations: number;
 	ai_citations: number;
-	self_citations: number;
 	references: number;
-	self_references: number;
 	cited_authors: number;
-	self_cited_authors: number;
 };
-type OrganizationCitedRow = Omit<OrganizationCitedAuthor, 'sameGroup' | 'aiAuthor'> & { same_group: boolean };
+type OrganizationCitedRow = Omit<OrganizationCitedAuthor, 'aiAuthor'>;
 
 /** Authored works, incoming citations, and authors/organizations cited by an organization or software agent. */
 export async function organizationProfile(d: Db, key: string): Promise<OrganizationProfile | null> {
@@ -468,8 +440,7 @@ export async function organizationProfile(d: Db, key: string): Promise<Organizat
 	const [works, metrics, citedAuthors] = await Promise.all([
 		d.query<OrganizationWorkRow>(
 			`SELECT r.id, r.title, r.url, r.source, r.subject, to_char(r.published, 'YYYY-MM-DD') AS published,
-			        r.citations_count AS citations,
-			        GREATEST(0, r.total_citations_count - r.citations_count)::int AS self_citations,
+			        r.total_citations_count AS citations,
 			        (SELECT jsonb_agg(wra.byline ORDER BY wra.position) FROM open_index.record_authors wra WHERE wra.record_id = r.id) AS authors
 			 FROM open_index.record_authors ra
 			 JOIN open_index.authors a ON a.id = ra.author_id
@@ -481,71 +452,57 @@ export async function organizationProfile(d: Db, key: string): Promise<Organizat
 		d.query<OrganizationMetricsRow>(
 			`${orgWorks},
 			 incoming AS (
-			   SELECT DISTINCT ON (c.cited_id, c.citing_key) c.cited_id, c.citing_key, c.same_group
+			   SELECT DISTINCT c.cited_id, c.citing_key
 			   FROM open_index.citations c
 			   JOIN org_works w ON w.record_id = c.cited_id
 			   WHERE c.eligible
-			   ORDER BY c.cited_id, c.citing_key, c.same_group ASC
 			 ),
 			 ai_incoming AS (
-			   SELECT DISTINCT ON (c.cited_id, c.citing_key) c.cited_id, c.citing_key, c.same_group
+			   SELECT DISTINCT c.cited_id, c.citing_key
 			   FROM open_index.citations c
 			   JOIN org_works w ON w.record_id = c.cited_id
 			   WHERE c.eligible AND c.citing_source = ANY($2)
-			   ORDER BY c.cited_id, c.citing_key, c.same_group ASC
 			 ),
 			 outgoing AS (
-			   SELECT DISTINCT ON (c.citing_key, c.cited_id) c.citing_key, c.cited_id, c.same_group
+			   SELECT DISTINCT c.citing_key, c.cited_id
 			   FROM open_index.citations c
 			   JOIN org_works w ON w.record_id = c.citing_id
 			   WHERE c.eligible
-			   ORDER BY c.citing_key, c.cited_id, c.same_group ASC
-			 ),
-			 cited_author_stats AS (
-			   SELECT a.id, (a.key = $1 OR bool_and(o.same_group)) AS same_group
-			   FROM outgoing o
-			   JOIN open_index.record_authors ra ON ra.record_id = o.cited_id
-			   JOIN open_index.authors a ON a.id = ra.author_id
-			   WHERE a.kind <> 'unknown'
-			   GROUP BY a.id, a.key
 			 )
 			 SELECT (SELECT count(*)::int FROM org_works) AS work_count,
-			        (SELECT count(DISTINCT cited_id) FILTER (WHERE NOT same_group)::int FROM ai_incoming) AS ai_cited_works,
-			        (SELECT count(*) FILTER (WHERE NOT same_group)::int FROM incoming) AS citations,
-			        (SELECT count(*) FILTER (WHERE NOT same_group)::int FROM ai_incoming) AS ai_citations,
-			        (SELECT count(*) FILTER (WHERE same_group)::int FROM incoming) AS self_citations,
-			        (SELECT count(*) FILTER (WHERE NOT same_group)::int FROM outgoing) AS references,
-			        (SELECT count(*) FILTER (WHERE same_group)::int FROM outgoing) AS self_references,
-			        (SELECT count(*) FILTER (WHERE NOT same_group)::int FROM cited_author_stats) AS cited_authors,
-			        (SELECT count(*) FILTER (WHERE same_group)::int FROM cited_author_stats) AS self_cited_authors`,
+			        (SELECT count(DISTINCT cited_id)::int FROM ai_incoming) AS ai_cited_works,
+			        (SELECT count(*)::int FROM incoming) AS citations,
+			        (SELECT count(*)::int FROM ai_incoming) AS ai_citations,
+			        (SELECT count(*)::int FROM outgoing) AS references,
+			        (SELECT count(DISTINCT a.id)::int FROM outgoing o
+			         JOIN open_index.record_authors ra ON ra.record_id = o.cited_id
+			         JOIN open_index.authors a ON a.id = ra.author_id
+			         WHERE a.kind <> 'unknown') AS cited_authors`,
 			[key, AI_SOURCES],
 		).then((result) => result.rows[0]),
 		d.query<OrganizationCitedRow>(
 			`${orgWorks},
 			 outgoing AS (
-			   SELECT DISTINCT ON (c.citing_key, c.cited_id) c.citing_key, c.cited_id, c.same_group
+			   SELECT DISTINCT c.citing_key, c.cited_id
 			   FROM open_index.citations c
 			   JOIN org_works w ON w.record_id = c.citing_id
 			   WHERE c.eligible
-			   ORDER BY c.citing_key, c.cited_id, c.same_group ASC
 			 )
 			 SELECT a.key, a.kind, a.name,
 			        count(*)::int AS citations,
-			        count(DISTINCT o.cited_id)::int AS works,
-			        (a.key = $1 OR bool_and(o.same_group)) AS same_group
+			        count(DISTINCT o.cited_id)::int AS works
 			 FROM outgoing o
 			 JOIN open_index.record_authors ra ON ra.record_id = o.cited_id
 			 JOIN open_index.authors a ON a.id = ra.author_id
 			 WHERE a.kind <> 'unknown'
 			 GROUP BY a.id, a.key, a.kind, a.name
-			 ORDER BY citations DESC, works DESC, (a.key = $1 OR bool_and(o.same_group)) ASC, a.name
+			 ORDER BY citations DESC, works DESC, a.name
 			 LIMIT $2`,
 			[key, 24],
 		).then((result) => result.rows),
 	]);
 	const count = metrics ?? {
-		work_count: 0, ai_cited_works: 0, citations: 0, ai_citations: 0, self_citations: 0,
-		references: 0, self_references: 0, cited_authors: 0, self_cited_authors: 0,
+		work_count: 0, ai_cited_works: 0, citations: 0, ai_citations: 0, references: 0, cited_authors: 0,
 	};
 	return {
 		...entity,
@@ -554,25 +511,20 @@ export async function organizationProfile(d: Db, key: string): Promise<Organizat
 		aiCitedWorkCount: Number(count.ai_cited_works),
 		citations: Number(count.citations),
 		aiCitations: Number(count.ai_citations),
-		selfCitations: Number(count.self_citations),
 		references: Number(count.references),
-		selfReferences: Number(count.self_references),
 		citedAuthorCount: Number(count.cited_authors),
-		selfCitedAuthorCount: Number(count.self_cited_authors),
 		sources: [...new Set(works.map((work) => work.source))].sort(),
-		works: works.map(({ self_citations, ...work }) => ({
+		works: works.map((work) => ({
 			...work,
 			published: work.published ?? '',
 			authors: Array.isArray(work.authors) ? work.authors : [],
 			citations: Number(work.citations),
-			selfCitations: Number(self_citations),
 		})),
-		citedAuthors: citedAuthors.map(({ same_group, ...author }) => ({
+		citedAuthors: citedAuthors.map((author) => ({
 			...author,
 			aiAuthor: isAiAuthor(author.key, author.kind),
 			citations: Number(author.citations),
 			works: Number(author.works),
-			sameGroup: Boolean(same_group),
 		})),
 	};
 }

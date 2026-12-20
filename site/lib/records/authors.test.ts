@@ -119,30 +119,27 @@ describe('author citation profiles', () => {
 		assert.equal(await authorProfile(db, 'grace-hopper'), null);
 	});
 
-	test('builds an organization profile including same-group self-citations and cited orgs', async () => {
+	test('builds an organization profile including self-citations and cited orgs', async () => {
 		const openai = await organizationProfile(db, 'openai');
 		assert.ok(openai);
 		assert.equal(openai.kind, 'organization');
 		assert.equal(openai.aiAuthor, true);
 		assert.equal(openai.workCount, 3);
-		assert.equal(openai.aiCitedWorkCount, 1);
-		assert.equal(openai.citations, 4);
-		assert.equal(openai.aiCitations, 3);
-		assert.equal(openai.selfCitations, 1);
-		assert.equal(openai.references, 3);
-		assert.equal(openai.selfReferences, 1);
-		assert.equal(openai.citedAuthorCount, 3);
-		assert.equal(openai.selfCitedAuthorCount, 1);
+		assert.equal(openai.aiCitedWorkCount, 2);
+		assert.equal(openai.citations, 5);
+		assert.equal(openai.aiCitations, 4);
+		assert.equal(openai.references, 4);
+		assert.equal(openai.citedAuthorCount, 4);
 		assert.deepEqual(openai.sources, ['arxiv', 'openai-math']);
 		assert.equal(openai.works[0].id, 'openai-math/Second-Result');
 		assert.equal(openai.works[1].id, 'openai-math/First-Result');
-		assert.equal(openai.works[1].selfCitations, 1);
+		assert.equal(openai.works[1].citations, 1);
 		// Citation counts are distinct (citing_key, cited_id) edges, so citations >= works and matches authorProfile().
 		assert.deepEqual(openai.citedAuthors, [
-			{ key: 'ada-lovelace', name: 'Ada Lovelace', kind: 'person', aiAuthor: false, citations: 3, works: 2, sameGroup: false },
-			{ key: 'openai', name: 'OpenAI', kind: 'organization', aiAuthor: true, citations: 3, works: 2, sameGroup: true },
-			{ key: 'the-formal-conjectures-authors', name: 'The Formal Conjectures Authors', kind: 'organization', aiAuthor: false, citations: 2, works: 1, sameGroup: false },
-			{ key: 'alan-turing', name: 'Alan Turing', kind: 'person', aiAuthor: false, citations: 1, works: 1, sameGroup: false },
+			{ key: 'ada-lovelace', name: 'Ada Lovelace', kind: 'person', aiAuthor: false, citations: 3, works: 2 },
+			{ key: 'openai', name: 'OpenAI', kind: 'organization', aiAuthor: true, citations: 3, works: 2 },
+			{ key: 'the-formal-conjectures-authors', name: 'The Formal Conjectures Authors', kind: 'organization', aiAuthor: false, citations: 2, works: 1 },
+			{ key: 'alan-turing', name: 'Alan Turing', kind: 'person', aiAuthor: false, citations: 1, works: 1 },
 		]);
 		// Organization AI metrics match the /authors directory row for the same organization.
 		const directory = await authorDirectory(db, { kind: 'ai' });
@@ -157,33 +154,27 @@ describe('author citation profiles', () => {
 		assert.equal(await organizationProfile(db, 'ada-lovelace'), null);
 	});
 
-	test('pages and filters authors and organizations in Postgres with optional self-citations', async () => {
+	test('pages and filters authors and organizations in Postgres', async () => {
 		const all = await authorDirectory(db, { sort: 'citations' });
 		assert.equal(all.total, 4);
-		assert.deepEqual(all.profiles.map((p) => [p.key, p.kind, p.aiAuthor, p.citations, p.selfCitations]), [
-			['ada-lovelace', 'person', false, 4, 0],
-			['openai', 'organization', true, 3, 1],
-			['the-formal-conjectures-authors', 'organization', false, 3, 0],
-			['alan-turing', 'person', false, 1, 0],
+		assert.deepEqual(all.profiles.map((p) => [p.key, p.kind, p.aiAuthor, p.citations, p.workCount, p.totalWorks]), [
+			['openai', 'organization', true, 4, 2, 3],
+			['ada-lovelace', 'person', false, 4, 2, 2],
+			['the-formal-conjectures-authors', 'organization', false, 3, 1, 1],
+			['alan-turing', 'person', false, 1, 1, 1],
 		]);
-		const withSelf = await authorDirectory(db, { sort: 'citations', includeSelf: true });
-		const openaiWithSelf = withSelf.profiles.find((p) => p.key === 'openai');
-		assert.equal(openaiWithSelf?.citations, 4);
-		assert.equal(openaiWithSelf?.selfCitations, 1);
-		assert.equal(openaiWithSelf?.workCount, 2);
-		assert.equal(openaiWithSelf?.totalWorks, 3);
 
 		const byTotalWorks = await authorDirectory(db, { sort: 'works' });
 		assert.deepEqual(byTotalWorks.profiles.map((p) => [p.key, p.totalWorks, p.workCount]), [
-			['openai', 3, 1],
+			['openai', 3, 2],
 			['ada-lovelace', 2, 2],
 			['the-formal-conjectures-authors', 1, 1],
 			['alan-turing', 1, 1],
 		]);
 		const byCitedWorks = await authorDirectory(db, { sort: 'cited-works' });
 		assert.deepEqual(byCitedWorks.profiles.map((p) => [p.key, p.workCount, p.totalWorks]), [
+			['openai', 2, 3],
 			['ada-lovelace', 2, 2],
-			['openai', 1, 3],
 			['the-formal-conjectures-authors', 1, 1],
 			['alan-turing', 1, 1],
 		]);

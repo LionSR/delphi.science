@@ -11,21 +11,19 @@ export function AuthorControls({
 	sources,
 	kind,
 	sort,
-	includeSelf,
 }: {
 	q: string;
 	activeSource: string;
 	sources: SourceOption[];
 	kind: AuthorDirectoryKind;
 	sort: string;
-	includeSelf: boolean;
 }) {
 	const submitForm = (event: ChangeEvent<HTMLSelectElement | HTMLInputElement>) => {
 		event.currentTarget.form?.requestSubmit();
 	};
 	return (
 		<form
-			key={`${q}\0${activeSource}\0${kind}\0${sort}\0${includeSelf}`}
+			key={`${q}\0${activeSource}\0${kind}\0${sort}`}
 			action="/authors"
 			className="author-controls"
 			method="get"
@@ -61,10 +59,6 @@ export function AuthorControls({
 				</select>
 			</div>
 			<button className="btn-primary">Apply</button>
-			<div className="author-controls-toggle">
-				<input id="author-self" name="self" type="checkbox" value="1" defaultChecked={includeSelf} onChange={submitForm} />
-				<label htmlFor="author-self">Include self-citations</label>
-			</div>
 		</form>
 	);
 }

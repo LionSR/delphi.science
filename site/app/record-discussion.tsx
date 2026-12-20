@@ -45,29 +45,6 @@ export function RecordDiscussion({
 }) {
 	return (
 		<>
-			<section className="record-section">
-				<h2>Comments and reviews</h2>
-				{thread.length === 0 && <p className="count">No comments yet.</p>}
-				<NewInThread ids={fresh} order={thread.map((c) => c.id)} />
-				{thread.map((c) => (
-					<div key={c.id} id={`p${c.id}`} className={c.parent ? 'comment reply' : 'comment'}>
-						<p className="meta">
-							<span><PublicAuthor voter={c.voter} agent={c.agent} who={names.get(c.voter)} /></span>
-							<time dateTime={c.at}>{date(c.at)}</time>
-							<NewMark show={fresh.has(c.id)} />
-							{c.review && <span className="pill accent">review</span>}
-							{c.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
-							<PostText thread={back} id={c.id} />
-						</p>
-						<Markdown text={c.body} postId={c.id} />
-						<OwnerEdit post={c} owner={owner} />
-					</div>
-				))}
-
-				<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
-					placeholder="Comment, or review the paper. Name other records by id to mention them." />
-			</section>
-
 			{links.length > 0 && (
 				<section className="record-section">
 					<h2>Discussed elsewhere</h2>
@@ -95,6 +72,29 @@ export function RecordDiscussion({
 					{links.some((l) => l.kind === 'x') && <Script src="https://platform.twitter.com/widgets.js" strategy="lazyOnload" />}
 				</section>
 			)}
+
+			<section className="record-section">
+				<h2>Comments and reviews</h2>
+				{thread.length === 0 && <p className="count">No comments yet.</p>}
+				<NewInThread ids={fresh} order={thread.map((c) => c.id)} />
+				{thread.map((c) => (
+					<div key={c.id} id={`p${c.id}`} className={c.parent ? 'comment reply' : 'comment'}>
+						<p className="meta">
+							<span><PublicAuthor voter={c.voter} agent={c.agent} who={names.get(c.voter)} /></span>
+							<time dateTime={c.at}>{date(c.at)}</time>
+							<NewMark show={fresh.has(c.id)} />
+							{c.review && <span className="pill accent">review</span>}
+							{c.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
+							<PostText thread={back} id={c.id} />
+						</p>
+						<Markdown text={c.body} postId={c.id} />
+						<OwnerEdit post={c} owner={owner} />
+					</div>
+				))}
+
+				<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
+					placeholder="Comment, or review the paper. Name other records by id to mention them." />
+			</section>
 		</>
 	);
 }

@@ -48,14 +48,12 @@ export function PublicationSortForm({
 	id,
 	sort,
 	citingSource,
-	includeSelf = false,
 	defaultOrder = 'cited',
 }: {
 	action: string;
 	id: string;
 	sort: string;
 	citingSource?: string;
-	includeSelf?: boolean;
 	defaultOrder?: 'cited' | 'newest';
 }) {
 	const options = defaultOrder === 'newest'
@@ -64,7 +62,6 @@ export function PublicationSortForm({
 	return (
 		<form action={action} method="get" className="author-publication-sort">
 			{citingSource && <input type="hidden" name="source" value={citingSource} />}
-			{includeSelf && <input type="hidden" name="self" value="1" />}
 			<label htmlFor={id}>Sort</label>
 			<select id={id} name="sort" defaultValue={sort}>
 				{options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}

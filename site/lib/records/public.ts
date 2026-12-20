@@ -39,24 +39,24 @@ const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (li
 export const publicProblems = (limit = 12) => cachedProblems(limit);
 
 export const publicAuthorDirectory = cachedPublic(
-	'public-author-directory-v4', 300, AUTHORS,
+	'public-author-directory-v5', 300, AUTHORS,
 	async (options: AuthorDirectoryOptions) => authorDirectory(await db(), options),
 );
 
 const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v4', 300, AUTHORS,
-	async (key: string, source: string, includeSelf: boolean) => authorProfile(await db(), key, source, includeSelf),
+	'public-author-profile-v5', 300, AUTHORS,
+	async (key: string, source: string) => authorProfile(await db(), key, source),
 );
-export const publicAuthorProfile = (key: string, source = '', includeSelf = false) => cachedAuthorProfile(key, source, includeSelf);
+export const publicAuthorProfile = (key: string, source = '') => cachedAuthorProfile(key, source);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v4', 300, AUTHORS,
-	async (key: string, source: string, includeSelf: boolean) => authorProfileWithSources(await db(), key, source, includeSelf),
+	'public-author-profile-sources-v5', 300, AUTHORS,
+	async (key: string, source: string) => authorProfileWithSources(await db(), key, source),
 );
-export const publicAuthorProfileWithSources = (key: string, source = '', includeSelf = false) => cachedAuthorProfileWithSources(key, source, includeSelf);
+export const publicAuthorProfileWithSources = (key: string, source = '') => cachedAuthorProfileWithSources(key, source);
 
 export const publicOrganizationProfile = cachedPublic(
-	'public-organization-profile-v4', 300, AUTHORS,
+	'public-organization-profile-v5', 300, AUTHORS,
 	async (key: string) => organizationProfile(await db(), key),
 );
 

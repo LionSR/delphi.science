@@ -11,10 +11,6 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kind = profile.aiAuthor ? 'AI author' : 'Organization';
 	const avatar = Array.from(profile.name)[0]?.toUpperCase() ?? '?';
-	const citationSubs = [
-		profile.aiCitations > 0 ? `${n(profile.aiCitations)} from AI` : '',
-		profile.selfCitations > 0 ? `+${n(profile.selfCitations)} same-group` : '',
-	].filter(Boolean);
 
 	return (
 		<article className="author-profile organization-profile">
@@ -51,23 +47,11 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 						<dt>Citations</dt>
 						<dd>
 							{n(profile.citations)}
-							{citationSubs.length > 0 && <span className="author-metric-sub">{citationSubs.join(' · ')}</span>}
+							{profile.aiCitations > 0 && <span className="author-metric-sub">{n(profile.aiCitations)} from AI</span>}
 						</dd>
 					</div>
-					<div>
-						<dt>References</dt>
-						<dd>
-							{n(profile.references)}
-							{profile.selfReferences > 0 && <span className="author-metric-sub">+{n(profile.selfReferences)} same-group</span>}
-						</dd>
-					</div>
-					<div>
-						<dt>Cited authors</dt>
-						<dd>
-							{n(profile.citedAuthorCount)}
-							{profile.selfCitedAuthorCount > 0 && <span className="author-metric-sub">+{n(profile.selfCitedAuthorCount)} same-group</span>}
-						</dd>
-					</div>
+					<div><dt>References</dt><dd>{n(profile.references)}</dd></div>
+					<div><dt>Cited authors</dt><dd>{n(profile.citedAuthorCount)}</dd></div>
 				</dl>
 			</section>
 
@@ -75,12 +59,12 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 				<section aria-labelledby="organization-cited-authors">
 					<div className="author-section-heading publications-heading">
 						<h2 id="organization-cited-authors">Cited by {profile.name}</h2>
-						{directorySource && <a href={`/authors?source=${encodeURIComponent(directorySource)}&self=1`}>View all</a>}
+						{directorySource && <a href={`/authors?source=${encodeURIComponent(directorySource)}`}>View all</a>}
 					</div>
 					<ol className="author-rankings">
 						{profile.citedAuthors.map((author) => {
 							const href = author.kind === 'person'
-								? authorPath(author.key, directorySource, author.sameGroup)
+								? authorPath(author.key, directorySource)
 								: authorPath(author.key);
 							return (
 								<li className="author-ranking" key={author.key}>
@@ -92,7 +76,6 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 											) : author.kind !== 'person' && (
 												<span className="author-tag">org</span>
 											)}
-											{author.sameGroup && <span className="author-tag">same-group</span>}
 										</div>
 									</div>
 									<dl className="author-row-metrics">
@@ -117,16 +100,11 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 							<PublicationCard
 								key={work.id}
 								work={work}
-								impact={(work.citations > 0 || work.selfCitations > 0) ? (
+								impact={work.citations > 0 ? (
 									<p className="author-work-impact">
 										<a className="cite-metric" href={`${recordPath(work.id)}#citations`}>
-											{work.citations > 0
-												? <>Cited by <strong>{n(work.citations)}</strong></>
-												: <><strong>{n(work.selfCitations)}</strong> same-group</>}
+											Cited by <strong>{n(work.citations)}</strong>
 										</a>
-										{work.citations > 0 && work.selfCitations > 0 && (
-											<span className="author-source-line">+{n(work.selfCitations)} same-group</span>
-										)}
 									</p>
 								) : null}
 							/>

@@ -1,6 +1,7 @@
 // Submitting links and the forum, on real Postgres (PGlite) with the migrations as written. Sources are
 // faked, so this needs no network and no build of the index.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { comment as actualComment, post as actualPost } from '#lib/posts/comments.ts';
@@ -10,6 +11,7 @@ import { load } from './load.ts';
 import { get } from './query.ts';
 import { detect, itemOf, resolve } from './resolve.ts';
 import { submit as actualSubmit } from './submit.ts';
+import { vote } from './votes.ts';
 import { migratedDb } from '#lib/testing.ts';
 
 const yes: Moderator = async () => ({ decision: 'ACCEPT', reason: 'Test fixture only.', verification_needed: false });
@@ -185,6 +187,42 @@ describe('submitting and the forum, on Postgres', () => {
 		await accept(db, t.id, first.id, ada);
 		assert.equal((await topic(db, t.id, null))?.accepted_id, null, 'accepting again takes it back');
 		await assert.rejects(accept(db, t.id, after.question.id, ada), /not an answer/);
+	});
+
+	test('Zenodo cleanup migration preserves records with score=0 votes and cleans outgoing citations', async () => {
+		const sql = readFileSync(new URL('../../supabase/migrations/20261221000100_drop_unfiltered_zenodo_harvest.sql', import.meta.url), 'utf8');
+		const mk = (id: string, title: string) => ({
+			id, source: 'zenodo', url: `https://zenodo.org/records/${id.split('/')[1]}`, title,
+		});
+		await load(db, [
+			mk('zenodo/900001', 'Emoji reacted Zenodo paper'),
+			mk('zenodo/900002', 'Balanced vote Zenodo paper'),
+			mk('zenodo/900003', 'Unengaged Zenodo paper'),
+		]);
+		for (const id of ['zenodo/900001', 'zenodo/900002', 'zenodo/900003']) {
+			await db.query(
+				`INSERT INTO open_index.entries (id, entry) VALUES ($1, jsonb_build_object('key', $2::text, 'source', 'zenodo', 'added_by', 'harvest:zenodo-publications'))`,
+				[id, id.split('/')[1]],
+			);
+		}
+		await vote(db, 'zenodo/900001', ada, { emoji: '👀' }, yes);
+		await vote(db, 'zenodo/900002', ada, { value: 1 }, yes);
+		await vote(db, 'zenodo/900002', bo, { value: -1 }, yes);
+		await db.query(
+			`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, extractor)
+			 VALUES ('zenodo/900003', 'zenodo/900003', 'zenodo', 'app/APP-1', 'cites', 'test')`,
+		);
+		// Both voted records have net score = 0.
+		assert.equal((await db.query<{ score: number }>("SELECT score FROM open_index.records WHERE id = 'zenodo/900001'")).rows[0].score, 0);
+		assert.equal((await db.query<{ score: number }>("SELECT score FROM open_index.records WHERE id = 'zenodo/900002'")).rows[0].score, 0);
+
+		await db.exec(sql);
+
+		assert.ok(await get(db, 'zenodo/900001'), 'emoji-only voted record must survive');
+		assert.ok(await get(db, 'zenodo/900002'), 'balanced +1/-1 voted record must survive');
+		assert.equal(await get(db, 'zenodo/900003'), null, 'unengaged firehose record must be dropped');
+		const ghosts = (await db.query("SELECT 1 FROM open_index.citations WHERE citing_key = 'zenodo/900003'")).rows;
+		assert.equal(ghosts.length, 0, 'outgoing citations from dropped Zenodo record must be removed');
 	});
 
 });

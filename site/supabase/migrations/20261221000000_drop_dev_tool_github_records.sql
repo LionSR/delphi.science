@@ -2,7 +2,7 @@
 -- Advent-of-Code, toy-demo, and personal-website GitHub repositories from the research index.
 -- Deleting from both open_index.entries and open_index.records prevents the daily build from
 -- re-publishing them, and removing record_references prevents github-cited from re-harvesting them.
-with unwanted(id) as (
+with candidates(id) as (
   values
     ('github/astral-sh__uv'),
     ('github/casey__just'),
@@ -37,9 +37,21 @@ with unwanted(id) as (
     ('github/LucaBlanchi__lucablanchi.it'),
     ('github/madvorak__leanters')
 ),
+unwanted as (
+  select c.id
+  from candidates c
+  where not exists (select 1 from open_index.votes v where v.record_id = c.id)
+    and not exists (select 1 from open_index.comments cm where cm.record_id = c.id)
+),
+drop_citations as (
+  delete from open_index.citations
+  where citing_id in (select id from unwanted)
+     or citing_key in (select id from unwanted)
+),
 drop_refs as (
   delete from open_index.record_references
-  where target_id in (select id from unwanted)
+  where citing_id in (select id from unwanted)
+     or target_id in (select id from unwanted)
      or resolved_id in (select id from unwanted)
 ),
 drop_entries as (

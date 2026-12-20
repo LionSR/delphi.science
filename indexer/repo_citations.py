@@ -1832,13 +1832,16 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
         for ck, cid, rel in pruned:
             c.execute("DELETE FROM open_index.citations WHERE citing_key=%s AND cited_id=%s AND relation=%s", [ck, cid, rel])
 
-    # 5. Prune non-research developer-tool / Lean-infra GitHub repos (never drops cited repos unless hard-excluded infra)
+    # 5. Prune non-research developer-tool / Lean-infra GitHub repos (never drops voted/commented or cited non-infra repos)
     pruned_dev_repos = 0
     for rid, rec_json, cites in c.execute(
         """
-        SELECT id, record, citations_count
-        FROM open_index.records
-        WHERE NOT gone AND source = 'github'
+        SELECT r.id, r.record, r.citations_count
+        FROM open_index.records r
+        WHERE NOT r.gone AND r.source = 'github'
+          AND r.comments_count = 0 AND r.reviews_count = 0
+          AND NOT EXISTS (SELECT 1 FROM open_index.votes v WHERE v.record_id = r.id)
+          AND NOT EXISTS (SELECT 1 FROM open_index.comments cm WHERE cm.record_id = r.id)
         """
     ).fetchall():
         if not isinstance(rec_json, dict) or not rid.startswith("github/"):
@@ -1856,18 +1859,22 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             continue
         pruned_dev_repos += 1
         if not args.dry_run:
-            c.execute("DELETE FROM open_index.record_references WHERE target_id = %s OR resolved_id = %s", [rid, rid])
+            c.execute("DELETE FROM open_index.citations WHERE citing_id = %s OR citing_key = %s", [rid, rid])
+            c.execute("DELETE FROM open_index.record_references WHERE citing_id = %s OR target_id = %s OR resolved_id = %s", [rid, rid, rid])
             c.execute("DELETE FROM open_index.entries WHERE id = %s", [rid])
             c.execute("DELETE FROM open_index.records WHERE id = %s", [rid])
 
-    # 6. Prune suspicious / Russian / Cyrillic uncited Zenodo records
+    # 6. Prune suspicious / Russian / Cyrillic uncited Zenodo records (preserving any record with votes, comments, or citations)
     pruned_zenodo = 0
     for rid, rec_json in c.execute(
         """
-        SELECT id, record
-        FROM open_index.records
-        WHERE NOT gone AND source = 'zenodo'
-          AND citations_count = 0 AND discussed = 0 AND comments_count = 0 AND reviews_count = 0 AND score = 0
+        SELECT r.id, r.record
+        FROM open_index.records r
+        WHERE NOT r.gone AND r.source = 'zenodo'
+          AND r.citations_count = 0 AND r.total_citations_count = 0
+          AND r.discussed = 0 AND r.comments_count = 0 AND r.reviews_count = 0
+          AND NOT EXISTS (SELECT 1 FROM open_index.votes v WHERE v.record_id = r.id)
+          AND NOT EXISTS (SELECT 1 FROM open_index.comments cm WHERE cm.record_id = r.id)
         """
     ).fetchall():
         if not isinstance(rec_json, dict):
@@ -1881,6 +1888,7 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             continue
         pruned_zenodo += 1
         if not args.dry_run:
+            c.execute("DELETE FROM open_index.citations WHERE citing_id = %s OR citing_key = %s", [rid, rid])
             c.execute("DELETE FROM open_index.record_references WHERE citing_id = %s OR target_id = %s OR resolved_id = %s", [rid, rid, rid])
             c.execute("DELETE FROM open_index.entries WHERE id = %s", [rid])
             c.execute("DELETE FROM open_index.records WHERE id = %s", [rid])

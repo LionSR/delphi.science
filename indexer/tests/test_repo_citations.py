@@ -284,6 +284,65 @@ preferred-citation:
         self.assertTrue(got[0]["formalized"])
         self.assertEqual(got[1]["title"], "Iwasawalib")
 
+    def test_extract_repo_references_skips_huge_bib_dumps_gates_mirror_forks_and_reads_benchmarks(self) -> None:
+        huge_bib = "\n".join(
+            f"@article{{k{i}, title={{Paper {i}}}, eprint={{2401.{i:05d}}}, archivePrefix={{arXiv}}}}"
+            for i in range(505)
+        )
+        small_bib = "@article{shi, title={Non-Gaussian states}, eprint={1804.07241}, archivePrefix={arXiv}}"
+
+        def fake_json(url: str, bucket: str, **_kw: object) -> object:
+            if bucket == "github-meta":
+                return {
+                    "default_branch": "main",
+                    "fork": True,
+                    "created_at": "2026-12-20T10:00:00Z",
+                    "pushed_at": "2026-12-19T10:00:00Z",
+                    "parent": {"full_name": "LionSR/gaussianx", "pushed_at": "2026-12-19T10:00:00Z"},
+                }
+            if bucket == "github-dir" and url.endswith("/contents"):
+                return [
+                    {"type": "file", "path": "pyproject.toml"},
+                    {"type": "dir", "path": "blueprint", "sha": "bp-sha"},
+                    {"type": "dir", "path": "benchmarks", "sha": "bench-sha"},
+                ]
+            if bucket == "github-dir" and url.endswith("/contents/blueprint"):
+                return [
+                    {"type": "file", "path": "blueprint/library.bib"},
+                    {"type": "file", "path": "blueprint/refs.bib"},
+                ]
+            if bucket == "github-subtree" and "bench-sha" in url:
+                return {"tree": [{"type": "blob", "path": "electron_phonon/shi_2018_ngs/README.md"}]}
+            return []
+
+        def fake_text(url: str, _bucket: str, **_kw: object) -> str:
+            if url.endswith("pyproject.toml"):
+                return '[project]\nname = "mirror"\ndependencies = ["numpy", "fermix>=0.1"]\n'
+            if url.endswith("library.bib"):
+                return huge_bib
+            if url.endswith("refs.bib"):
+                return small_bib
+            if url.endswith("shi_2018_ngs/README.md"):
+                return "Reproduces arXiv:1804.07241 and https://arxiv.org/abs/2301.00001."
+            return ""
+
+        rec = {"id": "github/bob__mirror", "source": "github", "url": "https://github.com/bob/mirror", "record": {"repo": "https://github.com/bob/mirror"}}
+        with mock.patch.object(C, "cached_json", side_effect=fake_json), \
+             mock.patch.object(C, "cached_text", side_effect=fake_text):
+            refs = RC.extract_repo_references(rec)
+
+        # All references inherit eligible=False because bob/mirror is an unmodified mirror fork.
+        self.assertTrue(refs and all(r.get("eligible") is False for r in refs))
+        # Huge 505-entry library.bib is skipped; small refs.bib, fermix dep, fork parent, and nested benchmark README are kept.
+        targets = {(r["target_id"], r["relation"], r["extractor"]) for r in refs}
+        self.assertIn(("github/LionSR__gaussianx", "adapts", "github_fork"), targets)
+        self.assertIn(("arxiv/1804.07241", "cites", "bibtex"), targets)
+        self.assertIn(("arxiv/1804.07241", "reproduces", "benchmark_readme"), targets)
+        self.assertIn(("arxiv/2301.00001", "reproduces", "benchmark_readme"), targets)
+        self.assertNotIn(("arxiv/2401.00000", "cites", "bibtex"), targets)
+        pkgs = {r["parsed"].get("package_name") for r in refs if r["extractor"] == "manifest_dep"}
+        self.assertEqual(pkgs, {"fermix"})
+
 
 class TestZenodoCiters(unittest.TestCase):
     def test_class_is_formalization_and_gap_papers_in_harvest_subjects(self) -> None:

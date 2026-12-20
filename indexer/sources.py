@@ -737,6 +737,21 @@ class ArXiv(Source):
             raise NotFound(f"arXiv:{key}")
         return self._entry(found[0])
 
+    def fetch_many(self, keys: list[str], batch: int = 25) -> dict[str, dict[str, Any]]:
+        """Batch-fetches arXiv entries via comma-separated id_list (much faster than sequential fetch)."""
+        out: dict[str, dict[str, Any]] = {}
+        clean_keys = list(dict.fromkeys(re.sub(r"v\d+$", "", k.strip()) for k in keys if k.strip()))
+        for i in range(0, len(clean_keys), batch):
+            chunk = clean_keys[i : i + batch]
+            _, found = self._feed(f"id_list={urllib.parse.quote(','.join(chunk))}&max_results={len(chunk)}")
+            for elem in found:
+                try:
+                    item = self._entry(elem)
+                    out[item["key"]] = item
+                except SourceError:
+                    continue
+        return out
+
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         q = urllib.parse.quote(query or "")
         start, total = 0, limit

@@ -21,19 +21,46 @@ LEAN_STDLIB_NAMES = frozenset({
     "lean4", "mathlib", "mathlib4", "batteries", "std", "std4", "aesop", "proofwidgets", "proofwidgets4",
     "qq", "quote4", "importgraph", "import-graph", "leansearchclient", "plausible", "cli", "lean4-cli",
     "doc-gen4", "docgen4", "unicodebasic", "md4lean", "bibtexquery", "subverso", "verso", "checkdecls", "lake",
+    "leanarchitect", "lean4checker", "elan", "leansqlite", "lean4-parser", "alloy", "lean4-alloy",
 })
 LEAN_STDLIB_REPOS = frozenset({
-    "leanprover/lean4", "leanprover-community/mathlib4", "leanprover-community/batteries",
-    "leanprover-community/aesop", "leanprover-community/proofwidgets4", "leanprover-community/quote4",
-    "leanprover-community/import-graph", "leanprover-community/leansearchclient", "leanprover-community/plausible",
+    "leanprover/lean4", "leanprover-community/mathlib4", "leanprover-community/mathlib",
+    "leanprover-community/batteries", "leanprover-community/aesop",
+    "leanprover-community/proofwidgets4", "leanprover-community/proofwidgets",
+    "leanprover-community/quote4", "leanprover-community/import-graph",
+    "leanprover-community/leansearchclient", "leanprover-community/plausible",
+    "leanprover-community/lean4-cli", "leanprover-community/llm", "leanprover-community/repl",
     "leanprover/lean4-cli", "leanprover/doc-gen4", "leanprover/verso", "leanprover/subverso",
-    "leanprover/std4", "leanprover-community/mathlib", "fgdorais/lean4-unicode-basic",
-    "acmepjz/md4lean", "dupuisf/bibtexquery", "patrickmassot/checkdecls",
+    "leanprover/std4", "leanprover/lean4checker", "leanprover/reservoir-index", "leanprover/elan",
+    "leanprover/verso-blueprint", "leanprover/verso-slides", "leanprover/leansqlite", "leanprover/illuminate",
+    "fgdorais/lean4-unicode-basic", "fgdorais/lean4-parser", "acmepjz/md4lean", "dupuisf/bibtexquery",
+    "patrickmassot/checkdecls", "patrickmassot/leanarchitect", "mhuisi/lean4-cli",
+    "edayers/proofwidgets4", "tydeu/lean4-alloy",
 })
 GENERIC_REPO_NAMES = frozenset({
     "code", "paper", "papers", "data", "docs", "math", "lean", "proof", "proofs",
     "test", "tests", "scripts", "examples", "benchmarks", "notes", "formalization", "formalizations",
 })
+PYTHON_STD_ECOSYSTEM_PKGS = frozenset({
+    "numpy", "scipy", "pandas", "matplotlib", "seaborn", "sympy", "numba", "cython",
+    "jax", "jaxlib", "optax", "equinox", "diffrax", "flax", "chex", "orbax-checkpoint",
+    "torch", "torchvision", "torchaudio", "tensorflow", "keras", "scikit-learn", "sklearn",
+    "pytest", "pytest-cov", "pytest-xdist", "hypothesis", "ruff", "black", "isort", "mypy",
+    "flake8", "pylint", "pre-commit", "tox", "nox", "coverage", "twine", "build", "wheel",
+    "setuptools", "hatch", "hatchling", "poetry", "flit", "pdm", "pip", "uv",
+    "sphinx", "mkdocs", "mkdocs-material", "jupyter", "jupyterlab", "notebook", "ipython", "ipykernel",
+    "tqdm", "click", "typer", "rich", "pydantic", "pyyaml", "yaml", "toml", "tomli", "tomlkit",
+    "requests", "httpx", "aiohttp", "urllib3", "fastapi", "uvicorn", "flask", "django", "starlette",
+    "h5py", "zarr", "netcdf4", "xarray", "dask", "pillow", "opencv-python", "networkx",
+    "typing-extensions", "packaging", "attrs", "dataclasses", "einops", "safetensors",
+    "transformers", "datasets", "accelerate", "huggingface-hub", "tokenizers", "openai", "anthropic",
+})
+DEV_OPTIONAL_GROUPS = frozenset({
+    "dev", "test", "tests", "testing", "docs", "doc", "lint", "linting", "format",
+    "typing", "ci", "build", "release", "notebook", "notebooks",
+})
+MAX_BIB_ENTRIES = 500
+MAX_BENCH_READMES = 100
 VALID_OUTCOMES = frozenset({"reproduced", "partial", "discrepancy", "failed"})
 GH_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$)", re.I)
 
@@ -219,6 +246,12 @@ def parse_pyproject_deps(text: str, citing_id: str, self_repo: str = "", evidenc
         return []
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
+    proj = doc.get("project") or {}
+    self_names: set[str] = set()
+    if self_repo:
+        self_names.add(self_repo.rsplit("/", 1)[-1].strip().lower().replace("_", "-"))
+    if isinstance(proj, dict) and isinstance(proj.get("name"), str) and proj["name"].strip():
+        self_names.add(proj["name"].strip().lower().replace("_", "-"))
 
     def add_url(url: str, pkg: str = "") -> None:
         clean_u = url.strip().removeprefix("git+").split("@", 1)[0].split("#", 1)[0].rstrip("/").removesuffix(".git")
@@ -237,13 +270,21 @@ def parse_pyproject_deps(text: str, citing_id: str, self_repo: str = "", evidenc
             "relation": "uses", "extractor": "manifest_dep", "evidence_url": evidence_url,
         })
 
-    def add_pkg(spec: str) -> None:
+    def add_pkg(spec: str, *, allow_named: bool = True) -> None:
         if "github.com/" in spec:
             if gm := re.search(r"(?:git\+)?(https?://github\.com/[^\s;,\"']+)", spec):
                 add_url(gm[1], re.split(r"[\s@\[<>=!~;]", spec, maxsplit=1)[0].strip())
                 return
+        if not allow_named:
+            return
         name = re.split(r"[\s\[<>=!~;@]", spec.strip(), maxsplit=1)[0].strip().lower().replace("_", "-")
-        if not name or len(name) < 4 or name in GENERIC_REPO_NAMES or f"pkg:{name}" in seen:
+        if (
+            not name or len(name) < 4
+            or name in GENERIC_REPO_NAMES
+            or name in PYTHON_STD_ECOSYSTEM_PKGS
+            or name in self_names
+            or f"pkg:{name}" in seen
+        ):
             return
         seen.add(f"pkg:{name}")
         out.append({
@@ -254,18 +295,18 @@ def parse_pyproject_deps(text: str, citing_id: str, self_repo: str = "", evidenc
             "relation": "uses", "extractor": "manifest_dep", "evidence_url": evidence_url,
         })
 
-    proj = doc.get("project") or {}
     if isinstance(proj, dict):
         for s in proj.get("dependencies") or []:
             if isinstance(s, str):
                 add_pkg(s)
         opt = proj.get("optional-dependencies") or {}
         if isinstance(opt, dict):
-            for vals in opt.values():
+            for grp, vals in opt.items():
+                allow_named = str(grp).strip().lower() not in DEV_OPTIONAL_GROUPS
                 if isinstance(vals, list):
                     for s in vals:
                         if isinstance(s, str):
-                            add_pkg(s)
+                            add_pkg(s, allow_named=allow_named)
     tool = doc.get("tool") or {}
     if isinstance(tool, dict):
         for k, v in ((tool.get("poetry") or {}).get("dependencies") or {}).items():
@@ -426,169 +467,11 @@ def extract_lean_deps_from_repo(
     return out
 
 
-def _dedupe_refs(citing_id: str, refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
-    for r in refs:
-        key_target = (r.get("target_id") or r.get("target_url") or (r.get("parsed") or {}).get("package_name") or r.get("raw_text", "")[:120]).lower()
-        dedupe_key = (key_target, r.get("relation") or "cites")
-        if not key_target or dedupe_key in seen:
-            continue
-        seen.add(dedupe_key)
-        item = dict(r)
-        item["citing_id"] = citing_id
-        item["ref_index"] = len(out)
-        out.append(item)
-    return out
-
-
-def _extract_fork_ref(citing_id: str, owner_repo: str, info: dict[str, Any] | None) -> list[dict[str, Any]]:
-    import citations as C
-
-    if not isinstance(info, dict):
-        return []
-    parent_obj = info.get("parent") or info.get("template_repository")
-    parent_full = (parent_obj or {}).get("full_name") if isinstance(parent_obj, dict) else ""
-    if not parent_full or parent_full.lower() == owner_repo.lower():
-        return []
-    parent_url = f"https://github.com/{parent_full}"
-    tid, turl, _ = C.canonical_target(url=parent_url, raw_text=parent_url)
-    if not tid or tid == citing_id:
-        return []
-    diverged = is_diverged_fork(info)
-    return [{
-        "citing_id": citing_id, "ref_index": 0,
-        "raw_text": f"Forked from {parent_full}: {parent_url}",
-        "parsed": {"fork_of": parent_full, "diverged": diverged, "url": parent_url},
-        "target_id": tid, "target_url": turl,
-        "relation": "adapts", "extractor": "github_fork", "eligible": diverged,
-        "evidence_url": f"https://github.com/{owner_repo}",
-    }]
-
-
-def _extract_repo_bibliographies(
-    citing_id: str,
-    owner_repo: str,
-    subpath: str,
-    blobs: list[str],
-    raw_and_blob: Any,
-) -> list[dict[str, Any]]:
-    import citations as C
-
-    collected: list[dict[str, Any]] = []
-    bibs = sorted(
-        (p for p in blobs if p.endswith(".bib") and (not subpath or p.startswith(f"{subpath}/") or "/" not in p)),
-        key=lambda p: (0 if "/" not in p else 1 if any(k in p.lower() for k in ("benchmark", "reproduc")) else 2, len(p)),
-    )
-    bib_dirs: set[str] = set()
-    for bp in bibs[:25]:
-        bib_dirs.add(bp.rsplit("/", 1)[0] if "/" in bp else "")
-        text, ev = raw_and_blob(bp)
-        if not text:
-            continue
-        rel = "reproduces" if any(k in bp.lower() for k in ("benchmark", "reproduc")) else "cites"
-        for item in C.parse_bibtex(text):
-            pf = dict(item["parsed"])
-            ep = pf.get("eprint", "")
-            is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
-            tid, turl, doi = C.canonical_target(arxiv_id=ep if is_arxiv and ep else None, doi=pf.get("doi"), url=pf.get("url"), raw_text=item["raw_text"])
-            if doi and "doi" not in pf:
-                pf["doi"] = doi
-            pf["evidence_url"] = ev
-            collected.append({
-                "citing_id": citing_id, "ref_index": 0, "raw_text": item["raw_text"], "parsed": pf,
-                "target_id": tid, "target_url": turl, "relation": rel, "extractor": "bibtex", "evidence_url": ev,
-            })
-
-    texs = sorted((p for p in blobs if p.endswith(".tex")), key=lambda x: (0 if "ref" in x.lower() else 1, len(x)))
-    for tp in texs[:5]:
-        if (tp.rsplit("/", 1)[0] if "/" in tp else "") in bib_dirs:
-            continue
-        text, ev = raw_and_blob(tp)
-        if text and (found := C.parse_tex_bibitems(text)):
-            for item in found:
-                tid, turl, doi = C.canonical_target(raw_text=item["raw_text"])
-                pf = {**item["parsed"], "evidence_url": ev, **({"doi": doi} if doi else {})}
-                collected.append({
-                    "citing_id": citing_id, "ref_index": 0, "raw_text": item["raw_text"], "parsed": pf,
-                    "target_id": tid, "target_url": turl, "relation": "cites", "extractor": "tex_bibitem", "evidence_url": ev,
-                })
-
-    root_readmes = [p for p in blobs if p.lower() == "readme.md" or (subpath and p.lower() == f"{subpath.lower()}/readme.md")]
-    bench_readmes = sorted(
-        p for p in blobs
-        if p.lower().endswith("readme.md") and p not in root_readmes
-        and any(seg in p.lower().split("/") for seg in ("benchmarks", "benchmark", "reproductions", "reproduction"))
-    )[:25]
-    for rp in [*root_readmes, *bench_readmes]:
-        text, ev = raw_and_blob(rp)
-        if not text:
-            continue
-        is_bench = rp in bench_readmes
-        urls = [C.clean_url(u) for u in C.URL_RE.findall(text)]
-        inline_arxiv = [f"https://arxiv.org/abs/{C.strip_ver(am[1])}" for am in C.ARXIV_RE.finditer(text)] if is_bench else []
-        for u in dict.fromkeys(u for u in (*urls, *inline_arxiv) if u):
-            if _gh_repo(u) == owner_repo.lower():
-                continue
-            tid, turl, doi = C.canonical_target(url=u, raw_text=u)
-            if tid and tid != citing_id:
-                collected.append({
-                    "citing_id": citing_id, "ref_index": 0, "raw_text": u,
-                    "parsed": {"url": u, "evidence_url": ev, **({"doi": doi} if doi else {})},
-                    "target_id": tid, "target_url": turl,
-                    "relation": "reproduces" if is_bench and tid.startswith(("arxiv/", "doi/", "app/", "hexagon/")) else "cites",
-                    "extractor": "benchmark_readme" if is_bench else "readme_url", "evidence_url": ev,
-                })
-    return collected
-
-
 def extract_github_repo_refs(rec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Extracts fork lineage, CITATION.cff, Lean/software deps, reproduction manifests, bibliographies, and benchmark READMEs."""
-    import citations as C
+    """Delegates to the unified single-pass repo extractor in repo_citations."""
+    import repo_citations as RC
 
-    repo = (rec["record"] or {}).get("repo") or rec["url"] or ""
-    m = re.match(r"^https?://github\.com/([^/]+/[^/]+?)(?:\.git|/|$)", repo)
-    if not m:
-        return []
-    owner_repo = m[1]
-    subpath = ""
-    if rec["source"] == "lean" and (sm := C.GH_SUBPATH_RE.search(rec.get("url") or "")):
-        subpath = sm[3]
-    info = C.cached_json(f"https://api.github.com/repos/{owner_repo}", "github-meta")
-    branch = (info or {}).get("default_branch") or "main"
-    tree = C.cached_json(f"https://api.github.com/repos/{owner_repo}/git/trees/{branch}?recursive=1", "github-tree", timeout=20)
-    blobs = [x["path"] for x in (tree or {}).get("tree") or [] if x.get("type") == "blob"]
-    blob_set = set(blobs)
-
-    def raw_and_blob(rel_path: str) -> tuple[str | None, str]:
-        txt = C.cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(rel_path)}", "github-files")
-        return txt, f"https://github.com/{owner_repo}/blob/{branch}/{rel_path}"
-
-    collected: list[dict[str, Any]] = []
-    collected.extend(_extract_fork_ref(rec["id"], owner_repo, info))
-    if "CITATION.cff" in blob_set:
-        cff_txt, cff_ev = raw_and_blob("CITATION.cff")
-        if cff_txt:
-            collected.extend(parse_citation_cff_refs(cff_txt, rec["id"], evidence_url=cff_ev))
-    if any(p.endswith(("lakefile.toml", "lakefile.lean", "lake-manifest.json")) for p in blobs):
-        collected.extend(extract_lean_deps_from_repo(rec["id"], owner_repo, branch, subpath=subpath, blobs=blobs))
-    if "pyproject.toml" in blob_set:
-        py_txt, py_ev = raw_and_blob("pyproject.toml")
-        if py_txt:
-            collected.extend(parse_pyproject_deps(py_txt, rec["id"], self_repo=owner_repo, evidence_url=py_ev))
-    for mf in (".gitmodules", "requirements.txt", "Cargo.toml", "Project.toml", "package.json"):
-        if mf in blob_set:
-            mf_txt, mf_ev = raw_and_blob(mf)
-            if mf_txt:
-                collected.extend(parse_git_manifest_urls(mf, mf_txt, rec["id"], self_repo=owner_repo, evidence_url=mf_ev))
-    for rmf in ("reproduction.yaml", "mission.yaml"):
-        if rmf in blob_set:
-            rmf_txt, rmf_ev = raw_and_blob(rmf)
-            if rmf_txt:
-                r_refs, _ = parse_reproduction_manifest(rmf_txt, rec["id"], manifest_url=rmf_ev)
-                collected.extend(r_refs)
-    collected.extend(_extract_repo_bibliographies(rec["id"], owner_repo, subpath, blobs, raw_and_blob))
-    return _dedupe_refs(rec["id"], collected)
+    return RC.extract_repo_references(rec)
 
 
 def cmd_sync_reproductions(args: argparse.Namespace) -> int:

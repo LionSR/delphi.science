@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
-import { citationBucket, citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors } from './citations.ts';
+import { citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors } from './citations.ts';
 import { proposeCitation, reviewProposal } from './proposals.ts';
 import { parseCitationCff } from './resolve.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
@@ -222,14 +222,7 @@ describe('citations schema and sorting', () => {
 		assert.equal(libReps.length, 1);
 		assert.equal(libReps[0].target_id, 'arxiv/1804.07241');
 
-		// Helpers: buckets, labels, external URLs, and pure-TS CITATION.cff parser.
-		assert.equal(citationBucket('github', 'uses'), 'software');
-		assert.equal(citationBucket('arxiv', 'cites'), 'scholarly');
-		assert.equal(citationBucket('app', 'reproduces'), 'reproduction');
-		assert.equal(externalCitingLabel('github/LionSR__gaussianx'), 'LionSR/gaussianx');
-		assert.equal(externalCitingUrl('github/LionSR__gaussianx'), 'https://github.com/LionSR/gaussianx');
-		assert.equal(externalCitingUrl('openalex/W2800000001'), 'https://openalex.org/W2800000001');
-
+		// Pure-TS CITATION.cff parser.
 		const parsedCff = parseCitationCff([
 			'cff-version: 1.2.0',
 			'title: "GaussianX: Generalized Gaussian States in JAX"',

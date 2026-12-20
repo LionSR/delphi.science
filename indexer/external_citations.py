@@ -405,14 +405,18 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
 
     target_sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     c = store.conn()
+    has_eligible = bool(c.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'open_index' AND table_name = 'citations' AND column_name = 'eligible'"
+    ).fetchone())
+    elig_sql = "AND c.eligible" if has_eligible else ""
     rows = c.execute(
-        """
+        f"""
         SELECT DISTINCT c.citing_key
         FROM open_index.citations c
         JOIN open_index.records r ON r.id = c.cited_id
         WHERE c.citing_source = 'arxiv'
           AND c.citing_id IS NULL
-          AND c.eligible
+          {elig_sql}
           AND (r.source = ANY(%s) OR r.origin = 'ai-generated')
         ORDER BY c.citing_key DESC
         LIMIT %s
@@ -426,21 +430,37 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
 
     arxiv, day = S.ArXiv(), S.today()
     added = backfilled = failed = 0
+    existing = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s)", [keys]).fetchall()}
+    to_fetch_keys: list[str] = []
     for key in keys:
-        aid = citing_arxiv_id_from_key(key)
-        if not aid:
-            continue
-        if c.execute("SELECT 1 FROM open_index.records WHERE id = %s", [key]).fetchone():
+        if key in existing:
             if not args.dry_run:
                 c.execute("UPDATE open_index.citations SET citing_id = %s WHERE citing_key = %s AND citing_id IS NULL", [key, key])
             backfilled += 1
-            continue
+        else:
+            to_fetch_keys.append(key)
+
+    aids = [aid for k in to_fetch_keys if (aid := citing_arxiv_id_from_key(k))]
+    fetched: dict[str, dict[str, Any]] = {}
+    if aids:
         try:
-            entry = {**arxiv.fetch(aid), "added": day, "added_by": "harvest:citing-ai", "refreshed": day}
-        except (S.NotFound, S.SourceError) as err:
-            print(f"  skip {key}: {err}", file=sys.stderr)
+            fetched = arxiv.fetch_many(aids)
+        except S.SourceError as err:
+            print(f"  batch arXiv fetch failed ({err}); falling back per-id", file=sys.stderr)
+            for aid in aids:
+                try:
+                    fetched[aid] = arxiv.fetch(aid)
+                except (S.NotFound, S.SourceError):
+                    continue
+
+    for key in to_fetch_keys:
+        aid = citing_arxiv_id_from_key(key)
+        raw = fetched.get(aid or "")
+        if not raw:
+            print(f"  skip {key}: not returned by arXiv API", file=sys.stderr)
             failed += 1
             continue
+        entry = {**raw, "added": day, "added_by": "harvest:citing-ai", "refreshed": day}
         item = I.to_item(entry)
         if not item:
             continue

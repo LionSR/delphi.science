@@ -5,6 +5,7 @@ import type { Db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
 import { truncate } from '#lib/view.ts';
+import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
 
 export type Leaf = { field: string; value: string; phrase: boolean };
@@ -180,6 +181,23 @@ export class Compiler {
 		return `r.${column} @@ ${tsq}`;
 	}
 
+	private citationFilter(field: 'cites' | 'cited_by', rawValue: string): string {
+		const val = rawValue.trim();
+		const low = val.toLowerCase();
+		if (field === 'cites') {
+			if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id = r.id AND c.cited_id = ${this.p(val)} AND c.eligible)`;
+			if (low === 'ai') {
+				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND (t.source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}) OR t.origin = 'ai-generated'))`;
+			}
+			return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND t.source = ${this.p(low)})`;
+		}
+		if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.citing_key = ${this.p(val)} AND c.eligible)`;
+		if (low === 'ai') {
+			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}))`;
+		}
+		return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ${this.p(low)})`;
+	}
+
 	leaf(t: Leaf, positive: boolean): string {
 		const { field: f, value: v } = t;
 		const text = this.text(t, positive);
@@ -194,22 +212,7 @@ export class Compiler {
 			return `lower(r.domain) LIKE ${this.p('%' + v.toLowerCase() + '%')}`;
 		}
 		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
-		if (f === 'cites') {
-			const val = v.trim();
-			if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id = r.id AND c.cited_id = ${this.p(val)} AND c.eligible)`;
-			if (val.toLowerCase() === 'ai') {
-				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND (t.source = ANY(${this.p(['openai-math', 'hexagon', 'palomar', 'app', 'cogentic', 'yang-mills-group', 'anthropic-science', 'lean', 'github'])}) OR t.origin = 'ai-generated'))`;
-			}
-			return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND t.source = ${this.p(val.toLowerCase())})`;
-		}
-		if (f === 'cited_by') {
-			const val = v.trim();
-			if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.citing_key = ${this.p(val)} AND c.eligible)`;
-			if (val.toLowerCase() === 'ai') {
-				return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY(${this.p(['openai-math', 'hexagon', 'palomar', 'app', 'cogentic', 'yang-mills-group', 'anthropic-science', 'lean', 'github'])}))`;
-			}
-			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ${this.p(val.toLowerCase())})`;
-		}
+		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
 		if (f === 'is') {
 			const flag = IS_FLAGS[v.toLowerCase()];
 			if (!flag) throw new QueryError(`unknown flag is:${v}`, `Use ${Object.keys(IS_FLAGS).map((k) => 'is:' + k).join(', ')}.`);

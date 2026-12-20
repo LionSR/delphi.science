@@ -662,33 +662,14 @@ def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
                 return out
         return []
 
-    return SW.extract_github_repo_refs(rec)
+    return extract_repo(rec)
 
 
 def extract_repo(rec: dict[str, Any]) -> list[dict[str, Any]]:
-    """Combines software_citations (Lake/pyproject/CITATION.cff/reproduction/fork gating) with repo_citations (formalization.yaml/NOTICE/blueprint)."""
+    """Single-pass GitHub/Lean/APP repository reference extractor."""
     import repo_citations
 
-    primary = SW.extract_github_repo_refs(rec)
-    extras = repo_citations.extract_repo_references(rec)
-    if not extras:
-        return primary
-    out = list(primary)
-    seen = {(r.get("target_id"), r.get("relation")) for r in primary if r.get("target_id")}
-    # Inherit fork eligibility from software_citations if this repo is an unmodified mirror fork.
-    fork_ineligible = bool(primary) and all(not bool(r.get("eligible", True)) for r in primary)
-    for r in extras:
-        key = (r.get("target_id"), r.get("relation"))
-        if r.get("target_id") and key in seen:
-            continue
-        item = dict(r)
-        if fork_ineligible:
-            item["eligible"] = False
-        item["ref_index"] = len(out)
-        out.append(item)
-        if r.get("target_id"):
-            seen.add(key)
-    return out
+    return repo_citations.extract_repo_references(rec)
 
 
 EXTRACTORS = {

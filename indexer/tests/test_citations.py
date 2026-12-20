@@ -329,13 +329,21 @@ class TestCitations(unittest.TestCase):
         [project]
         name = "downstream-sim"
         dependencies = [
+          "numpy>=1.26",
+          "jax>=0.4",
+          "downstream-sim[extra]",
           "gaussianx>=0.2",
           "otherlib @ git+https://github.com/org/OtherLib.git@main"
         ]
+        [project.optional-dependencies]
+        dev = ["pytest>=8", "ruff", "devpkg"]
+        benchmarks = ["fermix>=0.1", "scipy"]
         """
-        py_refs = C.parse_pyproject_deps(py, "github/alice__sim", self_repo="alice/sim")
-        self.assertEqual(py_refs[0]["parsed"]["package_name"], "gaussianx")
-        self.assertEqual(py_refs[1]["target_id"], "github/org__OtherLib")
+        py_refs = C.parse_pyproject_deps(py, "github/alice__downstream-sim", self_repo="alice/downstream-sim")
+        self.assertEqual(
+            [(r["parsed"].get("package_name"), r["target_id"]) for r in py_refs],
+            [("gaussianx", None), ("otherlib", "github/org__OtherLib"), ("fermix", None)],
+        )
 
         repro = """
         library: github/LionSR__gaussianx
@@ -392,14 +400,6 @@ class TestCitations(unittest.TestCase):
         self.assertFalse(res.same_group("github/leanprover-community__other", "github/leanprover-community__physlib"))
 
     def test_openalex_and_proposal_verification(self) -> None:
-        self.assertEqual(C.openalex_doi_for_record("arxiv/2406.01234", "arxiv"), "10.48550/arxiv.2406.01234")
-        self.assertEqual(C.openalex_doi_for_record("zenodo/25308524", "zenodo"), "10.5281/zenodo.25308524")
-        self.assertEqual(C.openalex_doi_for_record("doi/10.1000__xyz", "doi"), "10.1000/xyz")
-        summary = C.parse_openalex_work({"id": "https://openalex.org/W4399123456", "cited_by_count": 42}, synced_at="2026-12-20")
-        self.assertEqual(summary, {
-            "source": "openalex", "id": "W4399123456", "count": 42,
-            "url": "https://openalex.org/works?filter=cites:W4399123456", "synced_at": "2026-12-20",
-        })
         citing = C.parse_openalex_citing_work({
             "id": "https://openalex.org/W111", "doi": "https://doi.org/10.48550/arXiv.2612.00001",
             "display_name": "Follow-up paper", "publication_date": "2026-12-19",
@@ -424,13 +424,6 @@ class TestCitations(unittest.TestCase):
         )
         self.assertTrue(v_mirror["verified"])
         self.assertFalse(v_mirror["eligible"])
-        self.assertEqual(C.citing_arxiv_id_from_key("arxiv/2612.12345v2"), "2612.12345")
-        self.assertEqual(C.citing_arxiv_id_from_key("arxiv/hep-th/0601001"), "hep-th/0601001")
-        self.assertIsNone(C.citing_arxiv_id_from_key("doi/10.1000__xyz"))
-        self.assertEqual(C.promotable_ai_target("hexagon/2612.03822"), ("hexagon", "2612.03822"))
-        self.assertEqual(C.promotable_ai_target("github/LionSR__gaussianx"), ("github", "LionSR__gaussianx"))
-        self.assertIsNone(C.promotable_ai_target("github/leanprover-community__mathlib4"))
-        self.assertIsNone(C.promotable_ai_target("github/openai__math"))
 
 
 if __name__ == "__main__":

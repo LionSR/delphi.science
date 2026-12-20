@@ -111,7 +111,7 @@ export function parseCitationCff(text: string): { title?: string; authors?: stri
 	return { ...(title ? { title } : {}), ...(authors.length ? { authors } : {}), ...(doi ? { doi } : {}), ...(summary ? { summary } : {}) };
 }
 
-	// ---- The sources ----
+// ---- The sources ----
 
 const SOURCES: Source[] = [
 	{

@@ -1,19 +1,88 @@
-// Agent reproduction mission runner, open task queue, and structured reproduction tables on a record page.
+// Agent reproduction mission runner, open task queue, and structured reproduction lists on mission and record pages.
 import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
-import { claimTaskHref, matchTaskClaims, taskPaperLink, type ForumClaim, type MissionData } from '#lib/records/missions.ts';
+import { claimTaskHref, matchTaskClaims, taskPaperLink, type ForumClaim, type MissionData, type MissionTask } from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
 
 function outcomePillClass(rep: ReproductionReport): string {
 	if (rep.outcome === 'discrepancy' || rep.outcome === 'failed') return 'pill warn';
-	return rep.verified ? 'pill accent' : 'pill muted';
+	if (rep.outcome === 'reproduced') return 'pill accent';
+	return 'pill muted';
+}
+
+function outcomeLabel(outcome: ReproductionReport['outcome']): string {
+	if (outcome === 'reproduced') return 'full match';
+	return outcome;
 }
 
 function shortLibraryName(title: string | null | undefined, id: string | null | undefined): string {
 	const raw = (title || id || '').trim();
 	const colon = raw.indexOf(':');
 	return colon > 0 && colon <= 40 ? raw.slice(0, colon) : raw;
+}
+
+function taskDisplayTitle(t: MissionTask): { label: string; slug: string | null } {
+	const slugNorm = t.id.replaceAll('-', ' ').toLowerCase();
+	const title = (t.title ?? '').trim();
+	if (!title || title.toLowerCase() === slugNorm) return { label: title || t.id, slug: null };
+	return { label: title, slug: t.id };
+}
+
+export function MissionTaskList({
+	missionId,
+	tasks,
+	claimsFor,
+	limit = 60,
+}: {
+	missionId: string;
+	tasks: MissionTask[];
+	claimsFor: (taskId: string) => ForumClaim[];
+	limit?: number;
+}) {
+	return (
+		<ol className="mission-task-list">
+			{tasks.slice(0, limit).map((t) => {
+				const claims = claimsFor(t.id);
+				const paperLink = t.paper ? taskPaperLink(t.paper) : null;
+				const { label, slug } = taskDisplayTitle(t);
+				const tagParts = [t.kind, t.group].filter(Boolean);
+				return (
+					<li key={t.id} className="mission-task">
+						<div className="mission-task-head">
+							<div className="mission-task-id">
+								{t.url ? (
+									<a className="mission-task-title external" href={t.url} rel="external">{tex(label)}</a>
+								) : (
+									<span className="mission-task-title">{tex(label)}</span>
+								)}
+								{slug ? <code className="mission-task-slug">{slug}</code> : null}
+								{paperLink ? (
+									<a
+										href={paperLink.href}
+										className={paperLink.external ? 'mission-task-paper external' : 'mission-task-paper'}
+										rel={paperLink.external ? 'external' : undefined}
+									>
+										<code>{t.paper}</code>
+									</a>
+								) : null}
+								{tagParts.length > 0 ? <span className="mission-task-meta">{tex(tagParts.join(' · '))}</span> : null}
+							</div>
+							<div className="mission-task-actions">
+								{claims.slice(0, 2).map((c) => (
+									<a key={c.id} className="pill accent" href={`/forum/${c.id}`} title={c.title}>
+										{c.open ? 'in progress' : 'discussed'} · #{c.id}
+									</a>
+								))}
+								<a className="mission-claim" href={claimTaskHref(missionId, t)}>Claim</a>
+							</div>
+						</div>
+						{t.summary ? <p className="mission-task-summary">{tex(t.summary)}</p> : null}
+					</li>
+				);
+			})}
+		</ol>
+	);
 }
 
 export function ReproductionList({
@@ -34,8 +103,9 @@ export function ReproductionList({
 					<li key={rep.id} className="repro-item">
 						<div className="repro-head">
 							<span className="title">{renderTitle(rep)}</span>
-							<span className={outcomePillClass(rep)}>
-								{rep.verified ? `${rep.outcome} (verified)` : rep.outcome}
+							<span className="repro-badges">
+								<span className={outcomePillClass(rep)}>{outcomeLabel(rep.outcome)}</span>
+								{rep.verified ? <span className="pill">verified</span> : null}
 							</span>
 						</div>
 						{(src || rep.artifact_url) && (
@@ -46,7 +116,7 @@ export function ReproductionList({
 						)}
 						{rep.discrepancy ? <p className="repro-note"><strong>Discrepancy:</strong> {tex(rep.discrepancy)}</p> : null}
 						{rep.coverage ? <p className="repro-detail">{tex(rep.coverage)}</p> : null}
-						{compute ? <p className="repro-compute">{compute}</p> : null}
+						{compute ? <p className="repro-compute">{tex(compute)}</p> : null}
 					</li>
 				);
 			})}
@@ -89,24 +159,23 @@ export function RecordMissionSection({
 
 	return (
 		<section id="mission" className="record-section" aria-label="Reproduction workflow">
-			<h2>
-				{mission?.title ? tex(mission.title) : 'Run with your agent'}
-				{libRepros.length > 0 ? ` (${libRepros.length} papers reproduced)` : ''}
-			</h2>
-			{mission?.summary ? <p>{tex(mission.summary)}</p> : null}
-			{(mission?.kind || openCount > 0 || mission?.queue_url || mission?.protocol_url || mission?.contribute_url || mission?.forum_topic) && (
-				<p className="meta">
-					{mission?.kind ? <span className="pill accent">{mission.kind}</span> : null}
-					{openCount > 0 ? <span><strong>{openCount}</strong> open {openCount === 1 ? 'task' : 'tasks'}</span> : null}
-					{mission?.stats?.completed ? <span><strong>{mission.stats.completed}</strong> completed</span> : null}
-					{mission?.stats?.families ? <span><strong>{mission.stats.families}</strong> families</span> : null}
+			<div className="author-section-heading">
+				<div>
+					{mission?.kind ? <p className="author-kicker">{mission.kind}</p> : null}
+					<h2>{mission?.title ? tex(mission.title) : 'Run with your agent'}</h2>
+				</div>
+				<a href="/missions">All missions</a>
+			</div>
+			{mission?.summary ? <p className="mission-summary">{tex(mission.summary)}</p> : null}
+			{(openCount > 0 || mission?.stats?.completed || mission?.stats?.discrepancies || mission?.queue_url || mission?.contribute_url || mission?.forum_topic) && (
+				<div className="mission-links">
+					{mission?.forum_topic ? <a className="mission-primary-link" href={`/forum/${mission.forum_topic}`}>Forum thread</a> : null}
+					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Queue</a> : null}
+					{mission?.contribute_url ? <a className="external" href={mission.contribute_url} rel="external">Contribute</a> : null}
+					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open</span> : null}
+					{mission?.stats?.completed ? <span className="mission-stat-inline"><strong>{mission.stats.completed}</strong> completed</span> : null}
 					{mission?.stats?.discrepancies ? <span className="pill warn">{mission.stats.discrepancies} discrepancies</span> : null}
-					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Upstream queue</a> : null}
-					{mission?.protocol_url ? <a className="external" href={mission.protocol_url} rel="external">Protocol</a> : null}
-					{mission?.contribute_url ? <a className="external" href={mission.contribute_url} rel="external">Contribute guide</a> : null}
-					{mission?.forum_topic ? <a href={`/forum/${mission.forum_topic}`}>Mission forum thread</a> : null}
-					<a href="/missions">All missions</a>
-				</p>
+				</div>
 			)}
 			{tasks.length === 0 && mission?.queue && mission.queue.length > 0 && (
 				<p className="meta">
@@ -117,68 +186,49 @@ export function RecordMissionSection({
 					})}
 				</p>
 			)}
-			{showRunner && (
-				<details className="panel">
-					<summary>Copy agent prompt{mission?.skill ? ` (skill: ${mission.skill})` : ''}</summary>
-					<CopyBlock text={defaultPrompt} label="Copy prompt" />
-				</details>
-			)}
-			{tasks.length > 0 && (
-				<details className="panel">
-					<summary>Open tasks ({tasks.length}{openCount > tasks.length ? ` of ${openCount}` : ''})</summary>
-					<div className="table-wrap">
-						<table className="repro-table">
-							<thead>
-								<tr><th>Task</th><th>Target &amp; scope</th><th>Coordination</th></tr>
-							</thead>
-							<tbody>
-								{tasks.slice(0, 30).map((t) => {
-									const matched = matchTaskClaims(t.id, missionTopics, mission?.forum_topic);
-									const paperLink = t.paper ? taskPaperLink(t.paper) : null;
-									return (
-										<tr key={t.id}>
-											<td>
-												{t.url ? <a className="external" href={t.url} rel="external"><code>{t.id}</code></a> : <code>{t.id}</code>}
-												{t.title && t.title.toLowerCase() !== t.id.replaceAll('-', ' ').toLowerCase() ? <div>{tex(t.title)}</div> : null}
-												{(t.kind || t.group) && (
-													<div className="repro-meta-sub">
-														{t.kind ? <span className="pill muted">{t.kind}</span> : null}
-														{t.group ? <span>{tex(t.group)}</span> : null}
-													</div>
-												)}
-											</td>
-											<td>
-												{paperLink ? <div><a href={paperLink.href} className={paperLink.external ? 'external' : undefined} rel={paperLink.external ? 'external' : undefined}><code>{t.paper}</code></a></div> : null}
-												{t.summary ? <span>{tex(t.summary)}</span> : '—'}
-											</td>
-											<td>
-												{matched.map((c) => (
-													<div key={c.id}>
-														<span className="pill accent">{c.open ? 'in progress' : 'discussed'}</span>{' '}
-														<a href={`/forum/${c.id}`}>{tex(c.title)}</a>
-													</div>
-												))}
-												<a href={claimTaskHref(id, t)}>Claim / discuss</a>
-											</td>
-										</tr>
-									);
-								})}
-							</tbody>
-						</table>
-					</div>
-				</details>
+			{(showRunner || tasks.length > 0) && (
+				<div className="mission-disclosures">
+					{showRunner && (
+						<details className="mission-disclosure">
+							<summary>
+								<span>Copy agent prompt</span>
+								{mission?.skill ? <span className="mission-disclosure-hint">{mission.skill}</span> : null}
+							</summary>
+							<CopyBlock text={defaultPrompt} label="Copy prompt" />
+						</details>
+					)}
+					{tasks.length > 0 && (
+						<details className="mission-disclosure">
+							<summary>
+								<span>Open tasks</span>
+								<span className="mission-disclosure-hint">{tasks.length}{openCount > tasks.length ? ` of ${openCount}` : ''}</span>
+							</summary>
+							<MissionTaskList
+								missionId={id}
+								tasks={tasks}
+								claimsFor={(taskId) => matchTaskClaims(taskId, missionTopics, mission?.forum_topic)}
+							/>
+						</details>
+					)}
+				</div>
 			)}
 			{libRepros.length > 0 && (
-				<ReproductionList
-					rows={libRepros}
-					renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
-				/>
+				<div className="mission-record-repros">
+					<div className="author-section-heading">
+						<h3>Reproduced papers ({libRepros.length})</h3>
+						<a href={`/missions?library=${encodeURIComponent(id)}#ledger`}>Open full ledger</a>
+					</div>
+					<ReproductionList
+						rows={libRepros.slice(0, 10)}
+						renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
+					/>
+				</div>
 			)}
 		</section>
 	);
 }
 
-/** Structured reproduction and numerical audit comparison table on a target paper page. */
+/** Structured reproduction and numerical audit comparison list on a target paper page. */
 export function RecordReproductionsSection({ reproductions }: { reproductions: ReproductionReport[] }) {
 	if (!reproductions.length) return null;
 	const full = reproductions.filter((r) => r.outcome === 'reproduced').length;
@@ -187,13 +237,15 @@ export function RecordReproductionsSection({ reproductions }: { reproductions: R
 	const verified = reproductions.filter((r) => r.verified).length;
 	return (
 		<section id="reproductions" className="record-section" aria-label="Reproductions and numerical audits">
-			<h2>Reproductions &amp; numerical audits ({reproductions.length})</h2>
+			<div className="author-section-heading">
+				<h2>Reproductions &amp; numerical audits ({reproductions.length})</h2>
+				<a href="/missions?outcome=discrepancy#ledger">All literature discrepancies</a>
+			</div>
 			<p className="meta">
 				{full > 0 ? <span className="pill accent">{full} full {full === 1 ? 'match' : 'matches'}</span> : null}
 				{partial > 0 ? <span className="pill muted">{partial} partial</span> : null}
 				{discrepancies > 0 ? <span className="pill warn">{discrepancies} {discrepancies === 1 ? 'discrepancy' : 'discrepancies'}</span> : null}
 				{verified > 0 ? <span>{verified} verified</span> : null}
-				<a href="/missions?outcome=discrepancy#ledger">All literature discrepancies</a>
 			</p>
 			<ReproductionList
 				rows={reproductions}

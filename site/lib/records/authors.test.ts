@@ -125,21 +125,35 @@ describe('author citation profiles', () => {
 		assert.equal(openai.kind, 'organization');
 		assert.equal(openai.aiAuthor, true);
 		assert.equal(openai.workCount, 3);
+		assert.equal(openai.aiCitedWorkCount, 1);
 		assert.equal(openai.citations, 4);
+		assert.equal(openai.aiCitations, 3);
 		assert.equal(openai.selfCitations, 1);
 		assert.equal(openai.references, 3);
 		assert.equal(openai.selfReferences, 1);
-		assert.equal(openai.citedAuthorCount, 4);
+		assert.equal(openai.citedAuthorCount, 3);
+		assert.equal(openai.selfCitedAuthorCount, 1);
 		assert.deepEqual(openai.sources, ['arxiv', 'openai-math']);
 		assert.equal(openai.works[0].id, 'openai-math/Second-Result');
 		assert.equal(openai.works[1].id, 'openai-math/First-Result');
 		assert.equal(openai.works[1].selfCitations, 1);
+		// Citation counts are distinct (citing_key, cited_id) edges, so citations >= works and matches authorProfile().
 		assert.deepEqual(openai.citedAuthors, [
-			{ key: 'ada-lovelace', name: 'Ada Lovelace', kind: 'person', aiAuthor: false, citations: 2, works: 2, sameGroup: false },
-			{ key: 'openai', name: 'OpenAI', kind: 'organization', aiAuthor: true, citations: 2, works: 2, sameGroup: true },
+			{ key: 'ada-lovelace', name: 'Ada Lovelace', kind: 'person', aiAuthor: false, citations: 3, works: 2, sameGroup: false },
+			{ key: 'openai', name: 'OpenAI', kind: 'organization', aiAuthor: true, citations: 3, works: 2, sameGroup: true },
 			{ key: 'the-formal-conjectures-authors', name: 'The Formal Conjectures Authors', kind: 'organization', aiAuthor: false, citations: 2, works: 1, sameGroup: false },
 			{ key: 'alan-turing', name: 'Alan Turing', kind: 'person', aiAuthor: false, citations: 1, works: 1, sameGroup: false },
 		]);
+		// Organization AI metrics match the /authors directory row for the same organization.
+		const directory = await authorDirectory(db, { kind: 'ai' });
+		const dirOpenai = directory.profiles.find((p) => p.key === 'openai');
+		assert.ok(dirOpenai);
+		assert.equal(openai.aiCitations, dirOpenai.citations);
+		assert.equal(openai.aiCitedWorkCount, dirOpenai.workCount);
+		assert.equal(
+			Object.values(dirOpenai.citingSources).reduce((sum, count) => sum + count, 0),
+			dirOpenai.citations,
+		);
 		assert.equal(await organizationProfile(db, 'ada-lovelace'), null);
 	});
 

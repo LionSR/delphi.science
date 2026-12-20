@@ -11,6 +11,10 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kind = profile.aiAuthor ? 'AI author' : 'Organization';
 	const avatar = Array.from(profile.name)[0]?.toUpperCase() ?? '?';
+	const citationSubs = [
+		profile.aiCitations > 0 ? `${n(profile.aiCitations)} from AI` : '',
+		profile.selfCitations > 0 ? `+${n(profile.selfCitations)} same-group` : '',
+	].filter(Boolean);
 
 	return (
 		<article className="author-profile organization-profile">
@@ -36,12 +40,18 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 					<h2 id="organization-impact-heading">Metrics</h2>
 				</div>
 				<dl className="author-metrics">
-					<div><dt>Works</dt><dd>{n(profile.workCount)}</dd></div>
+					<div>
+						<dt>Works</dt>
+						<dd>
+							{n(profile.workCount)}
+							{profile.aiCitedWorkCount > 0 && <span className="author-metric-sub">{n(profile.aiCitedWorkCount)} AI-cited</span>}
+						</dd>
+					</div>
 					<div>
 						<dt>Citations</dt>
 						<dd>
 							{n(profile.citations)}
-							{profile.selfCitations > 0 && <span className="author-metric-sub">+{n(profile.selfCitations)} same-group</span>}
+							{citationSubs.length > 0 && <span className="author-metric-sub">{citationSubs.join(' · ')}</span>}
 						</dd>
 					</div>
 					<div>
@@ -51,7 +61,13 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 							{profile.selfReferences > 0 && <span className="author-metric-sub">+{n(profile.selfReferences)} same-group</span>}
 						</dd>
 					</div>
-					<div><dt>Cited authors</dt><dd>{n(profile.citedAuthorCount)}</dd></div>
+					<div>
+						<dt>Cited authors</dt>
+						<dd>
+							{n(profile.citedAuthorCount)}
+							{profile.selfCitedAuthorCount > 0 && <span className="author-metric-sub">+{n(profile.selfCitedAuthorCount)} same-group</span>}
+						</dd>
+					</div>
 				</dl>
 			</section>
 
@@ -64,7 +80,7 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 					<ol className="author-rankings">
 						{profile.citedAuthors.map((author) => {
 							const href = author.kind === 'person'
-								? authorPath(author.key, directorySource)
+								? authorPath(author.key, directorySource, author.sameGroup)
 								: authorPath(author.key);
 							return (
 								<li className="author-ranking" key={author.key}>
@@ -81,7 +97,7 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 									</div>
 									<dl className="author-row-metrics">
 										<div><dt>Citations</dt><dd>{n(author.citations)}</dd></div>
-										<div><dt>Works</dt><dd>{n(author.works)}</dd></div>
+										<div><dt>Cited works</dt><dd>{n(author.works)}</dd></div>
 									</dl>
 								</li>
 							);

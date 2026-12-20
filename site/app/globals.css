@@ -1,5 +1,5 @@
 :root {
-	--bg: #fbfbfd; --ink: #141821; --muted: #52596b; --subtle: #70788b; --rule: #dde2ec; --surface: #f2f4f8; --surface-hover: #e8ecf4; --accent: #1d54a6; --warn: #a6261b;
+	--bg: #fbfbfd; --ink: #141821; --muted: #52596b; --subtle: #70788b; --rule: #dde2ec; --surface: #f2f4f8; --surface-hover: #e8ecf4; --accent: #1d54a6; --star: #9a6700; --warn: #a6261b;
 	--small: 0.85rem;
 	/* Controls: corner radius of fields, buttons and cards; fully round pills and page links; control sizing; motion. */
 	--radius: 0.4rem; --round: 999px; --control: 2.25rem; --control-text: 0.9rem; --motion: 0.15s;
@@ -7,7 +7,7 @@
 	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
-	:root { --bg: #0f1219; --ink: #eef1f7; --muted: #aeb6c8; --subtle: #8b94a8; --rule: #252b39; --surface: #171c26; --surface-hover: #202736; --accent: #7da6e8; --warn: #f0928a; color-scheme: dark; }
+	:root { --bg: #0f1219; --ink: #eef1f7; --muted: #aeb6c8; --subtle: #8b94a8; --rule: #252b39; --surface: #171c26; --surface-hover: #202736; --accent: #7da6e8; --star: #e3b341; --warn: #f0928a; color-scheme: dark; }
 }
 
 /* Base & Typography Hierarchy */
@@ -185,11 +185,17 @@ li.item.question .answered { color: var(--accent); font-weight: 600; }
 .record-actions { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin: 0.6rem 0 0; }
 .record-actions .vote { margin: 0; }
 li.item .vote { float: right; margin: 0 0 0.3rem 0.8rem; }
-.vote button, .cite-metric { font-size: var(--small); line-height: 1.45; padding: 0.18rem 0.55rem; border-radius: var(--radius); font-variant-numeric: tabular-nums; }
+.vote button, .cite-metric, .star-metric { font-size: var(--small); line-height: 1.45; padding: 0.18rem 0.55rem; border-radius: var(--radius); font-variant-numeric: tabular-nums; }
 .vote button, .post-votes button { color: var(--muted); }
-.cite-metric { display: inline-flex; align-items: center; gap: 0.28rem; text-decoration: none; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); white-space: nowrap; transition: background-color var(--motion), border-color var(--motion); }
-.cite-metric strong { font-weight: 650; }
+.cite-metric, .star-metric { display: inline-flex; align-items: center; gap: 0.28rem; text-decoration: none; white-space: nowrap; transition: background-color var(--motion), border-color var(--motion); }
+.cite-metric { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.cite-metric strong, .star-metric strong { font-weight: 650; }
 .cite-metric:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.star-metric { color: var(--star); border: 1px solid color-mix(in srgb, var(--star) 35%, transparent); background: color-mix(in srgb, var(--star) 8%, transparent); }
+.star-metric:hover { border-color: var(--star); background: color-mix(in srgb, var(--star) 14%, transparent); }
+.cite-inline { color: var(--accent); font-weight: 500; font-variant-numeric: tabular-nums; }
+.star-inline { color: var(--star); font-weight: 500; font-variant-numeric: tabular-nums; }
+.cite-bar { margin-top: 0.65rem; }
 :is(.vote, .post-votes) button[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .voters { list-style: none; margin: 0.5rem 0 0; padding: 0; }
 .voters li { margin: 0.2rem 0; }

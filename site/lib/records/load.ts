@@ -7,7 +7,7 @@ import { check, type Item } from '#lib/api/schema.ts';
 export type { Item };
 
 export const COLUMNS = ['id', 'source', 'url', 'title', 'authors', 'abstract', 'tags', 'subject', 'division', 'domain', 'published',
-	'category', 'origin', 'family', 'agent_ready', 'formalized', 'verified', 'withdrawn', 'gone', 'record', 'content_hash'];
+	'category', 'origin', 'family', 'agent_ready', 'formalized', 'verified', 'withdrawn', 'gone', 'stars', 'record', 'content_hash'];
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
@@ -19,6 +19,7 @@ export function row(it: Item): unknown[] {
 		str(it.subject), str(it.division), str(it.domain), /^\d{4}-\d{2}-\d{2}$/.test(str(it.published)) ? it.published : null,
 		str(it.category) || 'research', str(it.origin), str(it.family), Boolean(it.agent_ready), Boolean(it.formalized),
 		Boolean(it.verified), Boolean(it.withdrawn), Boolean(it.gone),
+		Math.max(0, Number(it.stars ?? 0) || 0),
 		it, // the object, not the string: postgres.js would encode a string again as a jsonb string
 		sha256(record),
 	];

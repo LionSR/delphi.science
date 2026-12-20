@@ -2,6 +2,7 @@
 import type { Db } from '#lib/db.ts';
 
 export type CitationBucket = 'scholarly' | 'software' | 'reproduction';
+export type CitationSort = 'important' | 'newest';
 
 export type IncomingCitation = {
 	citing_key: string;
@@ -17,6 +18,9 @@ export type IncomingCitation = {
 	bucket: CitationBucket;
 	cited_at: string | null;
 	context: string;
+	citing_citations: number;
+	citing_ext_citations: number;
+	citing_stars: number;
 };
 
 export type OutgoingCitation = {
@@ -28,6 +32,8 @@ export type OutgoingCitation = {
 	same_group: boolean;
 	evidence_url: string;
 	published: string | null;
+	citations: number;
+	stars: number;
 };
 
 export type ExternalCitations = {
@@ -85,6 +91,7 @@ export type RecordCitations = {
 	softwareCitedBy: number;
 	reproductionCitedBy: number;
 	totalCites: number;
+	totalExtractedRefs: number;
 	externalCitations: ExternalCitations | null;
 	proposals: CitationProposalSummary[];
 	reproductions: ReproductionReport[];
@@ -114,6 +121,8 @@ export async function recordCitationFields(db: Db, id: string) {
 		relation: c.relation,
 		bucket: c.bucket,
 		same_group: c.same_group,
+		...(c.citing_citations > 0 ? { citations: c.citing_citations } : {}),
+		...(c.citing_stars > 0 ? { stars: c.citing_stars } : {}),
 		...(c.cited_at ? { date: c.cited_at } : {}),
 	}));
 	const cites = cits.cites.slice(0, 15).map((c) => ({
@@ -122,6 +131,8 @@ export async function recordCitationFields(db: Db, id: string) {
 		title: c.title,
 		relation: c.relation,
 		same_group: c.same_group,
+		...(c.citations > 0 ? { citations: c.citations } : {}),
+		...(c.stars > 0 ? { stars: c.stars } : {}),
 	}));
 	const cites_ai = cites.filter((c) => isAiResearchSource(c.source));
 	const reproductions = cits.reproductions.slice(0, 15).map((r) => ({
@@ -148,6 +159,14 @@ export function citationBucket(source: string, relation: string): CitationBucket
 	if (relation === 'reproduces') return 'reproduction';
 	if (source === 'github' || source === 'lean' || relation === 'uses' || relation === 'adapts') return 'software';
 	return 'scholarly';
+}
+
+const MECHANICAL_CONTEXT = /^(?:(?:Pinned|Transitive|Direct)\s+Lake dependency in |Attributed in |Referenced in |Cites (?:companion paper |arXiv:)|Mentions |Links https?:\/\/)/i;
+
+/** Hides mechanical file-path/OpenAlex provenance from visible list paragraphs (kept in tooltips instead). */
+export function visibleCitationContext(context: string | null | undefined): string {
+	const text = (context ?? '').trim();
+	return !text || MECHANICAL_CONTEXT.test(text) ? '' : text;
 }
 
 /** Compact author byline from the semicolon-joined `records.authors` column (up to 3 names, then et al.). */
@@ -187,10 +206,19 @@ type RawProposal = Omit<CitationProposalSummary, 'id' | 'created_at'> & { id: st
 type RawReproduction = Omit<ReproductionReport, 'id' | 'updated_at'> & { id: string | number; updated_at: string | Date };
 
 /** Incoming/outgoing citations, bucket totals, OpenAlex summary, pending proposals, and reproductions for a record. */
-export async function citationsOf(db: Db, id: string): Promise<RecordCitations> {
-	const [incoming, outgoing, inCounts, outCount, extRow, proposals, repros] = await Promise.all([
+export async function citationsOf(db: Db, id: string, sort: CitationSort = 'important'): Promise<RecordCitations> {
+	const incomingOrder = sort === 'newest'
+		? 'eligible DESC, same_group ASC, sort_date DESC NULLS LAST, citing_citations DESC, citing_ext_citations DESC, citing_stars DESC, citing_key'
+		: `eligible DESC, same_group ASC,
+		   citing_citations DESC, citing_ext_citations DESC, citing_stars DESC,
+		   (citing_source IN ('arxiv', 'doi')) DESC,
+		   (citing_id IS NOT NULL) DESC,
+		   (citing_source NOT IN ('github', 'lean')) DESC,
+		   sort_date DESC NULLS LAST, citing_key`;
+	const [incoming, outgoing, inCounts, outCount, extractedCount, extRow, proposals, repros] = await Promise.all([
 		db.query<RawIncoming>(
-			`SELECT citing_key, citing_id, citing_source, title, authors, citing_url, relation, same_group, eligible, evidence_url, cited_at, context
+			`SELECT citing_key, citing_id, citing_source, title, authors, citing_url, relation, same_group, eligible, evidence_url, cited_at, context,
+			        citing_citations, citing_ext_citations, citing_stars
 			 FROM (
 			   SELECT DISTINCT ON (c.citing_key)
 			          c.citing_key, c.citing_id, c.citing_source,
@@ -198,29 +226,34 @@ export async function citationsOf(db: Db, id: string): Promise<RecordCitations> 
 			          coalesce(nullif(r.authors, ''), c.citing_authors, '') AS authors,
 			          c.citing_url, c.relation, c.same_group, c.eligible, c.evidence_url,
 			          coalesce(c.cited_at, r.published) AS sort_date,
-			          to_char(coalesce(c.cited_at, r.published), 'YYYY-MM-DD') AS cited_at, c.context
+			          to_char(coalesce(c.cited_at, r.published), 'YYYY-MM-DD') AS cited_at, c.context,
+			          coalesce(r.citations_count, 0)::int AS citing_citations,
+			          coalesce((r.external_citations->>'count')::int, 0)::int AS citing_ext_citations,
+			          coalesce(r.stars, 0)::int AS citing_stars
 			   FROM open_index.citations c
 			   LEFT JOIN open_index.records r ON r.id = c.citing_id
 			   WHERE c.cited_id = $1
 			   ORDER BY c.citing_key, c.eligible DESC, c.same_group ASC, (c.relation = 'cites') ASC, coalesce(c.cited_at, r.published) DESC NULLS LAST
 			 ) dedup
-			 ORDER BY eligible DESC, same_group ASC, (citing_source NOT IN ('arxiv', 'doi')) ASC, sort_date DESC NULLS LAST, citing_key
+			 ORDER BY ${incomingOrder}
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
 		db.query<OutgoingCitation>(
-			`SELECT cited_id, source, title, authors, relation, same_group, evidence_url, published
+			`SELECT cited_id, source, title, authors, relation, same_group, evidence_url, published, citations, stars
 			 FROM (
 			   SELECT DISTINCT ON (c.cited_id)
 			          c.cited_id, r.source, r.title, coalesce(r.authors, '') AS authors,
 			          c.relation, c.same_group, c.evidence_url, r.published AS sort_date,
-			          to_char(r.published, 'YYYY-MM-DD') AS published
+			          to_char(r.published, 'YYYY-MM-DD') AS published,
+			          coalesce(r.citations_count, 0)::int AS citations,
+			          coalesce(r.stars, 0)::int AS stars
 			   FROM open_index.citations c
 			   JOIN open_index.records r ON r.id = c.cited_id
 			   WHERE c.citing_id = $1
 			   ORDER BY c.cited_id, (c.relation = 'cites') ASC
 			 ) dedup
-			 ORDER BY (source IN ('arxiv', 'doi')) ASC, sort_date DESC NULLS LAST, cited_id
+			 ORDER BY (source IN ('arxiv', 'doi')) ASC, citations DESC, stars DESC, sort_date DESC NULLS LAST, cited_id
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
@@ -247,6 +280,10 @@ export async function citationsOf(db: Db, id: string): Promise<RecordCitations> 
 		db.query<{ total: number }>(
 			`SELECT count(DISTINCT c.cited_id)::int AS total FROM open_index.citations c
 			 JOIN open_index.records r ON r.id = c.cited_id WHERE c.citing_id = $1`,
+			[id],
+		),
+		db.query<{ total: number }>(
+			'SELECT count(*)::int AS total FROM open_index.record_references WHERE citing_id = $1',
 			[id],
 		),
 		db.query<{ external_citations: ExternalCitations | null }>(
@@ -291,6 +328,7 @@ export async function citationsOf(db: Db, id: string): Promise<RecordCitations> 
 		softwareCitedBy: Number(counts?.software ?? 0),
 		reproductionCitedBy: Number(counts?.reproduction ?? 0),
 		totalCites: Number(outCount.rows[0]?.total ?? 0),
+		totalExtractedRefs: Number(extractedCount.rows[0]?.total ?? 0),
 		externalCitations: extRow.rows[0]?.external_citations ?? null,
 		proposals: proposals.rows.map((p) => ({ ...p, id: Number(p.id), created_at: new Date(p.created_at).toISOString() })),
 		reproductions: repros.rows.map((r) => ({ ...r, id: Number(r.id), updated_at: new Date(r.updated_at).toISOString() })),

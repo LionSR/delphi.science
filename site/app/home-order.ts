@@ -9,6 +9,7 @@ export function HomeOrder({ q, sort, feed = '' }: { q: string; sort: string; fee
 	return createElement('nav', { className: 'tabs home-order', 'aria-label': 'Order results' },
 		createElement('a', { href: href(q, 'week', feed), 'aria-current': sort === 'week' ? 'page' : undefined }, 'Top this week'),
 		createElement('a', { href: href(q, 'cited', feed), 'aria-current': sort === 'cited' ? 'page' : undefined }, 'Most cited'),
+		createElement('a', { href: href(q, 'stars', feed), 'aria-current': sort === 'stars' ? 'page' : undefined }, 'Most starred'),
 		createElement('a', { href: href(q, 'newest', feed), 'aria-current': sort === 'newest' ? 'page' : undefined }, 'Newest'),
 	);
 }

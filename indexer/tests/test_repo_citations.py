@@ -509,6 +509,116 @@ class TestZenodoCiters(unittest.TestCase):
                 RC.fetch_zenodo_record("25143240", attempts=4, sleep=lambda _s: None)
         self.assertEqual(calls["n"], 1)
 
+    def test_consolidate_repos_merges_1to1_palomar_and_crosslinks_multitheorem(self) -> None:
+        import index as IDX
+
+        raw_items = [
+            {
+                "id": "github/teorth__pfr", "source": "github", "category": "library",
+                "url": "https://github.com/teorth/pfr", "repo": "https://github.com/teorth/pfr",
+                "title": "Pfr", "authors": ["teorth"], "stars": 247, "formalized": True,
+            },
+            {
+                "id": "palomar/PALOMAR-2026-09-06-000006", "source": "palomar", "category": "research",
+                "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-09-06-000006",
+                "repo": "https://github.com/teorth/pfr",
+                "title": "Marton's conjecture (the polynomial Freiman-Ruzsa conjecture)",
+                "authors": ["Terence Tao", "Timothy Gowers"], "verified": True, "formalized": True,
+                "formalizes": [{"identifier": "arXiv:2311.05762"}], "published": "2026-09-06",
+            },
+            {
+                "id": "github/sthubbar__goldbach-lean", "source": "github", "category": "library",
+                "url": "https://github.com/sthubbar/goldbach-lean", "repo": "https://github.com/sthubbar/goldbach-lean",
+                "title": "Goldbach Lean", "authors": ["sthubbar"], "stars": 3, "formalized": True,
+            },
+            {
+                "id": "palomar/PALOMAR-2026-12-18-000038", "source": "palomar", "category": "research",
+                "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-18-000038",
+                "repo": "https://github.com/sthubbar/goldbach-lean",
+                "title": "Akeno's mean square bound for prime exponential sums", "verified": True,
+            },
+            {
+                "id": "palomar/PALOMAR-2026-12-16-000010", "source": "palomar", "category": "research",
+                "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-16-000010",
+                "repo": "https://github.com/sthubbar/goldbach-lean",
+                "title": "Pomerance's explicit Polya-Vinogradov inequality", "verified": True,
+            },
+            {
+                "id": "palomar/PALOMAR-2026-12-15-000070", "source": "palomar", "category": "research",
+                "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-15-000070",
+                "repo": "https://github.com/igor-kortchemski/percolation-looptrees",
+                "title": "Percolation on random triangulations and stable looptrees",
+                "summary": "A Lean 4 formalization of percolation on random triangulations.",
+                "published": "2026-12-15", "verified": True,
+            },
+            {
+                "id": "palomar/PALOMAR-2026-12-13-000004", "source": "palomar", "category": "research",
+                "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-13-000004",
+                "repo": "https://github.com/igor-kortchemski/percolation-looptrees",
+                "title": "Percolation on random triangulations and stable looptrees",
+                "summary": "A Lean 4 formalization of percolation on random triangulations.",
+                "published": "2026-12-13", "verified": True,
+            },
+            {
+                "id": "github/anthropics__formal-math", "source": "github", "category": "library",
+                "url": "https://github.com/anthropics/formal-math", "repo": "https://github.com/anthropics/formal-math",
+                "title": "Formal Math", "stars": 2561,
+            },
+            {
+                "id": "lean/anthropics__formal-math__lattices", "source": "lean", "category": "library",
+                "url": "https://github.com/anthropics/formal-math/tree/main/lattices",
+                "repo": "https://github.com/anthropics/formal-math",
+                "title": "Four papers on lattices",
+            },
+        ]
+        out = IDX.consolidate_repos(raw_items)
+        by_id = {it["id"]: it for it in out}
+        self.assertNotIn("palomar/PALOMAR-2026-09-06-000006", by_id)
+        pfr = by_id["github/teorth__pfr"]
+        self.assertEqual(pfr["stars"], 247)
+        self.assertTrue(pfr["verified"])
+        self.assertEqual(pfr["title"], "Marton's conjecture (the polynomial Freiman-Ruzsa conjecture)")
+        self.assertEqual(pfr["authors"], ["Terence Tao", "Timothy Gowers"])
+        self.assertEqual(pfr["same_as"], ["palomar/PALOMAR-2026-09-06-000006"])
+        self.assertEqual(pfr["formalizes"][0]["identifier"], "arXiv:2311.05762")
+        self.assertIn("palomar/PALOMAR-2026-12-18-000038", by_id)
+        self.assertIn("palomar/PALOMAR-2026-12-16-000010", by_id)
+        self.assertEqual(len(by_id["github/sthubbar__goldbach-lean"]["formalized_by"]), 2)
+        self.assertIn("palomar/PALOMAR-2026-12-15-000070", by_id)
+        self.assertNotIn("palomar/PALOMAR-2026-12-13-000004", by_id)
+        self.assertEqual(by_id["palomar/PALOMAR-2026-12-15-000070"]["same_as"], ["palomar/PALOMAR-2026-12-13-000004"])
+        self.assertIn("lean/anthropics__formal-math__lattices", by_id)
+        self.assertEqual(by_id["github/anthropics__formal-math"]["formalized_by"][0]["id"], "lean/anthropics__formal-math__lattices")
+
+    def test_is_notice_path_strict_filter(self) -> None:
+        for ok in ("NOTICE", "NOTICE.md", "NOTICE.txt", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.txt", "projects/lean/pdeatlas-b/NOTICE", "LICENSES/leanpool-NOTICE.txt", "ATTRIBUTION.md"):
+            self.assertTrue(RC.is_notice_path(ok), ok)
+        for bad in (
+            "Underrated repos noticed by Superstars.md",
+            "Blog_data/zulip/math_distillation_challenge/Third_party_packages_for_Stage_2.json",
+            "docs/2611/1120/sources/c-ns-lean-notice.headers",
+            "README.md",
+        ):
+            self.assertFalse(RC.is_notice_path(bad), bad)
+
+    def test_generic_repo_name_requires_full_slug_on_openalex(self) -> None:
+        res = C.Resolver([])
+        res.by_id["github/teorth__analysis"] = {
+            "id": "github/teorth__analysis", "source": "github", "title": "Analysis",
+            "authors": "Terence Tao", "surnames": {"tao"}, "full_names": {"terence tao"},
+        }
+        with mock.patch.object(C, "cached_json", side_effect=lambda url, *a, **k: {
+            "results": [
+                {"title": "Modern functional analysis notes", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.77777"}, "authorships": [{"author": {"display_name": "Jane Doe"}}], "publication_date": "2026-12-10", "abstract_inverted_index": {"analysis": [0]}},
+                {"title": "Formalizing teorth/analysis in Lean", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.77778"}, "authorships": [{"author": {"display_name": "John Doe"}}], "publication_date": "2026-12-11", "abstract_inverted_index": {"teorth/analysis": [0]}},
+            ]
+        }):
+            gen_edges = RC.discover_openalex_and_zenodo(
+                "github/teorth__analysis", "teorth/analysis", res,
+                repo_created="2026-01-01", use_openalex=True, use_zenodo=False,
+            )
+        self.assertEqual([e["citing_key"] for e in gen_edges], ["arxiv/2612.77778"])
+
 
 if __name__ == "__main__":
     unittest.main()

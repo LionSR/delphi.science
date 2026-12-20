@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { submitCitationProposal } from '#app/actions.ts';
 import { CopyBlock } from '#app/copy-block.tsx';
 import {
-	externalCitingLabel, externalCitingUrl, isAiResearchSource, shortAuthors,
-	type OutgoingCitation, type RecordCitations, type ReproductionReport,
+	externalCitingLabel, externalCitingUrl, isAiResearchSource, shortAuthors, visibleCitationContext,
+	type CitationSort, type OutgoingCitation, type RecordCitations, type ReproductionReport,
 } from '#lib/records/citations.ts';
 import { claimTaskHref, matchTaskClaims, taskPaperLink, type ForumClaim, type MissionData } from '#lib/records/missions.ts';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
@@ -224,15 +224,17 @@ export function RecordCitationsSection({
 	id,
 	back,
 	citData,
+	sort = 'important',
 }: {
 	id: string;
 	back: string;
 	citData: RecordCitations;
+	sort?: CitationSort;
 }) {
 	const {
 		citedBy, cites, totalCitedBy, independentCitedBy, arxivCitedBy,
 		scholarlyCitedBy, softwareCitedBy, reproductionCitedBy,
-		totalCites, externalCitations, proposals,
+		totalCites, totalExtractedRefs, externalCitations, proposals,
 	} = citData;
 
 	return (
@@ -260,27 +262,45 @@ export function RecordCitationsSection({
 							) : null}
 						</p>
 					)}
-					{totalCitedBy > citedBy.length && (
-						<p className="count">Showing {citedBy.length} of {totalCitedBy.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cites:${id}`)}`}>View all in search</a></p>
+					{(totalCitedBy > citedBy.length || citedBy.length > 1) && (
+						<div className="results-heading cite-bar">
+							<p className="count">
+								{totalCitedBy > citedBy.length ? (
+									<>Showing {citedBy.length} of {totalCitedBy.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cites:${id}`)}&sort=${sort === 'newest' ? 'newest' : 'cited'}`}>View all in search</a></>
+								) : (
+									<>{citedBy.length} citing {citedBy.length === 1 ? 'work' : 'works'}</>
+								)}
+							</p>
+							{citedBy.length > 1 && (
+								<nav className="tabs home-order" aria-label="Order citing works">
+									<a href={`${back}#citations`} aria-current={sort === 'important' ? 'page' : undefined}>Most cited</a>
+									<a href={`${back}?csort=newest#citations`} aria-current={sort === 'newest' ? 'page' : undefined}>Newest</a>
+								</nav>
+							)}
+						</div>
 					)}
 					<ul className="voters">
 						{citedBy.map((c) => {
 							const tag = source(c.citing_source || c.citing_key.split('/')[0]);
 							const href = c.citing_id ? recordPath(c.citing_id) : (c.citing_url || externalCitingUrl(c.citing_key));
 							const by = shortAuthors(c.authors);
+							const note = visibleCitationContext(c.context);
+							const provenance = !note && c.context ? c.context : undefined;
 							return (
 								<li key={`${c.citing_key}:${c.relation}`}>
 									<span className="meta">
 										<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
-										<a href={href} rel={c.citing_id ? undefined : 'external'}>{tex(c.title || externalCitingLabel(c.citing_key))}</a>
+										<a href={href} rel={c.citing_id ? undefined : 'external'} title={c.relation === 'cites' ? provenance : undefined}>{tex(c.title || externalCitingLabel(c.citing_key))}</a>
 										{by ? <span>{by}</span> : null}
-										{c.relation !== 'cites' ? <span className="pill muted">{c.relation}</span> : null}
+										{c.citing_citations > 0 ? <span className="cite-inline">{c.citing_citations.toLocaleString('en')} {c.citing_citations === 1 ? 'citation' : 'citations'}</span> : c.citing_ext_citations > 0 ? <span className="cite-inline">{c.citing_ext_citations.toLocaleString('en')} OpenAlex cites</span> : null}
+										{c.citing_stars > 0 ? <span className="star-inline">★ {c.citing_stars.toLocaleString('en')}</span> : null}
+										{c.relation !== 'cites' ? <span className="pill muted" title={provenance}>{c.relation}</span> : null}
 										{c.same_group ? <span className="pill muted">same group</span> : null}
 										{!c.eligible ? <span className="pill muted">uncounted fork</span> : null}
-										{c.evidence_url ? <a className="external" href={c.evidence_url} rel="external">evidence</a> : null}
+										{c.evidence_url ? <a className="external" href={c.evidence_url} rel="external" title={provenance}>evidence</a> : null}
 										{c.cited_at ? <span>{date(c.cited_at)}</span> : null}
 									</span>
-									{c.context ? <p>{c.context}</p> : null}
+									{note ? <p>{note}</p> : null}
 								</li>
 							);
 						})}
@@ -294,9 +314,11 @@ export function RecordCitationsSection({
 			)}
 			{cites.length > 0 && (
 				<details className="panel" open={citedBy.length === 0 && cites.length <= 12}>
-					<summary>References in index ({totalCites.toLocaleString('en')})</summary>
+					<summary>
+						References in index ({totalCites.toLocaleString('en')}{totalExtractedRefs > totalCites ? ` of ${totalExtractedRefs.toLocaleString('en')} extracted` : ''})
+					</summary>
 					{totalCites > cites.length && (
-						<p className="count">Showing {cites.length} of {totalCites.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cited_by:${id}`)}`}>View all in search</a></p>
+						<p className="count">Showing {cites.length} of {totalCites.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cited_by:${id}`)}&sort=cited`}>View all in search</a></p>
 					)}
 					<ul className="voters">
 						{cites.map((c) => {
@@ -308,6 +330,8 @@ export function RecordCitationsSection({
 										<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
 										<a href={recordPath(c.cited_id)}>{tex(c.title)}</a>
 										{by ? <span>{by}</span> : null}
+										{c.citations > 0 ? <span className="cite-inline">{c.citations.toLocaleString('en')} {c.citations === 1 ? 'citation' : 'citations'}</span> : null}
+										{c.stars > 0 ? <span className="star-inline">★ {c.stars.toLocaleString('en')}</span> : null}
 										{c.relation !== 'cites' ? <span className="pill muted">{c.relation}</span> : null}
 										{c.same_group ? <span className="pill muted">same group</span> : null}
 										{c.evidence_url ? <a className="external" href={c.evidence_url} rel="external">evidence</a> : null}

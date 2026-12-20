@@ -760,7 +760,7 @@ def reception(record: str | None, draft: bool, text: str | None, reviewed_by: st
 
 # Entry fields served as they are; to_item adds id, tags, published, category, subject and problem status.
 PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref",
-               "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "pdf",
+               "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
                "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
                "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json")
 PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]
@@ -858,9 +858,168 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [it for it in all_items if not ((p := it.get("problem") or {}).get("collection") and p.get("number")) or first[(p["collection"], p["number"])] is it]
 
 
+_GH_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$)", re.I)
+_OWNER_REPO_TITLE_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_CONSOLIDATE_SKIP_MONOREPOS = frozenset({
+    "openai/math", "google-deepmind/formal-conjectures", "google-research/google-research", "anthropics/formal-math",
+})
+
+
+def _gh_repo_slug(it: dict[str, Any]) -> str:
+    for field in ("repo", "url"):
+        val = str(it.get(field) or "")
+        if m := _GH_REPO_RE.search(val):
+            return m[1].lower()
+    return ""
+
+
+def _norm_repo_title(title: str) -> str:
+    return re.sub(r"\W+", " ", (title or "").lower()).strip()
+
+
+def merge_palomar_into_github(gh: dict[str, Any], pals: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merges 1-to-1 (or duplicate-revision) Palomar metadata into its canonical GitHub library record."""
+    out = dict(gh)
+    pals_ordered = sorted(pals, key=lambda p: (str(p.get("published") or ""), str(p.get("id") or "")), reverse=True)
+    primary = pals_ordered[0]
+    out["formalized"] = True
+    if any(p.get("verified") for p in pals_ordered):
+        out["verified"] = True
+    for field in ("trust", "authorship", "human_understanding", "subject", "division", "domain"):
+        if not out.get(field):
+            val = next((p.get(field) for p in pals_ordered if p.get(field)), None)
+            if val:
+                out[field] = val
+    for list_field in ("ai_models", "formalizations"):
+        vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for p in pals_ordered for x in (p.get(list_field) or []))]))
+        if vals:
+            out[list_field] = vals
+    tags = list(dict.fromkeys([*(out.get("tags") or []), *(t for p in pals_ordered for t in (p.get("tags") or []))]))[:12]
+    if tags:
+        out["tags"] = tags
+    form_by_id: dict[str, dict[str, Any]] = {}
+    for src in [out, *pals_ordered]:
+        for f in src.get("formalizes") or []:
+            key = str(f.get("identifier") or f.get("record") or json.dumps(f, sort_keys=True))
+            form_by_id.setdefault(key, dict(f))
+    if form_by_id:
+        out["formalizes"] = list(form_by_id.values())
+    disc_by_url: dict[str, dict[str, Any]] = {}
+    for src in [out, *pals_ordered]:
+        for d in src.get("discussion") or []:
+            u = S.identity(str(d.get("url") or ""))
+            if u:
+                disc_by_url.setdefault(u, dict(d))
+    if disc_by_url:
+        out["discussion"] = list(disc_by_url.values())
+    gh_title = str(out.get("title") or "").strip()
+    pal_title = str(primary.get("title") or "").strip()
+    if (
+        not out.get("citation_cff")
+        and pal_title
+        and not _OWNER_REPO_TITLE_RE.match(pal_title)
+        and (len(gh_title.split()) <= 2 or gh_title.lower() in {"main", "lean", "math"})
+        and len(pal_title) > len(gh_title)
+    ):
+        out["title"] = pal_title
+    gh_authors = list(out.get("authors") or [])
+    pal_authors = list(primary.get("authors") or [])
+    if pal_authors and (not gh_authors or (len(gh_authors) == 1 and " " not in gh_authors[0])):
+        out["authors"] = pal_authors
+    gh_sum = str(out.get("summary") or "").strip()
+    pal_sum = str(primary.get("summary") or "").strip()
+    if pal_sum and len(pal_sum) > len(gh_sum) + 40:
+        out["summary"] = pal_sum
+    same_as = list(dict.fromkeys([*(out.get("same_as") or []), *(p["id"] for p in pals_ordered if p.get("id"))]))
+    if same_as:
+        out["same_as"] = same_as
+    return out
+
+
+def consolidate_repos(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Consolidates 1-to-1 GitHub repo and Palomar entries sharing the same repository into one record,
+    deduplicates identical descriptive-title Palomar revisions, and cross-links multi-theorem Palomar
+    and subpath Lean entries onto their host GitHub library via formalized_by."""
+    by_repo: dict[str, list[int]] = {}
+    for i, it in enumerate(all_items):
+        if it.get("source") in ("github", "palomar", "lean") and (slug := _gh_repo_slug(it)):
+            by_repo.setdefault(slug, []).append(i)
+
+    dropped: set[int] = set()
+    replaced: dict[int, dict[str, Any]] = {}
+    for slug, idxs in by_repo.items():
+        gh_idxs = [i for i in idxs if all_items[i].get("source") == "github"]
+        pal_idxs = [i for i in idxs if all_items[i].get("source") == "palomar"]
+        lean_idxs = [i for i in idxs if all_items[i].get("source") == "lean"]
+
+        if gh_idxs and lean_idxs:
+            gh_i = gh_idxs[0]
+            host = dict(replaced.get(gh_i, all_items[gh_i]))
+            by = list(host.get("formalized_by") or [])
+            seen_ids = {b.get("id") for b in by}
+            for li in lean_idxs:
+                lit = all_items[li]
+                if lit["id"] not in seen_ids:
+                    by.append({"id": lit["id"], "title": lit["title"]})
+                    seen_ids.add(lit["id"])
+            if by:
+                host["formalized_by"] = by
+            replaced[gh_i] = host
+
+        if slug in _CONSOLIDATE_SKIP_MONOREPOS:
+            continue
+
+        if gh_idxs and pal_idxs:
+            gh_i = gh_idxs[0]
+            pal_items = [all_items[i] for i in pal_idxs]
+            distinct_titles = {_norm_repo_title(str(p.get("title") or "")) for p in pal_items if p.get("title")}
+            if len(pal_items) == 1 or len(distinct_titles) <= 1:
+                replaced[gh_i] = merge_palomar_into_github(replaced.get(gh_i, all_items[gh_i]), pal_items)
+                dropped.update(pal_idxs)
+            else:
+                host = dict(replaced.get(gh_i, all_items[gh_i]))
+                by = list(host.get("formalized_by") or [])
+                seen_ids = {b.get("id") for b in by}
+                for p in pal_items:
+                    if p["id"] not in seen_ids:
+                        by.append({"id": p["id"], "title": p["title"]})
+                        seen_ids.add(p["id"])
+                if by:
+                    host["formalized_by"] = by
+                replaced[gh_i] = host
+        elif not gh_idxs and len(pal_idxs) > 1:
+            by_title: dict[str, list[int]] = {}
+            for pi in pal_idxs:
+                t = str(all_items[pi].get("title") or "").strip()
+                if not t or _OWNER_REPO_TITLE_RE.match(t):
+                    continue
+                by_title.setdefault(_norm_repo_title(t), []).append(pi)
+            for grp in by_title.values():
+                if len(grp) <= 1:
+                    continue
+                leads = {
+                    str(all_items[pi].get("summary") or "").strip()[:100].lower()
+                    for pi in grp
+                    if str(all_items[pi].get("summary") or "").strip()
+                }
+                if len(leads) > 1:
+                    continue
+                grp.sort(key=lambda pi: (str(all_items[pi].get("published") or ""), str(all_items[pi].get("id") or "")), reverse=True)
+                keep_i, dup_is = grp[0], grp[1:]
+                kept = dict(all_items[keep_i])
+                same_as = list(dict.fromkeys([*(kept.get("same_as") or []), *(all_items[di]["id"] for di in dup_is)]))
+                if same_as:
+                    kept["same_as"] = same_as
+                replaced[keep_i] = kept
+                dropped.update(dup_is)
+
+    return [replaced.get(i, it) for i, it in enumerate(all_items) if i not in dropped]
+
+
 def items(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """APP papers (oldest first), then every other entry, newest first."""
     kept = one_per_problem([it for e in [*map(app_entry, load_entries()), *entries] if (it := to_item(e))])
+    kept = consolidate_repos(kept)
     crosslink(kept)
     apps = sorted((it for it in kept if it["source"] == "app"), key=lambda it: it.get("published", ""))
     rest = sorted((it for it in kept if it["source"] != "app"), key=lambda it: it.get("published", ""), reverse=True)

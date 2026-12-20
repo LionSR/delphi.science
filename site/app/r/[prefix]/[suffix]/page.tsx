@@ -11,7 +11,7 @@ import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
-import { citationsOf, libraryReproductionsOf } from '#lib/records/citations.ts';
+import { citationsOf, libraryReproductionsOf, type CitationSort } from '#lib/records/citations.ts';
 import { forumClaimsByRecordIds, type MissionData } from '#lib/records/missions.ts';
 import { CitesAiInline, RecordCitationsSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-citations.tsx';
 import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
@@ -52,14 +52,16 @@ export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 	};
 }
 
-export default async function Record(ctx: IdParams & { searchParams: Promise<{ notice?: string; new?: string }> }) {
+export default async function Record(ctx: IdParams & { searchParams: Promise<{ notice?: string; new?: string; csort?: string }> }) {
 	const id = await recordId(ctx);
 	const r = await record(id);
 	if (!r) notFound();
 	if (r.id !== id) permanentRedirect(recordPath(r.id));
 	const d = await db();
-	const [thread, voters, who, { notice, new: carried }, shared, asked, citData, libRepros] = await Promise.all([
-		comments(d, id), votes(d, id), me(), ctx.searchParams, artifacts(d, id), topicsNaming(d, id), citationsOf(d, id),
+	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
+	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
+	const [thread, voters, who, shared, asked, citData, libRepros] = await Promise.all([
+		comments(d, id), votes(d, id), me(), artifacts(d, id), topicsNaming(d, id), citationsOf(d, id, csort),
 		r.source === 'github' || r.source === 'app' ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
@@ -96,6 +98,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const discusses = (Array.isArray(r.discusses) ? r.discusses : []) as { id: string; title: string }[];
 	// What a Lean record formalizes (for a problem: the paper or question that poses it), and a record's Lean formalizations.
 	const problem = r.problem as Item['problem'];
+	const sameAs = (Array.isArray(r.same_as) ? r.same_as : []) as string[];
 	const formalizedBy = (r.formalized_by ?? []) as NonNullable<Item['formalized_by']>;
 	const formalizes = (r.formalizes ?? []) as NonNullable<Item['formalizes']>, formalizations = (r.formalizations ?? []) as NonNullable<Item['formalizations']>;
 	// Label for a reception link: its author, site, or host.
@@ -143,6 +146,13 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				</section>
 			)}
 			<div className="record-actions">
+				{Number(r.stars ?? 0) > 0 && (
+					<a className="star-metric" href={String(r.repo || r.url)} rel="external"
+						aria-label={`${Number(r.stars).toLocaleString('en')} GitHub ${Number(r.stars) === 1 ? 'star' : 'stars'}`}
+						title={`${Number(r.stars).toLocaleString('en')} GitHub ${Number(r.stars) === 1 ? 'star' : 'stars'}`}>
+						★ <strong>{Number(r.stars).toLocaleString('en')}</strong> {Number(r.stars) === 1 ? 'star' : 'stars'}
+					</a>
+				)}
 				{(Number(r.citations ?? 0) > 0 || totalCitedBy > 0) && (
 					<a className="cite-metric" href="#citations"
 						aria-label={`Cited by ${Number(r.citations ?? 0)} independent ${Number(r.citations ?? 0) === 1 ? 'work' : 'works'}`}
@@ -193,18 +203,42 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					{problem.source ? <a href={problem.source} rel="external">{problem.collection === 'iqoqi-oqp' ? 'Original statement (IQOQI Vienna)' : 'Original statement'}</a> : null}
 				</p>
 			) : null}
+			{sameAs.length > 0 && (
+				<p className="meta">
+					<span>Also indexed as</span>
+					{sameAs.map((other) => {
+						const palId = other.startsWith('palomar/') ? other.slice(8) : '';
+						return palId ? (
+							<a key={other} className="external" href={`https://palomar-registry.org/entry.html?id=${encodeURIComponent(palId)}`} rel="external">
+								{palId} (Palomar)
+							</a>
+						) : <code key={other}>{other}</code>;
+					})}
+				</p>
+			)}
 			{formalizes.length > 0 && (
 				<p className="meta">
 					<span>{r.problem ? 'Posed in' : 'Formalizes'}</span>
 					{formalizes.map((f) => <a key={f.identifier} href={f.record ? recordPath(f.record) : identifierUrl(f.identifier)}>{tex(f.title || f.identifier)}</a>)}
 				</p>
 			)}
-			{formalizedBy.length > 0 && (
+			{formalizedBy.length > 0 && (formalizedBy.length > 8 ? (
+				<details className="panel">
+					<summary>
+						{r.source === 'github' ? `Palomar entries in this repository (${formalizedBy.length})` : `Stated in Lean (${formalizedBy.length})`}
+					</summary>
+					<ul className="voters">
+						{formalizedBy.map((b) => (
+							<li key={b.id}><a href={recordPath(b.id ?? '')}>{tex(b.title ?? b.id ?? '')}</a></li>
+						))}
+					</ul>
+				</details>
+			) : (
 				<p className="meta">
-					<span>Stated in Lean</span>
-					{formalizedBy.map((b) => <a key={b.id} href={recordPath(b.id ?? '')}>{tex(b.title ?? '')}</a>)}
+					<span>{r.source === 'github' ? 'Palomar entries in this repository' : 'Stated in Lean'}</span>
+					{formalizedBy.map((b) => <a key={b.id} href={recordPath(b.id ?? '')}>{tex(b.title ?? b.id ?? '')}</a>)}
 				</p>
-			)}
+			))}
 			{formalizations.length > 0 && (
 				<p className="meta">
 					<span>{r.problem ? 'Formal proofs of its statements' : 'Lean formalizations'}</span>
@@ -236,7 +270,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 
 			<RecordMissionSection id={id} record={r} libRepros={libRepros} missionTopics={missionTopics} />
 			<RecordReproductionsSection reproductions={reproductions} />
-			<RecordCitationsSection id={id} back={back} citData={citData} />
+			<RecordCitationsSection id={id} back={back} citData={citData} sort={csort} />
 
 			<SharedFiles artifacts={shared} />
 

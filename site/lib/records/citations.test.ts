@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
-import { citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors } from './citations.ts';
+import { citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors, visibleCitationContext } from './citations.ts';
 import { proposeCitation, reviewProposal } from './proposals.ts';
 import { parseCitationCff } from './resolve.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
@@ -18,7 +18,7 @@ const FIXTURE: Item[] = [
 	{ id: 'palomar/PALOMAR-2026-12-20-000113', source: 'palomar', title: 'Formalization of Frobenius flow', authors: ['J. Formalizer'], url: 'https://data.palomar-registry.org/entries/PALOMAR-2026-12-20-000113', published: '2026-12-20', category: 'research', formalized: true, verified: true },
 	{ id: 'openai-math/Example-Result', source: 'openai-math', title: 'Example OpenAI math result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Example-Result', published: '2026-10-05', category: 'research', origin: 'ai-generated' },
 	{ id: 'openai-math/Followup-Result', source: 'openai-math', title: 'Follow-up OpenAI math result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Followup-Result', published: '2026-10-12', category: 'research', origin: 'ai-generated' },
-	{ id: 'github/LionSR__TNLean', source: 'github', title: 'TNLean: Tensor-Network Theory in Lean 4', authors: ['Sirui Lu'], url: 'https://github.com/LionSR/TNLean', repo: 'https://github.com/LionSR/TNLean', published: '2026-02-07', category: 'library', formalized: true },
+	{ id: 'github/LionSR__TNLean', source: 'github', title: 'TNLean: Tensor-Network Theory in Lean 4', authors: ['Sirui Lu'], url: 'https://github.com/LionSR/TNLean', repo: 'https://github.com/LionSR/TNLean', published: '2026-02-07', category: 'library', formalized: true, stars: 52 },
 ];
 
 describe('citations schema and sorting', () => {
@@ -76,6 +76,11 @@ describe('citations schema and sorting', () => {
 		// category:library isolates standalone Lean/code libraries while empty global search includes both research and library.
 		const libs = await search(db, 'category:library', { sort: 'cited' });
 		assert.deepEqual(libs.results.map((r) => r.id), ['github/LionSR__TNLean']);
+		// sort=stars ranks starred repositories first and exposes stars in compact results (omitted on unstarred papers).
+		const byStars = await search(db, '', { sort: 'stars', limit: 5 });
+		assert.equal(byStars.results[0].id, 'github/LionSR__TNLean');
+		assert.equal(byStars.results[0].stars, 52);
+		assert.equal(byStars.results[1].stars, undefined);
 		const papersOnly = await search(db, 'category:research', { sort: 'newest', limit: 20 });
 		assert.ok(!papersOnly.results.some((r) => r.id === 'github/LionSR__TNLean'));
 		const allGlobal = await search(db, '', { sort: 'newest', limit: 20 });
@@ -132,7 +137,23 @@ describe('citations schema and sorting', () => {
 		assert.equal(extEdge?.title, 'AxiomMath/AreaLaw2D');
 		assert.equal(extEdge?.authors, 'Ruiz Chen; Michał Mogielnicki');
 		assert.equal(extEdge?.citing_url, 'https://github.com/AxiomMath/AreaLaw2D/blob/main/NOTICE');
-		await db.query("DELETE FROM open_index.citations WHERE citing_key = 'github/AxiomMath__AreaLaw2D'");
+
+		// Importance ordering ranks cited works & starred libraries above newer uncited works, while sort='newest' restores date order.
+		await db.query(
+			`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, cited_at)
+			 VALUES
+			   ('github/LionSR__TNLean', 'github/LionSR__TNLean', 'github', 'hexagon/2612.03822', 'uses', false, 'gh_lake_manifest', '2026-02-07'),
+			   ('arxiv/2612.88888', NULL, 'arxiv', 'hexagon/2612.04969', 'cites', false, 'arxiv_html', '2026-12-19')`,
+		);
+		const byImportance = await citationsOf(db, 'hexagon/2612.03822', 'important');
+		assert.equal(byImportance.citedBy[0].citing_key, 'hexagon/2612.04969');
+		assert.equal(byImportance.citedBy[0].citing_citations, 1);
+		assert.equal(byImportance.citedBy[1].citing_key, 'github/LionSR__TNLean');
+		assert.equal(byImportance.citedBy[1].citing_stars, 52);
+		const byNewest = await citationsOf(db, 'hexagon/2612.03822', 'newest');
+		assert.equal(byNewest.citedBy[0].citing_key, 'palomar/PALOMAR-2026-12-20-000113');
+		assert.equal((await citationsOf(db, 'hexagon/2612.04969')).totalExtractedRefs, 2);
+		await db.query("DELETE FROM open_index.citations WHERE citing_key IN ('github/AxiomMath__AreaLaw2D', 'github/LionSR__TNLean', 'arxiv/2612.88888')");
 
 		// Deleting a citing record keeps the citation edge (citing_id becomes NULL, citing_key stays).
 		await db.query("DELETE FROM open_index.records WHERE id = 'hexagon/2612.04969'");
@@ -146,6 +167,14 @@ describe('citations schema and sorting', () => {
 		assert.equal(shortAuthors('Alice; Bob; Carol'), 'Alice, Bob, Carol');
 		assert.equal(shortAuthors('Alice; Bob; Carol; Dave'), 'Alice, Bob, Carol et al.');
 		assert.equal(shortAuthors(''), '');
+
+		// visibleCitationContext hides mechanical provenance paths while keeping human notes and excerpts.
+		assert.equal(visibleCitationContext('Attributed in receipts/241fc8af8c93/THIRD_PARTY.md'), '');
+		assert.equal(visibleCitationContext('Pinned Lake dependency in lake-manifest.json'), '');
+		assert.equal(visibleCitationContext('Direct Lake dependency in lean4/lakefile.lean'), '');
+		assert.equal(visibleCitationContext('Referenced in formalization.yaml'), '');
+		assert.equal(visibleCitationContext('Cites companion paper arXiv:2607.07857 (OpenAlex)'), '');
+		assert.equal(visibleCitationContext('Reproduces Figs. 2-5 with JAX variational solver.'), 'Reproduces Figs. 2-5 with JAX variational solver.');
 
 		// Citations updates must not emit spurious record content changes.
 		const updated = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM open_index.changes WHERE kind = 'updated'")).rows[0].n;

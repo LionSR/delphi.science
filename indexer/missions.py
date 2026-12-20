@@ -17,6 +17,36 @@ DISCREPANCY_SEVERITY_TAGS = frozenset({"s2", "s3", "s4"})
 DISCREPANCY_REASON_TAGS = frozenset({"convention", "formula", "labels", "convergence"})
 ARXIV_HINT_RE = re.compile(r"(?:arxiv[_:-]?|/)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 ARXIV_PREFIX_RE = re.compile(r"\b(\d{4})-")
+MEASUREMENT_PLACEHOLDER_RE = re.compile(r"\{measurement:([A-Za-z0-9_-]+)(?:\.(local|paper))?\}")
+
+
+def _expand_measurements(text: str, measurements: Any) -> str:
+    """Replaces gaussianx Astro `{measurement:key(.side)}` placeholders with readable values."""
+    if "{measurement:" not in text:
+        return text
+    mmap = measurements if isinstance(measurements, dict) else {}
+
+    def _sub(m: re.Match[str]) -> str:
+        key, side = m[1], m[2]
+        entry = mmap.get(key) if isinstance(mmap.get(key), dict) else {}
+        metric = str(entry.get("metric") or key).replace("-", " ")
+        if side:
+            val = entry.get(side)
+            if isinstance(val, (int, float, str)) and str(val).strip():
+                return str(val).strip()
+            return "published" if side == "paper" else "computed"
+        loc, pap = entry.get("local"), entry.get("paper")
+        loc_s = str(loc).strip() if isinstance(loc, (int, float, str)) and str(loc).strip() else ""
+        pap_s = str(pap).strip() if isinstance(pap, (int, float, str)) and str(pap).strip() else ""
+        if loc_s and pap_s:
+            return f"{loc_s} vs {pap_s} {metric}"
+        if pap_s:
+            return f"{pap_s} {metric}"
+        if loc_s:
+            return f"{loc_s} {metric}"
+        return metric
+
+    return MEASUREMENT_PLACEHOLDER_RE.sub(_sub, text)
 
 
 def _clean(text: Any, limit: int = 0) -> str:
@@ -231,8 +261,8 @@ def parse_benchmark_paper_yaml(
             continue
         arxiv_ids.append(tid)
 
-        comp = _clean(p.get("comparison"), 90)
-        cov_detail = _clean(p.get("coverage"), 180)
+        comp = _clean(_expand_measurements(str(p.get("comparison") or ""), doc.get("measurements")), 90)
+        cov_detail = _clean(_expand_measurements(str(p.get("coverage") or ""), doc.get("measurements")), 180)
         coverage = f"{comp}: {cov_detail}"[:240] if comp and cov_detail else (comp or cov_detail)[:240]
 
         if "full" in ptags:

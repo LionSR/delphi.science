@@ -18,8 +18,9 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date as dt_date
+from datetime import date as dt_date, timedelta
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any
 
 import psycopg
@@ -94,6 +95,7 @@ LEAN_INFRA_REPOS: frozenset[str] = frozenset({
     "leanprover/verso",
     "leanprover/std4",
     "leanprover/lean4",
+    "leanprover/lake",
     "leanprover/subverso",
     "leanprover/lean4checker",
     "leanprover/reservoir-index",
@@ -102,6 +104,7 @@ LEAN_INFRA_REPOS: frozenset[str] = frozenset({
     "leanprover/verso-slides",
     "leanprover/leansqlite",
     "leanprover/illuminate",
+    "leanprover-community/intentions",
     "dupuisf/bibtexquery",
     "acmepjz/md4lean",
     "patrickmassot/checkdecls",
@@ -113,6 +116,85 @@ LEAN_INFRA_REPOS: frozenset[str] = frozenset({
     "tydeu/lean4-alloy",
 })
 LEAN_STDLIB_REPOS = LEAN_INFRA_REPOS
+
+# General developer tooling, packaging, container, runtime, and build-system organizations and repos
+# that research READMEs frequently mention but that should not be indexed as research libraries.
+DEV_INFRA_OWNERS: frozenset[str] = frozenset({
+    "astral-sh", "containers", "pypa", "pytest-dev", "pre-commit", "actions",
+    "docker", "moby", "nixos", "homebrew", "bazelbuild", "rust-lang", "nodejs",
+    "withastro", "vercel", "oven-sh", "denoland", "prefix-dev", "conda", "mamba-org",
+    "python-poetry", "jqlang", "ninja-build", "mesonbuild",
+})
+DEV_INFRA_REPOS: frozenset[str] = frozenset({
+    "casey/just",
+    "zouuup/landrun",
+    "ulfjack/ryu",
+    "kitware/cmake",
+    "psf/black",
+    "python/mypy",
+    "tox-dev/tox",
+    "wntrblm/nox",
+    "git/git",
+    "cli/cli",
+    "burntsushi/ripgrep",
+    "sharkdp/fd",
+    "sharkdp/bat",
+    "junegunn/fzf",
+    "neovim/neovim",
+    "microsoft/vscode",
+    "microsoft/typescript",
+    "vitejs/vite",
+    "facebook/react",
+    "sphinx-doc/sphinx",
+    "squidfunk/mkdocs-material",
+    "mkdocs/mkdocs",
+    "jongwony/epistemic-protocols",
+    "lucablanchi/lucablanchi.it",
+})
+
+RESEARCH_REPO_TOPICS: frozenset[str] = frozenset({
+    "math", "mathematics", "physics", "quantum", "formal-verification", "formalization",
+    "theorem-proving", "smt", "sat", "computer-algebra", "symbolic-computation",
+    "scientific-computing", "combinatorics", "additive-combinatorics", "number-theory",
+    "probability", "measure-theory", "algebra", "algebraic-geometry", "analysis", "geometry",
+    "topology", "cryptography", "zero-knowledge", "logic", "category-theory", "spectral-theory",
+    "palomar", "benchmark", "science", "chemistry", "biology", "numerical-analysis", "tensor-networks",
+})
+RESEARCH_REPO_DESC_RE = re.compile(
+    r"\b(?:theorem|proofs?\s+of|formal\s+proofs?|proving|formaliz\w*|formal\s+verif\w*|machine-checked|"
+    r"mathemat\w*|physics|quantum|conjectur\w*|scientific\s+computing|computer\s+algebra|smt\s+solver|"
+    r"sat\s+solver|type\s+theory|type\s+inference|separation\s+logic|relativist\w*|semiring|"
+    r"relational\s+algebra|axiomatic|manuscript|preprint|certificate|monograph|open\s+problems?|"
+    r"blueprint|research\s+(?:paper|artifact|code|benchmark|workbench))\b",
+    re.I,
+)
+DEV_TOOL_TOPICS: frozenset[str] = frozenset({
+    "package-manager", "packaging", "command-runner", "task-runner", "build-tool", "build-system",
+    "linter", "formatter", "sandbox", "sandbox-environment", "landlock", "flatpak", "containers",
+    "devops", "devcontainer", "cli-tool", "dotfiles", "static-site", "personal-website", "astro",
+    "blog", "mysql", "postgres", "postgresql", "sqlite", "redis", "http-client", "advent-of-code",
+    "devtool", "devtools", "web", "http", "database", "ffi", "cli", "tui", "gui", "game",
+    "editor", "lsp", "parser", "serialization", "json", "xml", "yaml",
+})
+DEV_TOOL_DESC_RE = re.compile(
+    r"package\s+(?:and\s+project\s+)?manager|command\s+runner|task\s+runner|unprivileged\s+sandbox|"
+    r"sandboxing\s+tool|using\s+landlock|static\s+(?:astro|hugo|jekyll|next\.?js|web)?\s*site|"
+    r"personal\s+website|code\s+formatter|custom\s+linters?|formatter\s+and\s+linter|"
+    r"(?:mysql|postgres(?:ql)?|sqlite3?|redis|hiredis)\s+(?:api|bindings?|client|driver)|"
+    r"(?:async|mini[- ]?)redis|curl\s+wrapper.*http[- ]client|"
+    r"terminal\s+(?:formatting|output)|ansi\s+escape|vscode\s+devcontainer|"
+    r"development\s+environment\s+using\s+vscode|advent\s+of\s+code|playing\s+sudoku|"
+    r"chess\s+in\s+lean|simple\s+raytracer|language\s+server\s+protocol\s+\(lsp\)\s+framework|"
+    r"bitmap\s+utilities\s+with\s+png|render\s+slides\s+from\s+markdown|"
+    r"claim\s+tasks\s+via\s+github\s+issue\s+comments",
+    re.I,
+)
+DEV_TOOL_NAME_RE = re.compile(
+    r"^(?:lean[-_]?(?:fmt|postgres|mysql|redis|http[-_]?client|markdown|slides|devcontainer.*)|"
+    r"leanfmt|leanters|sqlite[-_]?lean|redis[-_]?lean|mini[-_]?redis|aoc\d{4}|advents?|"
+    r"leansudoku|chess\.lean|lean4-raytracer|lean4-devcontainer-template|leansi|colorized)$",
+    re.I,
+)
 
 # Shared multi-paper monorepos already represented by dedicated Delphi source adapters.
 DEDICATED_MONOREPOS: frozenset[str] = frozenset({
@@ -165,6 +247,22 @@ CATALOG_PATH_RE = re.compile(
 )
 SPAM_TITLE_RE = re.compile(
     r"\b(?:theory of everything|all (?:seven|7) millennium|grand unified.*proof|disproof of relativity|perpetual motion)\b",
+    re.I,
+)
+CYRILLIC_RE = re.compile(r"[\u0400-\u04FF]")
+ZENODO_EXCLUDED_LANGUAGES: frozenset[str] = frozenset({"ru", "rus", "uk", "ukr", "be", "bel"})
+ZENODO_SUSPICIOUS_RE = re.compile(
+    r"^\s*p\s*=\s*np\s*$|"
+    r"^\s*(?:the\s+)?yang[-– ]mills\s+(?:existence\s+and\s+)?mass\s+gap(?:\s*\(mechanically addressed\))?\s*$|"
+    r"\b(?:prime\s+harmonics\s+and\s+the\s+riemann\s+hypothesis|"
+    r"causal\s+field\s+theory\s+of\s+interaction\s+geometry|"
+    r"1155[- ]?d(?:imensional)?\b|"
+    r"prelocal\s+(?:quantum|ot[-– ]gksl)|"
+    r"homeopathy\s+for|"
+    r"fundamental\s+science\s+of\s+the\s+matrix|"
+    r"metric\s+limit\s+mechanics|"
+    r"post[- ]darwinian\b|"
+    r"100\s+(?:new\s+)?conjectures\s+across)\b",
     re.I,
 )
 SKIP_README_HOSTS = (
@@ -396,6 +494,81 @@ def github_repo(url: str | None) -> str | None:
 
 def is_lean_infra(owner_repo: str) -> bool:
     return owner_repo.lower() in LEAN_INFRA_REPOS
+
+
+def is_dev_infra_repo(owner_repo: str) -> bool:
+    """True for general developer, packaging, build, sandbox, and runtime repositories."""
+    low = owner_repo.strip().lower()
+    if not low or "/" not in low:
+        return False
+    owner = low.split("/", 1)[0]
+    return low in DEV_INFRA_REPOS or owner in DEV_INFRA_OWNERS
+
+
+def is_non_research_infra(owner_repo: str) -> bool:
+    """True for Lean core/build infrastructure or general developer-tooling repositories."""
+    return is_lean_infra(owner_repo) or is_dev_infra_repo(owner_repo)
+
+
+def is_non_research_github_repo(
+    owner_repo: str,
+    *,
+    title: str = "",
+    description: str = "",
+    topics: Iterable[str] = (),
+    has_citation_cff: bool = False,
+) -> bool:
+    """Whether a GitHub repository is developer tooling, infrastructure, or a non-research demo/site."""
+    low = owner_repo.strip().lower()
+    if not low or "/" not in low:
+        return True
+    if is_non_research_infra(low) or low in DEDICATED_MONOREPOS or is_catalog_repo(low):
+        return True
+    name = low.split("/", 1)[1]
+    desc = (description or "").strip()
+    topic_set = {str(t).strip().lower() for t in (topics or ()) if str(t).strip()}
+    if has_citation_cff or (topic_set & RESEARCH_REPO_TOPICS) or RESEARCH_REPO_DESC_RE.search(desc):
+        return False
+    non_lean_topics = topic_set - {"lean", "lean4"}
+    if non_lean_topics and non_lean_topics <= DEV_TOOL_TOPICS:
+        return True
+    if DEV_TOOL_DESC_RE.search(desc) or DEV_TOOL_DESC_RE.search(title or ""):
+        return True
+    if DEV_TOOL_NAME_RE.match(name):
+        return True
+    return False
+
+
+def is_suspicious_zenodo_record(
+    title: str,
+    *,
+    authors: str | Iterable[str] = "",
+    summary: str = "",
+    language: str = "",
+    published: str = "",
+    today: str | None = None,
+) -> bool:
+    """Rejects Russian/Cyrillic Zenodo dumps, ALL-CAPS conference dumps, future-dated uploads, and crackpot titles."""
+    t = (title or "").strip()
+    if not t:
+        return True
+    lang = (language or "").strip().lower()
+    if lang in ZENODO_EXCLUDED_LANGUAGES:
+        return True
+    author_text = authors if isinstance(authors, str) else " ".join(str(a) for a in (authors or ()))
+    if CYRILLIC_RE.search(t) or CYRILLIC_RE.search(author_text) or CYRILLIC_RE.search(summary or ""):
+        return True
+    alpha = [ch for ch in t if ch.isalpha()]
+    if len(alpha) >= 20 and sum(ch.isupper() for ch in alpha) / len(alpha) >= 0.75:
+        return True
+    if SPAM_TITLE_RE.search(t) or ZENODO_SUSPICIOUS_RE.search(t):
+        return True
+    pub = (published or "").strip()[:10]
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", pub):
+        ref_day = dt_date.fromisoformat(today) if today else dt_date.today()
+        if pub > (ref_day + timedelta(days=1)).isoformat():
+            return True
+    return False
 
 
 def is_lean_stdlib_dep(name: str, url: str) -> bool:
@@ -675,7 +848,7 @@ def unresolved_cited_github_repos(
         repo = tid[7:].replace("__", "/", 1)
         if "/" not in repo or repo.lower() in seen or repo.lower() in claimed_low:
             continue
-        if is_lean_infra(repo) or repo.lower() in DEDICATED_MONOREPOS or is_catalog_repo(repo):
+        if is_non_research_infra(repo) or repo.lower() in DEDICATED_MONOREPOS or is_catalog_repo(repo):
             continue
         seen.add(repo.lower())
         out.append((repo, int(n_cit), int(n_ref)))

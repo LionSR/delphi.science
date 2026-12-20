@@ -6,9 +6,36 @@ import { decodeEntities, truncate, xmlTags } from '#lib/view.ts';
 import { divisionOf, isNamedSubject } from './taxonomy.ts';
 
 export class NotFound extends Error {}
-// Mostly-pseudoscience venues (sources.py BLOCKED_HOSTS).
+
+// General developer tooling, packaging, sandbox, and build-system GitHub owners/repos (synced with indexer/citation_common.py).
+const BLOCKED_GH_OWNERS = new Set([
+	'astral-sh', 'containers', 'pypa', 'pytest-dev', 'pre-commit', 'actions',
+	'docker', 'moby', 'nixos', 'homebrew', 'bazelbuild', 'rust-lang', 'nodejs',
+	'withastro', 'vercel', 'oven-sh', 'denoland', 'prefix-dev', 'conda', 'mamba-org',
+	'python-poetry', 'jqlang', 'ninja-build', 'mesonbuild',
+]);
+const BLOCKED_GH_REPOS = new Set([
+	'casey/just', 'zouuup/landrun', 'ulfjack/ryu', 'kitware/cmake',
+	'psf/black', 'python/mypy', 'tox-dev/tox', 'wntrblm/nox',
+	'git/git', 'cli/cli', 'burntsushi/ripgrep', 'sharkdp/fd', 'sharkdp/bat', 'junegunn/fzf',
+	'neovim/neovim', 'microsoft/vscode', 'microsoft/typescript', 'vitejs/vite', 'facebook/react',
+	'sphinx-doc/sphinx', 'squidfunk/mkdocs-material', 'mkdocs/mkdocs',
+	'leanprover/lake', 'leanprover-community/intentions',
+]);
+
+function isBlockedGithubRepo(link: string): boolean {
+	const m = link.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/i)
+		?? link.match(/^(?!10\.\d)([\w.-]+)\/([\w.-]+)$/);
+	if (!m) return false;
+	const owner = m[1].toLowerCase();
+	const repo = `${owner}/${m[2].toLowerCase()}`;
+	return BLOCKED_GH_OWNERS.has(owner) || BLOCKED_GH_REPOS.has(repo);
+}
+
+// Mostly-pseudoscience venues (sources.py BLOCKED_HOSTS) and general developer-tool repositories.
 export function blocked(link: string) {
 	const url = link.trim();
+	if (isBlockedGithubRepo(url)) return true;
 	let host = '';
 	try { host = new URL(url.includes('://') ? url : `https://${url}`).hostname.toLowerCase(); } catch { return false; }
 	return isBlockedHost(host);

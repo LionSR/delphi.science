@@ -136,6 +136,9 @@ describe('submitting and the forum, on Postgres', () => {
 	test('links the site cannot read, blocked venues and missing records are refused; 20 a day', async () => {
 		await assert.rejects(submit(db, 'https://github.com/owner', bo, SOURCES), /cannot read this link/);
 		await assert.rejects(submit(db, 'https://jaigp.org/paper/105', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://github.com/astral-sh/uv', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://github.com/casey/just', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://github.com/containers/bubblewrap', bo, SOURCES), /venue is not listed/);
 		await assert.rejects(submit(db, 'https://arxiv.org/abs/2999.99999', bo, SOURCES), /not found or is not public/);
 		await assert.rejects(submit(db, 'two words', bo, SOURCES), /one link/);
 		// Links added with index.py add count too: one cap per person.

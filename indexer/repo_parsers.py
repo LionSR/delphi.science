@@ -88,7 +88,7 @@ def parse_lakefile_refs(text: str, *, self_repo: str = "", evidence_url: str = "
     seen: set[str] = set()
     for d in deps:
         repo = CC.norm_gh_repo(d["url"])
-        if not repo or CC.is_lean_infra(repo) or repo.lower() == self_low or repo.lower() in seen:
+        if not repo or CC.is_non_research_infra(repo) or repo.lower() == self_low or repo.lower() in seen:
             continue
         seen.add(repo.lower())
         parsed: dict[str, Any] = {"repo": repo, "url": f"https://github.com/{repo}", "lean_dep": d["name"], "manifest": d["source"]}
@@ -138,7 +138,7 @@ def parse_lake_manifest_entries(
         if not url or CC.is_lean_stdlib_dep(name, url):
             continue
         repo = CC.norm_gh_repo(url)
-        if repo and (CC.is_lean_infra(repo) or repo.lower() == self_low):
+        if repo and (CC.is_non_research_infra(repo) or repo.lower() == self_low):
             continue
         dedup_key = (repo or url).lower()
         if dedup_key in seen:
@@ -358,7 +358,7 @@ def parse_notice_attributions(text: str, filename: str = "NOTICE", *, self_repo:
     seen: set[str] = set()
     for m in CC.GH_URL_RE.finditer(text):
         repo = CC.norm_gh_repo(m[0])
-        if not repo or CC.is_lean_infra(repo) or repo.lower() == self_low or repo.lower() in seen:
+        if not repo or CC.is_non_research_infra(repo) or repo.lower() == self_low or repo.lower() in seen:
             continue
         seen.add(repo.lower())
         parsed: dict[str, Any] = {"repo": repo, "file": filename, "url": f"https://github.com/{repo}"}

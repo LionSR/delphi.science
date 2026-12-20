@@ -81,7 +81,11 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		description: `Papers, preprints, and formal proofs with linked post-publication technical responses, blog critiques, and expert reviews on ${NAME}.`,
 	},
 	disputed: {
-		title: 'Disputed research papers and preprints',
+		title: 'Challenged research papers and preprints',
+		description: `Indexed papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
+	},
+	challenged: {
+		title: 'Challenged research papers and preprints',
 		description: `Indexed papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
 	},
 	formalized: {

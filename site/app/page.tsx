@@ -147,7 +147,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			<FeedTabs view="global" q={q} sort={params.sort ?? ''} />
 			<form action="/" className="search-bar">
 				{feed && <input type="hidden" name="feed" value={feed} />}
-				<input name="q" defaultValue={q} placeholder='Search keywords or filters: spin glass, cat:math.NT, is:disputed' aria-label="Search" />
+				<input name="q" defaultValue={q} placeholder='Search keywords or filters: spin glass, cat:math.NT, is:challenged' aria-label="Search" />
 				<select name="sort" defaultValue={sort} aria-label="Sort">
 					<option value="relevance">Relevance</option>
 					<option value="newest">Newest</option>

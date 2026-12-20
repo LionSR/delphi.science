@@ -115,7 +115,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<span>{date(r.published)}</span>
 					{r.subject ? <code>{String(r.subject)}</code> : null}
 					<RecordBadges record={r} />
-					<span>{tally(r)}</span>
+					<span>{tally(Number(r.citations ?? 0) > 0 ? { ...r, citations: 0 } : r)}</span>
 					{reactions.filter(([k]) => k !== 'up' && k !== 'down').map(([k, n]) => <span key={k}>{k} {n}</span>)}
 				</p>
 			</header>
@@ -130,7 +130,14 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					</p>
 				</section>
 			)}
-			<Vote id={id} reactions={r.reactions} mine={mine?.value} back={back} />
+			<div className="record-actions">
+				{Number(r.citations ?? 0) > 0 && (
+					<a className="cite-metric" href="#citations" title={`Cited by ${r.citations} independent ${Number(r.citations) === 1 ? 'work' : 'works'}`}>
+						Cited <strong>{Number(r.citations).toLocaleString('en')}</strong>
+					</a>
+				)}
+				<Vote id={id} reactions={r.reactions} mine={mine?.value} back={back} />
+			</div>
 			{voters.length > 0 && (
 				<ul className="voters">
 					{voters.map((v) => (
@@ -199,7 +206,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			{r.problem ? <p className="count">To work on this problem privately first, <a href={workOn}>open a private space</a>.</p> : null}
 
 			{(citedBy.length > 0 || cites.length > 0) && (
-				<section className="record-section" aria-label="Citations">
+				<section id="citations" className="record-section" aria-label="Citations">
 					{citedBy.length > 0 && (
 						<>
 							<h2>Cited by ({citedBy.length})</h2>

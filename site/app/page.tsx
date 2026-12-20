@@ -153,10 +153,17 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			</div>}
 			<ol>
 				{res?.results.map((r) => {
-					const from = original(r), tag = source(r.source);
+					const from = original(r), tag = source(r.source), cited = Number(r.citations ?? 0);
 					return (
 					<li key={String(r.id)} className="item">
-						<Vote id={String(r.id)} reactions={r.reactions} mine={mine.get(String(r.id))?.value} back={here} />
+						<div className="item-metrics">
+							{cited > 0 && (
+								<a className="cite-metric" href={`${recordPath(r.id)}#citations`} title={`Cited by ${cited} independent ${cited === 1 ? 'work' : 'works'}`}>
+									Cited <strong>{cited.toLocaleString('en')}</strong>
+								</a>
+							)}
+							<Vote id={String(r.id)} reactions={r.reactions} mine={mine.get(String(r.id))?.value} back={here} />
+						</div>
 						<a className="title" href={recordPath(r.id)}>{tex(r.title)}</a>
 						{Array.isArray(r.authors) && r.authors.length > 0 && <p className="authors">{r.authors.slice(0, 8).join(', ')}</p>}
 						<p className="meta">
@@ -166,7 +173,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							<span>{date(r.published)}</span>
 							{r.subject ? <code>{String(r.subject)}</code> : null}
 							<RecordBadges record={r} />
-							<span>{tally(r)}</span>
+							<span>{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
 						</p>
 					</li>
 					);

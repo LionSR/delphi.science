@@ -177,11 +177,18 @@ li.item.question .answered { color: var(--accent); font-weight: 600; }
 .external::after { content: ' \2197'; }
 .origin { margin: 0.2rem 0 0; color: var(--muted); font-size: var(--small); overflow-wrap: anywhere; }
 
-/* Votes */
+/* Votes & citation metrics */
 .vote { display: inline-flex; gap: 0.3rem; margin: 0.6rem 0 0; }
+.item-metrics { float: right; display: inline-flex; align-items: center; gap: 0.35rem; margin: 0 0 0.3rem 0.8rem; }
+.item-metrics .vote { float: none; margin: 0; }
+.record-actions { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin: 0.6rem 0 0; }
+.record-actions .vote { margin: 0; }
 li.item .vote { float: right; margin: 0 0 0.3rem 0.8rem; }
-.vote button { font-size: var(--small); padding: 0.18rem 0.52rem; }
+.vote button, .cite-metric { font-size: var(--small); line-height: 1.45; padding: 0.18rem 0.55rem; border-radius: var(--radius); font-variant-numeric: tabular-nums; }
 .vote button, .post-votes button { color: var(--muted); }
+.cite-metric { display: inline-flex; align-items: center; gap: 0.28rem; text-decoration: none; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); white-space: nowrap; transition: background-color var(--motion), border-color var(--motion); }
+.cite-metric strong { font-weight: 650; }
+.cite-metric:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 :is(.vote, .post-votes) button[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .voters { list-style: none; margin: 0.5rem 0 0; padding: 0; }
 .voters li { margin: 0.2rem 0; }

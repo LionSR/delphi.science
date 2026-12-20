@@ -1,7 +1,12 @@
 // Active research missions, open reproduction/certification queues, discrepancy ledger, and forum claim lookup.
 import type { Db } from '#lib/db.ts';
 import { FORUM } from '#lib/posts/visibility.ts';
+import { identifierUrl, recordPath } from '#lib/view.ts';
+import prefixes from './prefixes.json' with { type: 'json' };
 import type { ReproductionReport } from './citations.ts';
+
+const KNOWN_PREFIXES = new Set(Object.keys(prefixes.prefixes));
+const BARE_ARXIV_RE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?$/i;
 
 export const MISSION_KINDS = ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] as const;
 export type MissionKind = (typeof MISSION_KINDS)[number];
@@ -48,6 +53,7 @@ export type ReproductionSummary = {
 export type ForumClaim = {
 	id: number;
 	title: string;
+	body?: string;
 	open: boolean;
 	record_id: string;
 };
@@ -76,6 +82,31 @@ export const REPRODUCTION_ORDER_SQL = `
   (rep.compute <> '' OR rep.runtime <> '') DESC,
   rep.updated_at DESC
 `;
+
+/** True when `value` starts with a registered Delphi record prefix (`<prefix>/<suffix>`). */
+export function isDelphiRecordId(value: string): boolean {
+	const idx = value.indexOf('/');
+	return idx > 0 && KNOWN_PREFIXES.has(value.slice(0, idx));
+}
+
+/** Resolves a mission task's `paper` field to either an internal Delphi record path or a valid external URL. */
+export function taskPaperLink(paper: string): { href: string; external: boolean } {
+	const p = paper.trim();
+	if (/^https?:\/\//i.test(p)) return { href: p, external: true };
+	if (isDelphiRecordId(p)) return { href: recordPath(p), external: false };
+	if (/^arxiv:/i.test(p)) return { href: `https://arxiv.org/abs/${p.slice(6).replace(/v\d+$/i, '')}`, external: true };
+	if (BARE_ARXIV_RE.test(p)) return { href: `https://arxiv.org/abs/${p.replace(/v\d+$/i, '')}`, external: true };
+	return { href: identifierUrl(p), external: true };
+}
+
+/** Matches forum topics on a mission to a specific task ID (requires explicit task ID mention in topic title or opening body). */
+export function matchTaskClaims(taskId: string, missionTopics: ForumClaim[]): ForumClaim[] {
+	const needle = taskId.trim().toLowerCase();
+	if (!needle) return [];
+	const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const re = new RegExp(`(?<![a-z0-9_-])${escaped}(?![a-z0-9_-])`, 'i');
+	return missionTopics.filter((t) => re.test(t.title) || (t.body ? re.test(t.body) : false));
+}
 
 /** Builds a pre-filled /forum URL so a contributor can publicly claim or discuss a mission task before running compute. */
 export function claimTaskHref(missionId: string, task: { id: string; title?: string; paper?: string; summary?: string }): string {
@@ -133,11 +164,12 @@ export async function missionIdsIn(db: Db, ids: string[]): Promise<Set<string>> 
 export async function forumClaimsByRecordIds(db: Db, ids: string[]): Promise<Map<string, ForumClaim[]>> {
 	const map = new Map<string, ForumClaim[]>();
 	if (!ids.length) return map;
-	const { rows } = await db.query<{ id: number; title: string; open: boolean; record_id: string }>(
-		`SELECT DISTINCT t.id::int AS id, t.title, (t.accepted_id IS NULL) AS open, m.record_id, t.last_at
+	const { rows } = await db.query<{ id: number; title: string; body: string; open: boolean; record_id: string }>(
+		`SELECT DISTINCT t.id::int AS id, t.title, left(coalesce(q.body, ''), 1200) AS body, (t.accepted_id IS NULL) AS open, m.record_id, t.last_at
 		 FROM open_index.mentions m
 		 JOIN open_index.comments c ON c.id = m.comment_id
 		 JOIN open_index.topics t ON t.id = c.topic_id
+		 LEFT JOIN open_index.comments q ON q.topic_id = t.id AND q.parent_id IS NULL
 		 WHERE t.space_id = $2 AND m.record_id = ANY($1)
 		 ORDER BY t.last_at DESC, id DESC
 		 LIMIT 200`,
@@ -145,7 +177,7 @@ export async function forumClaimsByRecordIds(db: Db, ids: string[]): Promise<Map
 	);
 	for (const r of rows) {
 		const list = map.get(r.record_id) ?? [];
-		if (!list.some((x) => x.id === r.id)) list.push({ id: Number(r.id), title: r.title, open: Boolean(r.open), record_id: r.record_id });
+		if (!list.some((x) => x.id === r.id)) list.push({ id: Number(r.id), title: r.title, body: r.body, open: Boolean(r.open), record_id: r.record_id });
 		map.set(r.record_id, list);
 	}
 	return map;
@@ -245,24 +277,14 @@ export async function listMissions(
 		});
 	}
 
-	const mentionIds = new Set<string>();
-	for (const m of missionRows) {
-		mentionIds.add(m.id);
-		for (const q of m.mission?.queue ?? []) if (q.includes('/')) mentionIds.add(q);
-		for (const t of m.mission?.tasks ?? []) if (t.paper?.includes('/')) mentionIds.add(t.paper);
-	}
-	const claims = await forumClaimsByRecordIds(db, [...mentionIds]);
+	const missionRecordIds = missionRows.map((m) => m.id);
+	const claims = await forumClaimsByRecordIds(db, missionRecordIds);
 
 	const missions: MissionListing[] = missionRows.map((row) => {
 		const missionTopics = claims.get(row.id) ?? [];
 		const taskClaims: Record<string, ForumClaim[]> = {};
 		for (const t of row.mission?.tasks ?? []) {
-			const matched: ForumClaim[] = [];
-			if (t.paper && claims.has(t.paper)) matched.push(...(claims.get(t.paper) ?? []));
-			const idLow = t.id.toLowerCase();
-			for (const mt of missionTopics) {
-				if (mt.title.toLowerCase().includes(idLow) && !matched.some((x) => x.id === mt.id)) matched.push(mt);
-			}
+			const matched = matchTaskClaims(t.id, missionTopics);
 			if (matched.length) taskClaims[t.id] = matched;
 		}
 		return {
@@ -276,8 +298,10 @@ export async function listMissions(
 			citations: Number(row.citations ?? 0),
 			mission: row.mission ?? {},
 			reproductions: byLib.get(row.id) ?? { ...EMPTY_SUMMARY },
-			forum_topics: missionTopics,
-			task_claims: taskClaims,
+			forum_topics: missionTopics.map(({ body: _body, ...rest }) => rest),
+			task_claims: Object.fromEntries(
+				Object.entries(taskClaims).map(([k, list]) => [k, list.map(({ body: _body, ...rest }) => rest)]),
+			),
 		};
 	});
 

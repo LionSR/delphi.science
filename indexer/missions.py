@@ -54,6 +54,13 @@ def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
                 val = _clean(raw[sk], lim)
                 break
         if val:
+            if k == "paper":
+                if aid := _paper_arxiv_id(val):
+                    val = f"arxiv/{aid}"
+                elif val.lower().startswith("doi:"):
+                    cand, _, _ = CC.canonical_target(doi=val[4:].strip(), raw_text=val)
+                    if cand:
+                        val = cand
             out[k] = val
     return out
 
@@ -282,7 +289,17 @@ def parse_benchmark_paper_yaml(
     if len(tail) >= 3:
         page_keys.add(tail)
     page_map = {k: list(dict.fromkeys(arxiv_ids)) for k in page_keys if arxiv_ids}
-    return reports, refs, page_map
+    # Deduplicate references across all manifest/benchmark files and assign sequential repository-wide ref_index values.
+    dedup_refs: list[dict[str, Any]] = []
+    seen_ref: set[tuple[str, str]] = set()
+    for r in refs:
+        rk = ((r.get("target_id") or r.get("target_url") or r.get("raw_text", "")[:120]).lower(), r.get("relation") or "reproduces")
+        if not rk[0] or rk in seen_ref:
+            continue
+        seen_ref.add(rk)
+        dedup_refs.append({**r, "ref_index": len(dedup_refs)})
+
+    return reports, dedup_refs, page_map
 
 
 def parse_benchmark_queue_yaml(
@@ -616,4 +633,14 @@ def discover_repo_reproductions(
                         if v not in page_map[k]:
                             page_map[k].append(v)
 
-    return reports, refs, page_map
+    # Deduplicate references across all manifest/benchmark files and assign sequential repository-wide ref_index values.
+    dedup_refs: list[dict[str, Any]] = []
+    seen_ref: set[tuple[str, str]] = set()
+    for r in refs:
+        rk = ((r.get("target_id") or r.get("target_url") or r.get("raw_text", "")[:120]).lower(), r.get("relation") or "reproduces")
+        if not rk[0] or rk in seen_ref:
+            continue
+        seen_ref.add(rk)
+        dedup_refs.append({**r, "ref_index": len(dedup_refs)})
+
+    return reports, dedup_refs, page_map

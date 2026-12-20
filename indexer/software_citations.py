@@ -138,11 +138,20 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
     else:
         rows = c.execute(
             """
-            SELECT id, source, url, record
-            FROM open_index.records
-            WHERE source = ANY(%s) AND NOT gone
-              AND (record ? 'mission' OR coalesce(record->>'reproduction_manifest', '') <> '' OR agent_ready)
-            ORDER BY published DESC NULLS LAST, id
+            SELECT r.id, r.source, r.url, r.record
+            FROM open_index.records r
+            LEFT JOIN (
+              SELECT source_record_id, max(updated_at) AS last_synced
+              FROM open_index.reproductions
+              WHERE source_record_id IS NOT NULL
+              GROUP BY 1
+            ) rs ON rs.source_record_id = r.id
+            WHERE r.source = ANY(%s) AND NOT r.gone
+              AND (r.record ? 'mission' OR coalesce(r.record->>'reproduction_manifest', '') <> '' OR r.agent_ready)
+            ORDER BY (r.record ? 'mission' OR coalesce(r.record->>'reproduction_manifest', '') <> '') DESC,
+                     rs.last_synced ASC NULLS FIRST,
+                     md5(r.id || current_date::text),
+                     r.id
             LIMIT %s
             """,
             [sources, limit],
@@ -227,7 +236,9 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
                         """
                         UPDATE open_index.entries
                         SET entry = entry || jsonb_build_object('mission', %s::jsonb)
-                                    || CASE WHEN %s <> '' THEN jsonb_build_object('reproduction_manifest', %s) ELSE '{}'::jsonb END
+                                    || CASE WHEN %s <> '' THEN jsonb_build_object('reproduction_manifest', %s) ELSE '{}'::jsonb END,
+                            version = version + 1,
+                            updated_at = now()
                         WHERE id = %s
                         """,
                         [Jsonb(mission), manifest_file, manifest_file, rid],
@@ -261,8 +272,35 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
                     )
 
         if refs:
-            _, nc = C.upsert_batch(refs, resolver, args.dry_run)
-            synced_edges += nc
+            cinfo = resolver.by_id.get(rid) or {}
+            pub = cinfo.get("published")
+            cited_at = pub.isoformat() if hasattr(pub, "isoformat") else (pub or None)
+            cit_rows: list[dict[str, Any]] = []
+            seen_cits: set[tuple[str, str]] = set()
+            for r in refs:
+                resolved_id, _, conf = resolver.resolve_one(r)
+                if not resolved_id or resolved_id == rid:
+                    continue
+                ck = (resolved_id, r["relation"])
+                if ck in seen_cits:
+                    continue
+                seen_cits.add(ck)
+                cit_rows.append({
+                    "citing_key": rid,
+                    "citing_id": rid,
+                    "citing_source": cinfo.get("source") or rid.split("/", 1)[0],
+                    "cited_id": resolved_id,
+                    "relation": r["relation"],
+                    "same_group": resolver.same_group(rid, resolved_id),
+                    "eligible": True,
+                    "evidence_url": str(r.get("evidence_url") or (r.get("parsed") or {}).get("evidence_url") or ""),
+                    "extractor": r["extractor"],
+                    "confidence": conf,
+                    "context": "",
+                    "cited_at": cited_at,
+                })
+            # Upsert citation edges directly so syncing reproductions never overwrites normal extractor record_references indexes.
+            synced_edges += CC.upsert_citations(cit_rows, mode="enrich", dry_run=args.dry_run)
 
     mode = "[dry-run] " if args.dry_run else ""
     print(f"{mode}Synced {synced_missions} missions, {synced_reps} reproductions, {synced_edges} citation edges ({indexed_targets} new arXiv targets).")

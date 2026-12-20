@@ -38,14 +38,15 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 	const [alternate, setAlternate] = useState<Draft>();
 	const [ready, setReady] = useState(false);
 	const [saved, setSaved] = useState(false);
-	// A space's new-topic draft is its own; the forum's keeps the key it always had.
-	const formKey = `${kind}:${record ?? topic ?? (space ? `new@${space}` : 'new')}:${parent ?? 'root'}${section && section !== 'general' ? `:${section}` : ''}`;
+	// A space's new-topic draft is its own; prefilled claim links use a scoped key so they never clobber an existing forum draft and preserve edits on refresh.
+	const prefillKey = defaultTitle || defaultBody ? `:prefill:${(defaultTitle || defaultBody || '').slice(0, 80)}` : '';
+	const formKey = `${kind}:${record ?? topic ?? (space ? `new@${space}` : 'new')}:${parent ?? 'root'}${section && section !== 'general' ? `:${section}` : ''}${prefillKey}`;
 	const login = `/auth/github?next=${encodeURIComponent(back)}`;
 	useEffect(() => {
 		const restored = stored(() => restoreDraft(sessionStorage, formKey, owner));
-		if (restored && !(defaultTitle || defaultBody)) { setDraft(restored.draft); setAlternate(restored.alternate); }
+		if (restored) { setDraft(restored.draft); setAlternate(restored.alternate); }
 		setReady(true);
-	}, [formKey, owner, defaultTitle, defaultBody]);
+	}, [formKey, owner]);
 	useEffect(() => {
 		if (!ready) return;
 		setSaved(stored(() => saveDraft(sessionStorage, formKey, owner, draft)) ?? false);

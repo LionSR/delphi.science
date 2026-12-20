@@ -64,15 +64,12 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
 	const mission = r.mission as MissionData | undefined;
-	const taskPaperIds = [...new Set([
-		...(mission?.tasks ?? []).map((t) => t.paper).filter((p): p is string => Boolean(p && p.includes('/'))),
-		...(mission?.queue ?? []).filter((q) => q.includes('/')),
-	])];
-	// The reader's own spaces that name this record, plus forum claims on any mission target papers.
-	const [spaces, taskClaims] = await Promise.all([
+	// The reader's own spaces that name this record, plus forum threads (with opening bodies) naming this mission for task claim matching.
+	const [spaces, missionClaimsMap] = await Promise.all([
 		who ? spacesOn(d, who.login, id) : Promise.resolve([]),
-		taskPaperIds.length ? forumClaimsByRecordIds(d, taskPaperIds) : Promise.resolve(new Map()),
+		mission?.tasks?.length ? forumClaimsByRecordIds(d, [id]) : Promise.resolve(new Map()),
 	]);
+	const missionTopics = missionClaimsMap.get(id) ?? [];
 	const reproSummary = reproductions.length ? {
 		total: reproductions.length,
 		reproduced: reproductions.filter((x) => x.outcome === 'reproduced').length,
@@ -237,7 +234,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			)}
 			{r.problem ? <p className="count">To work on this problem privately first, <a href={workOn}>open a private space</a>.</p> : null}
 
-			<RecordMissionSection id={id} record={r} libRepros={libRepros} forumTopics={asked} taskClaims={taskClaims} />
+			<RecordMissionSection id={id} record={r} libRepros={libRepros} missionTopics={missionTopics} />
 			<RecordReproductionsSection reproductions={reproductions} />
 			<RecordCitationsSection id={id} back={back} citData={citData} />
 

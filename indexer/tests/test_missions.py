@@ -167,6 +167,25 @@ class TestMissions(unittest.TestCase):
         self.assertEqual(mission["tasks"][1]["url"], "https://github.com/LionSR/CertifiedGaps/blob/main/code/models/lean_seeds/README.md")
         self.assertEqual(mission["stats"], {"open_tasks": 3, "completed": 2, "families": 2})
 
+    def test_discover_repo_reproductions_assigns_noncolliding_ref_indexes_across_files(self) -> None:
+        files = {
+            "docs/benchmarks/cat_a/paper1.yml": "papers:\n  - arxiv: 1707.05902\n    tags: [full]\n    comparison: Fig. 1\n",
+            "docs/benchmarks/cat_b/paper2.yml": "papers:\n  - arxiv: 1305.4577\n    tags: [partial]\n    comparison: Table I\n",
+        }
+        reps, refs, _ = M.discover_repo_reproductions(
+            "github/LionSR__gaussianx",
+            "LionSR/gaussianx",
+            "main",
+            {"docs"},
+            lambda p: files.get(p),
+            list_benchmark_ymls=lambda: list(files.keys()),
+        )
+        self.assertEqual([r["target_id"] for r in reps], ["arxiv/1707.05902", "arxiv/1305.4577"])
+        self.assertEqual([r["ref_index"] for r in refs], [0, 1])
+
+        m = M.parse_mission_manifest("tasks:\n  - id: t1\n    arxiv: 1707.05902v1\n  - id: t2\n    paper: doi:10.1000/abc\n")
+        self.assertEqual([t["paper"] for t in m["tasks"]], ["arxiv/1707.05902", "doi/10.1000__abc"])
+
 
 if __name__ == "__main__":
     unittest.main()

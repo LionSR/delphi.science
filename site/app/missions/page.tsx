@@ -1,9 +1,9 @@
 // /missions: open reproduction, certification, and formalization queues plus the cross-literature discrepancy ledger.
 import { db } from '#lib/db.ts';
 import { CopyBlock } from '#app/copy-block.tsx';
-import { claimTaskHref, listMissions, MISSION_KINDS, type MissionListing } from '#lib/records/missions.ts';
+import { claimTaskHref, listMissions, MISSION_KINDS, taskPaperLink, type MissionListing } from '#lib/records/missions.ts';
 import { REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
-import { identifierUrl, NAME, recordPath, SITE, tex } from '#lib/view.ts';
+import { NAME, recordPath, SITE, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -149,11 +149,14 @@ export default async function MissionsPage({
 																{t.group ? <div>{tex(t.group)}</div> : null}
 															</td>
 															<td>
-																{t.paper ? (
-																	<div>
-																		<a href={t.paper.includes('/') ? recordPath(t.paper) : identifierUrl(t.paper)}><code>{t.paper}</code></a>
-																	</div>
-																) : null}
+																{t.paper ? (() => {
+																	const link = taskPaperLink(t.paper);
+																	return (
+																		<div>
+																			<a href={link.href} className={link.external ? 'external' : undefined} rel={link.external ? 'external' : undefined}><code>{t.paper}</code></a>
+																		</div>
+																	);
+																})() : null}
 																{t.summary ? <span>{tex(t.summary)}</span> : '—'}
 															</td>
 															<td>

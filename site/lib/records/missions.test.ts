@@ -6,7 +6,7 @@ import { migratedDb } from '#lib/testing.ts';
 import { load, type Item } from './load.ts';
 import { QUERY_HELP, search } from './query.ts';
 import { citationsOf } from './citations.ts';
-import { claimTaskHref, forumClaimsByRecordIds, listMissions, missionIdsIn, reproductionSummaryByIds } from './missions.ts';
+import { claimTaskHref, forumClaimsByRecordIds, listMissions, missionIdsIn, reproductionSummaryByIds, taskPaperLink } from './missions.ts';
 import { startTopic } from '#lib/posts/forum.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
 
@@ -31,6 +31,7 @@ const FIXTURE: Item[] = [
 			tasks: [
 				{ id: 'polaron-linewidths', title: 'Polaron linewidths Fig. 5', paper: 'arxiv/1707.05902', kind: 'source', group: 'Electron-phonon', summary: 'Check window and damping.' },
 				{ id: 'kraus-table1-rerun', title: 'Hubbard Table I rerun', paper: 'arxiv/1305.4577', kind: 'compute', group: 'Resolution', summary: 'Run extra fixed-N starts.' },
+				{ id: 'kraus-fig2-check', title: 'Hubbard Fig. 2 check', paper: 'arxiv/1305.4577', kind: 'compute', group: 'Resolution', summary: 'Separate task on same paper.' },
 			],
 			stats: { open_tasks: 46, completed: 45, discrepancies: 8 },
 		},
@@ -99,6 +100,17 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			},
 			yes,
 		);
+		// Unrelated paper discussion mentioning arxiv/1707.05902 without naming any mission task must not claim polaron-linewidths.
+		await startTopic(
+			db,
+			{ login: 'bob', agent: '' },
+			{
+				title: 'Question about phonon convention in arxiv/1707.05902',
+				body: 'Comparing sign conventions in arxiv/1707.05902.',
+				section: 'general',
+			},
+			yes,
+		);
 	});
 
 	test('is:mission, is:reproduced, is:discrepancy filters and QUERY_HELP length cap', async () => {
@@ -125,7 +137,16 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.ok(gx);
 		assert.equal(gx.reproductions.total, 2);
 		assert.equal(gx.reproductions.discrepancy, 1);
+		// Only the explicitly claimed task is marked in progress; a sibling task on the same paper and an unrelated paper thread stay unclaimed.
 		assert.equal(gx.task_claims['kraus-table1-rerun']?.length, 1);
+		assert.equal(gx.task_claims['kraus-fig2-check'], undefined);
+		assert.equal(gx.task_claims['polaron-linewidths'], undefined);
+
+		// taskPaperLink distinguishes Delphi record IDs from external DOIs, bare arXiv IDs, and URLs.
+		assert.deepEqual(taskPaperLink('arxiv/1707.05902'), { href: '/r/arxiv/1707.05902', external: false });
+		assert.deepEqual(taskPaperLink('doi:10.1000/example'), { href: 'https://doi.org/10.1000/example', external: true });
+		assert.deepEqual(taskPaperLink('1707.05902v1'), { href: 'https://arxiv.org/abs/1707.05902', external: true });
+		assert.deepEqual(taskPaperLink('https://example.org/paper'), { href: 'https://example.org/paper', external: true });
 
 		const certs = await listMissions(db, { kind: 'certification' });
 		assert.deepEqual(certs.missions.map((m) => m.id), ['app/APP-261217-0000']);

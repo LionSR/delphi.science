@@ -6,9 +6,9 @@ import {
 	externalCitingLabel, externalCitingUrl, isAiResearchSource, shortAuthors,
 	type OutgoingCitation, type RecordCitations, type ReproductionReport,
 } from '#lib/records/citations.ts';
-import { claimTaskHref, type ForumClaim, type MissionData } from '#lib/records/missions.ts';
+import { claimTaskHref, matchTaskClaims, taskPaperLink, type ForumClaim, type MissionData } from '#lib/records/missions.ts';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
-import { date, identifierUrl, recordPath, SITE, source, tex } from '#lib/view.ts';
+import { date, recordPath, SITE, source, tex } from '#lib/view.ts';
 
 /** Compact inline bar listing AI / formal / research-software works cited by a non-AI paper. */
 export function CitesAiInline({ recordSource, cites }: { recordSource: string; cites: OutgoingCitation[] }) {
@@ -75,14 +75,12 @@ export function RecordMissionSection({
 	id,
 	record,
 	libRepros,
-	forumTopics = [],
-	taskClaims = new Map(),
+	missionTopics = [],
 }: {
 	id: string;
 	record: Record<string, unknown>;
 	libRepros: ReproductionReport[];
-	forumTopics?: { id: number; title: string; open: boolean }[];
-	taskClaims?: Map<string, ForumClaim[]>;
+	missionTopics?: ForumClaim[];
 }) {
 	const mission = record.mission as MissionData | undefined;
 	const showRunner = Boolean(
@@ -123,9 +121,10 @@ export function RecordMissionSection({
 			{tasks.length === 0 && mission?.queue && mission.queue.length > 0 && (
 				<p className="meta">
 					<span>Open queue</span>
-					{mission.queue.slice(0, 15).map((q) => (
-						<a key={q} href={q.includes('/') ? recordPath(q) : identifierUrl(q)}><code>{q}</code></a>
-					))}
+					{mission.queue.slice(0, 15).map((q) => {
+						const link = taskPaperLink(q);
+						return <a key={q} href={link.href} className={link.external ? 'external' : undefined} rel={link.external ? 'external' : undefined}><code>{q}</code></a>;
+					})}
 				</p>
 			)}
 			{showRunner && (
@@ -143,12 +142,8 @@ export function RecordMissionSection({
 						</thead>
 						<tbody>
 							{tasks.slice(0, 30).map((t) => {
-								const matched: { id: number; title: string; open: boolean }[] = [];
-								if (t.paper && taskClaims.has(t.paper)) matched.push(...(taskClaims.get(t.paper) ?? []));
-								const idLow = t.id.toLowerCase();
-								for (const ft of forumTopics) {
-									if (ft.title.toLowerCase().includes(idLow) && !matched.some((x) => x.id === ft.id)) matched.push(ft);
-								}
+								const matched = matchTaskClaims(t.id, missionTopics);
+								const paperLink = t.paper ? taskPaperLink(t.paper) : null;
 								return (
 									<tr key={t.id}>
 										<td>
@@ -160,7 +155,7 @@ export function RecordMissionSection({
 											{t.group ? <div>{tex(t.group)}</div> : null}
 										</td>
 										<td>
-											{t.paper ? <div><a href={t.paper.includes('/') ? recordPath(t.paper) : identifierUrl(t.paper)}><code>{t.paper}</code></a></div> : null}
+											{paperLink ? <div><a href={paperLink.href} className={paperLink.external ? 'external' : undefined} rel={paperLink.external ? 'external' : undefined}><code>{t.paper}</code></a></div> : null}
 											{t.summary ? <span>{tex(t.summary)}</span> : '—'}
 										</td>
 										<td>

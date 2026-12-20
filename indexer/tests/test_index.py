@@ -565,6 +565,31 @@ class FormalizationDates(unittest.TestCase):
         self.assertEqual((rec["published"], rec["updated"]), ("2026-11-30", "2026-12-02"))
 
 
+class FetchResilience(unittest.TestCase):
+    def test_youtube_boilerplate_is_stripped_and_short_description_used(self) -> None:
+        html_german = (
+            '<html><head><meta name="description" content="Auf YouTube findest du die angesagtesten Videos und Tracks."></head>'
+            '<body>"publishDate":"2026-12-05"</body></html>'
+        )
+        oembed = {"title": "PACT Seminar", "author_name": "Nutan Limaye"}
+        with patch.object(S, "get", return_value=html_german.encode()), patch.object(S, "get_json", return_value=oembed):
+            link = S.discussion_link("https://youtu.be/5kNVdGQa7pI")
+        self.assertEqual((link["title"], link["author"], link["date"]), ("PACT Seminar", "Nutan Limaye", "2026-12-05"))
+        self.assertNotIn("text", link)
+
+        html_desc = (
+            '<html><head><meta name="description" content="Enjoy the videos and music you love"></head>'
+            '<body>"publishDate":"2026-12-05","shortDescription":"Lecture on VP != VNP by Srikanth Srinivasan."</body></html>'
+        )
+        with patch.object(S, "get", return_value=html_desc.encode()), patch.object(S, "get_json", return_value=oembed):
+            link2 = S.discussion_link("https://youtu.be/5kNVdGQa7pI")
+        self.assertEqual(link2["text"], "Lecture on VP != VNP by Srikanth Srinivasan.")
+
+    def test_stackexchange_includes_crypto_and_quantumcomputing(self) -> None:
+        self.assertEqual(S.STACKEXCHANGE["crypto.stackexchange.com"], "crypto")
+        self.assertEqual(S.STACKEXCHANGE["quantumcomputing.stackexchange.com"], "quantumcomputing")
+
+
 class YangMillsGroup(unittest.TestCase):
     INDEX = ("# Gauge-theory submissions\n\n## OpenAI submissions\n\n| Date received | Original submission | Summary or group assessment |\n|---|---|---|\n"
              "| 21–26 October 2026 | [October informal manuscript](https://github.com/yang-mills-group/Informal) | Covers all three |\n"

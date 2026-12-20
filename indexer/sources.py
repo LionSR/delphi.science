@@ -79,13 +79,13 @@ def get(url: str, *, accept: str | None = None, cache: bool = True, max_age: flo
                     raise SourceError(f"timed out reading {url}") from None
                 time.sleep(5)
             except urllib.error.HTTPError as e:
-                if e.code != 429 or attempt == 2:
+                if e.code not in (429, 503) or attempt == 2:
                     raise
-                delay = int(e.headers.get("Retry-After") or 20)
+                delay = int(e.headers.get("Retry-After") or (3 if e.code == 503 else 20))
                 # OpenAlex sends a day-long Retry-After once the shared free budget is spent.
                 if host == "api.openalex.org" and delay > 60:
                     raise
-                time.sleep(delay)  # rate limited: wait as long as Retry-After says, once
+                time.sleep(delay)  # rate limited or transient 503: wait once and retry
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):
             raise NotFound(url) from None
@@ -231,20 +231,44 @@ def passage(page: str, fragment: str) -> tuple[str, str]:
 
 
 YOUTUBE_HOSTS = {"www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"}
+YOUTUBE_BOILERPLATE = re.compile(
+    r"^(?:Enjoy the videos and music you love|Auf YouTube findest du die angesagtesten Videos|"
+    r"Profitez des vidéos et de la musique|Disfruta de los videos y la música|"
+    r"Share your videos with friends)",
+    re.I,
+)
 
 
 def youtube(url: str, page: str) -> dict[str, str]:
-    """A talk on YouTube: the channel as author (oEmbed), the upload date from the page."""
+    """A talk on YouTube: the channel as author (oEmbed), the upload date and description from the page."""
     try:
         data = get_json("https://www.youtube.com/oembed?" + urllib.parse.urlencode({"url": url, "format": "json"}), cache=False)
     except (NotFound, SourceError):
         return {}
     when = re.search(r'"publishDate":"(\d{4}-\d{2}-\d{2})', page)
-    return {"title": clean(data.get("title")), "author": clean(data.get("author_name")), "date": when[1] if when else ""}
+    desc = ""
+    if m := re.search(r'"shortDescription":"((?:\\.|[^"\\])*)"', page):
+        try:
+            raw_desc = clean(json.loads(f'"{m[1]}"'))
+            if raw_desc and not YOUTUBE_BOILERPLATE.search(raw_desc):
+                desc = trim(raw_desc, LINK_CHARS)
+        except json.JSONDecodeError:
+            pass
+    out = {"title": clean(data.get("title")), "author": clean(data.get("author_name")), "date": when[1] if when else ""}
+    if desc:
+        out["text"] = desc
+    return out
 
 
-STACKEXCHANGE = {"mathoverflow.net": "mathoverflow", "math.stackexchange.com": "math", "cstheory.stackexchange.com": "cstheory",
-                 "physics.stackexchange.com": "physics"}
+STACKEXCHANGE = {
+    "mathoverflow.net": "mathoverflow",
+    "math.stackexchange.com": "math",
+    "cstheory.stackexchange.com": "cstheory",
+    "physics.stackexchange.com": "physics",
+    "crypto.stackexchange.com": "crypto",
+    "quantumcomputing.stackexchange.com": "quantumcomputing",
+    "astronomy.stackexchange.com": "astronomy",
+}
 # An answer: /a/<id>, /answers/<id>, or /questions/<question id>/<slug>/<answer id>, the link Stack Exchange shares.
 SE_ANSWER = re.compile(r"/(?:a|answers)/(\d+)|/questions/\d+/[^/?#]+/(\d+)")
 SE_QUESTION = re.compile(r"/questions/(\d+)")
@@ -319,12 +343,15 @@ def web_link(url: str, parts: urllib.parse.SplitResult, host: str) -> dict[str, 
     one = m.one
     extra = youtube(url, page) if host in YOUTUBE_HOSTS else stackexchange(host, url) if host in STACKEXCHANGE else {}
     author = who or page_author(m)
+    text = quoted or extra.get("text") or trim(one("og:description") or one("description") or m.p, LINK_CHARS)
+    if host in YOUTUBE_HOSTS and YOUTUBE_BOILERPLATE.search(text or ""):
+        text = ""
     return {
         "kind": "web", "url": url,
         "title": extra.get("title") or clean(one("citation_title") or one("og:title") or m.title or m.h1),
         "site": clean(one("og:site_name")) or host.removeprefix("www."),
         "author": extra.get("author") or ("" if "://" in author else author),
-        "text": quoted or extra.get("text") or trim(one("og:description") or one("description") or m.p, LINK_CHARS),
+        "text": text,
         "date": extra.get("date") or iso_date(one("article:published_time") or one("citation_publication_date") or one("citation_date")
                                               or one("citation_online_date") or one("date") or one("article:modified_time")),
     }

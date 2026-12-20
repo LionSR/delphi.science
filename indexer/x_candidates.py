@@ -37,8 +37,9 @@ DEFAULT_XAI_MODEL = "grok-4-1-fast-non-reasoning"
 NOT_RETWEETS = " -is:retweet"
 # (query, records it is about); with an empty list, each post's links identify the record.
 QUERIES: list[tuple[str, list[str]]] = [
-    ('url:"github.com/openai/math" OR url:"mathcommunity.github.io/oai-math-revised" OR url:"math.mit.edu/~drew"', []),
+    ('url:"github.com/openai/math" OR url:"mathcommunity.github.io/oai-math-revised" OR url:"math.mit.edu/~drew" OR url:"serfatysylvia.github.io/AI-proofs-commentary"', []),
     ('url:"github.com/anthropics" OR url:"anthropic.com/research" OR url:"hexagonmath.org" OR url:"palomar-registry.org"', []),
+    ('url:"github.com/google-deepmind/formal-papers" OR url:"github.com/google-deepmind/superhuman" OR url:"cogentic_research_papers"', []),
     ('"Exponential Time Hypothesis" OR "ETH is false" OR "refutation of ETH"',
      ["openai-math/The-Exponential-Time-Hypothesis-is-False", "lean/anthropics__formal-math__eth"]),
     ('("local smoothing" OR "Kakeya conjecture") (OpenAI OR proof)', ["openai-math/Local-smoothing-for-the-Euclidean-wave-equation"]),
@@ -52,8 +53,17 @@ QUERIES: list[tuple[str, list[str]]] = [
     ('(3SUM OR APSP) (Claude OR Anthropic OR subquadratic OR subcubic)', ["lean/anthropics__formal-math__3sum-apsp"]),
     ('("zeta zeros" OR "critical line") (Claude OR Anthropic)', ["anthropic-science/riemann-zeta", "lean/anthropics__formal-math__zeta23"]),
     ('("nine loops" OR "nine-loop" OR "9-loop") (amplitude OR Claude)', ["anthropic-science/yes-claude-can-do-nine-loops"]),
-    ('"Navier-Stokes" (OpenAI OR blowup OR "blow-up")', ["web/openai-navier-stokes"]),
+    ('"Navier-Stokes" (OpenAI OR blowup OR "blow-up")', ["web/openai-navier-stokes", "github/openai__NavierStokesAndEuler"]),
     ('"Haldane gap" (OpenAI OR proof)', ["openai-math/The-periodic-spin-one-Haldane-gap"]),
+    ('("Cohen-Lenstra" OR "5-torsion" OR "3-torsion") (DeepMind OR Pagano OR Cogentic OR Bhargava)',
+     ["cogentic/cohen_lenstra__average_5_torsion", "cogentic/cohen_lenstra__second_moment_3_torsion"]),
+    ('("formal-papers" OR "PaperLib") (DeepMind OR Lean)', ["github/google-deepmind__formal-papers"]),
+    ('("Fable 5.2" OR "Hawking-Page" OR "spinless modular bootstrap") (Anthropic OR Claude)',
+     ["anthropic-science/claude-black-hole-physics", "hexagon/2611.00174", "hexagon/2611.00175"]),
+    ('("exotic four-sphere" OR "exotic 4-sphere") (OpenAI OR Khovanov OR Lean)',
+     ["openai-math/Exotic-four-spheres-detected-by-Khovanov-homology", "openai-math/Polynomial-monopole-degrees-and-infinitely-many-exotic-four-spheres"]),
+    ('("MIP*=RE" OR "MIP* = RE") (Lean OR Vidick OR channel capacity)',
+     ["palomar/PALOMAR-2026-10-09-000012", "github/LionSR__MIPStarRE"]),
 ]
 # Words in a bio that suggest a researcher; the reviewer still decides, as the README asks.
 RESEARCHER = re.compile(r"\b(prof(essor)?\.?|mathematician|physicist|computer scientist|theorist|ph\.?d|postdoc|lecturer|faculty|"
@@ -69,6 +79,7 @@ SOURCE_QUALIFIERS = {
     "hexagon": "(Hexagon OR hexagonmath OR Lean)",
     "palomar": "(Palomar OR palomar-registry OR Lean)",
     "web": "(proof OR Lean OR OpenAI OR Claude)",
+    "github": "(Lean OR formalization OR PaperLib OR formal-papers OR OpenAI OR DeepMind)",
 }
 STATUS_URL = re.compile(r"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/[^/\s\"'<>)]+/status/(\d+)")
 HANDLE_FROM_URL = re.compile(r"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]+)/status/\d+")

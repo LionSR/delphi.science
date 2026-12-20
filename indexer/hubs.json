@@ -1,0 +1,47 @@
+{
+  "about": "Non-RSS academic commentary hubs, expository repositories, and Fediverse (Mathstodon) researcher accounts polled by candidates.py. Add only hubs and accounts run by identified researchers or research working groups.",
+  "hubs": [
+    {
+      "name": "Andrew Sutherland (MIT)",
+      "kind": "html-index",
+      "url": "https://math.mit.edu/~drew/",
+      "author": "Andrew Sutherland",
+      "line_filter": "Verification of"
+    },
+    {
+      "name": "Sylvia Serfaty Commentary Hub",
+      "kind": "html-index",
+      "url": "https://serfatysylvia.github.io/AI-proofs-commentary/",
+      "repo": "serfatysylvia/AI-proofs-commentary",
+      "href_pattern": "\\.html$",
+      "exclude_hrefs": ["index.html"]
+    },
+    {
+      "name": "Lance Fortnow (AI-Papers)",
+      "kind": "github-repo",
+      "repo": "fortnow/AI-Papers",
+      "author": "Lance Fortnow",
+      "path_pattern": "(?:\\.md|\\.pdf|\\.tex)$"
+    },
+    {
+      "name": "Yang–Mills Group Assessments",
+      "kind": "github-repo",
+      "repo": "yang-mills-group/submissions",
+      "author": "Yang–Mills Group",
+      "path_pattern": "(?:\\.md|\\.pdf)$"
+    }
+  ],
+  "fediverse": [
+    { "name": "Terence Tao", "feed": "https://mathstodon.xyz/@tao.rss", "author": "Terence Tao" },
+    { "name": "John C. Baez", "feed": "https://mathstodon.xyz/@johncarlosbaez.rss", "author": "John C. Baez" },
+    { "name": "David Roberts", "feed": "https://mathstodon.xyz/@highergeometer.rss", "author": "David Roberts" },
+    { "name": "Greg Egan", "feed": "https://mathstodon.xyz/@gregeganSF.rss", "author": "Greg Egan" },
+    { "name": "Timothy Gowers", "feed": "https://mathstodon.xyz/@wtgowers.rss", "author": "Timothy Gowers" },
+    { "name": "David Eppstein", "feed": "https://mathstodon.xyz/@11011110.rss", "author": "David Eppstein" },
+    { "name": "Antoine Chambert-Loir", "feed": "https://mathstodon.xyz/@antoinechambertloir.rss", "author": "Antoine Chambert-Loir" },
+    { "name": "Andrej Bauer", "feed": "https://mathstodon.xyz/@andrejbauer.rss", "author": "Andrej Bauer" },
+    { "name": "Martín Escardó", "feed": "https://mathstodon.xyz/@MartinEscardo.rss", "author": "Martín Escardó" },
+    { "name": "Michael Kinyon", "feed": "https://mathstodon.xyz/@ProfKinyon.rss", "author": "Michael Kinyon" },
+    { "name": "Dima Pasechnik", "feed": "https://mathstodon.xyz/@dimpase.rss", "author": "Dima Pasechnik" }
+  ]
+}

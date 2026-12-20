@@ -46,11 +46,16 @@ LABS: dict[str, tuple[str, ...]] = {
     "Anthropic": ("anthropic-science", "lean"),
     "Claude": ("anthropic-science", "lean"),
     "Cogentic": ("cogentic",),
+    "DeepMind": ("cogentic", "github", "lean"),
+    "Gemini": ("cogentic", "github", "lean"),
+    "Aletheia": ("cogentic", "github"),
+    "PaperLib": ("github",),
+    "Axiom": ("github", "lean"),
     "Hexagon": ("hexagon",),
     "Palomar": ("palomar",),
 }
-# arXiv's abs: search is case-insensitive, so generic words like "hexagon" or "palomar" would flood its 500-paper cap.
-ARXIV_LABS = ("OpenAI", "GPT", "Anthropic", "Claude", "Cogentic")
+# arXiv's abs: search is case-insensitive, so generic words like "hexagon", "palomar", or "axiom" would flood its 500-paper cap.
+ARXIV_LABS = ("OpenAI", "GPT", "Anthropic", "Claude", "Cogentic", "DeepMind", "Gemini", "Aletheia")
 MENTIONS = re.compile(rf"\b(?:{'|'.join(LABS)})\b")
 # arXiv categories whose papers name the labs as vendors of the models they study, not as authors of a result.
 VENDOR_CATEGORIES = ("cs.AI", "cs.CL", "cs.LG", "cs.SE", "cs.HC", "cs.CY", "cs.MA", "cs.IR", "cs.RO", "cs.CV")
@@ -61,7 +66,13 @@ SKIP_SOURCES = {"arxiv"}
 MIN_CONFIDENCE = 0.45
 STOP = set("a an and are as at be by for from in into is it of on or our the this to via we with without new "
            "proof proofs paper note result results theorem conjecture problem problems open some two one".split())
-SE_SITES = ("mathoverflow.net", "cstheory.stackexchange.com", "physics.stackexchange.com")
+SE_SITES = (
+    "mathoverflow.net",
+    "cstheory.stackexchange.com",
+    "physics.stackexchange.com",
+    "crypto.stackexchange.com",
+    "quantumcomputing.stackexchange.com",
+)
 S2_BATCH = ("https://api.semanticscholar.org/graph/v1/paper/batch"
             "?fields=title,abstract,authors,publicationDate,externalIds,references.externalIds,references.authors")
 S2_IDS = 100  # papers per batch request, to keep replies with their references small
@@ -80,20 +91,40 @@ BSKY_SEARCHES: tuple[dict[str, str], ...] = (
     {"url": "https://www.anthropic.com/research"},
     {"domain": "hexagonmath.org"},
     {"domain": "palomar-registry.org"},
+    {"url": "https://github.com/google-deepmind/formal-papers"},
+    {"url": "https://github.com/google-deepmind/superhuman"},
+    {"url": "https://serfatysylvia.github.io/AI-proofs-commentary"},
     {"q": "math.mit.edu/~drew"},
+    {"q": "cogentic_research_papers"},
 )
 BSKY_RECENT_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "cogentic", "lean", "web")
 SUTHERLAND = "https://math.mit.edu/~drew/"
 SERFATY_HUB = "https://serfatysylvia.github.io/AI-proofs-commentary/"
 IACR_SEARCH = "https://eprint.iacr.org/search"
-IACR_QUERIES = ("OpenAI", "Anthropic", "Claude", "Cogentic", "Boolean tensor", "Exponential Time Hypothesis", "Hexagon")
-HEXAGON_RESPONSE_RE = re.compile(
+IACR_QUERIES = ("OpenAI", "Anthropic", "Claude", "Cogentic", "DeepMind", "Gemini", "Boolean tensor", "Exponential Time Hypothesis", "Hexagon", "ECDLP")
+RESPONSE_RE = re.compile(
     r"\b(audit|verif\w*|formaliz\w*|revisit\w*|alternat\w*|simplif\w*|improv\w*|tighten\w*|"
-    r"barrier\w*|obstruct\w*|critiq\w*|errat\w*|exposit\w*|reproduc\w*|machine-checked|without galactic)\b",
+    r"barrier\w*|obstruct\w*|critiq\w*|errat\w*|exposit\w*|reproduc\w*|reconstruct\w*|"
+    r"counterexample\w*|conditional consequences|discrepanc\w*|triangulat\w*|machine-checked|without galactic)\b",
     re.I,
 )
-GH_SEARCH_QUERIES = ('"openai/math"', '"hexagonmath.org"', '"anthropics/formal-math"')
+HEXAGON_RESPONSE_RE = RESPONSE_RE
+GH_SEARCH_QUERIES = (
+    '"openai/math"',
+    '"hexagonmath.org"',
+    '"anthropics/formal-math"',
+    '"google-deepmind/formal-papers"',
+    '"google-deepmind/superhuman"',
+    '"cogentic_research_papers"',
+    '"palomar-registry.org"',
+)
 GH_LAB_ORGS = ("openai/", "anthropics/", "google-research/", "google-deepmind/")
+FLAGSHIP_SOURCES = ("openai-math", "cogentic", "anthropic-science", "yang-mills-group", "lean", "web")
+CITATION_CITING_SOURCES = ("arxiv", "hexagon", "palomar", "github")
+CITATION_CITED_SOURCES = ("openai-math", "hexagon", "palomar", "cogentic", "anthropic-science", "lean", "web", "yang-mills-group", "github", "arxiv")
+CITATION_RELATIONS = ("cites", "formalizes", "extends", "reproduces")
+if not S.TOKEN:
+    S.TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
 FEED_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
@@ -118,6 +149,43 @@ def load_blogs(path: Path) -> list[Blog]:
 
 
 BLOGS = load_blogs(Path(__file__).with_name("blogs.json"))
+
+
+class Hub(TypedDict, total=False):
+    name: str
+    kind: Literal["html-index", "github-repo"]
+    url: str
+    repo: str
+    author: str
+    line_filter: str
+    href_pattern: str
+    exclude_hrefs: list[str]
+    path_pattern: str
+
+
+class FediverseAccount(TypedDict):
+    name: str
+    feed: str
+    author: str
+
+
+def load_hubs(path: Path) -> tuple[list[Hub], list[FediverseAccount]]:
+    if not path.exists():
+        return [], []
+    data = json.loads(path.read_text())
+    hubs = data.get("hubs") or []
+    fedi = data.get("fediverse") or []
+    for h in hubs:
+        if not (set(h) <= set(Hub.__annotations__) and isinstance(h.get("name"), str) and h.get("kind") in ("html-index", "github-repo")):
+            raise ValueError(f"{path.name}: not a hub entry: {h!r}")
+    for f in fedi:
+        if not (set(f) <= set(FediverseAccount.__annotations__) and isinstance(f.get("name"), str)
+                and isinstance(f.get("feed"), str) and isinstance(f.get("author"), str)):
+            raise ValueError(f"{path.name}: not a fediverse entry: {f!r}")
+    return hubs, fedi
+
+
+HUBS, FEDIVERSE = load_hubs(Path(__file__).with_name("hubs.json"))
 
 
 class Candidate(TypedDict):
@@ -173,7 +241,7 @@ def reported(folder: Path, start: dt.date, end: dt.date) -> set[tuple[str, str]]
     return out
 
 
-LINK = re.compile(r"""href=["']([^"']+)|\barXiv:\s?(\d{4}\.\d{4,5})""", re.I)
+LINK = re.compile(r"""href=["'](https?://[^"']+)|\barXiv:\s?(\d{4}\.\d{4,5})""", re.I)
 
 
 def linked_ids(urls: Iterable[str]) -> list[str]:
@@ -556,39 +624,160 @@ def parse_line_dates(line: str, ref_date: dt.date) -> list[dt.date]:
     return out
 
 
-def sutherland_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
-    """Independent Lean verification reports listed on Andrew Sutherland's MIT homepage (math.mit.edu/~drew/)."""
-    index_html = S.get_text(SUTHERLAND, cache=False)
-    out = []
-    seen: set[str] = set()
-    for line in index_html.splitlines():
-        if "Verification of" not in line:
+def _hub_page_author(hub: Hub, m: S.MetaParser, title: str) -> str:
+    """Extracts the commentator name for a hub subpage (explicit hub author, meta tag, or leading 'Name · ...' title)."""
+    if hub.get("author"):
+        return hub["author"]
+    meta_author = S.page_author(m)
+    if meta_author:
+        return meta_author
+    parts = re.split(r"\s*[·•|—–]\s*", S.clean(m.title or title))
+    if len(parts) >= 2 and 2 <= len(parts[0].split()) <= 4 and not re.search(r"[:/\d]", parts[0]):
+        return parts[0].strip()
+    return ""
+
+
+def _github_recent_files(repo: str, start: dt.date, end: dt.date, *, max_commits: int = 10) -> dict[str, str]:
+    """Maps repo-relative filenames touched in [start, end] to their most recent commit date."""
+    q = urllib.parse.urlencode({"since": f"{start.isoformat()}T00:00:00Z", "until": f"{end.isoformat()}T23:59:59Z", "per_page": max_commits})
+    commits = S.get_json(f"https://api.github.com/repos/{repo}/commits?{q}", cache=False)
+    touched: dict[str, str] = {}
+    for c in (commits if isinstance(commits, list) else [])[:max_commits]:
+        sha = c.get("sha")
+        cdate = S.iso_date(((c.get("commit") or {}).get("committer") or (c.get("commit") or {}).get("author") or {}).get("date"))
+        if not sha or not in_window(cdate, start, end):
             continue
-        dates = parse_line_dates(line, end)
-        if not dates or not any(start <= d <= end for d in dates):
+        try:
+            detail = S.get_json(f"https://api.github.com/repos/{repo}/commits/{sha}", cache=False)
+        except (S.NotFound, S.SourceError):
             continue
-        fallback_date = max(d for d in dates if d <= end).isoformat()
-        for href in re.findall(r'href=["\']([^"\']+)["\']', line):
-            if href.startswith(("http://", "https://", "#", "mailto:")) or href.endswith(".pdf"):
+        for f in detail.get("files") or []:
+            fn = f.get("filename") or ""
+            if fn and f.get("status") != "removed" and fn not in touched:
+                touched[fn] = cdate
+    return touched
+
+
+def commentary_hub_candidates(hub: Hub, start: dt.date, end: dt.date) -> list[Candidate]:
+    """Curated academic verification or peer-commentary hub (non-RSS static HTML index or GitHub commentary repo)."""
+    kind = hub["kind"]
+    out: list[Candidate] = []
+    if kind == "html-index":
+        base = hub["url"]
+        index_html = S.get_text(base, cache=False)
+        line_filter = hub.get("line_filter") or ""
+        href_re = re.compile(hub["href_pattern"], re.I) if hub.get("href_pattern") else None
+        exclude = set(hub.get("exclude_hrefs") or [])
+        repo_dates = _github_recent_files(hub["repo"], start, end) if hub.get("repo") else None
+        candidates_hrefs: list[tuple[str, str]] = []
+        seen: set[str] = set()
+        for line in index_html.splitlines():
+            if line_filter and line_filter not in line:
                 continue
-            url = urllib.parse.urljoin(SUTHERLAND, href)
-            if url in seen:
-                continue
-            seen.add(url)
+            fallback_date = ""
+            if line_filter:
+                dates = parse_line_dates(line, end)
+                if not dates or not any(start <= d <= end for d in dates):
+                    continue
+                fallback_date = max(d for d in dates if d <= end).isoformat()
+            for href in re.findall(r'href=["\']([^"\']+)["\']', line):
+                if href.startswith(("http://", "https://", "#", "mailto:")) or href.endswith(".pdf") or href in exclude:
+                    continue
+                if href_re and not href_re.search(href):
+                    continue
+                if repo_dates is not None:
+                    rel = href.lstrip("./")
+                    matched_date = repo_dates.get(rel) or next(
+                        (d for fn, d in repo_dates.items() if fn.endswith("/" + rel)), ""
+                    )
+                    if not matched_date:
+                        continue
+                    fallback_date = matched_date
+                url = urllib.parse.urljoin(base, href)
+                if url not in seen:
+                    seen.add(url)
+                    candidates_hrefs.append((url, fallback_date))
+        for url, fallback_date in candidates_hrefs:
             try:
                 page = S.get_text(url, cache=False)
             except (S.NotFound, S.SourceError):
                 continue
             m = S.MetaParser(page)
-            title = S.clean(m.title or m.h1 or href)
+            title = S.clean(m.title or m.h1 or url.rsplit("/", 1)[-1])
             body = S.clean(re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", page, flags=re.S | re.I))
             day = S.iso_date(body[:600]) or fallback_date
-            if not in_window(day, start, end):
+            if not day or not in_window(day, start, end):
                 continue
-            # Ensure case-sensitive lab matching triggers when pages write lowercase "openai/math".
-            extra_labs = (" OpenAI" if "openai/math" in page.lower() else "") + (" Anthropic Claude" if "anthropic" in page.lower() or "claude" in page.lower() else "")
-            out.append(candidate(url, title, ["Andrew Sutherland"], day, S.trim(body), "math.mit.edu/~drew",
-                                 records=named(page), full=f"{title} {body[:1200]}{extra_labs}", author="Andrew Sutherland"))
+            who = _hub_page_author(hub, m, title)
+            extra_labs = (
+                (" OpenAI" if "openai/math" in page.lower() else "")
+                + (" Anthropic Claude" if "anthropic" in page.lower() or "claude" in page.lower() else "")
+                + (" DeepMind" if "google-deepmind" in page.lower() else "")
+            )
+            where = urllib.parse.urlsplit(base).hostname or hub["name"]
+            if base == SUTHERLAND:
+                where = "math.mit.edu/~drew"
+            out.append(candidate(url, title, [who or hub["name"]], day, S.trim(body), where,
+                                 records=named(page), full=f"{title} {body[:1600]}{extra_labs}", author=who))
+        return out
+
+    if kind == "github-repo":
+        repo = hub["repo"]
+        path_re = re.compile(hub["path_pattern"], re.I) if hub.get("path_pattern") else None
+        touched = _github_recent_files(repo, start, end)
+        if not touched:
+            return []
+        info = S.get_json(f"https://api.github.com/repos/{repo}", max_age=3600)
+        branch = info.get("default_branch") or "main"
+        who = hub.get("author") or repo.split("/")[0]
+        for fn, day in touched.items():
+            if path_re and not path_re.search(fn):
+                continue
+            if fn.lower().endswith(".pdf") and f"{fn[:-4]}.tex" in touched:
+                continue  # prefer companion .tex when both updated together
+            url = f"https://github.com/{repo}/blob/{branch}/{fn}"
+            text = ""
+            if not fn.lower().endswith(".pdf"):
+                try:
+                    text = S.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{fn}", cache=False)[:8000]
+                except (S.NotFound, S.SourceError):
+                    pass
+            md_urls = [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s<>\"'()\[\]`]+", text)]
+            title = S.clean(re.sub(r"[-_]+", " ", fn.rsplit("/", 1)[-1].rsplit(".", 1)[0]))
+            full = f"{title} {text}"
+            out.append(candidate(url, f"{hub['name']}: {title}", [who], day, S.trim(text or title), hub["name"],
+                                 records=dict.fromkeys([*named(text), *linked_ids(md_urls)]), full=full, author=who))
+    return out
+
+
+def sutherland_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    """Independent Lean verification reports listed on Andrew Sutherland's MIT homepage (math.mit.edu/~drew/)."""
+    hub: Hub = {"name": "Andrew Sutherland (MIT)", "kind": "html-index", "url": SUTHERLAND,
+                "author": "Andrew Sutherland", "line_filter": "Verification of"}
+    return commentary_hub_candidates(hub, start, end)
+
+
+def fediverse_candidates(account: FediverseAccount, start: dt.date, end: dt.date) -> list[Candidate]:
+    """Posts from an active researcher's Fediverse/Mathstodon RSS feed in the window."""
+    out: list[Candidate] = []
+    host = urllib.parse.urlsplit(account["feed"]).hostname or "Mathstodon"
+    where = "Mathstodon" if host == "mathstodon.xyz" else host
+    for p in posts(fetch_feed(account["feed"])):
+        if not in_window(p["date"], start, end):
+            continue
+        body = p["body"] or ""
+        clean_body = S.clean(body)
+        if not clean_body:
+            continue
+        raw_urls = [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s<>\"'()\[\]`]+", body)]
+        records = list(dict.fromkeys([*named(body), *linked_ids(raw_urls)]))
+        if not records and not MENTIONS.search(clean_body):
+            continue
+        title = S.clean(p["title"]) or S.trim(clean_body, 90)
+        out.append(candidate(
+            p["link"], title, [account["author"]], p["date"], S.trim(clean_body, 1200),
+            where, records=records, full=clean_body, author=account["author"],
+        ))
     return out
 
 
@@ -600,27 +789,34 @@ def post_links(p: dict[str, Any]) -> list[str]:
 
 
 def bluesky_record_targets(end: dt.date) -> list[tuple[dict[str, str], str]]:
-    """Records to check on Bluesky by URL: already-discussed records, recent lab records, and top-cited records."""
+    """Records to check on Bluesky by URL: undiscussed high-cited records first, then recent lab and discussed records."""
     cutoff = (end - dt.timedelta(days=30)).isoformat()
     targets: dict[str, str] = {}
-    for e in live(I.DISCUSSED, []):
-        if e.get("url"):
-            targets[e["url"]] = I.rid(e)
-    recent = sorted(live("source = ANY(%s) AND entry->>'published' >= %s", [list(BSKY_RECENT_SOURCES), cutoff]),
-                    key=lambda e: e.get("published") or "", reverse=True)
-    for e in recent[:50]:
-        if e.get("url"):
-            targets.setdefault(e["url"], I.rid(e))
     try:
         rows = I.store.conn().execute(
+            "SELECT id, url FROM open_index.records WHERE discussed = 0 AND citations_count > 0 AND url IS NOT NULL "
+            "ORDER BY citations_count DESC LIMIT 40"
+        ).fetchall()
+        for rid, url in rows:
+            if url:
+                targets.setdefault(url, rid)
+        rows = I.store.conn().execute(
             "SELECT id, url FROM open_index.records WHERE citations_count > 0 AND url IS NOT NULL "
-            "ORDER BY citations_count DESC LIMIT 50"
+            "ORDER BY citations_count DESC LIMIT 40"
         ).fetchall()
         for rid, url in rows:
             if url:
                 targets.setdefault(url, rid)
     except (Exception, SystemExit):
         pass
+    recent = sorted(live("source = ANY(%s) AND entry->>'published' >= %s", [list(BSKY_RECENT_SOURCES), cutoff]),
+                    key=lambda e: e.get("published") or "", reverse=True)
+    for e in recent[:50]:
+        if e.get("url"):
+            targets.setdefault(e["url"], I.rid(e))
+    for e in live(I.DISCUSSED, []):
+        if e.get("url"):
+            targets.setdefault(e["url"], I.rid(e))
     return [({"url": url}, rid) for url, rid in targets.items()]
 
 
@@ -663,44 +859,111 @@ def bluesky_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
     return out
 
 
-def hexagon_citation_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
-    """Recent independent Hexagon/Palomar papers in open_index.citations that directly respond to, audit, or extend an indexed record."""
+def _citation_signal(title: str, summary: str, citing_authors: str, relation: str,
+                     cited_id: str, cited_source: str, cited_authors: str, cited_cites: int) -> bool:
+    """True when an independent citing paper/repo shows direct response signal (not a passing bibliography entry or Lake import)."""
+    if relation in ("formalizes", "extends", "reproduces"):
+        return True
+    text = f"{title or ''} {summary or ''}"
+    cited_surnames = {surname(a) for a in re.split(r"[;,]", cited_authors or "")} - {""}
+    own_surnames = {surname(a) for a in re.split(r"[;,]", citing_authors or "")} - {""}
+    indep_surnames = {n for n in (cited_surnames - own_surnames) if len(n) >= 4}
+    if indep_surnames and any(re.search(rf"\b{re.escape(n)}\b", text) for n in indep_surnames):
+        return True
+    cited_key = cited_id.split("/", 1)[1] if "/" in cited_id else cited_id
+    if cited_source in ("arxiv", "hexagon", "palomar") and cited_key in text:
+        return True
+    if cited_source in ("github", "lean") and "__" in cited_key:
+        repo_slug = cited_key.split("__", 1)[1]
+        if len(repo_slug) >= 6 and repo_slug.lower() in text.lower():
+            return True
+    high_impact = cited_source != "arxiv" or cited_cites >= 5
+    if high_impact and (MENTIONS.search(text) or RESPONSE_RE.search(title or "")):
+        return True
+    return False
+
+
+def _candidates_from_citation_rows(rows: Iterable[tuple[Any, ...]], *, max_per_target: int = 0) -> list[Candidate]:
+    """Converts (citing, cited) DB citation rows into deduplicated Candidate items."""
+    grouped: dict[str, tuple[tuple[Any, ...], list[str]]] = {}
+    per_target: Counter[str] = Counter()
+    for row in rows:
+        citing_id, cited_id, url, title, authors, published, summary, source, relation, cited_source, cited_authors, cited_cites = row
+        if max_per_target and per_target[cited_id] >= max_per_target:
+            continue
+        if not _citation_signal(title or "", summary or "", authors or "", relation or "",
+                                cited_id, cited_source or "", cited_authors or "", int(cited_cites or 0)):
+            continue
+        per_target[cited_id] += 1
+        grouped.setdefault(citing_id, (row, []))[1].append(cited_id)
+    where_map = {"arxiv": "arXiv", "hexagon": "Hexagon", "palomar": "Palomar", "github": "GitHub"}
+    out: list[Candidate] = []
+    for citing_id, (row, cited_ids) in grouped.items():
+        _, _, url, title, authors, published, summary, source, *_ = row
+        author_list = [a.strip() for a in re.split(r";", authors or "") if a.strip()]
+        fallback_url = f"https://hexagonmath.org/{citing_id.split('/', 1)[1]}v1" if source == "hexagon" else ""
+        out.append(candidate(
+            url or fallback_url, S.clean(title), author_list, (published or "")[:10], S.trim(summary or ""),
+            where_map.get(source, source), records=dict.fromkeys(cited_ids), how="cites",
+            full=f"{title or ''} {summary or ''}",
+        ))
+    return out
+
+
+def citation_graph_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    """Recent independent papers and Lean formalizations (arXiv, Hexagon, Palomar, GitHub) in open_index.citations
+    that directly respond to, audit, formalize, or extend an indexed record (excluding Lake library dependency imports)."""
     try:
         rows = I.store.conn().execute(
             "SELECT c.citing_id, c.cited_id, r1.url, r1.title, r1.authors, r1.published::text, "
-            "r1.record->>'summary', r1.source, r2.authors "
+            "r1.record->>'summary', r1.source, c.relation, "
+            "r2.source, r2.authors, r2.citations_count "
             "FROM open_index.citations c "
             "JOIN open_index.records r1 ON r1.id = c.citing_id "
             "JOIN open_index.records r2 ON r2.id = c.cited_id "
-            "WHERE c.same_group = false AND r1.source IN ('hexagon', 'palomar') "
-            "AND r1.published BETWEEN %s AND %s "
-            "AND r2.source IN ('openai-math', 'hexagon', 'palomar', 'cogentic', 'anthropic-science', 'lean', 'web', 'yang-mills-group')",
-            (start.isoformat(), end.isoformat()),
+            "WHERE c.same_group = false AND c.relation = ANY(%s) "
+            "AND r1.source = ANY(%s) AND r1.published BETWEEN %s AND %s "
+            "AND r2.source = ANY(%s) "
+            "ORDER BY r2.citations_count DESC, r1.published DESC",
+            (list(CITATION_RELATIONS), list(CITATION_CITING_SOURCES), start.isoformat(), end.isoformat(), list(CITATION_CITED_SOURCES)),
         ).fetchall()
     except (Exception, SystemExit):
         return []
-    grouped: dict[str, tuple[tuple[Any, ...], list[str]]] = {}
-    for row in rows:
-        citing_id, cited_id, url, title, authors, published, summary, source, cited_authors = row
-        text = f"{title or ''} {summary or ''}"
-        cited_surnames = {surname(a) for a in re.split(r"[;,]", cited_authors or "")} - {""}
-        own_surnames = {surname(a) for a in re.split(r"[;,]", authors or "")} - {""}
-        names_cited = bool(cited_surnames - own_surnames) and any(
-            re.search(rf"\b{re.escape(n)}\b", text) for n in (cited_surnames - own_surnames)
-        )
-        if names_cited or HEXAGON_RESPONSE_RE.search(title or ""):
-            grouped.setdefault(citing_id, (row, []))[1].append(cited_id)
-    out = []
-    for citing_id, (row, cited_ids) in grouped.items():
-        _, _, url, title, authors, published, summary, source, _ = row
-        author_list = [a.strip() for a in re.split(r";", authors or "") if a.strip()]
-        where = "Hexagon" if source == "hexagon" else "Palomar"
-        out.append(candidate(
-            url or f"https://hexagonmath.org/{citing_id.split('/', 1)[1]}v1",
-            S.clean(title), author_list, (published or "")[:10], S.trim(summary or ""),
-            where, records=dict.fromkeys(cited_ids), how="cites", full=f"{title or ''} {summary or ''}",
-        ))
-    return out
+    return _candidates_from_citation_rows(rows)
+
+
+hexagon_citation_candidates = citation_graph_candidates
+
+
+def undiscussed_flagship_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    """Anomaly-driven audit: finds independent citing/formalizing responses for high-cited or flagship lab records sitting at
+    discussed = 0, regardless of the short sliding window, excluding Lake library dependency imports."""
+    try:
+        targets = [r[0] for r in I.store.conn().execute(
+            "SELECT id FROM open_index.records "
+            "WHERE discussed = 0 AND citations_count > 0 "
+            "AND title NOT ILIKE '%%formal-conjectures%%' "
+            "AND (source = ANY(%s) OR (citations_count >= 3 AND (source <> 'github' OR (published >= '2026-06-01' AND (COALESCE((record->>'formalized')::boolean, false) OR title ILIKE '%%formal%%'))))) "
+            "ORDER BY citations_count DESC, published DESC NULLS LAST LIMIT 30",
+            (list(FLAGSHIP_SOURCES),),
+        ).fetchall()]
+        if not targets:
+            return []
+        rows = I.store.conn().execute(
+            "SELECT c.citing_id, c.cited_id, r1.url, r1.title, r1.authors, r1.published::text, "
+            "r1.record->>'summary', r1.source, c.relation, "
+            "r2.source, r2.authors, r2.citations_count "
+            "FROM open_index.citations c "
+            "JOIN open_index.records r1 ON r1.id = c.citing_id "
+            "JOIN open_index.records r2 ON r2.id = c.cited_id "
+            "WHERE c.same_group = false AND c.relation = ANY(%s) AND c.cited_id = ANY(%s) "
+            "AND r1.source = ANY(%s) AND (r1.published IS NULL OR r1.published <= %s) "
+            "ORDER BY r2.citations_count DESC, r1.published DESC NULLS LAST",
+            (list(CITATION_RELATIONS), targets, list(CITATION_CITING_SOURCES), end.isoformat()),
+        ).fetchall()
+    except (Exception, SystemExit):
+        return []
+    return _candidates_from_citation_rows(rows, max_per_target=3)
 
 
 def iacr_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
@@ -777,27 +1040,87 @@ def github_formalization_candidates(start: dt.date, end: dt.date) -> list[Candid
     return out
 
 
-FINDERS = (("arXiv", arxiv_candidates), ("INSPIRE citations", inspire_candidates), ("Semantic Scholar citations", semantic_scholar_candidates),
-           ("Zenodo citations", zenodo_candidates), ("Hexagon/Palomar citations", hexagon_citation_candidates),
-           ("IACR ePrint", iacr_candidates), ("GitHub formalizations", github_formalization_candidates),
-           *((host, functools.partial(stackexchange_candidates, host)) for host in SE_SITES),
-           *((b["name"], functools.partial(blog_candidates, b)) for b in BLOGS),
-           ("Andrew Sutherland (MIT)", sutherland_candidates), ("Bluesky", bluesky_candidates))
+def companion_map(entries: Iterable[dict[str, Any]], *, load_db: bool = True) -> dict[str, list[str]]:
+    """Bidirectional map linking companion records of the same breakthrough (e.g., lab announcement <-> preprint <-> Lean formalization)."""
+    edges: dict[str, set[str]] = {}
+
+    def link(a: str, b: str) -> None:
+        if a and b and a != b:
+            edges.setdefault(a, set()).add(b)
+            edges.setdefault(b, set()).add(a)
+
+    for e in entries:
+        rid = I.rid(e)
+        for src in e.get("formalizes") or []:
+            if isinstance(src, dict) and (ident := src.get("identifier")):
+                for target in linked_ids([ident]):
+                    if not target.startswith("https://"):
+                        link(rid, target)
+        for url in e.get("same_as") or []:
+            for target in linked_ids([url]):
+                if not target.startswith("https://"):
+                    link(rid, target)
+    if load_db:
+        try:
+            rows = I.store.conn().execute(
+                "SELECT c.citing_id, c.cited_id FROM open_index.citations c "
+                "JOIN open_index.records r1 ON r1.id = c.citing_id "
+                "JOIN open_index.records r2 ON r2.id = c.cited_id "
+                "WHERE (r1.source IN ('anthropic-science', 'web') AND r2.source IN ('arxiv', 'hexagon', 'palomar', 'openai-math', 'lean', 'github')) "
+                "OR (c.same_group = true AND r1.source IN ('lean', 'github') AND r2.source IN ('openai-math', 'hexagon', 'palomar', 'arxiv', 'cogentic', 'web'))"
+            ).fetchall()
+            for a, b in rows:
+                link(a, b)
+        except (Exception, SystemExit):
+            pass
+    return {k: sorted(v) for k, v in edges.items()}
+
+
+FINDERS = (
+    ("arXiv", arxiv_candidates),
+    ("INSPIRE citations", inspire_candidates),
+    ("Semantic Scholar citations", semantic_scholar_candidates),
+    ("Zenodo citations", zenodo_candidates),
+    ("Citation graph", citation_graph_candidates),
+    ("Undiscussed flagships", undiscussed_flagship_candidates),
+    ("IACR ePrint", iacr_candidates),
+    ("GitHub formalizations", github_formalization_candidates),
+    *((host, functools.partial(stackexchange_candidates, host)) for host in SE_SITES),
+    *((b["name"], functools.partial(blog_candidates, b)) for b in BLOGS),
+    *((h["name"], functools.partial(commentary_hub_candidates, h)) for h in HUBS),
+    *((f"Mathstodon ({f['name']})", functools.partial(fediverse_candidates, f)) for f in FEDIVERSE),
+    ("Bluesky", bluesky_candidates),
+)
 
 
 def report(candidates: list[Candidate], matcher: Matcher, linked: dict[str, dict[str, Any]], known: set[tuple[str, str]],
-           start: dt.date, end: dt.date, errors: list[str]) -> str:
+           start: dt.date, end: dt.date, errors: list[str], *,
+           companions: dict[str, list[str]] | None = None,
+           records_by_id: dict[str, dict[str, Any]] | None = None) -> str:
     """The items that match a record not already linked to them or listed for it. `linked` holds the records the items
-    name. An item that names none, and is not linked or listed already, is matched by title if it names an AI lab."""
+    name. An item that names none, and is not linked or listed already, is matched by title if it names an AI lab.
+    When `companions` is supplied, direct matches also suggest unattached companion records (e.g., lab post <-> preprint <-> Lean repo)."""
     lines = [f"# Candidate responses, {start} to {end}", "",
              "Found by `candidates.py`; nothing is attached. Read each one, and if it responds to the record, run the command "
              "under it (only voices with a public scholarly record, as the README says).", ""]
     lines += [f"> Not searched: {e}" for e in errors] + ([""] if errors else [])
     seen = {u for _, u in known}
+    comp_index = companions or {}
+    by_id = records_by_id or {I.rid(e): e for e in linked.values()}
 
     def matches(c: Candidate) -> list[tuple[float, str, dict[str, Any]]]:
         url = S.identity(c["url"])
         found = [(1.0, c["how"], linked[r]) for r in c["records"] if r in linked and r != url]
+        if found and comp_index:
+            matched_ids = {I.rid(e) for _, _, e in found}
+            extra: list[tuple[float, str, dict[str, Any]]] = []
+            for _, _, e in found:
+                rid = I.rid(e)
+                for comp_id in comp_index.get(rid, ()):
+                    if comp_id not in matched_ids and comp_id in by_id and comp_id != url:
+                        matched_ids.add(comp_id)
+                        extra.append((0.95, f"companion of {rid}", by_id[comp_id]))
+            found.extend(extra)
         if not found and url not in seen:
             found = [(s, f"title {s:.0%}", e) for s, e in matcher.match(f"{c['title']} {c['text']}", c["labs"])]
         return [m for m in found if (I.rid(m[2]), url) not in known]
@@ -841,8 +1164,14 @@ def main(argv: Iterable[str] | None = None) -> int:
         for e in live("source = 'web'", []):
             if e.get("url"):
                 linked[S.identity(e["url"])] = e
-    known = attached([*entries, *linked.values()]) | (reported(a.out.parent, start, end) if a.out else set())
-    text = report(candidates, Matcher(entries), linked, known, start, end, errors)
+    companions = companion_map([*entries, *linked.values()])
+    missing_comp = sorted({cid for rid in {I.rid(e) for e in linked.values()} for cid in companions.get(rid, ()) if cid not in linked})
+    records_by_id = {I.rid(e): e for e in [*entries, *linked.values()]}
+    if missing_comp:
+        for e in live("id = ANY(%s)", [missing_comp]):
+            records_by_id[I.rid(e)] = e
+    known = attached([*entries, *records_by_id.values()]) | (reported(a.out.parent, start, end) if a.out else set())
+    text = report(candidates, Matcher(entries), linked, known, start, end, errors, companions=companions, records_by_id=records_by_id)
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
         a.out.write_text(text)

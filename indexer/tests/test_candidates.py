@@ -239,5 +239,115 @@ class Finding(unittest.TestCase):
         self.assertEqual(got[0]["url"], "https://github.com/fortnow/AI-Papers")
         self.assertIn("openai-math/The-Unique-Games-Theorem", got[0]["records"])
 
+    def test_citation_graph_signal_and_per_target_cap(self):
+        rows = [
+            # arXiv paper citing non-arXiv OpenAI record and naming lab in abstract -> accepted
+            ("arxiv/2612.25448", "openai-math/Exotic-4", "https://arxiv.org/abs/2612.25448",
+             "An 83-vertex triangulation of the OpenAI Lean Exotic 4-sphere", "Vance Faber; Michael Murphy", "2026-12-15",
+             "We triangulate the exotic 4-sphere of OpenAI.", "arxiv", "cites", "openai-math", "OpenAI", 8),
+            # Hexagon paper citing by independent author surname -> accepted
+            ("hexagon/2612.02827", "cogentic/cohen_lenstra__average_5_torsion", "https://hexagonmath.org/abs/2612.02827v1",
+             "Binary quintic forms and 5-torsion", "Manjul Bhargava; Fatemehzahra Janbazi", "2026-12-16",
+             "We give a new proof of Pagano's theorem.", "hexagon", "cites", "cogentic", "Carlo Pagano", 0),
+            # Passing background citation with no signal -> rejected
+            ("arxiv/2612.99999", "arxiv/2610.00001", "https://arxiv.org/abs/2612.99999",
+             "Unrelated survey", "Ada Lovelace", "2026-12-16",
+             "General remarks without mentioning the cited work.", "arxiv", "cites", "arxiv", "John Doe", 1),
+            # Palomar formalization directly formalizing a record -> accepted (relation == formalizes)
+            ("palomar/PALOMAR-2026-12-18-000122", "openai-math/Some-Theorem", "https://github.com/LucaBlanchi/lean-formalizations",
+             "Quantum Query Complexity Bounds", "Luca Blanchi", "2026-12-18",
+             "A Lean 4 proof.", "palomar", "formalizes", "openai-math", "OpenAI", 3),
+            # Plain Lake dependency import ('uses') with no signal -> rejected
+            ("palomar/PALOMAR-2026-12-20-000026", "github/TauCetiProject__TauCeti", "https://github.com/u/p",
+             "Cyclic double sums", "Bob", "2026-12-20",
+             "A proof in Lean.", "palomar", "uses", "github", "TauCetiProject", 150),
+        ]
+        got = C._candidates_from_citation_rows(rows, max_per_target=2)
+        self.assertEqual([g["url"] for g in got], [
+            "https://arxiv.org/abs/2612.25448",
+            "https://hexagonmath.org/abs/2612.02827v1",
+            "https://github.com/LucaBlanchi/lean-formalizations",
+        ])
+        self.assertEqual([g["where"] for g in got], ["arXiv", "Hexagon", "Palomar"])
+
+    def test_commentary_hub_html_index_with_repo_and_github_repo(self):
+        # 1. html-index hub backed by GitHub Pages repo under docs/ (Sylvia Serfaty pattern)
+        serfaty_hub: C.Hub = {
+            "name": "Sylvia Serfaty Commentary Hub",
+            "kind": "html-index",
+            "url": "https://serfatysylvia.github.io/AI-proofs-commentary/",
+            "repo": "serfatysylvia/AI-proofs-commentary",
+            "href_pattern": r"\.html$",
+            "exclude_hrefs": ["index.html"],
+        }
+        idx_html = '<a href="index.html">Home</a> <a href="fu-fano-contact.html">Baohua Fu</a>'
+        sub_html = (
+            "<html><head><title>Baohua Fu · Fano contact manifolds · AI-generated proofs commentary</title></head>"
+            '<body><p>Commentary on <a href="https://arxiv.org/abs/2611.01423">2611.01423</a> and OpenAI.</p></body></html>'
+        )
+        with patch.object(C, "_github_recent_files", return_value={"docs/fu-fano-contact.html": "2026-12-17"}), \
+             patch.object(C.S, "get_text", side_effect=lambda u, **kw: idx_html if u.endswith("/") else sub_html):
+            got = C.commentary_hub_candidates(serfaty_hub, dt.date(2026, 12, 15), dt.date(2026, 12, 18))
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["author"], "Baohua Fu")
+        self.assertEqual(got[0]["date"], "2026-12-17")
+        self.assertIn("arxiv/2611.01423", got[0]["records"])
+
+        # 2. github-repo commentary hub (Lance Fortnow pattern)
+        repo_hub: C.Hub = {
+            "name": "Lance Fortnow (AI-Papers)",
+            "kind": "github-repo",
+            "repo": "fortnow/AI-Papers",
+            "author": "Lance Fortnow",
+            "path_pattern": r"(?:\.md|\.tex)$",
+        }
+        tex = "Expository rewrite of https://github.com/openai/math/tree/main/preprints/The-Unique-Games-Theorem-September-23-2026"
+        with patch.object(C, "_github_recent_files", return_value={"unique-games-expository.tex": "2026-12-16"}), \
+             patch.object(C.S, "get_json", return_value={"default_branch": "main"}), \
+             patch.object(C.S, "get_text", return_value=tex):
+            got2 = C.commentary_hub_candidates(repo_hub, dt.date(2026, 12, 15), dt.date(2026, 12, 18))
+        self.assertEqual(len(got2), 1)
+        self.assertEqual(got2[0]["author"], "Lance Fortnow")
+        self.assertIn("openai-math/The-Unique-Games-Theorem", got2[0]["records"])
+
+    def test_fediverse_candidates_parses_mathstodon_rss(self):
+        rss = b"""<rss><channel><item>
+            <link>https://mathstodon.xyz/@tao/1178200001</link>
+            <pubDate>Thu, 17 Dec 2026 12:00:00 +0000</pubDate>
+            <description><![CDATA[<p>Interesting follow-up to OpenAI's proof at <a href="https://arxiv.org/abs/2612.21477">arXiv:2612.21477</a>.</p>]]></description>
+        </item><item>
+            <link>https://mathstodon.xyz/@tao/1178200002</link>
+            <pubDate>Thu, 17 Dec 2026 13:00:00 +0000</pubDate>
+            <description><![CDATA[<p>Good morning everyone!</p>]]></description>
+        </item></channel></rss>"""
+        acct: C.FediverseAccount = {"name": "Terence Tao", "feed": "https://mathstodon.xyz/@tao.rss", "author": "Terence Tao"}
+        with patch.object(C, "fetch_feed", return_value=rss):
+            got = C.fediverse_candidates(acct, dt.date(2026, 12, 15), dt.date(2026, 12, 18))
+        self.assertEqual(len(got), 1)
+        self.assertEqual((got[0]["where"], got[0]["author"]), ("Mathstodon", "Terence Tao"))
+        self.assertEqual(got[0]["records"], ["arxiv/2612.21477"])
+
+    def test_companion_map_propagates_direct_matches_in_report(self):
+        paper = rec("openai-math", "VP-and-VNP", "VP != VNP")
+        lean = rec("lean", "anthropics__formal-math__vp-vnp", "VP != VNP in Lean",
+                   formalizes=[{"identifier": "https://github.com/openai/math/tree/main/preprints/VP-and-VNP-November-23-2026"}])
+        comp = C.companion_map([paper, lean], load_db=False)
+        self.assertEqual(comp.get("openai-math/VP-and-VNP"), ["lean/anthropics__formal-math__vp-vnp"])
+        cand = C.candidate("https://example.org/review", "Review of VP != VNP", ["Ada"], "2026-12-17", "Nice review.", "Blog",
+                           records=["openai-math/VP-and-VNP"])
+        text = C.report([cand], C.Matcher([]), {"openai-math/VP-and-VNP": paper}, set(), *WEEK, [],
+                        companions=comp, records_by_id={"openai-math/VP-and-VNP": paper, "lean/anthropics__formal-math__vp-vnp": lean})
+        self.assertIn("discuss openai-math/VP-and-VNP https://example.org/review", text)
+        self.assertIn("companion of openai-math/VP-and-VNP `lean/anthropics__formal-math__vp-vnp`", text)
+
+    def test_ecosystem_registries_include_deepmind_stackexchange_hubs_and_fediverse(self):
+        self.assertIn("DeepMind", C.LABS)
+        self.assertIn("Gemini", C.ARXIV_LABS)
+        self.assertIn("crypto.stackexchange.com", C.SE_SITES)
+        self.assertIn("quantumcomputing.stackexchange.com", C.SE_SITES)
+        self.assertTrue(any(h["kind"] == "html-index" for h in C.HUBS))
+        self.assertTrue(any(h["kind"] == "github-repo" for h in C.HUBS))
+        self.assertGreaterEqual(len(C.FEDIVERSE), 5)
+
 if __name__ == "__main__":
     unittest.main()

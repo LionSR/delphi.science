@@ -40,19 +40,19 @@ export const publicAuthorDirectory = cachedPublic(
 );
 
 const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v3', 300, AUTHORS,
+	'public-author-profile-v4', 300, AUTHORS,
 	async (key: string, source: string, includeSelf: boolean) => authorProfile(await db(), key, source, includeSelf),
 );
 export const publicAuthorProfile = (key: string, source = '', includeSelf = false) => cachedAuthorProfile(key, source, includeSelf);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v3', 300, AUTHORS,
+	'public-author-profile-sources-v4', 300, AUTHORS,
 	async (key: string, source: string, includeSelf: boolean) => authorProfileWithSources(await db(), key, source, includeSelf),
 );
 export const publicAuthorProfileWithSources = (key: string, source = '', includeSelf = false) => cachedAuthorProfileWithSources(key, source, includeSelf);
 
 export const publicOrganizationProfile = cachedPublic(
-	'public-organization-profile-v3', 300, AUTHORS,
+	'public-organization-profile-v4', 300, AUTHORS,
 	async (key: string) => organizationProfile(await db(), key),
 );
 

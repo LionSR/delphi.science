@@ -1513,6 +1513,9 @@ def _migrate_record_edges(conn: Any, src_id: str, dst_id: str, dst_source: str) 
         """,
         [dst_id, dst_id, dst_source, src_id, dst_id],
     )
+    # Remove old outgoing rows before deleting src_id (citing_id FK is ON DELETE SET NULL, which would leave ghosts).
+    conn.execute("DELETE FROM open_index.citations WHERE citing_id = %s OR citing_key = %s", [src_id, src_id])
+    conn.execute("DELETE FROM open_index.citations WHERE citing_id = %s AND cited_id = %s", [dst_id, dst_id])
     conn.execute("UPDATE open_index.record_references SET resolved_id = %s WHERE resolved_id = %s", [dst_id, src_id])
     conn.execute(
         "UPDATE open_index.reproductions SET target_id = %s WHERE target_id = %s AND NOT EXISTS (SELECT 1 FROM open_index.reproductions r2 WHERE r2.target_id = %s AND coalesce(r2.source_record_id, '') = coalesce(open_index.reproductions.source_record_id, '') AND r2.artifact_url = open_index.reproductions.artifact_url)",
@@ -1633,7 +1636,168 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(keep_clean), keep_id])
             c.execute("SELECT open_index.refresh_citation_counts(%s)", [keep_id])
 
-    # 4. Prune non-NOTICE gh_notice edges and non-exact gh_formalization_yaml edges
+    # 4. Cross-source exact-same-paper consolidation (app > arxiv > hexagon > palomar > zenodo)
+    # Pre-filter candidate duplicate titles in Postgres so we only fetch full JSONB records for ~1k candidates instead of 100k+ arXiv rows.
+    paper_rows = c.execute(
+        """
+        WITH cand AS (
+          SELECT id, source, lower(regexp_replace(trim(title), '[^[:alnum:]]+', ' ', 'g')) AS nt
+          FROM open_index.records
+          WHERE NOT gone AND NOT (record ? 'problem')
+            AND source IN ('app', 'arxiv', 'hexagon', 'palomar', 'zenodo')
+            AND char_length(trim(title)) >= 15
+        ),
+        dup_titles AS (
+          SELECT nt FROM cand GROUP BY nt HAVING count(DISTINCT source) > 1
+        )
+        SELECT r.id, r.source, r.record
+        FROM open_index.records r
+        JOIN cand ca ON ca.id = r.id
+        JOIN dup_titles dt ON dt.nt = ca.nt
+        ORDER BY r.id
+        """
+    ).fetchall()
+    paper_items = [{**rec, "id": rid, "source": src} for rid, src, rec in paper_rows if isinstance(rec, dict)]
+    paper_plan = IDX.plan_paper_consolidation(paper_items)
+    merged_papers = 0
+    for keep_i, dup_is in paper_plan:
+        keep_rec = paper_items[keep_i]
+        keep_id = keep_rec["id"]
+        keep_src = keep_rec["source"]
+        dup_recs = [paper_items[i] for i in dup_is]
+        merged_rec = IDX.merge_paper_duplicates(keep_rec, dup_recs)
+        rec_clean = {k: v for k, v in merged_rec.items() if k not in _DERIVED_RECORD_FIELDS}
+        if schema.problems(rec_clean, {"$ref": "#/components/schemas/Record"}, keep_id):
+            continue
+        merged_papers += len(dup_is)
+        if not args.dry_run:
+            if ks := store.get(keep_id):
+                kref, old_e = ks
+                new_e = dict(old_e)
+                for k in ("subject", "division", "domain", "pdf", "doi", "journal_ref", "repo", "origin",
+                          "formalized", "verified", "agent_ready", "trust", "authorship", "human_understanding",
+                          "mission", "tags", "ai_models", "formalizes", "formalizations", "same_as", "summary"):
+                    if k in rec_clean and rec_clean[k]:
+                        new_e[k] = rec_clean[k]
+                if rec_clean.get("discussion"):
+                    new_e["discussion"] = rec_clean["discussion"]
+                if not schema.problems(new_e, {"$ref": "#/components/schemas/Entry"}, keep_id):
+                    store.save(kref, new_e)
+            for drec in dup_recs:
+                did = drec["id"]
+                if ds := store.get(did):
+                    dref, de = ds
+                    if de.get("merged_into") != keep_id:
+                        store.save(dref, {**de, "merged_into": keep_id})
+                _migrate_record_edges(c, did, keep_id, keep_src)
+            store.upsert_record(c, rec_clean, update=True)
+            c.execute("SELECT open_index.refresh_citation_counts(%s)", [keep_id])
+
+    # 5. Bidirectional companion repo <-> paper cross-linking (github/* <-> arxiv/* or app/*)
+    comp_pairs: set[tuple[str, str]] = set()
+    # (a) Explicit same_group formalizes edges between a GitHub repo and an indexed paper
+    for gh_id, paper_id in c.execute(
+        """
+        SELECT c.citing_id, c.cited_id
+        FROM open_index.citations c
+        JOIN open_index.records g ON g.id = c.citing_id AND NOT g.gone AND g.source = 'github'
+        JOIN open_index.records p ON p.id = c.cited_id AND NOT p.gone AND p.source IN ('arxiv', 'app')
+        WHERE c.eligible AND c.same_group AND c.relation = 'formalizes'
+        """
+    ).fetchall():
+        comp_pairs.add((gh_id, paper_id))
+    # (b) Companion paper arXiv IDs declared in CITATION.cff (recorded as OpenAlex companion citations)
+    alias_map: dict[str, str] = {}
+    for old_id, tgt_id in c.execute(
+        "SELECT id, entry->>'merged_into' FROM open_index.entries WHERE entry ? 'merged_into'"
+    ).fetchall():
+        if tgt_id:
+            alias_map[old_id] = tgt_id
+    for gh_id, ctx in c.execute(
+        """
+        SELECT DISTINCT c.cited_id, c.context
+        FROM open_index.citations c
+        JOIN open_index.records g ON g.id = c.cited_id AND NOT g.gone AND g.source = 'github'
+        WHERE c.context LIKE 'Cites companion paper arXiv:%'
+        """
+    ).fetchall():
+        m = re.search(r"arXiv:(\d{4}\.\d{4,5})", ctx or "")
+        if m:
+            raw_pid = f"arxiv/{m.group(1)}"
+            pid = alias_map.get(raw_pid, raw_pid)
+            comp_pairs.add((gh_id, pid))
+    # (c) Bidirectional same_group citation between a GitHub repo and an indexed paper
+    for gh_id, paper_id in c.execute(
+        """
+        SELECT DISTINCT c1.citing_id, c1.cited_id
+        FROM open_index.citations c1
+        JOIN open_index.citations c2 ON c2.citing_id = c1.cited_id AND c2.cited_id = c1.citing_id
+        JOIN open_index.records g ON g.id = c1.citing_id AND NOT g.gone AND g.source = 'github'
+        JOIN open_index.records p ON p.id = c1.cited_id AND NOT p.gone AND p.source IN ('arxiv', 'app')
+        WHERE c1.eligible AND c1.same_group AND c2.eligible AND c2.same_group
+        """
+    ).fetchall():
+        comp_pairs.add((gh_id, paper_id))
+
+    linked_companions = 0
+    if comp_pairs:
+        all_ids = sorted({x for pair in comp_pairs for x in pair})
+        rec_map: dict[str, dict[str, Any]] = {}
+        for rid, rec in c.execute("SELECT id, record FROM open_index.records WHERE id = ANY(%s) AND NOT gone", [all_ids]).fetchall():
+            if isinstance(rec, dict):
+                rec_map[rid] = dict(rec)
+        by_paper: dict[str, list[str]] = {}
+        by_gh: dict[str, list[str]] = {}
+        for gh_id, pid in sorted(comp_pairs):
+            if gh_id in rec_map and pid in rec_map:
+                by_paper.setdefault(pid, []).append(gh_id)
+                by_gh.setdefault(gh_id, []).append(pid)
+        for pid, gh_ids in by_paper.items():
+            prec = rec_map[pid]
+            fb = list(prec.get("formalized_by") or [])
+            seen_fb = {b.get("id") for b in fb}
+            changed = False
+            for gid in gh_ids:
+                if gid not in seen_fb:
+                    fb.append({"id": gid, "title": str(rec_map[gid].get("title") or gid)})
+                    seen_fb.add(gid)
+                    changed = True
+            if not prec.get("repo") and len(gh_ids) == 1 and (rurl := rec_map[gh_ids[0]].get("repo") or rec_map[gh_ids[0]].get("url")):
+                prec["repo"] = rurl
+                changed = True
+            if changed:
+                prec["formalized_by"] = fb
+                linked_companions += 1
+                if not args.dry_run:
+                    pclean = {k: v for k, v in prec.items() if k not in _DERIVED_RECORD_FIELDS}
+                    c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(pclean), pid])
+                    if ps := store.get(pid):
+                        pref, pe = ps
+                        if prec.get("repo") and not pe.get("repo"):
+                            store.save(pref, {**pe, "repo": prec["repo"]})
+        for gid, pids in by_gh.items():
+            grec = rec_map[gid]
+            fms = list(grec.get("formalizes") or [])
+            seen_fm = {str(f.get("record") or f.get("identifier") or "") for f in fms}
+            changed = False
+            for pid in pids:
+                if pid not in seen_fm:
+                    ident = f"arXiv:{pid[6:]}" if pid.startswith("arxiv/") else pid
+                    fms.append({"identifier": ident, "record": pid, "title": str(rec_map[pid].get("title") or pid), "relationship": "formalizes"})
+                    seen_fm.add(pid)
+                    changed = True
+            if changed:
+                grec["formalizes"] = fms
+                linked_companions += 1
+                if not args.dry_run:
+                    gclean = {k: v for k, v in grec.items() if k not in _DERIVED_RECORD_FIELDS}
+                    c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(gclean), gid])
+                    if gs := store.get(gid):
+                        gref, ge = gs
+                        if not schema.problems({**ge, "formalizes": fms}, {"$ref": "#/components/schemas/Entry"}, gid):
+                            store.save(gref, {**ge, "formalizes": fms})
+
+    # 6. Prune non-NOTICE gh_notice edges and non-exact gh_formalization_yaml edges
     bad_notices = [
         (ck, cid, rel)
         for ck, cid, rel, ctx in c.execute(
@@ -1654,7 +1818,12 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             c.execute("DELETE FROM open_index.citations WHERE citing_key=%s AND cited_id=%s AND relation=%s", [ck, cid, rel])
 
     mode = "[dry-run] " if args.dry_run else ""
-    print(f"{mode}Consolidated {merged_gh_pal} GitHub+Palomar duplicates, {merged_pal_dups} Palomar revision duplicates, cross-linked {crosslinked} host repos, pruned {len(pruned)} noisy provenance edges.", flush=True)
+    print(
+        f"{mode}Consolidated {merged_gh_pal} GitHub+Palomar duplicates, {merged_pal_dups} Palomar revisions, "
+        f"{merged_papers} cross-source paper duplicates, cross-linked {crosslinked} host repos + {linked_companions} companion records, "
+        f"pruned {len(pruned)} noisy provenance edges.",
+        flush=True,
+    )
     return 0
 
 

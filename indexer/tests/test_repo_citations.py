@@ -624,6 +624,78 @@ class TestZenodoCiters(unittest.TestCase):
         self.assertIn("lean/anthropics__formal-math__lattices", by_id)
         self.assertEqual(by_id["github/anthropics__formal-math"]["formalized_by"][0]["id"], "lean/anthropics__formal-math__lattices")
 
+    def test_consolidate_papers_merges_cross_source_duplicates_and_resolver_follows_aliases(self) -> None:
+        import citations as CIT
+        import index as IDX
+
+        raw_items = [
+            {
+                "id": "app/APP-261217-0000", "source": "app", "category": "research",
+                "url": "https://agenticpapers.app/papers/APP-261217-0000/",
+                "repo": "https://github.com/LionSR/CertifiedGaps",
+                "title": "Bridging Gaps with Tensor Networks: From the Haldane Gap and Beyond",
+                "authors": ["Sirui Lu", "J. Ignacio Cirac"], "published": "2026-12-17", "agent_ready": True,
+            },
+            {
+                "id": "arxiv/2611.11049", "source": "arxiv", "category": "research",
+                "url": "https://arxiv.org/abs/2611.11049", "pdf": "https://arxiv.org/pdf/2611.11049",
+                "title": "Bridging Gaps with Tensor Networks: From the Haldane Gap and Beyond",
+                "authors": ["Lu, Sirui", "Cirac, J. Ignacio"], "subject": "quant-ph", "published": "2026-11-08",
+            },
+            # 3-way arxiv + hexagon + palomar merge -> canonical arxiv keeps origin=ai-generated, verified, same_as
+            {
+                "id": "arxiv/2612.06532", "source": "arxiv", "category": "research",
+                "url": "https://arxiv.org/abs/2612.06532",
+                "title": "The base-b irrationality exponent of pi is one",
+                "authors": ["Alice Example"], "subject": "math.NT", "published": "2026-12-06",
+            },
+            {
+                "id": "hexagon/2612.00356", "source": "hexagon", "category": "research",
+                "url": "https://hexagonmath.org/abs/2612.00356",
+                "title": "The base-b irrationality exponent of pi is one",
+                "authors": ["Alice Example"], "origin": "ai-generated", "published": "2026-12-03",
+            },
+            {
+                "id": "palomar/PALOMAR-2026-12-10-000001", "source": "palomar", "category": "research",
+                "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-10-000001",
+                "title": "The base-b irrationality exponent of pi is one",
+                "authors": ["Alice Example"], "formalized": True, "verified": True, "published": "2026-12-10",
+            },
+            # Unrelated authors sharing the same title must NOT be merged.
+            {
+                "id": "hexagon/2612.99999", "source": "hexagon", "category": "research",
+                "url": "https://hexagonmath.org/abs/2612.99999",
+                "title": "The base-b irrationality exponent of pi is one",
+                "authors": ["Bob CompletelyDifferent"], "published": "2026-12-12",
+            },
+        ]
+        out = IDX.consolidate_papers(raw_items)
+        by_id = {it["id"]: it for it in out}
+        self.assertIn("app/APP-261217-0000", by_id)
+        self.assertNotIn("arxiv/2611.11049", by_id)
+        app_rec = by_id["app/APP-261217-0000"]
+        self.assertEqual(app_rec["same_as"], ["arxiv/2611.11049"])
+        self.assertEqual(app_rec["subject"], "quant-ph")
+        self.assertEqual(app_rec["pdf"], "https://arxiv.org/pdf/2611.11049")
+
+        self.assertIn("arxiv/2612.06532", by_id)
+        self.assertNotIn("hexagon/2612.00356", by_id)
+        self.assertNotIn("palomar/PALOMAR-2026-12-10-000001", by_id)
+        arx = by_id["arxiv/2612.06532"]
+        self.assertEqual(arx["origin"], "ai-generated")
+        self.assertTrue(arx["verified"])
+        self.assertEqual(arx["same_as"], ["hexagon/2612.00356", "palomar/PALOMAR-2026-12-10-000001"])
+        # Unrelated author stays separate.
+        self.assertIn("hexagon/2612.99999", by_id)
+
+        # Resolver maps merged arXiv ID straight to canonical APP record.
+        res = CIT.Resolver(
+            [("app/APP-261217-0000", "app", app_rec["url"], app_rec["title"], "Sirui Lu", "", "2026-12-17", "", app_rec["repo"])],
+            aliases={"arxiv/2611.11049": "app/APP-261217-0000"},
+        )
+        hit, method, conf = res.resolve_one({"citing_id": "hexagon/2611.01036", "target_id": "arxiv/2611.11049", "raw_text": "arXiv:2611.11049"})
+        self.assertEqual((hit, method, conf), ("app/APP-261217-0000", "id", 1.0))
+
     def test_is_notice_path_strict_filter(self) -> None:
         for ok in ("NOTICE", "NOTICE.md", "NOTICE.txt", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.txt", "projects/lean/pdeatlas-b/NOTICE", "ATTRIBUTION.md"):
             self.assertTrue(RC.is_notice_path(ok), ok)

@@ -58,33 +58,44 @@ export function RecordProblem({
 				<p className="meta">
 					<span>Also indexed as</span>
 					{sameAs.map((sid) => {
-						return sid.startsWith('palomar/')
-							? <a key={sid} className="external" href={externalCitingUrl(sid)} rel="external">{sid.slice(8)} (Palomar)</a>
+						const label = sid.startsWith('arxiv/') ? `arXiv:${sid.slice(6)}`
+							: sid.startsWith('hexagon/') ? `Hexagon ${sid.slice(8)}`
+							: sid.startsWith('palomar/') ? `${sid.slice(8)} (Palomar)`
+							: sid.startsWith('zenodo/') ? `Zenodo ${sid.slice(7)}`
+							: sid.startsWith('app/') ? `${sid.slice(4)} (APP)`
+							: sid;
+						const href = externalCitingUrl(sid);
+						return href
+							? <a key={sid} className="external" href={href} rel="external">{label}</a>
 							: <code key={sid}>{sid}</code>;
 					})}
 				</p>
 			)}
 			{formalizes.length > 0 && (
 				<p className="meta">
-					<span>{problem ? 'Posed in' : 'Formalizes'}</span>
+					<span>{problem ? 'Posed in' : recordSource === 'github' ? 'Companion paper / formalizes' : 'Formalizes'}</span>
 					{formalizes.map((f) => <a key={f.identifier} href={f.record ? recordPath(f.record) : identifierUrl(f.identifier)}>{tex(f.title || f.identifier)}</a>)}
 				</p>
 			)}
-			{formalizedBy.length > 0 && (
-				formalizedBy.length > 8 ? (
+			{formalizedBy.length > 0 && (() => {
+				const hasRepos = formalizedBy.some((b) => String(b.id ?? '').startsWith('github/'));
+				const label = recordSource === 'github'
+					? 'Palomar entries in this repository'
+					: hasRepos ? 'Code & formalizations' : 'Stated in Lean';
+				return formalizedBy.length > 8 ? (
 					<details className="panel">
-						<summary>{recordSource === 'github' ? `Palomar entries in this repository (${formalizedBy.length})` : `Stated in Lean (${formalizedBy.length})`}</summary>
+						<summary>{label} ({formalizedBy.length})</summary>
 						<ul className="plain">
 							{formalizedBy.map((b) => <li key={b.id}><a href={recordPath(b.id ?? '')}>{tex(b.title ?? '')}</a></li>)}
 						</ul>
 					</details>
 				) : (
 					<p className="meta">
-						<span>{recordSource === 'github' ? 'Palomar entries in this repository' : 'Stated in Lean'}</span>
+						<span>{label}</span>
 						{formalizedBy.map((b) => <a key={b.id} href={recordPath(b.id ?? '')}>{tex(b.title ?? '')}</a>)}
 					</p>
-				)
-			)}
+				);
+			})()}
 			{formalizations.length > 0 && (
 				<p className="meta">
 					<span>{problem ? 'Formal proofs of its statements' : 'Lean formalizations'}</span>

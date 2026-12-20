@@ -13,6 +13,7 @@ export type SortableWork = {
 	source: string;
 	subject: string;
 	published: string;
+	sameAs?: string[];
 	citations: number;
 };
 
@@ -73,6 +74,14 @@ export function PublicationSortForm({
 	);
 }
 
+function shortSameAs(sid: string): string {
+	if (sid.startsWith('arxiv/')) return `arXiv:${sid.slice(6)}`;
+	if (sid.startsWith('hexagon/')) return `Hexagon ${sid.slice(8)}`;
+	if (sid.startsWith('palomar/')) return 'Palomar';
+	if (sid.startsWith('zenodo/')) return `Zenodo ${sid.slice(7)}`;
+	return sid;
+}
+
 export function PublicationCard({ work, impact }: { work: SortableWork; impact?: ReactNode }) {
 	const tag = source(work.source);
 	return (
@@ -83,6 +92,7 @@ export function PublicationCard({ work, impact }: { work: SortableWork; impact?:
 				<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
 				<span>{work.published ? work.published.slice(0, 4) : 'Undated'}</span>
 				{work.subject && <code>{work.subject}</code>}
+				{work.sameAs?.slice(0, 2).map((sid) => <span key={sid} className="pill muted">{shortSameAs(sid)}</span>)}
 			</p>
 			{impact}
 		</li>

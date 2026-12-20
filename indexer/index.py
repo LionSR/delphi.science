@@ -1102,10 +1102,148 @@ def consolidate_repos(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [replaced.get(i, it) for i, it in enumerate(all_items) if i not in dropped]
 
 
+PAPER_CONSOLIDATION_PRIORITY: dict[str, int] = {
+    "app": 0,
+    "arxiv": 1,
+    "hexagon": 2,
+    "palomar": 3,
+    "zenodo": 4,
+}
+
+
+def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merges exact-same-paper duplicate listings across venues into one canonical record."""
+    out = dict(keep)
+    ordered = sorted(dups, key=lambda d: (PAPER_CONSOLIDATION_PRIORITY.get(str(d.get("source") or ""), 99), str(d.get("id") or "")))
+    for flag in ("formalized", "verified", "agent_ready"):
+        if any(d.get(flag) for d in ordered):
+            out[flag] = True
+    if not out.get("origin") and any(d.get("origin") == "ai-generated" for d in ordered):
+        out["origin"] = "ai-generated"
+    for field in ("subject", "division", "domain", "pdf", "doi", "journal_ref", "repo", "trust",
+                  "authorship", "human_understanding", "mission"):
+        if not out.get(field):
+            val = next((d.get(field) for d in ordered if d.get(field)), None)
+            if val:
+                out[field] = val
+    for list_field in ("ai_models", "formalizations"):
+        vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for d in ordered for x in (d.get(list_field) or []))]))
+        if vals:
+            out[list_field] = vals
+    tags = list(dict.fromkeys([*(out.get("tags") or []), *(t for d in ordered for t in (d.get("tags") or []))]))[:12]
+    if tags:
+        out["tags"] = tags
+    form_by_id: dict[str, dict[str, Any]] = {}
+    for src in [out, *ordered]:
+        for f in src.get("formalizes") or []:
+            key = str(f.get("identifier") or f.get("record") or json.dumps(f, sort_keys=True))
+            form_by_id.setdefault(key, dict(f))
+    if form_by_id:
+        out["formalizes"] = list(form_by_id.values())
+    by_map: dict[str, dict[str, Any]] = {}
+    for src in [out, *ordered]:
+        for b in src.get("formalized_by") or []:
+            if bid := b.get("id"):
+                by_map.setdefault(str(bid), dict(b))
+    if by_map:
+        out["formalized_by"] = list(by_map.values())
+    disc_by_url: dict[str, dict[str, Any]] = {}
+    for src in [out, *ordered]:
+        for d in src.get("discussion") or []:
+            u = S.identity(str(d.get("url") or ""))
+            if u:
+                disc_by_url.setdefault(u, dict(d))
+    if disc_by_url:
+        out["discussion"] = list(disc_by_url.values())
+    if not out.get("authors"):
+        if au := next((d.get("authors") for d in ordered if d.get("authors")), None):
+            out["authors"] = list(au)
+    keep_sum = str(out.get("summary") or "").strip()
+    best_sum = max((str(d.get("summary") or "").strip() for d in ordered), key=len, default="")
+    if best_sum and (not keep_sum or len(best_sum) > len(keep_sum) + 40):
+        out["summary"] = best_sum
+    same_as = list(dict.fromkeys([
+        *(out.get("same_as") or []),
+        *(x for d in ordered for x in [d.get("id"), *(d.get("same_as") or [])] if x and x != out.get("id")),
+    ]))
+    if same_as:
+        out["same_as"] = same_as
+    return out
+
+
+def _item_author_tokens(it: dict[str, Any]) -> set[str]:
+    raw = it.get("authors") or ""
+    joined = "; ".join(str(a) for a in raw) if isinstance(raw, list) else str(raw)
+    return _CC.surnames(joined) | _CC.full_names(joined)
+
+
+def plan_paper_consolidation(all_items: list[dict[str, Any]]) -> list[tuple[int, list[int]]]:
+    """Plans conservative cross-source merges for exact-title + shared-author/repo papers across
+    app, arxiv, hexagon, palomar, and zenodo (priority: app > arxiv > hexagon > palomar > zenodo)."""
+    by_title: dict[str, list[int]] = {}
+    for i, it in enumerate(all_items):
+        if it.get("problem") or it.get("gone") or it.get("source") not in PAPER_CONSOLIDATION_PRIORITY:
+            continue
+        nt = _norm_repo_title(str(it.get("title") or ""))
+        if len(nt) < 15 or len(nt.split()) < 2:
+            continue
+        by_title.setdefault(nt, []).append(i)
+
+    merges: list[tuple[int, list[int]]] = []
+    for idxs in by_title.values():
+        if len({all_items[i].get("source") for i in idxs}) <= 1:
+            continue
+        tokens = {i: _item_author_tokens(all_items[i]) for i in idxs}
+        repos = {i: _gh_repo_slug(all_items[i]) for i in idxs}
+        adj: dict[int, list[int]] = {i: [] for i in idxs}
+        for pos, a in enumerate(idxs):
+            for b in idxs[pos + 1 :]:
+                if (tokens[a] and tokens[b] and (tokens[a] & tokens[b])) or (repos[a] and repos[a] == repos[b]):
+                    adj[a].append(b)
+                    adj[b].append(a)
+        seen: set[int] = set()
+        for start in idxs:
+            if start in seen:
+                continue
+            comp: list[int] = []
+            stack = [start]
+            seen.add(start)
+            while stack:
+                u = stack.pop()
+                comp.append(u)
+                for v in adj[u]:
+                    if v not in seen:
+                        seen.add(v)
+                        stack.append(v)
+            if len({all_items[i].get("source") for i in comp}) <= 1:
+                continue
+            comp.sort(key=lambda i: (
+                PAPER_CONSOLIDATION_PRIORITY.get(str(all_items[i].get("source") or ""), 99),
+                str(all_items[i].get("published") or "9999"),
+                str(all_items[i].get("id") or ""),
+            ))
+            merges.append((comp[0], comp[1:]))
+    return merges
+
+
+def consolidate_papers(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Consolidates exact-title + shared-author duplicate papers across app, arxiv, hexagon, palomar, and zenodo."""
+    merges = plan_paper_consolidation(all_items)
+    if not merges:
+        return all_items
+    dropped: set[int] = set()
+    replaced: dict[int, dict[str, Any]] = {}
+    for keep_i, dup_is in merges:
+        replaced[keep_i] = merge_paper_duplicates(replaced.get(keep_i, all_items[keep_i]), [all_items[i] for i in dup_is])
+        dropped.update(dup_is)
+    return [replaced.get(i, it) for i, it in enumerate(all_items) if i not in dropped]
+
+
 def items(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """APP papers (oldest first), then every other entry, newest first."""
     kept = one_per_problem([it for e in [*map(app_entry, load_entries()), *entries] if (it := to_item(e))])
     kept = consolidate_repos(kept)
+    kept = consolidate_papers(kept)
     crosslink(kept)
     apps = sorted((it for it in kept if it["source"] == "app"), key=lambda it: it.get("published", ""))
     rest = sorted((it for it in kept if it["source"] != "app"), key=lambda it: it.get("published", ""), reverse=True)

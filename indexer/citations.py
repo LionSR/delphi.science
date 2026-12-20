@@ -517,8 +517,14 @@ EXTRACTORS = {
 class Resolver:
     """Resolves extracted references against all live open_index.records."""
 
-    def __init__(self, rows: list[tuple[Any, ...]], people_surnames: dict[str, set[str]] | None = None):
+    def __init__(
+        self,
+        rows: list[tuple[Any, ...]],
+        people_surnames: dict[str, set[str]] | None = None,
+        aliases: dict[str, str] | None = None,
+    ):
         self.by_id: dict[str, dict[str, Any]] = {}
+        self.aliases: dict[str, str] = {}
         self.by_url: dict[str, str] = {}
         self.by_gh_subpath: dict[tuple[str, str, str], str] = {}
         self.by_doi: dict[str, str] = {}
@@ -526,6 +532,7 @@ class Resolver:
         self.by_norm_title: dict[str, list[str]] = defaultdict(list)
         self.oai_by_family: dict[str, list[str]] = defaultdict(list)
         self.people_surnames: dict[str, set[str]] = {k.lower(): set(v) for k, v in (people_surnames or {}).items()}
+        raw_aliases = dict(aliases or {})
         # Non-arXiv IDF title index (for repo-root citations like github.com/openai/math + title)
         non_arxiv: list[tuple[str, str, set[str]]] = []
 
@@ -631,6 +638,16 @@ class Resolver:
             if len(members) == 1 and g not in self.shared_gh_repos:
                 self.by_gh_repo.setdefault(g, members[0][0])
 
+        # Resolve merged_into / same_as alias chains to live canonical record IDs in self.by_id.
+        for old_id, target_id in raw_aliases.items():
+            cur = target_id
+            visited = {old_id}
+            while cur in raw_aliases and cur not in visited:
+                visited.add(cur)
+                cur = raw_aliases[cur]
+            if cur in self.by_id and old_id != cur:
+                self.aliases[old_id] = cur
+
         df = Counter(w for _, _, ws in non_arxiv for w in ws)
         n_docs = len(non_arxiv) + 1
         self.idf = {w: math.log(n_docs / (1 + c)) + 1.0 for w, c in df.items()}
@@ -640,6 +657,13 @@ class Resolver:
             for w in ws:
                 self.word_postings[w].append(i)
 
+    def canonical_id(self, rid: str | None) -> str | None:
+        if not rid:
+            return None
+        if rid in self.by_id:
+            return rid
+        return self.aliases.get(rid)
+
     def resolve_one(self, ref: dict[str, Any]) -> tuple[str | None, str | None, float]:
         citing = ref["citing_id"]
         tid = ref.get("target_id")
@@ -647,13 +671,13 @@ class Resolver:
         parsed = ref.get("parsed") or {}
         raw = ref.get("raw_text") or ""
 
-        # 1. Exact record ID match (or re-detected ID from raw_text for improved patterns like "Hexagon 2612.02490v1")
-        if tid and tid != citing and tid in self.by_id:
-            return tid, "id", 1.0
+        # 1. Exact record ID (or merged_into / same_as alias) match
+        if (hit := self.canonical_id(tid)) and hit != citing:
+            return hit, "id", 1.0
         if raw:
             redetected, _, redetected_doi = canonical_target(raw_text=raw)
-            if redetected and redetected != citing and redetected in self.by_id:
-                return redetected, "id", 1.0
+            if (hit := self.canonical_id(redetected)) and hit != citing:
+                return hit, "id", 1.0
             if redetected_doi and (hit := self.by_doi.get(redetected_doi.lower())) and hit != citing:
                 return hit, "doi", 1.0
 
@@ -893,7 +917,22 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
                 people_surnames[login.lower()] = ss
     except Exception:
         pass
-    return Resolver(rows, people_surnames=people_surnames)
+    aliases: dict[str, str] = {}
+    try:
+        for old_id, target_id in store.conn().execute(
+            "SELECT id, entry->>'merged_into' FROM open_index.entries WHERE entry ? 'merged_into' AND coalesce(entry->>'merged_into', '') <> ''"
+        ).fetchall():
+            aliases[old_id] = target_id
+        for canon_id, same_as in store.conn().execute(
+            "SELECT id, record->'same_as' FROM open_index.records WHERE record ? 'same_as'"
+        ).fetchall():
+            if isinstance(same_as, list):
+                for sid in same_as:
+                    if isinstance(sid, str) and sid and sid != canon_id:
+                        aliases.setdefault(sid, canon_id)
+    except Exception:
+        pass
+    return Resolver(rows, people_surnames=people_surnames, aliases=aliases)
 
 
 def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) -> tuple[int, int]:

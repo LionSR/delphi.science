@@ -1591,8 +1591,11 @@ def parser() -> argparse.ArgumentParser:
     vp.add_argument("--limit", type=int, default=50)
     vp.add_argument("--dry-run", action="store_true")
 
-    sr = sub.add_parser("sync-reproductions", help="harvest reproduction.yaml / mission.yaml manifests into open_index.reproductions")
+    sr = sub.add_parser("sync-reproductions", help="harvest missions and structured reproductions (mission.yaml, gaussianx, CertifiedGaps)")
+    sr.add_argument("--sources", default="github,app,lean")
+    sr.add_argument("--ids", help="comma-separated record IDs to sync specifically (e.g. github/LionSR__gaussianx,app/APP-261217-0000)")
     sr.add_argument("--limit", type=int, default=200)
+    sr.add_argument("--index-targets", action="store_true", help="also promote unindexed arXiv target papers referenced by reproductions")
     sr.add_argument("--dry-run", action="store_true")
 
     ic = sub.add_parser("index-citing-arxiv", help="auto-index human arXiv papers (any category) that cite indexed AI/formal/code works")

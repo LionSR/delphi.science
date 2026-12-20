@@ -138,6 +138,10 @@ def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
         return files, dirs
 
     blobs, top_dirs = list_dir(subdir)
+    if subdir:
+        # Preserve shallow repo-root metadata (CITATION.cff, fallback Lakefiles, manifests) for Lean subprojects.
+        root_files, _ = list_dir("")
+        blobs = list(dict.fromkeys([*blobs, *root_files]))
     top_dir_map = {d.rsplit("/", 1)[-1].lower(): (d, sha) for d, sha in top_dirs}
     for interesting in ("blueprint", "paper", "papers", "docs", "tex"):
         if entry := top_dir_map.get(interesting):
@@ -177,31 +181,34 @@ def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
     # 0. GitHub fork / template lineage (unmodified mirror forks propagate eligible=False)
     collected.extend(_extract_fork_ref(rec["id"], owner_repo, info))
 
-    # 1. Direct Lakefiles (root or subdir root, plus shallow paths)
-    lakefiles = sorted((p for p in blobs if p.rsplit("/", 1)[-1] in ("lakefile.toml", "lakefile.lean")), key=lambda x: x.count("/"))
+    def _sub_prio(path: str) -> tuple[int, int]:
+        return (0 if subdir and path.startswith(f"{subdir}/") else 1, path.count("/"))
+
+    # 1. Direct Lakefiles (subproject first, then repo-root fallback)
+    lakefiles = sorted((p for p in blobs if p.rsplit("/", 1)[-1] in ("lakefile.toml", "lakefile.lean")), key=_sub_prio)
     for lf in lakefiles[:3]:
         collected.extend(_attach_evidence(parse_lakefile(fetch_blob(lf), self_repo=owner_repo), blob_url(lf)))
 
     # 2. Pinned Lake manifests (direct + transitive research Lean deps)
-    manifests = sorted((p for p in blobs if p.rsplit("/", 1)[-1] == "lake-manifest.json"), key=lambda x: x.count("/"))
+    manifests = sorted((p for p in blobs if p.rsplit("/", 1)[-1] == "lake-manifest.json"), key=_sub_prio)
     for mf in manifests[:3]:
         collected.extend(_attach_evidence(parse_lake_manifest(fetch_blob(mf), self_repo=owner_repo), blob_url(mf)))
 
     # 3. formalization.yaml
-    fyamls = sorted((p for p in blobs if p.rsplit("/", 1)[-1] == "formalization.yaml"), key=lambda x: x.count("/"))
+    fyamls = sorted((p for p in blobs if p.rsplit("/", 1)[-1] == "formalization.yaml"), key=_sub_prio)
     for fy in fyamls[:2]:
         collected.extend(_attach_evidence(parse_formalization_yaml_refs(fetch_blob(fy)), blob_url(fy)))
 
     # 4. NOTICE / THIRD_PARTY*.md license attributions
     notices = sorted(
         (p for p in blobs if p.rsplit("/", 1)[-1].upper() in ("NOTICE", "NOTICE.MD", "NOTICE.TXT", "THIRD_PARTY.MD", "THIRD_PARTY_NOTICE.MD", "ATTRIBUTION.MD")),
-        key=lambda x: x.count("/"),
+        key=_sub_prio,
     )
     for nf in notices[:3]:
         collected.extend(_attach_evidence(parse_notice_attributions(fetch_blob(nf), nf, self_repo=owner_repo), blob_url(nf)))
 
     # 5. CITATION.cff
-    cffs = sorted((p for p in blobs if p.rsplit("/", 1)[-1] == "CITATION.cff"), key=lambda x: x.count("/"))
+    cffs = sorted((p for p in blobs if p.rsplit("/", 1)[-1] == "CITATION.cff"), key=_sub_prio)
     for cf in cffs[:1]:
         _, cff_refs = parse_citation_cff_refs(fetch_blob(cf), self_repo=owner_repo, evidence_url=blob_url(cf))
         collected.extend(cff_refs)

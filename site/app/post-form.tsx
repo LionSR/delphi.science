@@ -14,6 +14,7 @@ import { MAX_BODY } from '#lib/posts/limits.ts';
 type Props = { kind: PostInput['kind']; owner: string; topic?: number; parent?: number; record?: string; space?: string;
 	/** Shows the forum's section choice on a new topic, starting at this one. */
 	section?: Section;
+	defaultTitle?: string; defaultBody?: string;
 	back: string; label: string; placeholder: string; button: string; rows?: number };
 const initial: PostFormState = { status: 'idle' };
 // A held post (moderation_review_needed) shows its reason instead of a title.
@@ -25,14 +26,15 @@ const TITLES: Record<string, string> = {
 
 export function PostForm(props: Props) {
 	// Remount for a new author or thread so no draft or result carries over.
-	return <Composer key={JSON.stringify([props.owner, props.kind, props.record, props.topic, props.parent, props.space, props.section])} {...props} />;
+	return <Composer key={JSON.stringify([props.owner, props.kind, props.record, props.topic, props.parent, props.space, props.section, props.defaultTitle, props.defaultBody])} {...props} />;
 }
 
-function Composer({ kind, owner, topic, parent, record, space, section, back, label, placeholder, button, rows = 6 }: Props) {
+function Composer({ kind, owner, topic, parent, record, space, section, defaultTitle, defaultBody, back, label, placeholder, button, rows = 6 }: Props) {
 	const router = useRouter();
 	const [result, action, pending] = useActionState(sendPost, initial);
 	// A form sent without JavaScript is drawn again by the server: a post that failed keeps its text.
-	const [draft, setDraft] = useState<Draft>(() => result.draft ?? emptyDraft());
+	const seeded: Draft = { ...emptyDraft(), title: defaultTitle ?? '', body: defaultBody ?? '' };
+	const [draft, setDraft] = useState<Draft>(() => result.draft ?? seeded);
 	const [alternate, setAlternate] = useState<Draft>();
 	const [ready, setReady] = useState(false);
 	const [saved, setSaved] = useState(false);
@@ -41,9 +43,9 @@ function Composer({ kind, owner, topic, parent, record, space, section, back, la
 	const login = `/auth/github?next=${encodeURIComponent(back)}`;
 	useEffect(() => {
 		const restored = stored(() => restoreDraft(sessionStorage, formKey, owner));
-		if (restored) { setDraft(restored.draft); setAlternate(restored.alternate); }
+		if (restored && !(defaultTitle || defaultBody)) { setDraft(restored.draft); setAlternate(restored.alternate); }
 		setReady(true);
-	}, [formKey, owner]);
+	}, [formKey, owner, defaultTitle, defaultBody]);
 	useEffect(() => {
 		if (!ready) return;
 		setSaved(stored(() => saveDraft(sessionStorage, formKey, owner, draft)) ?? false);

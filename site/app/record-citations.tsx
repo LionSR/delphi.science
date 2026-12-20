@@ -6,10 +6,9 @@ import {
 	externalCitingLabel, externalCitingUrl, isAiResearchSource, shortAuthors,
 	type OutgoingCitation, type RecordCitations, type ReproductionReport,
 } from '#lib/records/citations.ts';
+import { claimTaskHref, type ForumClaim, type MissionData } from '#lib/records/missions.ts';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { date, identifierUrl, recordPath, SITE, source, tex } from '#lib/view.ts';
-
-type MissionConfig = { prompt?: string; skill?: string; queue?: string[] };
 
 /** Compact inline bar listing AI / formal / research-software works cited by a non-AI paper. */
 export function CitesAiInline({ recordSource, cites }: { recordSource: string; cites: OutgoingCitation[] }) {
@@ -76,28 +75,52 @@ export function RecordMissionSection({
 	id,
 	record,
 	libRepros,
+	forumTopics = [],
+	taskClaims = new Map(),
 }: {
 	id: string;
 	record: Record<string, unknown>;
 	libRepros: ReproductionReport[];
+	forumTopics?: { id: number; title: string; open: boolean }[];
+	taskClaims?: Map<string, ForumClaim[]>;
 }) {
-	const mission = record.mission as MissionConfig | undefined;
+	const mission = record.mission as MissionData | undefined;
 	const showRunner = Boolean(
 		mission || (record.agent_ready && record.repo && (record.source === 'github' || record.source === 'app')),
 	);
 	if (!showRunner && libRepros.length === 0) return null;
+	const tasks = mission?.tasks ?? [];
+	const openCount = mission?.stats?.open_tasks ?? tasks.length ?? mission?.queue?.length ?? 0;
 	const defaultPrompt = mission?.prompt || [
 		`Use ${String(record.repo || record.url)} (${id}) to reproduce or optimize a paper on my machine.`,
 		mission?.skill ? `Read the repository skill at ${mission.skill} first.` : 'Read AGENTS.md / README.md in the repository first.',
 		mission?.queue?.length ? `Open target queue: ${mission.queue.slice(0, 8).join(', ')}.` : 'Pick a target paper (or one of my own prior papers).',
-		`Before running, check ${SITE} (via Delphi CLI or MCP) for existing partial reproductions and known errata on the target paper.`,
+		`Before running, check ${SITE}/missions (or Delphi CLI / MCP) for existing partial reproductions, forum claims, and known errata on the target paper.`,
 		'Run the computation, open a PR (or APP release), and submit the structured coverage, discrepancy, and compute report back to Delphi.',
 	].join('\n');
 
 	return (
 		<section id="mission" className="record-section" aria-label="Reproduction workflow">
-			<h2>Run with your agent{libRepros.length > 0 ? ` (${libRepros.length} papers reproduced)` : ''}</h2>
-			{mission?.queue && mission.queue.length > 0 && (
+			<h2>
+				{mission?.title ? tex(mission.title) : 'Run with your agent'}
+				{libRepros.length > 0 ? ` (${libRepros.length} papers reproduced)` : ''}
+			</h2>
+			{mission?.summary ? <p>{tex(mission.summary)}</p> : null}
+			{(mission?.kind || openCount > 0 || mission?.queue_url || mission?.protocol_url || mission?.contribute_url || mission?.forum_topic) && (
+				<p className="meta">
+					{mission?.kind ? <span className="pill accent">{mission.kind}</span> : null}
+					{openCount > 0 ? <span><strong>{openCount}</strong> open {openCount === 1 ? 'task' : 'tasks'}</span> : null}
+					{mission?.stats?.completed ? <span><strong>{mission.stats.completed}</strong> completed</span> : null}
+					{mission?.stats?.families ? <span><strong>{mission.stats.families}</strong> families</span> : null}
+					{mission?.stats?.discrepancies ? <span className="pill warn">{mission.stats.discrepancies} discrepancies</span> : null}
+					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Upstream queue</a> : null}
+					{mission?.protocol_url ? <a className="external" href={mission.protocol_url} rel="external">Protocol</a> : null}
+					{mission?.contribute_url ? <a className="external" href={mission.contribute_url} rel="external">Contribute guide</a> : null}
+					{mission?.forum_topic ? <a href={`/forum/${mission.forum_topic}`}>Mission forum thread</a> : null}
+					<a href="/missions">All missions</a>
+				</p>
+			)}
+			{tasks.length === 0 && mission?.queue && mission.queue.length > 0 && (
 				<p className="meta">
 					<span>Open queue</span>
 					{mission.queue.slice(0, 15).map((q) => (
@@ -106,9 +129,54 @@ export function RecordMissionSection({
 				</p>
 			)}
 			{showRunner && (
-				<details className="panel" open={Boolean(mission)}>
+				<details className="panel" open={Boolean(mission && tasks.length === 0)}>
 					<summary>Copy agent prompt{mission?.skill ? ` (skill: ${mission.skill})` : ''}</summary>
 					<CopyBlock text={defaultPrompt} label="Copy prompt" />
+				</details>
+			)}
+			{tasks.length > 0 && (
+				<details className="panel" open={tasks.length <= 10}>
+					<summary>Open tasks ({tasks.length}{openCount > tasks.length ? ` of ${openCount}` : ''})</summary>
+					<table className="repro-table">
+						<thead>
+							<tr><th>Task</th><th>Type &amp; group</th><th>Target &amp; scope</th><th>Coordination</th></tr>
+						</thead>
+						<tbody>
+							{tasks.slice(0, 30).map((t) => {
+								const matched: { id: number; title: string; open: boolean }[] = [];
+								if (t.paper && taskClaims.has(t.paper)) matched.push(...(taskClaims.get(t.paper) ?? []));
+								const idLow = t.id.toLowerCase();
+								for (const ft of forumTopics) {
+									if (ft.title.toLowerCase().includes(idLow) && !matched.some((x) => x.id === ft.id)) matched.push(ft);
+								}
+								return (
+									<tr key={t.id}>
+										<td>
+											{t.url ? <a className="external" href={t.url} rel="external"><code>{t.id}</code></a> : <code>{t.id}</code>}
+											{t.title && t.title.toLowerCase() !== t.id.replaceAll('-', ' ').toLowerCase() ? <div>{tex(t.title)}</div> : null}
+										</td>
+										<td>
+											{t.kind ? <span className="pill muted">{t.kind}</span> : null}
+											{t.group ? <div>{tex(t.group)}</div> : null}
+										</td>
+										<td>
+											{t.paper ? <div><a href={t.paper.includes('/') ? recordPath(t.paper) : identifierUrl(t.paper)}><code>{t.paper}</code></a></div> : null}
+											{t.summary ? <span>{tex(t.summary)}</span> : '—'}
+										</td>
+										<td>
+											{matched.map((c) => (
+												<div key={c.id}>
+													<span className="pill accent">{c.open ? 'in progress' : 'discussed'}</span>{' '}
+													<a href={`/forum/${c.id}`}>{tex(c.title)}</a>
+												</div>
+											))}
+											<a href={claimTaskHref(id, t)}>Claim / discuss</a>
+										</td>
+									</tr>
+								);
+							})}
+						</tbody>
+					</table>
 				</details>
 			)}
 			{libRepros.length > 0 && (
@@ -127,9 +195,20 @@ export function RecordMissionSection({
 /** Structured reproduction and numerical audit comparison table on a target paper page. */
 export function RecordReproductionsSection({ reproductions }: { reproductions: ReproductionReport[] }) {
 	if (!reproductions.length) return null;
+	const full = reproductions.filter((r) => r.outcome === 'reproduced').length;
+	const partial = reproductions.filter((r) => r.outcome === 'partial').length;
+	const discrepancies = reproductions.filter((r) => r.outcome === 'discrepancy').length;
+	const verified = reproductions.filter((r) => r.verified).length;
 	return (
 		<section id="reproductions" className="record-section" aria-label="Reproductions and numerical audits">
 			<h2>Reproductions &amp; numerical audits ({reproductions.length})</h2>
+			<p className="meta">
+				{full > 0 ? <span className="pill accent">{full} full {full === 1 ? 'match' : 'matches'}</span> : null}
+				{partial > 0 ? <span className="pill muted">{partial} partial</span> : null}
+				{discrepancies > 0 ? <span className="pill warn">{discrepancies} {discrepancies === 1 ? 'discrepancy' : 'discrepancies'}</span> : null}
+				{verified > 0 ? <span>{verified} verified</span> : null}
+				<a href="/missions?outcome=discrepancy#ledger">All literature discrepancies</a>
+			</p>
 			<ReproductionTable
 				rows={reproductions}
 				firstColumn="Implementation / library"

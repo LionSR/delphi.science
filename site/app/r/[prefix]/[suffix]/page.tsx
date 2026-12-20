@@ -12,6 +12,7 @@ import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
 import { citationsOf, libraryReproductionsOf } from '#lib/records/citations.ts';
+import { forumClaimsByRecordIds, type MissionData } from '#lib/records/missions.ts';
 import { CitesAiInline, RecordCitationsSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-citations.tsx';
 import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
 import { me } from '#lib/accounts/session.ts';
@@ -62,8 +63,24 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		r.source === 'github' || r.source === 'app' ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
-	// The reader's own spaces that name this record. Shown to them alone.
-	const spaces = who ? await spacesOn(d, who.login, id) : [];
+	const mission = r.mission as MissionData | undefined;
+	const taskPaperIds = [...new Set([
+		...(mission?.tasks ?? []).map((t) => t.paper).filter((p): p is string => Boolean(p && p.includes('/'))),
+		...(mission?.queue ?? []).filter((q) => q.includes('/')),
+	])];
+	// The reader's own spaces that name this record, plus forum claims on any mission target papers.
+	const [spaces, taskClaims] = await Promise.all([
+		who ? spacesOn(d, who.login, id) : Promise.resolve([]),
+		taskPaperIds.length ? forumClaimsByRecordIds(d, taskPaperIds) : Promise.resolve(new Map()),
+	]);
+	const reproSummary = reproductions.length ? {
+		total: reproductions.length,
+		reproduced: reproductions.filter((x) => x.outcome === 'reproduced').length,
+		partial: reproductions.filter((x) => x.outcome === 'partial').length,
+		discrepancy: reproductions.filter((x) => x.outcome === 'discrepancy').length,
+		failed: reproductions.filter((x) => x.outcome === 'failed').length,
+		verified: reproductions.filter((x) => x.verified).length,
+	} : undefined;
 	// A new space's form, filled in to say what it works on: the record's id in its description is the only tie between them.
 	const workOn = `/ws?${new URLSearchParams({ title: String(r.title), about: `Working on [${id}](${recordPath(id)}).` })}#open`;
 	const stands = reception(r);
@@ -112,7 +129,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<code>{id}</code>
 					<span>{date(r.published)}</span>
 					{r.subject ? <code>{String(r.subject)}</code> : null}
-					<RecordBadges record={r} />
+					<RecordBadges record={r} repro={reproSummary} />
 					<span>{tally(Number(r.citations ?? 0) > 0 ? { ...r, citations: 0 } : r)}</span>
 					{reactions.filter(([k]) => k !== 'up' && k !== 'down').map(([k, n]) => <span key={k}>{k} {n}</span>)}
 				</p>
@@ -220,7 +237,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			)}
 			{r.problem ? <p className="count">To work on this problem privately first, <a href={workOn}>open a private space</a>.</p> : null}
 
-			<RecordMissionSection id={id} record={r} libRepros={libRepros} />
+			<RecordMissionSection id={id} record={r} libRepros={libRepros} forumTopics={asked} taskClaims={taskClaims} />
 			<RecordReproductionsSection reproductions={reproductions} />
 			<RecordCitationsSection id={id} back={back} citData={citData} />
 

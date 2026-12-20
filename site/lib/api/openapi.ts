@@ -91,6 +91,20 @@ const core = {
 				},
 			},
 		},
+		'/api/v1/missions': {
+			get: {
+				operationId: 'listMissions',
+				...open,
+				summary: 'List active research missions (open reproduction, certification, and formalization queues) alongside structured reproduction and numerical discrepancy reports.',
+				parameters: [
+					{ name: 'kind', in: 'query', schema: { type: 'string', enum: ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] }, description: 'Filter missions by kind.' },
+					{ name: 'outcome', in: 'query', schema: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] }, description: 'Filter reproduction reports by outcome (e.g. discrepancy, reproduced, partial).' },
+					{ name: 'library', in: 'query', schema: { type: 'string' }, description: 'Filter reproductions to a specific library/repository record ID.' },
+					{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, description: 'Maximum reproduction rows returned.' },
+				],
+				responses: { 200: json('Active missions and structured reproductions', 'MissionsResponse'), 400: err },
+			},
+		},
 		'/api/v1/records/{prefix}/{suffix}': {
 			get: {
 				operationId: 'getRecord', deprecated: true,
@@ -443,8 +457,41 @@ const core = {
 			ExternalCitations: { type: 'object', description: 'External scholarly citation summary from OpenAlex for human-indexable papers.', properties: {
 				source: { type: 'string' }, id: { type: 'string' }, count: { type: 'integer' }, url: { type: 'string' }, synced_at: { type: 'string', format: 'date' },
 			} },
-			Mission: { type: 'object', description: 'Declarative reproduction/mission metadata parsed from reproduction.yaml or mission.yaml.', properties: {
-				prompt: { type: 'string' }, skill: { type: 'string' }, queue: { type: 'array', items: { type: 'string' } },
+			MissionTask: { type: 'object', required: ['id'], properties: {
+				id: { type: 'string' },
+				title: { type: 'string' },
+				paper: { type: 'string', description: 'Target Delphi record ID or arXiv/DOI identifier, when the task targets a specific paper.' },
+				kind: { type: 'string', description: 'Task type, e.g. compute, data, source, certificate, lean.' },
+				group: { type: 'string', description: 'Topic or model group.' },
+				url: { type: 'string', description: 'Direct URL to the task specification, benchmark page, or issue.' },
+				summary: { type: 'string', description: 'Concise description of what is needed and how to verify it.' },
+			} },
+			Mission: { type: 'object', description: 'Declarative mission metadata parsed from mission.yaml, reproduction.yaml, or supported repository queues.', properties: {
+				title: { type: 'string' },
+				summary: { type: 'string' },
+				kind: { type: 'string', enum: ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] },
+				queue_url: { type: 'string' },
+				contribute_url: { type: 'string' },
+				protocol_url: { type: 'string' },
+				forum_topic: { type: 'integer' },
+				prompt: { type: 'string' },
+				skill: { type: 'string' },
+				queue: { type: 'array', items: { type: 'string' } },
+				tasks: { type: 'array', items: { $ref: '#/components/schemas/MissionTask' } },
+				stats: { type: 'object', properties: {
+					open_tasks: { type: 'integer' },
+					completed: { type: 'integer' },
+					discrepancies: { type: 'integer' },
+					families: { type: 'integer' },
+				} },
+			} },
+			MissionsResponse: { type: 'object', required: ['missions', 'reproductions', 'counts'], properties: {
+				missions: { type: 'array', items: { type: 'object' } },
+				reproductions: { type: 'array', items: { type: 'object' } },
+				counts: { type: 'object', required: ['missions', 'open_tasks', 'reproductions', 'discrepancies'], properties: {
+					missions: { type: 'integer' }, open_tasks: { type: 'integer' },
+					reproductions: { type: 'integer' }, discrepancies: { type: 'integer' },
+				} },
 			} },
 			CitationRef: { type: 'object', properties: {
 				id: { type: 'string' }, source: { type: 'string' }, title: { type: 'string' }, relation: { type: 'string' },

@@ -15,8 +15,8 @@ export const dynamic = 'force-dynamic';
 // The forum's posts as a feed (lib/posts/atom.ts).
 export const metadata = { title: 'Forum', alternates: { types: { 'application/atom+xml': '/log.atom?path=forum' } } };
 
-export default async function Forum({ searchParams }: { searchParams: Promise<{ notice?: string; q?: string; page?: string; section?: string }> }) {
-	const { notice, q = '', page: rawPage, section: rawSection } = await searchParams;
+export default async function Forum({ searchParams }: { searchParams: Promise<{ notice?: string; q?: string; page?: string; section?: string; title?: string; body?: string }> }) {
+	const { notice, q = '', page: rawPage, section: rawSection, title: prefillTitle = '', body: prefillBody = '' } = await searchParams;
 	const section = rawSection === undefined ? undefined : isSection(rawSection) ? rawSection : notFound();
 	const page = pageParam(rawPage);
 	const d = await db();
@@ -73,8 +73,9 @@ export default async function Forum({ searchParams }: { searchParams: Promise<{ 
 			</ol>
 			<Pager page={page} pages={pages} path="/forum" params={{ q, section: section ?? '' }} />
 
-			<h2>Start a topic</h2>
+			<h2 id="start-topic">Start a topic</h2>
 			<PostForm kind="question" owner={who?.login ?? ''} section={section ?? 'general'} back={forumPath(section, q)} label="Topic" button="Post"
+				defaultTitle={prefillTitle || undefined} defaultBody={prefillBody || undefined}
 				placeholder="Details: the question or what you want to discuss, what is known, and the records involved (by id)." />
 		</article>
 	);

@@ -18,8 +18,10 @@ jobs:
   candidates:
     runs-on: ubuntu-latest
     env:
+      GH_TOKEN: ${{ github.token }}
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       S2_API_KEY: ${{ secrets.S2_API_KEY }} # optional
+      XAI_API_KEY: ${{ secrets.XAI_API_KEY }} # optional
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
@@ -32,6 +34,12 @@ jobs:
           out="reports/responses/$(date -u +%F).md"
           python3 indexer/candidates.py --days 4 --out "$out"
           cat "$out" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Find X candidates (summary only, never committed)
+        if: ${{ env.XAI_API_KEY != '' }}
+        continue-on-error: true
+        run: |
+          python3 indexer/x_candidates.py --backend xai --handles --days 4 >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit the report
         uses: ./.github/actions/commit-as-owner

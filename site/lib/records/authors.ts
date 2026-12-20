@@ -2,9 +2,14 @@
 // Single source of truth for /authors, /authors/[name], and /sitemap/authors.xml using Google Scholar semantics:
 // every distinct eligible (cited_id, citing_key) edge from AI_RESEARCH_SOURCE_LIST counts once, including self-citations.
 import type { Db } from '#lib/db.ts';
-import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
+import { AI_RESEARCH_SOURCE_LIST, isAiResearchSource } from './citations.ts';
 
 export const AI_CITATIONS_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
+
+/** True for works published in an AI, formal-proof, or research-software source, or explicitly marked ai-generated. */
+export function isAiResearchWork(source: string, origin = ''): boolean {
+	return isAiResearchSource(source) || origin === 'ai-generated';
+}
 
 export type AuthorKind = 'person' | 'organization' | 'software-agent';
 export type WorkAuthor = { key: string; name: string; kind: AuthorKind };
@@ -84,8 +89,8 @@ export type AuthorProfile = {
 	works: AuthorWork[];
 	/** Authored works with at least one AI citation in the active scope. */
 	workCount: number;
-	/** All live indexed works authored by this entity. */
-	totalWorks: number;
+	/** Authored works in AI, formal-proof, or research-software sources (or marked ai-generated). */
+	aiWorks: number;
 	citations: number;
 	hIndex: number;
 	i10Index: number;
@@ -101,7 +106,7 @@ export type AuthorProfile = {
 	citedAuthors: CitedAuthorSummary[];
 };
 
-export type AuthorSummary = Pick<AuthorProfile, 'key' | 'name' | 'kind' | 'aiAuthor' | 'workCount' | 'totalWorks' | 'citations' | 'hIndex' | 'i10Index' | 'citingSources'>;
+export type AuthorSummary = Pick<AuthorProfile, 'key' | 'name' | 'kind' | 'aiAuthor' | 'workCount' | 'aiWorks' | 'citations' | 'hIndex' | 'i10Index' | 'citingSources'>;
 export type AuthorDirectoryKind = '' | 'ai' | 'person' | 'organization';
 export type AuthorDirectoryOptions = {
 	q?: string;
@@ -152,7 +157,7 @@ type AuthorSummaryRow = {
 	kind: AuthorKind;
 	name: string;
 	work_count: number;
-	total_works: number;
+	ai_works: number;
 	citations: number;
 	h_index: number;
 	i10_index: number;
@@ -160,10 +165,10 @@ type AuthorSummaryRow = {
 };
 
 const DIRECTORY_SORT: Record<string, string> = {
-	citations: 'citations DESC, h_index DESC, work_count DESC, total_works DESC, name',
+	citations: 'citations DESC, h_index DESC, work_count DESC, ai_works DESC, name',
 	hindex: 'h_index DESC, citations DESC, work_count DESC, name',
-	works: 'total_works DESC, work_count DESC, citations DESC, name',
-	'cited-works': 'work_count DESC, citations DESC, total_works DESC, name',
+	works: 'ai_works DESC, work_count DESC, citations DESC, name',
+	'cited-works': 'work_count DESC, citations DESC, ai_works DESC, name',
 	name: 'name',
 };
 
@@ -209,11 +214,12 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			   SELECT * FROM stats WHERE ($3 = '' OR strpos(key, $3) > 0)
 			 ),
 			 authored_counts AS (
-			   SELECT fs.author_id, count(*)::int AS total_works
+			   SELECT fs.author_id, count(*)::int AS ai_works
 			   FROM filtered_stats fs
 			   JOIN open_index.record_authors ra ON ra.author_id = fs.author_id
 			   JOIN open_index.records r ON r.id = ra.record_id
 			   WHERE NOT r.gone
+			     AND (r.source = ANY($1) OR r.origin = 'ai-generated')
 			   GROUP BY fs.author_id
 			 ),
 			 name_counts AS (SELECT author_id, author_name, sum(n) AS n FROM filtered GROUP BY author_id, author_name),
@@ -229,7 +235,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			 sources AS (SELECT author_id, jsonb_object_agg(citing_source, n) AS citing_sources FROM source_counts GROUP BY author_id),
 			 matching AS (
 			   SELECT s.key, s.kind, s.citations, s.work_count,
-			          coalesce(ac.total_works, s.work_count)::int AS total_works,
+			          coalesce(ac.ai_works, 0)::int AS ai_works,
 			          s.h_index, s.i10_index, n.name, sources.citing_sources
 			   FROM filtered_stats s
 			   LEFT JOIN authored_counts ac ON ac.author_id = s.author_id
@@ -239,7 +245,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			 SELECT (SELECT count(*)::int FROM matching) AS total,
 			        coalesce((
 			          SELECT jsonb_agg(jsonb_build_object(
-			            'key', key, 'kind', kind, 'name', name, 'work_count', work_count, 'total_works', total_works,
+			            'key', key, 'kind', kind, 'name', name, 'work_count', work_count, 'ai_works', ai_works,
 			            'citations', citations, 'h_index', h_index, 'i10_index', i10_index, 'citing_sources', citing_sources
 			          )) FROM (SELECT * FROM matching ORDER BY ${order} LIMIT $4 OFFSET $5) page
 			        ), '[]'::jsonb) AS profiles`,
@@ -251,7 +257,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			aiAuthor: isAiAuthor(person.key, person.kind),
 			name: person.name,
 			workCount: Number(person.work_count),
-			totalWorks: Number(person.total_works),
+			aiWorks: Number(person.ai_works),
 			citations: Number(person.citations),
 			hIndex: Number(person.h_index),
 			i10Index: Number(person.i10_index),
@@ -272,6 +278,7 @@ type AuthoredWorkRow = {
 	title: string;
 	url: string;
 	source: string;
+	origin: string;
 	subject: string;
 	published: string | null;
 	same_as: string[] | null;
@@ -305,7 +312,7 @@ export async function authorProfileWithSources(
 	const isOrg = entity.kind !== 'person';
 	const [workRows, citationRows, outgoing] = await Promise.all([
 		d.query<AuthoredWorkRow>(
-			`SELECT r.id, r.title, r.url, r.source, r.subject, to_char(r.published, 'YYYY-MM-DD') AS published,
+			`SELECT r.id, r.title, r.url, r.source, r.origin, r.subject, to_char(r.published, 'YYYY-MM-DD') AS published,
 			        r.record->'same_as' AS same_as,
 			        ra.byline AS author_name,
 			        (SELECT jsonb_agg(jsonb_build_object('key', wa.key, 'name', wra.byline, 'kind', wa.kind) ORDER BY wra.position)
@@ -315,8 +322,16 @@ export async function authorProfileWithSources(
 			 FROM open_index.record_authors ra
 			 JOIN open_index.records r ON r.id = ra.record_id
 			 WHERE ra.author_id = $1 AND NOT r.gone
+			   AND (
+			     r.source = ANY($2)
+			     OR r.origin = 'ai-generated'
+			     OR EXISTS (
+			       SELECT 1 FROM open_index.citations c
+			       WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY($2)
+			     )
+			   )
 			 ORDER BY r.published DESC NULLS LAST, r.id`,
-			[entity.id],
+			[entity.id, AI_CITATIONS_SOURCES],
 		).then((r) => r.rows),
 		d.query<WorkCitationRow>(
 			`WITH author_works AS (
@@ -371,7 +386,7 @@ export async function authorProfileWithSources(
 	const allCitingSources: Record<string, number> = {};
 	for (const row of citationRows) addCount(allCitingSources, row.citing_source, Number(row.n));
 
-	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[] };
+	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[]; isAiWork: boolean };
 	const worksById = new Map<string, WorkBucket>();
 	for (const row of workRows) {
 		const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
@@ -391,6 +406,7 @@ export async function authorProfileWithSources(
 			monthly: {},
 			authorName: row.author_name,
 			personAuthors: workAuthors.filter((a) => a.kind === 'person'),
+			isAiWork: isAiResearchWork(row.source, row.origin),
 		});
 	}
 
@@ -409,6 +425,7 @@ export async function authorProfileWithSources(
 
 	const allWorks = [...worksById.values()];
 	const citedWorks = allWorks.filter((work) => work.citations > 0);
+	const aiWorkCount = allWorks.filter((work) => work.isAiWork).length;
 	if (!isOrg && citedWorks.length === 0) return null;
 
 	const nameWeights = new Map<string, number>();
@@ -443,7 +460,7 @@ export async function authorProfileWithSources(
 	}
 
 	const visibleWorks = (source ? citedWorks : allWorks)
-		.map(({ authorName: _, personAuthors: __, ...work }) => work)
+		.map(({ authorName: _, personAuthors: __, isAiWork: ___, ...work }) => work)
 		.sort((a, b) => b.citations - a.citations || b.published.localeCompare(a.published) || a.title.localeCompare(b.title));
 	const citations = citedWorks.reduce((sum, work) => sum + work.citations, 0);
 
@@ -454,7 +471,7 @@ export async function authorProfileWithSources(
 		aiAuthor: isAiAuthor(entity.key, entity.kind),
 		works: visibleWorks,
 		workCount: citedWorks.length,
-		totalWorks: allWorks.length,
+		aiWorks: aiWorkCount,
 		citations,
 		hIndex: hIndex(citedWorks.map((work) => work.citations)),
 		i10Index: citedWorks.filter((work) => work.citations >= 10).length,

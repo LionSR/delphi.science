@@ -25,7 +25,7 @@ import { RecordAuthors } from '#app/record-authors.tsx';
 import { RecordMetrics } from '#app/record-metrics.tsx';
 import { CitesAiInline, RecordCitationsSection } from '#app/record-citations.tsx';
 import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
-import { RecordMissionSection, RecordReproductionCallout, RecordReproductionsSection } from '#app/record-mission.tsx';
+import { RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
@@ -140,7 +140,6 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					</p>
 				</section>
 			)}
-			<RecordReproductionCallout reproductions={reproductions} openTasks={paperTasks} />
 			<div className="record-actions">
 				<RecordMetrics
 					stars={Number(r.stars ?? 0)}

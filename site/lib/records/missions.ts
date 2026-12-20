@@ -46,6 +46,8 @@ export type ReproductionLibrary = {
 	label: string;
 	outcomes: ReproductionReport['outcome'][];
 	kind?: 'formal' | 'numerical';
+	maxSeverity?: number;
+	maxConfidence?: number;
 };
 
 export type ReproductionSummary = {
@@ -56,6 +58,10 @@ export type ReproductionSummary = {
 	failed: number;
 	verified: number;
 	formalDisproved?: number;
+	unconfirmed?: number;
+	maxSeverity?: number;
+	maxConfidence?: number;
+	outcomeScores?: Partial<Record<ReproductionReport['outcome'], { severity?: number; confidence?: number }>>;
 	libraries?: ReproductionLibrary[];
 };
 
@@ -118,39 +124,6 @@ export function isFormalDisproof(rep: Pick<ReproductionReport, 'metrics' | 'arti
 		|| (info.milestones?.disproved ?? 0) > 0;
 }
 
-/** Summarizes a record's loaded reproduction/verification reports for badges (shared by /r/[prefix]/[suffix]). */
-export function summarizeReproductions(reproductions: ReproductionReport[]): ReproductionSummary | undefined {
-	if (!reproductions.length) return undefined;
-	const libraries: ReproductionLibrary[] = [];
-	const byId = new Map<string, ReproductionLibrary>();
-	for (const x of reproductions) {
-		const formal = formalVerificationInfo(x);
-		const lid = x.library_id || x.source_record_id || formal?.platform || '';
-		if (!lid) continue;
-		let entry = byId.get(lid);
-		if (!entry) {
-			const label = x.library_id || x.source_record_id
-				? shortLibraryLabel(x.library_title || x.source_title, lid)
-				: (formal?.platformLabel ?? lid);
-			entry = { id: lid, label, outcomes: [], ...(formal ? { kind: 'formal' } : {}) };
-			byId.set(lid, entry);
-			libraries.push(entry);
-		}
-		if (!entry.outcomes.includes(x.outcome)) entry.outcomes.push(x.outcome);
-	}
-	const formalDisproved = reproductions.filter((x) => isFormalDisproof(x)).length;
-	return {
-		total: reproductions.length,
-		reproduced: reproductions.filter((x) => x.outcome === 'reproduced').length,
-		partial: reproductions.filter((x) => x.outcome === 'partial').length,
-		discrepancy: reproductions.filter((x) => x.outcome === 'discrepancy').length,
-		failed: reproductions.filter((x) => x.outcome === 'failed').length,
-		verified: reproductions.filter((x) => x.verified).length,
-		...(formalDisproved > 0 ? { formalDisproved } : {}),
-		...(libraries.length ? { libraries } : {}),
-	};
-}
-
 export type PaperMissionTask = {
 	mission_id: string;
 	mission_title: string;
@@ -160,9 +133,65 @@ export type PaperMissionTask = {
 	claims: ForumClaim[];
 };
 
-export type DiscrepancyEntry = { id?: string; title: string; url?: string };
+export type DiscrepancyEntry = { id?: string; title: string; url?: string; severity?: number; confidence?: number };
 
-/** Structured discrepancy entries with direct anchor links (falls back to splitting legacy `rep.discrepancy` text). */
+/** Calibrated severity & confidence definitions matching gaussianx's benchmark taxonomy (S1–S5, C1–C5). */
+export const SEVERITY_MEANING: Record<number, string> = {
+	1: 'Minimal effect',
+	2: 'Small shift',
+	3: 'Noticeable change',
+	4: 'Large change',
+	5: 'Changes the conclusion or validity',
+};
+
+export const CONFIDENCE_MEANING: Record<number, string> = {
+	1: 'Preliminary indication',
+	2: 'Limited evidence',
+	3: 'Direct comparison',
+	4: 'Consistent checks',
+	5: 'Independent checks agree',
+};
+
+function validLevel(v: unknown): number | undefined {
+	const n = typeof v === 'number' ? v : typeof v === 'string' && /^[1-5]$/.test(v.trim()) ? Number(v.trim()) : NaN;
+	return Number.isInteger(n) && n >= 1 && n <= 5 ? n : undefined;
+}
+
+export function scoreCode(severity?: number, confidence?: number): string {
+	if (severity && confidence) return `S${severity}/C${confidence}`;
+	if (severity) return `S${severity}`;
+	if (confidence) return `C${confidence}`;
+	return '';
+}
+
+export function scoreMeaning(severity?: number, confidence?: number): string {
+	const parts: string[] = [];
+	if (severity && SEVERITY_MEANING[severity]) parts.push(`S${severity}: ${SEVERITY_MEANING[severity]}`);
+	if (confidence && CONFIDENCE_MEANING[confidence]) parts.push(`C${confidence}: ${CONFIDENCE_MEANING[confidence]}`);
+	return parts.join(' · ');
+}
+
+export function reproductionPaperStatus(rep: Pick<ReproductionReport, 'metrics'>): string {
+	const raw = (rep.metrics as { paper_status?: unknown; tags?: unknown } | null | undefined);
+	if (typeof raw?.paper_status === 'string' && raw.paper_status.trim()) return raw.paper_status.trim().toLowerCase();
+	if (Array.isArray(raw?.tags) && raw.tags.some((t) => String(t).toLowerCase() === 'unconfirmed')) return 'unconfirmed';
+	return '';
+}
+
+export function reproductionScores(rep: Pick<ReproductionReport, 'discrepancy' | 'artifact_url' | 'metrics'>): {
+	severity?: number;
+	confidence?: number;
+} {
+	const raw = rep.metrics as { max_severity?: unknown; max_confidence?: unknown } | null | undefined;
+	const sev = validLevel(raw?.max_severity);
+	const conf = validLevel(raw?.max_confidence);
+	if (sev !== undefined || conf !== undefined) return { ...(sev !== undefined ? { severity: sev } : {}), ...(conf !== undefined ? { confidence: conf } : {}) };
+	const top = discrepancyEntries(rep)[0];
+	if (!top) return {};
+	return { ...(top.severity !== undefined ? { severity: top.severity } : {}), ...(top.confidence !== undefined ? { confidence: top.confidence } : {}) };
+}
+
+/** Structured finding entries with severity/confidence scores and direct anchor links (falls back to legacy text). */
 export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' | 'artifact_url' | 'metrics'>): DiscrepancyEntry[] {
 	const raw = (rep.metrics as { discrepancies?: unknown } | null | undefined)?.discrepancies;
 	const fallbackUrl = /^https?:\/\//i.test(rep.artifact_url || '') ? rep.artifact_url : undefined;
@@ -175,9 +204,20 @@ export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' |
 			if (!title) continue;
 			const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : undefined;
 			const rawUrl = typeof rec.url === 'string' && /^https?:\/\//i.test(rec.url.trim()) ? rec.url.trim() : undefined;
-			out.push({ ...(id ? { id } : {}), title, ...(rawUrl || fallbackUrl ? { url: rawUrl || fallbackUrl } : {}) });
+			const severity = validLevel(rec.severity);
+			const confidence = validLevel(rec.confidence);
+			out.push({
+				...(id ? { id } : {}),
+				title,
+				...(rawUrl || fallbackUrl ? { url: rawUrl || fallbackUrl } : {}),
+				...(severity !== undefined ? { severity } : {}),
+				...(confidence !== undefined ? { confidence } : {}),
+			});
 		}
-		if (out.length) return out;
+		if (out.length) {
+			out.sort((a, b) => (b.severity ?? 0) - (a.severity ?? 0) || (b.confidence ?? 0) - (a.confidence ?? 0));
+			return out;
+		}
 	}
 	const text = (rep.discrepancy || '').trim();
 	if (!text) return [];
@@ -185,6 +225,80 @@ export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' |
 		title,
 		...(fallbackUrl ? { url: fallbackUrl } : {}),
 	}));
+}
+
+function mergeScorePair(
+	cur: { maxSeverity?: number; maxConfidence?: number },
+	sev?: number,
+	conf?: number,
+) {
+	if (sev === undefined) {
+		if (cur.maxSeverity === undefined && conf !== undefined && (cur.maxConfidence === undefined || conf > cur.maxConfidence)) {
+			cur.maxConfidence = conf;
+		}
+		return;
+	}
+	if (cur.maxSeverity === undefined || sev > cur.maxSeverity) {
+		cur.maxSeverity = sev;
+		cur.maxConfidence = conf;
+	} else if (sev === cur.maxSeverity && conf !== undefined && (cur.maxConfidence === undefined || conf > cur.maxConfidence)) {
+		cur.maxConfidence = conf;
+	}
+}
+
+/** Summarizes a record's loaded reproduction/verification reports for badges (shared by /r/[prefix]/[suffix]). */
+export function summarizeReproductions(rows: ReproductionReport[]): ReproductionSummary | undefined {
+	if (!rows.length) return undefined;
+	const libraries: ReproductionLibrary[] = [];
+	const byId = new Map<string, ReproductionLibrary>();
+	const topScore: { maxSeverity?: number; maxConfidence?: number } = {};
+	const byOutcome: Partial<Record<ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }>> = {};
+	let unconfirmed = 0;
+	for (const x of rows) {
+		const formal = formalVerificationInfo(x);
+		const { severity, confidence } = reproductionScores(x);
+		mergeScorePair(topScore, severity, confidence);
+		const ocScore = byOutcome[x.outcome] ?? (byOutcome[x.outcome] = {});
+		mergeScorePair(ocScore, severity, confidence);
+		if (x.outcome === 'discrepancy' && reproductionPaperStatus(x) === 'unconfirmed') unconfirmed += 1;
+		const lid = x.library_id || x.source_record_id || formal?.platform || '';
+		if (!lid) continue;
+		let entry = byId.get(lid);
+		if (!entry) {
+			const label = x.library_id || x.source_record_id
+				? shortLibraryLabel(x.library_title || x.source_title, lid)
+				: (formal?.platformLabel ?? lid);
+			entry = { id: lid, label, outcomes: [], ...(formal ? { kind: 'formal' } : {}) };
+			byId.set(lid, entry);
+			libraries.push(entry);
+		}
+		if (!entry.outcomes.includes(x.outcome)) entry.outcomes.push(x.outcome);
+		mergeScorePair(entry, severity, confidence);
+	}
+	const formalDisproved = rows.filter((x) => isFormalDisproof(x)).length;
+	const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
+	for (const [oc, pair] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }]>) {
+		if (pair.maxSeverity !== undefined || pair.maxConfidence !== undefined) {
+			outcomeScores[oc] = {
+				...(pair.maxSeverity !== undefined ? { severity: pair.maxSeverity } : {}),
+				...(pair.maxConfidence !== undefined ? { confidence: pair.maxConfidence } : {}),
+			};
+		}
+	}
+	return {
+		total: rows.length,
+		reproduced: rows.filter((x) => x.outcome === 'reproduced').length,
+		partial: rows.filter((x) => x.outcome === 'partial').length,
+		discrepancy: rows.filter((x) => x.outcome === 'discrepancy').length,
+		failed: rows.filter((x) => x.outcome === 'failed').length,
+		verified: rows.filter((x) => x.verified).length,
+		...(formalDisproved > 0 ? { formalDisproved } : {}),
+		...(unconfirmed > 0 ? { unconfirmed } : {}),
+		...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
+		...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
+		...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),
+		...(libraries.length ? { libraries } : {}),
+	};
 }
 
 /** Compact display name for a reproducing library/repository (e.g. "gaussianx: Variational ..." -> "gaussianx"). */
@@ -277,8 +391,11 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 	if (!ids.length) return map;
 	const { rows } = await db.query<{
 		target_id: string; total: number; reproduced: number; partial: number; discrepancy: number; failed: number; verified: number;
-		formal_disproved: number;
-		libs: Array<{ id: string | null; title: string | null; outcome: ReproductionReport['outcome']; kind: string | null }>;
+		formal_disproved: number; unconfirmed: number;
+		libs: Array<{
+			id: string | null; title: string | null; outcome: ReproductionReport['outcome']; kind: string | null;
+			max_severity: number | null; max_confidence: number | null;
+		}>;
 	}>(
 		`SELECT rep.target_id,
 		        count(*)::int AS total,
@@ -292,12 +409,17 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		          OR coalesce((rep.metrics->'goals'->>'disproved')::int, 0) > 0
 		          OR coalesce((rep.metrics->'milestones'->>'disproved')::int, 0) > 0
 		        ))::int AS formal_disproved,
+		        count(*) FILTER (WHERE rep.outcome = 'discrepancy'
+		                           AND (lower(coalesce(rep.metrics->>'paper_status', '')) = 'unconfirmed'
+		                                OR (CASE WHEN jsonb_typeof(rep.metrics->'tags') = 'array' THEN rep.metrics->'tags' ELSE '[]'::jsonb END) ? 'unconfirmed'))::int AS unconfirmed,
 		        jsonb_agg(
 		          jsonb_build_object(
 		            'id', coalesce(rep.library_id, rep.source_record_id, nullif(rep.metrics->>'platform', '')),
 		            'title', coalesce(lr.title, nullif(rep.metrics->>'platform_label', ''), nullif(rep.metrics->>'platform', '')),
 		            'outcome', rep.outcome,
-		            'kind', nullif(rep.metrics->>'kind', '')
+		            'kind', nullif(rep.metrics->>'kind', ''),
+		            'max_severity', CASE WHEN coalesce(rep.metrics->>'max_severity', '') ~ '^[1-5]$' THEN (rep.metrics->>'max_severity')::int END,
+		            'max_confidence', CASE WHEN coalesce(rep.metrics->>'max_confidence', '') ~ '^[1-5]$' THEN (rep.metrics->>'max_confidence')::int END
 		          )
 		          ORDER BY ${REPRODUCTION_ORDER_SQL}, rep.id DESC
 		        ) AS libs
@@ -310,7 +432,16 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 	for (const r of rows) {
 		const libraries: ReproductionLibrary[] = [];
 		const byId = new Map<string, ReproductionLibrary>();
+		const topScore: { maxSeverity?: number; maxConfidence?: number } = {};
+		const byOutcome: Partial<Record<ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }>> = {};
 		for (const item of Array.isArray(r.libs) ? r.libs : []) {
+			const sev = validLevel(item?.max_severity);
+			const conf = validLevel(item?.max_confidence);
+			mergeScorePair(topScore, sev, conf);
+			if (item?.outcome) {
+				const ocScore = byOutcome[item.outcome] ?? (byOutcome[item.outcome] = {});
+				mergeScorePair(ocScore, sev, conf);
+			}
 			if (!item?.id) continue;
 			let entry = byId.get(item.id);
 			if (!entry) {
@@ -324,12 +455,27 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 				libraries.push(entry);
 			}
 			if (item.outcome && !entry.outcomes.includes(item.outcome)) entry.outcomes.push(item.outcome);
+			mergeScorePair(entry, sev, conf);
 		}
 		const formalDisproved = Number(r.formal_disproved ?? 0);
+		const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
+		for (const [oc, pair] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }]>) {
+			if (pair.maxSeverity !== undefined || pair.maxConfidence !== undefined) {
+				outcomeScores[oc] = {
+					...(pair.maxSeverity !== undefined ? { severity: pair.maxSeverity } : {}),
+					...(pair.maxConfidence !== undefined ? { confidence: pair.maxConfidence } : {}),
+				};
+			}
+		}
+		const unc = Number(r.unconfirmed ?? 0);
 		map.set(r.target_id, {
 			total: Number(r.total), reproduced: Number(r.reproduced), partial: Number(r.partial),
 			discrepancy: Number(r.discrepancy), failed: Number(r.failed), verified: Number(r.verified),
 			...(formalDisproved > 0 ? { formalDisproved } : {}),
+			...(unc > 0 ? { unconfirmed: unc } : {}),
+			...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
+			...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
+			...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),
 			...(libraries.length ? { libraries } : {}),
 		});
 	}

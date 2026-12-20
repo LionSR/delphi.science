@@ -85,20 +85,56 @@ class TestMissions(unittest.TestCase):
         ])
         self.assertIn("Peak heights and widths in Fig. 5", reports[0]["discrepancy"])
         self.assertEqual(reports[0]["artifact_url"], "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/")
+        self.assertEqual(reports[0]["coverage"], "Figs. 1–13")
+        self.assertEqual(reports[0]["metrics"]["paper_status"], "unconfirmed")
+        self.assertEqual(reports[0]["metrics"]["max_severity"], 3)
+        self.assertEqual(reports[0]["metrics"]["max_confidence"], 4)
         self.assertEqual(reports[0]["metrics"]["discrepancies"], [
             {
                 "id": "note-peak-heights",
                 "title": "Peak heights and widths in Fig. 5",
                 "url": "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights",
+                "severity": 3,
+                "confidence": 4,
             },
             {
                 "id": "note-variance-minima",
                 "title": "Variance minima in Figs. 6 and 7",
                 "url": "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-variance-minima",
+                "severity": 2,
+                "confidence": 3,
             },
         ])
         self.assertNotIn("discrepancies", reports[1]["metrics"])
         self.assertTrue(all(r["relation"] == "reproduces" for r in refs))
+
+        # Single-paper full/partial records also preserve severity & confidence scores (e.g. S5/C5 findings).
+        scored_partial_yml = """
+        papers:
+          - arxiv: 1907.04837v2
+            tags: [partial]
+            anchor: fig-6-response
+            comparison: Figs. 2–6
+        notes:
+          - id: note-zero-mom
+            note: Density response at zero momentum
+            tags: [s5, c5, parameters]
+          - id: note-norm
+            note: Normalization of the zero-momentum pair
+            tags: [s3, c5, convention]
+        """
+        sp_reps, _, _ = M.parse_benchmark_paper_yaml(
+            scored_partial_yml,
+            "docs/benchmarks/bosonic_geometry/guaita_2019_bose_hubbard.yml",
+            citing_id="github/LionSR__gaussianx",
+            owner_repo="LionSR/gaussianx",
+            site_url="https://sirui-lu.com/gaussianx",
+        )
+        self.assertEqual(sp_reps[0]["outcome"], "partial")
+        self.assertEqual(sp_reps[0]["artifact_url"], "https://sirui-lu.com/gaussianx/benchmarks/bosonic_geometry/guaita_2019_bose_hubbard/#fig-6-response")
+        self.assertEqual(sp_reps[0]["metrics"]["max_severity"], 5)
+        self.assertEqual(sp_reps[0]["metrics"]["max_confidence"], 5)
+        self.assertEqual([(d["severity"], d["confidence"]) for d in sp_reps[0]["metrics"]["discrepancies"]], [(5, 5), (3, 5)])
 
         # Multi-paper benchmark pages scope each discrepancy note to the paper owning its refs.
         multi_yml = """

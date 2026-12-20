@@ -3,14 +3,22 @@ import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import {
-	claimTaskHref, discrepancyEntries, formalVerificationInfo, isFormalDisproof, matchTaskClaims, shortLibraryLabel, taskPaperLink,
+	claimTaskHref, CONFIDENCE_MEANING, discrepancyEntries, formalVerificationInfo, isFormalDisproof,
+	matchTaskClaims, reproductionPaperStatus, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskPaperLink,
 	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask,
 } from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
 
 function outcomePillClass(rep: ReproductionReport): string {
-	if (rep.outcome === 'discrepancy' || rep.outcome === 'failed') return 'pill warn';
+	const { severity } = reproductionScores(rep);
+	const status = reproductionPaperStatus(rep);
+	if (rep.outcome === 'failed') return 'pill warn';
+	if (rep.outcome === 'discrepancy') {
+		if ((severity ?? 0) >= 4 || status !== 'unconfirmed') return 'pill warn';
+		return 'pill muted';
+	}
 	if (rep.outcome === 'reproduced') return 'pill accent';
+	if ((severity ?? 0) >= 5) return 'pill warn';
 	return 'pill muted';
 }
 
@@ -22,6 +30,10 @@ function outcomeLabel(rep: ReproductionReport): string {
 		return rep.outcome;
 	}
 	if (rep.outcome === 'reproduced') return 'full match';
+	if (rep.outcome === 'discrepancy' && reproductionPaperStatus(rep) === 'unconfirmed') {
+		const { severity } = reproductionScores(rep);
+		return (severity ?? 0) >= 4 ? 'discrepancy' : 'unconfirmed';
+	}
 	return rep.outcome;
 }
 
@@ -90,21 +102,56 @@ export function MissionTaskList({
 	);
 }
 
-function DiscrepancyNote({ rep, className }: { rep: ReproductionReport; className: string }) {
+function compactScope(coverage: string): string {
+	const s = (coverage || '').trim();
+	if (!s) return '';
+	const colon = s.indexOf(':');
+	if (colon > 0 && colon <= 48) return s.slice(0, colon).trim();
+	if (s.length <= 70 && !s.endsWith('…')) return s;
+	return '';
+}
+
+function compactCompute(compute: string, runtime: string): string {
+	const parts: string[] = [];
+	const c = (compute || '').trim();
+	if (c && c.length <= 72 && !c.endsWith('…') && !c.includes('$')) parts.push(c);
+	const r = (runtime || '').trim();
+	if (r && r.length <= 40) parts.push(r);
+	return parts.join(' · ');
+}
+
+function FindingsList({ rep, max = 3 }: { rep: ReproductionReport; max?: number }) {
 	const entries = discrepancyEntries(rep);
 	if (!entries.length) return null;
+	const shown = entries.slice(0, max);
+	const extra = entries.length - shown.length;
 	return (
-		<p className={className}>
-			<strong>{entries.length === 1 ? 'Discrepancy:' : 'Discrepancies:'}</strong>{' '}
-			{entries.map((entry, idx) => (
-				<span key={entry.id ?? `${entry.title}:${idx}`}>
-					{idx > 0 && ' · '}
+		<ul className="repro-findings">
+			{shown.map((entry, idx) => (
+				<li key={entry.id ?? `${entry.title}:${idx}`}>
+					{entry.severity ? (
+						<span className={`score-pill sev-${entry.severity}`} title={`S${entry.severity}: ${SEVERITY_MEANING[entry.severity] ?? ''}`}>
+							S{entry.severity}
+						</span>
+					) : null}
+					{entry.confidence ? (
+						<span className="score-pill conf" title={`C${entry.confidence}: ${CONFIDENCE_MEANING[entry.confidence] ?? ''}`}>
+							C{entry.confidence}
+						</span>
+					) : null}
 					{entry.url ? (
 						<a className="external" href={entry.url} rel="external">{tex(entry.title)}</a>
-					) : tex(entry.title)}
-				</span>
+					) : (
+						<span>{tex(entry.title)}</span>
+					)}
+				</li>
 			))}
-		</p>
+			{extra > 0 && rep.artifact_url ? (
+				<li className="repro-findings-more">
+					<a className="external" href={rep.artifact_url} rel="external">+{extra} more in report</a>
+				</li>
+			) : null}
+		</ul>
 	);
 }
 
@@ -121,30 +168,30 @@ export function ReproductionList({
 		<ol className="repro-list">
 			{rows.map((rep) => {
 				const formal = formalVerificationInfo(rep);
-				const compute = [
-					rep.compute,
-					rep.runtime,
-					formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` · Mathlib ${formal.mathlibRev.slice(0, 7)}` : ''}` : '',
-				].filter(Boolean).join(' · ');
+				const scope = compactScope(rep.coverage);
+				const toolchain = formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` · Mathlib ${formal.mathlibRev.slice(0, 7)}` : ''}` : '';
+				const compute = [compactCompute(rep.compute, rep.runtime), toolchain].filter(Boolean).join(' · ');
 				const src = renderSource?.(rep);
 				return (
 					<li key={rep.id} className="repro-item">
 						<div className="repro-head">
-							<span className="title">{renderTitle(rep)}</span>
+							<span className="repro-head-left">
+								<span className="title">{renderTitle(rep)}</span>
+								{scope ? <span className="repro-scope">{tex(scope)}</span> : null}
+							</span>
 							<span className="repro-badges">
 								<span className={outcomePillClass(rep)}>{outcomeLabel(rep)}</span>
 								{rep.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
 							</span>
 						</div>
-						{(src || rep.artifact_url) && (
+						{(src || rep.artifact_url || compute) && (
 							<p className="meta">
 								{src}
-								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">{formal ? `${formal.platformLabel} mission` : 'Artifact'}</a> : null}
+								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">{formal ? `${formal.platformLabel} mission` : 'Benchmark report'}</a> : null}
+								{compute ? <span>{compute}</span> : null}
 							</p>
 						)}
-						<DiscrepancyNote rep={rep} className="repro-note" />
-						{rep.coverage ? <p className="repro-detail">{tex(rep.coverage)}</p> : null}
-						{compute ? <p className="repro-compute">{tex(compute)}</p> : null}
+						<FindingsList rep={rep} />
 					</li>
 				);
 			})}
@@ -283,102 +330,7 @@ export function RecordMissionSection({
 	);
 }
 
-/** Above-the-fold reproduction summary attached directly under a paper's header (parallels Reception summary). */
-export function RecordReproductionCallout({
-	reproductions,
-	openTasks = [],
-}: {
-	reproductions: ReproductionReport[];
-	openTasks?: PaperMissionTask[];
-}) {
-	if (!reproductions.length && !openTasks.length) return null;
-	const top = reproductions[0];
-	if (!top) {
-		const first = openTasks[0];
-		return (
-			<section id="reproductions" className="reception" aria-label="Open reproduction tasks">
-				<p className="reception-kicker">Open reproduction {openTasks.length === 1 ? 'task' : 'tasks'}</p>
-				<p>
-					Targeted by <a href={recordPath(first.mission_id)}><strong>{first.mission_title}</strong></a>
-					{' '}({openTasks.length} open {openTasks.length === 1 ? 'task' : 'tasks'}).
-				</p>
-				<p className="meta">
-					<a href="#reproduction-details">View &amp; claim {openTasks.length === 1 ? 'task' : 'tasks'}</a>
-					{first.forum_topic ? <a href={`/forum/${first.forum_topic}`}>Mission forum thread</a> : null}
-					<a href="/missions">All missions</a>
-				</p>
-			</section>
-		);
-	}
-	const formal = formalVerificationInfo(top);
-	const disproved = isFormalDisproof(top);
-	const isWarn = top.outcome === 'discrepancy' || top.outcome === 'failed';
-	const compute = [
-		top.compute,
-		top.runtime,
-		formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` · Mathlib ${formal.mathlibRev.slice(0, 7)}` : ''}` : '',
-	].filter(Boolean).join(' · ');
-	const extraCount = reproductions.length - 1;
-	const libLink = shortLibraryLink(top);
-	const kicker = formal
-		? (disproved
-			? 'Formal verification · disproof'
-			: top.outcome === 'discrepancy'
-				? 'Formal verification · discrepancy'
-				: 'Formal verification · Lean 4')
-		: (top.outcome === 'discrepancy'
-			? 'Numerical reproduction · discrepancy'
-			: top.outcome === 'failed'
-				? 'Numerical reproduction · failed'
-				: 'Numerical reproduction');
-	const leadPrefix = formal
-		? (disproved
-			? 'Formally disproved via'
-			: top.outcome === 'reproduced'
-				? 'Formally proved via'
-				: top.outcome === 'partial'
-					? 'Partially formalized via'
-					: 'Formalization discrepancy via')
-		: (top.outcome === 'reproduced'
-			? 'Reproduced via'
-			: top.outcome === 'partial'
-				? 'Partially reproduced via'
-				: top.outcome === 'discrepancy'
-					? 'Discrepancy reported via'
-					: 'Reproduction attempt failed via');
-	return (
-		<section
-			id="reproductions"
-			className={isWarn ? 'reception is-warn' : 'reception'}
-			aria-label={formal ? 'Formal verification summary' : 'Numerical reproduction summary'}
-		>
-			<p className="reception-kicker">{kicker}</p>
-			<div className="repro-callout-head">
-				<p>
-					{leadPrefix} <strong>{libLink ?? 'community report'}</strong>
-					{extraCount > 0 ? ` (+${extraCount} more ${extraCount === 1 ? 'report' : 'reports'})` : ''}
-				</p>
-				<span className="repro-badges">
-					<span className={outcomePillClass(top)}>{outcomeLabel(top)}</span>
-					{top.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
-				</span>
-			</div>
-			<DiscrepancyNote rep={top} className="repro-callout-note" />
-			{top.coverage ? <p className="repro-callout-detail">{tex(top.coverage)}</p> : null}
-			{compute ? <p className="repro-compute">{tex(compute)}</p> : null}
-			<p className="meta">
-				{top.artifact_url ? <a className="external" href={top.artifact_url} rel="external">{formal ? `${formal.platformLabel} mission` : 'Benchmark report'}</a> : null}
-				{extraCount > 0 ? <a href="#reproduction-details">Compare all {reproductions.length} reports</a> : null}
-				{openTasks.length > 0 ? (
-					<a href="#reproduction-details">{openTasks.length} open follow-up {openTasks.length === 1 ? 'task' : 'tasks'}</a>
-				) : null}
-				<a href={isWarn ? '/missions?outcome=discrepancy#ledger' : '/missions#ledger'}>Missions ledger</a>
-			</p>
-		</section>
-	);
-}
-
-/** Competing reproductions comparison and open follow-up mission tasks targeting this paper. */
+/** Reproductions and open follow-up mission tasks targeting this paper (rendered below the abstract). */
 export function RecordReproductionsSection({
 	reproductions,
 	openTasks = [],
@@ -386,11 +338,7 @@ export function RecordReproductionsSection({
 	reproductions: ReproductionReport[];
 	openTasks?: PaperMissionTask[];
 }) {
-	if (reproductions.length <= 1 && openTasks.length === 0) return null;
-	const full = reproductions.filter((r) => r.outcome === 'reproduced').length;
-	const partial = reproductions.filter((r) => r.outcome === 'partial').length;
-	const discrepancies = reproductions.filter((r) => r.outcome === 'discrepancy').length;
-	const verified = reproductions.filter((r) => r.verified).length;
+	if (reproductions.length === 0 && openTasks.length === 0) return null;
 
 	// Group open tasks by mission so each mission's tasks render cleanly with one header.
 	const byMission = new Map<string, { missionId: string; title: string; forumTopic?: number; tasks: MissionTask[]; claims: Map<string, ForumClaim[]> }>();
@@ -405,28 +353,24 @@ export function RecordReproductionsSection({
 	}
 
 	return (
-		<section id="reproduction-details" className="record-section" aria-label="Reproductions and open follow-up tasks">
-			{reproductions.length > 1 && (
+		<section id="reproductions" className="record-section" aria-label="Reproductions and open follow-up tasks">
+			{reproductions.length > 0 && (
 				<>
 					<div className="author-section-heading">
-						<h2>Competing reproductions &amp; audits ({reproductions.length})</h2>
-						<a href="/missions?outcome=discrepancy#ledger">All literature discrepancies</a>
+						<h2>{reproductions.length === 1 ? 'Reproduction' : `Reproductions (${reproductions.length})`}</h2>
+						<a href="/missions#ledger">Missions ledger</a>
 					</div>
-					<p className="meta">
-						{full > 0 ? <span className="pill accent">{full} full {full === 1 ? 'match' : 'matches'}</span> : null}
-						{partial > 0 ? <span className="pill muted">{partial} partial</span> : null}
-						{discrepancies > 0 ? <span className="pill warn">{discrepancies} {discrepancies === 1 ? 'discrepancy' : 'discrepancies'}</span> : null}
-						{verified > 0 ? <span>{verified} verified</span> : null}
-					</p>
 					<ReproductionList
 						rows={reproductions}
-						renderTitle={(rep) => shortLibraryLink(rep) ?? '—'}
+						renderTitle={(rep) => shortLibraryLink(rep) ?? 'Community report'}
 					/>
 				</>
 			)}
 			{openTasks.length > 0 && (
-				<div className={reproductions.length > 1 ? 'mission-record-repros' : undefined}>
-					{reproductions.length > 1 ? <h3>Open follow-up tasks ({openTasks.length})</h3> : <h2>Open reproduction {openTasks.length === 1 ? 'task' : 'tasks'} ({openTasks.length})</h2>}
+				<div className={reproductions.length > 0 ? 'mission-record-repros' : undefined}>
+					{reproductions.length > 0
+						? <h3>Open follow-up {openTasks.length === 1 ? 'task' : 'tasks'} ({openTasks.length})</h3>
+						: <h2>Open reproduction {openTasks.length === 1 ? 'task' : 'tasks'} ({openTasks.length})</h2>}
 					{[...byMission.values()].map((group) => (
 						<div key={group.missionId} className="paper-mission-tasks">
 							<p className="meta">

@@ -2,7 +2,7 @@ import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, DISCOVERY_QUERIES, UNTRUSTED_DATA_NOTE, type DiscoveryQuery } from '#lib/agent-discovery.ts';
 import { NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
-import { discrepancyEntries, formalVerificationInfo, type listMissions } from './missions.ts';
+import { discrepancyEntries, formalVerificationInfo, scoreCode, type listMissions } from './missions.ts';
 import { search } from './query.ts';
 
 const SECTIONS = [
@@ -120,7 +120,11 @@ export function missionsMarkdown(data: MissionsPayload): string {
 		const outcome = rep.verified ? `${rep.outcome} (verified)` : rep.outcome;
 		const discrepancies = discrepancyEntries(rep);
 		const noteText = discrepancies.length
-			? discrepancies.map((d) => (d.url ? `[${oneLine(d.title)}](${d.url})` : oneLine(d.title))).join('; ')
+			? discrepancies.map((d) => {
+				const tag = scoreCode(d.severity, d.confidence);
+				const label = tag ? `[${tag}] ${oneLine(d.title)}` : oneLine(d.title);
+				return d.url ? `[${label}](${d.url})` : label;
+			}).join('; ')
 			: '';
 		return `- ${target} — ${outcome} via ${impl}${rep.coverage ? ` | coverage: ${oneLine(rep.coverage)}` : ''}${noteText ? ` | discrepancies: ${noteText}` : ''}${rep.artifact_url ? ` | artifact: ${rep.artifact_url}` : ''}`;
 	}).join('\n');

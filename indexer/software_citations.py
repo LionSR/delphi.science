@@ -259,6 +259,15 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
                             rep["discrepancy"], rep["compute"], rep["runtime"], Jsonb(rep["metrics"]), rep["verified"],
                         ],
                     )
+                keep_keys = [f"{rep['target_id']}\t{rep['artifact_url']}" for rep in valid_reports]
+                cur.execute(
+                    """
+                    DELETE FROM open_index.reproductions
+                    WHERE source_record_id = %s AND source_kind = 'manifest'
+                      AND NOT ((target_id || E'\\t' || artifact_url) = ANY(%s))
+                    """,
+                    [rid, keep_keys],
+                )
 
         if refs:
             cinfo = resolver.by_id.get(rid) or {}

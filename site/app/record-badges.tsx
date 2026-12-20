@@ -1,6 +1,6 @@
 // Status pills shared by record cards on / and the header on /r/<prefix>/<suffix>.
 import type { Item } from '#lib/api/schema.ts';
-import type { ReproductionSummary } from '#lib/records/missions.ts';
+import { scoreCode, scoreMeaning, type ReproductionSummary } from '#lib/records/missions.ts';
 import { recordPath } from '#lib/view.ts';
 
 function matchingLibraries(repro: ReproductionSummary, outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed') {
@@ -15,6 +15,19 @@ function viaLabel(matching: NonNullable<ReproductionSummary['libraries']>): stri
 
 function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text: string; title: string } | null {
 	if (!repro) return null;
+	const scoreFor = (outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed') => {
+		const s = repro.outcomeScores?.[outcome];
+		const severity = s?.severity;
+		const confidence = s?.confidence;
+		const code = scoreCode(severity, confidence);
+		return {
+			severity,
+			confidence,
+			suffix: code ? ` · ${code}` : '',
+			meaning: scoreMeaning(severity, confidence),
+		};
+	};
+
 	if (repro.discrepancy > 0) {
 		const matching = matchingLibraries(repro, 'discrepancy');
 		const via = viaLabel(matching);
@@ -25,7 +38,18 @@ function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text
 		if (allFormal) {
 			return { cls: 'pill warn', text: `formal discrepancy${via}`, title: `Formalization discrepancy reported${via ? ` (${via.slice(3)})` : ''}` };
 		}
-		return { cls: 'pill warn', text: `discrepancy${via}`, title: `Numerical discrepancy reported${via ? ` (${via.slice(3)})` : ''}` };
+		const { severity, suffix, meaning } = scoreFor('discrepancy');
+		const highSeverity = (severity ?? 0) >= 4;
+		const isUnconfirmed = (repro.unconfirmed ?? 0) >= repro.discrepancy;
+		// Reserve warning styling for high-severity (S4/S5) or explicit non-unconfirmed discrepancy reports.
+		const cls = highSeverity || !isUnconfirmed ? 'pill warn' : 'pill muted';
+		const label = isUnconfirmed && !highSeverity ? 'unconfirmed' : 'discrepancy';
+		const titleParts = [
+			isUnconfirmed ? 'Unconfirmed numerical comparison' : 'Numerical discrepancy reported',
+			meaning,
+			via ? via.slice(3) : '',
+		].filter(Boolean);
+		return { cls, text: `${label}${suffix}${via}`, title: titleParts.join(' · ') };
 	}
 	if (repro.reproduced > 0) {
 		const matching = matchingLibraries(repro, 'reproduced');
@@ -34,7 +58,9 @@ function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text
 		if (allFormal) {
 			return { cls: 'pill accent', text: `proved${via}`, title: `Formally proved in Lean${via ? ` (${via.slice(3)})` : ''}` };
 		}
-		return { cls: 'pill accent', text: `reproduced${via}`, title: `Reproduced${via ? ` (${via.slice(3)})` : ''}` };
+		const { meaning } = scoreFor('reproduced');
+		const titleParts = ['Reproduced', meaning, via ? via.slice(3) : ''].filter(Boolean);
+		return { cls: 'pill accent', text: `reproduced${via}`, title: titleParts.join(' · ') };
 	}
 	if (repro.partial > 0) {
 		const matching = matchingLibraries(repro, 'partial');
@@ -43,7 +69,10 @@ function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text
 		if (allFormal) {
 			return { cls: 'pill muted', text: `partial proof${via}`, title: `Partial formal verification${via ? ` (${via.slice(3)})` : ''}` };
 		}
-		return { cls: 'pill muted', text: `partial repro${via}`, title: `Partial reproduction${via ? ` (${via.slice(3)})` : ''}` };
+		const { severity, suffix, meaning } = scoreFor('partial');
+		const cls = (severity ?? 0) >= 5 ? 'pill warn' : 'pill muted';
+		const titleParts = ['Partial reproduction', meaning, via ? via.slice(3) : ''].filter(Boolean);
+		return { cls, text: `partial${suffix}${via}`, title: titleParts.join(' · ') };
 	}
 	if (repro.failed > 0) {
 		const via = viaLabel(matchingLibraries(repro, 'failed'));

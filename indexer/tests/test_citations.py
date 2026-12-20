@@ -37,6 +37,10 @@ class TestCitations(unittest.TestCase):
             C.canonical_target(url="https://github.com/openai/math/tree/main/preprints/Tangent-flow-uniqueness-October-5-2026")[:1],
             ("openai-math/Tangent-flow-uniqueness",),
         )
+        self.assertEqual(
+            C.canonical_target(raw_text="The Formal Conjectures Authors, FormalConjectures/OEIS/114137.lean")[:1],
+            ("formal-conjectures/OEIS__114137",),
+        )
 
     def test_parse_bibtex_and_tex_bibitems(self) -> None:
         bib = """
@@ -114,6 +118,26 @@ class TestCitations(unittest.TestCase):
         })
         self.assertEqual(rid3, "openai-math/Exact-matrix-multiplication")
         self.assertEqual(method3, "slug")
+
+        # OpenAI family number mention (lean/docs/012.md or "family 012") resolves deterministically
+        rid4, method4, _ = res.resolve_one({
+            "citing_id": "hexagon/2612.04969",
+            "target_id": "github/openai__math",
+            "raw_text": "OpenAI, matrix multiplication (/lean/docs/012.md), openai/math, family 012 (2026).",
+            "parsed": {},
+        })
+        self.assertEqual(rid4, "openai-math/Exact-matrix-multiplication")
+        self.assertEqual(method4, "family")
+
+        # Bare 2612.NNNNN ID resolves when title/author overlaps
+        rid5, method5, _ = res.resolve_one({
+            "citing_id": "palomar/PALOMAR-2026-12-20-000113",
+            "target_id": None,
+            "raw_text": "A.-A. Le Blanc, Absolute arithmetic geometry and the Frobenius flow, 2612.03822v1 (2026).",
+            "parsed": {},
+        })
+        self.assertEqual(rid5, "hexagon/2612.03822")
+        self.assertEqual(method5, "bare_id")
 
         # Classic 2006 paper must NOT match a 2026 Palomar formalization in title_candidates
         cands = res.title_candidates("T. Tao, Matrix multiplication exponents over every field, JCTA (2006).", raw_year=2006)

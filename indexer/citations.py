@@ -53,6 +53,9 @@ URL_RE = re.compile(r"https?://[^\s<>\"'}\])]+")
 HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 PALOMAR_RE = re.compile(r"\b(PALOMAR-\d{4}-\d{2}-\d{2}-\d{6})\b")
 APP_RE = re.compile(r"\b(APP-\d{6}-\d{4})\b")
+FC_LEAN_RE = re.compile(r"FormalConjectures/([A-Za-z0-9_./-]+?)\.lean")
+BARE_YYMM_RE = re.compile(r"\b(26(?:10|11|12)\.\d{5})(?:v\d+)?\b")
+OAI_FAMILY_RE = re.compile(r"(?:lean/docs/(\d{3})\.md|\b(?:family|project)\s+(\d{3})\b)", re.I)
 YEAR_RE = re.compile(r"\b(19\d{2}|20[0-2]\d)\b")
 RESOLVE_PROMPT = HERE / "prompts" / "resolve_citations.md"
 STOP = set(
@@ -181,6 +184,9 @@ def canonical_target(
     if arxiv_id:
         aid = strip_ver(re.sub(r"^arXiv:\s*", "", arxiv_id, flags=re.I))
         return f"arxiv/{aid}", f"https://arxiv.org/abs/{aid}", norm_doi
+    if m := FC_LEAN_RE.search(f"{url or ''} {raw_text}"):
+        fc_key = m[1].replace("/", "__")
+        return f"formal-conjectures/{fc_key}", f"https://github.com/google-deepmind/formal-conjectures/blob/main/FormalConjectures/{m[1]}.lean", norm_doi
 
     urls = [u for u in (clean_url(url),) if u] or [u for u in (clean_url(x) for x in URL_RE.findall(raw_text)) if u]
     for u in urls:
@@ -639,6 +645,7 @@ class Resolver:
         self.by_url: dict[str, str] = {}
         self.by_doi: dict[str, str] = {}
         self.by_norm_title: dict[str, list[str]] = defaultdict(list)
+        self.oai_by_family: dict[str, list[str]] = defaultdict(list)
         # Non-arXiv IDF title index (for repo-root citations like github.com/openai/math + title)
         non_arxiv: list[tuple[str, str, set[str]]] = []
 
@@ -672,6 +679,8 @@ class Resolver:
             nt = norm_title(title)
             if len(nt) >= 18:
                 self.by_norm_title[nt].append(rid)
+            if source == "openai-math" and family:
+                self.oai_by_family[family].append(rid)
             if source in ("openai-math", "hexagon", "palomar", "cogentic", "app", "yang-mills-group", "anthropic-science"):
                 ws = set(title_words(title))
                 if len(ws) >= 3:
@@ -728,7 +737,7 @@ class Resolver:
             if len(hits) == 1:
                 return hits[0], "title_exact", 0.95
 
-        # 5. Repo-root / AI-source high-confidence match (OpenAI Math slug/title, Hexagon, Palomar, Cogentic)
+        # 5. Repo-root / AI-source high-confidence match (OpenAI Math slug/family/title, Hexagon, Palomar, Cogentic)
         raw_low = raw.lower()
         if tid == "github/openai__math" or "openai" in raw_low:
             # Direct hyphenated slug match (e.g. "OpenAI, The-Mumford-Tate-conjecture-for-abelian-varieties")
@@ -736,6 +745,36 @@ class Resolver:
                 cand_id = f"openai-math/{tok}"
                 if cand_id in self.by_id and cand_id != citing:
                     return cand_id, "slug", 0.98
+            # OpenAI Math family/project number (e.g. lean/docs/385.md or "family 385")
+            if fm := OAI_FAMILY_RE.search(raw):
+                fam = fm[1] or fm[2]
+                fam_hits = [h for h in self.oai_by_family.get(fam, []) if h != citing]
+                if len(fam_hits) == 1:
+                    return fam_hits[0], "family", 0.95
+                if len(fam_hits) > 1:
+                    have = set(title_words(f"{cand_title} {raw}"))
+                    scored = sorted(((len(set(title_words(self.by_id[h]["title"])) & have), h) for h in fam_hits), reverse=True)
+                    if scored and scored[0][0] >= 2 and (len(scored) == 1 or scored[0][0] > scored[1][0]):
+                        return scored[0][1], "family", 0.92
+
+        # 5b. Bare 2610/2611/2612.NNNNN IDs without prefix: verify with title-word or author-surname overlap
+        if not (tid and tid.startswith(("arxiv/", "hexagon/"))):
+            for bm in BARE_YYMM_RE.finditer(raw):
+                num = bm[1]
+                have = set(title_words(f"{cand_title} {raw}"))
+                cands = []
+                for pref in ("hexagon", "arxiv"):
+                    cid = f"{pref}/{num}"
+                    if cid in self.by_id and cid != citing:
+                        info = self.by_id[cid]
+                        overlap = len(set(title_words(info["title"])) & have)
+                        author_hit = any(s in raw_low for s in info["surnames"])
+                        if overlap >= 2 or (overlap >= 1 and author_hit):
+                            cands.append((overlap + (2 if author_hit else 0), cid))
+                if len(cands) == 1 or (len(cands) > 1 and cands[0][0] > cands[1][0]):
+                    cands.sort(reverse=True)
+                    return cands[0][1], "bare_id", 0.95
+
         allowed_sources: set[str] | None = None
         if tid == "github/openai__math" or "openai" in raw_low:
             allowed_sources = {"openai-math"}
@@ -1011,12 +1050,107 @@ def cmd_extract(args: argparse.Namespace) -> int:
     return 0
 
 
+def sync_internal_links(resolver: Resolver, dry_run: bool) -> int:
+    """Syncs curated record.discussion[] (indexed follow-up papers) and record.formalizes[] into open_index.citations."""
+    c = store.conn()
+    cit_rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    # 1. Curated discussion[] links whose citing work is itself an indexed record (e.g. arXiv follow-up -> openai-math).
+    disc_rows = c.execute(
+        """
+        SELECT r.id AS cited_id, d->>'record' AS citing_id, coalesce(d->>'stance', '') AS stance,
+               coalesce(d->>'date', '') AS d_date, left(coalesce(d->>'text', ''), 280) AS snippet
+        FROM open_index.records r, jsonb_array_elements(r.record->'discussion') d
+        WHERE r.discussed > 0 AND coalesce(d->>'record', '') <> ''
+        """
+    ).fetchall()
+    stance_to_rel = {"extends": "extends", "simplifies": "extends", "confirms": "cites", "solves": "cites"}
+    for cited_id, citing_id, stance, d_date, snippet in disc_rows:
+        if citing_id == cited_id or citing_id not in resolver.by_id or cited_id not in resolver.by_id:
+            continue
+        rel = stance_to_rel.get(stance, "cites")
+        key = (citing_id, cited_id, rel)
+        if key in seen:
+            continue
+        seen.add(key)
+        cinfo = resolver.by_id[citing_id]
+        pub = cinfo.get("published")
+        cited_at = d_date if re.match(r"^\d{4}-\d{2}-\d{2}$", d_date) else (pub.isoformat() if hasattr(pub, "isoformat") else None)
+        cit_rows.append({
+            "citing_key": citing_id,
+            "citing_id": citing_id,
+            "citing_source": cinfo["source"],
+            "cited_id": cited_id,
+            "relation": rel,
+            "same_group": resolver.same_group(citing_id, cited_id),
+            "extractor": "discussion",
+            "confidence": 1.0,
+            "context": snippet,
+            "cited_at": cited_at,
+        })
+
+    # 2. record.formalizes[] links on non-Palomar records (formal-conjectures, lean).
+    form_rows = c.execute(
+        """
+        SELECT r.id AS citing_id, f->>'record' AS cited_id, coalesce(f->>'relationship', 'formalizes') AS rel
+        FROM open_index.records r, jsonb_array_elements(r.record->'formalizes') f
+        WHERE r.source IN ('formal-conjectures', 'lean')
+          AND jsonb_typeof(r.record->'formalizes') = 'array'
+          AND coalesce(f->>'record', '') <> ''
+        """
+    ).fetchall()
+    for citing_id, cited_id, rel in form_rows:
+        if citing_id == cited_id or citing_id not in resolver.by_id or cited_id not in resolver.by_id:
+            continue
+        if rel not in VALID_RELATIONS:
+            rel = "formalizes"
+        key = (citing_id, cited_id, rel)
+        if key in seen:
+            continue
+        seen.add(key)
+        cinfo = resolver.by_id[citing_id]
+        pub = cinfo.get("published")
+        cit_rows.append({
+            "citing_key": citing_id,
+            "citing_id": citing_id,
+            "citing_source": cinfo["source"],
+            "cited_id": cited_id,
+            "relation": rel,
+            "same_group": resolver.same_group(citing_id, cited_id),
+            "extractor": "formalizes",
+            "confidence": 1.0,
+            "context": "",
+            "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else None,
+        })
+
+    if cit_rows and not dry_run:
+        with c.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO open_index.citations
+                  (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
+                SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at
+                FROM jsonb_to_recordset(%s::jsonb) AS x(
+                  citing_key text, citing_id text, citing_source text, cited_id text, relation text,
+                  same_group boolean, extractor text, confidence real, context text, cited_at date
+                )
+                ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
+                """,
+                [Jsonb(cit_rows)],
+            )
+    return len(cit_rows)
+
+
 def cmd_resolve(args: argparse.Namespace) -> int:
     print("Loading record index...", flush=True)
     resolver = load_resolver()
+    internal_n = sync_internal_links(resolver, args.dry_run)
+    print(f"Synced {internal_n} curated discussion/formalizes citation edges.", flush=True)
     rows = store.conn().execute(
         """
-        SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, relation, extractor
+        SELECT citing_id, ref_index, raw_text, coalesce(parsed->>'title', ''), coalesce(parsed->>'doi', ''),
+               target_id, target_url, relation, extractor
         FROM open_index.record_references
         WHERE resolved_id IS NULL
         """
@@ -1026,50 +1160,60 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     cit_rows = []
     seen: set[tuple[str, str, str]] = set()
     by_method: Counter[str] = Counter()
-    for citing_id, ref_index, raw_text, parsed, target_id, target_url, relation, extractor in rows:
+    for citing_id, ref_index, raw_text, p_title, p_doi, target_id, target_url, relation, extractor in rows:
+        parsed = {k: v for k, v in (("title", p_title), ("doi", p_doi)) if v}
         ref = {"citing_id": citing_id, "raw_text": raw_text, "parsed": parsed, "target_id": target_id, "target_url": target_url}
         resolved_id, method, conf = resolver.resolve_one(ref)
         if not resolved_id or resolved_id == citing_id:
             continue
         by_method[method or "unknown"] += 1
-        updates.append((resolved_id, method, conf, citing_id, ref_index))
+        updates.append({"resolved_id": resolved_id, "match_method": method, "confidence": conf, "citing_id": citing_id, "ref_index": ref_index})
         key = (citing_id, resolved_id, relation)
         if key not in seen:
             seen.add(key)
             cinfo = resolver.by_id.get(citing_id) or {}
-            cit_rows.append((
-                citing_id,
-                citing_id,
-                cinfo.get("source") or citing_id.split("/", 1)[0],
-                resolved_id,
-                relation,
-                resolver.same_group(citing_id, resolved_id),
-                extractor,
-                conf,
-                "",
-                cinfo.get("published"),
-            ))
+            pub = cinfo.get("published")
+            cit_rows.append({
+                "citing_key": citing_id,
+                "citing_id": citing_id,
+                "citing_source": cinfo.get("source") or citing_id.split("/", 1)[0],
+                "cited_id": resolved_id,
+                "relation": relation,
+                "same_group": resolver.same_group(citing_id, resolved_id),
+                "extractor": extractor,
+                "confidence": conf,
+                "context": "",
+                "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+            })
     print(f"Newly resolved: {len(updates):,} refs -> {len(cit_rows):,} citation edges ({dict(by_method)})")
     if args.dry_run or not updates:
         return 0
     with store.conn().cursor() as cur:
-        cur.executemany(
+        cur.execute(
             """
-            UPDATE open_index.record_references
-            SET resolved_id = %s, match_method = %s, confidence = %s
-            WHERE citing_id = %s AND ref_index = %s
+            UPDATE open_index.record_references r
+            SET resolved_id = x.resolved_id, match_method = x.match_method, confidence = x.confidence
+            FROM jsonb_to_recordset(%s::jsonb) AS x(
+              citing_id text, ref_index integer, resolved_id text, match_method text, confidence real
+            )
+            WHERE r.citing_id = x.citing_id AND r.ref_index = x.ref_index
             """,
-            updates,
+            [Jsonb(updates)],
         )
-        cur.executemany(
-            """
-            INSERT INTO open_index.citations
-              (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
-            """,
-            cit_rows,
-        )
+        if cit_rows:
+            cur.execute(
+                """
+                INSERT INTO open_index.citations
+                  (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
+                SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at
+                FROM jsonb_to_recordset(%s::jsonb) AS x(
+                  citing_key text, citing_id text, citing_source text, cited_id text, relation text,
+                  same_group boolean, extractor text, confidence real, context text, cited_at date
+                )
+                ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
+                """,
+                [Jsonb(cit_rows)],
+            )
     print("Applied updates to database.")
     return 0
 
@@ -1142,30 +1286,46 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
     resolver = load_resolver()
     rows = store.conn().execute(
         """
-        SELECT citing_id, ref_index, raw_text, parsed, target_id, relation, extractor
+        SELECT citing_id, ref_index, raw_text, coalesce(parsed->>'title', ''), target_id, relation, extractor
         FROM open_index.record_references
         WHERE resolved_id IS NULL AND coalesce(match_method, '') <> 'llm_none'
         ORDER BY citing_id, ref_index
         """
     ).fetchall()
 
-    items: list[dict[str, Any]] = []
-    meta_by_key: dict[str, tuple[str, int, str, str, set[str]]] = {}
-    for citing_id, ref_index, raw_text, parsed, target_id, relation, extractor in rows:
+    # Deduplicate by normalized (target_id / title-signature, candidate IDs) so repeated citations
+    # across papers (e.g. 50 papers citing the same Zenodo DOI or companion preprint) cost 1 LLM check instead of 50.
+    clusters: dict[tuple[str, tuple[str, ...]], list[tuple[str, int, str, str]]] = defaultdict(list)
+    cluster_rep: dict[tuple[str, tuple[str, ...]], tuple[str, str, list[tuple[float, str]]]] = {}
+    for citing_id, ref_index, raw_text, title_str, target_id, relation, extractor in rows:
         if target_id and (target_id.startswith("arxiv/") or (target_id.startswith("doi/") and not target_id.startswith("doi/10.5281__zenodo."))):
             continue
-        title_str = (parsed or {}).get("title") or ""
         raw_years = [int(y) for y in YEAR_RE.findall(raw_text or "")]
         latest_year = max(raw_years) if raw_years else None
         cands = [(s, rid) for s, rid in resolver.title_candidates(f"{title_str} {raw_text}", raw_year=latest_year, top=3) if rid != citing_id]
         if not cands:
             continue
-        key = f"{citing_id}#{ref_index}"
-        meta_by_key[key] = (citing_id, ref_index, relation, extractor, {rid for _, rid in cands})
+        sig = target_id if (target_id and target_id != "github/openai__math") else norm_title(title_str or raw_text[:160])[:90]
+        ckey = (sig, tuple(rid for _, rid in cands))
+        clusters[ckey].append((citing_id, ref_index, relation, extractor))
+        cluster_rep.setdefault(ckey, (citing_id, raw_text, cands))
+
+    # Prioritize highest-multiplicity clusters first so 1 LLM decision resolves the most citation edges.
+    ordered_keys = sorted(clusters, key=lambda k: (-len(clusters[k]), k))
+    if args.limit:
+        ordered_keys = ordered_keys[: args.limit]
+
+    items: list[dict[str, Any]] = []
+    meta_by_key: dict[str, tuple[list[tuple[str, int, str, str]], set[str]]] = {}
+    for idx_k, ckey in enumerate(ordered_keys):
+        rep_citing, rep_raw, cands = cluster_rep[ckey]
+        members = clusters[ckey]
+        key = f"c{idx_k}:{rep_citing}"
+        meta_by_key[key] = (members, {rid for _, rid in cands})
         items.append({
             "key": key,
-            "citing_id": citing_id,
-            "raw_text": raw_text[:450],
+            "citing_id": rep_citing,
+            "raw_text": rep_raw[:450],
             "candidates": [
                 {
                     "id": rid,
@@ -1177,10 +1337,9 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
                 for _, rid in cands
             ],
         })
-        if args.limit and len(items) >= args.limit:
-            break
 
-    print(f"Prepared {len(items)} pre-filtered ambiguous references for DeepSeek Flash.", flush=True)
+    total_member_refs = sum(len(clusters[k]) for k in ordered_keys)
+    print(f"Prepared {len(items)} deduplicated clusters covering {total_member_refs:,} ambiguous references for DeepSeek Flash.", flush=True)
     if not items:
         return 0
 
@@ -1204,36 +1363,47 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
                 key = entry.get("key")
                 if key not in meta_by_key:
                     continue
-                citing_id, ref_index, relation, extractor, allowed_ids = meta_by_key[key]
+                members, allowed_ids = meta_by_key[key]
                 rid = entry.get("resolved_id")
                 conf = float(entry.get("confidence") or 0.85)
                 reason = entry.get("reason") or ""
-                if rid and rid in allowed_ids and rid != citing_id and conf >= args.min_confidence:
-                    accepted += 1
-                    print(f"  + [{conf:.2f}] {citing_id} -> {rid}  ({reason})")
-                    matched_updates.append((rid, "llm", round(min(1.0, max(0.0, conf)), 3), citing_id, ref_index))
-                    ck = (citing_id, rid, relation)
-                    if ck not in seen_cits:
-                        seen_cits.add(ck)
-                        cinfo = resolver.by_id.get(citing_id) or {}
-                        pub = cinfo.get("published")
-                        cit_rows.append({
-                            "citing_key": citing_id,
-                            "citing_id": citing_id,
-                            "citing_source": cinfo.get("source") or citing_id.split("/", 1)[0],
-                            "cited_id": rid,
-                            "relation": relation,
-                            "same_group": resolver.same_group(citing_id, rid),
-                            "extractor": f"{extractor}+llm",
+                if rid and rid in allowed_ids and conf >= args.min_confidence:
+                    applied = 0
+                    for citing_id, ref_index, relation, extractor in members:
+                        if rid == citing_id:
+                            continue
+                        applied += 1
+                        matched_updates.append({
+                            "resolved_id": rid, "match_method": "llm",
                             "confidence": round(min(1.0, max(0.0, conf)), 3),
-                            "context": "",
-                            "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                            "citing_id": citing_id, "ref_index": ref_index,
                         })
+                        ck = (citing_id, rid, relation)
+                        if ck not in seen_cits:
+                            seen_cits.add(ck)
+                            cinfo = resolver.by_id.get(citing_id) or {}
+                            pub = cinfo.get("published")
+                            cit_rows.append({
+                                "citing_key": citing_id,
+                                "citing_id": citing_id,
+                                "citing_source": cinfo.get("source") or citing_id.split("/", 1)[0],
+                                "cited_id": rid,
+                                "relation": relation,
+                                "same_group": resolver.same_group(citing_id, rid),
+                                "extractor": f"{extractor}+llm",
+                                "confidence": round(min(1.0, max(0.0, conf)), 3),
+                                "context": "",
+                                "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                            })
+                    accepted += applied
+                    if applied:
+                        print(f"  + [{conf:.2f}] x{applied:<2d} -> {rid}  ({reason})")
                 else:
-                    rejected += 1
-                    rejected_updates.append(("llm_none", citing_id, ref_index))
+                    for citing_id, ref_index, _, _ in members:
+                        rejected += 1
+                        rejected_updates.append({"match_method": "llm_none", "citing_id": citing_id, "ref_index": ref_index})
                     if args.verbose:
-                        print(f"  - [skip] {key}  ({reason})")
+                        print(f"  - [skip] x{len(members):<2d} {key}  ({reason})")
     finally:
         if I.GENERATION_BUDGET.calls:
             print(
@@ -1248,22 +1418,28 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
 
     with store.conn().cursor() as cur:
         if matched_updates:
-            cur.executemany(
+            cur.execute(
                 """
-                UPDATE open_index.record_references
-                SET resolved_id = %s, match_method = %s, confidence = %s
-                WHERE citing_id = %s AND ref_index = %s
+                UPDATE open_index.record_references r
+                SET resolved_id = x.resolved_id, match_method = x.match_method, confidence = x.confidence
+                FROM jsonb_to_recordset(%s::jsonb) AS x(
+                  citing_id text, ref_index integer, resolved_id text, match_method text, confidence real
+                )
+                WHERE r.citing_id = x.citing_id AND r.ref_index = x.ref_index
                 """,
-                matched_updates,
+                [Jsonb(matched_updates)],
             )
         if rejected_updates:
-            cur.executemany(
+            cur.execute(
                 """
-                UPDATE open_index.record_references
-                SET match_method = %s
-                WHERE citing_id = %s AND ref_index = %s AND resolved_id IS NULL
+                UPDATE open_index.record_references r
+                SET match_method = x.match_method
+                FROM jsonb_to_recordset(%s::jsonb) AS x(
+                  citing_id text, ref_index integer, match_method text
+                )
+                WHERE r.citing_id = x.citing_id AND r.ref_index = x.ref_index AND r.resolved_id IS NULL
                 """,
-                rejected_updates,
+                [Jsonb(rejected_updates)],
             )
         if cit_rows:
             cur.execute(

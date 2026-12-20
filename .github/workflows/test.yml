@@ -41,6 +41,7 @@ jobs:
         run: |
           python3 indexer/tests/test_index.py
           python3 indexer/tests/test_candidates.py
+          python3 indexer/tests/test_citations.py
           python3 indexer/tests/test_x_candidates.py
       - name: Site tests
         working-directory: site

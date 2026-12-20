@@ -1,0 +1,1379 @@
+#!/usr/bin/env python3
+"""Extracts bibliographic references and builds the citation graph in open_index.record_references and open_index.citations.
+
+Focuses on Delphi's core non-arXiv research works (Hexagon, Palomar, OpenAI Math, APP, Cogentic, Yang–Mills group,
+Anthropic Science), resolving citations against every record in open_index.records without re-parsing arXiv PDFs.
+
+    python3 indexer/citations.py extract [--sources hexagon,palomar,openai-math] [--fraction 0.2 | --limit N] [--dry-run]
+    python3 indexer/citations.py resolve [--dry-run]
+    python3 indexer/citations.py inspect-unresolved [--limit 40] [--out path.json]
+    python3 indexer/citations.py stats
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Iterable
+
+from psycopg.types.json import Jsonb
+
+import sources as S
+import store
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+CACHE = ROOT / ".cache" / "citations"
+
+DEFAULT_SOURCES = ("hexagon", "palomar", "openai-math", "app", "cogentic", "yang-mills-group", "anthropic-science")
+VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "background")
+GENERIC_AUTHORS = {"openai", "google", "anthropic", "deepmind", "google deepmind", "unknown", "anonymous", "et al", "et al."}
+
+ARXIV_RE = re.compile(
+    r"\b(?:arXiv:\s*|arxiv\.org/(?:abs|pdf|html)/)((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?)\b",
+    re.I,
+)
+DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s,;}\])>\"']+)", re.I)
+URL_RE = re.compile(r"https?://[^\s<>\"'}\])]+")
+HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
+PALOMAR_RE = re.compile(r"\b(PALOMAR-\d{4}-\d{2}-\d{2}-\d{6})\b")
+APP_RE = re.compile(r"\b(APP-\d{6}-\d{4})\b")
+YEAR_RE = re.compile(r"\b(19\d{2}|20[0-2]\d)\b")
+RESOLVE_PROMPT = HERE / "prompts" / "resolve_citations.md"
+STOP = set(
+    "a an and are as at be by for from in into is it of on or our the this to via we with without new "
+    "proof proofs paper note result results theorem conjecture problem problems open some two one via over".split()
+)
+
+
+def github_token() -> str | None:
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        return token
+    try:
+        return subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, check=True).stdout.strip() or None
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+GH_TOKEN: str | None = None
+_HOST_LOCKS_GUARD = threading.Lock()
+_HOST_SEMS: dict[str, threading.Semaphore] = {}
+HOST_CONCURRENCY = {"hexagonmath.org": 4, "data.palomar-registry.org": 6, "api.github.com": 6}
+
+
+def _host_sem(url: str) -> threading.Semaphore:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    with _HOST_LOCKS_GUARD:
+        sem = _HOST_SEMS.get(host)
+        if sem is None:
+            sem = threading.Semaphore(HOST_CONCURRENCY.get(host, 8))
+            _HOST_SEMS[host] = sem
+        return sem
+
+
+def cached_bytes(url: str, bucket: str, timeout: int = 15, retries: int = 4) -> bytes | None:
+    """Fetches a URL with persistent disk caching under .cache/citations/<bucket>/, per-host concurrency cap, and retry."""
+    key = hashlib.sha256(url.encode()).hexdigest()[:24]
+    path = CACHE / bucket / key
+    if path.exists():
+        raw = path.read_bytes()
+        return None if raw == b"__404__" else raw
+    path.parent.mkdir(parents=True, exist_ok=True)
+    headers = {"User-Agent": "delphi-citations/1.0"}
+    if GH_TOKEN and "api.github.com" in url:
+        headers["Authorization"] = f"Bearer {GH_TOKEN}"
+    sem = _host_sem(url)
+    for attempt in range(retries):
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with sem:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    raw = resp.read()
+            path.write_bytes(raw)
+            return raw
+        except urllib.error.HTTPError as err:
+            if err.code in (404, 410):
+                path.write_bytes(b"__404__")
+                return None
+            if err.code in (429, 500, 502, 503, 504) and attempt + 1 < retries:
+                retry_after = err.headers.get("Retry-After") if err.headers else None
+                delay = float(retry_after) if retry_after and retry_after.isdigit() else min(12.0, 1.0 * (2 ** attempt))
+                time.sleep(delay)
+                continue
+            return None
+        except (OSError, urllib.error.URLError, TimeoutError):
+            if attempt + 1 < retries:
+                time.sleep(min(8.0, 0.75 * (2 ** attempt)))
+                continue
+            return None
+    return None
+
+
+def cached_json(url: str, bucket: str, timeout: int = 12) -> Any:
+    raw = cached_bytes(url, bucket, timeout=timeout)
+    if not raw:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8", "replace"))
+    except json.JSONDecodeError:
+        return None
+
+
+def cached_text(url: str, bucket: str, timeout: int = 12) -> str | None:
+    raw = cached_bytes(url, bucket, timeout=timeout)
+    return raw.decode("utf-8", "replace") if raw else None
+
+
+def strip_ver(s: str) -> str:
+    return re.sub(r"v\d+$", "", s.strip())
+
+
+def norm_title(text: str | None) -> str:
+    t = re.sub(r"\\[a-zA-Z]+\{([^}]*)\}", r"\1", text or "")
+    t = re.sub(r"[^a-z0-9]+", " ", S.clean(t).lower())
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def title_words(text: str | None) -> list[str]:
+    found = re.findall(r"[a-z][a-z0-9-]+", norm_title(text))
+    return [w[:-1] if w.endswith("s") and not w.endswith("ss") else w for w in found if w not in STOP and len(w) > 2]
+
+
+def clean_url(u: str | None) -> str | None:
+    if not u:
+        return None
+    u = re.sub(r"\\(?:par|textbf|emph|textit|url)\b.*$", "", u.strip())
+    u = u.rstrip(".,;:)>]}")
+    return u if u.startswith(("http://", "https://")) else None
+
+
+def canonical_target(
+    *,
+    arxiv_id: str | None = None,
+    hex_id: str | None = None,
+    doi: str | None = None,
+    url: str | None = None,
+    raw_text: str = "",
+) -> tuple[str | None, str | None, str | None]:
+    """Extracts deterministic (target_id, target_url, doi) from structured fields and raw text."""
+    norm_doi = (doi or "").strip().rstrip(".,;)") or None
+    if norm_doi and norm_doi.lower().startswith("https://doi.org/"):
+        norm_doi = norm_doi.split("doi.org/", 1)[1]
+    if hex_id:
+        hid = strip_ver(hex_id)
+        return f"hexagon/{hid}", f"https://hexagonmath.org/abs/{hid}", norm_doi
+    if arxiv_id:
+        aid = strip_ver(re.sub(r"^arXiv:\s*", "", arxiv_id, flags=re.I))
+        return f"arxiv/{aid}", f"https://arxiv.org/abs/{aid}", norm_doi
+
+    urls = [u for u in (clean_url(url),) if u] or [u for u in (clean_url(x) for x in URL_RE.findall(raw_text)) if u]
+    for u in urls:
+        try:
+            src, key = S.detect(u)
+            if src.name != "web":
+                return f"{src.name}/{key}", u, norm_doi
+        except ValueError:
+            pass
+
+    if m := PALOMAR_RE.search(raw_text):
+        return f"palomar/{m[1]}", f"https://data.palomar-registry.org/entries/{m[1]}", norm_doi
+    if m := APP_RE.search(raw_text):
+        return f"app/{m[1]}", f"https://agenticpapers.app/papers/{m[1]}/", norm_doi
+    if m := HEX_RE.search(raw_text):
+        hid = strip_ver(m[1])
+        return f"hexagon/{hid}", f"https://hexagonmath.org/abs/{hid}", norm_doi
+    if m := ARXIV_RE.search(raw_text):
+        aid = strip_ver(m[1])
+        return f"arxiv/{aid}", f"https://arxiv.org/abs/{aid}", norm_doi
+    if norm_doi:
+        if norm_doi.lower().startswith("10.48550/arxiv."):
+            aid = strip_ver(norm_doi.lower().split("arxiv.", 1)[1])
+            return f"arxiv/{aid}", f"https://arxiv.org/abs/{aid}", norm_doi
+        return f"doi/{norm_doi.replace('/', '__')}", f"https://doi.org/{norm_doi}", norm_doi
+    if m := DOI_RE.search(raw_text):
+        d = m[1].rstrip(".,;)")
+        if d.lower().startswith("10.48550/arxiv."):
+            aid = strip_ver(d.lower().split("arxiv.", 1)[1])
+            return f"arxiv/{aid}", f"https://arxiv.org/abs/{aid}", d
+        return f"doi/{d.replace('/', '__')}", f"https://doi.org/{d}", d
+
+    return None, (urls[0] if urls else None), norm_doi
+
+
+# ---- Parsers ----
+
+
+def parse_bibtex(bib_text: str) -> list[dict[str, Any]]:
+    entries = []
+    starts = [m.start() for m in re.finditer(r"(?m)^\s*@\w+\s*\{", bib_text)]
+    for i, st in enumerate(starts):
+        chunk = bib_text[st : starts[i + 1] if i + 1 < len(starts) else len(bib_text)].strip()
+        if chunk.lower().startswith(("@comment", "@preamble", "@string")):
+            continue
+        hdr = re.match(r"@(\w+)\s*\{\s*([^,\s]+)\s*,", chunk)
+        if not hdr:
+            continue
+        fields: dict[str, Any] = {"entry_type": hdr[1].lower(), "citation_key": hdr[2]}
+        for fm in re.finditer(r"(\w+)\s*=\s*(?:\{((?:[^{}]|\{[^{}]*\})*)\}|\"([^\"]*)\"|(\d+))", chunk, re.S):
+            k = fm[1].lower()
+            v = re.sub(r"\s+", " ", (fm[2] if fm[2] is not None else fm[3] if fm[3] is not None else fm[4])).strip()
+            fields[k] = v
+        entries.append({"raw_text": chunk[:1200], "parsed": fields})
+    return entries
+
+
+def parse_tex_bibitems(tex_text: str) -> list[dict[str, Any]]:
+    idx = tex_text.find("\\begin{thebibliography}")
+    if idx == -1:
+        return []
+    end = tex_text.find("\\end{thebibliography}", idx)
+    body = tex_text[idx : end if end != -1 else len(tex_text)]
+    parts = re.split(r"\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}", body)
+    out = []
+    for i in range(1, len(parts), 2):
+        key = parts[i].strip()
+        txt = re.sub(r"\s+", " ", parts[i + 1]).strip()
+        if txt:
+            out.append({"raw_text": txt[:1200], "parsed": {"citation_key": key}})
+    return out
+
+
+# ---- Source extractors ----
+
+
+def extract_hexagon(rec: dict[str, Any]) -> list[dict[str, Any]]:
+    key = rec["id"].split("/", 1)[1]
+    version = (rec["record"] or {}).get("version")
+    urls = [f"https://hexagonmath.org/api/v1/works/{key}v{version}"] if version else []
+    urls += [f"https://hexagonmath.org/api/v1/works/{key}", f"https://hexagonmath.org/api/v1/works/{key}v1"]
+    work = None
+    for u in urls:
+        data = cached_json(u, "hexagon")
+        if data and isinstance(data.get("work"), dict):
+            work = data["work"]
+            break
+    if not work:
+        return []
+    out = []
+    for idx, b in enumerate(work.get("bibliography") or []):
+        raw = (b.get("displayText") or "").strip()[:1200]
+        if not raw:
+            continue
+        tid, turl, doi = canonical_target(
+            arxiv_id=b.get("arxivId"),
+            hex_id=b.get("mathlakeId"),
+            doi=b.get("doi"),
+            url=b.get("externalUrl"),
+            raw_text=raw,
+        )
+        parsed = {k: b.get(k) for k in ("citationKey", "doi", "arxivId", "mathlakeId", "externalUrl") if b.get(k)}
+        if doi and "doi" not in parsed:
+            parsed["doi"] = doi
+        out.append({
+            "citing_id": rec["id"],
+            "ref_index": idx,
+            "raw_text": raw,
+            "parsed": parsed,
+            "target_id": tid,
+            "target_url": turl,
+            "relation": "cites",
+            "extractor": "hexagon_api",
+        })
+    return out
+
+
+def extract_palomar(rec: dict[str, Any]) -> list[dict[str, Any]]:
+    json_url = (rec["record"] or {}).get("json")
+    if not json_url:
+        key = rec["id"].split("/", 1)[1]
+        json_url = f"https://data.palomar-registry.org/entries/{key}.json"
+    full = cached_json(json_url, "palomar")
+    if not isinstance(full, dict):
+        return []
+    prov = full.get("provenance") or {}
+    out = []
+    ref_idx = 0
+    for m in prov.get("mathematical_sources") or []:
+        rel = m.get("relationship") or "cites"
+        if rel not in VALID_RELATIONS:
+            rel = "cites"
+        ident = m.get("identifier") or m.get("location") or ""
+        title = m.get("title") or ""
+        raw = f"{title} ({ident})".strip()[:1200]
+        tid, turl, doi = canonical_target(url=m.get("location") or ident, raw_text=f"{ident} {title}")
+        parsed = {k: m.get(k) for k in ("title", "identifier", "location", "relationship", "type") if m.get(k)}
+        if doi:
+            parsed["doi"] = doi
+        out.append({
+            "citing_id": rec["id"],
+            "ref_index": ref_idx,
+            "raw_text": raw or ident or "(untitled source)",
+            "parsed": parsed,
+            "target_id": tid,
+            "target_url": turl,
+            "relation": rel,
+            "extractor": "palomar_api",
+        })
+        ref_idx += 1
+    for rf in prov.get("related_formalizations") or []:
+        ident = rf.get("identifier") or ""
+        note = (rf.get("note") or "")[:400]
+        if not ident and not note:
+            continue
+        tid, turl, doi = canonical_target(url=ident, raw_text=f"{ident} {note}")
+        parsed = {"identifier": ident, "note": note}
+        if doi:
+            parsed["doi"] = doi
+        out.append({
+            "citing_id": rec["id"],
+            "ref_index": ref_idx,
+            "raw_text": f"{ident}: {note}".strip(": ")[:1200],
+            "parsed": parsed,
+            "target_id": tid,
+            "target_url": turl,
+            "relation": "uses",
+            "extractor": "palomar_api",
+        })
+        ref_idx += 1
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def openai_math_tree() -> dict[str, list[str]]:
+    root = cached_json("https://api.github.com/repos/openai/math/git/trees/main", "github-tree", timeout=20)
+    if not root:
+        return {}
+    pre = next((x["sha"] for x in root.get("tree") or [] if x["path"] == "preprints"), None)
+    if not pre:
+        return {}
+    tree = cached_json(f"https://api.github.com/repos/openai/math/git/trees/{pre}?recursive=1", "github-tree", timeout=25)
+    by_folder: dict[str, list[str]] = defaultdict(list)
+    for item in (tree or {}).get("tree") or []:
+        if item.get("type") == "blob":
+            p = item["path"]
+            by_folder[p.split("/", 1)[0]].append(p)
+    return dict(by_folder)
+
+
+def extract_openai_math(rec: dict[str, Any]) -> list[dict[str, Any]]:
+    tree = openai_math_tree()
+    url = rec["url"] or ""
+    m = re.search(r"/preprints/([^/?#]+)", url)
+    folder = urllib.parse.unquote(m[1]) if m else ""
+    if folder not in tree:
+        # Match by undated key
+        key = rec["id"].split("/", 1)[1]
+        oai = S.OpenAIMath()
+        hits = sorted(f for f in tree if oai.DATED.sub("", f) == key)
+        folder = hits[-1] if hits else ""
+    if not folder or folder not in tree:
+        return []
+    paths = tree[folder]
+    bibs = sorted(p for p in paths if p.endswith(".bib"))
+    out = []
+    if bibs:
+        text = cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(bibs[0])}", "openai-math")
+        if not text:
+            return []
+        for idx, item in enumerate(parse_bibtex(text)):
+            pf = item["parsed"]
+            ep = pf.get("eprint", "")
+            is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
+            tid, turl, doi = canonical_target(
+                arxiv_id=ep if is_arxiv and ep else None,
+                doi=pf.get("doi"),
+                url=pf.get("url"),
+                raw_text=item["raw_text"],
+            )
+            if doi and "doi" not in pf:
+                pf["doi"] = doi
+            out.append({
+                "citing_id": rec["id"],
+                "ref_index": idx,
+                "raw_text": item["raw_text"],
+                "parsed": pf,
+                "target_id": tid,
+                "target_url": turl,
+                "relation": "cites",
+                "extractor": "bibtex",
+            })
+        return out
+
+    texs = [p for p in paths if p.endswith(".tex")]
+    texs.sort(key=lambda x: (0 if "ref" in x.lower() else 1 if x.endswith(("paper.tex", "main.tex")) else 2, len(x)))
+    for tp in texs[:4]:
+        text = cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(tp)}", "openai-math")
+        if not text:
+            continue
+        found = parse_tex_bibitems(text)
+        if found:
+            for idx, item in enumerate(found):
+                tid, turl, doi = canonical_target(raw_text=item["raw_text"])
+                pf = dict(item["parsed"])
+                if doi:
+                    pf["doi"] = doi
+                out.append({
+                    "citing_id": rec["id"],
+                    "ref_index": idx,
+                    "raw_text": item["raw_text"],
+                    "parsed": pf,
+                    "target_id": tid,
+                    "target_url": turl,
+                    "relation": "cites",
+                    "extractor": "tex_bibitem",
+                })
+            return out
+    return []
+
+
+def parse_pdf_references(pdf_bytes: bytes) -> list[dict[str, Any]]:
+    """Extracts numbered or bracketed reference entries from the References section of a PDF (requires optional pypdf)."""
+    try:
+        import io
+        from pypdf import PdfReader  # type: ignore[import-not-found]
+    except ImportError:
+        return []
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        # References live near the end of the paper; avoid decoding 100+ early pages.
+        tail_pages = reader.pages[-18:] if len(reader.pages) > 18 else reader.pages
+        pages = [p.extract_text() or "" for p in tail_pages]
+    except Exception:
+        return []
+    full = "\n\n".join(pages)
+    matches = list(re.finditer(r"(?im)^\s*(?:\d+\.?\s+)?(references|bibliography)\s*$", full))
+    ref_text = full[matches[-1].end() :] if matches else "\n\n".join(pages[-3:])
+    # Split on bracketed markers like [1] or [Author26] at line starts.
+    parts = re.split(r"(?m)^\s*\[([^\]]{1,24})\]\s+", ref_text)
+    if len(parts) >= 5:
+        out = []
+        for i in range(1, len(parts), 2):
+            key = parts[i].strip()
+            txt = re.sub(r"\s+", " ", parts[i + 1]).strip()
+            if len(txt) >= 15:
+                out.append({"raw_text": txt[:1200], "parsed": {"citation_key": key}})
+        if out:
+            return out
+    return []
+
+
+def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extracts explicit links, .bib/.tex bibliographies, or PDF reference sections from APP, Cogentic, Yang–Mills, or Anthropic Science."""
+    src = rec["source"]
+    if src == "anthropic-science":
+        html_text = cached_text(rec["url"], "web")
+        if not html_text:
+            return []
+        urls = list(dict.fromkeys(clean_url(m[1]) for m in re.finditer(r'href=["\'](https?://[^"\']+)["\']', html_text)))
+        out = []
+        for u in urls:
+            if not u:
+                continue
+            tid, turl, doi = canonical_target(url=u, raw_text=u)
+            if tid and tid != rec["id"]:
+                out.append({
+                    "citing_id": rec["id"],
+                    "ref_index": len(out),
+                    "raw_text": u,
+                    "parsed": {"url": u, **({"doi": doi} if doi else {})},
+                    "target_id": tid,
+                    "target_url": turl,
+                    "relation": "cites",
+                    "extractor": "html_href",
+                })
+        return out
+
+    # Cogentic lives inside the huge google-research monorepo: fetch its PDF directly instead of the monorepo tree.
+    if src == "cogentic":
+        pdf_url = (rec["record"] or {}).get("pdf") or ""
+        raw_pdf = pdf_url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/")
+        if raw_pdf and (pdf_bytes := cached_bytes(raw_pdf, "pdf", timeout=25)):
+            out = []
+            for idx, item in enumerate(parse_pdf_references(pdf_bytes)):
+                tid, turl, doi = canonical_target(raw_text=item["raw_text"])
+                pf = dict(item["parsed"])
+                if doi:
+                    pf["doi"] = doi
+                out.append({
+                    "citing_id": rec["id"],
+                    "ref_index": idx,
+                    "raw_text": item["raw_text"],
+                    "parsed": pf,
+                    "target_id": tid,
+                    "target_url": turl,
+                    "relation": "cites",
+                    "extractor": "pdf_refs",
+                })
+            if out:
+                return out
+        return []
+
+    repo = (rec["record"] or {}).get("repo") or rec["url"] or ""
+    m = re.match(r"^https?://github\.com/([^/]+/[^/]+?)(?:\.git|/|$)", repo)
+    if not m:
+        return []
+    owner_repo = m[1]
+    info = cached_json(f"https://api.github.com/repos/{owner_repo}", "github-meta")
+    branch = (info or {}).get("default_branch") or "main"
+    tree = cached_json(f"https://api.github.com/repos/{owner_repo}/git/trees/{branch}?recursive=1", "github-tree", timeout=20)
+    blobs = [x["path"] for x in (tree or {}).get("tree") or [] if x.get("type") == "blob"]
+    bibs = sorted(p for p in blobs if p.endswith(".bib"))
+    out = []
+    if bibs:
+        text = cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(bibs[0])}", "github-files")
+        if text:
+            for idx, item in enumerate(parse_bibtex(text)):
+                pf = item["parsed"]
+                ep = pf.get("eprint", "")
+                is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
+                tid, turl, doi = canonical_target(
+                    arxiv_id=ep if is_arxiv and ep else None,
+                    doi=pf.get("doi"),
+                    url=pf.get("url"),
+                    raw_text=item["raw_text"],
+                )
+                if doi and "doi" not in pf:
+                    pf["doi"] = doi
+                out.append({
+                    "citing_id": rec["id"],
+                    "ref_index": idx,
+                    "raw_text": item["raw_text"],
+                    "parsed": pf,
+                    "target_id": tid,
+                    "target_url": turl,
+                    "relation": "cites",
+                    "extractor": "bibtex",
+                })
+            return out
+    texs = sorted((p for p in blobs if p.endswith(".tex")), key=lambda x: (0 if "ref" in x.lower() else 1, len(x)))
+    for tp in texs[:3]:
+        text = cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(tp)}", "github-files")
+        if text and (found := parse_tex_bibitems(text)):
+            for idx, item in enumerate(found):
+                tid, turl, doi = canonical_target(raw_text=item["raw_text"])
+                pf = dict(item["parsed"])
+                if doi:
+                    pf["doi"] = doi
+                out.append({
+                    "citing_id": rec["id"],
+                    "ref_index": idx,
+                    "raw_text": item["raw_text"],
+                    "parsed": pf,
+                    "target_id": tid,
+                    "target_url": turl,
+                    "relation": "cites",
+                    "extractor": "tex_bibitem",
+                })
+            return out
+    # Fallback: README links
+    readmes = [p for p in blobs if p.lower().endswith("readme.md")]
+    if readmes:
+        text = cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(readmes[0])}", "github-files") or ""
+        urls = list(dict.fromkeys(clean_url(u) for u in URL_RE.findall(text)))
+        for u in urls:
+            if not u:
+                continue
+            tid, turl, doi = canonical_target(url=u, raw_text=u)
+            if tid and tid != rec["id"]:
+                out.append({
+                    "citing_id": rec["id"],
+                    "ref_index": len(out),
+                    "raw_text": u,
+                    "parsed": {"url": u, **({"doi": doi} if doi else {})},
+                    "target_id": tid,
+                    "target_url": turl,
+                    "relation": "cites",
+                    "extractor": "readme_url",
+                })
+    return out
+
+
+EXTRACTORS = {
+    "hexagon": extract_hexagon,
+    "palomar": extract_palomar,
+    "openai-math": extract_openai_math,
+    "app": extract_github_like,
+    "cogentic": extract_github_like,
+    "yang-mills-group": extract_github_like,
+    "anthropic-science": extract_github_like,
+}
+
+
+# ---- Resolution index ----
+
+
+def surnames(authors_str: str) -> set[str]:
+    out = set()
+    for part in (authors_str or "").split(";"):
+        name = part.strip()
+        if not name or name.lower() in GENERIC_AUTHORS:
+            continue
+        last = name.split(",", 1)[0].strip() if "," in name else name.split()[-1]
+        last = re.sub(r"[^a-zA-Z-]", "", last).lower()
+        if len(last) >= 3 and last not in GENERIC_AUTHORS:
+            out.add(last)
+    return out
+
+
+class Resolver:
+    """Resolves extracted references against all live open_index.records."""
+
+    def __init__(self, rows: list[tuple[Any, ...]]):
+        self.by_id: dict[str, dict[str, Any]] = {}
+        self.by_url: dict[str, str] = {}
+        self.by_doi: dict[str, str] = {}
+        self.by_norm_title: dict[str, list[str]] = defaultdict(list)
+        # Non-arXiv IDF title index (for repo-root citations like github.com/openai/math + title)
+        non_arxiv: list[tuple[str, str, set[str]]] = []
+
+        url_counts: Counter[str] = Counter()
+        repo_counts: Counter[str] = Counter()
+        for _, _, url, _, _, _, _, _, repo in rows:
+            if url:
+                url_counts[S.identity(url)] += 1
+            if repo:
+                repo_counts[S.identity(repo)] += 1
+
+        for rid, source, url, title, authors, family, published, doi, repo in rows:
+            info = {
+                "id": rid,
+                "source": source,
+                "url": url,
+                "title": title,
+                "authors": authors or "",
+                "surnames": surnames(authors or ""),
+                "family": family or "",
+                "published": published,
+            }
+            self.by_id[rid] = info
+            # Only index a canonical URL / repo when it uniquely identifies one record (never collapse a shared monorepo).
+            if url and url_counts[S.identity(url)] == 1 and repo_counts[S.identity(url)] <= 1:
+                self.by_url[S.identity(url)] = rid
+            if repo and repo_counts[S.identity(repo)] == 1 and url_counts[S.identity(repo)] <= 1:
+                self.by_url.setdefault(S.identity(repo), rid)
+            if doi:
+                self.by_doi[doi.lower().strip()] = rid
+            nt = norm_title(title)
+            if len(nt) >= 18:
+                self.by_norm_title[nt].append(rid)
+            if source in ("openai-math", "hexagon", "palomar", "cogentic", "app", "yang-mills-group", "anthropic-science"):
+                ws = set(title_words(title))
+                if len(ws) >= 3:
+                    non_arxiv.append((rid, source, ws))
+
+        df = Counter(w for _, _, ws in non_arxiv for w in ws)
+        n_docs = len(non_arxiv) + 1
+        self.idf = {w: math.log(n_docs / (1 + c)) + 1.0 for w, c in df.items()}
+        self.non_arxiv_index = [(rid, src, ws, sum(self.idf[w] for w in ws)) for rid, src, ws in non_arxiv]
+        self.word_postings: dict[str, list[int]] = defaultdict(list)
+        for i, (_, _, ws, _) in enumerate(self.non_arxiv_index):
+            for w in ws:
+                self.word_postings[w].append(i)
+
+    def resolve_one(self, ref: dict[str, Any]) -> tuple[str | None, str | None, float]:
+        citing = ref["citing_id"]
+        tid = ref.get("target_id")
+        turl = ref.get("target_url")
+        parsed = ref.get("parsed") or {}
+        raw = ref.get("raw_text") or ""
+
+        # 1. Exact record ID match (or re-detected ID from raw_text for improved patterns like "Hexagon 2612.02490v1")
+        if tid and tid != citing and tid in self.by_id:
+            return tid, "id", 1.0
+        if raw:
+            redetected, _, redetected_doi = canonical_target(raw_text=raw)
+            if redetected and redetected != citing and redetected in self.by_id:
+                return redetected, "id", 1.0
+            if redetected_doi and (hit := self.by_doi.get(redetected_doi.lower())) and hit != citing:
+                return hit, "doi", 1.0
+
+        # 2. Canonical URL match
+        if turl:
+            hit = self.by_url.get(S.identity(turl))
+            if hit and hit != citing:
+                return hit, "url", 1.0
+
+        # 3. DOI match (catches arXiv / Hexagon / Zenodo records indexed with a DOI field)
+        doi = (parsed.get("doi") or "").lower().strip()
+        if doi and (hit := self.by_doi.get(doi)) and hit != citing:
+            return hit, "doi", 1.0
+
+        # 4. Exact normalized title match (for structured titles; never auto-match an old paper to a Palomar formalization)
+        raw_years = [int(y) for y in YEAR_RE.findall(raw)]
+        latest_raw_year = max(raw_years) if raw_years else None
+        cand_title = parsed.get("title") or ""
+        if cand_title:
+            nt = norm_title(cand_title)
+            hits = [
+                h for h in self.by_norm_title.get(nt, [])
+                if h != citing and self._year_compatible(latest_raw_year, h)
+                and not (self.by_id[h]["source"] in ("palomar", "lean") and "palomar" not in raw.lower() and "lean" not in raw.lower())
+            ]
+            if len(hits) == 1:
+                return hits[0], "title_exact", 0.95
+
+        # 5. Repo-root / AI-source high-confidence match (OpenAI Math slug/title, Hexagon, Palomar, Cogentic)
+        raw_low = raw.lower()
+        if tid == "github/openai__math" or "openai" in raw_low:
+            # Direct hyphenated slug match (e.g. "OpenAI, The-Mumford-Tate-conjecture-for-abelian-varieties")
+            for tok in re.findall(r"\b[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}\b", raw):
+                cand_id = f"openai-math/{tok}"
+                if cand_id in self.by_id and cand_id != citing:
+                    return cand_id, "slug", 0.98
+        allowed_sources: set[str] | None = None
+        if tid == "github/openai__math" or "openai" in raw_low:
+            allowed_sources = {"openai-math"}
+        elif "hexagon" in raw_low:
+            allowed_sources = {"hexagon"}
+        elif "palomar" in raw_low:
+            allowed_sources = {"palomar"}
+        elif "cogentic" in raw_low:
+            allowed_sources = {"cogentic"}
+
+        if allowed_sources:
+            matches = self.title_candidates(f"{cand_title} {raw}", allowed_sources=allowed_sources, raw_year=latest_raw_year, top=2)
+            if matches and matches[0][0] >= 0.82 and (len(matches) == 1 or matches[0][0] - matches[1][0] >= 0.12):
+                best_score, best_id = matches[0]
+                if best_id != citing:
+                    return best_id, "title_fuzzy", round(min(0.95, best_score), 3)
+
+        return None, None, 1.0
+
+    def _year_compatible(self, raw_year: int | None, rid: str) -> bool:
+        if raw_year is None:
+            return True
+        pub = self.by_id[rid].get("published")
+        if not pub:
+            return True
+        pub_year = pub.year if hasattr(pub, "year") else int(str(pub)[:4])
+        return abs(raw_year - pub_year) <= 1
+
+    def title_candidates(
+        self,
+        text: str,
+        *,
+        allowed_sources: set[str] | None = None,
+        raw_year: int | None = None,
+        top: int = 3,
+    ) -> list[tuple[float, str]]:
+        have = set(title_words(text))
+        if len(have) < 3:
+            return []
+        text_low = text.lower()
+        cand_idxs: Counter[int] = Counter()
+        for w in have:
+            for idx in self.word_postings.get(w, ()):
+                cand_idxs[idx] += 1
+        scored: list[tuple[float, str]] = []
+        for idx, shared_n in cand_idxs.items():
+            if shared_n < 3:
+                continue
+            rid, src, ws, total = self.non_arxiv_index[idx]
+            if allowed_sources and src not in allowed_sources:
+                continue
+            if not self._year_compatible(raw_year, rid):
+                continue
+            # Avoid pairing classic papers to Palomar Lean formalizations unless the reference mentions Lean/Palomar/formalizer.
+            if src in ("palomar", "lean") and "palomar" not in text_low and "lean" not in text_low and "formaliz" not in text_low:
+                if not (self.by_id[rid]["surnames"] and any(s in text_low for s in self.by_id[rid]["surnames"])):
+                    continue
+            shared = ws & have
+            if len(shared) < min(3, len(ws)):
+                continue
+            score = sum(self.idf[w] for w in shared) / total
+            if score >= 0.55:
+                scored.append((score, rid))
+        scored.sort(key=lambda x: -x[0])
+        return scored[:top]
+
+    def same_group(self, citing_id: str, cited_id: str) -> bool:
+        a = self.by_id.get(citing_id)
+        b = self.by_id.get(cited_id)
+        if not a or not b:
+            return False
+        if a["source"] == "openai-math" and b["source"] == "openai-math":
+            return True
+        if a["family"] and a["family"] == b["family"] and a["source"] == b["source"]:
+            return True
+        if a["surnames"] and b["surnames"] and (a["surnames"] & b["surnames"]):
+            return True
+        return False
+
+
+def load_resolver() -> Resolver:
+    rows = store.conn().execute(
+        """
+        SELECT id, source, url, title, authors, family, published,
+               coalesce(record->>'doi', ''), coalesce(record->>'repo', '')
+        FROM open_index.records
+        """
+    ).fetchall()
+    return Resolver(rows)
+
+
+def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) -> tuple[int, int]:
+    if not refs:
+        return 0, 0
+    ref_payload: list[dict[str, Any]] = []
+    cit_payload: list[dict[str, Any]] = []
+    seen_refs: set[tuple[str, int]] = set()
+    seen_cits: set[tuple[str, str, str]] = set()
+    for r in refs:
+        rk = (r["citing_id"], r["ref_index"])
+        if rk in seen_refs:
+            continue
+        seen_refs.add(rk)
+        resolved_id, match_method, conf = resolver.resolve_one(r)
+        ref_payload.append({
+            "citing_id": r["citing_id"],
+            "ref_index": r["ref_index"],
+            "raw_text": r["raw_text"],
+            "parsed": r.get("parsed") or {},
+            "target_id": r.get("target_id"),
+            "target_url": r.get("target_url"),
+            "resolved_id": resolved_id,
+            "relation": r["relation"],
+            "extractor": r["extractor"],
+            "match_method": match_method,
+            "confidence": conf,
+        })
+        if resolved_id and resolved_id != r["citing_id"]:
+            key = (r["citing_id"], resolved_id, r["relation"])
+            if key not in seen_cits:
+                seen_cits.add(key)
+                cinfo = resolver.by_id.get(r["citing_id"]) or {}
+                pub = cinfo.get("published")
+                cit_payload.append({
+                    "citing_key": r["citing_id"],
+                    "citing_id": r["citing_id"],
+                    "citing_source": cinfo.get("source") or r["citing_id"].split("/", 1)[0],
+                    "cited_id": resolved_id,
+                    "relation": r["relation"],
+                    "same_group": resolver.same_group(r["citing_id"], resolved_id),
+                    "extractor": r["extractor"],
+                    "confidence": conf,
+                    "context": "",
+                    "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                })
+    if dry_run:
+        return len(ref_payload), len(cit_payload)
+
+    with store.conn().cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO open_index.record_references
+              (citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence)
+            SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence
+            FROM jsonb_to_recordset(%s::jsonb) AS x(
+              citing_id text, ref_index integer, raw_text text, parsed jsonb, target_id text, target_url text,
+              resolved_id text, relation text, extractor text, match_method text, confidence real
+            )
+            ON CONFLICT (citing_id, ref_index) DO UPDATE SET
+              raw_text = excluded.raw_text,
+              parsed = excluded.parsed,
+              target_id = excluded.target_id,
+              target_url = excluded.target_url,
+              resolved_id = coalesce(excluded.resolved_id, open_index.record_references.resolved_id),
+              relation = excluded.relation,
+              extractor = excluded.extractor,
+              match_method = coalesce(excluded.match_method, open_index.record_references.match_method),
+              confidence = excluded.confidence,
+              extracted_at = now()
+            """,
+            [Jsonb(ref_payload)],
+        )
+        if cit_payload:
+            cur.execute(
+                """
+                INSERT INTO open_index.citations
+                  (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
+                SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at
+                FROM jsonb_to_recordset(%s::jsonb) AS x(
+                  citing_key text, citing_id text, citing_source text, cited_id text, relation text,
+                  same_group boolean, extractor text, confidence real, context text, cited_at date
+                )
+                ON CONFLICT (citing_key, cited_id, relation) DO UPDATE SET
+                  citing_id = excluded.citing_id,
+                  same_group = excluded.same_group,
+                  confidence = greatest(open_index.citations.confidence, excluded.confidence),
+                  cited_at = coalesce(excluded.cited_at, open_index.citations.cited_at)
+                """,
+                [Jsonb(cit_payload)],
+            )
+    return len(ref_payload), len(cit_payload)
+
+
+# ---- CLI commands ----
+
+
+def cmd_extract(args: argparse.Namespace) -> int:
+    global GH_TOKEN
+    GH_TOKEN = github_token()
+    sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+    unknown = [s for s in sources if s not in EXTRACTORS]
+    if unknown:
+        raise SystemExit(f"unknown source(s): {', '.join(unknown)}; choose from {', '.join(EXTRACTORS)}")
+
+    print("Loading record index for resolution...", flush=True)
+    resolver = load_resolver()
+    print(f"Loaded {len(resolver.by_id):,} records ({len(resolver.non_arxiv_index):,} core AI/formal records for title matching).", flush=True)
+
+    already = set()
+    if not args.force:
+        already = {r[0] for r in store.conn().execute("SELECT DISTINCT citing_id FROM open_index.record_references").fetchall()}
+        if already:
+            print(f"Skipping {len(already):,} records already in record_references (use --force to re-extract).", flush=True)
+
+    # Fetch candidate records per source, newest first so a partial fraction tests recent active works.
+    targets: list[dict[str, Any]] = []
+    for src in sources:
+        rows = store.conn().execute(
+            """
+            SELECT id, source, url, record
+            FROM open_index.records
+            WHERE source = %s AND NOT gone
+            ORDER BY published DESC NULLS LAST, id
+            """,
+            [src],
+        ).fetchall()
+        total_src = len(rows)
+        if args.limit is not None:
+            want = min(args.limit, total_src)
+        elif args.fraction is not None:
+            want = max(1, math.ceil(total_src * args.fraction)) if total_src else 0
+        else:
+            want = total_src
+        # Count already-extracted toward the fraction cap so re-runs stay idempotent.
+        picked = []
+        done_in_src = 0
+        for rid, s, url, rec_json in rows:
+            if rid in already:
+                done_in_src += 1
+                continue
+            if done_in_src + len(picked) >= want:
+                break
+            picked.append({"id": rid, "source": s, "url": url, "record": rec_json})
+        print(f"  {src}: {total_src} live, {done_in_src} already extracted, {len(picked)} queued (target {want})", flush=True)
+        targets.extend(picked)
+
+    if not targets:
+        print("Nothing to extract.")
+        return 0
+
+    # Warm GitHub tree once before threading if openai-math is included.
+    if any(t["source"] == "openai-math" for t in targets):
+        print("Loading openai/math GitHub tree...", flush=True)
+        openai_math_tree()
+
+    total_refs = total_cits = done = empty = 0
+    batch_refs: list[dict[str, Any]] = []
+    CHUNK = 100
+
+    def extract_one(rec: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+        return rec["id"], EXTRACTORS[rec["source"]](rec)
+
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+        for rid, refs in pool.map(extract_one, targets):
+            done += 1
+            if not refs:
+                empty += 1
+            else:
+                batch_refs.extend(refs)
+            if done % CHUNK == 0 or done == len(targets):
+                nr, nc = upsert_batch(batch_refs, resolver, args.dry_run)
+                total_refs += nr
+                total_cits += nc
+                batch_refs.clear()
+                print(
+                    f"  progress {done}/{len(targets)} records "
+                    f"(empty={empty}, refs={total_refs:,}, resolved_edges={total_cits:,})",
+                    flush=True,
+                )
+
+    mode = "[dry-run] " if args.dry_run else ""
+    print(f"{mode}Done: {done} records processed, {total_refs:,} references, {total_cits:,} resolved citation edges.")
+    return 0
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    print("Loading record index...", flush=True)
+    resolver = load_resolver()
+    rows = store.conn().execute(
+        """
+        SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, relation, extractor
+        FROM open_index.record_references
+        WHERE resolved_id IS NULL
+        """
+    ).fetchall()
+    print(f"Checking {len(rows):,} unresolved references...", flush=True)
+    updates = []
+    cit_rows = []
+    seen: set[tuple[str, str, str]] = set()
+    by_method: Counter[str] = Counter()
+    for citing_id, ref_index, raw_text, parsed, target_id, target_url, relation, extractor in rows:
+        ref = {"citing_id": citing_id, "raw_text": raw_text, "parsed": parsed, "target_id": target_id, "target_url": target_url}
+        resolved_id, method, conf = resolver.resolve_one(ref)
+        if not resolved_id or resolved_id == citing_id:
+            continue
+        by_method[method or "unknown"] += 1
+        updates.append((resolved_id, method, conf, citing_id, ref_index))
+        key = (citing_id, resolved_id, relation)
+        if key not in seen:
+            seen.add(key)
+            cinfo = resolver.by_id.get(citing_id) or {}
+            cit_rows.append((
+                citing_id,
+                citing_id,
+                cinfo.get("source") or citing_id.split("/", 1)[0],
+                resolved_id,
+                relation,
+                resolver.same_group(citing_id, resolved_id),
+                extractor,
+                conf,
+                "",
+                cinfo.get("published"),
+            ))
+    print(f"Newly resolved: {len(updates):,} refs -> {len(cit_rows):,} citation edges ({dict(by_method)})")
+    if args.dry_run or not updates:
+        return 0
+    with store.conn().cursor() as cur:
+        cur.executemany(
+            """
+            UPDATE open_index.record_references
+            SET resolved_id = %s, match_method = %s, confidence = %s
+            WHERE citing_id = %s AND ref_index = %s
+            """,
+            updates,
+        )
+        cur.executemany(
+            """
+            INSERT INTO open_index.citations
+              (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
+            """,
+            cit_rows,
+        )
+    print("Applied updates to database.")
+    return 0
+
+
+def cmd_inspect_unresolved(args: argparse.Namespace) -> int:
+    resolver = load_resolver()
+    rows = store.conn().execute(
+        """
+        SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, extractor
+        FROM open_index.record_references
+        WHERE resolved_id IS NULL
+        """
+    ).fetchall()
+
+    # 1. Top unindexed deterministic targets (discovery feed)
+    unindexed = Counter(r[4] for r in rows if r[4] and not r[4].startswith(("doi/", "arxiv/")))
+    # 2. Ambiguous fuzzy candidates against core AI/formal records (best targets for DeepSeek Flash)
+    ambiguous = []
+    for citing_id, ref_index, raw_text, parsed, target_id, target_url, extractor in rows:
+        # Unresolved arXiv IDs and publisher DOIs (other than Zenodo cross-posts) point to unindexed external papers, not AI works.
+        if target_id and (target_id.startswith("arxiv/") or (target_id.startswith("doi/") and not target_id.startswith("doi/10.5281__zenodo."))):
+            continue
+        title_str = (parsed or {}).get("title") or ""
+        raw_years = [int(y) for y in YEAR_RE.findall(raw_text or "")]
+        latest_year = max(raw_years) if raw_years else None
+        cands = resolver.title_candidates(f"{title_str} {raw_text}", raw_year=latest_year, top=3)
+        cands = [(s, rid) for s, rid in cands if rid != citing_id]
+        if cands:
+            ambiguous.append({
+                "key": f"{citing_id}#{ref_index}",
+                "citing_id": citing_id,
+                "ref_index": ref_index,
+                "extractor": extractor,
+                "target_id": target_id,
+                "target_url": target_url,
+                "raw_text": raw_text[:400],
+                "candidates": [
+                    {
+                        "score": round(s, 3),
+                        "id": rid,
+                        "source": resolver.by_id[rid]["source"],
+                        "title": resolver.by_id[rid]["title"],
+                        "authors": resolver.by_id[rid]["authors"][:100],
+                        "published": str(resolver.by_id[rid]["published"] or ""),
+                    }
+                    for s, rid in cands
+                ],
+            })
+    ambiguous.sort(key=lambda x: -x["candidates"][0]["score"])
+
+    print(f"Total unresolved references: {len(rows):,}")
+    print("\nTop 20 unindexed non-arXiv/non-DOI targets (discovery feed):")
+    for tid, n in unindexed.most_common(20):
+        print(f"  {n:4d}  {tid}")
+    print(f"\nAmbiguous title-overlap candidates against core AI/formal records: {len(ambiguous)}")
+    for item in ambiguous[: args.limit]:
+        top = item["candidates"][0]
+        print(f"  [{top['score']:.2f}] {item['citing_id']} -> {top['id']} ({top['title'][:65]})")
+        print(f"         raw: {item['raw_text'][:130]}")
+    if args.out:
+        Path(args.out).write_text(json.dumps({"unindexed": unindexed.most_common(100), "ambiguous": ambiguous[:200]}, indent=2, ensure_ascii=False))
+        print(f"\nWrote inspection report to {args.out}")
+    return 0
+
+
+def cmd_resolve_llm(args: argparse.Namespace) -> int:
+    """Resolves pre-filtered ambiguous title candidates in batches using DeepSeek Flash (gated by GenerationBudget)."""
+    import index as I  # reuse GenerationBudget + deepseek chat() + Vault key lookup
+
+    resolver = load_resolver()
+    rows = store.conn().execute(
+        """
+        SELECT citing_id, ref_index, raw_text, parsed, target_id, relation, extractor
+        FROM open_index.record_references
+        WHERE resolved_id IS NULL AND coalesce(match_method, '') <> 'llm_none'
+        ORDER BY citing_id, ref_index
+        """
+    ).fetchall()
+
+    items: list[dict[str, Any]] = []
+    meta_by_key: dict[str, tuple[str, int, str, str, set[str]]] = {}
+    for citing_id, ref_index, raw_text, parsed, target_id, relation, extractor in rows:
+        if target_id and (target_id.startswith("arxiv/") or (target_id.startswith("doi/") and not target_id.startswith("doi/10.5281__zenodo."))):
+            continue
+        title_str = (parsed or {}).get("title") or ""
+        raw_years = [int(y) for y in YEAR_RE.findall(raw_text or "")]
+        latest_year = max(raw_years) if raw_years else None
+        cands = [(s, rid) for s, rid in resolver.title_candidates(f"{title_str} {raw_text}", raw_year=latest_year, top=3) if rid != citing_id]
+        if not cands:
+            continue
+        key = f"{citing_id}#{ref_index}"
+        meta_by_key[key] = (citing_id, ref_index, relation, extractor, {rid for _, rid in cands})
+        items.append({
+            "key": key,
+            "citing_id": citing_id,
+            "raw_text": raw_text[:450],
+            "candidates": [
+                {
+                    "id": rid,
+                    "source": resolver.by_id[rid]["source"],
+                    "title": resolver.by_id[rid]["title"],
+                    "authors": resolver.by_id[rid]["authors"][:120],
+                    "published": str(resolver.by_id[rid]["published"] or ""),
+                }
+                for _, rid in cands
+            ],
+        })
+        if args.limit and len(items) >= args.limit:
+            break
+
+    print(f"Prepared {len(items)} pre-filtered ambiguous references for DeepSeek Flash.", flush=True)
+    if not items:
+        return 0
+
+    enabled, limit = I.generation_settings()
+    cap = limit if args.max_cost_usd is None else I.parse_usd(str(args.max_cost_usd), "max-cost-usd must be a finite nonnegative number")
+    I.GENERATION_BUDGET = I.GenerationBudget(enabled or args.allow_paid_deepseek, cap)
+    system = RESOLVE_PROMPT.read_text()
+
+    matched_updates = []
+    rejected_updates = []
+    cit_rows = []
+    seen_cits: set[tuple[str, str, str]] = set()
+    accepted = rejected = 0
+
+    try:
+        for i in range(0, len(items), args.batch_size):
+            batch = items[i : i + args.batch_size]
+            user = "BEGIN_REFS\n" + json.dumps(batch, ensure_ascii=False) + "\nEND_REFS"
+            reply = json.loads(I.chat(system, user))
+            for entry in reply.get("results") or []:
+                key = entry.get("key")
+                if key not in meta_by_key:
+                    continue
+                citing_id, ref_index, relation, extractor, allowed_ids = meta_by_key[key]
+                rid = entry.get("resolved_id")
+                conf = float(entry.get("confidence") or 0.85)
+                reason = entry.get("reason") or ""
+                if rid and rid in allowed_ids and rid != citing_id and conf >= args.min_confidence:
+                    accepted += 1
+                    print(f"  + [{conf:.2f}] {citing_id} -> {rid}  ({reason})")
+                    matched_updates.append((rid, "llm", round(min(1.0, max(0.0, conf)), 3), citing_id, ref_index))
+                    ck = (citing_id, rid, relation)
+                    if ck not in seen_cits:
+                        seen_cits.add(ck)
+                        cinfo = resolver.by_id.get(citing_id) or {}
+                        pub = cinfo.get("published")
+                        cit_rows.append({
+                            "citing_key": citing_id,
+                            "citing_id": citing_id,
+                            "citing_source": cinfo.get("source") or citing_id.split("/", 1)[0],
+                            "cited_id": rid,
+                            "relation": relation,
+                            "same_group": resolver.same_group(citing_id, rid),
+                            "extractor": f"{extractor}+llm",
+                            "confidence": round(min(1.0, max(0.0, conf)), 3),
+                            "context": "",
+                            "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                        })
+                else:
+                    rejected += 1
+                    rejected_updates.append(("llm_none", citing_id, ref_index))
+                    if args.verbose:
+                        print(f"  - [skip] {key}  ({reason})")
+    finally:
+        if I.GENERATION_BUDGET.calls:
+            print(
+                f"DeepSeek budget: ${I.GENERATION_BUDGET.used} of ${I.GENERATION_BUDGET.limit} "
+                f"across {len(I.GENERATION_BUDGET.calls)} calls",
+                file=sys.stderr,
+            )
+
+    print(f"LLM resolution summary: {accepted} matched, {rejected} rejected.")
+    if args.dry_run or (not matched_updates and not rejected_updates):
+        return 0
+
+    with store.conn().cursor() as cur:
+        if matched_updates:
+            cur.executemany(
+                """
+                UPDATE open_index.record_references
+                SET resolved_id = %s, match_method = %s, confidence = %s
+                WHERE citing_id = %s AND ref_index = %s
+                """,
+                matched_updates,
+            )
+        if rejected_updates:
+            cur.executemany(
+                """
+                UPDATE open_index.record_references
+                SET match_method = %s
+                WHERE citing_id = %s AND ref_index = %s AND resolved_id IS NULL
+                """,
+                rejected_updates,
+            )
+        if cit_rows:
+            cur.execute(
+                """
+                INSERT INTO open_index.citations
+                  (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at)
+                SELECT citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, confidence, context, cited_at
+                FROM jsonb_to_recordset(%s::jsonb) AS x(
+                  citing_key text, citing_id text, citing_source text, cited_id text, relation text,
+                  same_group boolean, extractor text, confidence real, context text, cited_at date
+                )
+                ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
+                """,
+                [Jsonb(cit_rows)],
+            )
+    print(f"Stored {len(matched_updates)} LLM-resolved references and {len(cit_rows)} citation edges.")
+    return 0
+
+
+def cmd_stats(_: argparse.Namespace) -> int:
+    c = store.conn()
+    ref_tot, ref_res = c.execute("SELECT count(*), count(resolved_id) FROM open_index.record_references").fetchone()
+    cit_tot, cit_indep = c.execute("SELECT count(*), count(*) FILTER (WHERE NOT same_group) FROM open_index.citations").fetchone()
+    cited_recs = c.execute("SELECT count(*) FROM open_index.records WHERE citations_count > 0").fetchone()[0]
+    print(f"record_references: {ref_tot:,} total, {ref_res:,} resolved ({(100*ref_res/ref_tot) if ref_tot else 0:.1f}%)")
+    print(f"citations:         {cit_tot:,} total edges, {cit_indep:,} independent edges across {cited_recs:,} cited records")
+
+    print("\nBy citing source:")
+    for src, n_rec, n_ref, n_res in c.execute(
+        """
+        SELECT split_part(citing_id, '/', 1) AS src, count(distinct citing_id), count(*), count(resolved_id)
+        FROM open_index.record_references GROUP BY 1 ORDER BY 2 DESC
+        """
+    ).fetchall():
+        print(f"  {src:18s} {n_rec:5d} records  {n_ref:6d} refs  {n_res:5d} resolved")
+
+    print("\nBy match method:")
+    for m, n in c.execute("SELECT coalesce(match_method, '(unresolved)'), count(*) FROM open_index.record_references GROUP BY 1 ORDER BY 2 DESC").fetchall():
+        print(f"  {m:16s} {n:6d}")
+
+    print("\nTop 15 cited non-arXiv records (independent citations_count):")
+    for rid, cit, tot, title in c.execute(
+        """
+        SELECT id, citations_count, total_citations_count, title
+        FROM open_index.records
+        WHERE citations_count > 0 AND source NOT IN ('arxiv', 'doi')
+        ORDER BY citations_count DESC, total_citations_count DESC, published DESC NULLS LAST
+        LIMIT 15
+        """
+    ).fetchall():
+        print(f"  [{cit:3d} indep / {tot:3d} tot] {rid} — {title[:75]}")
+
+    print("\nTop 10 cited arXiv records (cited by core AI/formal works):")
+    for rid, cit, title in c.execute(
+        """
+        SELECT id, citations_count, title
+        FROM open_index.records
+        WHERE citations_count > 0 AND source = 'arxiv'
+        ORDER BY citations_count DESC, published DESC NULLS LAST
+        LIMIT 10
+        """
+    ).fetchall():
+        print(f"  [{cit:3d}] {rid} — {title[:80]}")
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    ex = sub.add_parser("extract", help="extract references from core records and resolve into citations")
+    ex.add_argument("--sources", default=",".join(DEFAULT_SOURCES))
+    ex.add_argument("--fraction", type=float, help="fraction of each source to extract (e.g. 0.2 for 20%%)")
+    ex.add_argument("--limit", type=int, help="max records per source to extract")
+    ex.add_argument("--workers", type=int, default=12)
+    ex.add_argument("--force", action="store_true")
+    ex.add_argument("--dry-run", action="store_true")
+
+    rs = sub.add_parser("resolve", help="re-run resolution on unresolved record_references")
+    rs.add_argument("--dry-run", action="store_true")
+
+    iu = sub.add_parser("inspect-unresolved", help="inspect unresolved references and DeepSeek candidates")
+    iu.add_argument("--limit", type=int, default=25)
+    iu.add_argument("--out", help="optional JSON output path")
+
+    rl = sub.add_parser("resolve-llm", help="resolve pre-filtered ambiguous references with DeepSeek Flash")
+    rl.add_argument("--limit", type=int, default=50)
+    rl.add_argument("--batch-size", type=int, default=25)
+    rl.add_argument("--min-confidence", type=float, default=0.80)
+    rl.add_argument("--allow-paid-deepseek", action="store_true")
+    rl.add_argument("--max-cost-usd", type=float)
+    rl.add_argument("--dry-run", action="store_true")
+    rl.add_argument("--verbose", action="store_true")
+
+    sub.add_parser("stats", help="summarize citation graph and top cited records")
+    return ap
+
+
+def main(argv: Iterable[str] | None = None) -> int:
+    args = parser().parse_args(list(argv) if argv is not None else None)
+    if args.cmd == "extract":
+        return cmd_extract(args)
+    if args.cmd == "resolve":
+        return cmd_resolve(args)
+    if args.cmd == "inspect-unresolved":
+        return cmd_inspect_unresolved(args)
+    if args.cmd == "resolve-llm":
+        return cmd_resolve_llm(args)
+    return cmd_stats(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

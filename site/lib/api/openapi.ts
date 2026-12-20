@@ -459,6 +459,7 @@ const core = {
 				verified: { type: 'boolean', description: 'Machine-checked in Lean (Palomar) or verified by APP.' }, trust: { type: 'string' },
 				withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, gone: { type: 'boolean', description: 'Upstream URL now returns 404/410.' }, stars: { type: 'integer' },
 				score: { type: 'integer' }, reactions: { type: 'object' }, comments: { type: 'integer' }, reviews: { type: 'integer' },
+				citations: { type: 'integer', description: 'Number of distinct independent works citing this record (sort=cited).' },
 				mentions: { type: 'integer', description: 'Number of distinct users whose comments reference this record ID (sort=mentions).' },
 				discussed: { type: 'integer', description: 'Number of linked responses in discussion[].' },
 				disputed: { type: 'boolean', description: 'True when at least one response has stance refutes or questions.' },

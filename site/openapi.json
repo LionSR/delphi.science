@@ -39,7 +39,7 @@
 						"schema": {
 							"type": "string",
 							"maxLength": 2000,
-							"description": "For records: arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything. For the forum (in=forum): plain words to find in topics and replies (\"quoted phrases\", -excluded words)."
+							"description": "For records: arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything. For the forum (in=forum): plain words to find in topics and replies (\"quoted phrases\", -excluded words)."
 						}
 					},
 					{
@@ -69,11 +69,12 @@
 								"day",
 								"week",
 								"month",
+								"cited",
 								"mentions",
 								"responded"
 							]
 						},
-						"description": "Records only. relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), mentions (most cited in comments: how many people's comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance)."
+						"description": "Records only. relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), mentions (most cited in comments: how many people's comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance)."
 					},
 					{
 						"name": "limit",
@@ -940,7 +941,7 @@
 				"deprecated": true,
 				"security": [],
 				"summary": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed).",
-				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, every text field (a bare word searches all)\n- cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes\n- source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000\n- is: formalized (has a Lean formalization), verified (Lean checked it at Palomar, or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), app (from agenticpapers.app), gone (its source no longer serves it), problem (an open problem or conjecture, not a paper), open (a problem its source lists as open), solved (a problem its source lists as solved), discussed (has posts or articles about it), disputed (a response refutes or questions it)\n- published: published:[2026-10-01 TO *], published:2026-09\n- Operators: AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed",
+				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, every text field (a bare word searches all)\n- cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes\n- source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000\n- is: formalized (has a Lean formalization), verified (Lean checked it at Palomar, or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), app (from agenticpapers.app), gone (its source no longer serves it), problem (an open problem or conjecture, not a paper), open (a problem its source lists as open), solved (a problem its source lists as solved), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work)\n- published: published:[2026-10-01 TO *], published:2026-09\n- Operators: AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed",
 				"parameters": [
 					{
 						"name": "q",
@@ -950,7 +951,7 @@
 							"maxLength": 2000
 						},
 						"example": "cat:math.NT",
-						"description": "arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything."
+						"description": "arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything."
 					},
 					{
 						"name": "sort",
@@ -966,11 +967,12 @@
 								"day",
 								"week",
 								"month",
+								"cited",
 								"mentions",
 								"responded"
 							]
 						},
-						"description": "relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), mentions (most cited in comments: how many people's comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance)."
+						"description": "relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), mentions (most cited in comments: how many people's comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance)."
 					},
 					{
 						"name": "limit",
@@ -3939,6 +3941,10 @@
 					"reviews": {
 						"type": "integer"
 					},
+					"citations": {
+						"type": "integer",
+						"description": "Number of distinct independent works citing this record (sort=cited)."
+					},
 					"mentions": {
 						"type": "integer",
 						"description": "Number of distinct users whose comments reference this record ID (sort=mentions)."
@@ -5459,6 +5465,10 @@
 								"reviews": {
 									"type": "integer"
 								},
+								"citations": {
+									"type": "integer",
+									"description": "Number of distinct independent works citing this record (sort=cited)."
+								},
 								"mentions": {
 									"type": "integer",
 									"description": "Number of distinct users whose comments reference this record ID (sort=mentions)."
@@ -5897,6 +5907,10 @@
 					},
 					"reviews": {
 						"type": "integer"
+					},
+					"citations": {
+						"type": "integer",
+						"description": "Number of distinct independent works citing this record (sort=cited)."
 					},
 					"discussed": {
 						"type": "integer",

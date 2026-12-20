@@ -31,8 +31,9 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	solved: ["(r.record ? 'problem' AND r.record->'problem'->>'status' = 'solved')", 'a problem its source lists as solved'],
 	discussed: ['r.discussed > 0', 'has posts or articles about it'],
 	disputed: ['r.disputed', 'a response refutes or questions it'],
+	cited: ['r.citations_count > 0', 'cited by another work'],
 };
-export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'mentions', 'responded'] as const;
+export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'mentions', 'responded'] as const;
 /** Search's page size (lib/paging.ts). */
 export const SEARCH_PAGE = pageSize('Results', 100, 20);
 
@@ -51,12 +52,12 @@ const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(
 export const QUERY_HELP = `arXiv-style query. ${Object.entries(QUERY_FIELDS).map(([f, about]) =>
 	`${fieldNames(f)} ${f === 'is' ? Object.keys(IS).join(', ') : about}`).join('; ')}. ${OPERATORS}. Empty lists everything.`;
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
-export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), mentions (most cited in comments: how many people\'s comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance).';
+export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), mentions (most cited in comments: how many people\'s comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance).';
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'published', 'subject', 'division', 'category', 'origin',
-	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'score', 'reactions', 'comments', 'reviews', 'mentions', 'discussed'];
+	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
 // The stored record plus its live counts.
-const SERVED = `r.record || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)`;
+const SERVED = `r.record || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)`;
 
 // ---- Parsing ----
 
@@ -258,12 +259,17 @@ const recent = (days: number): Ranked => (where) => ({
 
 // Filtered inline (index records_mentioned) rather than as a CTE, which can scan every record of a broad
 // filter while the table has no statistics.
+const cited: Ranked = (where) => ({
+	hot: `SELECT r.*, r.citations_count AS points FROM open_index.records r WHERE r.citations_count > 0 AND ${where}`,
+	cold: 'r.citations_count <= 0',
+});
+
 const mentioned: Ranked = (where) => ({
 	hot: `SELECT r.*, r.mentions_count AS points FROM open_index.records r WHERE r.mentions_count > 0 AND ${where}`,
 	cold: 'r.mentions_count <= 0',
 });
 
-const RANKED: Record<string, Ranked> = { day: recent(1), week: recent(7), month: recent(30), mentions: mentioned };
+const RANKED: Record<string, Ranked> = { day: recent(1), week: recent(7), month: recent(30), cited, mentions: mentioned };
 
 const ORDER: Record<string, string> = {
 	newest: 'r.published DESC NULLS LAST, r.id',

@@ -74,6 +74,11 @@ python3 indexer/index.py reception <record id> --reviewed-by <login> [--text "..
 python3 indexer/index.py reception                                        # list published, draft, and stale summaries
 python3 indexer/index.py build                                            # write dist/index.json
 python3 indexer/candidates.py [--days 7]                                  # find candidate responses
+python3 indexer/citations.py extract [--fraction 0.2 | --limit N] [--dry-run]  # extract bibliographies and resolve citations
+python3 indexer/citations.py resolve [--dry-run]                          # re-run deterministic resolution on unresolved refs
+python3 indexer/citations.py inspect-unresolved [--limit 25]              # inspect unindexed targets and ambiguous candidates
+python3 indexer/citations.py resolve-llm --allow-paid-deepseek --max-cost-usd 0.25  # resolve ambiguous refs with DeepSeek Flash
+python3 indexer/citations.py stats                                        # citation graph summary and top cited records
 X_BEARER_TOKEN=... python3 indexer/x_candidates.py [--days 4]            # query X API (stdout only)
 ```
 

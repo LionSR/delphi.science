@@ -72,6 +72,12 @@ jobs:
           npm ci
           node --experimental-strip-types scripts/load-open-index.ts ../dist/index.json
 
+      - name: Extract and resolve citations for new records
+        continue-on-error: true
+        run: |
+          python3 indexer/citations.py extract --workers 6
+          python3 indexer/citations.py resolve
+
       - name: Report attempted classification failure
         if: steps.label.outcome == 'failure'
         run: |

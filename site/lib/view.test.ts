@@ -5,7 +5,7 @@ import { original, reception, source, tally } from './view.ts';
 
 test('tally uses singular and plural nouns for responses, reviews, and comments', () => {
 	assert.equal(tally({ score: 2, discussed: 1, reviews: 1, comments: 1 }), 'score 2 · 🔥 1 response · 1 review · 1 comment');
-	assert.equal(tally({ score: 0, discussed: 3, reviews: 2, comments: 4 }), 'score 0 · 🔥 3 responses · 2 reviews · 4 comments');
+	assert.equal(tally({ score: 0, discussed: 3, reviews: 2, comments: 4, citations: 5 }), 'score 0 · 🔥 3 responses · 2 reviews · 4 comments · cited by 5');
 });
 
 test('a record with a reviewed reception shows it; anything else shows none', () => {

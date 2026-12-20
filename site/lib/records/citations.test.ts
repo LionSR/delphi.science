@@ -1,0 +1,97 @@
+// Citations tables, triggers, is:cited filter, and sort=cited ranking on PGlite.
+import { strict as assert } from 'node:assert';
+import { before, describe, test } from 'node:test';
+import type { PGlite } from '@electric-sql/pglite';
+import { get, search } from './query.ts';
+import { citationsOf, shortAuthors } from './citations.ts';
+import { load, type Item } from './load.ts';
+import { migratedDb } from '#lib/testing.ts';
+
+const FIXTURE: Item[] = [
+	{ id: 'hexagon/2612.03822', source: 'hexagon', title: 'Absolute arithmetic geometry and the Frobenius flow', authors: ['A.-A. Le Blanc'], url: 'https://hexagonmath.org/abs/2612.03822', published: '2026-12-10', category: 'research' },
+	{ id: 'hexagon/2612.04969', source: 'hexagon', title: 'Integral p-adic Hodge follow-up', authors: ['B. Researcher'], url: 'https://hexagonmath.org/abs/2612.04969', published: '2026-12-18', category: 'research' },
+	{ id: 'palomar/PALOMAR-2026-12-20-000113', source: 'palomar', title: 'Formalization of Frobenius flow', authors: ['J. Formalizer'], url: 'https://data.palomar-registry.org/entries/PALOMAR-2026-12-20-000113', published: '2026-12-20', category: 'research', formalized: true, verified: true },
+	{ id: 'openai-math/Example-Result', source: 'openai-math', title: 'Example OpenAI math result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Example-Result', published: '2026-10-05', category: 'research', origin: 'ai-generated' },
+	{ id: 'openai-math/Followup-Result', source: 'openai-math', title: 'Follow-up OpenAI math result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Followup-Result', published: '2026-10-12', category: 'research', origin: 'ai-generated' },
+];
+
+describe('citations schema and sorting', () => {
+	let db: PGlite;
+	before(async () => {
+		db = await migratedDb();
+		assert.equal(await load(db, FIXTURE), FIXTURE.length);
+	});
+
+	test('triggers maintain independent vs total counts, sort=cited, and is:cited', async () => {
+		// Store raw extracted references (one resolved, one pending/unresolved).
+		await db.query(
+			`INSERT INTO open_index.record_references
+			   (citing_id, ref_index, raw_text, parsed, target_id, resolved_id, relation, extractor, match_method)
+			 VALUES
+			   ('hexagon/2612.04969', 0, 'Le Blanc (2026) hexagon:2612.03822v1', '{"mathlakeId":"2612.03822v1"}', 'hexagon/2612.03822', 'hexagon/2612.03822', 'cites', 'hexagon_api', 'id'),
+			   ('hexagon/2612.04969', 1, 'Stacks Project', '{"url":"https://stacks.math.columbia.edu/tag/08P5"}', NULL, NULL, 'cites', 'hexagon_api', NULL)`,
+		);
+
+		// Two independent citations + one external citation for hexagon/2612.03822.
+		// One same-group citation for openai-math/Example-Result (must not inflate citations_count).
+		await db.query(
+			`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, cited_at)
+			 VALUES
+			   ('hexagon/2612.04969', 'hexagon/2612.04969', 'hexagon', 'hexagon/2612.03822', 'cites', false, 'hexagon_api', '2026-12-18'),
+			   ('palomar/PALOMAR-2026-12-20-000113', 'palomar/PALOMAR-2026-12-20-000113', 'palomar', 'hexagon/2612.03822', 'formalizes', false, 'palomar_api', '2026-12-20'),
+			   ('palomar/PALOMAR-2026-12-20-000113', 'palomar/PALOMAR-2026-12-20-000113', 'palomar', 'hexagon/2612.03822', 'cites', false, 'palomar_api', '2026-12-20'),
+			   ('arxiv/2612.99999', NULL, 'arxiv', 'hexagon/2612.03822', 'cites', false, 'arxiv_html', '2026-12-19'),
+			   ('openai-math/Followup-Result', 'openai-math/Followup-Result', 'openai-math', 'openai-math/Example-Result', 'cites', true, 'bibtex', '2026-10-12'),
+			   ('palomar/PALOMAR-2026-12-20-000113', 'palomar/PALOMAR-2026-12-20-000113', 'palomar', 'openai-math/Example-Result', 'background', false, 'palomar_api', '2026-12-20')`,
+		);
+
+		// Two relations from the same Palomar record count once (distinct citing_key).
+		const hex = await get(db, 'hexagon/2612.03822');
+		assert.equal(hex?.citations, 3);
+
+		// Independent = 1 (Palomar), total = 2 (Palomar + same-group OpenAI Math).
+		const oai = await get(db, 'openai-math/Example-Result');
+		assert.equal(oai?.citations, 1);
+		const counts = (await db.query<{ citations_count: number; total_citations_count: number }>(
+			"SELECT citations_count, total_citations_count FROM open_index.records WHERE id = 'openai-math/Example-Result'",
+		)).rows[0];
+		assert.deepEqual(counts, { citations_count: 1, total_citations_count: 2 });
+
+		// sort=cited puts the 3-citation record first, 1-citation second, then newest uncited.
+		const ranked = await search(db, '', { sort: 'cited', limit: 5 });
+		assert.deepEqual(ranked.results.slice(0, 2).map((r) => r.id), ['hexagon/2612.03822', 'openai-math/Example-Result']);
+		assert.equal(ranked.results[0].citations, 3);
+		assert.equal(ranked.results[1].citations, 1);
+
+		// is:cited filters to records with independent citations only.
+		const onlyCited = await search(db, 'is:cited', { sort: 'cited' });
+		assert.equal(onlyCited.total, 2);
+
+		// citationsOf returns incoming and outgoing edges with authors for record page rendering.
+		const hexCits = await citationsOf(db, 'hexagon/2612.03822');
+		assert.equal(hexCits.citedBy.length, 4);
+		assert.equal(hexCits.citedBy.find((c) => c.citing_id === 'hexagon/2612.04969')?.authors, 'B. Researcher');
+		assert.equal(hexCits.cites.length, 0);
+		const palCits = await citationsOf(db, 'palomar/PALOMAR-2026-12-20-000113');
+		assert.equal(palCits.cites.length, 3);
+		assert.equal(palCits.cites[0].cited_id, 'hexagon/2612.03822');
+		assert.equal(palCits.cites[0].authors, 'A.-A. Le Blanc');
+
+		// Deleting a citing record keeps the citation edge (citing_id becomes NULL, citing_key stays).
+		await db.query("DELETE FROM open_index.records WHERE id = 'hexagon/2612.04969'");
+		assert.equal((await get(db, 'hexagon/2612.03822'))?.citations, 3);
+
+		// Removing an edge updates counts cleanly via trigger.
+		await db.query("DELETE FROM open_index.citations WHERE citing_key = 'arxiv/2612.99999'");
+		assert.equal((await get(db, 'hexagon/2612.03822'))?.citations, 2);
+
+		// shortAuthors compacts long semicolon-delimited author lists
+		assert.equal(shortAuthors('Alice; Bob; Carol'), 'Alice, Bob, Carol');
+		assert.equal(shortAuthors('Alice; Bob; Carol; Dave'), 'Alice, Bob, Carol et al.');
+		assert.equal(shortAuthors(''), '');
+
+		// Citations updates must not emit spurious record content changes.
+		const updated = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM open_index.changes WHERE kind = 'updated'")).rows[0].n;
+		assert.equal(updated, 0);
+	});
+});

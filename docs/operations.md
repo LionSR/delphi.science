@@ -85,6 +85,8 @@ python3 indexer/citations.py stats                                        # cita
 python3 indexer/arxiv_citations.py discover [--since 2026-08-01 | --days 14] [--dry-run]  # reverse arXiv citations to AI records
 python3 indexer/arxiv_citations.py stats                                  # arXiv vs. AI-repo citation breakdown
 python3 indexer/repo_citations.py discover [--ids github/LionSR__TNLean]  # discover Lake/NOTICE/code/OpenAlex/Zenodo citations for repos
+python3 indexer/repo_citations.py consolidate [--dry-run]                 # consolidate 1-to-1 GitHub+Palomar duplicates & cross-link multi-theorem repos
+python3 indexer/repo_citations.py sync-stars [--dry-run]                  # batch-sync GitHub star counts via GraphQL (github, standalone lean, app, single-repo palomar)
 python3 indexer/repo_citations.py suggest-repos [--min-cites 5]           # list top unresolved cited GitHub repos in record_references
 python3 indexer/repo_citations.py zenodo-citers [--ids arxiv/2611.11049] [--dry-run]  # Zenodo citers of the formalization and gap class
 X_BEARER_TOKEN=... python3 indexer/x_candidates.py [--days 4]            # query X API v2 (stdout only)

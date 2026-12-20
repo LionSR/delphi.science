@@ -70,11 +70,12 @@
 								"week",
 								"month",
 								"cited",
+								"stars",
 								"mentions",
 								"responded"
 							]
 						},
-						"description": "Records only. relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), mentions (most cited in comments: how many people's comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance)."
+						"description": "Records only. relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most cited in comments: how many people's comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance)."
 					},
 					{
 						"name": "limit",
@@ -968,11 +969,12 @@
 								"week",
 								"month",
 								"cited",
+								"stars",
 								"mentions",
 								"responded"
 							]
 						},
-						"description": "relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), mentions (most cited in comments: how many people's comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance)."
+						"description": "relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most cited in comments: how many people's comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance)."
 					},
 					{
 						"name": "limit",
@@ -3798,6 +3800,12 @@
 					"same_group": {
 						"type": "boolean"
 					},
+					"citations": {
+						"type": "integer"
+					},
+					"stars": {
+						"type": "integer"
+					},
 					"date": {
 						"type": "string"
 					}
@@ -3890,6 +3898,9 @@
 						"type": "integer"
 					},
 					"totalCites": {
+						"type": "integer"
+					},
+					"totalExtractedRefs": {
 						"type": "integer"
 					},
 					"externalCitations": {
@@ -4062,6 +4073,13 @@
 					"merged_into": {
 						"type": "string",
 						"description": "The record that shows this work instead. The entry stays stored so a harvest does not add it again, and is not served."
+					},
+					"same_as": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Consolidated upstream record IDs merged into this entry."
 					},
 					"license": {
 						"type": "string"
@@ -4459,7 +4477,15 @@
 						"description": "Upstream URL now returns 404/410."
 					},
 					"stars": {
-						"type": "integer"
+						"type": "integer",
+						"description": "GitHub stars for repository-backed records (sort=stars)."
+					},
+					"same_as": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record)."
 					},
 					"score": {
 						"type": "integer"
@@ -6045,7 +6071,15 @@
 									"description": "Upstream URL now returns 404/410."
 								},
 								"stars": {
-									"type": "integer"
+									"type": "integer",
+									"description": "GitHub stars for repository-backed records (sort=stars)."
+								},
+								"same_as": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record)."
 								},
 								"reactions": {
 									"type": "object"
@@ -6547,7 +6581,15 @@
 						"description": "Upstream URL now returns 404/410."
 					},
 					"stars": {
-						"type": "integer"
+						"type": "integer",
+						"description": "GitHub stars for repository-backed records (sort=stars)."
+					},
+					"same_as": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record)."
 					},
 					"reactions": {
 						"type": "object"

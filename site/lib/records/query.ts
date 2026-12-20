@@ -34,7 +34,7 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	disputed: ['r.disputed', 'a response refutes or questions it'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
 };
-export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'mentions', 'responded'] as const;
+export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
 /** Search's page size (lib/paging.ts). */
 export const SEARCH_PAGE = pageSize('Results', 100, 20);
 
@@ -54,12 +54,14 @@ const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(
 export const QUERY_HELP = `arXiv-style query. ${Object.entries(QUERY_FIELDS).map(([f, about]) =>
 	`${fieldNames(f)} ${f === 'is' ? Object.keys(IS).join(', ') : about}`).join('; ')}. ${OPERATORS}. Empty lists everything.`;
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
-export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), mentions (most cited in comments: how many people\'s comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance).';
-const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'published', 'subject', 'division', 'category', 'origin',
-	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
+export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most cited in comments: how many people\'s comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance).';
+const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
+	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
 // The stored record plus its live counts and optional external scholarly citation summary.
-const SERVED = `r.record || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed) || CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
+const SERVED = `(r.record - 'stars') || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
+	|| CASE WHEN r.stars > 0 THEN jsonb_build_object('stars', r.stars) ELSE '{}'::jsonb END
+	|| CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
 
 // ---- Parsing ----
 
@@ -284,12 +286,17 @@ const cited: Ranked = (where) => ({
 	cold: 'r.citations_count <= 0',
 });
 
+const starred: Ranked = (where) => ({
+	hot: `SELECT r.*, r.stars AS points FROM open_index.records r WHERE r.stars > 0 AND ${where}`,
+	cold: 'r.stars <= 0',
+});
+
 const mentioned: Ranked = (where) => ({
 	hot: `SELECT r.*, r.mentions_count AS points FROM open_index.records r WHERE r.mentions_count > 0 AND ${where}`,
 	cold: 'r.mentions_count <= 0',
 });
 
-const RANKED: Record<string, Ranked> = { day: recent(1), week: recent(7), month: recent(30), cited, mentions: mentioned };
+const RANKED: Record<string, Ranked> = { day: recent(1), week: recent(7), month: recent(30), cited, stars: starred, mentions: mentioned };
 
 const ORDER: Record<string, string> = {
 	newest: 'r.published DESC NULLS LAST, r.id',

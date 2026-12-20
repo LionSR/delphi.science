@@ -406,6 +406,30 @@ RESERVOIR_RESEARCH_KEYWORDS = frozenset({
 })
 
 
+def _claimed_github_repos() -> set[str]:
+    """Lowercased owner/repo slugs already canonically represented by app/* or standalone lean/* records."""
+    import citation_common as CC
+    import store
+
+    try:
+        rows = store.conn().execute(
+            """
+            SELECT source, url, coalesce(record->>'repo', '')
+            FROM open_index.records
+            WHERE NOT gone AND source IN ('app', 'lean')
+            """
+        ).fetchall()
+    except (Exception, SystemExit):
+        return set()
+    claimed: set[str] = set()
+    for src, url, repo in rows:
+        if src == "lean" and CC.GH_SUBPATH_RE.search(url or ""):
+            continue
+        if slug := (CC.norm_gh_repo(repo) or CC.norm_gh_repo(url)):
+            claimed.add(slug.lower())
+    return claimed
+
+
 def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator[dict[str, Any]]:
     """Harvests Lean 4 research libraries from the official leanprover/reservoir-index tarball (1 HTTP request)."""
     import citation_common as CC
@@ -445,12 +469,13 @@ def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator
     # Highest-starred libraries first, deduplicated by canonical GitHub owner/repo.
     pkgs.sort(key=lambda x: (-x[0], x[1].lower()))
     stored_low = {s.lower() for s in stored}
+    claimed = _claimed_github_repos()
     seen: set[str] = set()
     yielded = 0
     gh_src = GitHub()
     for stars, full_name, meta, gh in pkgs:
         low = full_name.lower()
-        if low in seen:
+        if low in seen or low in claimed:
             continue
         seen.add(low)
         key = full_name.replace("/", "__")
@@ -504,13 +529,14 @@ def _cited_github_repos(min_cites: int, limit: int, stored: set[str]) -> list[st
     except Exception:
         return []
     stored_low = {s.lower() for s in stored}
+    claimed = _claimed_github_repos()
     out: list[str] = []
     seen: set[str] = set()
     for tid, _ in rows:
         if tid.lower() in stored_low:
             continue
         repo = tid[7:].replace("__", "/", 1)
-        if "/" not in repo or repo.lower() in seen:
+        if "/" not in repo or repo.lower() in seen or repo.lower() in claimed:
             continue
         if CC.is_lean_infra(repo) or repo.lower() in CC.DEDICATED_MONOREPOS or CC.is_catalog_repo(repo):
             continue

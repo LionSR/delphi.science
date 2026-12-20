@@ -74,7 +74,11 @@ jobs:
 
       - name: Extract and resolve citations for new records
         continue-on-error: true
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
         run: |
+          python3 indexer/repo_citations.py consolidate
+          python3 indexer/repo_citations.py sync-stars
           python3 indexer/citations.py extract --workers 6
           python3 indexer/citations.py resolve
           python3 indexer/repo_citations.py discover --sources github,lean,app --skip-github --skip-zenodo --workers 6

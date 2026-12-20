@@ -124,6 +124,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<option value="month">Top this month</option>
 					<option value="score">Top of all time</option>
 					<option value="cited">Most cited</option>
+					<option value="stars">Most starred</option>
 					<option value="mentions">Most cited in comments</option>
 					<option value="responded">Latest response</option>
 				</select>
@@ -153,10 +154,17 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			</div>}
 			<ol>
 				{res?.results.map((r) => {
-					const from = original(r), tag = source(r.source), cited = Number(r.citations ?? 0);
+					const from = original(r), tag = source(r.source), cited = Number(r.citations ?? 0), stars = Number(r.stars ?? 0);
 					return (
 					<li key={String(r.id)} className="item">
 						<div className="item-metrics">
+							{stars > 0 && (
+								<a className="star-metric" href={String(r.repo || r.url)} rel="external"
+									aria-label={`${stars.toLocaleString('en')} GitHub ${stars === 1 ? 'star' : 'stars'}`}
+									title={`${stars.toLocaleString('en')} GitHub ${stars === 1 ? 'star' : 'stars'}`}>
+									★ <strong>{stars.toLocaleString('en')}</strong>
+								</a>
+							)}
 							{cited > 0 && (
 								<a className="cite-metric" href={`${recordPath(r.id)}#citations`}
 									aria-label={`Cited by ${cited} independent ${cited === 1 ? 'work' : 'works'}`}

@@ -2,9 +2,12 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { postgresOptions } from './db.ts';
 
-test('Vercel function instances use one Supabase pooler connection', () => {
-	assert.equal(postgresOptions({ VERCEL: '1', NODE_ENV: 'production' }).max, 1);
+test('Supabase pooler options disable pipelining and bound pool size', () => {
+	const prod = postgresOptions({ VERCEL: '1', NODE_ENV: 'production' });
+	assert.equal(prod.max, 4);
+	assert.equal(prod.max_pipeline, 1);
+	assert.equal(prod.prepare, false);
+	assert.equal(prod.connect_timeout, 10);
+	assert.equal(prod.idle_timeout, 20);
 	assert.equal(postgresOptions({ NODE_ENV: 'test' }).max, 5);
-	assert.equal(postgresOptions({ NODE_ENV: 'test' }).prepare, false);
-	assert.equal(postgresOptions({ NODE_ENV: 'test' }).idle_timeout, 20);
 });

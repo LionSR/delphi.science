@@ -16,10 +16,13 @@ export const migrations = (dir: string) => readdirSync(dir).filter((f) => f.ends
 	.map((name) => ({ name, sql: readFileSync(join(dir, name), 'utf8') }));
 const BUILD = '../dist/index.json';
 
-/** Keep one pooled connection per Vercel function instance; concurrent invocations use separate instances. */
+/** Supavisor transaction mode deadlocks on postgres.js TCP pipelining (default max_pipeline: 100).
+ *  Setting max_pipeline: 1 disables pipelining per socket while keeping a small pool for Promise.all queries. */
 export const postgresOptions = (env = process.env) => ({
 	prepare: false,
-	max: env.VERCEL ? 1 : 5,
+	max: env.VERCEL ? 4 : 5,
+	max_pipeline: 1,
+	connect_timeout: 10,
 	idle_timeout: 20,
 	max_lifetime: 60 * 10,
 });
@@ -27,7 +30,8 @@ export const postgresOptions = (env = process.env) => ({
 async function open(): Promise<Db> {
 	if (process.env.DATABASE_URL) {
 		const { default: postgres } = await import('postgres');
-		const sql = postgres(process.env.DATABASE_URL, postgresOptions());
+		// max_pipeline is supported at runtime by postgres.js (src/index.js) even though omitted from its .d.ts.
+		const sql = postgres(process.env.DATABASE_URL, postgresOptions() as Parameters<typeof postgres>[1]);
 		const queryOn = (conn: typeof sql): Db['query'] =>
 			async (text, params = []) => ({ rows: (await conn.unsafe(text, params as never[])) as never[] });
 		return {

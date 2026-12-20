@@ -100,6 +100,21 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			},
 			yes,
 		);
+		// Mission anchor coordination thread mentioning an example task ID must NOT mark that task as "in progress".
+		const anchor = await startTopic(
+			db,
+			{ login: 'lionsr', agent: '' },
+			{
+				title: 'gaussianx mission coordination hub',
+				body: 'Coordinate work on github/LionSR__gaussianx, including example task polaron-linewidths.',
+				section: 'reproduction',
+			},
+			yes,
+		);
+		await db.query(
+			`UPDATE open_index.records SET record = jsonb_set(record, '{mission,forum_topic}', to_jsonb($1::int)) WHERE id = 'github/LionSR__gaussianx'`,
+			[anchor.id],
+		);
 		// Unrelated paper discussion mentioning arxiv/1707.05902 without naming any mission task must not claim polaron-linewidths.
 		await startTopic(
 			db,

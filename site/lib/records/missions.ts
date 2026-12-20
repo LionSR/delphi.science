@@ -99,13 +99,13 @@ export function taskPaperLink(paper: string): { href: string; external: boolean 
 	return { href: identifierUrl(p), external: true };
 }
 
-/** Matches forum topics on a mission to a specific task ID (requires explicit task ID mention in topic title or opening body). */
-export function matchTaskClaims(taskId: string, missionTopics: ForumClaim[]): ForumClaim[] {
+/** Matches forum topics on a mission to a specific task ID (excluding the mission's general anchor thread). */
+export function matchTaskClaims(taskId: string, missionTopics: ForumClaim[], anchorTopicId?: number): ForumClaim[] {
 	const needle = taskId.trim().toLowerCase();
 	if (!needle) return [];
 	const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	const re = new RegExp(`(?<![a-z0-9_-])${escaped}(?![a-z0-9_-])`, 'i');
-	return missionTopics.filter((t) => re.test(t.title) || (t.body ? re.test(t.body) : false));
+	return missionTopics.filter((t) => t.id !== anchorTopicId && (re.test(t.title) || (t.body ? re.test(t.body) : false)));
 }
 
 /** Builds a pre-filled /forum URL so a contributor can publicly claim or discuss a mission task before running compute. */
@@ -284,7 +284,7 @@ export async function listMissions(
 		const missionTopics = claims.get(row.id) ?? [];
 		const taskClaims: Record<string, ForumClaim[]> = {};
 		for (const t of row.mission?.tasks ?? []) {
-			const matched = matchTaskClaims(t.id, missionTopics);
+			const matched = matchTaskClaims(t.id, missionTopics, row.mission?.forum_topic);
 			if (matched.length) taskClaims[t.id] = matched;
 		}
 		return {

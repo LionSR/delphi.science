@@ -108,6 +108,7 @@ describe('author citation profiles', () => {
 		assert.equal(ada.i10Index, 0);
 		assert.deepEqual(ada.citingSources, { hexagon: 1, 'openai-math': 3 });
 		assert.deepEqual(ada.yearly, { 2026: 4 });
+		assert.deepEqual(ada.monthly, { '2026-10': 2, '2026-11': 1, '2026-12': 1 });
 		assert.equal(ada.works[0].id, 'arxiv/2001.00001');
 		assert.equal(ada.works[0].citations, 3);
 		assert.deepEqual(ada.works[0].authors, ['Ada Lovelace', 'OpenAI', 'The Formal Conjectures Authors']);
@@ -162,11 +163,13 @@ describe('author citation profiles', () => {
 		assert.equal(openai.citations, 3);
 		assert.deepEqual(openai.citingSources, { 'openai-math': 3 });
 		assert.deepEqual(openai.yearly, { 2026: 3 });
+		assert.deepEqual(openai.monthly, { '2026-10': 2, '2026-11': 1 });
 		const hexagon = await authorProfile(db, 'ada-lovelace', 'hexagon');
 		assert.ok(hexagon);
 		assert.equal(hexagon.citations, 1);
 		assert.equal(hexagon.workCount, 1);
 		assert.deepEqual(hexagon.yearly, { 2026: 1 });
+		assert.deepEqual(hexagon.monthly, { '2026-12': 1 });
 		assert.equal(await authorProfile(db, 'alan-turing', 'hexagon'), null);
 	});
 });

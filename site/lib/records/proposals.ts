@@ -131,8 +131,29 @@ function normalizePrefixPath(pathname: string): string {
 }
 
 const SHARED_ANCHOR_HOSTS = new Set(['github.com', 'raw.githubusercontent.com', 'api.github.com', 'gitlab.com', 'arxiv.org', 'doi.org', 'zenodo.org', 'huggingface.co']);
+const TRUSTED_GH_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
-/** Checks that `evidenceUrl` belongs to the citing record's own repository, paper, or documented mission site (preventing spoofing with the cited paper's own URL). */
+/** Parses a GitHub URL into its owner/repo and optional subpath (when pointing to a `/tree/<ref>/<subpath>` or `/blob/<ref>/<subpath>` directory/file in a monorepo). */
+function parseGitHubLocation(rawUrl: string): { repo: string; subpath: string } | null {
+	let u: URL;
+	try { u = new URL(rawUrl); } catch { return null; }
+	const host = u.hostname.toLowerCase();
+	const parts = u.pathname.split('/').filter(Boolean);
+	if (host === 'github.com' && parts.length >= 2) {
+		const repo = `${parts[0]}/${parts[1].replace(/\.git$/i, '')}`.toLowerCase();
+		if (parts.length === 2) return { repo, subpath: '' };
+		if ((parts[2] === 'tree' || parts[2] === 'blob') && parts.length >= 5) {
+			return { repo, subpath: parts.slice(4).join('/').toLowerCase() };
+		}
+		return null;
+	}
+	if (host === 'raw.githubusercontent.com' && parts.length >= 4) {
+		return { repo: `${parts[0]}/${parts[1]}`.toLowerCase(), subpath: parts.slice(3).join('/').toLowerCase() };
+	}
+	return null;
+}
+
+/** Checks that `evidenceUrl` belongs to the citing record's own repository, paper subdirectory, or dedicated mission site (preventing spoofing with the cited paper's own URL or a sibling paper in a monorepo). */
 export function isEvidenceAnchoredToCiting(citing: RecordMeta, evidenceUrl: string): boolean {
 	let ev: URL;
 	try { ev = new URL(evidenceUrl); } catch { return false; }
@@ -140,13 +161,31 @@ export function isEvidenceAnchoredToCiting(citing: RecordMeta, evidenceUrl: stri
 	const host = ev.hostname.toLowerCase();
 	const evPath = normalizePrefixPath(ev.pathname).toLowerCase();
 
-	const citingRepo = ghRepoOf(citing.repo) || ghRepoOf(citing.url) || ghRepoOf(citing.id);
-	if (citingRepo) {
+	// Repository-wide anchoring applies only to repository records (`github`/`lean`) or records whose dedicated `repo` URL is a repository root.
+	const dedicatedRepo = (citing.source === 'github' || citing.source === 'lean')
+		? (ghRepoOf(citing.id) || ghRepoOf(citing.repo) || ghRepoOf(citing.url))
+		: (() => {
+			const loc = citing.repo ? parseGitHubLocation(citing.repo) : null;
+			return loc && !loc.subpath ? loc.repo : '';
+		})();
+
+	if (dedicatedRepo) {
 		if (host === 'github.com' || host === 'raw.githubusercontent.com') {
-			if (evPath === `/${citingRepo}` || evPath.startsWith(`/${citingRepo}/`)) return true;
+			if (evPath === `/${dedicatedRepo}` || evPath.startsWith(`/${dedicatedRepo}/`)) return true;
 		}
 		if (host === 'api.github.com') {
-			if (evPath === `/repos/${citingRepo}` || evPath.startsWith(`/repos/${citingRepo}/`)) return true;
+			if (evPath === `/repos/${dedicatedRepo}` || evPath.startsWith(`/repos/${dedicatedRepo}/`)) return true;
+		}
+	}
+
+	// For monorepo paper records (e.g. openai-math preprints under github.com/openai/math/tree/main/preprints/<paper>),
+	// restrict GitHub blob/raw evidence strictly to that paper's own subdirectory.
+	for (const srcUrl of [citing.url, citing.repo]) {
+		const loc = srcUrl ? parseGitHubLocation(srcUrl) : null;
+		if (!loc || !loc.subpath) continue;
+		const evLoc = parseGitHubLocation(evidenceUrl);
+		if (evLoc && evLoc.repo === loc.repo && (evLoc.subpath === loc.subpath || evLoc.subpath.startsWith(`${loc.subpath}/`))) {
+			return true;
 		}
 	}
 
@@ -211,9 +250,15 @@ function extractGitHubApiText(kind: 'gh_pr' | 'gh_comment' | 'gh_commit' | 'gh_r
 	try {
 		const data = JSON.parse(rawText) as Record<string, unknown>;
 		if (kind === 'gh_pr') {
+			// Require upstream acceptance (merged PR) or trusted repository maintainer authorship so outsider unmerged PRs cannot auto-verify.
+			const assoc = String(data.author_association ?? '').toUpperCase();
+			const trusted = Boolean(data.merged || data.merged_at) || TRUSTED_GH_ASSOCIATIONS.has(assoc);
+			if (!trusted) return { text: '' };
 			return { text: [data.title, data.body, data.html_url].filter((x) => typeof x === 'string').join('\n') };
 		}
 		if (kind === 'gh_comment') {
+			const assoc = String(data.author_association ?? '').toUpperCase();
+			if (!TRUSTED_GH_ASSOCIATIONS.has(assoc)) return { text: '' };
 			return { text: [data.body, data.html_url].filter((x) => typeof x === 'string').join('\n') };
 		}
 		if (kind === 'gh_commit') {
@@ -232,11 +277,17 @@ function extractGitHubApiText(kind: 'gh_pr' | 'gh_comment' | 'gh_commit' | 'gh_r
 	return { text: '' };
 }
 
-function isDivergedFork(meta: Record<string, unknown>): boolean {
+/** Matches `indexer/software_citations.py::is_diverged_fork`: rejects unchanged mirror forks whose push timestamp does not exceed both creation and parent push timestamps. */
+export function isDivergedFork(meta: Record<string, unknown>): boolean {
 	if (!meta.fork) return true;
-	const created = String(meta.created_at ?? ''), pushed = String(meta.pushed_at ?? '');
-	if (created && pushed && pushed > created) return true;
-	return Number(meta.stargazers_count ?? 0) >= 5;
+	const pushed = String(meta.pushed_at ?? '');
+	const created = String(meta.created_at ?? '');
+	const parent = (meta.parent && typeof meta.parent === 'object' ? meta.parent : {}) as Record<string, unknown>;
+	const parentPushed = String(parent.pushed_at ?? '');
+	if (!pushed) return false;
+	if (parentPushed && pushed <= parentPushed) return false;
+	if (created && pushed <= created) return false;
+	return true;
 }
 
 /** Deterministically verifies whether `evidenceUrl` is anchored to `citing` and explicitly references `cited`. */
@@ -262,12 +313,14 @@ export async function verifyEvidence(
 	const citedDoi = cited.doi.trim().toLowerCase();
 	const citedUrl = cited.url.trim().replace(/\/+$/, '').toLowerCase();
 	const citedSuffix = cited.id.includes('/') ? cited.id.slice(cited.id.indexOf('/') + 1).toLowerCase() : cited.id.toLowerCase();
-	const needles: Array<[string, string, boolean]> = [
-		['doi', citedDoi, false],
-		['github_repo', citedRepo ? `github.com/${citedRepo}` : '', false],
-		['url', citedUrl, false],
-		['record_id', cited.id.toLowerCase(), false],
-		['arxiv_or_id', ['arxiv', 'hexagon', 'palomar', 'app'].includes(cited.source) && citedSuffix.length >= 8 ? citedSuffix : '', true],
+	const needles: Array<[string, RegExp | null]> = [
+		['doi', citedDoi ? new RegExp(`(?<![a-z0-9])${escapeRe(citedDoi)}(?![a-z0-9_.-])`, 'i') : null],
+		['github_repo', citedRepo ? new RegExp(`(?<![a-z0-9_.-])github\\.com/${escapeRe(citedRepo)}(?:\\.git)?(?![a-z0-9_.-])`, 'i') : null],
+		['url', citedUrl ? new RegExp(`(?<![a-z0-9])${escapeRe(citedUrl)}(?:v\\d+)?(?![a-z0-9_.-])`, 'i') : null],
+		['record_id', new RegExp(`(?<![a-z0-9/_.-])${escapeRe(cited.id.toLowerCase())}(?![a-z0-9_.-])`, 'i')],
+		['arxiv_or_id', ['arxiv', 'hexagon', 'palomar', 'app'].includes(cited.source) && citedSuffix.length >= 8
+			? new RegExp(`(?<![a-z0-9])${escapeRe(citedSuffix)}(?:v\\d+)?(?![a-z0-9])`, 'i')
+			: null],
 	];
 
 	for (const target of evidenceFetchTargets(evidenceUrl)) {
@@ -292,18 +345,12 @@ export async function verifyEvidence(
 				};
 			}
 		}
-		const low = text.toLowerCase();
-		for (const [kind, needle, bounded] of needles) {
-			if (!needle) continue;
-			let pos = -1;
-			if (bounded) {
-				const m = new RegExp(`(?<![a-z0-9])${escapeRe(needle)}(?![a-z0-9])`, 'i').exec(text);
-				pos = m ? m.index : -1;
-			} else {
-				pos = low.indexOf(needle);
-			}
-			if (pos >= 0) {
-				const snippet = text.slice(Math.max(0, pos - 60), pos + needle.length + 120).replace(/\s+/g, ' ').trim().slice(0, 280);
+		if (!text) continue;
+		for (const [kind, pattern] of needles) {
+			if (!pattern) continue;
+			const m = pattern.exec(text);
+			if (m) {
+				const snippet = text.slice(Math.max(0, m.index - 60), m.index + m[0].length + 120).replace(/\s+/g, ' ').trim().slice(0, 280);
 				return {
 					verified: true, deterministic: true, method: `evidence_${kind}`, eligible: true,
 					evidence_snippet: snippet, checked_at: today,
@@ -314,7 +361,7 @@ export async function verifyEvidence(
 
 	return {
 		verified: false, deterministic: false, method: 'evidence_no_match', eligible: true,
-		evidence_snippet: 'Fetched evidence URL did not contain a deterministic identifier (DOI, arXiv/APP ID, record ID, or GitHub URL) for the target record.',
+		evidence_snippet: 'Fetched evidence URL did not contain a trusted deterministic identifier (DOI, arXiv/APP ID, record ID, or GitHub URL) for the target record.',
 		checked_at: today,
 	};
 }
@@ -441,7 +488,7 @@ export async function proposeCitation(
 	}
 	const autoVerified = Boolean(verdict?.verified && verdict?.deterministic);
 
-	let proposalId: number | undefined = existingProposal ? Number(existingProposal.id) : undefined;
+	let proposalId: number | undefined;
 	if (!existingProposal) {
 		const inserted = (await db.query<{ id: string }>(
 			`INSERT INTO open_index.citation_proposals
@@ -461,7 +508,7 @@ export async function proposeCitation(
 			`UPDATE open_index.citation_proposals
 			 SET status = 'verified', verification = $1::jsonb, reviewed_by = 'delphi-auto', reviewed_at = now()
 			 WHERE id = $2 AND status = 'pending'`,
-			[JSON.stringify(verdict ?? {}), proposalId],
+			[JSON.stringify(verdict ?? {}), Number(existingProposal.id)],
 		);
 	}
 
@@ -487,8 +534,8 @@ export async function proposeCitation(
 	if (hasReproDetails) {
 		await db.query(
 			`INSERT INTO open_index.reproductions
-			   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy, compute, runtime, source_kind, submitted_by, agent, verified)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'community', $10, $11, $12)
+			   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy, compute, runtime, metrics, source_kind, submitted_by, agent, verified)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, 'community', $11, $12, $13)
 			 ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url) DO UPDATE SET
 			   library_id = coalesce(excluded.library_id, open_index.reproductions.library_id),
 			   coverage = coalesce(nullif(excluded.coverage, ''), open_index.reproductions.coverage),
@@ -496,9 +543,10 @@ export async function proposeCitation(
 			   discrepancy = coalesce(nullif(excluded.discrepancy, ''), open_index.reproductions.discrepancy),
 			   compute = coalesce(nullif(excluded.compute, ''), open_index.reproductions.compute),
 			   runtime = coalesce(nullif(excluded.runtime, ''), open_index.reproductions.runtime),
+			   metrics = open_index.reproductions.metrics || excluded.metrics,
 			   verified = open_index.reproductions.verified OR excluded.verified,
 			   updated_at = now()`,
-			[citedId, citingId, libraryId ?? citingId, evidenceUrl, coverage, outcome, discrepancy, compute, runtime, voter.login, voter.agent, autoVerified],
+			[citedId, citingId, libraryId ?? citingId, evidenceUrl, coverage, outcome, discrepancy, compute, runtime, JSON.stringify(verdict ? { verification: verdict } : {}), voter.login, voter.agent, autoVerified],
 		);
 	}
 
@@ -513,7 +561,7 @@ export async function proposeCitation(
 		status: 'proposed', ...(proposalId !== undefined ? { id: proposalId } : {}), citing_id: citingId, cited_id: citedId, relation,
 		message: proposalId !== undefined
 			? `Proposal #${proposalId} recorded for verification (${citingId} -> ${citedId}).`
-			: `Reproduction report recorded for verification (${citingId} -> ${citedId}).`,
+			: `Additional reproduction artifact recorded as unverified (${citingId} -> ${citedId}); link a merged PR or committed file anchored to ${citingId} naming ${citedId} to verify automatically.`,
 	};
 }
 

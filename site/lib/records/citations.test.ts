@@ -4,7 +4,7 @@ import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
 import { citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors, visibleCitationContext } from './citations.ts';
-import { evidenceFetchTargets, isEvidenceAnchoredToCiting, proposeCitation, reviewProposal, verifyEvidence, type EvidenceFetcher } from './proposals.ts';
+import { evidenceFetchTargets, isDivergedFork, isEvidenceAnchoredToCiting, proposeCitation, reviewProposal, verifyEvidence, type EvidenceFetcher } from './proposals.ts';
 import { parseCitationCff } from './resolve.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
 import { load, type Item } from './load.ts';
@@ -241,20 +241,26 @@ describe('citations schema and sorting', () => {
 		assert.equal(rep.status, 'proposed');
 		await reviewProposal(db, rep.id!, 'verified', 'editor');
 
-		// Instant deterministic evidence verification on submit: anchored PR naming target arXiv ID promotes immediately to verified!
+		// Instant deterministic evidence verification on submit: anchored merged PR naming target arXiv ID promotes immediately to verified!
 		const fakeFetch: EvidenceFetcher = async (url) => {
 			if (url === 'https://api.github.com/repos/LionSR/gaussianx/pulls/420') {
-				return { status: 200, url, text: JSON.stringify({ title: 'Reproduce Fig. 6 of arXiv:1804.07241', body: 'Matches Fig. 6 within 1e-4.' }) };
+				return { status: 200, url, text: JSON.stringify({ merged: true, author_association: 'CONTRIBUTOR', title: 'Reproduce Fig. 6 of arXiv:1804.07241', body: 'Matches Fig. 6 within 1e-4.' }) };
+			}
+			if (url === 'https://api.github.com/repos/LionSR/gaussianx/pulls/421') {
+				return { status: 200, url, text: JSON.stringify({ merged: false, author_association: 'NONE', title: 'Unmerged outsider PR mentioning 1804.07241', body: 'Should stay pending.' }) };
 			}
 			if (url === 'https://raw.githubusercontent.com/alice/tn-sim/main/README.md') {
 				return { status: 200, url, text: 'Built on https://github.com/LionSR/gaussianx and reproduces 1804.07241.' };
+			}
+			if (url === 'https://raw.githubusercontent.com/alice/tn-sim/main/OTHER.md') {
+				return { status: 200, url, text: 'Uses https://github.com/LionSR/gaussianx-extra only.' };
 			}
 			return { status: 404, url, text: '' };
 		};
 		const autoVerifier = (citing: Parameters<typeof verifyEvidence>[0], cited: Parameters<typeof verifyEvidence>[1], u: string) =>
 			verifyEvidence(citing, cited, u, fakeFetch);
 
-		// Additional reproduction PR on an already-linked (library -> paper) pair verifies synchronously and adds a verified reproduction row.
+		// Additional merged reproduction PR on an already-linked (library -> paper) pair verifies synchronously and adds a verified reproduction row.
 		const extraRep = await proposeCitation(db, 'arxiv/1804.07241', {
 			citing_id: 'github/LionSR__gaussianx',
 			relation: 'reproduces',
@@ -265,6 +271,35 @@ describe('citations schema and sorting', () => {
 			runtime: '5m',
 		}, { login: 'alice', agent: 'Codex' }, yes, autoVerifier);
 		assert.equal(extraRep.status, 'verified');
+
+		// Unmerged outsider PR stays unverified and does not masquerade as the older verified proposal ID.
+		const unmergedRep = await proposeCitation(db, 'arxiv/1804.07241', {
+			citing_id: 'github/LionSR__gaussianx',
+			relation: 'reproduces',
+			evidence_url: 'https://github.com/LionSR/gaussianx/pull/421',
+			coverage: 'Fig. 7',
+			outcome: 'partial',
+		}, { login: 'outsider', agent: '' }, yes, autoVerifier);
+		assert.equal(unmergedRep.status, 'proposed');
+		assert.equal(unmergedRep.id, undefined);
+
+		// Prefix collision: github.com/LionSR/gaussianx-extra must NOT verify github/LionSR__gaussianx.
+		const prefixCheck = await verifyEvidence(
+			{ id: 'github/alice__tn-sim', source: 'github', authors: 'Alice Chen', family: '', url: 'https://github.com/alice/tn-sim', repo: 'https://github.com/alice/tn-sim', repo_owner: 'alice', doi: '', published: null, mission_urls: [] },
+			{ id: 'github/LionSR__gaussianx', source: 'github', authors: 'Sirui Lu', family: '', url: 'https://github.com/LionSR/gaussianx', repo: 'https://github.com/LionSR/gaussianx', repo_owner: 'lionsr', doi: '', published: null, mission_urls: [] },
+			'https://github.com/alice/tn-sim/blob/main/OTHER.md',
+			fakeFetch,
+		);
+		assert.equal(prefixCheck.verified, false);
+
+		// Monorepo paper records only anchor inside their own paper subdirectory, never sibling preprints.
+		const oaiPaper = { id: 'openai-math/Example-Result', source: 'openai-math', authors: 'OpenAI', family: '', url: 'https://github.com/openai/math/tree/main/preprints/Example-Result', repo: '', repo_owner: '', doi: '', published: null, mission_urls: [] };
+		assert.equal(isEvidenceAnchoredToCiting(oaiPaper, 'https://github.com/openai/math/blob/main/preprints/Example-Result/paper.tex'), true);
+		assert.equal(isEvidenceAnchoredToCiting(oaiPaper, 'https://github.com/openai/math/blob/main/preprints/Followup-Result/paper.tex'), false);
+
+		// Fork divergence matches software_citations.py::is_diverged_fork (rejects synced mirror forks even with stars).
+		assert.equal(isDivergedFork({ fork: true, created_at: '2026-01-01T00:00:00Z', pushed_at: '2026-06-01T00:00:00Z', stargazers_count: 10, parent: { pushed_at: '2026-06-01T00:00:00Z' } }), false);
+		assert.equal(isDivergedFork({ fork: true, created_at: '2026-01-01T00:00:00Z', pushed_at: '2026-06-02T00:00:00Z', parent: { pushed_at: '2026-06-01T00:00:00Z' } }), true);
 
 		// Spoofing evidence_url with the cited paper's own arXiv URL or another repo under the same GitHub owner is rejected.
 		assert.equal(
@@ -315,11 +350,11 @@ describe('citations schema and sorting', () => {
 		const paperCits = await citationsOf(db, 'arxiv/1804.07241');
 		assert.equal(paperCits.reproductionCitedBy, 2);
 		assert.equal(paperCits.externalCitations?.count, 142);
-		assert.equal(paperCits.reproductions.length, 4);
+		assert.equal(paperCits.reproductions.length, 5);
 		assert.equal(paperCits.reproductions.filter((r) => r.verified).length, 3);
 		assert.equal(paperCits.reproductions[0].verified, true);
 		const libReps = await libraryReproductionsOf(db, 'github/LionSR__gaussianx');
-		assert.equal(libReps.length, 2);
+		assert.equal(libReps.length, 3);
 		assert.equal(libReps[0].target_id, 'arxiv/1804.07241');
 
 		// Pure-TS CITATION.cff parser.

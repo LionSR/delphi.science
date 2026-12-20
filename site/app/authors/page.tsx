@@ -5,6 +5,7 @@ import { publicAuthorDirectory, publicAuthorSources } from '#lib/records/public.
 import { authorDirectoryJsonLd, breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
+import { AuthorControls } from './author-controls.tsx';
 import { n, one } from './profile-parts.tsx';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
 	});
 }
 
-const SORTS = ['citations', 'hindex', 'works', 'name'];
+const SORTS = ['citations', 'hindex', 'works', 'cited-works', 'name'];
 
 export default async function Authors({ searchParams }: { searchParams: Params }) {
 	const params = await searchParams;
@@ -59,42 +60,14 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }])} />
 			<h1>Authors</h1>
 			<p className="lead">People and organizations cited by indexed AI research.</p>
-			<form action="/authors" className="author-controls" method="get">
-				<div className="author-search-field">
-					<label htmlFor="author-query">Search</label>
-					<input id="author-query" name="q" type="search" defaultValue={q} placeholder="Terence Tao, OpenAI" autoComplete="off" />
-				</div>
-				<div>
-					<label htmlFor="author-source">Citing source</label>
-					<select id="author-source" name="source" defaultValue={activeSource}>
-						<option value="">All sources</option>
-						{availableSources.map((src) => <option key={src} value={src}>{source(src).name}</option>)}
-					</select>
-				</div>
-				<div>
-					<label htmlFor="author-kind">Type</label>
-					<select id="author-kind" name="kind" defaultValue={kind}>
-						<option value="">All</option>
-						<option value="ai">AI authors</option>
-						<option value="person">People</option>
-						<option value="organization">Organizations</option>
-					</select>
-				</div>
-				<div>
-					<label htmlFor="author-sort">Sort</label>
-					<select id="author-sort" name="sort" defaultValue={sort}>
-						<option value="citations">AI citations</option>
-						<option value="hindex">AI h-index</option>
-						<option value="works">Cited works</option>
-						<option value="name">Name</option>
-					</select>
-				</div>
-				<button className="btn-primary">Apply</button>
-				<div className="author-controls-toggle">
-					<input id="author-self" name="self" type="checkbox" value="1" defaultChecked={includeSelf} />
-					<label htmlFor="author-self">Include self-citations</label>
-				</div>
-			</form>
+			<AuthorControls
+				q={q}
+				activeSource={activeSource}
+				sources={availableSources.map((src) => ({ value: src, label: source(src).name }))}
+				kind={kind}
+				sort={sort}
+				includeSelf={includeSelf}
+			/>
 			<div className="results-heading author-results-heading">
 				<p className="count" role="status">{n(total)} {total === 1 ? 'author' : 'authors'}{activeTag ? ` cited by ${activeTag.name}` : ''}</p>
 				{(q || activeSource || kind || includeSelf) && <a href="/authors">Clear filters</a>}
@@ -128,7 +101,8 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 									<div><dt>AI citations</dt><dd>{n(person.citations)}</dd></div>
 									<div><dt>AI h-index</dt><dd>{n(person.hIndex)}</dd></div>
 									<div><dt>AI i10-index</dt><dd>{n(person.i10Index)}</dd></div>
-									<div><dt>Works</dt><dd>{n(person.workCount)}</dd></div>
+									<div><dt>Cited works</dt><dd>{n(person.workCount)}</dd></div>
+									<div><dt>Works</dt><dd>{n(person.totalWorks)}</dd></div>
 								</dl>
 							</li>
 						);

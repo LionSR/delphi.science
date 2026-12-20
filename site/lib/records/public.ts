@@ -35,7 +35,7 @@ const cachedMissions = cachedPublic('public-missions-v1', 60, RECORDS, async (li
 export const publicMissions = (limit = 80) => cachedMissions(limit);
 
 export const publicAuthorDirectory = cachedPublic(
-	'public-author-directory-v3', 300, AUTHORS,
+	'public-author-directory-v4', 300, AUTHORS,
 	async (options: AuthorDirectoryOptions) => authorDirectory(await db(), options),
 );
 

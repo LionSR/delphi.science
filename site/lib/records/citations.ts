@@ -1,5 +1,7 @@
-// Incoming and outgoing citations for one record, from open_index.citations.
+// Incoming/outgoing citations, bucket breakdowns, OpenAlex external counts, pending proposals, and structured reproductions.
 import type { Db } from '#lib/db.ts';
+
+export type CitationBucket = 'scholarly' | 'software' | 'reproduction';
 
 export type IncomingCitation = {
 	citing_key: string;
@@ -10,6 +12,9 @@ export type IncomingCitation = {
 	citing_url: string;
 	relation: string;
 	same_group: boolean;
+	eligible: boolean;
+	evidence_url: string;
+	bucket: CitationBucket;
 	cited_at: string | null;
 	context: string;
 };
@@ -21,7 +26,53 @@ export type OutgoingCitation = {
 	authors: string;
 	relation: string;
 	same_group: boolean;
+	evidence_url: string;
 	published: string | null;
+};
+
+export type ExternalCitations = {
+	source: string;
+	id: string;
+	count: number;
+	url: string;
+	synced_at?: string;
+};
+
+export type CitationProposalSummary = {
+	id: number;
+	citing_id: string;
+	citing_title: string | null;
+	cited_id: string;
+	relation: string;
+	evidence_url: string;
+	note: string;
+	proposed_by: string;
+	agent: string;
+	status: 'pending' | 'verified' | 'rejected';
+	verification: Record<string, unknown>;
+	created_at: string;
+};
+
+export type ReproductionReport = {
+	id: number;
+	target_id: string;
+	target_title?: string | null;
+	source_record_id: string | null;
+	source_title: string | null;
+	library_id: string | null;
+	library_title: string | null;
+	artifact_url: string;
+	coverage: string;
+	outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed';
+	discrepancy: string;
+	compute: string;
+	runtime: string;
+	metrics: Record<string, unknown>;
+	source_kind: 'manifest' | 'community';
+	submitted_by: string;
+	agent: string;
+	verified: boolean;
+	updated_at: string;
 };
 
 export type RecordCitations = {
@@ -30,10 +81,72 @@ export type RecordCitations = {
 	totalCitedBy: number;
 	independentCitedBy: number;
 	arxivCitedBy: number;
+	scholarlyCitedBy: number;
+	softwareCitedBy: number;
+	reproductionCitedBy: number;
 	totalCites: number;
+	externalCitations: ExternalCitations | null;
+	proposals: CitationProposalSummary[];
+	reproductions: ReproductionReport[];
 };
 
 const MAX_SHOWN = 50;
+
+export const AI_RESEARCH_SOURCES = new Set([
+	'openai-math', 'hexagon', 'palomar', 'app', 'cogentic',
+	'yang-mills-group', 'anthropic-science', 'lean', 'github',
+]);
+
+/** True when a cited target record belongs to Delphi's AI, formal-proof, or research-software sources. */
+export function isAiResearchSource(source: string): boolean {
+	return AI_RESEARCH_SOURCES.has(source);
+}
+
+/** Formats compact citation/reproduction fields to attach onto a Record served by REST or MCP `get`. */
+export async function recordCitationFields(db: Db, id: string) {
+	const cits = await citationsOf(db, id);
+	const cited_by = cits.citedBy.slice(0, 15).map((c) => ({
+		id: c.citing_id ?? c.citing_key,
+		source: c.citing_source || c.citing_key.split('/')[0],
+		title: c.title || externalCitingLabel(c.citing_key),
+		relation: c.relation,
+		bucket: c.bucket,
+		same_group: c.same_group,
+		...(c.cited_at ? { date: c.cited_at } : {}),
+	}));
+	const cites = cits.cites.slice(0, 15).map((c) => ({
+		id: c.cited_id,
+		source: c.source,
+		title: c.title,
+		relation: c.relation,
+		same_group: c.same_group,
+	}));
+	const cites_ai = cites.filter((c) => isAiResearchSource(c.source));
+	const reproductions = cits.reproductions.slice(0, 15).map((r) => ({
+		...(r.source_record_id ? { source_record_id: r.source_record_id } : {}),
+		...(r.library_id ? { library_id: r.library_id } : {}),
+		artifact_url: r.artifact_url,
+		coverage: r.coverage,
+		outcome: r.outcome,
+		...(r.discrepancy ? { discrepancy: r.discrepancy } : {}),
+		...(r.compute ? { compute: r.compute } : {}),
+		...(r.runtime ? { runtime: r.runtime } : {}),
+		verified: r.verified,
+	}));
+	return {
+		...(cited_by.length ? { cited_by } : {}),
+		...(cites.length ? { cites } : {}),
+		...(cites_ai.length ? { cites_ai } : {}),
+		...(reproductions.length ? { reproductions } : {}),
+	};
+}
+
+/** Classifies a citation edge into scholarly literature, software/Lean dependency, or reproduction report. */
+export function citationBucket(source: string, relation: string): CitationBucket {
+	if (relation === 'reproduces') return 'reproduction';
+	if (source === 'github' || source === 'lean' || relation === 'uses' || relation === 'adapts') return 'software';
+	return 'scholarly';
+}
 
 /** Compact author byline from the semicolon-joined `records.authors` column (up to 3 names, then et al.). */
 export function shortAuthors(authors: string | null | undefined, max = 3): string {
@@ -57,6 +170,7 @@ export function externalCitingUrl(key: string): string {
 	if (key.startsWith('palomar/')) return `https://palomar-registry.org/entry.html?id=${key.slice(8)}`;
 	if (key.startsWith('app/')) return `https://agenticpapers.app/papers/${key.slice(4)}/`;
 	if (key.startsWith('certxiv/')) return `https://certxiv.org/abs/certxiv:${key.slice(8)}`;
+	if (key.startsWith('openalex/')) return `https://openalex.org/${key.slice(9)}`;
 	return `https://doi.org/${key}`;
 }
 
@@ -66,35 +180,38 @@ export function externalCitingLabel(key: string): string {
 	return key;
 }
 
-/** Incoming ("cited by") and outgoing ("references in index") citations for a record, deduplicated per citing/cited work with exact totals. */
+type RawIncoming = Omit<IncomingCitation, 'bucket'>;
+type RawProposal = Omit<CitationProposalSummary, 'id' | 'created_at'> & { id: string | number; created_at: string | Date };
+type RawReproduction = Omit<ReproductionReport, 'id' | 'updated_at'> & { id: string | number; updated_at: string | Date };
+
+/** Incoming/outgoing citations, bucket totals, OpenAlex summary, pending proposals, and reproductions for a record. */
 export async function citationsOf(db: Db, id: string): Promise<RecordCitations> {
-	const [incoming, outgoing, inCounts, outCount] = await Promise.all([
-		db.query<IncomingCitation>(
-			`SELECT citing_key, citing_id, citing_source, title, authors, citing_url, relation, same_group, cited_at, context
+	const [incoming, outgoing, inCounts, outCount, extRow, proposals, repros] = await Promise.all([
+		db.query<RawIncoming>(
+			`SELECT citing_key, citing_id, citing_source, title, authors, citing_url, relation, same_group, eligible, evidence_url, cited_at, context
 			 FROM (
 			   SELECT DISTINCT ON (c.citing_key)
 			          c.citing_key, c.citing_id, c.citing_source,
 			          coalesce(nullif(r.title, ''), nullif(c.citing_title, '')) AS title,
 			          coalesce(nullif(r.authors, ''), c.citing_authors, '') AS authors,
-			          c.citing_url,
-			          c.relation, c.same_group,
+			          c.citing_url, c.relation, c.same_group, c.eligible, c.evidence_url,
 			          coalesce(c.cited_at, r.published) AS sort_date,
 			          to_char(coalesce(c.cited_at, r.published), 'YYYY-MM-DD') AS cited_at, c.context
 			   FROM open_index.citations c
 			   LEFT JOIN open_index.records r ON r.id = c.citing_id
 			   WHERE c.cited_id = $1
-			   ORDER BY c.citing_key, c.same_group ASC, (c.relation = 'cites') ASC, coalesce(c.cited_at, r.published) DESC NULLS LAST
+			   ORDER BY c.citing_key, c.eligible DESC, c.same_group ASC, (c.relation = 'cites') ASC, coalesce(c.cited_at, r.published) DESC NULLS LAST
 			 ) dedup
-			 ORDER BY same_group ASC, (citing_source NOT IN ('arxiv', 'doi')) ASC, sort_date DESC NULLS LAST, citing_key
+			 ORDER BY eligible DESC, same_group ASC, (citing_source NOT IN ('arxiv', 'doi')) ASC, sort_date DESC NULLS LAST, citing_key
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
 		db.query<OutgoingCitation>(
-			`SELECT cited_id, source, title, authors, relation, same_group, published
+			`SELECT cited_id, source, title, authors, relation, same_group, evidence_url, published
 			 FROM (
 			   SELECT DISTINCT ON (c.cited_id)
 			          c.cited_id, r.source, r.title, coalesce(r.authors, '') AS authors,
-			          c.relation, c.same_group, r.published AS sort_date,
+			          c.relation, c.same_group, c.evidence_url, r.published AS sort_date,
 			          to_char(r.published, 'YYYY-MM-DD') AS published
 			   FROM open_index.citations c
 			   JOIN open_index.records r ON r.id = c.cited_id
@@ -105,11 +222,24 @@ export async function citationsOf(db: Db, id: string): Promise<RecordCitations> 
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
-		db.query<{ total: number; indep: number; arxiv: number }>(
-			`SELECT count(DISTINCT citing_key)::int AS total,
-			        count(DISTINCT citing_key) FILTER (WHERE NOT same_group)::int AS indep,
-			        count(DISTINCT citing_key) FILTER (WHERE NOT same_group AND citing_source IN ('arxiv', 'doi'))::int AS arxiv
-			 FROM open_index.citations WHERE cited_id = $1`,
+		db.query<{ total: number; indep: number; arxiv: number; scholarly: number; software: number; reproduction: number }>(
+			`WITH per_work AS (
+			   SELECT DISTINCT ON (c.citing_key)
+			          c.citing_key, c.citing_source, c.relation, c.same_group, c.eligible
+			   FROM open_index.citations c
+			   WHERE c.cited_id = $1 AND c.eligible
+			   ORDER BY c.citing_key, c.same_group ASC, (c.relation = 'cites') ASC
+			 )
+			 SELECT count(*)::int AS total,
+			        count(*) FILTER (WHERE NOT same_group)::int AS indep,
+			        count(*) FILTER (WHERE NOT same_group AND citing_source IN ('arxiv', 'doi'))::int AS arxiv,
+			        count(*) FILTER (WHERE NOT same_group AND relation <> 'reproduces'
+			                         AND citing_source NOT IN ('github', 'lean')
+			                         AND relation NOT IN ('uses', 'adapts'))::int AS scholarly,
+			        count(*) FILTER (WHERE NOT same_group AND relation <> 'reproduces'
+			                         AND (citing_source IN ('github', 'lean') OR relation IN ('uses', 'adapts')))::int AS software,
+			        count(*) FILTER (WHERE NOT same_group AND relation = 'reproduces')::int AS reproduction
+			 FROM per_work`,
 			[id],
 		),
 		db.query<{ total: number }>(
@@ -117,13 +247,66 @@ export async function citationsOf(db: Db, id: string): Promise<RecordCitations> 
 			 JOIN open_index.records r ON r.id = c.cited_id WHERE c.citing_id = $1`,
 			[id],
 		),
+		db.query<{ external_citations: ExternalCitations | null }>(
+			'SELECT external_citations FROM open_index.records WHERE id = $1',
+			[id],
+		),
+		db.query<RawProposal>(
+			`SELECT p.id, p.citing_id, r.title AS citing_title, p.cited_id, p.relation, p.evidence_url, p.note,
+			        p.proposed_by, p.agent, p.status, p.verification, p.created_at
+			 FROM open_index.citation_proposals p
+			 LEFT JOIN open_index.records r ON r.id = p.citing_id
+			 WHERE p.cited_id = $1 AND p.status = 'pending'
+			 ORDER BY p.created_at DESC
+			 LIMIT 20`,
+			[id],
+		),
+		db.query<RawReproduction>(
+			`SELECT rep.id, rep.target_id, rep.source_record_id, sr.title AS source_title,
+			        rep.library_id, lr.title AS library_title, rep.artifact_url, rep.coverage,
+			        rep.outcome, rep.discrepancy, rep.compute, rep.runtime, rep.metrics,
+			        rep.source_kind, rep.submitted_by, rep.agent, rep.verified, rep.updated_at
+			 FROM open_index.reproductions rep
+			 LEFT JOIN open_index.records sr ON sr.id = rep.source_record_id
+			 LEFT JOIN open_index.records lr ON lr.id = rep.library_id
+			 WHERE rep.target_id = $1
+			 ORDER BY rep.verified DESC, (rep.outcome = 'reproduced') DESC, rep.updated_at DESC
+			 LIMIT 30`,
+			[id],
+		),
 	]);
+	const counts = inCounts.rows[0];
 	return {
-		citedBy: incoming.rows,
+		citedBy: incoming.rows.map((r) => ({ ...r, bucket: citationBucket(r.citing_source || r.citing_key.split('/')[0], r.relation) })),
 		cites: outgoing.rows,
-		totalCitedBy: Number(inCounts.rows[0]?.total ?? 0),
-		independentCitedBy: Number(inCounts.rows[0]?.indep ?? 0),
-		arxivCitedBy: Number(inCounts.rows[0]?.arxiv ?? 0),
+		totalCitedBy: Number(counts?.total ?? 0),
+		independentCitedBy: Number(counts?.indep ?? 0),
+		arxivCitedBy: Number(counts?.arxiv ?? 0),
+		scholarlyCitedBy: Number(counts?.scholarly ?? 0),
+		softwareCitedBy: Number(counts?.software ?? 0),
+		reproductionCitedBy: Number(counts?.reproduction ?? 0),
 		totalCites: Number(outCount.rows[0]?.total ?? 0),
+		externalCitations: extRow.rows[0]?.external_citations ?? null,
+		proposals: proposals.rows.map((p) => ({ ...p, id: Number(p.id), created_at: new Date(p.created_at).toISOString() })),
+		reproductions: repros.rows.map((r) => ({ ...r, id: Number(r.id), updated_at: new Date(r.updated_at).toISOString() })),
 	};
+}
+
+/** Papers reproduced using a given library/repository record (for library pages like github/LionSR__gaussianx). */
+export async function libraryReproductionsOf(db: Db, libraryId: string): Promise<ReproductionReport[]> {
+	const rows = (await db.query<RawReproduction>(
+		`SELECT rep.id, rep.target_id, tr.title AS target_title, rep.source_record_id, sr.title AS source_title,
+		        rep.library_id, lr.title AS library_title, rep.artifact_url, rep.coverage,
+		        rep.outcome, rep.discrepancy, rep.compute, rep.runtime, rep.metrics,
+		        rep.source_kind, rep.submitted_by, rep.agent, rep.verified, rep.updated_at
+		 FROM open_index.reproductions rep
+		 LEFT JOIN open_index.records tr ON tr.id = rep.target_id
+		 LEFT JOIN open_index.records sr ON sr.id = rep.source_record_id
+		 LEFT JOIN open_index.records lr ON lr.id = rep.library_id
+		 WHERE rep.library_id = $1 OR rep.source_record_id = $1
+		 ORDER BY rep.verified DESC, rep.updated_at DESC
+		 LIMIT 30`,
+		[libraryId],
+	)).rows;
+	return rows.map((r) => ({ ...r, id: Number(r.id), updated_at: new Date(r.updated_at).toISOString() }));
 }

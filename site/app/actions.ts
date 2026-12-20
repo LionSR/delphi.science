@@ -20,6 +20,7 @@ import { QueryError } from '#lib/errors.ts';
 import { COOKIE, me, safeNext, signedIn } from '#lib/accounts/session.ts';
 import { recordPath } from '#lib/view.ts';
 import { myVotes, unvote, vote } from '#lib/records/votes.ts';
+import { proposeCitation } from '#lib/records/proposals.ts';
 import { createSession, revokeAgentKey, revokeKey } from '#lib/accounts/keys.ts';
 import { isReviewer, reviewLogin } from '#lib/accounts/review.ts';
 import { saveForm, type QueriesFormState } from '#lib/accounts/queries-form.ts';
@@ -240,4 +241,31 @@ export async function saveQueries(previous: QueriesFormState, form: FormData): P
 	});
 	if (state.status === 'saved') revalidatePath('/');
 	return state;
+}
+
+/** Proposes a citation, software/Lean dependency, or structured reproduction on a record page. */
+export async function submitCitationProposal(form: FormData) {
+	const citedId = text(form, 'cited_id');
+	const back = safeNext(form.get('back')) || recordPath(citedId);
+	const who = await signedIn(back);
+	let notice = '';
+	try {
+		const res = await proposeCitation(await db(), citedId, {
+			citing_id: text(form, 'citing_id'),
+			relation: text(form, 'relation', 'uses'),
+			evidence_url: text(form, 'evidence_url'),
+			note: text(form, 'note'),
+			coverage: text(form, 'coverage'),
+			outcome: text(form, 'outcome'),
+			discrepancy: text(form, 'discrepancy'),
+			compute: text(form, 'compute'),
+			runtime: text(form, 'runtime'),
+		}, who);
+		revalidatePath(recordPath(citedId));
+		notice = res.message;
+	} catch (e) {
+		if (!(e instanceof QueryError)) throw e;
+		notice = `${e.message} ${e.fix}`.trim();
+	}
+	redirect(`${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(notice)}#citations`);
 }

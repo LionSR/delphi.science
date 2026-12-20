@@ -43,7 +43,7 @@ export const QUERY_FIELDS: Record<string, string> = {
 	'ti au abs all': 'title, author, abstract, every text field (a bare word searches all)',
 	cat: 'arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes',
 	'source category origin family id': 'exact values, e.g. source:openai-math id:app/APP-260923-0000',
-	'cites cited_by': 'records citing or cited by a record id',
+	'cites cited_by': 'records citing/cited by an id, source, or ai',
 	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
 	published: 'published:[2026-10-01 TO *], published:2026-09',
 };
@@ -57,8 +57,8 @@ export const SORT_HELP = 'relevance (default with a query), newest (default with
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'published', 'subject', 'division', 'category', 'origin',
 	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
-// The stored record plus its live counts.
-const SERVED = `r.record || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)`;
+// The stored record plus its live counts and optional external scholarly citation summary.
+const SERVED = `r.record || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed) || CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
 
 // ---- Parsing ----
 
@@ -194,8 +194,22 @@ export class Compiler {
 			return `lower(r.domain) LIKE ${this.p('%' + v.toLowerCase() + '%')}`;
 		}
 		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
-		if (f === 'cites') return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id = r.id AND c.cited_id = ${this.p(v)})`;
-		if (f === 'cited_by') return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.citing_key = ${this.p(v)})`;
+		if (f === 'cites') {
+			const val = v.trim();
+			if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id = r.id AND c.cited_id = ${this.p(val)} AND c.eligible)`;
+			if (val.toLowerCase() === 'ai') {
+				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND (t.source = ANY(${this.p(['openai-math', 'hexagon', 'palomar', 'app', 'cogentic', 'yang-mills-group', 'anthropic-science', 'lean', 'github'])}) OR t.origin = 'ai-generated'))`;
+			}
+			return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND t.source = ${this.p(val.toLowerCase())})`;
+		}
+		if (f === 'cited_by') {
+			const val = v.trim();
+			if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.citing_key = ${this.p(val)} AND c.eligible)`;
+			if (val.toLowerCase() === 'ai') {
+				return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY(${this.p(['openai-math', 'hexagon', 'palomar', 'app', 'cogentic', 'yang-mills-group', 'anthropic-science', 'lean', 'github'])}))`;
+			}
+			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ${this.p(val.toLowerCase())})`;
+		}
 		if (f === 'is') {
 			const flag = IS_FLAGS[v.toLowerCase()];
 			if (!flag) throw new QueryError(`unknown flag is:${v}`, `Use ${Object.keys(IS_FLAGS).map((k) => 'is:' + k).join(', ')}.`);

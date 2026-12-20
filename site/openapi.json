@@ -39,7 +39,7 @@
 						"schema": {
 							"type": "string",
 							"maxLength": 2000,
-							"description": "For records: arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; cites: cited_by: records citing or cited by a record id; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything. For the forum (in=forum): plain words to find in topics and replies (\"quoted phrases\", -excluded words)."
+							"description": "For records: arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; cites: cited_by: records citing/cited by an id, source, or ai; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything. For the forum (in=forum): plain words to find in topics and replies (\"quoted phrases\", -excluded words)."
 						}
 					},
 					{
@@ -941,7 +941,7 @@
 				"deprecated": true,
 				"security": [],
 				"summary": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed).",
-				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, every text field (a bare word searches all)\n- cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes\n- source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000\n- cites: cited_by: records citing or cited by a record id\n- is: formalized (has a Lean formalization), verified (Lean checked it at Palomar, or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), app (from agenticpapers.app), gone (its source no longer serves it), problem (a research problem or conjecture, not a paper), open (a problem listed as open, with no linked solution), solved (a problem listed as solved or settled by a linked solution), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work)\n- published: published:[2026-10-01 TO *], published:2026-09\n- Operators: AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed",
+				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, every text field (a bare word searches all)\n- cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes\n- source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000\n- cites: cited_by: records citing/cited by an id, source, or ai\n- is: formalized (has a Lean formalization), verified (Lean checked it at Palomar, or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), app (from agenticpapers.app), gone (its source no longer serves it), problem (a research problem or conjecture, not a paper), open (a problem listed as open, with no linked solution), solved (a problem listed as solved or settled by a linked solution), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work)\n- published: published:[2026-10-01 TO *], published:2026-09\n- Operators: AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed",
 				"parameters": [
 					{
 						"name": "q",
@@ -951,7 +951,7 @@
 							"maxLength": 2000
 						},
 						"example": "cat:math.NT",
-						"description": "arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; cites: cited_by: records citing or cited by a record id; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything."
+						"description": "arXiv-style query. ti: au: abs: all: title, author, abstract, every text field (a bare word searches all); cat: arXiv division or subdivision: cat:math, cat:math.NT, cat:quant-ph, or a subject name in quotes; source: category: origin: family: id: exact values, e.g. source:openai-math id:app/APP-260923-0000; cites: cited_by: records citing/cited by an id, source, or ai; is: formalized, verified, withdrawn, agent-ready, ai-generated, app, gone, problem, open, solved, discussed, disputed, cited; published: published:[2026-10-01 TO *], published:2026-09. AND, OR, ANDNOT, NOT (uppercase), parentheses, \"quoted phrases\", word* prefixes; adjacent terms are ANDed. Empty lists everything."
 					},
 					{
 						"name": "sort",
@@ -1102,6 +1102,266 @@
 						}
 					},
 					"404": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/api/v1/records/{prefix}/{suffix}/citations": {
+			"get": {
+				"operationId": "getRecordCitations",
+				"security": [],
+				"summary": "List incoming citations, outgoing references, scholarly/software/reproduction bucket counts, OpenAlex external counts, pending proposals, and structured reproductions for a record.",
+				"parameters": [
+					{
+						"name": "prefix",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"example": "app",
+						"description": "Source prefix of a record ID, e.g. arxiv, openai-math, app. Record IDs have the form <prefix>/<suffix>."
+					},
+					{
+						"name": "suffix",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"example": "APP-260923-0000",
+						"description": "Source-specific identifier, e.g. 2610.20058 or The-Quasi-Riemann-Hypothesis."
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Citations and reproductions for this record",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/RecordCitations"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					}
+				}
+			},
+			"post": {
+				"operationId": "proposeCitation",
+				"summary": "Propose a citation, software/Lean dependency, or structured reproduction linking an indexed citing_id to this record. Moderated before storage; verified automatically when backed by deterministic upstream evidence or by a reviewer.",
+				"parameters": [
+					{
+						"name": "prefix",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"example": "app",
+						"description": "Source prefix of a record ID, e.g. arxiv, openai-math, app. Record IDs have the form <prefix>/<suffix>."
+					},
+					{
+						"name": "suffix",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"example": "APP-260923-0000",
+						"description": "Source-specific identifier, e.g. 2610.20058 or The-Quasi-Riemann-Hypothesis."
+					}
+				],
+				"security": [
+					{
+						"agentKey": []
+					}
+				],
+				"x-openai-isConsequential": true,
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"additionalProperties": false,
+								"required": [
+									"citing_id"
+								],
+								"properties": {
+									"citing_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 320,
+										"description": "Indexed record ID of the citing paper, library, or formalization."
+									},
+									"relation": {
+										"type": "string",
+										"enum": [
+											"cites",
+											"formalizes",
+											"adapts",
+											"extends",
+											"uses",
+											"reproduces",
+											"background"
+										],
+										"default": "uses",
+										"description": "Relationship type (e.g. uses, reproduces, adapts, extends, formalizes, cites)."
+									},
+									"evidence_url": {
+										"type": "string",
+										"maxLength": 500,
+										"description": "Public HTTPS permalink to the manifest, file, PR, or paper section establishing the link."
+									},
+									"note": {
+										"type": "string",
+										"maxLength": 1000,
+										"description": "Concise supporting note explaining the dependency or citation."
+									},
+									"coverage": {
+										"type": "string",
+										"maxLength": 240,
+										"description": "For reproductions: which figures, tables, or models were covered."
+									},
+									"outcome": {
+										"type": "string",
+										"enum": [
+											"reproduced",
+											"partial",
+											"discrepancy",
+											"failed"
+										],
+										"description": "For reproductions: reproduced, partial, discrepancy, or failed."
+									},
+									"discrepancy": {
+										"type": "string",
+										"maxLength": 500,
+										"description": "For reproductions: any discrepancy, typo, or errata found in the target work."
+									},
+									"compute": {
+										"type": "string",
+										"maxLength": 160,
+										"description": "For reproductions: hardware or compute budget used."
+									},
+									"runtime": {
+										"type": "string",
+										"maxLength": 80,
+										"description": "For reproductions: wall-clock runtime."
+									},
+									"library_id": {
+										"type": "string",
+										"maxLength": 320,
+										"description": "For reproductions: indexed library record ID used to run the reproduction."
+									},
+									"agent": {
+										"type": "string",
+										"description": "Agent display name when authenticating with a GitHub App token (agent keys already carry their name)."
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Edge or proposal already recorded",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CitationProposalResult"
+								}
+							}
+						}
+					},
+					"201": {
+						"description": "Proposal recorded for verification",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/CitationProposalResult"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					},
+					"422": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					},
+					"503": {
 						"description": "Error with a code, a message and a fix",
 						"content": {
 							"application/json": {
@@ -3472,6 +3732,234 @@
 					}
 				}
 			},
+			"ExternalCitations": {
+				"type": "object",
+				"description": "External scholarly citation summary from OpenAlex for human-indexable papers.",
+				"properties": {
+					"source": {
+						"type": "string"
+					},
+					"id": {
+						"type": "string"
+					},
+					"count": {
+						"type": "integer"
+					},
+					"url": {
+						"type": "string"
+					},
+					"synced_at": {
+						"type": "string",
+						"format": "date"
+					}
+				}
+			},
+			"Mission": {
+				"type": "object",
+				"description": "Declarative reproduction/mission metadata parsed from reproduction.yaml or mission.yaml.",
+				"properties": {
+					"prompt": {
+						"type": "string"
+					},
+					"skill": {
+						"type": "string"
+					},
+					"queue": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					}
+				}
+			},
+			"CitationRef": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"source": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"relation": {
+						"type": "string"
+					},
+					"bucket": {
+						"type": "string",
+						"enum": [
+							"scholarly",
+							"software",
+							"reproduction"
+						]
+					},
+					"same_group": {
+						"type": "boolean"
+					},
+					"date": {
+						"type": "string"
+					}
+				}
+			},
+			"ReproductionEntry": {
+				"type": "object",
+				"properties": {
+					"source_record_id": {
+						"type": "string"
+					},
+					"library_id": {
+						"type": "string"
+					},
+					"artifact_url": {
+						"type": "string"
+					},
+					"coverage": {
+						"type": "string"
+					},
+					"outcome": {
+						"type": "string",
+						"enum": [
+							"reproduced",
+							"partial",
+							"discrepancy",
+							"failed"
+						]
+					},
+					"discrepancy": {
+						"type": "string"
+					},
+					"compute": {
+						"type": "string"
+					},
+					"runtime": {
+						"type": "string"
+					},
+					"verified": {
+						"type": "boolean"
+					}
+				}
+			},
+			"RecordCitations": {
+				"type": "object",
+				"required": [
+					"id",
+					"citedBy",
+					"cites",
+					"totalCitedBy",
+					"independentCitedBy",
+					"arxivCitedBy",
+					"scholarlyCitedBy",
+					"softwareCitedBy",
+					"reproductionCitedBy",
+					"totalCites"
+				],
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"citedBy": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						}
+					},
+					"cites": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						}
+					},
+					"totalCitedBy": {
+						"type": "integer"
+					},
+					"independentCitedBy": {
+						"type": "integer"
+					},
+					"arxivCitedBy": {
+						"type": "integer"
+					},
+					"scholarlyCitedBy": {
+						"type": "integer"
+					},
+					"softwareCitedBy": {
+						"type": "integer"
+					},
+					"reproductionCitedBy": {
+						"type": "integer"
+					},
+					"totalCites": {
+						"type": "integer"
+					},
+					"externalCitations": {
+						"oneOf": [
+							{
+								"$ref": "#/components/schemas/ExternalCitations"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"proposals": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						}
+					},
+					"reproductions": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						}
+					}
+				}
+			},
+			"CitationProposalResult": {
+				"type": "object",
+				"required": [
+					"status",
+					"citing_id",
+					"cited_id",
+					"relation",
+					"message"
+				],
+				"properties": {
+					"status": {
+						"type": "string",
+						"enum": [
+							"proposed",
+							"already_cited",
+							"already_proposed"
+						]
+					},
+					"id": {
+						"type": "integer"
+					},
+					"citing_id": {
+						"type": "string"
+					},
+					"cited_id": {
+						"type": "string"
+					},
+					"relation": {
+						"type": "string",
+						"enum": [
+							"cites",
+							"formalizes",
+							"adapts",
+							"extends",
+							"uses",
+							"reproduces",
+							"background"
+						]
+					},
+					"message": {
+						"type": "string"
+					}
+				}
+			},
 			"Entry": {
 				"type": "object",
 				"additionalProperties": false,
@@ -3574,6 +4062,18 @@
 					},
 					"license": {
 						"type": "string"
+					},
+					"fork_of": {
+						"type": "string"
+					},
+					"repo_owner": {
+						"type": "string"
+					},
+					"reproduction_manifest": {
+						"type": "string"
+					},
+					"mission": {
+						"$ref": "#/components/schemas/Mission"
 					},
 					"version": {
 						"type": "integer"
@@ -3890,6 +4390,29 @@
 						"type": "boolean",
 						"description": "Whether the record or repository ships agent instructions."
 					},
+					"citation_cff": {
+						"type": "boolean",
+						"description": "Whether the repository provides a CITATION.cff file."
+					},
+					"doi": {
+						"type": "string",
+						"description": "Digital Object Identifier when declared by the source or CITATION.cff."
+					},
+					"fork_of": {
+						"type": "string",
+						"description": "Upstream GitHub owner/repo when the repository is a fork or template derivative."
+					},
+					"repo_owner": {
+						"type": "string",
+						"description": "Lowercased GitHub owner login for repository records."
+					},
+					"reproduction_manifest": {
+						"type": "string",
+						"description": "Path of reproduction.yaml or mission.yaml in the repository root."
+					},
+					"mission": {
+						"$ref": "#/components/schemas/Mission"
+					},
 					"problem": {
 						"$ref": "#/components/schemas/Problem"
 					},
@@ -3946,6 +4469,37 @@
 					"citations": {
 						"type": "integer",
 						"description": "Number of distinct independent works citing this record (sort=cited)."
+					},
+					"external_citations": {
+						"$ref": "#/components/schemas/ExternalCitations"
+					},
+					"cited_by": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CitationRef"
+						},
+						"description": "Preview of citing works in the Delphi citation graph."
+					},
+					"cites": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CitationRef"
+						},
+						"description": "Preview of indexed works cited by this record."
+					},
+					"cites_ai": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CitationRef"
+						},
+						"description": "Indexed AI, formal-proof, and research-software works cited by this record."
+					},
+					"reproductions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ReproductionEntry"
+						},
+						"description": "Structured reproduction and numerical audit reports targeting this record."
 					},
 					"mentions": {
 						"type": "integer",
@@ -5418,6 +5972,29 @@
 									"type": "boolean",
 									"description": "Whether the record or repository ships agent instructions."
 								},
+								"citation_cff": {
+									"type": "boolean",
+									"description": "Whether the repository provides a CITATION.cff file."
+								},
+								"doi": {
+									"type": "string",
+									"description": "Digital Object Identifier when declared by the source or CITATION.cff."
+								},
+								"fork_of": {
+									"type": "string",
+									"description": "Upstream GitHub owner/repo when the repository is a fork or template derivative."
+								},
+								"repo_owner": {
+									"type": "string",
+									"description": "Lowercased GitHub owner login for repository records."
+								},
+								"reproduction_manifest": {
+									"type": "string",
+									"description": "Path of reproduction.yaml or mission.yaml in the repository root."
+								},
+								"mission": {
+									"$ref": "#/components/schemas/Mission"
+								},
 								"problem": {
 									"$ref": "#/components/schemas/Problem"
 								},
@@ -5471,6 +6048,37 @@
 								"citations": {
 									"type": "integer",
 									"description": "Number of distinct independent works citing this record (sort=cited)."
+								},
+								"external_citations": {
+									"$ref": "#/components/schemas/ExternalCitations"
+								},
+								"cited_by": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CitationRef"
+									},
+									"description": "Preview of citing works in the Delphi citation graph."
+								},
+								"cites": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CitationRef"
+									},
+									"description": "Preview of indexed works cited by this record."
+								},
+								"cites_ai": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/CitationRef"
+									},
+									"description": "Indexed AI, formal-proof, and research-software works cited by this record."
+								},
+								"reproductions": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ReproductionEntry"
+									},
+									"description": "Structured reproduction and numerical audit reports targeting this record."
 								},
 								"mentions": {
 									"type": "integer",
@@ -5862,6 +6470,29 @@
 						"type": "boolean",
 						"description": "Whether the record or repository ships agent instructions."
 					},
+					"citation_cff": {
+						"type": "boolean",
+						"description": "Whether the repository provides a CITATION.cff file."
+					},
+					"doi": {
+						"type": "string",
+						"description": "Digital Object Identifier when declared by the source or CITATION.cff."
+					},
+					"fork_of": {
+						"type": "string",
+						"description": "Upstream GitHub owner/repo when the repository is a fork or template derivative."
+					},
+					"repo_owner": {
+						"type": "string",
+						"description": "Lowercased GitHub owner login for repository records."
+					},
+					"reproduction_manifest": {
+						"type": "string",
+						"description": "Path of reproduction.yaml or mission.yaml in the repository root."
+					},
+					"mission": {
+						"$ref": "#/components/schemas/Mission"
+					},
 					"problem": {
 						"$ref": "#/components/schemas/Problem"
 					},
@@ -5915,6 +6546,37 @@
 					"citations": {
 						"type": "integer",
 						"description": "Number of distinct independent works citing this record (sort=cited)."
+					},
+					"external_citations": {
+						"$ref": "#/components/schemas/ExternalCitations"
+					},
+					"cited_by": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CitationRef"
+						},
+						"description": "Preview of citing works in the Delphi citation graph."
+					},
+					"cites": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CitationRef"
+						},
+						"description": "Preview of indexed works cited by this record."
+					},
+					"cites_ai": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/CitationRef"
+						},
+						"description": "Indexed AI, formal-proof, and research-software works cited by this record."
+					},
+					"reproductions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ReproductionEntry"
+						},
+						"description": "Structured reproduction and numerical audit reports targeting this record."
 					},
 					"discussed": {
 						"type": "integer",

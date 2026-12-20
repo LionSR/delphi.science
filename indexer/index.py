@@ -179,21 +179,22 @@ def add(url: str, by: str, dry_run: bool) -> int:
 # ---- harvest ----
 
 
-def harvest(only: str | None, limit: int | None, dry_run: bool) -> int:
+def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | None = None) -> int:
     config = json.loads((HERE / "harvest.json").read_text())
+    jobs = [job for job in config["jobs"] if (not only or job["source"] == only) and job.get("enabled", True)]
+    if query is not None and len(jobs) != 1:
+        raise SystemExit("--query requires exactly one enabled harvest job; select one with --source")
     known = store.ids()
     repos = app_repos()
     total = 0
-    for job in config["jobs"]:
-        if (only and job["source"] != only) or not job.get("enabled", True):
-            continue
+    for job in jobs:
         name, src = job["name"], S.BY_NAME[job["source"]]
         src.stored = known  # for a source that pays one request per record
         new: list[tuple[str, dict[str, Any]]] = []
         n_seen = 0
         try:
             n = limit or job.get("limit", 50)
-            for entry in itertools.islice(src.harvest(job.get("query"), n), n):
+            for entry in itertools.islice(src.harvest(query if query is not None else job.get("query"), n), n):
                 n_seen += 1
                 if listed_as(entry, known, repos):
                     continue
@@ -758,7 +759,8 @@ def reception(record: str | None, draft: bool, text: str | None, reviewed_by: st
 # ---- build ----
 
 # Entry fields served as they are; to_item adds id, tags, published, category, subject and problem status.
-PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "gone", "stars", "pdf",
+PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi",
+               "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "pdf",
                "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
                "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json")
 PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]
@@ -902,6 +904,7 @@ def parser() -> argparse.ArgumentParser:
 
     h = sub.add_parser("harvest")
     h.add_argument("--source")
+    h.add_argument("--query", help="override the query for one selected source job")
     h.add_argument("--limit", type=int)
     h.add_argument("--dry-run", action="store_true")
 
@@ -965,7 +968,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         if args.cmd == "add":
             return add(args.url, args.by, args.dry_run)
         if args.cmd == "harvest":
-            return harvest(args.source, args.limit, args.dry_run)
+            return harvest(args.source, args.limit, args.dry_run, args.query)
         if args.cmd == "label":
             return label(args.all, args.labeler, args.limit, args.missing_subject)
         if args.cmd == "refresh":

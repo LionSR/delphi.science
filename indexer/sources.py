@@ -388,7 +388,7 @@ def repo_title(name: str) -> str:
 
 
 def _parse_citation_cff(text: str) -> dict[str, Any]:
-    """Parses a CITATION.cff (YAML) file into clean title, authors, abstract, doi, license, and keywords."""
+    """Parses a CITATION.cff (YAML) file into clean title, authors, summary, doi, license, and keywords."""
     try:
         import yaml
         doc = yaml.safe_load(text) or {}
@@ -413,6 +413,8 @@ def _parse_citation_cff(text: str) -> dict[str, Any]:
             if isinstance(ident, dict) and str(ident.get("type") or "").lower() == "doi" and ident.get("value"):
                 doi = str(ident["value"]).strip()
                 break
+    if not doi and isinstance(doc.get("preferred-citation"), dict):
+        doi = str(doc["preferred-citation"].get("doi") or "").strip()
     if doi.lower().startswith("https://doi.org/"):
         doi = doi.split("doi.org/", 1)[1]
     keywords = [clean(str(k)) for k in (doc.get("keywords") or []) if clean(str(k))]
@@ -554,6 +556,37 @@ def _cited_github_repos(min_cites: int, limit: int, stored: set[str]) -> list[st
     return out
 
 
+def _parse_mission_manifest(text: str) -> dict[str, Any]:
+    """Parses reproduction.yaml / mission.yaml for mission prompt, skill path, and open target paper queue."""
+    try:
+        import yaml
+        doc = yaml.safe_load(text) or {}
+    except Exception:
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    prompt = clean(str(doc.get("prompt") or ""))[:1200]
+    skill = clean(str(doc.get("skill") or ""))[:240]
+    raw_queue = doc.get("queue") or doc.get("targets") or doc.get("open_papers") or []
+    queue: list[str] = []
+    if isinstance(raw_queue, list):
+        for item in raw_queue[:50]:
+            if isinstance(item, str) and item.strip():
+                queue.append(item.strip())
+            elif isinstance(item, dict):
+                ident = str(item.get("id") or item.get("paper") or item.get("target") or item.get("arxiv") or "").strip()
+                if ident:
+                    queue.append(ident)
+    out: dict[str, Any] = {}
+    if prompt:
+        out["prompt"] = prompt
+    if skill:
+        out["skill"] = skill
+    if queue:
+        out["queue"] = queue
+    return out
+
+
 class GitHub(Source):
     name, label = "github", "GitHub"
     patterns = [r"^(?:https?://)?github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/.*)?$", r"^(?!10\.\d)([\w.-]+/[\w.-]+)$"]
@@ -582,6 +615,13 @@ class GitHub(Source):
                 cff = _parse_citation_cff(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff"))
             except (NotFound, SourceError):
                 cff = {}
+        manifest_file = next((n for n in ("reproduction.yaml", "mission.yaml") if n in files), "")
+        mission: dict[str, Any] = {}
+        if manifest_file:
+            try:
+                mission = _parse_mission_manifest(get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{manifest_file}"))
+            except (NotFound, SourceError):
+                mission = {}
         is_lean = bool(files & {"lakefile.toml", "lakefile.lean"}) or (d.get("language") or "").lower() == "lean"
         spdx = ((d.get("license") or {}).get("spdx_id") or "").strip()
         if spdx == "NOASSERTION":
@@ -594,22 +634,28 @@ class GitHub(Source):
                 summary = trim(markdown_text(para))
             except (NotFound, SourceError):
                 pass
+        parent = (d.get("parent") or {}).get("full_name") or (d.get("template_repository") or {}).get("full_name") or ""
+        owner_login = ((d.get("owner") or {}).get("login") or "").strip()
         return self.entry(
             repo.replace("/", "__"),
             url=d["html_url"],
             repo=d["html_url"],
             title=cff.get("title") or repo_title(d["name"]),
-            authors=cff.get("authors") or [owner_name(d["owner"]["login"])],
+            authors=cff.get("authors") or ([owner_name(owner_login)] if owner_login else []),
             summary=summary,
             tags=topics,
             published=iso_date(d.get("created_at")),
             updated=iso_date(d.get("pushed_at")),
             stars=d.get("stargazers_count", 0),
-            agent_ready=bool(files & {"AGENTS.md", "CLAUDE.md"}),
+            agent_ready=bool(files & {"AGENTS.md", "CLAUDE.md"}) or bool(manifest_file),
             citation_cff="CITATION.cff" in files,
             formalized=is_lean,
             doi=cff.get("doi") or "",
             license=cff.get("license") or spdx,
+            fork_of=parent,
+            repo_owner=owner_login.lower(),
+            reproduction_manifest=manifest_file,
+            mission=mission or None,
         )
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:

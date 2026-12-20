@@ -160,6 +160,7 @@ li.item.question .answered { color: var(--accent); font-weight: 600; }
 .authors { margin: 0.22rem 0 0; color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
 .meta { display: flex; align-items: center; gap: 0.28rem 0.7rem; flex-wrap: wrap; margin: 0.35rem 0 0; color: var(--muted); font-size: var(--small); }
 .meta code { color: var(--ink); }
+.publication-meta { align-items: baseline; overflow-wrap: anywhere; }
 /* Numbered pages under a list (lib/pager.ts) */
 .pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.25rem; margin: 2rem 0 0; font-size: var(--control-text); font-variant-numeric: tabular-nums; }
 .pager a, .pager .gap { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; min-width: var(--control); height: var(--control); padding: 0 0.65rem; border-radius: var(--round); box-sizing: border-box; }

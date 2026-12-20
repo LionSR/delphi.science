@@ -46,6 +46,7 @@ export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 		citation_abstract_html_url: `${SITE}${path}` };
 	if (r.published) cite.citation_publication_date = String(r.published).replaceAll('-', '/');
 	if (r.pdf) cite.citation_pdf_url = String(r.pdf);
+	if (r.doi) cite.citation_doi = String(r.doi);
 	return {
 		// A reviewed reception summary describes a discussed record better than its abstract.
 		title: String(r.title), description: reception(r)?.text ?? (String(r.summary ?? '').slice(0, 300) || undefined),
@@ -164,10 +165,17 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				</ul>
 			)}
 			{r.summary ? <p className="abstract">{tex(r.summary)}</p> : null}
-			{(r.pdf || r.repo) ? (
-				<p className="meta">
+			{(r.pdf || r.repo || r.doi) ? (
+				<p className="meta publication-meta">
 					{r.pdf ? <a href={String(r.pdf)}>PDF</a> : null}
 					{r.repo ? <a href={String(r.repo)}>Repository</a> : null}
+					{r.doi ? <a className="external" href={identifierUrl(String(r.doi))} rel="external">DOI: {String(r.doi)}</a> : null}
+				</p>
+			) : null}
+			{r.journal_ref ? (
+				<p className="meta publication-meta">
+					<span>Journal reference</span>
+					<span>{tex(r.journal_ref)}</span>
 				</p>
 			) : null}
 

@@ -346,7 +346,7 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 .author-source-filter .n { margin-left: 0.25rem; }
 .author-row-metrics { display: flex; gap: 1rem; margin: 0; }
 .author-row-metrics > div { min-width: 3rem; text-align: right; }
-.author-row-metrics dt { color: var(--muted); font-size: 0.72rem; }
+.author-row-metrics dt { color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
 .author-row-metrics dd { margin: 0; font-size: 1.02rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .author-empty { margin-top: 1rem; padding: 1rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
 .author-empty h2 { margin: 0; font-size: 1.05rem; }

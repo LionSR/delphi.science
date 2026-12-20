@@ -29,7 +29,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
 	const filtered = Boolean(q || src || kind || includeSelf || (sort && sort !== 'citations') || page > 1);
 	return pageMetadata({
 		title: 'Authors',
-		description: 'People and organizations cited by indexed AI research, with independent citation counts, h-index, and i10-index.',
+		description: 'People and organizations cited by indexed AI research, with AI citation counts, AI h-index, and AI i10-index.',
 		path: '/authors',
 		noIndex: filtered,
 	});
@@ -83,8 +83,8 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 				<div>
 					<label htmlFor="author-sort">Sort</label>
 					<select id="author-sort" name="sort" defaultValue={sort}>
-						<option value="citations">Citations</option>
-						<option value="hindex">h-index</option>
+						<option value="citations">AI citations</option>
+						<option value="hindex">AI h-index</option>
 						<option value="works">Cited works</option>
 						<option value="name">Name</option>
 					</select>
@@ -125,9 +125,9 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 									</p>
 								</div>
 								<dl className="author-row-metrics">
-									<div><dt>Citations</dt><dd>{n(person.citations)}</dd></div>
-									<div><dt>h-index</dt><dd>{n(person.hIndex)}</dd></div>
-									<div><dt>i10-index</dt><dd>{n(person.i10Index)}</dd></div>
+									<div><dt>AI citations</dt><dd>{n(person.citations)}</dd></div>
+									<div><dt>AI h-index</dt><dd>{n(person.hIndex)}</dd></div>
+									<div><dt>AI i10-index</dt><dd>{n(person.i10Index)}</dd></div>
 									<div><dt>Works</dt><dd>{n(person.workCount)}</dd></div>
 								</dl>
 							</li>

@@ -34,7 +34,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const sourceLabel = citingSource ? source(citingSource).name : 'indexed AI research';
 	return pageMetadata({
 		title: person.name,
-		description: `${person.name}: ${n(person.citations)} citations from ${sourceLabel}, h-index ${person.hIndex}, across ${person.workCount} works.`,
+		description: `${person.name}: ${n(person.citations)} AI citations from ${sourceLabel}, AI h-index ${person.hIndex}, across ${person.workCount} works.`,
 		path: authorPath(person.key),
 		type: 'profile',
 		noIndex: Boolean(citingSource || includeSelf || (sort && sort !== 'cited') || page > 1),
@@ -129,15 +129,15 @@ export default async function Author({ params, searchParams }: Context) {
 
 			<section aria-labelledby="impact-heading">
 				<div className="author-section-heading">
-					<h2 id="impact-heading">Citations</h2>
+					<h2 id="impact-heading">AI citations</h2>
 					<a className="count" href={authorPath(person.key, citingSource, !includeSelf)}>
 						{includeSelf ? 'Exclude self-citations' : 'Include self-citations'}
 					</a>
 				</div>
 				<dl className="author-metrics">
-					<div><dt>Citations</dt><dd>{n(person.citations)}</dd></div>
-					<div><dt>h-index</dt><dd>{n(person.hIndex)}</dd></div>
-					<div><dt>i10-index</dt><dd>{n(person.i10Index)}</dd></div>
+					<div><dt>AI citations</dt><dd>{n(person.citations)}</dd></div>
+					<div><dt>AI h-index</dt><dd>{n(person.hIndex)}</dd></div>
+					<div><dt>AI i10-index</dt><dd>{n(person.i10Index)}</dd></div>
 					<div><dt>Cited works</dt><dd>{n(person.workCount)}</dd></div>
 				</dl>
 				<CitationChart monthly={person.monthly} />

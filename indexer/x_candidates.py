@@ -71,7 +71,10 @@ SOURCE_QUALIFIERS = {
     "web": "(proof OR Lean OR OpenAI OR Claude)",
 }
 STATUS_URL = re.compile(r"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/[^/\s\"'<>)]+/status/(\d+)")
+HANDLE_FROM_URL = re.compile(r"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]+)/status/\d+")
 HREF_URL = re.compile(r'href=["\'](https?://[^"\']+)["\']')
+XAI_RATE_LIMIT = re.compile(r"error 429|rate limit|unable to fetch", re.I)
+DEFAULT_XAI_DELAY = 2.5
 
 
 def norm(url: str) -> str:
@@ -239,30 +242,81 @@ def xai_prompt(query: str, about: list[str], records: Records) -> str:
     )
 
 
-def xai_search(prompt: str, start: dt.date, end: dt.date, api_key: str, model: str = DEFAULT_XAI_MODEL) -> dict[str, Any]:
-    """Queries xAI's Responses API with the x_search tool over [start, end]."""
-    payload = {
-        "model": model,
-        "tools": [{"type": "x_search", "from_date": start.isoformat(), "to_date": end.isoformat()}],
-        "input": prompt,
-    }
-    req = urllib.request.Request(
-        XAI_RESPONSES,
-        data=json.dumps(payload).encode(),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": S.USER_AGENT},
-    )
-    for attempt in (1, 2):
+def xai_search(prompt: str, start: dt.date, end: dt.date, api_key: str, model: str = DEFAULT_XAI_MODEL,
+               *, allowed_handles: list[str] | None = None) -> dict[str, Any]:
+    """Queries xAI's Responses API with the x_search tool over [start, end], retrying on HTTP 429 or
+    xAI's silent HTTP-200 internal tool-429 responses."""
+    tool: dict[str, Any] = {"type": "x_search", "from_date": start.isoformat(), "to_date": end.isoformat()}
+    if allowed_handles:
+        tool["allowed_x_handles"] = allowed_handles[:10]
+    payload = {"model": model, "tools": [tool], "input": prompt}
+    for attempt in range(1, 4):
+        req = urllib.request.Request(
+            XAI_RESPONSES,
+            data=json.dumps(payload).encode(),
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": S.USER_AGENT},
+        )
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
-                return json.load(r)
+                reply = json.load(r)
         except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt == 1:
-                time.sleep(int(e.headers.get("Retry-After") or 10))
+            if e.code in (429, 500, 502, 503) and attempt < 3:
+                time.sleep(int(e.headers.get("Retry-After") or 6 * attempt))
                 continue
             raise S.SourceError(f"xAI API HTTP {e.code}") from None
         except (urllib.error.URLError, TimeoutError) as e:
             raise S.SourceError(f"cannot reach the xAI API: {getattr(e, 'reason', e)}") from None
+        # xAI can return HTTP 200 with a rate-limit error string and zero status URLs.
+        ids, _ = extract_xai_status_ids(reply)
+        raw_text = "\n".join(
+            c.get("text") or "" for item in reply.get("output") or [] if item.get("type") == "message"
+            for c in item.get("content") or [] if c.get("type") == "output_text"
+        )
+        if not ids and XAI_RATE_LIMIT.search(raw_text):
+            if attempt < 3:
+                time.sleep(6 * attempt)
+                continue
+            raise S.SourceError("xAI x_search internal rate limit (429)")
+        return reply
     raise S.SourceError("xAI API failed")
+
+
+def approved_handles(entries: Iterable[dict[str, Any]]) -> list[str]:
+    """Unique researcher handles already attached across indexed discussions, sorted case-insensitively."""
+    seen: dict[str, str] = {}
+    for e in entries:
+        for d in e.get("discussion") or []:
+            if m := HANDLE_FROM_URL.search(d.get("url", "")):
+                h = m[1]
+                if h.lower() not in SKIP_HANDLES and h.lower() != "i":
+                    seen.setdefault(h.lower(), h)
+    return [seen[k] for k in sorted(seen)]
+
+
+def handle_batch_prompt(handles: list[str]) -> str:
+    """Builds an x_search prompt sweeping a batch of up to 10 approved researcher handles."""
+    who = ", ".join(f"@{h}" for h in handles)
+    return (
+        f"List all posts by {who} discussing AI-generated math, physics, CS, or cryptography proofs, "
+        "OpenAI Math, Anthropic formal-math, Hexagon, Palomar, Cogentic, Lean 4 formalizations, "
+        "or major recent arXiv preprints. Skip retweets. "
+        "Output one line per post in the exact format: https://x.com/<handle>/status/<id> | <short topic>"
+    )
+
+
+def deduplicate_retweets(found_posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drops likely retweet copies that share identical text (modulo URLs) with an earlier status id."""
+    seen_norm: set[str] = set()
+    kept: list[dict[str, Any]] = []
+    # Sort by numeric status id ascending so the original tweet precedes later retweets.
+    for p in sorted(found_posts, key=lambda x: int(x["id"]) if str(x.get("id", "")).isdigit() else 0):
+        norm_text = re.sub(r"https?://\S+", "", p.get("text") or "").strip().lower()[:120]
+        if len(norm_text) >= 40 and norm_text in seen_norm:
+            continue
+        if len(norm_text) >= 40:
+            seen_norm.add(norm_text)
+        kept.append(p)
+    return kept
 
 
 def extract_xai_status_ids(reply: dict[str, Any]) -> tuple[list[str], dict[str, str]]:
@@ -427,6 +481,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     ap.add_argument("--record", action="append", dest="records", help="search only for this record id (repeatable)")
     ap.add_argument("--dynamic-limit", type=int, default=12, help="max dynamic queries for recent/top-cited records (0 to disable)")
     ap.add_argument("--static-only", action="store_true", help="run only the static QUERIES list")
+    ap.add_argument("--handles", action="store_true", help="in xai mode, also sweep approved researcher handles in batches of 10")
+    ap.add_argument("--xai-delay", type=float, default=DEFAULT_XAI_DELAY, help="seconds to pause between sequential xAI calls")
     a = ap.parse_args(list(argv) if argv is not None else None)
 
     x_token = os.environ.get("X_BEARER_TOKEN", "").strip()
@@ -467,11 +523,13 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     found: dict[str, dict[str, Any]] = {}
     errors = []
-    for query, about in queries:
+    for idx, (query, about) in enumerate(queries):
         try:
             if backend == "x":
                 batch = posts(search(query, start, a.max_results, x_token), about, records)
             else:
+                if idx > 0 and a.xai_delay > 0:
+                    time.sleep(a.xai_delay)
                 reply = xai_search(xai_prompt(query, about, records), start.date(), end.date(), xai_key, a.xai_model)
                 batch = xai_posts(reply, about, records, start=start.date(), end=end.date(), known=known, max_results=a.max_results)
             for p in batch:
@@ -481,7 +539,23 @@ def main(argv: Iterable[str] | None = None) -> int:
                 seen["records"] = list(dict.fromkeys(seen["records"] + p["records"]))
         except S.SourceError as err:
             errors.append(str(err))
-    sys.stdout.write(report(list(found.values()), records, start.date(), end.date(), errors, checked=bool(entries), backend=backend))
+    if backend == "xai" and a.handles and entries:
+        handles = approved_handles(entries)
+        for i in range(0, len(handles), 10):
+            hbatch = handles[i:i + 10]
+            if a.xai_delay > 0:
+                time.sleep(a.xai_delay)
+            try:
+                reply = xai_search(handle_batch_prompt(hbatch), start.date(), end.date(), xai_key, a.xai_model, allowed_handles=hbatch)
+                for p in xai_posts(reply, [], records, start=start.date(), end=end.date(), known=known, max_results=a.max_results):
+                    if p["id"] in known:
+                        continue
+                    seen = found.setdefault(p["id"], p)
+                    seen["records"] = list(dict.fromkeys(seen["records"] + p["records"]))
+            except S.SourceError as err:
+                errors.append(str(err))
+    deduped = deduplicate_retweets(list(found.values()))
+    sys.stdout.write(report(deduped, records, start.date(), end.date(), errors, checked=bool(entries), backend=backend))
     return 1 if queries and len(errors) == len(queries) else 0
 
 

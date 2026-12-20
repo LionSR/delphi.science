@@ -203,5 +203,41 @@ class Finding(unittest.TestCase):
         self.assertEqual(got["records"], ["arxiv/2612.21913"])
         self.assertIn("openai-math", got["labs"])
 
+    def test_cs_cr_not_excluded_and_web_records_matchable(self):
+        self.assertNotIn("cs.CR", C.VENDOR_CATEGORIES)
+        self.assertNotIn("web", C.SKIP_SOURCES)
+        self.assertIn("arxiv", C.SKIP_SOURCES)
+
+    def test_iacr_candidates_parses_recent_preprints(self):
+        listing = '<a href="/2026/3212">2026/3212</a><strong>Quasi-Polynomial Quantum Algorithms</strong>'
+        page = (
+            '<html><head><meta name="citation_author" content="Madjid G. Tehrani"></head>'
+            '<body><h1>Quasi-Polynomial Quantum Algorithms for Lattices</h1>'
+            '<p>2026-12-09</p><h2>Abstract</h2>'
+            '<p>Anthropic published a quasi-polynomial quantum algorithm; see '
+            '<a href="https://hexagonmath.org/2612.02490v1">Zhang</a>.</p></body></html>'
+        )
+        with patch.object(C.S, "get_text", side_effect=lambda u, **kw: listing if "search" in u else page):
+            got = C.iacr_candidates(dt.date(2026, 12, 8), dt.date(2026, 12, 10))
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["url"], "https://eprint.iacr.org/2026/3212")
+        self.assertEqual(got[0]["authors"], ["Madjid G. Tehrani"])
+        self.assertIn("hexagon/2612.02490", got[0]["records"])
+
+    def test_github_formalization_candidates_filters_lab_orgs(self):
+        search_resp = {
+            "items": [
+                {"full_name": "openai/math", "pushed_at": "2026-12-19T00:00:00Z", "html_url": "https://github.com/openai/math", "owner": {"login": "openai"}},
+                {"full_name": "fortnow/AI-Papers", "pushed_at": "2026-12-20T01:00:00Z", "default_branch": "main",
+                 "description": "Expository rewrites of openai/math", "html_url": "https://github.com/fortnow/AI-Papers", "owner": {"login": "fortnow"}},
+            ]
+        }
+        readme = "Expository rewrite of https://github.com/openai/math/tree/main/preprints/The-Unique-Games-Theorem-September-23-2026"
+        with patch.object(C.S, "get_json", return_value=search_resp), patch.object(C.S, "get_text", return_value=readme):
+            got = C.github_formalization_candidates(dt.date(2026, 12, 18), dt.date(2026, 12, 20))
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["url"], "https://github.com/fortnow/AI-Papers")
+        self.assertIn("openai-math/The-Unique-Games-Theorem", got[0]["records"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -53,11 +53,11 @@ LABS: dict[str, tuple[str, ...]] = {
 ARXIV_LABS = ("OpenAI", "GPT", "Anthropic", "Claude", "Cogentic")
 MENTIONS = re.compile(rf"\b(?:{'|'.join(LABS)})\b")
 # arXiv categories whose papers name the labs as vendors of the models they study, not as authors of a result.
-VENDOR_CATEGORIES = ("cs.AI", "cs.CL", "cs.LG", "cs.SE", "cs.CR", "cs.HC", "cs.CY", "cs.MA", "cs.IR", "cs.RO", "cs.CV")
+VENDOR_CATEGORIES = ("cs.AI", "cs.CL", "cs.LG", "cs.SE", "cs.HC", "cs.CY", "cs.MA", "cs.IR", "cs.RO", "cs.CV")
 # Sources of papers. A bibliography cites them as ordinary references; the citation finders take the ones an abstract names.
 PAPERS = ("arxiv/", "doi/")
-# Records matched only by link or citation, not by title: arXiv has tens of thousands, and a web record can be any page.
-SKIP_SOURCES = {"arxiv", "web"}
+# Records matched only by link or citation, not by title: arXiv has tens of thousands of papers.
+SKIP_SOURCES = {"arxiv"}
 MIN_CONFIDENCE = 0.45
 STOP = set("a an and are as at be by for from in into is it of on or our the this to via we with without new "
            "proof proofs paper note result results theorem conjecture problem problems open some two one".split())
@@ -84,6 +84,16 @@ BSKY_SEARCHES: tuple[dict[str, str], ...] = (
 )
 BSKY_RECENT_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "cogentic", "lean", "web")
 SUTHERLAND = "https://math.mit.edu/~drew/"
+SERFATY_HUB = "https://serfatysylvia.github.io/AI-proofs-commentary/"
+IACR_SEARCH = "https://eprint.iacr.org/search"
+IACR_QUERIES = ("OpenAI", "Anthropic", "Claude", "Cogentic", "Boolean tensor", "Exponential Time Hypothesis", "Hexagon")
+HEXAGON_RESPONSE_RE = re.compile(
+    r"\b(audit|verif\w*|formaliz\w*|revisit\w*|alternat\w*|simplif\w*|improv\w*|tighten\w*|"
+    r"barrier\w*|obstruct\w*|critiq\w*|errat\w*|exposit\w*|reproduc\w*|machine-checked|without galactic)\b",
+    re.I,
+)
+GH_SEARCH_QUERIES = ('"openai/math"', '"hexagonmath.org"', '"anthropics/formal-math"')
+GH_LAB_ORGS = ("openai/", "anthropics/", "google-research/", "google-deepmind/")
 FEED_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
@@ -653,8 +663,123 @@ def bluesky_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
     return out
 
 
+def hexagon_citation_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    """Recent independent Hexagon/Palomar papers in open_index.citations that directly respond to, audit, or extend an indexed record."""
+    try:
+        rows = I.store.conn().execute(
+            "SELECT c.citing_id, c.cited_id, r1.url, r1.title, r1.authors, r1.published::text, "
+            "r1.record->>'summary', r1.source, r2.authors "
+            "FROM open_index.citations c "
+            "JOIN open_index.records r1 ON r1.id = c.citing_id "
+            "JOIN open_index.records r2 ON r2.id = c.cited_id "
+            "WHERE c.same_group = false AND r1.source IN ('hexagon', 'palomar') "
+            "AND r1.published BETWEEN %s AND %s "
+            "AND r2.source IN ('openai-math', 'hexagon', 'palomar', 'cogentic', 'anthropic-science', 'lean', 'web', 'yang-mills-group')",
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+    except (Exception, SystemExit):
+        return []
+    grouped: dict[str, tuple[tuple[Any, ...], list[str]]] = {}
+    for row in rows:
+        citing_id, cited_id, url, title, authors, published, summary, source, cited_authors = row
+        text = f"{title or ''} {summary or ''}"
+        cited_surnames = {surname(a) for a in re.split(r"[;,]", cited_authors or "")} - {""}
+        own_surnames = {surname(a) for a in re.split(r"[;,]", authors or "")} - {""}
+        names_cited = bool(cited_surnames - own_surnames) and any(
+            re.search(rf"\b{re.escape(n)}\b", text) for n in (cited_surnames - own_surnames)
+        )
+        if names_cited or HEXAGON_RESPONSE_RE.search(title or ""):
+            grouped.setdefault(citing_id, (row, []))[1].append(cited_id)
+    out = []
+    for citing_id, (row, cited_ids) in grouped.items():
+        _, _, url, title, authors, published, summary, source, _ = row
+        author_list = [a.strip() for a in re.split(r";", authors or "") if a.strip()]
+        where = "Hexagon" if source == "hexagon" else "Palomar"
+        out.append(candidate(
+            url or f"https://hexagonmath.org/{citing_id.split('/', 1)[1]}v1",
+            S.clean(title), author_list, (published or "")[:10], S.trim(summary or ""),
+            where, records=dict.fromkeys(cited_ids), how="cites", full=f"{title or ''} {summary or ''}",
+        ))
+    return out
+
+
+def iacr_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    """Recent IACR ePrint cryptography preprints mentioning an AI lab or recent AI-math breakthroughs."""
+    seen: set[str] = set()
+    out: list[Candidate] = []
+    year = end.year
+    for query in IACR_QUERIES:
+        url = f"{IACR_SEARCH}?{urllib.parse.urlencode({'q': query})}"
+        try:
+            listing = S.get_text(url, cache=False, headers=FEED_HEADERS)
+        except (S.NotFound, S.SourceError):
+            continue
+        for ep in dict.fromkeys(re.findall(rf'href="/({year}/\d+)"', listing)):
+            if ep in seen:
+                continue
+            seen.add(ep)
+            ep_url = f"https://eprint.iacr.org/{ep}"
+            try:
+                page = S.get_text(ep_url, cache=False, headers=FEED_HEADERS)
+            except (S.NotFound, S.SourceError):
+                continue
+            dates = sorted(set(re.findall(r"\b20\d{2}-\d{2}-\d{2}\b", page)))
+            day = next((d for d in reversed(dates) if in_window(d, start, end)), "")
+            if not day:
+                continue
+            m = S.MetaParser(page)
+            title = S.clean(m.h1 or m.title or ep)
+            body = S.clean(re.sub(r"<(script|style|nav)[^>]*>.*?</\1>", " ", page, flags=re.S | re.I))
+            ab_m = re.search(r"\bAbstract\b\s*(.{40,1800})", body)
+            abstract = ab_m[1] if ab_m else body[:1200]
+            authors = [S.clean(a) for a in re.findall(r'<meta[^>]+name=["\']citation_author["\'][^>]+content=["\']([^"\']+)["\']', page, re.I)]
+            out.append(candidate(
+                ep_url, title, authors or ["IACR ePrint"], day, S.trim(abstract), "IACR ePrint",
+                records=named(page), full=f"{title} {abstract}",
+            ))
+    return out
+
+
+def github_formalization_candidates(start: dt.date, end: dt.date) -> list[Candidate]:
+    """Recently created or updated independent GitHub repositories referencing lab proof repos."""
+    seen: set[str] = set()
+    out: list[Candidate] = []
+    window = f"pushed:{start.isoformat()}..{end.isoformat()}"
+    for qterm in GH_SEARCH_QUERIES:
+        q = urllib.parse.urlencode({"q": f"{qterm} {window}", "sort": "stars", "order": "desc", "per_page": 15})
+        try:
+            data = S.get_json(f"https://api.github.com/search/repositories?{q}", cache=False)
+        except (S.NotFound, S.SourceError):
+            continue
+        for repo in data.get("items") or []:
+            fn = repo.get("full_name") or ""
+            if not fn or fn in seen or fn.lower().startswith(GH_LAB_ORGS) or repo.get("fork"):
+                continue
+            seen.add(fn)
+            day = (repo.get("pushed_at") or repo.get("created_at") or "")[:10]
+            if not in_window(day, start, end):
+                continue
+            desc = S.clean(repo.get("description") or "")
+            branch = repo.get("default_branch") or "main"
+            readme = ""
+            try:
+                readme = S.get_text(f"https://raw.githubusercontent.com/{fn}/{branch}/README.md", cache=False)[:6000]
+            except (S.NotFound, S.SourceError):
+                pass
+            full = f"{fn} {desc} {readme}"
+            owner = (repo.get("owner") or {}).get("login") or fn.split("/")[0]
+            md_urls = [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s<>\"'()\[\]`]+", readme)]
+            out.append(candidate(
+                repo.get("html_url") or f"https://github.com/{fn}", f"{fn}: {desc}" if desc else fn,
+                [owner], day, S.trim(desc or readme), "GitHub",
+                records=dict.fromkeys([*named(readme), *linked_ids(md_urls)]), full=full,
+            ))
+    return out
+
+
 FINDERS = (("arXiv", arxiv_candidates), ("INSPIRE citations", inspire_candidates), ("Semantic Scholar citations", semantic_scholar_candidates),
-           ("Zenodo citations", zenodo_candidates),
+           ("Zenodo citations", zenodo_candidates), ("Hexagon/Palomar citations", hexagon_citation_candidates),
+           ("IACR ePrint", iacr_candidates), ("GitHub formalizations", github_formalization_candidates),
            *((host, functools.partial(stackexchange_candidates, host)) for host in SE_SITES),
            *((b["name"], functools.partial(blog_candidates, b)) for b in BLOGS),
            ("Andrew Sutherland (MIT)", sutherland_candidates), ("Bluesky", bluesky_candidates))

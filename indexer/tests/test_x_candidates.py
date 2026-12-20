@@ -154,6 +154,46 @@ class Run(unittest.TestCase):
         self.assertNotIn("status/103", text)
         self.assertNotIn("status/7`", text)
 
+    def test_approved_handles_and_retweet_dedup_and_silent_429_retry(self):
+        handles = X.approved_handles([
+            {"discussion": [{"url": "https://x.com/wtgowers/status/1"}, {"url": "https://x.com/grok/status/2"}, {"url": "https://x.com/WTGowers/status/3"}]},
+            {"discussion": [{"url": "https://x.com/AlexKontorovich/status/4"}]},
+        ])
+        self.assertEqual(handles, ["AlexKontorovich", "wtgowers"])
+
+        orig = {"id": "100", "text": "An extraordinary proof of the abc conjecture verified cleanly in Lean 4 https://t.co/aaa"}
+        rt = {"id": "200", "text": "An extraordinary proof of the abc conjecture verified cleanly in Lean 4 https://t.co/bbb"}
+        kept = X.deduplicate_retweets([rt, orig])
+        self.assertEqual([p["id"] for p in kept], ["100"])
+
+        calls = []
+
+        class _Resp:
+            def __init__(self, body):
+                self._body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return X.json.dumps(self._body).encode()
+
+        def fake_urlopen(req, timeout=90):
+            calls.append(X.json.loads(req.data.decode()))
+            if len(calls) == 1:
+                return _Resp({"output": [{"type": "message", "content": [{"type": "output_text", "text": "Unable to fetch due to rate limit (error 429)."}]}]})
+            return _Resp({"output": [{"type": "message", "content": [{"type": "output_text", "text": "https://x.com/wtgowers/status/999 | mathematician"}]}]})
+
+        with patch.object(X.urllib.request, "urlopen", fake_urlopen), patch.object(X.time, "sleep"):
+            got = X.xai_search("prompt", X.dt.date(2026, 12, 18), X.dt.date(2026, 12, 20), "key", allowed_handles=["wtgowers"])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]["tools"][0]["allowed_x_handles"], ["wtgowers"])
+        ids, _ = X.extract_xai_status_ids(got)
+        self.assertEqual(ids, ["999"])
+
 
 if __name__ == "__main__":
     unittest.main()

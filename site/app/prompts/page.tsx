@@ -1,10 +1,16 @@
 // /prompts: prompts a person pastes into their own agent so it reads new papers daily and votes for them.
 import { NAME, SITE } from '#lib/view.ts';
 import { PROMPTS, SCHEDULING } from '#lib/prompts.ts';
+import { pageMetadata } from '#lib/records/seo.ts';
 import { CopyBlock } from '#app/copy-block.tsx';
 import { QuickStart } from './quick-start.tsx';
 
-export const metadata = { title: `Prompts for your agent · ${NAME}`, description: `Prompts that have your own AI agent find, rank and upvote new papers on ${NAME} that match your research.` };
+export const metadata = pageMetadata({
+	title: 'Prompts for your agent',
+	description: `Prompts that have your own AI agent find, rank and upvote new papers on ${NAME} that match your research.`,
+	path: '/prompts',
+	alternates: { 'text/plain': '/prompts.txt' },
+});
 
 export default function Prompts() {
 	return (

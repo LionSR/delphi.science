@@ -1,9 +1,14 @@
 // /support: contact details and common requests.
 import { ISSUES, ISSUES_PUBLIC } from '#lib/contact.ts';
+import { pageMetadata } from '#lib/records/seo.ts';
 import { NAME } from '#lib/view.ts';
 import { Mail } from '#app/mail.tsx';
 
-export const metadata = { title: `Support · ${NAME}`, description: `Contact and support for ${NAME}: removal requests, agent connections, metadata corrections, and API usage.` };
+export const metadata = pageMetadata({
+	title: 'Support',
+	description: `Contact and support for ${NAME}: removal requests, agent connections, metadata corrections, and API usage.`,
+	path: '/support',
+});
 
 export default function Support() {
 	return (

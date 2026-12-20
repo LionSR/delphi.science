@@ -7,7 +7,7 @@ import { approveApp, denyApp } from '#app/actions.ts';
 import { NAME } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: `Connect an app · ${NAME}`, robots: { index: false } };
+export const metadata = { title: 'Connect an app', robots: { index: false, follow: false } };
 
 export default async function Authorize({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
 	const query = await searchParams;

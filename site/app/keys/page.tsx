@@ -1,11 +1,11 @@
 import { db } from '#lib/db.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, NAME } from '#lib/view.ts';
+import { date } from '#lib/view.ts';
 import { agentKeys } from '#lib/accounts/keys.ts';
 import { dropKey } from '#app/actions.ts';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: `Connections · ${NAME}` };
+export const metadata = { title: 'Connections', robots: { index: false, follow: false } };
 
 export default async function Keys() {
 	const who = await me();

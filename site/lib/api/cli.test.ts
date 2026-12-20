@@ -185,6 +185,42 @@ describe('the command line', () => {
 		assert.equal(header(await ok(['vote', QUIET, '--value', '0']), 'Score'), '0');
 	});
 
+	test('missions, citations, and cited/stars sorts work end to end, including Id: + citation headers on stdin', async () => {
+		const help = await ok(['--help']);
+		assert.match(help, /missions\/discrepancies/);
+		assert.match(help, /<record id>\/citations/);
+
+		for (const sort of ['cited', 'stars']) {
+			const lines = (await ok(['search', 'finite-chain', '--sort', sort])).trim().split('\n');
+			assert.equal(lines.length, 2);
+		}
+
+		const missions = await ok(['get', 'missions']);
+		assert.equal(header(missions, 'Id'), 'missions');
+		const discrepancies = await ok(['get', 'missions/discrepancies']);
+		assert.equal(header(discrepancies, 'Id'), 'missions/discrepancies');
+
+		const before = await ok(['get', `${RECORD}/citations`]);
+		assert.equal(header(before, 'Id'), `${RECORD}/citations`);
+		assert.match(before, /Independent citations: 0/);
+
+		// Direct header lines with positional path.
+		const posted = await ok(['post', `${RECORD}/citations`], `Citing: ${QUIET}\nRelation: reproduces\nOutcome: partial\nCoverage: Fig. 1\nNote: Checked Fig. 1\n`);
+		assert.equal(header(posted, 'Id'), `${RECORD}/citations`);
+		assert.equal(header(posted, 'Status'), 'proposed');
+		assert.match(posted, new RegExp(`${QUIET} -\\[reproduces\\]-> ${RECORD}`));
+
+		// Leading Id: header + citation headers (and CRLF) must preserve citation headers in body.
+		const piped = await ok(['post'], `Id: ${QUIET}/citations\r\nCiting: ${RECORD}\r\nRelation: reproduces\r\nOutcome: reproduced\r\nCoverage: Table 1\r\n\r\nVerified locally.\r\n`);
+		assert.equal(header(piped, 'Id'), `${QUIET}/citations`);
+		assert.equal(header(piped, 'Status'), 'proposed');
+		assert.match(piped, /Coverage: Table 1/);
+
+		const after = await ok(['get', `${RECORD}/citations`]);
+		assert.match(after, /Pending proposals \(1\):/);
+		assert.match(after, new RegExp(QUIET));
+	});
+
 	test('logout revokes the key on the server and deletes the file; then acting for a person needs sign-in again', async () => {
 		const key = readFileSync(file('key'), 'utf8').trim();
 		assert.deepEqual(await delphi(['logout']), { status: 0, out: '', err: '' });

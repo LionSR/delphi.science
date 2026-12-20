@@ -1,0 +1,166 @@
+// Content negotiation and RFC 8288 Link discovery headers for public HTML pages.
+// Lets AI agents requesting Accept: text/markdown, text/plain, or application/json receive clean machine-readable
+// alternates directly from canonical page URLs without affecting browsers or Next.js RSC requests.
+
+export type Format = 'html' | 'text' | 'json';
+
+const SITEWIDE_LINKS = [
+	'</llms.txt>; rel="describedby"; type="text/plain"; title="Agent guide"',
+	'</llms-full.txt>; rel="describedby"; type="text/plain"; title="Full agent guide"',
+	'</api/v1/openapi.json>; rel="service-desc"; type="application/openapi+json"',
+	'</api/v1>; rel="service-doc"; type="application/json"',
+	'</.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json"',
+	'</.well-known/mcp/server-card.json>; rel="mcp-server-card"; type="application/json"',
+];
+
+type Range = { type: string; q: number; order: number };
+
+function parseAccept(header: string | null | undefined): Range[] {
+	if (!header) return [];
+	const ranges: Range[] = [];
+	for (const [order, raw] of header.split(',').entries()) {
+		const parts = raw.split(';').map((p) => p.trim()).filter(Boolean);
+		const type = (parts[0] ?? '').toLowerCase();
+		if (!type) continue;
+		let q = 1;
+		for (const param of parts.slice(1)) {
+			const m = param.match(/^q\s*=\s*([0-9.]+)$/i);
+			if (m) {
+				const parsed = Number(m[1]);
+				q = Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0;
+			}
+		}
+		ranges.push({ type, q, order });
+	}
+	return ranges;
+}
+
+/**
+ * Selects an alternate response format only when the client explicitly asks for text/markdown, text/plain,
+ * or application/json with strictly higher priority than text/html (or without accepting text/html).
+ * Wildcards (*\/* or text\/*) always stay on HTML so browsers, curl defaults, and RSC requests are unaffected.
+ */
+export function negotiateFormat(accept: string | null | undefined): Format {
+	const ranges = parseAccept(accept);
+	if (!ranges.length) return 'html';
+
+	const bestOf = (types: readonly string[]) => {
+		let best: { q: number; order: number } | null = null;
+		for (const r of ranges) {
+			if (!types.includes(r.type) || r.q <= 0) continue;
+			if (!best || r.q > best.q || (r.q === best.q && r.order < best.order)) best = { q: r.q, order: r.order };
+		}
+		return best;
+	};
+
+	const html = bestOf(['text/html', 'application/xhtml+xml']);
+	const text = bestOf(['text/markdown', 'text/plain']);
+	const json = bestOf(['application/json']);
+
+	const htmlQ = html?.q ?? 0;
+	const candidates: { format: Format; q: number; order: number }[] = [];
+	if (text && text.q > htmlQ) candidates.push({ format: 'text', ...text });
+	if (json && json.q > htmlQ) candidates.push({ format: 'json', ...json });
+	if (!candidates.length) return 'html';
+
+	candidates.sort((a, b) => b.q - a.q || a.order - b.order);
+	return candidates[0].format;
+}
+
+export type NegotiatedRoute = {
+	text?: string;
+	json?: string;
+	links: string[];
+};
+
+const RECORD_RE = /^\/r\/([^/]+)\/([^/]+)$/;
+const FORUM_TOPIC_RE = /^\/forum\/(\d+)$/;
+
+function safeDecode(segment: string): string {
+	try { return decodeURIComponent(segment); } catch { return segment; }
+}
+
+/** Resolves machine-readable alternates and RFC 8288 Link headers for a public page URL. */
+export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRoute {
+	const params = new URLSearchParams(search);
+	const hasQuery = [...params.keys()].some((k) => k === 'q' || k === 'feed' || k === 'sort' || k === 'page');
+
+	if (pathname === '/') {
+		if (hasQuery) return { links: SITEWIDE_LINKS };
+		return {
+			text: '/llms.txt',
+			json: '/api/v1',
+			links: [
+				...SITEWIDE_LINKS,
+				'</log.atom>; rel="alternate"; type="application/atom+xml"; title="Delphi.science event log"',
+			],
+		};
+	}
+
+	if (pathname === '/ai-papers') {
+		return {
+			text: '/ai-papers.txt',
+			json: '/api/v1/find?q=is%3Aai-generated&sort=newest',
+			links: [
+				...SITEWIDE_LINKS,
+				'</ai-papers.txt>; rel="alternate"; type="text/plain"; title="AI and human-AI papers (plain text)"',
+				'</log.atom?q=is%3Aai-generated>; rel="alternate"; type="application/atom+xml"',
+			],
+		};
+	}
+
+	if (pathname === '/missions') {
+		return {
+			text: '/missions.txt',
+			json: `/api/v1/missions${search}`,
+			links: [
+				...SITEWIDE_LINKS,
+				'</missions.txt>; rel="alternate"; type="text/plain"; title="Missions & reproductions (plain text)"',
+				'</api/v1/missions>; rel="alternate"; type="application/json"; title="Missions JSON API"',
+			],
+		};
+	}
+
+	if (pathname === '/prompts') {
+		return {
+			text: '/prompts.txt',
+			links: [
+				...SITEWIDE_LINKS,
+				'</prompts.txt>; rel="alternate"; type="text/plain"; title="Agent prompts (plain text)"',
+			],
+		};
+	}
+
+	const rec = pathname.match(RECORD_RE);
+	if (rec && !rec[2].endsWith('.txt')) {
+		const [, prefix, suffix] = rec;
+		const id = `${safeDecode(prefix)}/${safeDecode(suffix)}`;
+		return {
+			text: `/txt/${prefix}/${suffix}`,
+			json: `/api/v1/records/${prefix}/${suffix}`,
+			links: [
+				...SITEWIDE_LINKS,
+				`</r/${prefix}/${suffix}.txt>; rel="alternate"; type="text/plain"`,
+				`</api/v1/records/${prefix}/${suffix}>; rel="alternate"; type="application/json"`,
+				`</log.atom?path=${encodeURIComponent(id)}>; rel="alternate"; type="application/atom+xml"`,
+			],
+		};
+	}
+
+	const topic = pathname.match(FORUM_TOPIC_RE);
+	if (topic) {
+		const id = topic[1];
+		return {
+			text: `/txt/forum/${id}`,
+			json: `/api/v1/forum/${id}`,
+			links: [
+				...SITEWIDE_LINKS,
+				`</forum/${id}.txt>; rel="alternate"; type="text/plain"`,
+				`</api/v1/forum/${id}>; rel="alternate"; type="application/json"`,
+				`</log.atom?path=${encodeURIComponent(`forum/${id}`)}>; rel="alternate"; type="application/atom+xml"`,
+			],
+		};
+	}
+
+	return { links: SITEWIDE_LINKS };
+}

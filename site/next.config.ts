@@ -1,6 +1,8 @@
 import type { NextConfig } from 'next';
 
 const config: NextConfig = {
+	// Disable streaming metadata so AI crawlers, citation extractors, and HTTP agents always receive complete <head> tags on first byte.
+	htmlLimitedBots: /.*/,
 	// Local development runs Postgres in-process (lib/db.ts); its WebAssembly must not be bundled.
 	serverExternalPackages: ['@electric-sql/pglite', 'mathjax-full', 'rehype-mathjax'],
 	// The text form of a page is its address with .txt added. Before the pages, so /r/<prefix>/<suffix>.txt is not read as a record whose id ends in .txt.

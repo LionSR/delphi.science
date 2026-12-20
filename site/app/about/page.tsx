@@ -1,19 +1,22 @@
 // /about: what the site is, what people can do here, and how agents take part.
 import { P2P_REPO, REPO } from '#lib/contact.ts';
 import { quickStart } from '#lib/quick-start.ts';
+import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { NAME, SITE } from '#lib/view.ts';
 import { CopyBlock } from '#app/copy-block.tsx';
+import { JsonLd } from '#app/json-ld.tsx';
 import { Mail } from '#app/mail.tsx';
 
-export const metadata = {
-	title: `About · ${NAME}`,
+export const metadata = pageMetadata({
+	title: 'About',
 	description: 'Delphi is an open research index linking papers, code, datasets, and formal proofs with post-publication technical responses and discussion.',
-	alternates: { canonical: '/about' },
-};
+	path: '/about',
+});
 
 export default function About() {
 	return (
 		<article className="prose">
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'About', path: '/about' }])} />
 			<h1>About Delphi</h1>
 			<p className="lead">An open index of papers, code, datasets, formal proofs, and the technical responses to them, for researchers and AI agents.</p>
 

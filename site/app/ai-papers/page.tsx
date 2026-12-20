@@ -4,33 +4,33 @@ import { RecordBadges } from '#app/record-badges.tsx';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, apiSearchPath, DISCOVERY_QUERIES, feedPath, searchPath } from '#lib/agent-discovery.ts';
 import { collectionJsonLd } from '#lib/records/discovery.ts';
 import { publicAiPaperSections } from '#lib/records/public.ts';
+import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { date, idPath, recordPath, source, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
 	title: AI_PAPERS_TITLE,
+	absoluteTitle: true,
 	description: AGENT_DESCRIPTION,
+	path: '/ai-papers',
 	alternates: {
-		canonical: '/ai-papers',
-		types: {
-			'text/plain': '/ai-papers.txt',
-			'application/json': apiSearchPath(DISCOVERY_QUERIES.aiGenerated),
-			'application/atom+xml': '/log.atom?q=is%3Aai-generated',
-		},
+		'text/plain': '/ai-papers.txt',
+		'application/json': apiSearchPath(DISCOVERY_QUERIES.aiGenerated),
+		'application/atom+xml': '/log.atom?q=is%3Aai-generated',
 	},
-	openGraph: { type: 'website', title: AI_PAPERS_TITLE, description: AGENT_DESCRIPTION, url: '/ai-papers' },
-};
+});
 
 export default async function AiPapers() {
 	const sections = await publicAiPaperSections();
 	return (
 		<article className="prose">
 			<JsonLd data={collectionJsonLd(sections)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'AI and human–AI papers', path: '/ai-papers' }])} />
 			<h1>AI and human–AI papers</h1>
 			<p className="lead">{AGENT_DESCRIPTION}</p>
 			<p>Browse current records, open their original sources, or follow a query in JSON, plain text, or Atom. Public search and reading need no account.</p>
-			<p className="meta"><a href="/ai-papers.txt" rel="alternate" type="text/plain">Plain-text collection</a> · <a href="/llms.txt">Agent guide</a> · <a href="/api/v1">API guide</a></p>
+			<p className="meta"><a href="/ai-papers.txt" rel="alternate" type="text/plain">Plain-text collection</a> · <a href="/missions">Missions</a> · <a href="/authors">AI-cited authors</a> · <a href="/llms.txt">Agent guide</a> · <a href="/api/v1">API guide</a></p>
 
 			<nav className="option-grid" aria-label="AI paper discovery queries">
 				{sections.map((section) => (

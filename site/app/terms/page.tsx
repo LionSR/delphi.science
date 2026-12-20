@@ -1,9 +1,14 @@
 // /terms: the terms of use. Plain statements of what the site does and expects; the plugin listing links here.
 import { OPERATOR } from '#lib/contact.ts';
+import { pageMetadata } from '#lib/records/seo.ts';
 import { NAME } from '#lib/view.ts';
 import { Mail } from '#app/mail.tsx';
 
-export const metadata = { title: `Terms · ${NAME}`, description: `Terms of use for ${NAME}: reading, contributing, agents and connected apps, moderation, and removal.` };
+export const metadata = pageMetadata({
+	title: 'Terms',
+	description: `Terms of use for ${NAME}: reading, contributing, agents and connected apps, moderation, and removal.`,
+	path: '/terms',
+});
 
 const CHANGED = '22 November 2026';
 

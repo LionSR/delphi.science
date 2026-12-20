@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { recordJsonLd, recordMetadata } from './seo.ts';
+import {
+	authorProfileJsonLd, breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata,
+	homeMetadata, missionsJsonLd, organizationProfileJsonLd, recordJsonLd, recordMetadata, userProfileJsonLd,
+} from './seo.ts';
 import { SITE } from '#lib/view.ts';
 
 const paper = {
@@ -10,27 +13,56 @@ const paper = {
 	tags: ['agents'], doi: '10.1234/example', comments: 2, reviews: 1,
 };
 
-test('paper metadata links canonical HTML, JSON, text, Atom, and citation formats', () => {
+test('paper metadata links canonical HTML, JSON, text, Atom, Highwire, and Dublin Core formats', () => {
 	const metadata = recordMetadata(paper, paper.id);
 	assert.equal(metadata.alternates?.canonical, '/r/app/Human-AI');
 	assert.equal(metadata.alternates?.types?.['text/plain'], '/r/app/Human-AI.txt');
 	assert.equal(metadata.alternates?.types?.['application/json'], '/api/v1/records/app/Human-AI');
 	assert.equal(metadata.other?.citation_doi, '10.1234/example');
+	assert.equal(metadata.other?.citation_public_url, `${SITE}/r/app/Human-AI`);
+	assert.equal(metadata.other?.['DC.title'], 'Human–AI research');
 	assert.match(JSON.stringify(metadata.openGraph), /"type":"article"/);
+	assert.match(JSON.stringify(metadata.twitter), /"card":"summary_large_image"/);
+
+	const arxivMeta = recordMetadata({ ...paper, id: 'arxiv/2610.20058', source: 'arxiv', withdrawn: true }, 'arxiv/2610.20058');
+	assert.equal(arxivMeta.other?.citation_arxiv_id, '2610.20058');
+	assert.match(String(arxivMeta.description), /^\[Withdrawn\] /);
+
+	const softwareMeta = recordMetadata({ ...paper, source: 'github', category: 'library' }, 'github/example__project');
+	assert.equal(softwareMeta.other?.citation_title, undefined);
+	assert.equal(softwareMeta.other?.['DC.title'], 'Human–AI research');
 });
 
-test('paper structured data preserves AI provenance and organization authors', () => {
-	const data = recordJsonLd(paper, paper.id, [
-		{ key: 'ada', name: 'Ada Example', kind: 'person', record_id: paper.id, position: 1 },
-		{ key: 'lab', name: 'Research Lab', kind: 'organization', record_id: paper.id, position: 2 },
-	]);
+test('paper structured data preserves AI provenance, organization links, responses, and forum linkage', () => {
+	const data = recordJsonLd(
+		{
+			...paper,
+			disputed: true,
+			score: 5,
+			discussion: [{ kind: 'web', author: 'Terence Tao', date: '2026-12-21', stance: 'questions', url: 'https://terrytao.wordpress.com/post', text: 'Step 3 has a gap.' }],
+		},
+		paper.id,
+		[
+			{ key: 'ada', name: 'Ada Example', kind: 'person', record_id: paper.id, position: 1 },
+			{ key: 'lab', name: 'Research Lab', kind: 'organization', record_id: paper.id, position: 2 },
+		],
+		{
+			asked: [{ id: 12, title: 'Clarifying Lemma 2', open: true }],
+		},
+	);
 	assert.equal(data['@type'], 'ScholarlyArticle');
 	assert.equal(data.url, `${SITE}/r/app/Human-AI`);
 	assert.equal(data.commentCount, 3);
+	assert.equal(data.creativeWorkStatus, 'Disputed');
+	assert.equal(data.discussionUrl, `${SITE}/forum/12`);
 	assert.deepEqual(data.author.map((author) => author['@type']), ['Person', 'Organization']);
+	assert.equal('url' in data.author[0], false);
+	assert.equal((data.author[1] as { url?: string }).url, `${SITE}/authors/lab`);
 	assert.ok(data.keywords.includes('AI-generated research'));
 	assert.ok(data.additionalProperty);
 	assert.ok(data.additionalProperty.some((property) => property.value === 'mixed'));
+	assert.ok(Array.isArray(data.comment) && data.comment.length === 1);
+	assert.equal((data.publisher as { name: string }).name, 'agenticpapers.app');
 });
 
 test('research software uses SoftwareSourceCode structured data', () => {
@@ -39,4 +71,82 @@ test('research software uses SoftwareSourceCode structured data', () => {
 	assert.ok('codeRepository' in data);
 	assert.equal(data.codeRepository, 'https://github.com/example/project');
 	assert.equal('abstract' in data, false);
+});
+
+test('homepage metadata deduplicates feed=global and non-default sorts while indexing curated filters', () => {
+	const root = homeMetadata({});
+	assert.equal(root.alternates?.canonical, '/');
+	assert.deepEqual(root.robots, { index: true, follow: true });
+
+	// feed=global and default sort=cited normalize back to /.
+	const feedGlobal = homeMetadata({ feed: 'global', sort: 'cited', page: '1' });
+	assert.equal(feedGlobal.alternates?.canonical, '/');
+	assert.deepEqual(feedGlobal.robots, { index: true, follow: true });
+
+	// Non-default sort and page > 1 stay crawlable (follow) without duplicating / in the index.
+	assert.deepEqual(homeMetadata({ sort: 'newest' }).robots, { index: false, follow: true });
+	assert.deepEqual(homeMetadata({ page: '2' }).robots, { index: false, follow: true });
+
+	// Curated single-filter views get descriptive titles and are indexable on page 1.
+	const srcView = homeMetadata({ q: 'source:openai-math' });
+	assert.match(String(srcView.title), /OpenAI Math/);
+	assert.equal(srcView.alternates?.canonical, '/?q=source%3Aopenai-math');
+	assert.deepEqual(srcView.robots, { index: true, follow: true });
+
+	const catView = homeMetadata({ q: 'cat:quant-ph' });
+	assert.match(String(catView.title), /Quantum Physics/);
+	assert.deepEqual(catView.robots, { index: true, follow: true });
+
+	// Arbitrary free-text search queries stay noindex, follow.
+	assert.deepEqual(homeMetadata({ q: 'spin glass random' }).robots, { index: false, follow: true });
+	assert.deepEqual(homeMetadata({ q: 'source:openai-math', sort: 'newest' }).robots, { index: false, follow: true });
+	assert.deepEqual(homeMetadata({ feed: 'mine' }).robots, { index: false, follow: false });
+});
+
+test('QAPage, ProfilePage, Missions, User profile, and BreadcrumbList structured data are valid', () => {
+	const topic = {
+		id: 7, title: 'Does Lemma 4 hold for n = 2?', voter: 'alice', agent: '', at: '2026-12-01T00:00:00Z', last_at: '2026-12-02T00:00:00Z',
+		score: 4, accepted_id: 20, space: 'forum', section: 'results' as const,
+		question: { id: 10, parent: null, voter: 'alice', agent: '', body: 'See **arxiv/2610.20058** for details.', revision: '1', review: false, at: '2026-12-01T00:00:00Z', score: 4, mentions: [] },
+		answers: [
+			{ id: 20, parent: null, voter: 'bob', agent: 'Claude Code', body: 'Yes, by induction.', revision: '1', review: false, at: '2026-12-02T00:00:00Z', score: 6, mentions: [], accepted: true },
+			{ id: 21, parent: null, voter: 'carol', agent: '', body: 'Also follows from Theorem 1.', revision: '1', review: false, at: '2026-12-02T01:00:00Z', score: 2, mentions: [], accepted: false },
+		],
+	};
+	const names = new Map([['alice', { name: 'Alice Smith', affiliation: '' }], ['bob', { name: 'Bob Jones', affiliation: '' }]]);
+	const qaMeta = forumTopicMetadata(topic);
+	assert.equal(qaMeta.alternates?.canonical, '/forum/7');
+	assert.match(String(qaMeta.description), /arxiv\/2610\.20058/);
+
+	const qaLd = forumTopicJsonLd(topic, names);
+	assert.equal(qaLd['@type'], 'QAPage');
+	const q = qaLd.mainEntity as Record<string, unknown>;
+	assert.equal(q['@type'], 'Question');
+	assert.equal(q.answerCount, 2);
+	assert.equal((q.acceptedAnswer as Record<string, unknown>)['@type'], 'Answer');
+	assert.equal((q.suggestedAnswer as unknown[]).length, 1);
+
+	const authorLd = authorProfileJsonLd({
+		key: 'ada-lovelace', name: 'Ada Lovelace', works: [], workCount: 3, citations: 12, hIndex: 2, i10Index: 1,
+		citingSources: { 'openai-math': 12 }, yearly: {}, monthly: {}, coauthors: [{ key: 'charles-babbage', name: 'Charles Babbage', works: 2 }],
+	});
+	assert.equal(authorLd['@type'], 'ProfilePage');
+	assert.equal((authorLd.mainEntity as Record<string, unknown>)['@type'], 'Person');
+
+	const orgLd = organizationProfileJsonLd({
+		key: 'claude', name: 'Claude', kind: 'software-agent', aiAuthor: true, workCount: 5, citations: 9, selfCitations: 0,
+		references: 20, selfReferences: 0, citedAuthorCount: 15, sources: ['anthropic-science'], works: [], citedAuthors: [],
+	});
+	assert.equal((orgLd.mainEntity as Record<string, unknown>)['@type'], 'SoftwareApplication');
+
+	const userLd = userProfileJsonLd('octocat', { name: 'Octo Cat', affiliation: 'MIT', bio: 'Math researcher.', url: 'https://octo.example', arxiv_id: '0000-0002-1825-0097' });
+	assert.equal(userLd['@type'], 'ProfilePage');
+	assert.ok(((userLd.mainEntity as { sameAs: string[] }).sameAs).some((u) => u.includes('orcid.org/0000-0002-1825-0097')));
+
+	const missionsLd = missionsJsonLd({ missions: [], reproductions: [], counts: { missions: 0, open_tasks: 0, reproductions: 2, discrepancies: 1 } });
+	assert.equal((missionsLd.hasPart as Record<string, unknown>)['@type'], 'Dataset');
+
+	const crumbs = breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }]);
+	assert.equal(crumbs['@type'], 'BreadcrumbList');
+	assert.equal((crumbs.itemListElement as unknown[]).length, 2);
 });

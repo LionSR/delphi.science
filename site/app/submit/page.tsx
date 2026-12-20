@@ -1,9 +1,14 @@
 import { me } from '#lib/accounts/session.ts';
 import { MAX_PER_DAY } from '#lib/records/submit.ts';
+import { pageMetadata } from '#lib/records/seo.ts';
 import { PostForm } from '#app/post-form.tsx';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Submit a link' };
+export const metadata = pageMetadata({
+	title: 'Submit a link',
+	description: 'Submit an arXiv preprint, DOI, Zenodo record, GitHub repository, or public research webpage to Delphi.science.',
+	path: '/submit',
+});
 
 export default async function Submit({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
 	const { notice } = await searchParams;

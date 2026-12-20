@@ -5,6 +5,7 @@ import {
 	type AuthorDirectoryOptions,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
+import { listMissions } from './missions.ts';
 import { divisionCounts, search, sourceCounts, type SearchOptions } from './query.ts';
 
 const RECORDS = ['records'];
@@ -27,29 +28,32 @@ export const publicRecordFilters = cachedPublic('public-record-filters-v1', 300,
 	return { sources, divisions };
 });
 
-const cachedAiPaperSections = cachedPublic('public-discovery-sections-v1', 60, RECORDS, async (limit: number) => aiPaperSections(await db(), limit));
+const cachedAiPaperSections = cachedPublic('public-discovery-sections-v2', 60, RECORDS, async (limit: number) => aiPaperSections(await db(), limit));
 export const publicAiPaperSections = (limit = 12) => cachedAiPaperSections(limit);
 
+const cachedMissions = cachedPublic('public-missions-v1', 60, RECORDS, async (limit: number) => listMissions(await db(), { limit }));
+export const publicMissions = (limit = 80) => cachedMissions(limit);
+
 export const publicAuthorDirectory = cachedPublic(
-	'public-author-directory-v1', 300, AUTHORS,
+	'public-author-directory-v3', 300, AUTHORS,
 	async (options: AuthorDirectoryOptions) => authorDirectory(await db(), options),
 );
 
 const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v2', 300, AUTHORS,
-	async (key: string, source: string) => authorProfile(await db(), key, source),
+	'public-author-profile-v3', 300, AUTHORS,
+	async (key: string, source: string, includeSelf: boolean) => authorProfile(await db(), key, source, includeSelf),
 );
-export const publicAuthorProfile = (key: string, source = '') => cachedAuthorProfile(key, source);
+export const publicAuthorProfile = (key: string, source = '', includeSelf = false) => cachedAuthorProfile(key, source, includeSelf);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v2', 300, AUTHORS,
-	async (key: string, source: string) => authorProfileWithSources(await db(), key, source),
+	'public-author-profile-sources-v3', 300, AUTHORS,
+	async (key: string, source: string, includeSelf: boolean) => authorProfileWithSources(await db(), key, source, includeSelf),
 );
-export const publicAuthorProfileWithSources = (key: string, source = '') => cachedAuthorProfileWithSources(key, source);
+export const publicAuthorProfileWithSources = (key: string, source = '', includeSelf = false) => cachedAuthorProfileWithSources(key, source, includeSelf);
 
 export const publicOrganizationProfile = cachedPublic(
-	'public-organization-profile-v1', 300, AUTHORS,
+	'public-organization-profile-v3', 300, AUTHORS,
 	async (key: string) => organizationProfile(await db(), key),
 );
 
-export const publicAuthorSources = cachedPublic('public-author-sources-v1', 300, AUTHORS, async () => authorCitationSources(await db()));
+export const publicAuthorSources = cachedPublic('public-author-sources-v2', 300, AUTHORS, async () => authorCitationSources(await db()));

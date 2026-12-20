@@ -1,5 +1,7 @@
+import { JsonLd } from '#app/json-ld.tsx';
 import { authorPath, type OrganizationProfile } from '#lib/records/authors.ts';
 import { isAiResearchSource } from '#lib/records/citations.ts';
+import { breadcrumbJsonLd, organizationProfileJsonLd } from '#lib/records/seo.ts';
 import { recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, n, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
@@ -7,23 +9,22 @@ import { AuthorBreadcrumbs, n, PublicationCard, PublicationSortForm, sortAndPage
 export function OrganizationView({ profile, requestedSort, requestedPage }: { profile: OrganizationProfile; requestedSort: string; requestedPage: number }) {
 	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, requestedSort, 'newest', requestedPage);
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
-	const kind = profile.kind === 'software-agent' ? 'Software agent' : 'Research organization';
+	const kind = profile.aiAuthor ? 'AI author' : 'Organization';
 	const avatar = Array.from(profile.name)[0]?.toUpperCase() ?? '?';
 
 	return (
 		<article className="author-profile organization-profile">
+			<JsonLd data={organizationProfileJsonLd(profile)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }, { name: profile.name, path: authorPath(profile.key) }])} />
 			<AuthorBreadcrumbs name={profile.name} />
 			<header className="author-header">
 				<div className="author-avatar" aria-hidden="true">{avatar}</div>
 				<div>
 					<p className="author-kicker">{kind}</p>
 					<h1>{profile.name}</h1>
-					<p className="lead">
-						{n(profile.workCount)} indexed {profile.workCount === 1 ? 'work' : 'works'} with {profile.name} in the byline, receiving {n(profile.citations)} independent citations in Delphi’s open graph.
-					</p>
 				</div>
 			</header>
-			<nav className="author-source-filter" aria-label="Research sources">
+			<nav className="author-source-filter" aria-label="Sources">
 				{profile.sources.map((src) => {
 					const tag = source(src);
 					return <a className="pill" href={tag.href} key={src}>{tag.name}</a>;
@@ -32,48 +33,66 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 
 			<section aria-labelledby="organization-impact-heading">
 				<div className="author-section-heading">
-					<h2 id="organization-impact-heading">Research impact</h2>
-					<span className="count">Computed locally from indexed records</span>
+					<h2 id="organization-impact-heading">Metrics</h2>
 				</div>
 				<dl className="author-metrics">
-					<div><dt>Authored works</dt><dd>{n(profile.workCount)}</dd></div>
-					<div><dt>Citations</dt><dd>{n(profile.citations)}</dd></div>
-					<div><dt>References</dt><dd>{n(profile.references)}</dd></div>
-					<div><dt>Authors cited</dt><dd>{n(profile.citedAuthorCount)}</dd></div>
+					<div><dt>Works</dt><dd>{n(profile.workCount)}</dd></div>
+					<div>
+						<dt>Citations</dt>
+						<dd>
+							{n(profile.citations)}
+							{profile.selfCitations > 0 && <span className="author-metric-sub">+{n(profile.selfCitations)} same-group</span>}
+						</dd>
+					</div>
+					<div>
+						<dt>References</dt>
+						<dd>
+							{n(profile.references)}
+							{profile.selfReferences > 0 && <span className="author-metric-sub">+{n(profile.selfReferences)} same-group</span>}
+						</dd>
+					</div>
+					<div><dt>Cited authors</dt><dd>{n(profile.citedAuthorCount)}</dd></div>
 				</dl>
 			</section>
 
 			{profile.citedAuthors.length > 0 && (
 				<section aria-labelledby="organization-cited-authors">
 					<div className="author-section-heading publications-heading">
-						<div>
-							<h2 id="organization-cited-authors">Authors cited by {profile.name}</h2>
-							<p className="count">Ranked by distinct {profile.name} works citing each person’s publications.</p>
-						</div>
-						{directorySource && <a href={`/authors?source=${encodeURIComponent(directorySource)}`}>Full author directory</a>}
+						<h2 id="organization-cited-authors">Cited by {profile.name}</h2>
+						{directorySource && <a href={`/authors?source=${encodeURIComponent(directorySource)}&self=1`}>View all</a>}
 					</div>
 					<ol className="author-rankings">
-						{profile.citedAuthors.map((author) => (
-							<li className="author-ranking" key={author.key}>
-								<div className="author-ranking-main">
-									<a className="author-ranking-name" href={authorPath(author.key, directorySource)}>{author.name}</a>
-								</div>
-								<dl className="author-row-metrics">
-									<div><dt>Citations</dt><dd>{n(author.citations)}</dd></div>
-									<div><dt>Works</dt><dd>{n(author.works)}</dd></div>
-								</dl>
-							</li>
-						))}
+						{profile.citedAuthors.map((author) => {
+							const href = author.kind === 'person'
+								? authorPath(author.key, directorySource)
+								: authorPath(author.key);
+							return (
+								<li className="author-ranking" key={author.key}>
+									<div className="author-ranking-main">
+										<div className="author-name-line">
+											<a className="author-ranking-name" href={href}>{author.name}</a>
+											{author.aiAuthor ? (
+												<span className="author-tag accent">AI</span>
+											) : author.kind !== 'person' && (
+												<span className="author-tag">org</span>
+											)}
+											{author.sameGroup && <span className="author-tag">same-group</span>}
+										</div>
+									</div>
+									<dl className="author-row-metrics">
+										<div><dt>Citations</dt><dd>{n(author.citations)}</dd></div>
+										<div><dt>Works</dt><dd>{n(author.works)}</dd></div>
+									</dl>
+								</li>
+							);
+						})}
 					</ol>
 				</section>
 			)}
 
 			<section aria-labelledby="organization-publications-heading">
 				<div className="author-section-heading publications-heading">
-					<div>
-						<h2 id="organization-publications-heading">Research by {profile.name}</h2>
-						<p className="count">Indexed works carrying this organization’s byline.</p>
-					</div>
+					<h2 id="organization-publications-heading">Works</h2>
 					<PublicationSortForm action={authorPath(profile.key)} id="organization-publication-sort" sort={sort} defaultOrder="newest" />
 				</div>
 				{shown.length ? (
@@ -82,20 +101,24 @@ export function OrganizationView({ profile, requestedSort, requestedPage }: { pr
 							<PublicationCard
 								key={work.id}
 								work={work}
-								impact={work.citations > 0 ? (
+								impact={(work.citations > 0 || work.selfCitations > 0) ? (
 									<p className="author-work-impact">
 										<a className="cite-metric" href={`${recordPath(work.id)}#citations`}>
-											Cited by <strong>{n(work.citations)}</strong> independent {work.citations === 1 ? 'work' : 'works'}
+											{work.citations > 0
+												? <>Cited by <strong>{n(work.citations)}</strong></>
+												: <><strong>{n(work.selfCitations)}</strong> same-group</>}
 										</a>
+										{work.citations > 0 && work.selfCitations > 0 && (
+											<span className="author-source-line">+{n(work.selfCitations)} same-group</span>
+										)}
 									</p>
 								) : null}
 							/>
 						))}
 					</ol>
-				) : <p className="count">No indexed works carry this byline yet.</p>}
+				) : <p className="count">No indexed works yet.</p>}
 				<Pager page={page} pages={pages} path={authorPath(profile.key)} params={{ sort }} />
 			</section>
-			<p className="count author-method">All metrics are computed from Delphi’s local citation graph. Citations count distinct eligible, independent works; references deduplicate multiple relations between the same pair of works.</p>
 		</article>
 	);
 }

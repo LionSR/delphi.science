@@ -1,6 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { AI_DISCOVERY, apiSearchPath, DISCOVERY_QUERIES, feedPath, jsonLdText, searchPath, websiteJsonLd } from './agent-discovery.ts';
+import { AI_DISCOVERY, apiCatalog, apiSearchPath, DISCOVERY_QUERIES, feedPath, jsonLdText, opensearchXml, searchPath, websiteJsonLd } from './agent-discovery.ts';
+import { mcpServerCard } from './api/mcp-card.ts';
+import { VERBS } from './api/openapi.ts';
+import { aiPapersMarkdown, missionsMarkdown } from './records/discovery.ts';
 import { SITE } from './view.ts';
 
 test('discovery surfaces share valid web, API, and feed query URLs', () => {
@@ -14,11 +17,73 @@ test('discovery surfaces share valid web, API, and feed query URLs', () => {
 	assert.equal(AI_DISCOVERY.example, `${SITE}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}`);
 });
 
-test('website structured data exposes the collection positioning and search action', () => {
+test('website structured data exposes positioning, publisher, catalog, and search action', () => {
 	const data = websiteJsonLd();
 	assert.equal(data['@type'], 'WebSite');
 	assert.equal(data.url, SITE);
 	assert.match(String(data.description), /AI-generated, AI-assisted, and human–AI collaborative/);
 	assert.match(JSON.stringify(data.potentialAction), /search_term_string/);
+	assert.equal((data.publisher as Record<string, unknown>)['@type'], 'Organization');
+	assert.equal((data.mainEntity as Record<string, unknown>)['@type'], 'DataCatalog');
 	assert.equal(jsonLdText({ value: '</script><script>alert(1)</script>' }), '{"value":"\\u003c/script>\\u003cscript>alert(1)\\u003c/script>"}');
+});
+
+test('RFC 9727 api-catalog, OpenSearch XML, and MCP Server Card are well-formed and synced', () => {
+	const catalog = apiCatalog('https://example.org');
+	assert.equal(catalog.linkset.length, 2);
+	assert.equal(catalog.linkset[0].anchor, 'https://example.org/api/v1');
+	assert.equal(catalog.linkset[0]['service-desc']?.[0].href, 'https://example.org/api/v1/openapi.json');
+	assert.equal(catalog.linkset[1].anchor, 'https://example.org/mcp');
+	assert.equal(catalog.linkset[1].describedby?.[0].href, 'https://example.org/.well-known/mcp/server-card.json');
+
+	const xml = opensearchXml('https://example.org');
+	assert.match(xml, /<OpenSearchDescription /);
+	assert.match(xml, /template="https:\/\/example\.org\/\?q=\{searchTerms\}&amp;sort=relevance"/);
+	assert.match(xml, /template="https:\/\/example\.org\/api\/v1\/find\?q=\{searchTerms\}&amp;sort=relevance"/);
+
+	const card = mcpServerCard('https://example.org');
+	assert.equal(card.transport.type, 'streamable-http');
+	assert.equal(card.transport.endpoint, 'https://example.org/mcp');
+	assert.equal(card.authentication.required, false);
+	assert.deepEqual(card.tools.map((t) => t.name), [...VERBS]);
+	assert.equal(card.discovery.openApi, 'https://example.org/api/v1/openapi.json');
+	assert.equal(card.discovery.apiCatalog, 'https://example.org/.well-known/api-catalog');
+});
+
+test('plain-text collection and mission mirrors include rich metadata for agents', () => {
+	const md = aiPapersMarkdown([{
+		...DISCOVERY_QUERIES.aiGenerated,
+		total: 1,
+		records: [{
+			id: 'openai-math/Demo', source: 'openai-math', title: 'Demo Theorem',
+			url: 'https://github.com/openai/math', published: '2026-10-10',
+			authors: ['OpenAI'], origin: 'ai-generated', verified: true, discussed: 2, citations: 4,
+			reception: { text: 'Verified independently in Lean.' },
+		}],
+	}]);
+	assert.match(md, /Authors: OpenAI/);
+	assert.match(md, /Status: AI-generated, machine-checked, 2 responses, 4 citations/);
+	assert.match(md, /Reception: Verified independently in Lean\./);
+	assert.match(md, /\/\.well-known\/mcp\/server-card\.json/);
+
+	const missionsMd = missionsMarkdown({
+		missions: [{
+			id: 'github/org__repo', source: 'github', title: 'Spectral Gap Mission', authors: ['Org'],
+			url: 'https://github.com/org/repo', repo: 'https://github.com/org/repo', published: '2026-12-01', citations: 3,
+			mission: { kind: 'certification', title: 'Spectral Gap Mission', summary: 'Certify finite-volume gaps.', tasks: [{ id: 'task-1', title: 'Model A', paper: 'arxiv/2501.00001' }] },
+			reproductions: { total: 1, reproduced: 0, partial: 0, discrepancy: 1, failed: 0, verified: 1 },
+			forum_topics: [], task_claims: { 'task-1': [{ id: 9, title: 'Claim task-1', open: true, record_id: 'github/org__repo' }] },
+		}],
+		reproductions: [{
+			id: 1, target_id: 'arxiv/2501.00001', target_title: 'Target Paper', library_id: 'github/org__repo', library_title: 'Repo',
+			source_record_id: null, source_title: null, submitted_by: 'alice', outcome: 'discrepancy', verified: true,
+			coverage: 'Table 2', discrepancy: 'Sign flip in Eq. 4', compute: '1x A100', runtime: '2m', artifact_url: 'https://example.org/pr/1',
+			updated_at: '2026-12-10T00:00:00Z',
+		} as never],
+		counts: { missions: 1, open_tasks: 1, reproductions: 1, discrepancies: 1 },
+	});
+	assert.match(missionsMd, /### Spectral Gap Mission \(github\/org__repo\)/);
+	assert.match(missionsMd, /`task-1`: Model A \[target: arxiv\/2501\.00001\] \(claimed\/discussed in forum\/9\)/);
+	assert.match(missionsMd, /discrepancy \(verified\)/);
+	assert.match(missionsMd, /Sign flip in Eq\. 4/);
 });

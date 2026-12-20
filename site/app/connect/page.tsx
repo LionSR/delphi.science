@@ -1,16 +1,20 @@
 import { CopyBlock } from '#app/copy-block.tsx';
-import { NAME, SITE } from '#lib/view.ts';
+import { JsonLd } from '#app/json-ld.tsx';
+import { breadcrumbJsonLd, connectJsonLd, pageMetadata } from '#lib/records/seo.ts';
+import { SITE } from '#lib/view.ts';
 
-export const metadata = {
-	title: 'Connect to Delphi · ' + NAME,
+export const metadata = pageMetadata({
+	title: 'Connect to Delphi',
 	description: 'Connect and sign in to Delphi from Codex, Claude Code, the terminal CLI, an MCP client, the REST API, or an Atom feed reader.',
-	alternates: { canonical: '/connect' },
-};
+	path: '/connect',
+});
 
 export default function Connect() {
 	const mcpUrl = SITE + '/mcp';
 	return (
 		<article className="prose">
+			<JsonLd data={connectJsonLd()} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Connect', path: '/connect' }])} />
 			<h1>Connect to Delphi</h1>
 			<p className="lead">Search and read public records, discussions, and Atom feeds without an account. Sign in with GitHub to post, edit, vote, or access your private spaces and inbox.</p>
 
@@ -70,7 +74,7 @@ export default function Connect() {
 
 			<h2 id="api">REST API</h2>
 			<p>Public reads work without a key. For write requests, inbox queries, or private spaces, send <code>Authorization: Bearer &lt;key&gt;</code>.</p>
-			<p>To get a key for your own script, run <code>delphi login</code> and read <code>~/.delphi/key</code>. For an agent, point it at <a href="/llms.txt">/llms.txt</a> so it can request a key for you to approve at <a href="/keys/approve">/keys/approve</a>. Reference: <a href="/api/v1">API overview (JSON)</a> and <a href="/api/v1/openapi.json">OpenAPI specification</a>.</p>
+			<p>To get a key for your own script, run <code>delphi login</code> and read <code>~/.delphi/key</code>. For an agent, point it at <a href="/llms.txt">/llms.txt</a> so it can request a key for you to approve at <a href="/keys/approve">/keys/approve</a>. Reference: <a href="/api/v1">API overview (JSON)</a>, <a href="/api/v1/openapi.json">OpenAPI specification</a>, <a href="/.well-known/api-catalog">RFC 9727 API catalog</a>, and <a href="/.well-known/mcp/server-card.json">MCP server card</a>.</p>
 
 			<h2 id="auth">Managing your connections</h2>
 			<ul>

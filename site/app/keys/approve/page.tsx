@@ -5,6 +5,7 @@ import { approve, deny } from '#app/actions.ts';
 import { signedIn } from '#lib/accounts/session.ts';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Approve connection', robots: { index: false, follow: false } };
 
 export default async function Approve({ searchParams }: { searchParams: Promise<{ code?: string; notice?: string }> }) {
 	const { code = '', notice } = await searchParams;

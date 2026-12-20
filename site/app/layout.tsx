@@ -14,11 +14,11 @@ import './globals.css';
 
 export const metadata = {
 	metadataBase: new URL(SITE),
-	title: `${NAME} — AI & human–AI paper discovery`,
+	title: { default: `${NAME} — AI & human–AI paper discovery`, template: `%s · ${NAME}` },
 	description: DESCRIPTION,
 	keywords: DISCOVERY_KEYWORDS,
-	openGraph: { type: 'website', siteName: NAME, title: `${NAME} — AI & human–AI paper discovery`, description: DESCRIPTION },
-	twitter: { card: 'summary', title: `${NAME} — AI & human–AI paper discovery`, description: DESCRIPTION },
+	openGraph: { type: 'website', siteName: NAME, title: `${NAME} — AI & human–AI paper discovery`, description: DESCRIPTION, url: '/' },
+	twitter: { card: 'summary_large_image', title: `${NAME} — AI & human–AI paper discovery`, description: DESCRIPTION },
 };
 
 // Titles and abstracts use inline TeX ($…$); GitHub's $`…`$ is rewritten to $…$ before rendering.
@@ -36,9 +36,12 @@ export default async function Layout({ children }: { children: ReactNode }) {
 	return (
 		<html lang="en">
 			<head>
+				<link rel="search" type="application/opensearchdescription+xml" title={NAME} href="/opensearch.xml" />
 				<link rel="alternate" type="application/json" href="/api/v1" />
 				<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
 				<link rel="alternate" type="text/plain" href="/llms-full.txt" title="llms-full.txt" />
+				<link rel="api-catalog" type="application/linkset+json" href="/.well-known/api-catalog" />
+				<link rel="describedby" type="application/openapi+json" href="/api/v1/openapi.json" title="OpenAPI 3.1" />
 				<JsonLd data={websiteJsonLd()} />
 			</head>
 			<body>

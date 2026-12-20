@@ -1,9 +1,14 @@
 // /privacy: what personal data the site keeps, why, who receives it, for how long, and how to remove it.
 import { OPERATOR } from '#lib/contact.ts';
+import { pageMetadata } from '#lib/records/seo.ts';
 import { NAME } from '#lib/view.ts';
 import { Mail } from '#app/mail.tsx';
 
-export const metadata = { title: `Privacy · ${NAME}`, description: `Privacy policy for ${NAME}: data collection, processors, retention periods, and removal requests.` };
+export const metadata = pageMetadata({
+	title: 'Privacy',
+	description: `Privacy policy for ${NAME}: data collection, processors, retention periods, and removal requests.`,
+	path: '/privacy',
+});
 
 const CHANGED = '22 November 2026';
 

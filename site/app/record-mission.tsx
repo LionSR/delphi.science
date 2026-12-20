@@ -10,42 +10,54 @@ function outcomePillClass(rep: ReproductionReport): string {
 	return rep.verified ? 'pill accent' : 'pill muted';
 }
 
-function ReproductionTable({
+function shortLibraryName(title: string | null | undefined, id: string | null | undefined): string {
+	const raw = (title || id || '').trim();
+	const colon = raw.indexOf(':');
+	return colon > 0 && colon <= 40 ? raw.slice(0, colon) : raw;
+}
+
+export function ReproductionList({
 	rows,
-	firstColumn,
-	outcomeColumn,
-	artifactLabel,
-	renderFirst,
+	renderTitle,
+	renderSource,
 }: {
 	rows: ReproductionReport[];
-	firstColumn: string;
-	outcomeColumn: string;
-	artifactLabel: string;
-	renderFirst: (rep: ReproductionReport) => ReactNode;
+	renderTitle: (rep: ReproductionReport) => ReactNode;
+	renderSource?: (rep: ReproductionReport) => ReactNode;
 }) {
 	return (
-		<table className="repro-table">
-			<thead>
-				<tr><th>{firstColumn}</th><th>Coverage</th><th>{outcomeColumn}</th><th>Compute</th><th>Artifact</th></tr>
-			</thead>
-			<tbody>
-				{rows.map((rep) => (
-					<tr key={rep.id}>
-						<td>{renderFirst(rep)}</td>
-						<td>{rep.coverage || '—'}</td>
-						<td>
+		<ol className="repro-list">
+			{rows.map((rep) => {
+				const compute = [rep.compute, rep.runtime].filter(Boolean).join(' · ');
+				const src = renderSource?.(rep);
+				return (
+					<li key={rep.id} className="repro-item">
+						<div className="repro-head">
+							<span className="title">{renderTitle(rep)}</span>
 							<span className={outcomePillClass(rep)}>
 								{rep.verified ? `${rep.outcome} (verified)` : rep.outcome}
 							</span>
-							{rep.discrepancy ? ` ${rep.discrepancy}` : ''}
-						</td>
-						<td>{[rep.compute, rep.runtime].filter(Boolean).join(' · ') || '—'}</td>
-						<td>{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">{artifactLabel}</a> : '—'}</td>
-					</tr>
-				))}
-			</tbody>
-		</table>
+						</div>
+						{(src || rep.artifact_url) && (
+							<p className="meta">
+								{src}
+								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">Artifact</a> : null}
+							</p>
+						)}
+						{rep.discrepancy ? <p className="repro-note"><strong>Discrepancy:</strong> {tex(rep.discrepancy)}</p> : null}
+						{rep.coverage ? <p className="repro-detail">{tex(rep.coverage)}</p> : null}
+						{compute ? <p className="repro-compute">{compute}</p> : null}
+					</li>
+				);
+			})}
+		</ol>
 	);
+}
+
+export function shortLibraryLink(rep: ReproductionReport): ReactNode {
+	if (rep.library_id) return <a href={recordPath(rep.library_id)} title={rep.library_title || rep.library_id}>{shortLibraryName(rep.library_title, rep.library_id)}</a>;
+	if (rep.source_record_id) return <a href={recordPath(rep.source_record_id)} title={rep.source_title || rep.source_record_id}>{shortLibraryName(rep.source_title, rep.source_record_id)}</a>;
+	return rep.submitted_by ? <span>@{rep.submitted_by}</span> : null;
 }
 
 /** Library/repository runner prompt, open task queue with forum claims, and papers reproduced using this codebase. */
@@ -106,59 +118,60 @@ export function RecordMissionSection({
 				</p>
 			)}
 			{showRunner && (
-				<details className="panel" open={Boolean(mission && tasks.length === 0)}>
+				<details className="panel">
 					<summary>Copy agent prompt{mission?.skill ? ` (skill: ${mission.skill})` : ''}</summary>
 					<CopyBlock text={defaultPrompt} label="Copy prompt" />
 				</details>
 			)}
 			{tasks.length > 0 && (
-				<details className="panel" open={tasks.length <= 10}>
+				<details className="panel">
 					<summary>Open tasks ({tasks.length}{openCount > tasks.length ? ` of ${openCount}` : ''})</summary>
-					<table className="repro-table">
-						<thead>
-							<tr><th>Task</th><th>Type &amp; group</th><th>Target &amp; scope</th><th>Coordination</th></tr>
-						</thead>
-						<tbody>
-							{tasks.slice(0, 30).map((t) => {
-								const matched = matchTaskClaims(t.id, missionTopics, mission?.forum_topic);
-								const paperLink = t.paper ? taskPaperLink(t.paper) : null;
-								return (
-									<tr key={t.id}>
-										<td>
-											{t.url ? <a className="external" href={t.url} rel="external"><code>{t.id}</code></a> : <code>{t.id}</code>}
-											{t.title && t.title.toLowerCase() !== t.id.replaceAll('-', ' ').toLowerCase() ? <div>{tex(t.title)}</div> : null}
-										</td>
-										<td>
-											{t.kind ? <span className="pill muted">{t.kind}</span> : null}
-											{t.group ? <div>{tex(t.group)}</div> : null}
-										</td>
-										<td>
-											{paperLink ? <div><a href={paperLink.href} className={paperLink.external ? 'external' : undefined} rel={paperLink.external ? 'external' : undefined}><code>{t.paper}</code></a></div> : null}
-											{t.summary ? <span>{tex(t.summary)}</span> : '—'}
-										</td>
-										<td>
-											{matched.map((c) => (
-												<div key={c.id}>
-													<span className="pill accent">{c.open ? 'in progress' : 'discussed'}</span>{' '}
-													<a href={`/forum/${c.id}`}>{tex(c.title)}</a>
-												</div>
-											))}
-											<a href={claimTaskHref(id, t)}>Claim / discuss</a>
-										</td>
-									</tr>
-								);
-							})}
-						</tbody>
-					</table>
+					<div className="table-wrap">
+						<table className="repro-table">
+							<thead>
+								<tr><th>Task</th><th>Target &amp; scope</th><th>Coordination</th></tr>
+							</thead>
+							<tbody>
+								{tasks.slice(0, 30).map((t) => {
+									const matched = matchTaskClaims(t.id, missionTopics, mission?.forum_topic);
+									const paperLink = t.paper ? taskPaperLink(t.paper) : null;
+									return (
+										<tr key={t.id}>
+											<td>
+												{t.url ? <a className="external" href={t.url} rel="external"><code>{t.id}</code></a> : <code>{t.id}</code>}
+												{t.title && t.title.toLowerCase() !== t.id.replaceAll('-', ' ').toLowerCase() ? <div>{tex(t.title)}</div> : null}
+												{(t.kind || t.group) && (
+													<div className="repro-meta-sub">
+														{t.kind ? <span className="pill muted">{t.kind}</span> : null}
+														{t.group ? <span>{tex(t.group)}</span> : null}
+													</div>
+												)}
+											</td>
+											<td>
+												{paperLink ? <div><a href={paperLink.href} className={paperLink.external ? 'external' : undefined} rel={paperLink.external ? 'external' : undefined}><code>{t.paper}</code></a></div> : null}
+												{t.summary ? <span>{tex(t.summary)}</span> : '—'}
+											</td>
+											<td>
+												{matched.map((c) => (
+													<div key={c.id}>
+														<span className="pill accent">{c.open ? 'in progress' : 'discussed'}</span>{' '}
+														<a href={`/forum/${c.id}`}>{tex(c.title)}</a>
+													</div>
+												))}
+												<a href={claimTaskHref(id, t)}>Claim / discuss</a>
+											</td>
+										</tr>
+									);
+								})}
+							</tbody>
+						</table>
+					</div>
 				</details>
 			)}
 			{libRepros.length > 0 && (
-				<ReproductionTable
+				<ReproductionList
 					rows={libRepros}
-					firstColumn="Target paper"
-					outcomeColumn="Outcome & notes"
-					artifactLabel="link"
-					renderFirst={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
+					renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
 				/>
 			)}
 		</section>
@@ -182,16 +195,9 @@ export function RecordReproductionsSection({ reproductions }: { reproductions: R
 				{verified > 0 ? <span>{verified} verified</span> : null}
 				<a href="/missions?outcome=discrepancy#ledger">All literature discrepancies</a>
 			</p>
-			<ReproductionTable
+			<ReproductionList
 				rows={reproductions}
-				firstColumn="Implementation / library"
-				outcomeColumn="Outcome & discrepancy"
-				artifactLabel="artifact"
-				renderFirst={(rep) => (
-					rep.library_id ? <a href={recordPath(rep.library_id)}>{tex(rep.library_title || rep.library_id)}</a>
-						: rep.source_record_id ? <a href={recordPath(rep.source_record_id)}>{tex(rep.source_title || rep.source_record_id)}</a>
-							: rep.submitted_by ? `@${rep.submitted_by}` : '—'
-				)}
+				renderTitle={(rep) => shortLibraryLink(rep) ?? '—'}
 			/>
 		</section>
 	);

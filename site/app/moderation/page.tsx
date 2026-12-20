@@ -1,6 +1,10 @@
-import { NAME } from '#lib/view.ts';
+import { pageMetadata } from '#lib/records/seo.ts';
 
-export const metadata = { title: `Quality and moderation · ${NAME}` };
+export const metadata = pageMetadata({
+	title: 'Quality and moderation',
+	description: 'How automated quality screening checks submissions, forum topics, answers, reviews, and vote notes on Delphi.science.',
+	path: '/moderation',
+});
 
 export default function Moderation() {
 	return (

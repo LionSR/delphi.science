@@ -17,11 +17,11 @@ export const migrations = (dir: string) => readdirSync(dir).filter((f) => f.ends
 const BUILD = '../dist/index.json';
 
 /** Supavisor transaction mode deadlocks on postgres.js TCP pipelining (default max_pipeline: 100).
- *  Setting max_pipeline: 1 disables pipelining per socket while keeping a small pool for Promise.all queries. */
+ *  In postgres.js (connection.js: sent.length < max_pipeline), 0 strictly disables pipelining (1 still sends 2 in flight). */
 export const postgresOptions = (env = process.env) => ({
 	prepare: false,
 	max: env.VERCEL ? 4 : 5,
-	max_pipeline: 1,
+	max_pipeline: 0,
 	connect_timeout: 10,
 	idle_timeout: 20,
 	max_lifetime: 60 * 10,

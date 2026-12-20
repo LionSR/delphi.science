@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { JsonLd } from '#app/json-ld.tsx';
 import { authorKey, authorPath } from '#lib/records/authors.ts';
 import { publicAuthorProfile, publicAuthorProfileWithSources, publicOrganizationProfile } from '#lib/records/public.ts';
+import { authorProfileJsonLd, breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
@@ -10,25 +12,33 @@ import { OrganizationView } from './organization-profile.tsx';
 export const dynamic = 'force-dynamic';
 type Context = {
 	params: Promise<{ name: string }>;
-	searchParams: Promise<{ source?: string | string[]; sort?: string | string[]; page?: string | string[] }>;
+	searchParams: Promise<{ source?: string | string[]; sort?: string | string[]; self?: string | string[]; page?: string | string[] }>;
 };
 
 export async function generateMetadata({ params, searchParams }: Context): Promise<Metadata> {
 	const [{ name }, query] = await Promise.all([params, searchParams]);
+	const sort = one(query.sort);
+	const page = pageParam(one(query.page));
 	const organization = await publicOrganizationProfile(authorKey(name));
-	if (organization) return {
-		title: `${organization.name} — Research organization`,
-		description: `${organization.name}: ${n(organization.workCount)} indexed works, ${n(organization.citations)} independent citations, and ${n(organization.citedAuthorCount)} cited authors in Delphi’s open citation graph.`,
-		alternates: { canonical: authorPath(organization.key) },
-	};
-	const person = await publicAuthorProfile(authorKey(name), one(query.source));
+	if (organization) return pageMetadata({
+		title: organization.name,
+		description: `${organization.name}: ${n(organization.workCount)} works, ${n(organization.citations)} citations, ${n(organization.citedAuthorCount)} cited authors.`,
+		path: authorPath(organization.key),
+		type: 'profile',
+		noIndex: Boolean(sort && sort !== 'newest') || page > 1,
+	});
+	const citingSource = one(query.source);
+	const includeSelf = one(query.self) === '1';
+	const person = await publicAuthorProfile(authorKey(name), citingSource, includeSelf);
 	if (!person) return {};
-	const citingSource = one(query.source) ? source(one(query.source)).name : 'indexed AI research';
-	return {
-		title: `${person.name} — AI citation profile`,
-		description: `${person.name}: ${n(person.citations)} independent citations from ${citingSource}, h-index ${person.hIndex}, across ${person.workCount} cited works.`,
-		alternates: { canonical: authorPath(person.key, one(query.source)) },
-	};
+	const sourceLabel = citingSource ? source(citingSource).name : 'indexed AI research';
+	return pageMetadata({
+		title: person.name,
+		description: `${person.name}: ${n(person.citations)} citations from ${sourceLabel}, h-index ${person.hIndex}, across ${person.workCount} works.`,
+		path: authorPath(person.key),
+		type: 'profile',
+		noIndex: Boolean(citingSource || includeSelf || (sort && sort !== 'cited') || page > 1),
+	});
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
@@ -44,7 +54,7 @@ function CitationChart({ monthly }: { monthly: Record<string, number> }) {
 		})
 		.filter((x): x is NonNullable<typeof x> => x !== null)
 		.sort((a, b) => a.idx - b.idx);
-	if (!parsed.length) return <p className="count">The independent AI citations to these works do not have citation dates yet.</p>;
+	if (!parsed.length) return null;
 
 	const lastIdx = parsed.at(-1)!.idx;
 	const firstIdx = Math.max(parsed[0].idx, lastIdx - 11);
@@ -65,7 +75,7 @@ function CitationChart({ monthly }: { monthly: Record<string, number> }) {
 	const max = Math.max(...months.map((item) => item.count), 1);
 	return (
 		<figure className="citation-chart">
-			<ul className="citation-bars" aria-label="Independent AI citations by month">
+			<ul className="citation-bars" aria-label="Citations by month">
 				{months.map((item) => (
 					<li key={item.ym} title={`${item.fullLabel}: ${n(item.count)} ${item.count === 1 ? 'citation' : 'citations'}`}>
 						<span className={`citation-bar-value${item.count ? '' : ' is-zero'}`}>{n(item.count)}</span>
@@ -77,8 +87,7 @@ function CitationChart({ monthly }: { monthly: Record<string, number> }) {
 				))}
 			</ul>
 			<figcaption>
-				Independent AI citations by citing work’s publication month
-				{earlierCount > 0 ? ` (last ${months.length} months; ${n(earlierCount)} earlier).` : '.'}
+				Citations by month{earlierCount > 0 ? ` (${n(earlierCount)} earlier)` : ''}
 			</figcaption>
 		</figure>
 	);
@@ -90,11 +99,11 @@ export default async function Author({ params, searchParams }: Context) {
 	const organization = await publicOrganizationProfile(key);
 	if (organization) return <OrganizationView profile={organization} requestedSort={one(query.sort)} requestedPage={pageParam(one(query.page))} />;
 	const citingSource = one(query.source);
-	const bundle = await publicAuthorProfileWithSources(key, citingSource);
+	const includeSelf = one(query.self) === '1';
+	const bundle = await publicAuthorProfileWithSources(key, citingSource, includeSelf);
 	if (!bundle) notFound();
 	const { profile: person, allCitingSources } = bundle;
 	const { sort, page, pages, shown } = sortAndPageWorks(person.works, one(query.sort), 'cited', pageParam(one(query.page)));
-	const path = authorPath(person.key, citingSource);
 	const activeTag = citingSource ? source(citingSource) : null;
 	const impactSources = Object.entries(allCitingSources).sort((a, b) => b[1] - a[1]);
 	const initials = person.name.split(/\s+/).filter((part) => /[\p{L}\p{N}]/u.test(part));
@@ -103,22 +112,27 @@ export default async function Author({ params, searchParams }: Context) {
 
 	return (
 		<article className="author-profile">
+			<JsonLd data={authorProfileJsonLd(person)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }, { name: person.name, path: authorPath(person.key) }])} />
 			<AuthorBreadcrumbs name={person.name} citingSource={citingSource} />
 			<header className="author-header">
 				<div className="author-avatar" aria-hidden="true">{avatar}</div>
 				<div>
-					<p className="author-kicker">AI citation profile</p>
 					<h1>{person.name}</h1>
-					<p className="lead">
-						{n(person.citations)} independent {person.citations === 1 ? 'citation' : 'citations'} from {activeTag?.name ?? 'indexed AI research'} across {n(person.workCount)} {person.workCount === 1 ? 'work' : 'works'}.
-					</p>
+					{(activeTag || includeSelf) && (
+						<p className="lead">
+							{[activeTag ? `Cited by ${activeTag.name}` : '', includeSelf ? 'Including self-citations' : ''].filter(Boolean).join(' · ')}
+						</p>
+					)}
 				</div>
 			</header>
 
 			<section aria-labelledby="impact-heading">
 				<div className="author-section-heading">
-					<h2 id="impact-heading">Citation metrics</h2>
-					<span className="count">All time</span>
+					<h2 id="impact-heading">Citations</h2>
+					<a className="count" href={authorPath(person.key, citingSource, !includeSelf)}>
+						{includeSelf ? 'Exclude self-citations' : 'Include self-citations'}
+					</a>
 				</div>
 				<dl className="author-metrics">
 					<div><dt>Citations</dt><dd>{n(person.citations)}</dd></div>
@@ -127,10 +141,10 @@ export default async function Author({ params, searchParams }: Context) {
 					<div><dt>Cited works</dt><dd>{n(person.workCount)}</dd></div>
 				</dl>
 				<CitationChart monthly={person.monthly} />
-				<nav className="author-source-filter" aria-label="Filter profile by citing source">
-					<a className="pill" href={authorPath(person.key)} aria-current={!citingSource ? 'page' : undefined}>All AI sources</a>
+				<nav className="author-source-filter" aria-label="Filter by citing source">
+					<a className="pill" href={authorPath(person.key, '', includeSelf)} aria-current={!citingSource ? 'page' : undefined}>All sources</a>
 					{impactSources.map(([src, count]) => (
-						<a className="pill" href={authorPath(person.key, src)} aria-current={citingSource === src ? 'page' : undefined} key={src}>
+						<a className="pill" href={authorPath(person.key, src, includeSelf)} aria-current={citingSource === src ? 'page' : undefined} key={src}>
 							{source(src).name} <span className="n">{n(count)}</span>
 						</a>
 					))}
@@ -143,8 +157,8 @@ export default async function Author({ params, searchParams }: Context) {
 					<ul>
 						{person.coauthors.slice(0, 12).map((coauthor) => (
 							<li key={coauthor.key}>
-								<a href={authorPath(coauthor.key, citingSource)}>{coauthor.name}</a>
-								<span className="n"> {n(coauthor.works)} shared {coauthor.works === 1 ? 'work' : 'works'}</span>
+								<a href={authorPath(coauthor.key, citingSource, includeSelf)}>{coauthor.name}</a>
+								<span className="n"> ({n(coauthor.works)})</span>
 							</li>
 						))}
 					</ul>
@@ -153,11 +167,8 @@ export default async function Author({ params, searchParams }: Context) {
 
 			<section aria-labelledby="publications-heading">
 				<div className="author-section-heading publications-heading">
-					<div>
-						<h2 id="publications-heading">Cited publications</h2>
-						<p className="count">Works cited by {activeTag?.name ?? 'AI research sources'}.</p>
-					</div>
-					<PublicationSortForm action={path.split('?')[0]} id="publication-sort" sort={sort} citingSource={citingSource} />
+					<h2 id="publications-heading">Publications</h2>
+					<PublicationSortForm action={authorPath(person.key)} id="publication-sort" sort={sort} citingSource={citingSource} includeSelf={includeSelf} />
 				</div>
 				<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1}>
 					{shown.map((work) => (
@@ -166,8 +177,8 @@ export default async function Author({ params, searchParams }: Context) {
 							work={work}
 							impact={(
 								<p className="author-work-impact">
-									<a className="cite-metric" href={`${recordPath(work.id)}#citations`} aria-label={`${work.citations} independent AI citations to ${work.title}`}>
-										Cited by <strong>{n(work.citations)}</strong> AI {work.citations === 1 ? 'work' : 'works'}
+									<a className="cite-metric" href={`${recordPath(work.id)}#citations`} aria-label={`${work.citations} citations to ${work.title}`}>
+										Cited by <strong>{n(work.citations)}</strong>
 									</a>
 									<span className="author-source-line">
 										{Object.entries(work.citingSources).sort((a, b) => b[1] - a[1]).map(([src, count]) => <span key={src}>{source(src).name} <span className="n">{n(count)}</span></span>)}
@@ -177,9 +188,8 @@ export default async function Author({ params, searchParams }: Context) {
 						/>
 					))}
 				</ol>
-				<Pager page={page} pages={pages} path={authorPath(person.key)} params={{ source: citingSource, sort }} />
+				<Pager page={page} pages={pages} path={authorPath(person.key)} params={{ source: citingSource, sort, self: includeSelf ? '1' : '' }} />
 			</section>
-			<p className="count author-method">Profiles group exact normalized bylines; different initials or name forms remain separate. Metrics count each eligible, independent AI citing work once, even when it has multiple citation relations to the same publication.</p>
 		</article>
 	);
 }

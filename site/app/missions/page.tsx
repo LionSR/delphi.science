@@ -1,16 +1,32 @@
 // /missions: open reproduction, certification, and formalization queues plus the cross-literature discrepancy ledger.
+import type { Metadata } from 'next';
 import { db } from '#lib/db.ts';
 import { CopyBlock } from '#app/copy-block.tsx';
+import { JsonLd } from '#app/json-ld.tsx';
+import { ReproductionList, shortLibraryLink } from '#app/record-mission.tsx';
 import { claimTaskHref, listMissions, MISSION_KINDS, taskPaperLink, type MissionListing } from '#lib/records/missions.ts';
 import { REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
+import { breadcrumbJsonLd, missionsJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { NAME, recordPath, SITE, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata = {
-	title: `Missions & reproductions · ${NAME}`,
-	description: `Open numerical reproduction queues, spectral-gap certification targets, and reported literature discrepancies on ${NAME}.`,
-};
+type MissionParams = Promise<{ kind?: string; outcome?: string; library?: string }>;
+
+export async function generateMetadata({ searchParams }: { searchParams: MissionParams }): Promise<Metadata> {
+	const { kind, outcome, library } = await searchParams;
+	const filtered = Boolean((kind && kind !== 'all') || (outcome && outcome !== 'all') || library);
+	return pageMetadata({
+		title: 'Missions & reproductions',
+		description: `Open numerical reproduction queues, spectral-gap certification targets, and reported literature discrepancies on ${NAME}.`,
+		path: '/missions',
+		alternates: {
+			'text/plain': '/missions.txt',
+			'application/json': '/api/v1/missions',
+		},
+		noIndex: filtered,
+	});
+}
 
 function defaultMissionPrompt(m: MissionListing): string {
 	const ms = m.mission;
@@ -53,6 +69,8 @@ export default async function MissionsPage({
 
 	return (
 		<article>
+			<JsonLd data={missionsJsonLd(data)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Missions & reproductions', path: '/missions' }])} />
 			<h1>Missions &amp; reproductions</h1>
 			<p className="lead">
 				Open numerical reproduction queues, computer-certified proof challenges, and reported literature discrepancies.
@@ -66,6 +84,7 @@ export default async function MissionsPage({
 				<a href="/?q=is%3Amission">Search <code>is:mission</code></a>
 				<a href="/?q=is%3Areproduced">Search <code>is:reproduced</code></a>
 				<a href="/?q=is%3Adiscrepancy">Search <code>is:discrepancy</code></a>
+				<a href="/missions.txt" rel="alternate" type="text/plain">Plain text</a>
 				<a href="/api/v1/missions">JSON API</a>
 			</p>
 
@@ -129,54 +148,58 @@ export default async function MissionsPage({
 								</details>
 
 								{tasks.length > 0 && (
-									<details className="panel" open={tasks.length <= 12}>
+									<details className="panel">
 										<summary>Open tasks ({tasks.length}{openCount > tasks.length ? ` of ${openCount}` : ''})</summary>
-										<table className="repro-table">
-											<thead>
-												<tr><th>Task</th><th>Type &amp; group</th><th>Target &amp; scope</th><th>Coordination</th></tr>
-											</thead>
-											<tbody>
-												{tasks.slice(0, 30).map((t) => {
-													const tClaims = m.task_claims[t.id] ?? [];
-													return (
-														<tr key={t.id}>
-															<td>
-																{t.url ? <a className="external" href={t.url} rel="external"><code>{t.id}</code></a> : <code>{t.id}</code>}
-																{t.title && t.title.toLowerCase() !== t.id.replaceAll('-', ' ').toLowerCase() ? <div>{tex(t.title)}</div> : null}
-															</td>
-															<td>
-																{t.kind ? <span className="pill muted">{t.kind}</span> : null}
-																{t.group ? <div>{tex(t.group)}</div> : null}
-															</td>
-															<td>
-																{t.paper ? (() => {
-																	const link = taskPaperLink(t.paper);
-																	return (
-																		<div>
-																			<a href={link.href} className={link.external ? 'external' : undefined} rel={link.external ? 'external' : undefined}><code>{t.paper}</code></a>
+										<div className="table-wrap">
+											<table className="repro-table">
+												<thead>
+													<tr><th>Task</th><th>Target &amp; scope</th><th>Coordination</th></tr>
+												</thead>
+												<tbody>
+													{tasks.slice(0, 30).map((t) => {
+														const tClaims = m.task_claims[t.id] ?? [];
+														return (
+															<tr key={t.id}>
+																<td>
+																	{t.url ? <a className="external" href={t.url} rel="external"><code>{t.id}</code></a> : <code>{t.id}</code>}
+																	{t.title && t.title.toLowerCase() !== t.id.replaceAll('-', ' ').toLowerCase() ? <div>{tex(t.title)}</div> : null}
+																	{(t.kind || t.group) && (
+																		<div className="repro-meta-sub">
+																			{t.kind ? <span className="pill muted">{t.kind}</span> : null}
+																			{t.group ? <span>{tex(t.group)}</span> : null}
 																		</div>
-																	);
-																})() : null}
-																{t.summary ? <span>{tex(t.summary)}</span> : '—'}
-															</td>
-															<td>
-																{tClaims.length > 0 ? (
-																	<div>
-																		{tClaims.slice(0, 2).map((c) => (
-																			<div key={c.id}>
-																				<span className="pill accent">{c.open ? 'in progress' : 'discussed'}</span>{' '}
-																				<a href={`/forum/${c.id}`}>{tex(c.title)}</a>
+																	)}
+																</td>
+																<td>
+																	{t.paper ? (() => {
+																		const link = taskPaperLink(t.paper);
+																		return (
+																			<div>
+																				<a href={link.href} className={link.external ? 'external' : undefined} rel={link.external ? 'external' : undefined}><code>{t.paper}</code></a>
 																			</div>
-																		))}
-																	</div>
-																) : null}
-																<a href={claimTaskHref(m.id, t)}>Claim / discuss</a>
-															</td>
-														</tr>
-													);
-												})}
-											</tbody>
-										</table>
+																		);
+																	})() : null}
+																	{t.summary ? <span>{tex(t.summary)}</span> : '—'}
+																</td>
+																<td>
+																	{tClaims.length > 0 ? (
+																		<div>
+																			{tClaims.slice(0, 2).map((c) => (
+																				<div key={c.id}>
+																					<span className="pill accent">{c.open ? 'in progress' : 'discussed'}</span>{' '}
+																					<a href={`/forum/${c.id}`}>{tex(c.title)}</a>
+																				</div>
+																			))}
+																		</div>
+																	) : null}
+																	<a href={claimTaskHref(m.id, t)}>Claim / discuss</a>
+																</td>
+															</tr>
+														);
+													})}
+												</tbody>
+											</table>
+										</div>
 									</details>
 								)}
 							</section>
@@ -197,32 +220,14 @@ export default async function MissionsPage({
 				{reproductions.length === 0 ? (
 					<p className="count">No reproduction reports match this filter yet.</p>
 				) : (
-					<table className="repro-table">
-						<thead>
-							<tr><th>Target paper</th><th>Library / implementation</th><th>Coverage</th><th>Outcome &amp; discrepancy</th><th>Compute</th><th>Artifact</th></tr>
-						</thead>
-						<tbody>
-							{reproductions.map((rep) => (
-								<tr key={rep.id}>
-									<td><a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a></td>
-									<td>
-										{rep.library_id ? <a href={recordPath(rep.library_id)}>{tex(rep.library_title || rep.library_id)}</a>
-											: rep.source_record_id ? <a href={recordPath(rep.source_record_id)}>{tex(rep.source_title || rep.source_record_id)}</a>
-												: rep.submitted_by ? `@${rep.submitted_by}` : '—'}
-									</td>
-									<td>{rep.coverage || '—'}</td>
-									<td>
-										<span className={rep.outcome === 'discrepancy' || rep.outcome === 'failed' ? 'pill warn' : rep.verified ? 'pill accent' : 'pill muted'}>
-											{rep.verified ? `${rep.outcome} (verified)` : rep.outcome}
-										</span>
-										{rep.discrepancy ? ` ${rep.discrepancy}` : ''}
-									</td>
-									<td>{[rep.compute, rep.runtime].filter(Boolean).join(' · ') || '—'}</td>
-									<td>{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">artifact</a> : '—'}</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
+					<details className="panel" open={validOutcome !== 'all' || Boolean(library)}>
+						<summary>{reproductions.length} reproduction {reproductions.length === 1 ? 'report' : 'reports'}</summary>
+						<ReproductionList
+							rows={reproductions}
+							renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
+							renderSource={(rep) => shortLibraryLink(rep)}
+						/>
+					</details>
 				)}
 			</section>
 		</article>

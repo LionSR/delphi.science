@@ -298,9 +298,23 @@ ol.feed .item.new { border-left: 2px solid var(--accent); padding-left: 0.7rem; 
 ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--small); font-weight: 600; color: var(--accent); border-top: 2px solid var(--accent); border-bottom: 1px solid var(--rule); }
 .badge.new-post { font-size: var(--small); }
 .choices { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; margin: 0.4rem 0; }
-.repro-table { width: 100%; border-collapse: collapse; margin: 0.6rem 0; font-size: var(--small); }
-.repro-table th, .repro-table td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.table-wrap { overflow-x: auto; max-width: 100%; }
+.repro-table { width: 100%; border-collapse: collapse; margin: 0.6rem 0; font-size: var(--small); table-layout: fixed; }
+.repro-table th, .repro-table td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--rule); vertical-align: top; overflow-wrap: break-word; }
 .repro-table th { color: var(--muted); font-weight: 600; }
+.repro-table th:first-child { width: 28%; }
+.repro-table th:last-child { width: 22%; }
+.repro-meta-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.25rem; color: var(--muted); font-size: 0.78rem; }
+.repro-list { margin: 0.4rem 0 0; }
+.repro-item { padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
+.repro-item:last-child { border-bottom: 0; padding-bottom: 0.1rem; }
+.repro-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem 0.75rem; }
+.repro-head .title { font-weight: 600; }
+.repro-head .title a { color: var(--ink); text-decoration: none; }
+.repro-head .title a:hover { color: var(--accent); text-decoration: underline; }
+.repro-note { margin: 0.35rem 0 0; font-size: var(--small); color: var(--ink); }
+.repro-detail { margin: 0.3rem 0 0; font-size: var(--small); color: var(--muted); }
+.repro-compute { margin: 0.25rem 0 0; font-size: 0.78rem; color: var(--subtle); }
 .mission-card { margin: 1.2rem 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
 .mission-card h2 { margin-top: 0; font-size: 1.15rem; }
 .proposal-form { margin-top: 0.6rem; }
@@ -309,18 +323,24 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 .breadcrumbs { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 1.2rem; color: var(--muted); font-size: var(--small); }
 .breadcrumbs a { color: var(--muted); }
 .breadcrumbs a:hover { color: var(--accent); }
-.author-controls { display: grid; grid-template-columns: minmax(12rem, 1fr) auto auto auto; align-items: end; gap: 0.65rem; margin: 1.2rem 0; padding: 0.85rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
+.author-controls { display: grid; grid-template-columns: minmax(11rem, 1fr) auto auto auto auto; align-items: end; gap: 0.65rem; margin: 1.2rem 0; padding: 0.85rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
 .author-controls > div { display: flex; flex-direction: column; gap: 0.22rem; min-width: 0; }
 .author-controls label, .author-publication-sort label { color: var(--muted); font-size: 0.78rem; font-weight: 500; }
 .author-controls :is(input, select) { width: 100%; min-height: var(--control); }
 .author-controls input { flex: none; }
 .author-controls button { min-height: var(--control); }
+.author-controls > .author-controls-toggle { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 0.45rem; }
+.author-controls-toggle input[type='checkbox'] { width: auto; min-height: auto; margin: 0; }
+.author-controls-toggle label { cursor: pointer; color: var(--ink); font-weight: 400; }
 .author-results-heading > a { margin-bottom: 0.4rem; font-size: var(--small); }
 .author-rankings { margin-top: 0; }
 .author-ranking { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.8rem 1.2rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 .author-ranking-main { min-width: 0; }
+.author-name-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.4rem; }
 .author-ranking-name { color: var(--ink); font-size: 1.06rem; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .author-ranking-name:hover { color: var(--accent); text-decoration: underline; }
+.author-tag { display: inline-block; padding: 0.05rem 0.4rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--muted); font-size: 0.7rem; font-weight: 500; line-height: 1.4; }
+.author-tag.accent { border-color: color-mix(in srgb, var(--accent) 35%, var(--rule)); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); color: var(--accent); }
 .author-source-line { display: flex; flex-wrap: wrap; gap: 0.15rem 0.7rem; margin: 0.22rem 0 0; color: var(--muted); font-size: 0.78rem; }
 .author-source-line .n, .author-coauthors .n, .author-source-filter .n { color: var(--subtle); font-variant-numeric: tabular-nums; }
 .author-source-filter .n { margin-left: 0.25rem; }
@@ -342,6 +362,7 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 .author-metrics > div { padding: 0.7rem 0.85rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
 .author-metrics dt { color: var(--muted); font-size: 0.78rem; }
 .author-metrics dd { margin: 0.05rem 0 0; font-size: 1.65rem; line-height: 1.3; font-weight: 650; font-variant-numeric: tabular-nums; }
+.author-metric-sub { display: block; margin-top: 0.1rem; color: var(--muted); font-size: 0.74rem; font-weight: 400; }
 .citation-chart { margin: 1rem 0 0; padding: 0.75rem 0.85rem 0.6rem; border: 1px solid var(--rule); border-radius: var(--radius); overflow-x: auto; }
 .citation-bars { display: flex; align-items: stretch; gap: 0.35rem; height: 10rem; margin: 0; padding: 0; list-style: none; }
 .citation-bars > li { display: grid; grid-template-rows: 1.25rem minmax(0, 1fr) 1.35rem; flex: 1; min-width: 2.1rem; text-align: center; }

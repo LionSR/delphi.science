@@ -30,7 +30,7 @@ import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
-import { recordJsonLd, recordMetadata } from '#lib/records/seo.ts';
+import { recordBreadcrumbsJsonLd, recordJsonLd, recordMetadata } from '#lib/records/seo.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +39,7 @@ const record = cache(async (id: string) => (await get(await db(), id)) as Item |
 export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 	const id = await recordId(ctx);
 	const r = await record(id);
-	return r ? recordMetadata(r, id) : {};
+	return r ? recordMetadata(r, String(r.id)) : {};
 }
 
 export default async function Record(ctx: IdParams & { searchParams: Promise<{ notice?: string; new?: string; csort?: string }> }) {
@@ -105,7 +105,15 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const tag = source(r.source);
 	return (
 		<article>
-			<JsonLd data={recordJsonLd(r, id, bylines.get(id))} />
+			<JsonLd data={recordJsonLd(r, id, bylines.get(id), { thread, asked })} />
+			<JsonLd data={recordBreadcrumbsJsonLd(r, id)} />
+			<nav className="breadcrumbs" aria-label="Breadcrumb">
+				<a href="/">Home</a>
+				<span aria-hidden="true">/</span>
+				<a href={tag.href}>{tag.name}</a>
+				<span aria-hidden="true">/</span>
+				<span aria-current="page">{id}</span>
+			</nav>
 			{notice && <p className="count">{notice}</p>}
 			<header className="record-head">
 				<h1>{tex(r.title)}</h1>
@@ -115,7 +123,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					{/* The source tag filters the index; it is not a link to the paper. */}
 					<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
 					<code>{id}</code>
-					<span>{date(r.published)}</span>
+					{r.published ? <time dateTime={String(r.published)}>{date(r.published)}</time> : null}
 					{r.subject ? <code>{String(r.subject)}</code> : null}
 					<RecordBadges record={r} repro={reproSummary} />
 					<span>{tally(Number(r.citations ?? 0) > 0 ? { ...r, citations: 0 } : r)}</span>

@@ -4,10 +4,9 @@ import { notFound } from 'next/navigation';
 import { reviewSignIn } from '#app/actions.ts';
 import { reviewLogin } from '#lib/accounts/review.ts';
 import { safeNext } from '#lib/accounts/session.ts';
-import { NAME } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: `Reviewer sign-in · ${NAME}`, robots: { index: false } };
+export const metadata = { title: 'Reviewer sign-in', robots: { index: false, follow: false } };
 
 export default async function Review({ searchParams }: { searchParams: Promise<{ next?: string; notice?: string }> }) {
 	if (!reviewLogin()) notFound();

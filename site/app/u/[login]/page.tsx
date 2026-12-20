@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { db } from '#lib/db.ts';
 import { fetchArxivAuthorPapers } from '#lib/accounts/arxiv-author.ts';
@@ -8,6 +9,9 @@ import { normalizeProfileLogin, profile, profileCounts, TABS, type Tab } from '#
 import { ProfileView, type ProfileTab } from '#lib/accounts/profile-view.ts';
 import { me } from '#lib/accounts/session.ts';
 import { savePublicName } from '#app/actions.ts';
+import { JsonLd } from '#app/json-ld.tsx';
+import { breadcrumbJsonLd, cleanSnippet, pageMetadata, userProfileJsonLd } from '#lib/records/seo.ts';
+import { NAME } from '#lib/view.ts';
 import { pageParam } from '#lib/pager.ts';
 
 export const dynamic = 'force-dynamic';
@@ -16,12 +20,24 @@ type Context = { params: Promise<{ login: string }>; searchParams: Promise<{ pag
 // Read once per request: metadata, public profile header, and owner edit form all share this row.
 const readProfile = cache(async (login: string) => ownName(await db(), login).catch(() => null));
 
-export async function generateMetadata({ params }: Context) {
+export async function generateMetadata({ params, searchParams }: Context): Promise<Metadata> {
 	try {
-		const login = normalizeProfileLogin((await params).login);
+		const [{ login: rawLogin }, { tab: rawTab, page: rawPage }] = await Promise.all([params, searchParams]);
+		const login = normalizeProfileLogin(rawLogin);
 		const row = await readProfile(login);
-		const name = row ? toPublicProfile(row).name : '';
-		return { title: `${name ? `${name} (@${login})` : `@${login}`} — Profile` };
+		const who = row ? toPublicProfile(row) : undefined;
+		const label = who?.name ? `${who.name} (@${login})` : `@${login}`;
+		const bio = who?.bio ? cleanSnippet(who.bio, 160) : '';
+		const description = bio || [who?.affiliation, `Public research activity, reviews, forum posts, and submissions by ${label} on ${NAME}.`].filter(Boolean).join(' · ');
+		const tab = typeof rawTab === 'string' ? rawTab : '';
+		const page = pageParam(Array.isArray(rawPage) ? rawPage[0] : rawPage);
+		return pageMetadata({
+			title: `${label} — Profile`,
+			description,
+			path: `/u/${encodeURIComponent(login)}`,
+			type: 'profile',
+			noIndex: Boolean(tab && tab !== 'all') || page > 1,
+		});
 	} catch {
 		return {};
 	}
@@ -67,5 +83,11 @@ export default async function Profile({ params, searchParams }: Context) {
 	const owner = viewer?.login.toLowerCase() === login.toLowerCase();
 	const papers = tab === 'papers' && who?.arxiv_id ? await fetchArxivAuthorPapers(d, who.arxiv_id) : null;
 	const editor = owner && row ? <ProfileEditor login={login} own={row} notice={notice} /> : null;
-	return <ProfileView login={login} tab={tab} page={page} counts={counts} who={who} papers={papers} connectedAgents={connectedAgents} owner={owner} editor={editor} />;
+	return (
+		<>
+			<JsonLd data={userProfileJsonLd(login, who)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: who?.name || `@${login}`, path: `/u/${encodeURIComponent(login)}` }])} />
+			<ProfileView login={login} tab={tab} page={page} counts={counts} who={who} papers={papers} connectedAgents={connectedAgents} owner={owner} editor={editor} />
+		</>
+	);
 }

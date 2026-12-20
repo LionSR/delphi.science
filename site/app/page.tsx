@@ -10,6 +10,7 @@ import { date, original, recordPath, source, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { missionIdsIn, reproductionSummaryByIds } from '#lib/records/missions.ts';
 import { recordAuthorLinks } from '#lib/records/authors.ts';
+import { homeMetadata } from '#lib/records/seo.ts';
 import { Hero } from './logo.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
@@ -29,18 +30,7 @@ type Params = Promise<{ q?: string; sort?: string; page?: string; notice?: strin
 
 // Every query has a feed: the new records that match it and the discussion about them (lib/posts/atom.ts).
 export async function generateMetadata({ searchParams }: { searchParams: Params }) {
-	const params = await searchParams;
-	const q = (params.q ?? '').trim();
-	const canonical = new URLSearchParams();
-	if (q) canonical.set('q', q);
-	if (params.sort) canonical.set('sort', params.sort);
-	if (params.page && params.page !== '1') canonical.set('page', params.page);
-	if (params.feed === 'global') canonical.set('feed', 'global');
-	return {
-		...(q ? { title: `${q.slice(0, 120)} — Research paper search`, description: `Indexed AI, human–AI, and research papers matching ${q.slice(0, 200)}.` } : {}),
-		alternates: { canonical: `/${canonical.size ? `?${canonical}` : ''}`, types: { 'application/atom+xml': `/log.atom${q ? `?q=${encodeURIComponent(q)}` : ''}` } },
-		robots: params.feed === 'mine' ? { index: false, follow: false } : { index: true, follow: true },
-	};
+	return homeMetadata(await searchParams);
 }
 
 /** A browser fetching a page ahead of a visit that may never happen: it must not count as having seen the feed. */

@@ -1,14 +1,36 @@
-// The sitemap index at /sitemap.xml and its files at /sitemap/<n>.xml, records split by id. Plain route
-// handlers, because Next.js's generateSitemaps cannot serve an index at /sitemap.xml.
+// The sitemap index at /sitemap.xml and its files at /sitemap/<n>.xml, /sitemap/forum.xml, and /sitemap/authors.xml.
+// Plain route handlers, because Next.js's generateSitemaps cannot serve a sitemap index at /sitemap.xml.
 import type { Db } from '#lib/db.ts';
 import { DOCUMENT } from '#lib/api/cache.ts';
+import { FORUM } from '#lib/posts/visibility.ts';
 import { recordPath } from '#lib/view.ts';
+import { authorPath } from './authors.ts';
+import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
+
+const AI_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
 
 export const MAX_URLS = 50_000;
-export const PAGES = ['', '/ai-papers', '/about', '/authors', '/missions', '/connect', '/prompts', '/keys']; // the site's own pages, in the first file
+export const PAGES = [
+	'',
+	'/ai-papers',
+	'/authors',
+	'/missions',
+	'/forum',
+	'/about',
+	'/connect',
+	'/prompts',
+	'/p2p',
+	'/moderation',
+	'/submit',
+	'/privacy',
+	'/terms',
+	'/support',
+]; // the site's own public pages, in the first file
 export const RECORDS_PER_FILE = MAX_URLS - 1_000; // leaves room for PAGES
 
-type Url = { loc: string; lastmod?: string };
+export type Url = { loc: string; lastmod?: string };
+
+const iso = (d: string | Date | null | undefined) => (d ? new Date(d).toISOString() : undefined);
 
 /** How many files the records need: at least one, for the site's own pages. */
 export const fileCount = (records: number) => Math.max(1, Math.ceil(records / RECORDS_PER_FILE));
@@ -22,8 +44,80 @@ export async function sitemapFiles(db: Db): Promise<number> {
 export async function sitemapFile(db: Db, site: string, n: number): Promise<Url[]> {
 	const { rows } = await db.query<{ id: string; updated_at: string | Date }>(
 		'SELECT id, updated_at FROM open_index.records ORDER BY id LIMIT $1 OFFSET $2', [RECORDS_PER_FILE, n * RECORDS_PER_FILE]);
-	const records = rows.map((r) => ({ loc: `${site}${recordPath(r.id)}`, lastmod: new Date(r.updated_at).toISOString() }));
+	const records = rows.map((r) => ({ loc: `${site}${recordPath(r.id)}`, lastmod: iso(r.updated_at) }));
 	return n === 0 ? [...PAGES.map((p) => ({ loc: `${site}${p}` })), ...records] : records;
+}
+
+/** Public forum topics only (never private spaces), ordered by id. */
+export async function sitemapForum(db: Db, site: string): Promise<Url[]> {
+	const { rows } = await db.query<{ id: number; last_at: string | Date }>(
+		'SELECT id::int, last_at FROM open_index.topics WHERE space_id = $1 ORDER BY id LIMIT $2',
+		[FORUM, MAX_URLS],
+	);
+	return rows.map((t) => ({ loc: `${site}/forum/${t.id}`, lastmod: iso(t.last_at) }));
+}
+
+/** Live author and organization profiles (every URL here resolves to 200 on /authors/<key>). */
+export async function sitemapAuthors(db: Db, site: string): Promise<Url[]> {
+	const { rows } = await db.query<{ key: string; updated_at: string | Date | null }>(
+		`SELECT key, max(updated_at) AS updated_at FROM (
+		   SELECT a.key, max(r.updated_at) AS updated_at
+		   FROM open_index.authors a
+		   LEFT JOIN open_index.record_authors ra ON ra.author_id = a.id
+		   LEFT JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
+		   WHERE a.kind IN ('organization', 'software-agent')
+		   GROUP BY a.key
+		   UNION ALL
+		   SELECT a.key, max(r.updated_at) AS updated_at
+		   FROM open_index.citations c
+		   JOIN open_index.records r ON r.id = c.cited_id AND NOT r.gone
+		   JOIN open_index.record_authors ra ON ra.record_id = r.id
+		   JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
+		   WHERE c.eligible AND NOT c.same_group AND c.citing_source = ANY($1)
+		   GROUP BY a.key
+		 ) combined
+		 GROUP BY key
+		 ORDER BY key
+		 LIMIT $2`,
+		[AI_SOURCES, MAX_URLS],
+	);
+	return rows.map((a) => ({ loc: `${site}${authorPath(a.key)}`, ...(a.updated_at ? { lastmod: iso(a.updated_at) } : {}) }));
+}
+
+/** All child sitemaps to list in /sitemap.xml, with lastmod when available. */
+export async function sitemapIndexEntries(db: Db, site: string): Promise<Url[]> {
+	const [recMeta, forumMeta, authorMeta] = await Promise.all([
+		db.query<{ n: number; lastmod: string | Date | null }>('SELECT count(*)::int AS n, max(updated_at) AS lastmod FROM open_index.records')
+			.then((r) => r.rows[0]),
+		db.query<{ n: number; lastmod: string | Date | null }>('SELECT count(*)::int AS n, max(last_at) AS lastmod FROM open_index.topics WHERE space_id = $1', [FORUM])
+			.then((r) => r.rows[0]),
+		db.query<{ has_any: boolean; lastmod: string | Date | null }>(
+			`SELECT EXISTS (
+			   SELECT 1 FROM open_index.authors WHERE kind IN ('organization', 'software-agent')
+			   UNION ALL
+			   SELECT 1 FROM open_index.citations c
+			   JOIN open_index.records r ON r.id = c.cited_id AND NOT r.gone
+			   JOIN open_index.record_authors ra ON ra.record_id = r.id
+			   JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
+			   WHERE c.eligible AND NOT c.same_group AND c.citing_source = ANY($1)
+			 ) AS has_any,
+			 (SELECT max(updated_at) FROM open_index.records WHERE NOT gone) AS lastmod`,
+			[AI_SOURCES],
+		).then((r) => r.rows[0]),
+	]);
+	const files = fileCount(Number(recMeta?.n ?? 0));
+	const recLastmod = iso(recMeta?.lastmod);
+	const entries: Url[] = Array.from({ length: files }, (_, n) => ({
+		loc: `${site}/sitemap/${n}.xml`,
+		...(recLastmod ? { lastmod: recLastmod } : {}),
+	}));
+	if (Number(forumMeta?.n ?? 0) > 0) {
+		entries.push({ loc: `${site}/sitemap/forum.xml`, ...(forumMeta?.lastmod ? { lastmod: iso(forumMeta.lastmod) } : {}) });
+	}
+	if (authorMeta?.has_any) {
+		entries.push({ loc: `${site}/sitemap/authors.xml`, ...(authorMeta?.lastmod ? { lastmod: iso(authorMeta.lastmod) } : {}) });
+	}
+	return entries;
 }
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -34,9 +128,13 @@ const entry = (tag: string, u: Url) => `<${tag}><loc>${escape(u.loc)}</loc>${u.l
 /** One sitemap file (sitemaps.org/protocol.html). */
 export const urlset = (urls: Url[]) => `${XML}<urlset ${NS}>\n${urls.map((u) => entry('url', u)).join('\n')}\n</urlset>\n`;
 
-/** The sitemap index (sitemaps.org/protocol.html#index): one <sitemap> per file. */
-export const sitemapIndex = (site: string, files: number) =>
-	`${XML}<sitemapindex ${NS}>\n${Array.from({ length: files }, (_, n) => entry('sitemap', { loc: `${site}/sitemap/${n}.xml` })).join('\n')}\n</sitemapindex>\n`;
+/** A sitemap index built from explicit child sitemap entries. */
+export const sitemapIndexXml = (entries: Url[]) =>
+	`${XML}<sitemapindex ${NS}>\n${entries.map((u) => entry('sitemap', u)).join('\n')}\n</sitemapindex>\n`;
+
+/** The sitemap index (sitemaps.org/protocol.html#index): one <sitemap> per numbered record file, plus optional extra sitemaps. */
+export const sitemapIndex = (site: string, files: number, extras: Url[] = []) =>
+	sitemapIndexXml([...Array.from({ length: files }, (_, n) => ({ loc: `${site}/sitemap/${n}.xml` })), ...extras]);
 
 export const xmlResponse = (body: string) =>
 	new Response(body, { headers: { 'Content-Type': 'application/xml; charset=utf-8', ...DOCUMENT } });

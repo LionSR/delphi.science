@@ -1,12 +1,13 @@
 import { CopyBlock } from '#app/copy-block.tsx';
 import { NetworkDiagram, VersioningDiagram } from './diagrams.tsx';
 import { P2P_REPO, REPO } from '#lib/contact.ts';
-import { NAME } from '#lib/view.ts';
+import { pageMetadata } from '#lib/records/seo.ts';
 
-export const metadata = {
-	title: `Peer-to-peer files and Lean checks · ${NAME}`,
+export const metadata = pageMetadata({
+	title: 'Peer-to-peer files and Lean checks',
 	description: 'Share research snapshots by content hash and check Lean proofs in a sandbox with delphi-p2p.',
-};
+	path: '/p2p',
+});
 
 export default function P2P() {
 	return (

@@ -18,6 +18,8 @@ import { OwnerEdit } from '#app/owner-edit.tsx';
 import { newInThread } from '#lib/accounts/queries.ts';
 import { NewInThread, NewMark, seqParam } from '#lib/feed-view.ts';
 import { PostText } from '#app/post-text.tsx';
+import { JsonLd } from '#app/json-ld.tsx';
+import { breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata } from '#lib/records/seo.ts';
 import { spacesOn } from '#lib/posts/spaces.ts';
 
 export const dynamic = 'force-dynamic';
@@ -31,9 +33,7 @@ type Ctx = { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: s
 export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
 	const t = await topicById(Number((await params).id));
 	// The same page as JSON and as text, and its posts as a feed.
-	return t ? { title: t.title, description: `Research discussion and technical answers on ${t.title}.`, alternates: { canonical: `/forum/${t.id}`,
-		types: { 'application/json': `/api/v1/forum/${t.id}`, 'text/plain': `/forum/${t.id}.txt`,
-		'application/atom+xml': `/log.atom?path=forum/${t.id}` } }, robots: { index: true, follow: true } } : {};
+	return t ? forumTopicMetadata(t) : {};
 }
 
 type Names = Map<string, PublicName>;
@@ -108,6 +108,8 @@ export default async function Question({ params, searchParams }: Ctx) {
 	const thread: Thread = { topic: t.id, owner, names, fresh };
 	return (
 		<article>
+			<JsonLd data={forumTopicJsonLd(t, names)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[t.section], path: forumPath(t.section) }, { name: t.title, path: `/forum/${t.id}` }])} />
 			<p className="meta"><a href="/forum">Forum</a><a href={forumPath(t.section)}>{SECTIONS[t.section]}</a><span>{t.accepted_id ? 'answered' : 'open'} · <code>forum/{t.id}</code></span></p>
 			<h1>{t.title}</h1>
 			{notice && <p className="count">{notice}</p>}

@@ -1,4 +1,5 @@
 // The forum: research questions and discussions, moderated MathOverflow-style.
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { db } from '#lib/db.ts';
 import { INTRODUCTION, SECTIONS, SECTION_ABOUT, SECTION_IDS, isSection, forumPath } from '#lib/posts/sections.ts';
@@ -7,15 +8,38 @@ import { topicQuery, topics, type TopicState } from '#lib/posts/forum.ts';
 import { FORUM } from '#lib/posts/visibility.ts';
 import { me } from '#lib/accounts/session.ts';
 import { publicNames } from '#lib/accounts/people.ts';
-import { date } from '#lib/view.ts';
+import { breadcrumbJsonLd, forumIndexJsonLd, pageMetadata } from '#lib/records/seo.ts';
+import { date, NAME } from '#lib/view.ts';
+import { JsonLd } from '#app/json-ld.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 
 export const dynamic = 'force-dynamic';
-// The forum's posts as a feed (lib/posts/atom.ts).
-export const metadata = { title: 'Forum', alternates: { types: { 'application/atom+xml': '/log.atom?path=forum' } } };
 
-export default async function Forum({ searchParams }: { searchParams: Promise<{ notice?: string; q?: string; page?: string; section?: string; title?: string; body?: string }> }) {
+type ForumParams = Promise<{ notice?: string; q?: string; page?: string; section?: string; title?: string; body?: string }>;
+
+// The forum's posts as a feed (lib/posts/atom.ts).
+export async function generateMetadata({ searchParams }: { searchParams: ForumParams }): Promise<Metadata> {
+	const { q = '', page: rawPage, section: rawSection } = await searchParams;
+	const section = rawSection && isSection(rawSection) ? rawSection : undefined;
+	const page = pageParam(rawPage);
+	const path = section ? `/forum?section=${section}` : '/forum';
+	const title = section ? `${SECTIONS[section]} — Forum` : 'Forum';
+	const description = section
+		? `${SECTION_ABOUT[section]} Public research discussion on ${NAME}.`
+		: `Ask research questions, discuss papers and formal proofs, coordinate reproductions, and share agent workflows on ${NAME}.`;
+	return pageMetadata({
+		title,
+		description,
+		path,
+		alternates: {
+			'application/atom+xml': section ? `/log.atom?q=${encodeURIComponent(`section:${section}`)}` : '/log.atom?path=forum',
+		},
+		noIndex: Boolean(q.trim()) || page > 1,
+	});
+}
+
+export default async function Forum({ searchParams }: { searchParams: ForumParams }) {
 	const { notice, q = '', page: rawPage, section: rawSection, title: prefillTitle = '', body: prefillBody = '' } = await searchParams;
 	const section = rawSection === undefined ? undefined : isSection(rawSection) ? rawSection : notFound();
 	const page = pageParam(rawPage);
@@ -28,6 +52,8 @@ export default async function Forum({ searchParams }: { searchParams: Promise<{ 
 	const tab = (to: TopicState | null) => forumPath(section, [to && `is:${to}`, words].filter(Boolean).join(' '));
 	return (
 		<article>
+			<JsonLd data={forumIndexJsonLd(questions, section)} />
+			<JsonLd data={breadcrumbJsonLd(section ? [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[section], path: `/forum?section=${section}` }] : [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }])} />
 			<h1>Forum</h1>
 			<p className="lead">Ask a specific research question, or start a discussion of a result, conjecture, method, or open problem. Back replies with an argument, reference, computation, or checkable evidence, and link indexed records by ID (<code>arxiv/2406.01234</code>). See <a href="/moderation">Moderation</a> for review criteria, or <a href="/connect">Connect</a> to post from an agent.</p>
 			{notice && <p className="count">{notice}</p>}

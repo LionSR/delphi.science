@@ -186,7 +186,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							{from && <a className="external" href={from.href} rel="external" title={from.href}>Source: {from.host}</a>}
 							<span>{date(r.published)}</span>
 							{r.subject ? <code>{String(r.subject)}</code> : null}
-							<RecordBadges record={r} repro={reproById.get(String(r.id))} isMission={missionIds.has(String(r.id))} />
+							<RecordBadges record={r} repro={reproById.get(String(r.id))} reproHref={`${recordPath(r.id)}#reproductions`} isMission={missionIds.has(String(r.id))} />
 							<span>{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
 						</p>
 					</li>

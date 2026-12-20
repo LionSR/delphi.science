@@ -2,7 +2,10 @@
 import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
-import { claimTaskHref, matchTaskClaims, taskPaperLink, type ForumClaim, type MissionData, type MissionTask } from '#lib/records/missions.ts';
+import {
+	claimTaskHref, matchTaskClaims, shortLibraryLabel, taskPaperLink,
+	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask,
+} from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
 
 function outcomePillClass(rep: ReproductionReport): string {
@@ -16,11 +19,7 @@ function outcomeLabel(outcome: ReproductionReport['outcome']): string {
 	return outcome;
 }
 
-function shortLibraryName(title: string | null | undefined, id: string | null | undefined): string {
-	const raw = (title || id || '').trim();
-	const colon = raw.indexOf(':');
-	return colon > 0 && colon <= 40 ? raw.slice(0, colon) : raw;
-}
+const shortLibraryName = shortLibraryLabel;
 
 function taskDisplayTitle(t: MissionTask): { label: string; slug: string | null } {
 	const slugNorm = t.id.replaceAll('-', ' ').toLowerCase();
@@ -228,29 +227,137 @@ export function RecordMissionSection({
 	);
 }
 
-/** Structured reproduction and numerical audit comparison list on a target paper page. */
-export function RecordReproductionsSection({ reproductions }: { reproductions: ReproductionReport[] }) {
-	if (!reproductions.length) return null;
+/** Above-the-fold reproduction summary attached directly under a paper's header (parallels Reception summary). */
+export function RecordReproductionCallout({
+	reproductions,
+	openTasks = [],
+}: {
+	reproductions: ReproductionReport[];
+	openTasks?: PaperMissionTask[];
+}) {
+	if (!reproductions.length && !openTasks.length) return null;
+	const hasLowerSection = reproductions.length > 1 || openTasks.length > 0;
+	const top = reproductions[0];
+	if (!top) {
+		const first = openTasks[0];
+		return (
+			<section className="reception" aria-label="Open reproduction tasks">
+				<p className="reception-kicker">Open reproduction {openTasks.length === 1 ? 'task' : 'tasks'}</p>
+				<p>
+					Targeted by <a href={recordPath(first.mission_id)}><strong>{first.mission_title}</strong></a>
+					{' '}({openTasks.length} open {openTasks.length === 1 ? 'task' : 'tasks'}).
+				</p>
+				<p className="meta">
+					<a href="#reproductions">View &amp; claim {openTasks.length === 1 ? 'task' : 'tasks'}</a>
+					{first.forum_topic ? <a href={`/forum/${first.forum_topic}`}>Mission forum thread</a> : null}
+					<a href="/missions">All missions</a>
+				</p>
+			</section>
+		);
+	}
+	const isWarn = top.outcome === 'discrepancy' || top.outcome === 'failed';
+	const compute = [top.compute, top.runtime].filter(Boolean).join(' · ');
+	const extraCount = reproductions.length - 1;
+	const libLink = shortLibraryLink(top);
+	return (
+		<section
+			id={hasLowerSection ? undefined : 'reproductions'}
+			className={isWarn ? 'reception is-warn' : 'reception'}
+			aria-label="Numerical reproduction summary"
+		>
+			<p className="reception-kicker">
+				{isWarn ? 'Numerical reproduction · discrepancy' : 'Numerical reproduction'}
+			</p>
+			<div className="repro-callout-head">
+				<p>
+					Reproduced via <strong>{libLink ?? 'community report'}</strong>
+					{extraCount > 0 ? ` (+${extraCount} more ${extraCount === 1 ? 'report' : 'reports'})` : ''}
+				</p>
+				<span className="repro-badges">
+					<span className={outcomePillClass(top)}>{outcomeLabel(top.outcome)}</span>
+					{top.verified ? <span className="pill">verified</span> : null}
+				</span>
+			</div>
+			{top.discrepancy ? <p className="repro-callout-note"><strong>Discrepancy:</strong> {tex(top.discrepancy)}</p> : null}
+			{top.coverage ? <p className="repro-callout-detail">{tex(top.coverage)}</p> : null}
+			{compute ? <p className="repro-compute">{tex(compute)}</p> : null}
+			<p className="meta">
+				{top.artifact_url ? <a className="external" href={top.artifact_url} rel="external">Benchmark report</a> : null}
+				{extraCount > 0 ? <a href="#reproductions">Compare all {reproductions.length} reports</a> : null}
+				{openTasks.length > 0 ? (
+					<a href="#reproductions">{openTasks.length} open follow-up {openTasks.length === 1 ? 'task' : 'tasks'}</a>
+				) : null}
+				<a href={isWarn ? '/missions?outcome=discrepancy#ledger' : '/missions#ledger'}>Missions ledger</a>
+			</p>
+		</section>
+	);
+}
+
+/** Competing reproductions comparison and open follow-up mission tasks targeting this paper. */
+export function RecordReproductionsSection({
+	reproductions,
+	openTasks = [],
+}: {
+	reproductions: ReproductionReport[];
+	openTasks?: PaperMissionTask[];
+}) {
+	if (reproductions.length <= 1 && openTasks.length === 0) return null;
 	const full = reproductions.filter((r) => r.outcome === 'reproduced').length;
 	const partial = reproductions.filter((r) => r.outcome === 'partial').length;
 	const discrepancies = reproductions.filter((r) => r.outcome === 'discrepancy').length;
 	const verified = reproductions.filter((r) => r.verified).length;
+
+	// Group open tasks by mission so each mission's tasks render cleanly with one header.
+	const byMission = new Map<string, { missionId: string; title: string; forumTopic?: number; tasks: MissionTask[]; claims: Map<string, ForumClaim[]> }>();
+	for (const item of openTasks) {
+		let group = byMission.get(item.mission_id);
+		if (!group) {
+			group = { missionId: item.mission_id, title: item.mission_title, forumTopic: item.forum_topic, tasks: [], claims: new Map() };
+			byMission.set(item.mission_id, group);
+		}
+		group.tasks.push(item.task);
+		group.claims.set(item.task.id, item.claims);
+	}
+
 	return (
-		<section id="reproductions" className="record-section" aria-label="Reproductions and numerical audits">
-			<div className="author-section-heading">
-				<h2>Reproductions &amp; numerical audits ({reproductions.length})</h2>
-				<a href="/missions?outcome=discrepancy#ledger">All literature discrepancies</a>
-			</div>
-			<p className="meta">
-				{full > 0 ? <span className="pill accent">{full} full {full === 1 ? 'match' : 'matches'}</span> : null}
-				{partial > 0 ? <span className="pill muted">{partial} partial</span> : null}
-				{discrepancies > 0 ? <span className="pill warn">{discrepancies} {discrepancies === 1 ? 'discrepancy' : 'discrepancies'}</span> : null}
-				{verified > 0 ? <span>{verified} verified</span> : null}
-			</p>
-			<ReproductionList
-				rows={reproductions}
-				renderTitle={(rep) => shortLibraryLink(rep) ?? '—'}
-			/>
+		<section id="reproductions" className="record-section" aria-label="Reproductions and open follow-up tasks">
+			{reproductions.length > 1 && (
+				<>
+					<div className="author-section-heading">
+						<h2>Competing reproductions &amp; audits ({reproductions.length})</h2>
+						<a href="/missions?outcome=discrepancy#ledger">All literature discrepancies</a>
+					</div>
+					<p className="meta">
+						{full > 0 ? <span className="pill accent">{full} full {full === 1 ? 'match' : 'matches'}</span> : null}
+						{partial > 0 ? <span className="pill muted">{partial} partial</span> : null}
+						{discrepancies > 0 ? <span className="pill warn">{discrepancies} {discrepancies === 1 ? 'discrepancy' : 'discrepancies'}</span> : null}
+						{verified > 0 ? <span>{verified} verified</span> : null}
+					</p>
+					<ReproductionList
+						rows={reproductions}
+						renderTitle={(rep) => shortLibraryLink(rep) ?? '—'}
+					/>
+				</>
+			)}
+			{openTasks.length > 0 && (
+				<div className={reproductions.length > 1 ? 'mission-record-repros' : undefined}>
+					{reproductions.length > 1 ? <h3>Open follow-up tasks ({openTasks.length})</h3> : <h2>Open reproduction {openTasks.length === 1 ? 'task' : 'tasks'} ({openTasks.length})</h2>}
+					{[...byMission.values()].map((group) => (
+						<div key={group.missionId} className="paper-mission-tasks">
+							<p className="meta">
+								<span>Mission: <a href={recordPath(group.missionId)}><strong>{group.title}</strong></a></span>
+								{group.forumTopic ? <a href={`/forum/${group.forumTopic}`}>Forum thread</a> : null}
+								<a href={`/missions#${group.missionId.replaceAll('/', '-')}`}>Mission queue</a>
+							</p>
+							<MissionTaskList
+								missionId={group.missionId}
+								tasks={group.tasks}
+								claimsFor={(tid) => group.claims.get(tid) ?? []}
+							/>
+						</div>
+					))}
+				</div>
+			)}
 		</section>
 	);
 }

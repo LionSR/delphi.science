@@ -6,7 +6,7 @@ import { migratedDb } from '#lib/testing.ts';
 import { load, type Item } from './load.ts';
 import { QUERY_HELP, search } from './query.ts';
 import { citationsOf } from './citations.ts';
-import { claimTaskHref, forumClaimsByRecordIds, listMissions, missionIdsIn, reproductionSummaryByIds, taskPaperLink } from './missions.ts';
+import { claimTaskHref, forumClaimsByRecordIds, listMissions, missionIdsIn, missionTasksForRecord, reproductionSummaryByIds, taskPaperLink } from './missions.ts';
 import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
 import { startTopic } from '#lib/posts/forum.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
@@ -177,10 +177,23 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.equal(paperCits.reproductions[0].verified, true);
 		assert.equal(paperCits.reproductions[0].outcome, 'discrepancy');
 
-		// Batch badge helpers for search cards
+		// Batch badge helpers for search cards (including primary reproducing library labels)
 		const summaries = await reproductionSummaryByIds(db, ['arxiv/1707.05902', 'arxiv/1305.4577']);
 		assert.equal(summaries.get('arxiv/1707.05902')?.discrepancy, 1);
+		assert.deepEqual(summaries.get('arxiv/1707.05902')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx' }]);
 		assert.equal(summaries.get('arxiv/1305.4577')?.reproduced, 1);
+		assert.deepEqual(summaries.get('arxiv/1305.4577')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx' }]);
+
+		// Per-paper open follow-up mission tasks attach directly onto target paper records with live forum claims.
+		const krausTasks = await missionTasksForRecord(db, 'arxiv/1305.4577');
+		assert.deepEqual(krausTasks.map((t) => [t.task.id, t.claims.length]), [
+			['kraus-table1-rerun', 1],
+			['kraus-fig2-check', 0],
+		]);
+		const shiTasks = await missionTasksForRecord(db, 'arxiv/1707.05902');
+		assert.deepEqual(shiTasks.map((t) => [t.mission_id, t.task.id, t.claims.length]), [
+			['github/LionSR__gaussianx', 'polaron-linewidths', 0],
+		]);
 		const mIds = await missionIdsIn(db, ['github/LionSR__gaussianx', 'arxiv/1707.05902']);
 		assert.deepEqual([...mIds], ['github/LionSR__gaussianx']);
 

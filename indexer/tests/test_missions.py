@@ -85,7 +85,53 @@ class TestMissions(unittest.TestCase):
         ])
         self.assertIn("Peak heights and widths in Fig. 5", reports[0]["discrepancy"])
         self.assertEqual(reports[0]["artifact_url"], "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/")
+        self.assertEqual(reports[0]["metrics"]["discrepancies"], [
+            {
+                "id": "note-peak-heights",
+                "title": "Peak heights and widths in Fig. 5",
+                "url": "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-peak-heights",
+            },
+            {
+                "id": "note-variance-minima",
+                "title": "Variance minima in Figs. 6 and 7",
+                "url": "https://sirui-lu.com/gaussianx/benchmarks/electron_phonon/shi_2018_ngs/#note-variance-minima",
+            },
+        ])
+        self.assertNotIn("discrepancies", reports[1]["metrics"])
         self.assertTrue(all(r["relation"] == "reproduces" for r in refs))
+
+        # Multi-paper benchmark pages scope each discrepancy note to the paper owning its refs.
+        multi_yml = """
+        papers:
+          - arxiv: 1705.06673v3
+            tags: [unconfirmed]
+            comparison: PRL Fig. 1
+            references:
+              prl-fig1: S0.F1
+          - arxiv: 1705.06677v3
+            tags: [unconfirmed]
+            comparison: PRA Fig. 4
+            references:
+              pra-fig4: S0.F4
+        notes:
+          - id: note-prl-offset
+            note: Offset in PRL Fig. 1
+            tags: [s3, c4]
+            refs: [prl-fig1(a)]
+          - id: note-pra-cut
+            note: Cut contributions in PRA Fig. 4
+            tags: [s3, c4]
+            refs: [pra-fig4(d,e)]
+        """
+        multi_reps, _, _ = M.parse_benchmark_paper_yaml(
+            multi_yml,
+            "docs/benchmarks/cavity_qed/structured_bath.yml",
+            citing_id="github/LionSR__gaussianx",
+            owner_repo="LionSR/gaussianx",
+            site_url="https://sirui-lu.com/gaussianx",
+        )
+        self.assertEqual([d["id"] for d in multi_reps[0]["metrics"]["discrepancies"]], ["note-prl-offset"])
+        self.assertEqual([d["id"] for d in multi_reps[1]["metrics"]["discrepancies"]], ["note-pra-cut"])
 
         queue_yml = """
         title: Reproduction queue

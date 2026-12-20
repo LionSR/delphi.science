@@ -2,7 +2,7 @@ import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, DISCOVERY_QUERIES, UNTRUSTED_DATA_NOTE, type DiscoveryQuery } from '#lib/agent-discovery.ts';
 import { NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
-import type { listMissions } from './missions.ts';
+import { discrepancyEntries, type listMissions } from './missions.ts';
 import { search } from './query.ts';
 
 const SECTIONS = [
@@ -117,7 +117,11 @@ export function missionsMarkdown(data: MissionsPayload): string {
 		const target = `${oneLine(rep.target_title || rep.target_id)} (${rep.target_id})`;
 		const impl = rep.library_id || rep.source_record_id || (rep.submitted_by ? `@${rep.submitted_by}` : 'unknown');
 		const outcome = rep.verified ? `${rep.outcome} (verified)` : rep.outcome;
-		return `- ${target} — ${outcome} via ${impl}${rep.coverage ? ` | coverage: ${oneLine(rep.coverage)}` : ''}${rep.discrepancy ? ` | note: ${truncate(oneLine(rep.discrepancy), 220)}` : ''}${rep.artifact_url ? ` | artifact: ${rep.artifact_url}` : ''}`;
+		const discrepancies = discrepancyEntries(rep);
+		const noteText = discrepancies.length
+			? discrepancies.map((d) => (d.url ? `[${oneLine(d.title)}](${d.url})` : oneLine(d.title))).join('; ')
+			: '';
+		return `- ${target} — ${outcome} via ${impl}${rep.coverage ? ` | coverage: ${oneLine(rep.coverage)}` : ''}${noteText ? ` | discrepancies: ${noteText}` : ''}${rep.artifact_url ? ` | artifact: ${rep.artifact_url}` : ''}`;
 	}).join('\n');
 
 	return `# Missions & reproductions — ${NAME}

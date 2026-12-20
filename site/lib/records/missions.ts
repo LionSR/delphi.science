@@ -60,6 +60,33 @@ export type PaperMissionTask = {
 	claims: ForumClaim[];
 };
 
+export type DiscrepancyEntry = { id?: string; title: string; url?: string };
+
+/** Structured discrepancy entries with direct anchor links (falls back to splitting legacy `rep.discrepancy` text). */
+export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' | 'artifact_url' | 'metrics'>): DiscrepancyEntry[] {
+	const raw = (rep.metrics as { discrepancies?: unknown } | null | undefined)?.discrepancies;
+	const fallbackUrl = /^https?:\/\//i.test(rep.artifact_url || '') ? rep.artifact_url : undefined;
+	if (Array.isArray(raw)) {
+		const out: DiscrepancyEntry[] = [];
+		for (const item of raw) {
+			if (!item || typeof item !== 'object') continue;
+			const rec = item as Record<string, unknown>;
+			const title = typeof rec.title === 'string' ? rec.title.trim() : '';
+			if (!title) continue;
+			const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : undefined;
+			const rawUrl = typeof rec.url === 'string' && /^https?:\/\//i.test(rec.url.trim()) ? rec.url.trim() : undefined;
+			out.push({ ...(id ? { id } : {}), title, ...(rawUrl || fallbackUrl ? { url: rawUrl || fallbackUrl } : {}) });
+		}
+		if (out.length) return out;
+	}
+	const text = (rep.discrepancy || '').trim();
+	if (!text) return [];
+	return text.split(/\s*;\s*/).map((part) => part.trim()).filter(Boolean).map((title) => ({
+		title,
+		...(fallbackUrl ? { url: fallbackUrl } : {}),
+	}));
+}
+
 /** Compact display name for a reproducing library/repository (e.g. "gaussianx: Variational ..." -> "gaussianx"). */
 export function shortLibraryLabel(title: string | null | undefined, id: string | null | undefined): string {
 	const raw = (title || '').trim();

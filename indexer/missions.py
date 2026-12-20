@@ -251,21 +251,48 @@ def parse_benchmark_paper_yaml(
         doc.get("compute") or "",
     )
     compute_summary = _clean_markdown(compute_raw, doc.get("measurements"), 160)
-    discrepancy_titles: list[str] = []
+    def _base_ref(raw: Any) -> str:
+        return re.sub(r"\(.*$", "", str(raw or "")).strip().lower()
+
+    raw_discrepancies: list[tuple[dict[str, str], set[str]]] = []
+    seen_titles: set[str] = set()
     for n in notes:
         if not isinstance(n, dict):
             continue
         ntags = {str(t).strip().lower() for t in (n.get("tags") or []) if t}
         if (ntags & DISCREPANCY_SEVERITY_TAGS) or (ntags & DISCREPANCY_REASON_TAGS):
-            ntitle = _clean(n.get("note") or n.get("title") or n.get("id"), 120)
-            if ntitle and ntitle not in discrepancy_titles:
-                discrepancy_titles.append(ntitle)
+            nid = _clean(n.get("id"), 120)
+            ntitle = _clean(n.get("note") or n.get("title") or nid, 120)
+            if ntitle and ntitle not in seen_titles:
+                seen_titles.add(ntitle)
+                entry: dict[str, str] = {"title": ntitle}
+                if nid:
+                    entry["id"] = nid
+                if base_site and cat_slug and nid:
+                    entry["url"] = f"{artifact_url}#{nid}"
+                elif artifact_url:
+                    entry["url"] = artifact_url
+                nrefs = {_base_ref(r) for r in (n.get("refs") or []) if _base_ref(r)}
+                raw_discrepancies.append((entry, nrefs))
+
+    paper_ref_sets: list[set[str]] = []
+    for p in doc["papers"]:
+        if not isinstance(p, dict):
+            paper_ref_sets.append(set())
+            continue
+        keys: set[str] = set()
+        if isinstance(p.get("references"), dict):
+            keys.update(_base_ref(k) for k in p["references"].keys() if _base_ref(k))
+        if isinstance(p.get("panels"), dict):
+            keys.update(_base_ref(k) for k in p["panels"].keys() if _base_ref(k))
+        paper_ref_sets.append(keys)
+    all_paper_refs = set().union(*paper_ref_sets) if paper_ref_sets else set()
 
     reports: list[dict[str, Any]] = []
     refs: list[dict[str, Any]] = []
     arxiv_ids: list[str] = []
 
-    for p in doc["papers"]:
+    for idx, p in enumerate(doc["papers"]):
         if not isinstance(p, dict):
             continue
         ptags = {str(t).strip().lower() for t in (p.get("tags") or []) if t}
@@ -292,11 +319,24 @@ def parse_benchmark_paper_yaml(
         else:
             outcome = "partial"
 
-        discrepancy = "; ".join(discrepancy_titles[:4])[:480] if (outcome == "discrepancy" and discrepancy_titles) else ""
+        paper_discrepancies: list[dict[str, str]] = []
+        if outcome == "discrepancy" and raw_discrepancies:
+            my_refs = paper_ref_sets[idx]
+            if len(doc["papers"]) > 1 and my_refs:
+                paper_discrepancies = [
+                    entry for entry, nrefs in raw_discrepancies
+                    if (nrefs & my_refs) or not (nrefs & all_paper_refs)
+                ]
+            if not paper_discrepancies:
+                paper_discrepancies = [entry for entry, _ in raw_discrepancies]
+
+        discrepancy = "; ".join(d["title"] for d in paper_discrepancies[:4])[:480] if paper_discrepancies else ""
         verified = audit_verdict == "passed" or ("full" in ptags and audit_verdict != "findings")
         metrics: dict[str, Any] = {"tags": sorted(ptags), "page": f"{cat_slug}/{stem}" if cat_slug else stem}
         if audit_meta:
             metrics["audit"] = audit_meta
+        if paper_discrepancies:
+            metrics["discrepancies"] = paper_discrepancies[:12]
 
         reports.append({
             "target_id": tid,

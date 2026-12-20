@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import {
-	claimTaskHref, matchTaskClaims, shortLibraryLabel, taskPaperLink,
+	claimTaskHref, discrepancyEntries, matchTaskClaims, shortLibraryLabel, taskPaperLink,
 	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask,
 } from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
@@ -84,6 +84,24 @@ export function MissionTaskList({
 	);
 }
 
+function DiscrepancyNote({ rep, className }: { rep: ReproductionReport; className: string }) {
+	const entries = discrepancyEntries(rep);
+	if (!entries.length) return null;
+	return (
+		<p className={className}>
+			<strong>{entries.length === 1 ? 'Discrepancy:' : 'Discrepancies:'}</strong>{' '}
+			{entries.map((entry, idx) => (
+				<span key={entry.id ?? `${entry.title}:${idx}`}>
+					{idx > 0 && ' · '}
+					{entry.url ? (
+						<a className="external" href={entry.url} rel="external">{tex(entry.title)}</a>
+					) : tex(entry.title)}
+				</span>
+			))}
+		</p>
+	);
+}
+
 export function ReproductionList({
 	rows,
 	renderTitle,
@@ -113,7 +131,7 @@ export function ReproductionList({
 								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">Artifact</a> : null}
 							</p>
 						)}
-						{rep.discrepancy ? <p className="repro-note"><strong>Discrepancy:</strong> {tex(rep.discrepancy)}</p> : null}
+						<DiscrepancyNote rep={rep} className="repro-note" />
 						{rep.coverage ? <p className="repro-detail">{tex(rep.coverage)}</p> : null}
 						{compute ? <p className="repro-compute">{tex(compute)}</p> : null}
 					</li>
@@ -172,8 +190,18 @@ export function RecordMissionSection({
 					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Queue</a> : null}
 					{mission?.contribute_url ? <a className="external" href={mission.contribute_url} rel="external">Contribute</a> : null}
 					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open</span> : null}
-					{mission?.stats?.completed ? <span className="mission-stat-inline"><strong>{mission.stats.completed}</strong> completed</span> : null}
-					{mission?.stats?.discrepancies ? <span className="pill warn">{mission.stats.discrepancies} discrepancies</span> : null}
+					{mission?.stats?.completed ? (
+						libRepros.length > 0 ? (
+							<a className="mission-stat-inline" href={`/missions?library=${encodeURIComponent(id)}#ledger`}><strong>{mission.stats.completed}</strong> completed</a>
+						) : (
+							<span className="mission-stat-inline"><strong>{mission.stats.completed}</strong> completed</span>
+						)
+					) : null}
+					{mission?.stats?.discrepancies ? (
+						<a className="pill warn" href={`/missions?library=${encodeURIComponent(id)}&outcome=discrepancy#ledger`}>
+							{mission.stats.discrepancies} {mission.stats.discrepancies === 1 ? 'discrepancy' : 'discrepancies'}
+						</a>
+					) : null}
 				</div>
 			)}
 			{tasks.length === 0 && mission?.queue && mission.queue.length > 0 && (
@@ -211,18 +239,29 @@ export function RecordMissionSection({
 					)}
 				</div>
 			)}
-			{libRepros.length > 0 && (
-				<div className="mission-record-repros">
-					<div className="author-section-heading">
-						<h3>Reproduced papers ({libRepros.length})</h3>
-						<a href={`/missions?library=${encodeURIComponent(id)}#ledger`}>Open full ledger</a>
+			{libRepros.length > 0 && (() => {
+				const libDiscrepancies = libRepros.filter((r) => r.outcome === 'discrepancy').length;
+				return (
+					<div className="mission-record-repros">
+						<div className="author-section-heading">
+							<h3>Reproduced papers ({libRepros.length})</h3>
+							<p className="count">
+								{libDiscrepancies > 0 && (
+									<>
+										<a href={`/missions?library=${encodeURIComponent(id)}&outcome=discrepancy#ledger`}>Discrepancies ({libDiscrepancies})</a>
+										{' · '}
+									</>
+								)}
+								<a href={`/missions?library=${encodeURIComponent(id)}#ledger`}>Open full ledger</a>
+							</p>
+						</div>
+						<ReproductionList
+							rows={libRepros.slice(0, 10)}
+							renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
+						/>
 					</div>
-					<ReproductionList
-						rows={libRepros.slice(0, 10)}
-						renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
-					/>
-				</div>
-			)}
+				);
+			})()}
 		</section>
 	);
 }
@@ -236,19 +275,18 @@ export function RecordReproductionCallout({
 	openTasks?: PaperMissionTask[];
 }) {
 	if (!reproductions.length && !openTasks.length) return null;
-	const hasLowerSection = reproductions.length > 1 || openTasks.length > 0;
 	const top = reproductions[0];
 	if (!top) {
 		const first = openTasks[0];
 		return (
-			<section className="reception" aria-label="Open reproduction tasks">
+			<section id="reproductions" className="reception" aria-label="Open reproduction tasks">
 				<p className="reception-kicker">Open reproduction {openTasks.length === 1 ? 'task' : 'tasks'}</p>
 				<p>
 					Targeted by <a href={recordPath(first.mission_id)}><strong>{first.mission_title}</strong></a>
 					{' '}({openTasks.length} open {openTasks.length === 1 ? 'task' : 'tasks'}).
 				</p>
 				<p className="meta">
-					<a href="#reproductions">View &amp; claim {openTasks.length === 1 ? 'task' : 'tasks'}</a>
+					<a href="#reproduction-details">View &amp; claim {openTasks.length === 1 ? 'task' : 'tasks'}</a>
 					{first.forum_topic ? <a href={`/forum/${first.forum_topic}`}>Mission forum thread</a> : null}
 					<a href="/missions">All missions</a>
 				</p>
@@ -273,7 +311,7 @@ export function RecordReproductionCallout({
 				: 'Reproduction attempt failed via';
 	return (
 		<section
-			id={hasLowerSection ? undefined : 'reproductions'}
+			id="reproductions"
 			className={isWarn ? 'reception is-warn' : 'reception'}
 			aria-label="Numerical reproduction summary"
 		>
@@ -288,14 +326,14 @@ export function RecordReproductionCallout({
 					{top.verified ? <span className="pill">verified</span> : null}
 				</span>
 			</div>
-			{top.discrepancy ? <p className="repro-callout-note"><strong>Discrepancy:</strong> {tex(top.discrepancy)}</p> : null}
+			<DiscrepancyNote rep={top} className="repro-callout-note" />
 			{top.coverage ? <p className="repro-callout-detail">{tex(top.coverage)}</p> : null}
 			{compute ? <p className="repro-compute">{tex(compute)}</p> : null}
 			<p className="meta">
 				{top.artifact_url ? <a className="external" href={top.artifact_url} rel="external">Benchmark report</a> : null}
-				{extraCount > 0 ? <a href="#reproductions">Compare all {reproductions.length} reports</a> : null}
+				{extraCount > 0 ? <a href="#reproduction-details">Compare all {reproductions.length} reports</a> : null}
 				{openTasks.length > 0 ? (
-					<a href="#reproductions">{openTasks.length} open follow-up {openTasks.length === 1 ? 'task' : 'tasks'}</a>
+					<a href="#reproduction-details">{openTasks.length} open follow-up {openTasks.length === 1 ? 'task' : 'tasks'}</a>
 				) : null}
 				<a href={isWarn ? '/missions?outcome=discrepancy#ledger' : '/missions#ledger'}>Missions ledger</a>
 			</p>
@@ -330,7 +368,7 @@ export function RecordReproductionsSection({
 	}
 
 	return (
-		<section id="reproductions" className="record-section" aria-label="Reproductions and open follow-up tasks">
+		<section id="reproduction-details" className="record-section" aria-label="Reproductions and open follow-up tasks">
 			{reproductions.length > 1 && (
 				<>
 					<div className="author-section-heading">

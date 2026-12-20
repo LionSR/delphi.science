@@ -90,10 +90,10 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			</p>
 
 			<dl className="author-metrics" aria-label="Mission summary">
-				<div><dt>Active missions</dt><dd>{counts.missions.toLocaleString('en')}</dd></div>
-				<div><dt>Open tasks</dt><dd>{counts.open_tasks.toLocaleString('en')}</dd></div>
-				<div><dt>Reproductions</dt><dd>{counts.reproductions.toLocaleString('en')}</dd></div>
-				<div><dt>Discrepancies</dt><dd>{counts.discrepancies.toLocaleString('en')}</dd></div>
+				<div><dt>Active missions</dt><dd><a href="#missions">{counts.missions.toLocaleString('en')}</a></dd></div>
+				<div><dt>Open tasks</dt><dd><a href="#missions">{counts.open_tasks.toLocaleString('en')}</a></dd></div>
+				<div><dt>Reproductions</dt><dd><a href={hrefFor({ outcome: 'all', library: '' }, '#ledger')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
+				<div><dt>Discrepancies</dt><dd><a href={hrefFor({ outcome: 'discrepancy', library: '' }, '#ledger')}>{counts.discrepancies.toLocaleString('en')}</a></dd></div>
 			</dl>
 
 			{availableKinds.length > 1 && (
@@ -111,7 +111,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 					Add a <code>mission.yaml</code> to a repository and submit it on <a href="/submit">Submit</a>.
 				</p>
 			) : (
-				<section className="missions-list" aria-label="Active missions">
+				<section id="missions" className="missions-list" aria-label="Active missions">
 					{missions.map((m) => {
 						const ms = m.mission;
 						const tasks = ms.tasks ?? [];

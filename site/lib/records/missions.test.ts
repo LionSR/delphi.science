@@ -6,7 +6,7 @@ import { migratedDb } from '#lib/testing.ts';
 import { load, type Item } from './load.ts';
 import { QUERY_HELP, search } from './query.ts';
 import { citationsOf } from './citations.ts';
-import { claimTaskHref, forumClaimsByRecordIds, listMissions, missionIdsIn, missionTasksForRecord, reproductionSummaryByIds, taskPaperLink } from './missions.ts';
+import { claimTaskHref, discrepancyEntries, forumClaimsByRecordIds, listMissions, missionIdsIn, missionTasksForRecord, reproductionSummaryByIds, taskPaperLink } from './missions.ts';
 import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
 import { startTopic } from '#lib/posts/forum.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
@@ -315,5 +315,34 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		// Ensure missions with null tasks do not break jsonb_array_elements in missionTasksForRecord.
 		const tasks = await missionTasksForRecord(db, 'ARXIV/1707.05902');
 		assert.deepEqual(tasks.map((t) => t.task.id), ['polaron-linewidths']);
+
+		// discrepancyEntries prefers structured anchor links, rejects unsafe URLs, and falls back to splitting legacy text.
+		assert.deepEqual(
+			discrepancyEntries({
+				discrepancy: 'Legacy A; Legacy B',
+				artifact_url: 'https://sirui-lu.com/gaussianx/benchmarks/demo/',
+				metrics: {
+					discrepancies: [
+						{ id: 'note-a', title: 'Check Fig. 1', url: 'https://sirui-lu.com/gaussianx/benchmarks/demo/#note-a' },
+						{ id: 'note-b', title: 'Check Fig. 2', url: 'javascript:alert(1)' },
+					],
+				},
+			}),
+			[
+				{ id: 'note-a', title: 'Check Fig. 1', url: 'https://sirui-lu.com/gaussianx/benchmarks/demo/#note-a' },
+				{ id: 'note-b', title: 'Check Fig. 2', url: 'https://sirui-lu.com/gaussianx/benchmarks/demo/' },
+			],
+		);
+		assert.deepEqual(
+			discrepancyEntries({
+				discrepancy: 'Fig. 1 offset; Fig. 2 tail',
+				artifact_url: 'https://sirui-lu.com/gaussianx/benchmarks/demo/',
+				metrics: {},
+			}),
+			[
+				{ title: 'Fig. 1 offset', url: 'https://sirui-lu.com/gaussianx/benchmarks/demo/' },
+				{ title: 'Fig. 2 tail', url: 'https://sirui-lu.com/gaussianx/benchmarks/demo/' },
+			],
+		);
 	});
 });

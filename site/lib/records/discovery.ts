@@ -1,6 +1,7 @@
 import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, DISCOVERY_QUERIES, UNTRUSTED_DATA_NOTE, type DiscoveryQuery } from '#lib/agent-discovery.ts';
 import { NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
+import { collectionPageJsonLd } from './json-ld.ts';
 import type { listMissions } from './missions.ts';
 import { search } from './query.ts';
 
@@ -25,23 +26,14 @@ export async function aiPaperSections(db: Db, limit = 12): Promise<DiscoverySect
 
 export function collectionJsonLd(sections: DiscoverySection[]) {
 	const records = new Map(sections.flatMap((section) => section.records.map((record) => [String(record.id), record] as const)));
-	return {
-		'@context': 'https://schema.org',
-		'@type': 'CollectionPage',
-		'@id': `${SITE}/ai-papers#collection`,
+	return collectionPageJsonLd({
+		id: `${SITE}/ai-papers#collection`,
 		additionalType: 'https://schema.org/DataCatalog',
 		name: AI_PAPERS_TITLE,
 		description: AGENT_DESCRIPTION,
-		url: `${SITE}/ai-papers`,
-		isPartOf: { '@id': `${SITE}/#website` },
-		mainEntity: {
-			'@type': 'ItemList',
-			numberOfItems: records.size,
-			itemListElement: [...records.values()].map((record, index) => ({
-				'@type': 'ListItem', position: index + 1, url: `${SITE}${recordPath(record.id)}`, name: record.title,
-			})),
-		},
-	};
+		path: '/ai-papers',
+		items: [...records.values()].map((record) => ({ name: record.title, path: recordPath(record.id) })),
+	});
 }
 
 const oneLine = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim();

@@ -5,11 +5,8 @@ import { negotiateFormat, resolvePublicRoute } from '#lib/content-negotiation.ts
 
 function appendVaryAccept(headers: Headers) {
 	const existing = headers.get('vary');
-	if (!existing) {
-		headers.set('Vary', 'Accept');
-	} else if (!existing.split(',').some((v) => v.trim().toLowerCase() === 'accept')) {
-		headers.set('Vary', `${existing}, Accept`);
-	}
+	if (!existing) headers.set('Vary', 'Accept');
+	else if (!existing.split(',').some((v) => v.trim().toLowerCase() === 'accept')) headers.set('Vary', `${existing}, Accept`);
 }
 
 export function proxy(request: NextRequest) {
@@ -18,19 +15,9 @@ export function proxy(request: NextRequest) {
 	const { pathname, search } = request.nextUrl;
 	const route = resolvePublicRoute(pathname, search);
 	const format = negotiateFormat(request.headers.get('accept'));
+	const target = format === 'text' ? route.text : format === 'json' ? route.json : undefined;
 
-	if (format === 'text' && route.text) {
-		const res = NextResponse.rewrite(new URL(route.text, request.url));
-		appendVaryAccept(res.headers);
-		return res;
-	}
-	if (format === 'json' && route.json) {
-		const res = NextResponse.rewrite(new URL(route.json, request.url));
-		appendVaryAccept(res.headers);
-		return res;
-	}
-
-	const res = NextResponse.next();
+	const res = target ? NextResponse.rewrite(new URL(target, request.url)) : NextResponse.next();
 	res.headers.set('Link', route.links.join(', '));
 	if (route.text || route.json) appendVaryAccept(res.headers);
 	return res;

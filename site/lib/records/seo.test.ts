@@ -127,15 +127,14 @@ test('QAPage, ProfilePage, Missions, User profile, and BreadcrumbList structured
 	assert.equal((q.suggestedAnswer as unknown[]).length, 1);
 
 	const authorLd = authorProfileJsonLd({
-		key: 'ada-lovelace', name: 'Ada Lovelace', works: [], workCount: 3, citations: 12, hIndex: 2, i10Index: 1,
-		citingSources: { 'openai-math': 12 }, yearly: {}, monthly: {}, coauthors: [{ key: 'charles-babbage', name: 'Charles Babbage', works: 2 }],
+		key: 'ada-lovelace', name: 'Ada Lovelace', workCount: 3, citations: 12,
+		coauthors: [{ key: 'charles-babbage', name: 'Charles Babbage', works: 2 }],
 	});
 	assert.equal(authorLd['@type'], 'ProfilePage');
 	assert.equal((authorLd.mainEntity as Record<string, unknown>)['@type'], 'Person');
 
 	const orgLd = organizationProfileJsonLd({
-		key: 'claude', name: 'Claude', kind: 'software-agent', aiAuthor: true, workCount: 5, citations: 9, selfCitations: 0,
-		references: 20, selfReferences: 0, citedAuthorCount: 15, sources: ['anthropic-science'], works: [], citedAuthors: [],
+		key: 'claude', name: 'Claude', kind: 'software-agent', workCount: 5, citations: 9,
 	});
 	assert.equal((orgLd.mainEntity as Record<string, unknown>)['@type'], 'SoftwareApplication');
 

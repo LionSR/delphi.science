@@ -6,6 +6,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import citations as C  # noqa: E402
@@ -161,6 +162,22 @@ class TestCitations(unittest.TestCase):
         self.assertEqual(
             C.canonical_target(url="https://github.com/google-deepmind/formal-conjectures/pull/7858", raw_text="PR 7858, PALOMAR-2026-11-09-000017")[0],
             "palomar/PALOMAR-2026-11-09-000017",
+        )
+
+        # Commit-pinned GitHub subpath resolves to branch-agnostic lean/ sub-project record
+        lean_res = C.Resolver([
+            ("lean/anthropics__formal-math__lattices", "lean", "https://github.com/anthropics/formal-math/tree/main/lattices",
+             "Four papers on lattices: a Lean 4 formalization", "Anthropic", "", "2026-11-01", "", "https://github.com/anthropics/formal-math"),
+        ])
+        self.assertEqual(
+            lean_res.resolve_one({
+                "citing_id": "hexagon/2612.00001",
+                "target_id": "github/anthropics__formal-math",
+                "target_url": "https://github.com/anthropics/formal-math/blob/deadbeef1234/lattices/README.md",
+                "raw_text": "Anthropic formal-math lattices",
+                "parsed": {},
+            })[:2],
+            ("lean/anthropics__formal-math__lattices", "url"),
         )
 
         # same_group: same openai-math source or shared human surname -> True; independent -> False

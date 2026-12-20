@@ -2,9 +2,9 @@
 """Extracts bibliographic references and builds the citation graph in open_index.record_references and open_index.citations.
 
 Focuses on Delphi's core non-arXiv research works (Hexagon, Palomar, OpenAI Math, APP, Cogentic, Yang–Mills group,
-Anthropic Science), resolving citations against every record in open_index.records without re-parsing arXiv PDFs.
+Anthropic Science, Zenodo), resolving citations against every record in open_index.records without re-parsing arXiv PDFs.
 
-    python3 indexer/citations.py extract [--sources hexagon,palomar,openai-math] [--fraction 0.2 | --limit N] [--dry-run]
+    python3 indexer/citations.py extract [--sources hexagon,palomar,openai-math,zenodo] [--fraction 0.2 | --limit N] [--dry-run]
     python3 indexer/citations.py resolve [--dry-run]
     python3 indexer/citations.py inspect-unresolved [--limit 40] [--out path.json]
     python3 indexer/citations.py stats
@@ -41,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 CACHE = ROOT / ".cache" / "citations"
 
-DEFAULT_SOURCES = ("hexagon", "palomar", "openai-math", "app", "cogentic", "yang-mills-group", "anthropic-science")
+DEFAULT_SOURCES = ("hexagon", "palomar", "openai-math", "app", "cogentic", "yang-mills-group", "anthropic-science", "zenodo")
 PROBLEM_LIST_SOURCES = frozenset({"open-problem-garden", "unsolvedmath", "formal-conjectures", "qiqc", "iqoqi-oqp"})
 VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "background")
 GENERIC_AUTHORS = {"openai", "google", "anthropic", "deepmind", "google deepmind", "unknown", "anonymous", "et al", "et al."}
@@ -57,6 +57,7 @@ PALOMAR_RE = re.compile(r"\b(PALOMAR-\d{4}-\d{2}-\d{2}-\d{6})\b")
 APP_RE = re.compile(r"\b(APP-\d{6}-\d{4})\b")
 FC_LEAN_RE = re.compile(r"FormalConjectures/([A-Za-z0-9_./-]+?)\.lean")
 GH_REPO_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$)", re.I)
+GH_SUBPATH_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(?:tree|blob)/[^/\s]+/([A-Za-z0-9_.-]+)", re.I)
 OWNER_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 BARE_YYMM_RE = re.compile(r"\b(26(?:10|11|12)\.\d{5})(?:v\d+)?\b")
 OAI_FAMILY_RE = re.compile(r"(?:lean/docs/(\d{3})\.md|\b(?:family|project)\s+(\d{3})\b)", re.I)
@@ -452,8 +453,40 @@ def extract_openai_math(rec: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
+def parse_reference_text(full: str) -> list[dict[str, Any]]:
+    """Extracts bracketed or numbered entries from a plain-text bibliography."""
+    matches = list(re.finditer(
+        r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography)(?:\s+and\s+(?:prior\s+art|related\s+work))?\s*$",
+        full,
+    ))
+    ref_text = full[matches[-1].end():] if matches else full
+    end = re.search(
+        r"(?im)^\s*(?:contributions\s+and\s+review\s+status|acknowledg(?:e)?ments?|appendix(?:\s+[A-Z0-9]+)?)\s*$",
+        ref_text,
+    )
+    if end:
+        ref_text = ref_text[:end.start()]
+    for _ in range(4):
+        repaired = re.sub(
+            r"(https?://[^\s]+)-[ \t]*\n[ \t]*([A-Za-z0-9_.-]+)",
+            r"\1-\2",
+            ref_text,
+        )
+        if repaired == ref_text:
+            break
+        ref_text = repaired
+    parts = re.split(r"(?m)^\s*(?:\[([^\]]{1,24})\]|(\d{1,3})[.)])\s+", ref_text)
+    out = []
+    for i in range(1, len(parts) - 2, 3):
+        key = (parts[i] or parts[i + 1]).strip()
+        txt = re.sub(r"\s+", " ", parts[i + 2]).strip()
+        if len(txt) >= 15:
+            out.append({"raw_text": txt[:1200], "parsed": {"citation_key": key}})
+    return out if matches or len(out) >= 2 else []
+
+
 def parse_pdf_references(pdf_bytes: bytes) -> list[dict[str, Any]]:
-    """Extracts numbered or bracketed reference entries from the References section of a PDF (requires optional pypdf)."""
+    """Extracts numbered or bracketed reference entries from the References section of a PDF."""
     try:
         import io
         from pypdf import PdfReader  # type: ignore[import-not-found]
@@ -467,20 +500,85 @@ def parse_pdf_references(pdf_bytes: bytes) -> list[dict[str, Any]]:
     except Exception:
         return []
     full = "\n\n".join(pages)
-    matches = list(re.finditer(r"(?im)^\s*(?:\d+\.?\s+)?(references|bibliography)\s*$", full))
-    ref_text = full[matches[-1].end() :] if matches else "\n\n".join(pages[-3:])
-    # Split on bracketed markers like [1] or [Author26] at line starts.
-    parts = re.split(r"(?m)^\s*\[([^\]]{1,24})\]\s+", ref_text)
-    if len(parts) >= 5:
-        out = []
-        for i in range(1, len(parts), 2):
-            key = parts[i].strip()
-            txt = re.sub(r"\s+", " ", parts[i + 1]).strip()
-            if len(txt) >= 15:
-                out.append({"raw_text": txt[:1200], "parsed": {"citation_key": key}})
+    matches = list(re.finditer(
+        r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography)(?:\s+and\s+(?:prior\s+art|related\s+work))?\s*$",
+        full,
+    ))
+    return parse_reference_text(full if matches else "\n\n".join(pages[-3:]))
+
+
+def extract_zenodo(rec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extracts structured Zenodo references, or the bibliography in the primary manuscript PDF."""
+    key = rec["id"].split("/", 1)[1]
+    data = cached_json(f"https://zenodo.org/api/records/{key}", "zenodo", timeout=20)
+    if not isinstance(data, dict):
+        return []
+    metadata = data.get("metadata") or {}
+    out = []
+    for item in metadata.get("references") or []:
+        if isinstance(item, str):
+            raw, parsed = item.strip(), {}
+        elif isinstance(item, dict):
+            identifier = str(item.get("identifier") or "").strip()
+            raw = str(item.get("reference") or item.get("title") or identifier).strip()
+            parsed = {k: item.get(k) for k in ("reference", "title", "identifier", "scheme") if item.get(k)}
+            scheme = str(item.get("scheme") or "").lower()
+            if identifier and scheme == "doi":
+                parsed["doi"] = identifier
+            elif identifier and scheme == "url":
+                parsed["url"] = identifier
+        else:
+            continue
+        if not raw:
+            continue
+        tid, turl, doi = canonical_target(doi=parsed.get("doi"), url=parsed.get("url"), raw_text=raw)
+        if doi and "doi" not in parsed:
+            parsed["doi"] = doi
+        out.append({
+            "citing_id": rec["id"],
+            "ref_index": len(out),
+            "raw_text": raw[:1200],
+            "parsed": parsed,
+            "target_id": tid,
+            "target_url": turl,
+            "relation": "cites",
+            "extractor": "zenodo_api",
+        })
+    if out:
+        return out
+
+    def pdf_rank(f: dict[str, Any]) -> tuple[int, int, str]:
+        name = str(f.get("key") or "").lower()
+        supplementary = bool(re.search(r"supp(?:lement|lementary)|appendix", name))
+        manuscript = bool(re.search(r"manuscript|preprint|paper|main", name))
+        return supplementary, not manuscript, name
+
+    pdfs = sorted(
+        (f for f in data.get("files") or [] if str(f.get("key") or "").lower().endswith(".pdf")),
+        key=pdf_rank,
+    )
+    for f in pdfs[:3]:
+        pdf_url = (f.get("links") or {}).get("self") or ""
+        if not pdf_url or not (pdf_bytes := cached_bytes(pdf_url, "pdf", timeout=30)):
+            continue
+        for item in parse_pdf_references(pdf_bytes):
+            pf = dict(item["parsed"])
+            tid, turl, doi = canonical_target(raw_text=item["raw_text"])
+            if doi:
+                pf["doi"] = doi
+            out.append({
+                "citing_id": rec["id"],
+                "ref_index": len(out),
+                "raw_text": item["raw_text"],
+                "parsed": pf,
+                "target_id": tid,
+                "target_url": turl,
+                "relation": "cites",
+                "extractor": "pdf_refs",
+            })
         if out:
-            return out
-    return []
+            break
+    return out
 
 
 def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -622,6 +720,7 @@ EXTRACTORS = {
     "cogentic": extract_github_like,
     "yang-mills-group": extract_github_like,
     "anthropic-science": extract_github_like,
+    "zenodo": extract_zenodo,
 }
 
 
@@ -654,6 +753,7 @@ class Resolver:
     def __init__(self, rows: list[tuple[Any, ...]]):
         self.by_id: dict[str, dict[str, Any]] = {}
         self.by_url: dict[str, str] = {}
+        self.by_gh_subpath: dict[tuple[str, str, str], str] = {}
         self.by_doi: dict[str, str] = {}
         self.by_norm_title: dict[str, list[str]] = defaultdict(list)
         self.oai_by_family: dict[str, list[str]] = defaultdict(list)
@@ -700,6 +800,9 @@ class Resolver:
                 self.by_url[S.identity(url)] = rid
             if repo and repo_counts[S.identity(repo)] == 1 and url_counts[S.identity(repo)] <= 1:
                 self.by_url.setdefault(S.identity(repo), rid)
+            # Index branch/commit-agnostic GitHub subpaths (e.g. lean/anthropics__formal-math__lattices)
+            if url and (sm := GH_SUBPATH_RE.search(url)) and source in ("lean", "github"):
+                self.by_gh_subpath.setdefault((sm[1].lower(), sm[2].lower(), sm[3].lower()), rid)
             if doi:
                 self.by_doi[doi.lower().strip()] = rid
             nt = norm_title(title)
@@ -708,7 +811,7 @@ class Resolver:
             if source == "openai-math" and family:
                 self.oai_by_family[family].append(rid)
             if (
-                source in ("openai-math", "hexagon", "palomar", "cogentic", "app", "yang-mills-group", "anthropic-science")
+                source in ("openai-math", "hexagon", "palomar", "cogentic", "app", "yang-mills-group", "anthropic-science", "lean", "github", "web")
                 and not generic_repo_title
             ):
                 ws = set(title_words(title))
@@ -741,11 +844,16 @@ class Resolver:
             if redetected_doi and (hit := self.by_doi.get(redetected_doi.lower())) and hit != citing:
                 return hit, "doi", 1.0
 
-        # 2. Canonical URL match
+        # 2. Canonical URL & branch/commit-agnostic GitHub subpath match (e.g. anthropics/formal-math/blob/<sha>/lattices)
         if turl:
             hit = self.by_url.get(S.identity(turl))
             if hit and hit != citing:
                 return hit, "url", 1.0
+        for text_chunk in (turl or "", raw):
+            if text_chunk and (sm := GH_SUBPATH_RE.search(text_chunk)):
+                hit = self.by_gh_subpath.get((sm[1].lower(), sm[2].lower(), sm[3].lower()))
+                if hit and hit != citing:
+                    return hit, "url", 1.0
 
         # 3. DOI match (catches arXiv / Hexagon / Zenodo records indexed with a DOI field)
         doi = (parsed.get("doi") or "").lower().strip()

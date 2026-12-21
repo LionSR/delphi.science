@@ -580,64 +580,7 @@ def _record_linked_prove2me_missions(c: Any) -> dict[str, list[str]]:
 
 def _patch_record_formalization(cur: Any, target_id: str, artifact_url: str, mark_verified: bool) -> bool:
     """Monotonically updates formalized/verified/formalizations on both open_index.records and open_index.entries."""
-    cur.execute(
-        """
-        UPDATE open_index.records
-        SET formalized = true,
-            verified = verified OR %s,
-            record = jsonb_set(
-              record || jsonb_build_object('formalized', true)
-                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
-              '{formalizations}',
-              CASE
-                WHEN jsonb_typeof(record->'formalizations') = 'array'
-                     AND (record->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                  THEN record->'formalizations'
-                WHEN jsonb_typeof(record->'formalizations') = 'array'
-                  THEN (record->'formalizations') || to_jsonb(ARRAY[%s]::text[])
-                ELSE to_jsonb(ARRAY[%s]::text[])
-              END
-            )
-        WHERE id = %s
-        """,
-        [mark_verified, mark_verified, artifact_url, artifact_url, artifact_url, target_id],
-    )
-    updated_records = cur.rowcount > 0
-    # Mirror into open_index.entries so daily `index.py build` + `load-open-index.ts` preserves formalization flags.
-    cur.execute(
-        """
-        UPDATE open_index.entries
-        SET entry = jsonb_set(
-              entry || jsonb_build_object('formalized', true)
-                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
-              '{formalizations}',
-              CASE
-                WHEN jsonb_typeof(entry->'formalizations') = 'array'
-                     AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                  THEN entry->'formalizations'
-                WHEN jsonb_typeof(entry->'formalizations') = 'array'
-                  THEN (entry->'formalizations') || to_jsonb(ARRAY[%s]::text[])
-                ELSE to_jsonb(ARRAY[%s]::text[])
-              END
-            ),
-            version = version + 1,
-            updated_at = now()
-        WHERE id = %s
-          AND (
-            coalesce((entry->>'formalized')::boolean, false) IS NOT TRUE
-            OR (%s AND coalesce((entry->>'verified')::boolean, false) IS NOT TRUE)
-            OR NOT (
-              jsonb_typeof(entry->'formalizations') = 'array'
-              AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-            )
-          )
-        """,
-        [
-            mark_verified, artifact_url, artifact_url, artifact_url,
-            target_id, mark_verified, artifact_url,
-        ],
-    )
-    return updated_records
+    return store.add_record_formalization(cur, target_id, artifact_url, mark_verified=mark_verified)
 
 
 # ---- Public web-catalog harvester & strict detail-page verifier (no API key required) ----

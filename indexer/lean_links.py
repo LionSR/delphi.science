@@ -33,6 +33,8 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable
 
+import citation_common as CC
+
 SYNC_TAG = "lean-links"
 ARXIV_NS = {"a": "http://www.w3.org/2005/Atom", "x": "http://arxiv.org/schemas/atom"}
 ARXIV_API = "https://export.arxiv.org/api/query"
@@ -70,8 +72,7 @@ PLATFORM_LABELS = {
 
 
 def _clean(value: Any, limit: int = 240) -> str:
-    text = re.sub(r"\s+", " ", str(value or "")).strip()
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    return CC.clean_text(value, limit)
 
 
 def _strip_version(aid: str) -> str:
@@ -367,10 +368,6 @@ def build_reports(evidence: Iterable[dict[str, Any]], record_ids: set[str]) -> l
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    from psycopg.types.json import Jsonb
-
-    import citation_common as CC
-    import prove2me as P
     import store
 
     CC.GH_TOKEN = CC.GH_TOKEN or CC.github_token()
@@ -389,23 +386,15 @@ def cmd_sync(args: argparse.Namespace) -> int:
     missing = [t[6:] for t in target_ids if t.startswith("arxiv/") and t not in indexed]
     if args.index_targets and missing:
         import external_citations as EXT
-        import index as I
-        import sources as S
 
-        fetched = S.ArXiv().fetch_many(missing[: args.index_limit])
-        day = S.today()
-        for aid, raw in fetched.items():
-            entry = {**raw, "added": day, "added_by": "harvest:lean-formalization-target", "refreshed": day}
-            item = I.to_item(entry)
-            if not item:
-                continue
-            promoted += 1
-            indexed.add(item["id"])
-            if not dry_run:
-                with c.cursor() as cur:
-                    EXT._upsert_promoted_entry(cur, entry, item)
-        if not dry_run:
-            c.commit()
+        promoted_items = EXT.promote_arxiv_targets(
+            c,
+            missing[: args.index_limit],
+            added_by="harvest:lean-formalization-target",
+            dry_run=dry_run,
+        )
+        promoted = len(promoted_items)
+        indexed.update(item["id"] for item in promoted_items)
 
     gh_ids = sorted({f"github/{e['repo'].replace('/', '__')}" for e in evidence if e.get("platform") == "github" and e.get("repo")})
     record_ids = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s) AND NOT gone", [gh_ids]).fetchall()}
@@ -439,21 +428,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
             print(f"  [dry-run] {rep['target_id']} <- {rep['artifact_url']} ({rep['metrics']['status']})")
             continue
         with c.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO open_index.reproductions
-                  (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
-                   compute, runtime, metrics, source_kind, verified)
-                VALUES (%s, %s, NULL, %s, %s, %s, '', '', '', %s, 'manifest', %s)
-                ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
-                DO UPDATE SET coverage = excluded.coverage, outcome = excluded.outcome,
-                  metrics = excluded.metrics, verified = excluded.verified, updated_at = now()
-                WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)
-                """,
-                [rep["target_id"], rep["source_record_id"], rep["artifact_url"], rep["coverage"], rep["outcome"],
-                 Jsonb(rep["metrics"]), rep["verified"], SYNC_TAG],
-            )
-            if P._patch_record_formalization(cur, rep["target_id"], rep["artifact_url"], rep["verified"]):
+            CC.upsert_reproductions([rep], cursor=cur, only_overwrite_sync=SYNC_TAG)
+            if store.add_record_formalization(cur, rep["target_id"], rep["artifact_url"], mark_verified=rep["verified"]):
                 patched += 1
     if not dry_run and complete and not args.skip_arxiv:
         existing = c.execute(

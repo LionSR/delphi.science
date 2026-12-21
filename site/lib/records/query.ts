@@ -28,13 +28,13 @@ const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.recor
 
 const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	formalized: ['r.formalized', 'has a Lean formalization'],
-	verified: ['r.verified', 'Lean checked it (Palomar or Prove2me), or it passed APP verification'],
+	verified: ['r.verified', 'Lean checked it (Palomar or Prove2Me), or it passed APP verification'],
 	withdrawn: ['r.withdrawn', 'withdrawn at its source'],
 	'agent-ready': ['r.agent_ready', 'ships instructions for agents, on agenticpapers.app'],
 	'ai-generated': ["r.origin = 'ai-generated'", 'the source says AI made it'],
 	'ai-acknowledged': ["(r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0)", 'acknowledges or declares AI use'],
 	'ai-declared': ["(r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0)", 'discloses AI assistance or models'],
-	'no-ai-declared': ["r.ai_disclosure = 'explicit_none'", 'author explicitly declares no AI was used'],
+	'no-ai-declared': ["r.ai_disclosure = 'explicit_none'", 'author states no AI was used'],
 	'no-ai-disclosure': ["r.ai_disclosure = 'none_found'", 'full text checked, no AI disclosure found'],
 	'ai-checked': ["(r.ai_disclosure <> '' OR cardinality(r.ai_providers) > 0)", 'full text checked for AI disclosure'],
 	'multi-model': ['cardinality(r.ai_providers) >= 2', 'acknowledges two or more AI labs'],

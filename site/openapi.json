@@ -942,7 +942,7 @@
 				"deprecated": true,
 				"security": [],
 				"summary": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed).",
-				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, or all text\n- cat: subject/division (cat:math, cat:quant-ph)\n- source: category: origin: family: id: exact fields (source:arxiv)\n- model: AI lab/version (model:openai, model:gpt-6)\n- cites: cited_by: citations by id, source, or ai\n- is: formalized (has a Lean formalization), verified (Lean checked it (Palomar or Prove2me), or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), ai-acknowledged (acknowledges or declares AI use), ai-declared (discloses AI assistance or models), no-ai-declared (author explicitly declares no AI was used), no-ai-disclosure (full text checked, no AI disclosure found), ai-checked (full text checked for AI disclosure), multi-model (acknowledges two or more AI labs), app (from agenticpapers.app), gone (its source no longer serves it), problem (a research problem or conjecture, not a paper), open (a problem listed as open, with no linked solution or accepted forum answer), solved (a problem listed as solved or settled by a linked solution or accepted forum answer), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work), mission (has an open reproduction or certification mission), reproduced (has a structured numerical reproduction or formal proof report), discrepancy (has a reported numerical or formal discrepancy), disproved (has a machine-checked Lean disproof), prove2me (formally proved in Lean 4 on Prove2Me)\n- published: published:[2026-10-01 TO *]\n- Operators: AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND",
+				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, or all text\n- cat: subject/division (cat:math, cat:quant-ph)\n- source: category: origin: family: id: exact fields (source:arxiv)\n- model: AI lab/version (model:openai, model:gpt-6)\n- cites: cited_by: citations by id, source, or ai\n- is: formalized (has a Lean formalization), verified (Lean checked it (Palomar or Prove2Me), or it passed APP verification), withdrawn (withdrawn at its source), agent-ready (ships instructions for agents, on agenticpapers.app), ai-generated (the source says AI made it), ai-acknowledged (acknowledges or declares AI use), ai-declared (discloses AI assistance or models), no-ai-declared (author states no AI was used), no-ai-disclosure (full text checked, no AI disclosure found), ai-checked (full text checked for AI disclosure), multi-model (acknowledges two or more AI labs), app (from agenticpapers.app), gone (its source no longer serves it), problem (a research problem or conjecture, not a paper), open (a problem listed as open, with no linked solution or accepted forum answer), solved (a problem listed as solved or settled by a linked solution or accepted forum answer), discussed (has posts or articles about it), disputed (a response refutes or questions it), cited (cited by another work), mission (has an open reproduction or certification mission), reproduced (has a structured numerical reproduction or formal proof report), discrepancy (has a reported numerical or formal discrepancy), disproved (has a machine-checked Lean disproof), prove2me (formally proved in Lean 4 on Prove2Me)\n- published: published:[2026-10-01 TO *]\n- Operators: AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND",
 				"parameters": [
 					{
 						"name": "q",
@@ -4221,7 +4221,7 @@
 				"properties": {
 					"quote": {
 						"type": "string",
-						"description": "Verbatim excerpt from the paper or deposit acknowledging AI model use or explicitly declaring no AI was used."
+						"description": "Excerpt from the paper or source metadata noting AI model use or stating no AI was used."
 					},
 					"section": {
 						"type": "string",
@@ -4230,7 +4230,7 @@
 					"source": {
 						"type": "string",
 						"minLength": 1,
-						"description": "Extraction provenance (e.g. arxiv_html, arxiv_tex, hexagon_provenance, hexagon_tools, palomar, readme, pdf, venue, web)."
+						"description": "Where the disclosure was found (e.g. arxiv_html, arxiv_tex, hexagon_provenance, hexagon_tools, palomar, readme, pdf, venue, web)."
 					},
 					"url": {
 						"type": "string",
@@ -4830,7 +4830,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "Canonical versioned model and harness IDs synced from llm-zoo (e.g. gpt-6.3-astra, claude-opus-5.5, gemini-4-neon, codex)."
+						"description": "Normalized model version and coding tool IDs (e.g. gpt-6.3-astra, claude-opus-5.5, gemini-4-neon, codex)."
 					},
 					"ai_disclosure": {
 						"type": "string",
@@ -4839,11 +4839,11 @@
 							"explicit_none",
 							"none_found"
 						],
-						"description": "AI disclosure status on checked records: declared (discloses AI use/models), explicit_none (author explicitly declares no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
+						"description": "AI disclosure status on checked records: declared (discloses AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
 					},
 					"ai_acknowledgement": {
 						"$ref": "#/components/schemas/AiAcknowledgement",
-						"description": "Extracted AI disclosure excerpt and provenance (for declared or explicit_none)."
+						"description": "AI disclosure excerpt and source (for declared or explicit_none)."
 					},
 					"family": {
 						"type": "string",
@@ -4905,7 +4905,7 @@
 					},
 					"verified": {
 						"type": "boolean",
-						"description": "Machine-checked in Lean (Palomar or Prove2me) or verified by APP."
+						"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
 					},
 					"trust": {
 						"type": "string"
@@ -4977,7 +4977,7 @@
 						"items": {
 							"$ref": "#/components/schemas/ReproductionEntry"
 						},
-						"description": "Structured reproduction and numerical audit reports targeting this record."
+						"description": "Structured reproduction and formal verification reports targeting this record."
 					},
 					"mentions": {
 						"type": "integer",
@@ -6451,7 +6451,7 @@
 									"items": {
 										"type": "string"
 									},
-									"description": "Canonical versioned model and harness IDs synced from llm-zoo (e.g. gpt-6.3-astra, claude-opus-5.5, gemini-4-neon, codex)."
+									"description": "Normalized model version and coding tool IDs (e.g. gpt-6.3-astra, claude-opus-5.5, gemini-4-neon, codex)."
 								},
 								"ai_disclosure": {
 									"type": "string",
@@ -6460,11 +6460,11 @@
 										"explicit_none",
 										"none_found"
 									],
-									"description": "AI disclosure status on checked records: declared (discloses AI use/models), explicit_none (author explicitly declares no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
+									"description": "AI disclosure status on checked records: declared (discloses AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
 								},
 								"ai_acknowledgement": {
 									"$ref": "#/components/schemas/AiAcknowledgement",
-									"description": "Extracted AI disclosure excerpt and provenance (for declared or explicit_none)."
+									"description": "AI disclosure excerpt and source (for declared or explicit_none)."
 								},
 								"family": {
 									"type": "string",
@@ -6526,7 +6526,7 @@
 								},
 								"verified": {
 									"type": "boolean",
-									"description": "Machine-checked in Lean (Palomar or Prove2me) or verified by APP."
+									"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
 								},
 								"trust": {
 									"type": "string"
@@ -6595,7 +6595,7 @@
 									"items": {
 										"$ref": "#/components/schemas/ReproductionEntry"
 									},
-									"description": "Structured reproduction and numerical audit reports targeting this record."
+									"description": "Structured reproduction and formal verification reports targeting this record."
 								},
 								"mentions": {
 									"type": "integer",
@@ -6988,7 +6988,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "Canonical versioned model and harness IDs synced from llm-zoo (e.g. gpt-6.3-astra, claude-opus-5.5, gemini-4-neon, codex)."
+						"description": "Normalized model version and coding tool IDs (e.g. gpt-6.3-astra, claude-opus-5.5, gemini-4-neon, codex)."
 					},
 					"ai_disclosure": {
 						"type": "string",
@@ -6997,11 +6997,11 @@
 							"explicit_none",
 							"none_found"
 						],
-						"description": "AI disclosure status on checked records: declared (discloses AI use/models), explicit_none (author explicitly declares no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
+						"description": "AI disclosure status on checked records: declared (discloses AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
 					},
 					"ai_acknowledgement": {
 						"$ref": "#/components/schemas/AiAcknowledgement",
-						"description": "Extracted AI disclosure excerpt and provenance (for declared or explicit_none)."
+						"description": "AI disclosure excerpt and source (for declared or explicit_none)."
 					},
 					"family": {
 						"type": "string",
@@ -7063,7 +7063,7 @@
 					},
 					"verified": {
 						"type": "boolean",
-						"description": "Machine-checked in Lean (Palomar or Prove2me) or verified by APP."
+						"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
 					},
 					"trust": {
 						"type": "string"
@@ -7132,7 +7132,7 @@
 						"items": {
 							"$ref": "#/components/schemas/ReproductionEntry"
 						},
-						"description": "Structured reproduction and numerical audit reports targeting this record."
+						"description": "Structured reproduction and formal verification reports targeting this record."
 					},
 					"discussed": {
 						"type": "integer",

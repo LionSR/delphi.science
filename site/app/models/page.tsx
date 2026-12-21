@@ -61,7 +61,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 	const states = [
 		{ id: 'declared', label: 'AI declared', query: 'is:ai-declared', n: disclosure.declared },
-		{ id: 'explicit-none', label: 'Explicitly no AI', query: 'is:no-ai-declared', n: disclosure.explicitNone },
+		{ id: 'explicit-none', label: 'No AI declared', query: 'is:no-ai-declared', n: disclosure.explicitNone },
 		{ id: 'none-found', label: 'No disclosure found', query: 'is:no-ai-disclosure', n: disclosure.noneFound },
 	];
 	const maxProvider = Math.max(1, ...providers.map((p) => p.total));
@@ -504,8 +504,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				<section className="record-section" aria-labelledby="recent-no-ai-heading">
 					<div className="author-section-heading">
 						<div>
-							<h2 id="recent-no-ai-heading">Recent declarations of no AI use</h2>
-							<p className="count">Authors explicitly report that they did not use generative AI.</p>
+							<h2 id="recent-no-ai-heading">Recent “no AI” declarations</h2>
+							<p className="count">Papers whose authors state that no AI tools were used.</p>
 						</div>
 						<p className="count">
 							<a href={searchHref('is:no-ai-declared')}>Browse all {fmt(disclosure.explicitNone)}</a>

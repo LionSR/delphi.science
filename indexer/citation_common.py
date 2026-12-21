@@ -1141,39 +1141,53 @@ def upsert_reproductions(
     *,
     cursor: Any = None,
     dry_run: bool = False,
+    only_overwrite_sync: str | None = None,
 ) -> int:
-    """Schema-consistent upsert into open_index.reproductions for repo manifests and external verifiers."""
+    """Schema-consistent upsert into open_index.reproductions for repo manifests and external verifiers.
+
+    When `only_overwrite_sync` is given, conflicting rows are updated only when their existing
+    `metrics->>'sync'` is empty or matches `only_overwrite_sync` (so fallback syncs never clobber
+    richer curated/manifest rows).
+    """
     if not rows:
         return 0
     if dry_run:
         return len(rows)
 
-    def _run(cur: Any) -> None:
+    sql = (
+        _REPRO_UPSERT_SQL
+        + "WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)\n"
+        if only_overwrite_sync
+        else _REPRO_UPSERT_SQL
+    )
+
+    def _run(cur: Any) -> int:
+        written = 0
         for rep in rows:
-            cur.execute(
-                _REPRO_UPSERT_SQL,
-                [
-                    rep["target_id"],
-                    rep.get("source_record_id"),
-                    rep.get("library_id"),
-                    rep["artifact_url"],
-                    str(rep.get("coverage") or ""),
-                    rep["outcome"],
-                    str(rep.get("discrepancy") or ""),
-                    str(rep.get("compute") or ""),
-                    str(rep.get("runtime") or ""),
-                    Jsonb(rep.get("metrics") or {}),
-                    str(rep.get("source_kind") or "manifest"),
-                    bool(rep.get("verified", False)),
-                ],
-            )
+            params: list[Any] = [
+                rep["target_id"],
+                rep.get("source_record_id"),
+                rep.get("library_id"),
+                rep["artifact_url"],
+                str(rep.get("coverage") or ""),
+                rep["outcome"],
+                str(rep.get("discrepancy") or ""),
+                str(rep.get("compute") or ""),
+                str(rep.get("runtime") or ""),
+                Jsonb(rep.get("metrics") or {}),
+                str(rep.get("source_kind") or "manifest"),
+                bool(rep.get("verified", False)),
+            ]
+            if only_overwrite_sync:
+                params.append(only_overwrite_sync)
+            cur.execute(sql, params)
+            written += cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 1
+        return written
 
     if cursor is not None:
-        _run(cursor)
-    else:
-        with store.conn().cursor() as cur:
-            _run(cur)
-    return len(rows)
+        return _run(cursor)
+    with store.conn().cursor() as cur:
+        return _run(cur)
 
 
 def prune_manifest_reproductions(

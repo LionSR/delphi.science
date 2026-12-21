@@ -178,7 +178,7 @@ export function HomeSidebarContent({
 									<a
 										href={`/?q=${encodeURIComponent(`model:${row.provider}`)}&sort=newest`}
 										aria-current={activeProvider === row.provider ? 'page' : undefined}
-										title={`Records naming ${info.name} across all registries`}
+										title={`Records naming ${info.name}`}
 									>
 										<span className="sidebar-model-label">
 											<span className={`sidebar-model-icon ai-color-${row.provider}`}>
@@ -202,7 +202,7 @@ export function HomeSidebarContent({
 										<a
 											href={`/?q=${encodeURIComponent(`model:${m.id}`)}&sort=newest`}
 											aria-current={activeModelId === m.id ? 'page' : undefined}
-											title={`${m.label} across all registries`}
+											title={`Records naming ${m.label}`}
 										>
 											<span className="sidebar-model-label">
 												<span className={`sidebar-model-icon ai-color-${m.provider}`}>

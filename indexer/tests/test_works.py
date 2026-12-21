@@ -54,13 +54,18 @@ class WorkGroupingTests(unittest.TestCase):
              "authors": "Lin Hanlin; Zheng Hao", "published": "2026-12-10"},
             {"id": "hexagon/2612.02220", "source": "hexagon", "title": "Fusion categories without pivotal structures",
              "authors": "Hanlin Lin; Hao Zheng", "published": "2026-12-08"},
-            # 4. CITATION.cff companion repos for one paper
+            # 4. Multi-repo CITATION.cff sharing one paper (TNLean + QICLean -> 2607.07857): MUST STAY SEPARATE
             {"id": "arxiv/2607.07857", "source": "arxiv", "title": "Multi-agent Autoformalization of Tensor Network Theory",
              "authors": "Sirui Lu; Erickson Tjoa; J. Ignacio Cirac", "published": "2026-07-05"},
             {"id": "github/LionSR__TNLean", "source": "github", "title": "TNLean",
              "authors": "Sirui Lu; Erickson Tjoa; J. Ignacio Cirac", "published": "2026-02-07", "repo": "https://github.com/LionSR/TNLean"},
             {"id": "github/LionSR__QICLean", "source": "github", "title": "QICLean",
              "authors": "Sirui Lu; Erickson Tjoa; J. Ignacio Cirac", "published": "2026-05-01", "repo": "https://github.com/LionSR/QICLean"},
+            # 4b. Strictly 1-to-1 CITATION.cff repo -> paper: SHOULD UNIFY
+            {"id": "arxiv/2608.55555", "source": "arxiv", "title": "Single Companion Formalization Paper",
+             "authors": "Alice Example", "published": "2026-08-05"},
+            {"id": "github/alice__unique-companion", "source": "github", "title": "Unique Companion",
+             "authors": "Alice Example", "published": "2026-08-01", "repo": "https://github.com/alice/unique-companion"},
             # 5. Distinct author tool citing paper (MUST STAY SEPARATE)
             {"id": "github/LionSR__TeXRA", "source": "github", "title": "TeXRA: An AI Theorist",
              "authors": "Sirui Lu", "published": "2026-01-01", "repo": "https://github.com/LionSR/TeXRA"},
@@ -122,18 +127,25 @@ class WorkGroupingTests(unittest.TestCase):
              "authors": "Shawn Krisman"},
             {"id": "hexagon/2611.00171", "source": "hexagon", "title": "Four exponentials at CM and Beta periods",
              "authors": "Shawn Krisman"},
+            # 15. NEGATIVE: 2026 Lean formalization repo formalizing a 2020 paper with 1 shared co-author MUST NOT merge
+            {"id": "arxiv/2009.12982", "source": "arxiv", "title": "Quantum soundness of the classical low individual degree test",
+             "authors": "Zhengfeng Ji; Anand Natarajan; Thomas Vidick; John Wright; Henry Yuen", "published": "2020-09-28"},
+            {"id": "github/LionSR__LDT-comparator", "source": "github", "title": "LDT-comparator: Comparator Challenge for the Quantum Low Individual-Degree Test",
+             "authors": "Sirui Lu; Ruixuan Deng; Zhengfeng Ji", "published": "2026-08-18", "repo": "https://github.com/LionSR/LDT-comparator"},
         ]
         citations = [
             {"citing_id": "github/QuAIR__Lean-QIT", "cited_id": "arxiv/2607.09632", "relation": "cites", "same_group": True, "context": ""},
             {"citing_id": "github/QudeLeap__Lean-QuantumAlg", "cited_id": "arxiv/2610.30216", "relation": "cites", "same_group": False, "context": ""},
             {"citing_id": "arxiv/2609.05157", "cited_id": "github/LionSR__TNLean", "relation": "cites", "same_group": False, "context": "Cites companion paper arXiv:2607.07857 (OpenAlex)"},
             {"citing_id": "arxiv/2609.05157", "cited_id": "github/LionSR__QICLean", "relation": "cites", "same_group": False, "context": "Cites companion paper arXiv:2607.07857 (OpenAlex)"},
+            {"citing_id": "arxiv/2609.05157", "cited_id": "github/alice__unique-companion", "relation": "cites", "same_group": False, "context": "Cites companion paper arXiv:2608.55555 (OpenAlex)"},
             {"citing_id": "github/LionSR__TeXRA", "cited_id": "arxiv/2607.07857", "relation": "cites", "same_group": True, "context": ""},
             {"citing_id": "github/roos-j__lean-spherical", "cited_id": "arxiv/2602.17613", "relation": "cites", "same_group": True, "context": ""},
             {"citing_id": "github/roos-j__lean-spherical", "cited_id": "arxiv/2610.18316", "relation": "cites", "same_group": True, "context": ""},
             {"citing_id": "github/igor-kortchemski__random-trees-lean", "cited_id": "hexagon/2611.00820", "relation": "formalizes", "same_group": True, "context": ""},
             {"citing_id": "github/telaviv__four-exponentials-cm-periods", "cited_id": "hexagon/2611.00170", "relation": "cites", "same_group": True, "context": ""},
             {"citing_id": "github/telaviv__four-exponentials-cm-periods", "cited_id": "hexagon/2611.00171", "relation": "cites", "same_group": True, "context": ""},
+            {"citing_id": "github/LionSR__LDT-comparator", "cited_id": "arxiv/2009.12982", "relation": "formalizes", "same_group": True, "context": ""},
         ]
 
         groups, _ = W.build_work_groups(records, citations)
@@ -151,10 +163,9 @@ class WorkGroupingTests(unittest.TestCase):
             "arxiv/2612.20629": "primary",
             "hexagon/2612.02220": "version",
         })
-        self.assertEqual(by_wid.get("arxiv/2607.07857"), {
-            "arxiv/2607.07857": "primary",
-            "github/LionSR__QICLean": "code",
-            "github/LionSR__TNLean": "code",
+        self.assertEqual(by_wid.get("arxiv/2608.55555"), {
+            "arxiv/2608.55555": "primary",
+            "github/alice__unique-companion": "code",
         })
         self.assertEqual(by_wid.get("web/openai-navier-stokes"), {
             "web/openai-navier-stokes": "primary",
@@ -169,9 +180,12 @@ class WorkGroupingTests(unittest.TestCase):
             "github/telaviv__four-exponentials-cm-periods": "code",
         })
 
-        # Negative assertions: TeXRA, Catalan, Ripà/Pessolano, Roos umbrella, Buckmaster, Kortchemski library, Ullrich multi-formalize MUST NOT merge
+        # Negative assertions: multi-repo CITATION.cff (2607.07857/TNLean/QICLean), TeXRA, Catalan, Ripà/Pessolano, Roos umbrella, Buckmaster, Kortchemski library, Ullrich multi-formalize MUST NOT merge
         all_grouped = {rid for g in groups for rid, _ in g.members}
         for singleton in (
+            "arxiv/2607.07857",
+            "github/LionSR__TNLean",
+            "github/LionSR__QICLean",
             "github/LionSR__TeXRA",
             "arxiv/2609.04176",
             "openai-math/Catalans-constant-is-irrational",
@@ -187,6 +201,8 @@ class WorkGroupingTests(unittest.TestCase):
             "arxiv/2602.18719",
             "palomar/PALOMAR-2026-10-14-000002",
             "hexagon/2611.00170",
+            "arxiv/2009.12982",
+            "github/LionSR__LDT-comparator",
         ):
             self.assertNotIn(singleton, all_grouped, f"{singleton} must remain a distinct work")
 

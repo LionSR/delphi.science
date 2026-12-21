@@ -323,8 +323,30 @@ preferred-citation:
         # Self-archive, crank hit, pre-repo-creation hit, and loose BM25 hit must all be filtered out.
         self.assertEqual(set(oa_by_key), {"arxiv/2609.31903", "arxiv/2612.88888", "zenodo/23579771"})
         self.assertEqual(oa_by_key["arxiv/2609.31903"]["extractor"], "openalex_cites")
+        self.assertEqual(oa_by_key["arxiv/2609.31903"]["cited_id"], "github/LionSR__QICLean")
         self.assertFalse(oa_by_key["arxiv/2612.88888"]["same_group"])
         self.assertFalse(oa_by_key["zenodo/23579771"]["same_group"])
+
+        # When the companion arXiv paper IS indexed separately, OpenAlex citations of the paper route
+        # onto the paper record rather than duplicating onto every repo whose CITATION.cff points to it.
+        res_with_paper = C.Resolver([
+            ("github/LionSR__QICLean", "github", "https://github.com/LionSR/QICLean",
+             "QICLean: Quantum Information and Channels in Lean 4", "Sirui Lu; Erickson Tjoa", "", "2026-08-01", "", "https://github.com/LionSR/QICLean"),
+            ("arxiv/2607.07857", "arxiv", "https://arxiv.org/abs/2607.07857",
+             "Multi-agent Autoformalization of Tensor Network Theory", "Sirui Lu; Erickson Tjoa", "", "2026-07-05", "", ""),
+        ])
+        with mock.patch.object(C, "cached_json", side_effect=fake_cached_json), \
+             mock.patch.object(C, "cached_bytes", side_effect=fake_cached_bytes):
+            routed_edges = RC.discover_openalex_and_zenodo(
+                "github/LionSR__QICLean", "LionSR/QICLean", res_with_paper,
+                companion={"paper_arxiv": "2607.07857"},
+                repo_created="2026-08-01",
+            )
+        routed_by_key = {e["citing_key"]: e for e in routed_edges}
+        self.assertEqual(routed_by_key["arxiv/2609.31903"]["cited_id"], "arxiv/2607.07857")
+        self.assertEqual(routed_by_key["arxiv/2609.31903"]["context"], "Cites arXiv:2607.07857 (OpenAlex)")
+        self.assertEqual(routed_by_key["arxiv/2612.88888"]["cited_id"], "github/LionSR__QICLean")
+        self.assertEqual(routed_by_key["zenodo/23579771"]["cited_id"], "github/LionSR__QICLean")
 
     def test_reservoir_harvester_filters_infra_devtools_and_case_duplicates(self) -> None:
         import io

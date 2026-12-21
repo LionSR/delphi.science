@@ -280,6 +280,18 @@ def person_author_match(authors_a: str, authors_b: str, gh_owner_a: str = "", gh
     return False
 
 
+def count_shared_person_authors(authors_a: str, authors_b: str) -> int:
+    """Counts distinct person author entries in authors_a that match an entry in authors_b."""
+    parts_a = [p.strip() for p in re.split(r";", authors_a or "") if p.strip()]
+    parts_b = [p.strip() for p in re.split(r";", authors_b or "") if p.strip()]
+    return sum(1 for pa in parts_a if any(person_author_match(pa, pb) for pb in parts_b))
+
+
+def _pub_year(published: str) -> int | None:
+    m = re.match(r"^(\d{4})", published or "")
+    return int(m.group(1)) if m else None
+
+
 def _distinctive_slug_tokens(rname: str) -> list[str]:
     norm = norm_title(rname.replace("_", " ").replace("-", " "))
     out: list[str] = []
@@ -483,11 +495,17 @@ def build_work_groups(
                 elif ra["sum80"] and ra["sum80"] == rb["sum80"]:
                     add_edge(a, b, "exact_title", "summary match")
 
-    # --- Rule 2: Explicit CITATION.cff companion paper declaration ---
-    for gid, pids in sorted(cff_companions.items()):
+    # --- Rule 2: Explicit 1-to-1 CITATION.cff companion paper declaration ---
+    # Only group when a single non-umbrella repository uniquely points to a single paper
+    # (when multiple distinct libraries share one paper in CITATION.cff, e.g. TNLean + QICLean, keep them separate).
+    repos_for_paper: dict[str, set[str]] = defaultdict(set)
+    for gid, pids in cff_companions.items():
         if len(pids) == 1 and gid not in umbrella_gh_ids:
-            pid = next(iter(pids))
-            add_edge(gid, pid, "citation_cff", f"CITATION.cff -> {pid}")
+            repos_for_paper[next(iter(pids))].add(gid)
+    for pid, gids in sorted(repos_for_paper.items()):
+        if len(gids) == 1:
+            gid = next(iter(gids))
+            add_edge(gid, pid, "citation_cff", f"1-to-1 CITATION.cff -> {pid}")
 
     # --- Rule 3: Explicit 1-to-1 record.repo link (non-umbrella) ---
     for slug, non_gh_ids in sorted(non_gh_by_slug.items()):
@@ -584,17 +602,20 @@ def build_work_groups(
                     if head_norm == rname_norm:
                         add_edge(gid, tid, "companion_repo_title", f"named prefix {rname}")
 
-        # (5b) Non-umbrella repo with degree-1 formalizes edge to paper + same author + topic or multi-author alignment
+        # (5b) Non-umbrella repo with degree-1 formalizes edge to paper + same author + topic or >=2 shared authors
+        # Guard against merging a recent formalization into a much older paper (>2 years earlier) with a single overlapping co-author.
         slug_toks = _distinctive_slug_tokens(rname)
         formalize_targets = [tid for tid, rels in cited_papers.items() if "formalizes" in rels]
         if len(formalize_targets) == 1 and gid not in umbrella_gh_ids:
             tid = formalize_targets[0]
             p = by_id[tid]
-            if person_author_match(g["authors"], p["authors"], g["gh_owner"], p["gh_owner"]):
+            gy, py = _pub_year(g["published"]), _pub_year(p["published"])
+            within_window = gy is None or py is None or abs(gy - py) <= 2
+            if within_window and person_author_match(g["authors"], p["authors"], g["gh_owner"], p["gh_owner"]):
                 p_words = set(p["nt"].split())
                 slug_hits = sum(1 for t in slug_toks if t in p_words)
-                multi_author = len([x for x in g["authors"].split(";") if x.strip()]) >= 2 and len([x for x in p["authors"].split(";") if x.strip()]) >= 2
-                if slug_hits >= 2 or multi_author or _title_token_jaccard(g["nt"], p["nt"]) >= 0.35:
+                shared_cnt = count_shared_person_authors(g["authors"], p["authors"])
+                if slug_hits >= 2 or shared_cnt >= 2 or _title_token_jaccard(g["nt"], p["nt"]) >= 0.35:
                     add_edge(gid, tid, "companion_repo_title", "same-author formalizes")
 
         # (5c) Distinctive repo-slug tokens uniquely matching a paper by the same author

@@ -277,6 +277,25 @@ describe('AI model search across all registries and indexed /models analytics in
 		await pg.close();
 	});
 
+	test('search keeps unmatched model labels and follows changed and removed disclosures', async () => {
+		const id = 'arxiv/2612.90101';
+		const paper = { id, source: 'arxiv', title: 'Search fixture', url: 'https://arxiv.org/abs/2612.90101' };
+		const ids = async (q: string) => (await search(pg, q)).results.map((r) => r.id);
+		try {
+			await load(pg, [{ ...paper, ai_models: ['Unlisted Search Fixture'] }]);
+			assert.deepEqual(await ids('model:"SEARCH fixture"'), [id]);
+			await load(pg, [{ ...paper, ai_models: ['Updated Search Label'] }]);
+			assert.deepEqual(await ids('ai:"search label"'), [id]);
+			assert.deepEqual(await ids('model:"search fixture"'), []);
+			await load(pg, [paper]);
+			assert.deepEqual(await ids('model:"search label"'), []);
+			await load(pg, [{ ...paper, ai_models: ['Unlisted Search Fixture'] }]);
+		} finally {
+			await pg.query('DELETE FROM open_index.records WHERE id = $1', [id]);
+		}
+		assert.deepEqual(await ids('model:"search fixture"'), []);
+	});
+
 	test('compiles and runs alias-aware model: queries across ALL registries using indexed columns', async () => {
 		assert.match(compile('model:claude').where, /ai_providers/);
 		assert.match(compile('model:"Opus 5.5"').where, /ai_model_ids/);

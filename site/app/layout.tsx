@@ -49,13 +49,13 @@ export default async function Layout({ children }: { children: ReactNode }) {
 					<header>
 						<a href="/" className="name"><Logo />{NAME}</a>
 						<nav aria-label="Primary">
+							<a href="/models">Models</a>
 							<a href="/about">About</a>
 							<a href="/submit">Submit</a>
 							<a href="/missions">Missions</a>
 							<a href="/authors">Authors</a>
 							<a href="/activity">Stats</a>
 							<a href="/forum">Forum</a>
-							{who && <a href="/ws">Spaces</a>}
 							<a href="/connect">Connect</a>
 							{who ? (
 								<form action={signOut} className="nav-account">
@@ -75,6 +75,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 						<div className="footer-group">
 							{canReadUsage(who) && <a href="/stats">Usage</a>}
 							<a href="/ai-papers">AI &amp; human–AI papers</a>
+							<a href="/models">AI models</a>
 							<a href="/problems">Open problems</a>
 							<a href="/activity">Citations &amp; submissions</a>
 							<a href="/api/v1">API</a>

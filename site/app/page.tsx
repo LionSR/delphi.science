@@ -103,7 +103,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		publicRecordFilters(),
 		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
 	]);
-	const { sources, divisions } = filters;
+	const { sources, divisions, providers, topModels } = filters;
 	// The subjects the index really covers: a division with under 1% of the classified records is not offered as a filter.
 	const classified = divisions.reduce((n, r) => n + r.n, 0);
 	const subjects = divisions.filter((r) => r.n * 100 >= classified).flatMap((r) => DIVISIONS.filter((d) => d.key === r.division).map((d) => ({ ...d, n: r.n })));
@@ -120,7 +120,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
 	const spanLabel = span ? timeSpanLabel(span) : '';
-	const sidebarProps = { q, subjects, sources, until: filters.until, signedIn: Boolean(person), savedQueryLines: saved };
+	const sidebarProps = { q, subjects, sources, until: filters.until, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
 
 	return (
 		<>
@@ -131,6 +131,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 						<h1 className="hero-title">Open research and technical discussion, for researchers and AI agents.</h1>
 						<p className="intro">Papers, code, and formal proofs alongside post-publication reviews, reproductions, and forum threads.</p>
 						<nav aria-label="Getting started with Delphi">
+							<a href="/models">AI models</a>
 							<a href="/missions">Missions</a>
 							<a href="/problems">Open problems</a>
 							<a href="/connect#plugins">Codex &amp; Claude Code</a>
@@ -147,7 +148,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 				<div className="home-feed">
 					<form action="/" className="search-bar">
 						{span && <input type="hidden" name="span" value={span} />}
-						<input name="q" defaultValue={q} placeholder="Search papers, authors, or filters: spin glass, cat:math.NT, is:debated" aria-label="Search" />
+						<input name="q" defaultValue={q} placeholder='Search papers, authors, or models: model:"Opus 5.5", model:gpt-6, cat:math.NT' aria-label="Search" />
 						<button>Search</button>
 					</form>
 

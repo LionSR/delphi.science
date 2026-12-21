@@ -1,0 +1,281 @@
+// Unit and Postgres integration tests for llm-zoo model catalog, alias search across all registries,
+// normalized record_ai_models syncing, and indexed /models analytics.
+import { strict as assert } from 'node:assert';
+import { after, before, describe, test } from 'node:test';
+import type { PGlite } from '@electric-sql/pglite';
+import {
+	cleanAiModels,
+	expandIndexModelIds,
+	inferProvidersFromModels,
+	modelAnalytics,
+	normalizeModelFamily,
+	providerCounts,
+	recordStructuredModels,
+	resolveModelQuery,
+	resolveProviderAlias,
+	topModelCounts,
+} from './ai-models.ts';
+import { load, type Item } from './load.ts';
+import { compile, search } from './query.ts';
+import { migratedDb } from '#lib/testing.ts';
+
+describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
+	test('resolves provider aliases cleanly', () => {
+		assert.equal(resolveProviderAlias('openai'), 'openai');
+		assert.equal(resolveProviderAlias('ChatGPT'), 'openai');
+		assert.equal(resolveProviderAlias('claude'), 'anthropic');
+		assert.equal(resolveProviderAlias('gemini'), 'google');
+		assert.equal(resolveProviderAlias('grok'), 'xai');
+		assert.equal(resolveProviderAlias('aristotle'), 'harmonic');
+		assert.equal(resolveProviderAlias('zhipu'), 'glm');
+		assert.equal(resolveProviderAlias('minimax'), 'minimax');
+		assert.equal(resolveProviderAlias('nonexistent-xyz'), null);
+	});
+
+	test('resolves exact versions, human aliases, families, and providers via resolveModelQuery', () => {
+		assert.deepEqual(resolveModelQuery('claude-opus-5-5'), {
+			kind: 'model', id: 'claude-opus-5.5', label: 'Claude Opus 5.5', provider: 'anthropic',
+		});
+		assert.deepEqual(resolveModelQuery('Opus 5.5'), {
+			kind: 'model', id: 'claude-opus-5.5', label: 'Claude Opus 5.5', provider: 'anthropic',
+		});
+		assert.deepEqual(resolveModelQuery('Astra 6.3'), {
+			kind: 'model', id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', provider: 'openai',
+		});
+		assert.deepEqual(resolveModelQuery('Gemini Neon 4'), {
+			kind: 'model', id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'google',
+		});
+		assert.deepEqual(resolveModelQuery('GLM-5.4'), {
+			kind: 'model', id: 'glm-5.4', label: 'GLM-5.4', provider: 'glm',
+		});
+		assert.deepEqual(resolveModelQuery('codex'), {
+			kind: 'model', id: 'codex', label: 'Codex', provider: 'openai',
+		});
+		assert.deepEqual(resolveModelQuery('gpt-6'), {
+			kind: 'family', id: 'gpt-6', label: 'GPT-6 family', provider: 'openai',
+		});
+		assert.deepEqual(resolveModelQuery('claude-opus'), {
+			kind: 'family', id: 'claude-opus', label: 'Claude Opus family', provider: 'anthropic',
+		});
+		assert.deepEqual(resolveModelQuery('claude'), {
+			kind: 'provider', id: 'anthropic', label: 'Anthropic',
+		});
+		assert.deepEqual(resolveModelQuery('openai'), {
+			kind: 'provider', id: 'openai', label: 'OpenAI',
+		});
+	});
+
+	test('strips non-AI software tools and infers canonical providers', () => {
+		const raw = [
+			'Python', 'SymPy', 'SageMath', 'Lean 4', 'Mathlib', 'mpmath',
+			'GPT-6 Astra (ChatGPT Pro mode)', 'Claude Opus 5.5 (effort max)', 'Gemini 4 Neon (extra high effort)',
+		];
+		assert.deepEqual(inferProvidersFromModels(raw), ['openai', 'anthropic', 'google']);
+		assert.deepEqual(cleanAiModels(raw), ['GPT-6 Astra', 'Claude Opus 5.5', 'Gemini 4 Neon']);
+	});
+
+	test('normalizes specific model labels and expands parent families', () => {
+		assert.deepEqual(normalizeModelFamily('gpt-6.3-astra (Codex)'), { label: 'GPT-6.3 Astra', provider: 'openai' });
+		assert.deepEqual(normalizeModelFamily('claude-fable-5-2'), { label: 'Claude Fable 5.2', provider: 'anthropic' });
+		assert.equal(normalizeModelFamily('Python 3'), null);
+		assert.equal(normalizeModelFamily('Lean 4'), null);
+
+		const expanded = expandIndexModelIds(['gpt-6.3-astra', 'claude-opus-5.5', 'codex']);
+		assert.ok(expanded.includes('gpt-6.3-astra'));
+		assert.ok(expanded.includes('gpt-6'));
+		assert.ok(expanded.includes('claude-opus-5.5'));
+		assert.ok(expanded.includes('claude-opus'));
+		assert.ok(expanded.includes('codex'));
+	});
+
+	test('separates models vs harnesses and picks best version per provider for cards', () => {
+		const st = recordStructuredModels({
+			ai_providers: ['openai', 'anthropic'],
+			ai_model_ids: ['gpt-6.3-astra', 'gpt-6-astra', 'codex', 'claude-opus-5.5', 'claude-code'],
+		});
+		assert.deepEqual(st.models.map((m) => m.id), ['gpt-6.3-astra', 'gpt-6-astra', 'claude-opus-5.5']);
+		assert.deepEqual(st.harnesses.map((h) => h.id), ['codex', 'claude-code']);
+		assert.equal(st.bestVersionByProvider.get('openai')?.id, 'gpt-6.3-astra');
+		assert.equal(st.bestVersionByProvider.get('anthropic')?.id, 'claude-opus-5.5');
+	});
+});
+
+describe('AI model search across all registries and indexed /models analytics in Postgres', () => {
+	let pg: PGlite;
+
+	const ITEMS: Item[] = [
+		{
+			id: 'arxiv/2612.90001',
+			source: 'arxiv',
+			url: 'https://arxiv.org/abs/2612.90001',
+			title: 'Spectral gaps via human-AI proof verification',
+			authors: ['Alice Researcher'],
+			published: '2026-12-10',
+			subject: 'quant-ph',
+			division: 'physics',
+			category: 'research',
+			ai_models: ['GPT-6.3 Astra', 'Claude Opus 5.5', 'Codex'],
+			ai_model_ids: ['gpt-6.3-astra', 'claude-opus-5.5', 'codex'],
+			ai_providers: ['openai', 'anthropic'],
+			ai_acknowledgement: {
+				source: 'arxiv_html',
+				section: 'Use of AI',
+				quote: 'We used GPT-6.3 Astra via Codex and Claude Opus 5.5 to draft intermediate lemmas.',
+				url: 'https://arxiv.org/html/2612.90001',
+			},
+		},
+		{
+			id: 'hexagon/2611.90002',
+			source: 'hexagon',
+			url: 'https://hexagonmath.org/abs/2611.90002',
+			title: 'Additive combinatorics bounds',
+			authors: ['Bob Mathematician'],
+			published: '2026-11-15',
+			subject: 'math.CO',
+			division: 'math',
+			category: 'research',
+			formalized: true,
+			ai_models: ['Gemini 4 Neon', 'Antigravity', 'Python', 'Lean 4'],
+			ai_model_ids: ['gemini-4-neon', 'antigravity'],
+			ai_providers: ['google'],
+			ai_acknowledgement: {
+				source: 'hexagon_provenance',
+				section: 'Hexagon provenance',
+				quote: 'Produced with Gemini 4 Neon via Antigravity.',
+			},
+		},
+		{
+			id: 'palomar/PALOMAR-2026-12-01-90005',
+			source: 'palomar',
+			url: 'https://palomar.dev/formalizations/90005',
+			title: 'Formalized algebraic K-theory lemma',
+			authors: ['Dana Formalizer'],
+			published: '2026-12-01',
+			subject: 'math.KT',
+			division: 'math',
+			category: 'research',
+			formalized: true,
+			ai_models: ['Claude Opus 5.5', 'Claude Code'],
+			ai_model_ids: ['claude-opus-5.5', 'claude-code'],
+			ai_providers: ['anthropic'],
+			ai_acknowledgement: {
+				source: 'readme',
+				section: 'README',
+				quote: 'Built with Claude Opus 5.5 and Claude Code.',
+			},
+		},
+		{
+			id: 'openai-math/sample-90003',
+			source: 'openai-math',
+			url: 'https://github.com/openai/math/tree/main/preprints/sample',
+			title: 'An elliptic curve theorem',
+			authors: ['OpenAI'],
+			published: '2026-12-01',
+			subject: 'math.NT',
+			division: 'math',
+			category: 'research',
+			origin: 'ai-generated',
+			ai_models: ['OpenAI (unnamed)'],
+			ai_model_ids: ['openai-internal'],
+			ai_providers: ['openai'],
+		},
+		{
+			id: 'arxiv/2612.90004',
+			source: 'arxiv',
+			url: 'https://arxiv.org/abs/2612.90004',
+			title: 'Classical human-only theorem',
+			authors: ['Carol Human'],
+			published: '2026-12-05',
+			subject: 'math.NT',
+			division: 'math',
+			category: 'research',
+		},
+	];
+
+	before(async () => {
+		pg = await migratedDb();
+		await load(pg, ITEMS);
+	});
+
+	after(async () => {
+		await pg.close();
+	});
+
+	test('compiles and runs alias-aware model: queries across ALL registries using indexed columns', async () => {
+		assert.match(compile('model:claude').where, /ai_providers/);
+		assert.match(compile('model:"Opus 5.5"').where, /ai_model_ids/);
+		assert.match(compile('model:gpt-6').where, /ai_model_ids/);
+
+		// Exact version via human alias matches across arXiv AND Palomar!
+		const opusAlias = await search(pg, 'model:"Opus 5.5"');
+		assert.deepEqual(
+			opusAlias.results.map((r) => r.id).sort(),
+			['arxiv/2612.90001', 'palomar/PALOMAR-2026-12-01-90005'],
+		);
+
+		// Slug variant with hyphens resolves identically
+		const opusHyphen = await search(pg, 'model:claude-opus-5-5');
+		assert.deepEqual(
+			opusHyphen.results.map((r) => r.id).sort(),
+			['arxiv/2612.90001', 'palomar/PALOMAR-2026-12-01-90005'],
+		);
+
+		// Family query `model:gpt-6` matches `gpt-6.3-astra` via expanded ai_model_ids
+		const gpt6 = await search(pg, 'model:gpt-6');
+		assert.deepEqual(gpt6.results.map((r) => r.id), ['arxiv/2612.90001']);
+
+		// Reordered alias `"Gemini Neon 4"` matches Hexagon record
+		const geminiNeon = await search(pg, 'model:"Gemini Neon 4"');
+		assert.deepEqual(geminiNeon.results.map((r) => r.id), ['hexagon/2611.90002']);
+
+		// Harness queries work too
+		const codex = await search(pg, 'model:codex');
+		assert.deepEqual(codex.results.map((r) => r.id), ['arxiv/2612.90001']);
+
+		const claudeCode = await search(pg, 'model:claude-code');
+		assert.deepEqual(claudeCode.results.map((r) => r.id), ['palomar/PALOMAR-2026-12-01-90005']);
+
+		// Provider queries span all registries
+		const openai = await search(pg, 'model:openai');
+		assert.deepEqual(openai.results.map((r) => r.id).sort(), ['arxiv/2612.90001', 'openai-math/sample-90003']);
+
+		const acked = await search(pg, 'is:ai-acknowledged');
+		assert.equal(acked.total, 4);
+
+		const multi = await search(pg, 'is:multi-model');
+		assert.deepEqual(multi.results.map((r) => r.id), ['arxiv/2612.90001']);
+	});
+
+	test('populates normalized record_ai_models and aggregates topModelCounts and modelAnalytics', async () => {
+		const counts = await providerCounts(pg);
+		assert.deepEqual(counts, [
+			{ provider: 'anthropic', n: 2 },
+			{ provider: 'openai', n: 2 },
+			{ provider: 'google', n: 1 },
+		]);
+
+		const versions = await topModelCounts(pg, 10);
+		assert.equal(versions[0].id, 'claude-opus-5.5');
+		assert.equal(versions[0].n, 2);
+		assert.ok(versions.some((v) => v.id === 'gpt-6.3-astra' && v.n === 1));
+		assert.ok(versions.some((v) => v.id === 'gemini-4-neon' && v.n === 1));
+
+		const stats = await modelAnalytics(pg);
+		assert.equal(stats.totals.papers, 4);
+		assert.equal(stats.totals.arxivPapers, 1);
+		assert.equal(stats.totals.multiLabPapers, 1);
+		assert.equal(stats.totals.withQuote, 3);
+		assert.equal(stats.totals.distinctVersions, 3);
+		assert.equal(stats.coUsage.matrix.openai?.anthropic, 1);
+		assert.equal(stats.registries.length, 4);
+		assert.deepEqual(
+			stats.topHarnesses.map((h) => h.id).sort(),
+			['antigravity', 'claude-code', 'codex'],
+		);
+		assert.equal(stats.recentAcknowledgements.length, 3);
+
+		const palomarOnly = await modelAnalytics(pg, { source: 'palomar' });
+		assert.equal(palomarOnly.totals.papers, 1);
+		assert.equal(palomarOnly.topModels[0].id, 'claude-opus-5.5');
+	});
+});

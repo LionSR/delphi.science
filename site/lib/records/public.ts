@@ -6,6 +6,7 @@ import {
 	type AuthorDirectoryOptions, type AuthorWorkScope,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
+import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { listMissions } from './missions.ts';
 import { problemsHub } from './problems.ts';
 import { divisionCounts, search, type SearchOptions } from './query.ts';
@@ -29,12 +30,23 @@ const today = () => new Date().toISOString().slice(0, 10);
 // it is counted, inside the cache, and give the figures the same refresh interval as search.
 const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
 const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
-const publicDivisions = cachedPublic('record-divisions-v1', 300, RECORDS, async () => divisionCounts(await db()));
+const publicFacets = cachedPublic('record-facets-v1', 300, RECORDS, async () => {
+	const d = await db();
+	const [divisions, providers, topModels] = await Promise.all([divisionCounts(d), providerCounts(d), topModelCounts(d, 10)]);
+	return { divisions, providers, topModels };
+});
 
 export async function publicRecordFilters() {
-	const [history, divisions] = await Promise.all([publicHistory(today()), publicDivisions()]);
-	return { ...history.value, divisions };
+	const [history, facets] = await Promise.all([publicHistory(today()), publicFacets()]);
+	return { ...history.value, ...facets };
 }
+
+const cachedModelAnalytics = cachedPublic(
+	'public-model-analytics-v3', 300, RECORDS,
+	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
+);
+export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
+	cachedModelAnalytics(opts.source || 'all', opts.division || 'all');
 
 const cachedAiPaperSections = cachedPublic('public-discovery-sections-v2', 60, RECORDS, async (limit: number) => aiPaperSections(await db(), limit));
 export const publicAiPaperSections = (limit = 12) => cachedAiPaperSections(limit);

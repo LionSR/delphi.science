@@ -1,10 +1,17 @@
-// SciRate-inspired sidebar filters for the unified homepage feed: Subjects, Sources, Views,
-// and (for signed-in users) clickable Saved queries.
+// SciRate-inspired sidebar filters for the unified homepage feed: Subjects, Sources, AI models (+ top versions),
+// Views, and (for signed-in users) clickable Saved queries.
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import type { SourceHistory } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
 import { yearEnding } from './activity/months.ts';
 import { MonthBars } from './activity/month-bars.tsx';
+import {
+	providerInfo,
+	resolveModelQuery,
+	type ProviderCount,
+	type TopModelCount,
+} from '#lib/records/ai-models.ts';
+import { ProviderLogo } from './ai-model-logos.tsx';
 
 export type SubjectItem = { key: string; name: string; n: number };
 
@@ -15,6 +22,9 @@ const PRIMARY_SOURCES = new Set([
 
 const VIEWS: { label: string; href: string; match?: string[] }[] = [
 	{ label: 'Citation network', href: '/activity' },
+	{ label: 'AI model analytics', href: '/models' },
+	{ label: 'AI-acknowledged', href: '/?q=is%3Aai-acknowledged', match: ['is:ai-acknowledged'] },
+	{ label: 'Multi-lab AI papers', href: '/?q=is%3Amulti-model', match: ['is:multi-model'] },
 	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
 	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
 	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
@@ -22,7 +32,7 @@ const VIEWS: { label: string; href: string; match?: string[] }[] = [
 	{ label: 'Open problems', href: '/problems' },
 ];
 
-const PURE_FILTER_RE = /^(?:(?:cat|source|is|author|cites|cited_by|family|re|kind|by|to):(?:"[^"]+"|\S+))(?:\s+(?:(?:cat|source|is|author|cites|cited_by|family|re|kind|by|to):(?:"[^"]+"|\S+)))*$/i;
+const PURE_FILTER_RE = /^(?:(?:cat|source|is|author|cites|cited_by|family|re|kind|by|to|model|ai):(?:"[^"]+"|\S+))(?:\s+(?:(?:cat|source|is|author|cites|cited_by|family|re|kind|by|to|model|ai):(?:"[^"]+"|\S+)))*$/i;
 
 /** True when a query is empty or consists solely of structured field filters (so ranking defaults to Most cited). */
 export function isPureFilterQuery(q: string): boolean {
@@ -41,6 +51,17 @@ export function activeFilterLabel(q: string, subjects: SubjectItem[]): string {
 	}
 	const src = low.match(/^source:([a-z0-9_-]+)$/);
 	if (src) return source(src[1]).name;
+	const mod = q.trim().match(/^(?:model|ai):(?:"([^"]+)"|(\S+))$/i);
+	if (mod) {
+		const raw = mod[1] ?? mod[2];
+		const resolved = resolveModelQuery(raw);
+		if (resolved.kind === 'provider') return `${resolved.label} papers`;
+		if (resolved.kind === 'family') {
+			return resolved.label.toLowerCase().endsWith('family') ? `${resolved.label} papers` : `${resolved.label} family papers`;
+		}
+		if (resolved.kind === 'model') return `${resolved.label} papers`;
+		return `Model: ${raw}`;
+	}
 	const view = VIEWS.find((v) => v.match?.includes(low));
 	if (view) return view.label;
 	return '';
@@ -72,6 +93,8 @@ export function HomeSidebarContent({
 	subjects,
 	sources,
 	until,
+	providers = [],
+	topModels = [],
 	signedIn,
 	savedQueryLines,
 }: {
@@ -79,6 +102,8 @@ export function HomeSidebarContent({
 	subjects: SubjectItem[];
 	sources: SourceHistory[];
 	until: string;
+	providers?: ProviderCount[];
+	topModels?: TopModelCount[];
 	signedIn: boolean;
 	savedQueryLines: string[];
 }) {
@@ -87,6 +112,13 @@ export function HomeSidebarContent({
 	const primarySources = sources.filter((r) => PRIMARY_SOURCES.has(r.source));
 	const extraSources = sources.filter((r) => !PRIMARY_SOURCES.has(r.source));
 	const extraActive = extraSources.some((r) => active === `source:${r.source.toLowerCase()}`);
+	const shownProviders = providers.filter((p) => p.provider !== 'other').slice(0, 8);
+	const shownVersions = topModels.slice(0, 10);
+	const activeModelMatch = q.trim().match(/^(?:model|ai):(?:"([^"]+)"|(\S+))$/i);
+	const activeModelResolved = activeModelMatch ? resolveModelQuery(activeModelMatch[1] ?? activeModelMatch[2]) : null;
+	const activeProvider = activeModelResolved?.kind === 'provider' ? activeModelResolved.id : null;
+	const activeModelId = activeModelResolved?.kind === 'model' ? activeModelResolved.id : null;
+	const versionActive = Boolean(activeModelId && shownVersions.some((v) => v.id === activeModelId));
 
 	return (
 		<div className="sidebar-sections">
@@ -125,6 +157,61 @@ export function HomeSidebarContent({
 					</details>
 				)}
 			</section>
+
+			{shownProviders.length > 0 && (
+				<section className="sidebar-section" aria-label="AI models">
+					<div className="sidebar-heading-row">
+						<h2 className="sidebar-heading">AI models</h2>
+						<a href="/models" className="sidebar-edit">Charts</a>
+					</div>
+					<ul className="sidebar-list sidebar-models">
+						{shownProviders.map((row) => {
+							const info = providerInfo(row.provider);
+							return (
+								<li key={row.provider}>
+									<a
+										href={`/?q=${encodeURIComponent(`model:${row.provider}`)}`}
+										aria-current={activeProvider === row.provider ? 'page' : undefined}
+										title={`Papers declaring or acknowledging ${info.name} across all registries`}
+									>
+										<span className="sidebar-model-label">
+											<span className={`sidebar-model-icon ai-color-${row.provider}`}>
+												<ProviderLogo provider={row.provider} size={13} />
+											</span>
+											<span>{info.name}</span>
+										</span>
+										<span className="n">{fmt(row.n)}</span>
+									</a>
+								</li>
+							);
+						})}
+					</ul>
+					{shownVersions.length > 0 && (
+						<details className="sidebar-more" open={versionActive}>
+							<summary>Top versions ({shownVersions.length})</summary>
+							<ul className="sidebar-list sidebar-models">
+								{shownVersions.map((m) => (
+									<li key={m.id}>
+										<a
+											href={`/?q=${encodeURIComponent(`model:${m.id}`)}`}
+											aria-current={activeModelId === m.id ? 'page' : undefined}
+											title={`${m.label} across all registries`}
+										>
+											<span className="sidebar-model-label">
+												<span className={`sidebar-model-icon ai-color-${m.provider}`}>
+													<ProviderLogo provider={m.provider} size={12} />
+												</span>
+												<span className="sidebar-version-name">{m.label}</span>
+											</span>
+											<span className="n">{fmt(m.n)}</span>
+										</a>
+									</li>
+								))}
+							</ul>
+						</details>
+					)}
+				</section>
+			)}
 
 			<section className="sidebar-section" aria-label="Views">
 				<h2 className="sidebar-heading">Views</h2>

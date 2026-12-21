@@ -777,7 +777,7 @@ class Store(Stored):
             config.write_text(json.dumps({"jobs": [
                 {"name": "feed-a", "source": "web"}, {"name": "feed-b", "source": "web"},
             ]}))
-            with self.assertRaisesRegex(SystemExit, "exactly one enabled harvest job"):
+            with self.assertRaisesRegex(SystemExit, "one source with at most one enabled harvest job"):
                 index.harvest("web", 1, True, "category query")
         finally:
             index.HERE, S.BY_NAME["web"], index.load_entries = saved

@@ -113,7 +113,10 @@ export function HomeSidebarContent({
 	const extraSources = sources.filter((r) => !PRIMARY_SOURCES.has(r.source));
 	const extraActive = extraSources.some((r) => active === `source:${r.source.toLowerCase()}`);
 	const shownProviders = providers.filter((p) => p.provider !== 'other').slice(0, 8);
-	const shownVersions = topModels.slice(0, 10);
+	const shownVersions = topModels.filter((m) => {
+		const target = resolveModelQuery(m.id);
+		return target.kind === 'model' && target.id === m.id;
+	}).slice(0, 10);
 	const activeModelMatch = q.trim().match(/^(?:model|ai):(?:"([^"]+)"|(\S+))$/i);
 	const activeModelResolved = activeModelMatch ? resolveModelQuery(activeModelMatch[1] ?? activeModelMatch[2]) : null;
 	const activeProvider = activeModelResolved?.kind === 'provider' ? activeModelResolved.id : null;
@@ -164,15 +167,15 @@ export function HomeSidebarContent({
 						<h2 className="sidebar-heading">AI models</h2>
 						<a href="/models" className="sidebar-edit">Charts</a>
 					</div>
-					<ul className="sidebar-list sidebar-models">
+					<ul className="sidebar-list source-list">
 						{shownProviders.map((row) => {
 							const info = providerInfo(row.provider);
 							return (
 								<li key={row.provider}>
 									<a
-										href={`/?q=${encodeURIComponent(`model:${row.provider}`)}`}
+										href={`/?q=${encodeURIComponent(`model:${row.provider}`)}&sort=newest`}
 										aria-current={activeProvider === row.provider ? 'page' : undefined}
-										title={`Papers declaring or acknowledging ${info.name} across all registries`}
+										title={`Records naming ${info.name} across all registries`}
 									>
 										<span className="sidebar-model-label">
 											<span className={`sidebar-model-icon ai-color-${row.provider}`}>
@@ -180,6 +183,7 @@ export function HomeSidebarContent({
 											</span>
 											<span>{info.name}</span>
 										</span>
+										<MonthBars months={months} counts={row.months} />
 										<span className="n">{fmt(row.n)}</span>
 									</a>
 								</li>
@@ -193,7 +197,7 @@ export function HomeSidebarContent({
 								{shownVersions.map((m) => (
 									<li key={m.id}>
 										<a
-											href={`/?q=${encodeURIComponent(`model:${m.id}`)}`}
+											href={`/?q=${encodeURIComponent(`model:${m.id}`)}&sort=newest`}
 											aria-current={activeModelId === m.id ? 'page' : undefined}
 											title={`${m.label} across all registries`}
 										>

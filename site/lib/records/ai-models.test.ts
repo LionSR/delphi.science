@@ -63,6 +63,8 @@ describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
 		assert.deepEqual(resolveModelQuery('openai'), {
 			kind: 'provider', id: 'openai', label: 'OpenAI',
 		});
+		assert.equal(resolveModelQuery('harmonic').kind, 'provider');
+		assert.equal(resolveModelQuery('aristotle').kind, 'model');
 	});
 
 	test('strips non-AI software tools and infers canonical providers', () => {
@@ -249,9 +251,9 @@ describe('AI model search across all registries and indexed /models analytics in
 	test('populates normalized record_ai_models and aggregates topModelCounts and modelAnalytics', async () => {
 		const counts = await providerCounts(pg);
 		assert.deepEqual(counts, [
-			{ provider: 'anthropic', n: 2 },
-			{ provider: 'openai', n: 2 },
-			{ provider: 'google', n: 1 },
+			{ provider: 'anthropic', n: 2, months: { '2026-12': 2 } },
+			{ provider: 'openai', n: 2, months: { '2026-12': 2 } },
+			{ provider: 'google', n: 1, months: { '2026-11': 1 } },
 		]);
 
 		const versions = await topModelCounts(pg, 10);
@@ -266,6 +268,17 @@ describe('AI model search across all registries and indexed /models analytics in
 		assert.equal(stats.totals.multiLabPapers, 1);
 		assert.equal(stats.totals.withQuote, 3);
 		assert.equal(stats.totals.distinctVersions, 3);
+		assert.equal(stats.totals.versionedRecords, 3);
+		assert.equal(
+			stats.topModels.reduce((total, model) => total + model.count, 0),
+			4,
+		);
+		assert.deepEqual(stats.topModels[0], {
+			id: 'claude-opus-5.5',
+			count: 2,
+			months: { '2026-12': 2 },
+			sources: { arxiv: 1, palomar: 1 },
+		});
 		assert.equal(stats.coUsage.matrix.openai?.anthropic, 1);
 		assert.equal(stats.registries.length, 4);
 		assert.deepEqual(
@@ -276,6 +289,9 @@ describe('AI model search across all registries and indexed /models analytics in
 
 		const palomarOnly = await modelAnalytics(pg, { source: 'palomar' });
 		assert.equal(palomarOnly.totals.papers, 1);
+		assert.equal(palomarOnly.totals.versionedRecords, 1);
+		assert.equal(palomarOnly.availableDivisions.find((d) => d.division === 'math')?.n, 1);
+		assert.deepEqual(palomarOnly.topModels[0].sources, { palomar: 1 });
 		assert.equal(palomarOnly.topModels[0].id, 'claude-opus-5.5');
 	});
 });

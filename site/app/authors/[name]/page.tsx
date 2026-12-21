@@ -11,6 +11,7 @@ import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAn
 import { CitationChart } from '../citation-chart.tsx';
 import { yearEnding } from '../../activity/months.ts';
 import { hasComparison, MonthBars } from '../../activity/month-bars.tsx';
+import { CitingModels } from '../../models/version-table.tsx';
 
 export const dynamic = 'force-dynamic';
 type Context = {
@@ -126,6 +127,7 @@ export default async function Author({ params, searchParams }: Context) {
 					allHref={authorPath(profile.key, '', works)}
 					current={current}
 				/>
+				<CitingModels {...bundle.citingModels} total={profile.citations} />
 				{showScopeFilter && (
 					<nav className="author-source-filter" aria-label="Filter by work scope">
 						<a className="pill" href={authorPath(profile.key, citingSource)} aria-current={!works ? 'page' : undefined}>

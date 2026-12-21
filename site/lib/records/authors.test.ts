@@ -14,7 +14,18 @@ const FIXTURE: Item[] = [
 	{ id: 'arxiv/2001.00002', source: 'arxiv', title: 'Second cited human paper', authors: ['Ada Lovelace', 'Alan Turing'], url: 'https://arxiv.org/abs/2001.00002', published: '2020-02-01', category: 'research' },
 	{ id: 'arxiv/2001.00003', source: 'arxiv', title: 'Uncited human paper', authors: ['Grace Hopper'], url: 'https://arxiv.org/abs/2001.00003', published: '2020-03-01', category: 'research' },
 	{ id: 'arxiv/2612.00099', source: 'arxiv', title: 'Uncited bulk arXiv homonym paper', authors: ['Ada Lovelace'], url: 'https://arxiv.org/abs/2612.00099', published: '2026-12-10', category: 'research' },
-	{ id: 'openai-math/First-Result', source: 'openai-math', title: 'First OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/First-Result', published: '2026-10-01', category: 'research', origin: 'ai-generated' },
+	{
+		id: 'openai-math/First-Result',
+		source: 'openai-math',
+		title: 'First OpenAI result',
+		authors: ['OpenAI'],
+		url: 'https://github.com/openai/math/tree/main/preprints/First-Result',
+		published: '2026-10-01',
+		category: 'research',
+		origin: 'ai-generated',
+		ai_providers: ['anthropic', 'openai'],
+		ai_model_ids: ['claude-opus-5.5', 'gpt-6.3-astra', 'codex'],
+	},
 	{ id: 'openai-math/Second-Result', source: 'openai-math', title: 'Second OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Second-Result', published: '2026-11-01', category: 'research', origin: 'ai-generated' },
 	{ id: 'hexagon/2612.00001', source: 'hexagon', title: 'Hexagon result', authors: ['Hexagon'], url: 'https://hexagonmath.org/abs/2612.00001', published: '2026-12-01', category: 'research', origin: 'ai-generated' },
 	{ id: 'github/turing__lean-notes', source: 'github', title: 'Turing Lean Notes', authors: ['Alan Turing'], url: 'https://github.com/turing/lean-notes', published: '2026-12-05', category: 'research' },
@@ -56,6 +67,23 @@ describe('author citation profiles', () => {
 			   ('hexagon/2612.00001', 'hexagon/2612.00001', 'hexagon', 'arxiv/2001.00001', 'cites', false, true, 'hexagon_api', '2026-12-01'),
 			   ('arxiv/2612.99999', NULL, 'arxiv', 'arxiv/2001.00001', 'cites', false, true, 'arxiv_html', '2026-12-02')`,
 		);
+	});
+
+	test('a citing work naming two versions counts once per distinct citation in version coverage', async () => {
+		const profile = await authorProfileWithSources(db, 'ada-lovelace');
+		assert.ok(profile);
+		assert.equal(profile.citingModels.covered, 2);
+		assert.deepEqual(
+			profile.citingModels.versions,
+			['claude-opus-5.5', 'gpt-6.3-astra'].map((id) => ({
+				id,
+				count: 2,
+				sources: { 'openai-math': 2 },
+				months: { '2026-10': 2 },
+			})),
+		);
+		const hexagon = await authorProfileWithSources(db, 'ada-lovelace', 'hexagon');
+		assert.deepEqual(hexagon?.citingModels, { covered: 0, versions: [] });
 	});
 
 	test('normalizes person names and classifies entities in SQL', async () => {

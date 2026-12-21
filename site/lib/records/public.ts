@@ -30,7 +30,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 // it is counted, inside the cache, and give the figures the same refresh interval as search.
 const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
 const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
-const publicFacets = cachedPublic('record-facets-v1', 300, RECORDS, async () => {
+const publicFacets = cachedPublic('record-facets-v2', 300, RECORDS, async () => {
 	const d = await db();
 	const [divisions, providers, topModels] = await Promise.all([divisionCounts(d), providerCounts(d), topModelCounts(d, 10)]);
 	return { divisions, providers, topModels };
@@ -42,7 +42,7 @@ export async function publicRecordFilters() {
 }
 
 const cachedModelAnalytics = cachedPublic(
-	'public-model-analytics-v3', 300, RECORDS,
+	'public-model-analytics-v5', 300, RECORDS,
 	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
 );
 export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
@@ -82,7 +82,7 @@ const cachedAuthorProfile = cachedPublic(
 export const publicAuthorProfile = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfile(key, source, works);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v11', 300, AUTHORS,
+	'public-author-profile-sources-v12', 300, AUTHORS,
 	async (key: string, source: string, works: AuthorWorkScope) => authorProfileWithSources(await db(), key, source, works),
 );
 export const publicAuthorProfileWithSources = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfileWithSources(key, source, works);

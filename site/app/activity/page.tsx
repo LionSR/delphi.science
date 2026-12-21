@@ -42,6 +42,7 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 					<nav aria-label="More activity">
 						<a href="#monthly">Records by month ↓</a>
 						<a href="#submissions">Week by week ↓</a>
+						<a href="/models#versions">AI models ↗</a>
 					</nav>
 				</div>
 				<Network network={network} />

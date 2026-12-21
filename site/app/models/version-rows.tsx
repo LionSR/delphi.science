@@ -1,0 +1,182 @@
+'use client';
+
+import { Fragment, useState } from 'react';
+import { source } from '#lib/view.ts';
+import type { VersionUsage } from '#lib/records/model-usage.ts';
+import { count, n, percent } from '../activity/format.ts';
+import { MonthBars } from '../activity/month-bars.tsx';
+import { monthLabel } from '../activity/months.ts';
+import styles from './version-table.module.css';
+
+type Row = VersionUsage & { name: string; href?: string };
+
+function Breakdown({ row, months, registries }: { row: Row; months: string[]; registries: string[] }) {
+	const dated = Object.values(row.months).reduce((a, b) => a + b, 0);
+	const visible = months.map((month) => row.months[month] ?? 0);
+	const earlier = dated - visible.reduce((a, b) => a + b, 0);
+	return (
+		<div className={styles.detail}>
+			{months.length > 0 && (
+				<dl className={styles.calendar}>
+					{months.map((month, i) => (
+						<div key={month}>
+							<dt>
+								<time dateTime={month}>{monthLabel(month)}</time>
+							</dt>
+							<dd>{n(visible[i])}</dd>
+						</div>
+					))}
+				</dl>
+			)}
+			<dl className={styles.detailCounts}>
+				{earlier > 0 && (
+					<div>
+						<dt>Earlier</dt>
+						<dd>{n(earlier)}</dd>
+					</div>
+				)}
+				{row.count > dated && (
+					<div>
+						<dt>Undated</dt>
+						<dd>{n(row.count - dated)}</dd>
+					</div>
+				)}
+				{registries.map(
+					(key) =>
+						row.sources[key] && (
+							<div key={key}>
+								<dt>{source(key).name}</dt>
+								<dd>{n(row.sources[key])}</dd>
+							</div>
+						),
+				)}
+			</dl>
+		</div>
+	);
+}
+
+export function VersionRows({
+	rows,
+	covered,
+	unit,
+	registries,
+	months,
+}: {
+	rows: Row[];
+	covered: number;
+	unit: 'citations' | 'records';
+	registries: string[];
+	months: string[];
+}) {
+	const [expanded, setExpanded] = useState('');
+	const [all, setAll] = useState(false);
+	const columns = registries.length > 1 ? registries.slice(0, registries.length > 4 ? 3 : 4) : [];
+	const other = registries.length > 4 ? registries.slice(3) : [];
+	const limit = unit === 'records' ? 10 : 6;
+	const showMonths = months.length > 0;
+	return (
+		<>
+			<table className={styles.versions}>
+				<caption className="sr-only">
+					Model versions by {unit}. Share of the {n(covered)} {unit} with a version. Expand a row for monthly and registry
+					counts.
+				</caption>
+				<thead>
+					<tr>
+						<th scope="col">Model version</th>
+						{showMonths && (
+							<th className={styles.trend} scope="col">
+								12 months
+							</th>
+						)}
+						<th scope="col">{unit === 'citations' ? 'Citations' : 'Records'}</th>
+						<th scope="col">Share</th>
+						{columns.map((key) => (
+							<th scope="col" className={styles.source} key={key}>
+								{source(key).name}
+							</th>
+						))}
+						{other.length > 0 && (
+							<th scope="col" className={styles.source} title={other.map((key) => source(key).name).join(', ')}>
+								Other
+							</th>
+						)}
+					</tr>
+				</thead>
+				<tbody>
+					{(all ? rows : rows.slice(0, limit)).map((row) => {
+						const ratio = row.count / covered;
+						const values = columns.map((key) => row.sources[key] ?? 0);
+						if (other.length) values.push(other.reduce((s, key) => s + (row.sources[key] ?? 0), 0));
+						const open = expanded === row.id;
+						return (
+							<Fragment key={row.id}>
+								<tr>
+									<th scope="row">
+										<div className={styles.model}>
+											<button
+												type="button"
+												aria-label={`Monthly and registry counts for ${row.name}`}
+												aria-expanded={open}
+												onClick={() => setExpanded(open ? '' : row.id)}
+											>
+												<span aria-hidden="true">{open ? '−' : '+'}</span>
+											</button>
+											{row.href ? <a href={row.href}>{row.name}</a> : row.name}
+										</div>
+									</th>
+									{showMonths && (
+										<td className={styles.trend}>
+											<MonthBars
+												months={months}
+												counts={row.months}
+												label={unit === 'records' ? 'Records' : 'Citations'}
+											/>
+										</td>
+									)}
+									<td>
+										<strong>{n(row.count)}</strong>
+									</td>
+									<td>
+										<div className={styles.share}>
+											<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+												<path stroke="var(--rule)" d="M0 4H100" />
+												<path stroke="currentColor" strokeWidth="2" d={`M0 4H${100 * ratio}`} />
+												<circle cx={100 * ratio} cy="4" r="2.8" />
+											</svg>
+											{percent(ratio)}
+										</div>
+									</td>
+									{values.map((v, i) => (
+										<td key={i} className={styles.source}>
+											{v ? (
+												n(v)
+											) : (
+												<>
+													<span aria-hidden="true">·</span>
+													<span className="sr-only">0</span>
+												</>
+											)}
+										</td>
+									))}
+								</tr>
+								{open && (
+									<tr>
+										<td colSpan={3 + Number(showMonths) + values.length}>
+											<Breakdown row={row} months={months} registries={registries} />
+										</td>
+									</tr>
+								)}
+							</Fragment>
+						);
+					})}
+				</tbody>
+			</table>
+			{rows.length > limit && (
+				<button type="button" className={styles.more} aria-expanded={all} onClick={() => setAll(!all)}>
+					{all ? 'Show fewer versions' : `Show ${count(rows.length - limit, 'more version')}`}
+				</button>
+			)}
+		</>
+	);
+}

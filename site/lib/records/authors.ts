@@ -3,6 +3,7 @@
 // every distinct eligible (cited_id, citing_key) edge from AI_RESEARCH_SOURCE_LIST counts once, including self-citations.
 import type { Db } from '#lib/db.ts';
 import { AI_RESEARCH_SOURCE_LIST, isAiResearchSource } from './citations.ts';
+import { versionIds, versionUsage } from './model-usage.ts';
 
 export const AI_CITATIONS_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
 
@@ -407,6 +408,7 @@ type AuthoredWorkRow = {
 type WorkCitationRow = {
 	id: string;
 	citing_source: string;
+	versions: string[];
 	month: string | null;
 	n: number;
 };
@@ -426,6 +428,7 @@ export async function authorProfileWithSources(
 	profile: AuthorProfile;
 	allCitingSources: Record<string, number>;
 	monthlyBySource: Record<string, Record<string, number>>;
+	citingModels: ReturnType<typeof versionUsage>;
 	scopeCounts: AuthorScopeCounts;
 } | null> {
 	const scope = parseAuthorWorkScope(works);
@@ -557,7 +560,7 @@ export async function authorProfileWithSources(
 			   SELECT DISTINCT ON (m.work_id, coalesce(cwr.work_id, c.citing_id, c.citing_key))
 			          m.work_id,
 			          coalesce(cwr.work_id, c.citing_id, c.citing_key) AS citing_key,
-			          c.citing_source,
+			          c.citing_source, c.citing_id,
 			          coalesce(c.cited_at, citing.published) AS cited_at
 			   FROM author_work_members m
 			   JOIN open_index.citations c ON c.cited_id = m.record_id
@@ -571,9 +574,10 @@ export async function authorProfileWithSources(
 			            (c.relation = 'cites') DESC,
 			            coalesce(c.cited_at, citing.published) DESC NULLS LAST
 			 )
-			 SELECT ai.work_id AS id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM') AS month, count(*)::int AS n
+			 SELECT ai.work_id AS id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM') AS month,
+			        ${versionIds('ai.citing_id')} AS versions, count(*)::int AS n
 			 FROM ai_citations ai
-			 GROUP BY ai.work_id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')`,
+			 GROUP BY 1, 2, 3, 4`,
 			[AI_CITATIONS_SOURCES, entity.id],
 		).then((r) => r.rows),
 		isOrg
@@ -705,10 +709,10 @@ export async function authorProfileWithSources(
 
 	// Retain the source/month intersection while the filtered, deduplicated work pairs are still available.
 	const monthlyBySource: Record<string, Record<string, number>> = {};
-	for (const row of citationRows) {
-		if (source && row.citing_source !== source) continue;
-		const work = worksById.get(row.id);
-		if (!work) continue;
+	const included = citationRows.filter((row) => (!source || row.citing_source === source) && worksById.has(row.id));
+	const citingModels = versionUsage(included.map((row) => ({ ...row, source: row.citing_source })));
+	for (const row of included) {
+		const work = worksById.get(row.id)!;
 		const count = Number(row.n);
 		work.citations += count;
 		addCount(work.citingSources, row.citing_source, count);
@@ -789,7 +793,7 @@ export async function authorProfileWithSources(
 			works: Number(author.works),
 		})),
 	};
-	return { profile, allCitingSources, monthlyBySource, scopeCounts };
+	return { profile, allCitingSources, monthlyBySource, citingModels, scopeCounts };
 }
 
 export async function authorProfile(d: Db, key: string, source = '', works: AuthorWorkScope = ''): Promise<AuthorProfile | null> {

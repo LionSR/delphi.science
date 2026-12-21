@@ -1,0 +1,51 @@
+.panel,
+.figure { font-size: 0.81rem; font-variant-numeric: tabular-nums; }
+.panel { margin-top: 0.7rem; }
+.figure button { border: 0; background: none; line-height: inherit; color: var(--accent); }
+.panel summary,
+.figure .more { color: var(--accent); cursor: pointer; width: fit-content; padding: 0.4rem 0; font-size: inherit; }
+.panel summary span { color: var(--muted); }
+.panel summary:hover,
+.figure .more:hover,
+.versions a:hover { text-decoration: underline; }
+.panel p,
+.figure p { margin: 0.45rem 0; color: var(--muted); }
+.panel > p { scroll-margin-block-start: 3.75rem; }
+.versions { width: 100%; margin-top: 0.65rem; border-collapse: collapse; }
+.versions :is(th, td) { text-align: right; line-height: 1.35; padding: 0.38rem 0.25rem; border-bottom: 1px solid var(--rule); }
+.versions th { font-weight: 450; }
+.versions th:first-child { text-align: left; padding-left: 0; overflow-wrap: anywhere; }
+.versions thead th { color: var(--muted); font-size: 0.76rem; vertical-align: bottom; }
+.versions .source { width: 10%; }
+.versions tbody tr:hover,
+.versions tr:has([aria-expanded='true']) { background: var(--surface); }
+.versions a { color: inherit; text-decoration-color: var(--rule); }
+.versions a:hover { color: var(--accent); }
+.versions :is(th, td).trend { width: 5.2rem; text-align: center; }
+.trend svg { vertical-align: middle; }
+.model { display: flex; align-items: center; }
+.model button { flex: 0 0 1.65rem; padding: 0; height: 1.65rem; margin-inline-start: -0.22rem; outline-offset: -2px; }
+.model button:hover { color: var(--ink); }
+.share { display: flex; justify-content: flex-end; align-items: center; gap: 0.4rem; }
+.share svg { width: 6.25rem; height: 0.5rem; fill: var(--accent); color: var(--accent); overflow: visible; margin-right: auto; }
+.versions td:has(.share) { width: 9.75rem; }
+.detail { padding: 0.4rem 0; text-align: left; }
+.detail dl { margin: 0; }
+.detail dd { margin: 0; font-weight: 550; }
+.detail dt { color: var(--muted); }
+.calendar { display: grid; grid-template-columns: repeat(12, 1fr); gap: 0.4rem 0; text-align: center; }
+.detailCounts { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.calendar + .detailCounts { padding-top: 0.6rem; }
+.detailCounts > div { display: flex; gap: 0.35rem; }
+@media (max-width: 51rem) {
+	.versions .source { display: none; }
+}
+@media (max-width: 37rem) {
+	.versions { font-size: 0.76rem; }
+	.versions :is(th, td).trend { width: 3.9rem; }
+	.trend svg { width: 3.6rem; }
+	.share { display: grid; gap: 0.15rem; }
+	.share svg { grid-row: 2; width: 3rem; height: 0.35rem; }
+	.versions td:has(.share) { width: 3rem; }
+	.calendar { grid-template-columns: repeat(6, 1fr); }
+}

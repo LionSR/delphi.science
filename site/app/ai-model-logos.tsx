@@ -239,6 +239,8 @@ export function ModelLogoBadges({
 				const info = providerInfo(prov);
 				const best = showVersions ? bestVersionByProvider.get(prov) : undefined;
 				const labelText = best ? cardVersionText(best) : (showNames ? info.short : '');
+				const name = best?.label ?? info.name;
+				const accessibleName = labelText && !name.includes(labelText) ? `${labelText} (${name})` : name;
 				const queryToken = best ? `model:${best.id}` : `model:${prov}`;
 				const detail = allNames.length ? ` · ${allNames.slice(0, 5).join(', ')}` : '';
 				const hint = ack?.section ? ` (${ack.section})` : '';
@@ -251,7 +253,7 @@ export function ModelLogoBadges({
 						href={`/?q=${encodeURIComponent(queryToken)}`}
 						className={`model-chip model-chip-${prov}${labelText ? (showNames ? ' with-name' : ' has-version') : ''}`}
 						title={title}
-						aria-label={best ? `${best.label} papers` : `${info.name} papers`}
+						aria-label={`${accessibleName} papers`}
 					>
 						<ProviderLogo provider={prov} size={13} />
 						{labelText && <span className="model-chip-label">{labelText}</span>}

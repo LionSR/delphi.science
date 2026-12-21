@@ -12,13 +12,10 @@ import { ProviderLogo } from './provider-logos.tsx';
 export type SubjectItem = { key: string; name: string; n: number };
 
 const PRIMARY_SOURCES = new Set([
-	'arxiv', 'hexagon', 'aixiv-online', 'palomar', 'github', 'openai-math', 'zenodo',
-	'anthropic-science', 'cogentic', 'app', 'lean', 'yang-mills-group',
+	'arxiv', 'hexagon', 'palomar', 'github', 'openai-math', 'aixiv-online',
 ]);
 
 const VIEWS: { label: string; href: string; match?: string[] }[] = [
-	{ label: 'Citation network', href: '/activity' },
-	{ label: 'AI models', href: '/models' },
 	{ label: 'AI-acknowledged', href: '/?q=is%3Aai-acknowledged', match: ['is:ai-acknowledged', 'is:ai-declared'] },
 	{ label: 'No AI declared', href: '/?q=is%3Ano-ai-declared', match: ['is:no-ai-declared'] },
 	{ label: 'Multi-lab AI papers', href: '/?q=is%3Amulti-model', match: ['is:multi-model'] },
@@ -27,7 +24,6 @@ const VIEWS: { label: string; href: string; match?: string[] }[] = [
 	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
 	{ label: 'Experimental realizations', href: '/?q=is%3Aexperimental', match: ['is:experimental'] },
 	{ label: 'Debated', href: '/?q=is%3Adebated', match: ['is:debated', 'is:challenged', 'is:disputed'] },
-	{ label: 'Open problems', href: '/problems' },
 ];
 
 /** Human-readable label for a single active sidebar filter, or empty string for bare/complex queries. */
@@ -210,7 +206,10 @@ export function HomeSidebarContent({
 			)}
 
 			<section className="sidebar-section" aria-label="Views">
-				<h2 className="sidebar-heading">Views</h2>
+				<div className="sidebar-heading-row">
+					<h2 className="sidebar-heading">Views</h2>
+					<a className="sidebar-edit" href="/problems">Open problems</a>
+				</div>
 				<ul className="sidebar-list">
 					{VIEWS.map((v) => (
 						<li key={v.label}>

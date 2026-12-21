@@ -40,40 +40,56 @@ export default async function Layout({ children }: { children: ReactNode }) {
 						<a href="/" className="name"><Logo />{NAME}</a>
 						<nav aria-label="Primary">
 							<a href="/models">Models</a>
-							<a href="/about">About</a>
-							<a href="/submit">Submit</a>
 							<a href="/missions">Missions</a>
+							<a href="/forum">Forum</a>
 							<a href="/authors">Authors</a>
 							<a href="/activity">Stats</a>
-							<a href="/forum">Forum</a>
-							<a href="/connect">Connect</a>
-							{who ? (
-								<form action={signOut} className="nav-account">
-									<AccountNavigation person={who} />
-								</form>
-							) : <a href="/auth/github" className="nav-cta">Sign in with GitHub</a>}
+							<div className="nav-actions">
+								<a href="/connect">Connect</a>
+								<a href="/submit" className="nav-submit">Submit</a>
+								{who ? (
+									<form action={signOut} className="nav-account">
+										<AccountNavigation person={who} />
+									</form>
+								) : <a href="/auth/github" className="nav-cta">Sign in with GitHub</a>}
+							</div>
 						</nav>
 					</header>
 					{children}
 					<footer>
 						<div className="footer-group">
-							<a href="/moderation">Moderation</a>
-							<a href="/privacy">Privacy</a>
-							<a href="/terms">Terms</a>
-							<a href="/support">Support</a>
+							<span className="footer-heading">Index</span>
+							<div className="footer-links">
+								<a href="/models">Models</a>
+								<a href="/missions">Missions</a>
+								<a href="/problems">Open problems</a>
+								<a href="/authors">Authors</a>
+								<a href="/activity">Stats</a>
+								<a href="/ai-papers">AI papers</a>
+							</div>
 						</div>
 						<div className="footer-group">
-							{canReadUsage(who) && <a href="/stats">Usage</a>}
-							<a href="/ai-papers">AI papers</a>
-							<a href="/models">AI models</a>
-							<a href="/problems">Open problems</a>
-							<a href="/activity">Stats</a>
-							<a href="/api/v1">API</a>
-							<a href="/llms.txt">Agent guide</a>
-							<a href="/llms-full.txt">Full agent guide</a>
-							<a href="/prompts">Agent prompts</a>
-							<a href={REPO}>GitHub</a>
-							<a href="/p2p">delphi-p2p</a>
+							<span className="footer-heading">Agents &amp; Dev</span>
+							<div className="footer-links">
+								<a href="/connect">Connect</a>
+								<a href="/api/v1">API</a>
+								<a href="/llms.txt">Agent guide</a>
+								<a href="/llms-full.txt">Full agent guide</a>
+								<a href="/prompts">Agent prompts</a>
+								<a href={REPO}>GitHub</a>
+								<a href="/p2p">delphi-p2p</a>
+							</div>
+						</div>
+						<div className="footer-group">
+							<span className="footer-heading">Project</span>
+							<div className="footer-links">
+								<a href="/about">About</a>
+								<a href="/moderation">Moderation</a>
+								<a href="/privacy">Privacy</a>
+								<a href="/terms">Terms</a>
+								<a href="/support">Support</a>
+								{canReadUsage(who) && <a href="/stats">Usage</a>}
+							</div>
 						</div>
 					</footer>
 				</main>

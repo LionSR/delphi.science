@@ -123,6 +123,15 @@ const COMPACT_SERVED = `(SELECT coalesce(jsonb_object_agg(field.key, field.value
 	AND field.value <> 'null'::jsonb AND field.value <> '""'::jsonb
 	AND field.value <> 'false'::jsonb AND field.value <> '[]'::jsonb)`;
 
+// For scanning a list, leave abstracts, long bylines, problem statements and discussions in get.
+// The indexed columns supply these fields without decompressing the stored JSON document.
+const BRIEF_SERVED = `jsonb_strip_nulls(jsonb_build_object(
+	'id', r.id, 'source', r.source, 'title', r.title, 'url', r.url, 'published', r.published,
+	'subject', nullif(r.subject, ''), 'origin', nullif(r.origin, ''),
+	'score', r.score, 'citations', r.citations_count, 'discussed', r.discussed, 'stars', nullif(r.stars, 0),
+	'withdrawn', nullif(r.withdrawn, false), 'gone', nullif(r.gone, false), 'disputed', nullif(r.disputed, false),
+	'verified', nullif(r.verified, false), 'formalized', nullif(r.formalized, false)))`;
+
 // ---- Parsing ----
 
 const TOKEN = /\s*(\(|\)|[A-Za-z_-]+:\[[^\]]*\]|[A-Za-z_-]+:"[^"]*"|"[^"]*"|[^\s()]+)/y;
@@ -340,7 +349,7 @@ export function compact(rec: Record<string, unknown>) {
 export interface SearchOptions extends PageRequest {
 	sort?: string;
 	span?: string;
-	fields?: 'compact' | 'full';
+	fields?: 'brief' | 'compact' | 'full';
 	embedding?: number[]; // the query's embedding, for hybrid ranking
 }
 
@@ -405,7 +414,25 @@ const ORDER: Record<string, string> = {
 	responded: 'r.responded DESC NULLS LAST, r.published DESC NULLS LAST, r.id',
 };
 
-export async function search(db: Db, q: string, opts: SearchOptions = {}) {
+type KeywordQuery = { where: string; rank: string; params: unknown[] };
+type KeywordPage = { ids: string[]; total: number };
+const TOP_MATCHES = 200;
+const keywordOrder = (rank: string) => `${rank} DESC, r.published DESC NULLS LAST, r.id`;
+
+/** Search pages of different sizes and formats share the expensive full-text ranking.
+ * Only the ordering and count are reusable. Read the selected records and flags at request time. */
+export async function topMatches(db: Db, { where, rank, params }: KeywordQuery): Promise<KeywordPage> {
+	const [hits, count] = await Promise.all([
+		db.query<{ id: string }>(
+			`SELECT r.id FROM open_index.records r WHERE ${where} ORDER BY ${keywordOrder(rank)} LIMIT ${TOP_MATCHES}`,
+			params,
+		),
+		db.query<{ n: number }>(`SELECT count(*)::int AS n FROM open_index.records r WHERE ${where}`, params),
+	]);
+	return { ids: hits.rows.map((r) => r.id), total: Number(count.rows[0].n) };
+}
+
+export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked?: (query: KeywordQuery) => Promise<KeywordPage>) {
 	const t0 = performance.now();
 	const sort = opts.sort ?? (q.trim() ? 'relevance' : 'newest');
 	if (!(SORTS as readonly string[]).includes(sort)) throw new QueryError(`unknown sort ${JSON.stringify(sort)}`, `Use sort=${SORTS.join(', sort=')}.`);
@@ -416,8 +443,9 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	}
 	const span = parseTimeSpan(rawSpan);
 	const fields = opts.fields ?? 'compact';
-	if (fields !== 'compact' && fields !== 'full') throw new QueryError(`unknown fields ${JSON.stringify(fields)}`, 'Use fields=compact (default) or fields=full.');
-	const served = fields === 'full' ? SERVED : COMPACT_SERVED;
+	if (fields !== 'brief' && fields !== 'compact' && fields !== 'full')
+		throw new QueryError(`unknown fields ${JSON.stringify(fields)}`, 'Use fields=brief, fields=compact (default) or fields=full.');
+	const served = fields === 'full' ? SERVED : fields === 'brief' ? BRIEF_SERVED : COMPACT_SERVED;
 	const start = pageStart(opts, SEARCH_PAGE);
 	// An empty query lists everything. When ranking by citations without an explicit source/category/id filter,
 	// collapse secondary work representations so the same underlying work never appears twice in the feed.
@@ -434,7 +462,8 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	}
 	const n = params.length;
 	let sql: string;
-	const all = [...params];
+	let all = [...params];
+	let knownTotal = start.total;
 	if (sort === 'relevance' && (ranks.length || opts.embedding)) {
 		const rank = ranks.length ? `ts_rank_cd(r.all_tsv, ${ranks.map((x) => `(${x})`).join(' || ')})` : '0';
 		if (opts.embedding) {
@@ -450,8 +479,16 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 				JOIN (SELECT coalesce(kw.id, vec.id) AS id, coalesce(1.0 / (60 + kw.k), 0) + coalesce(1.0 / (60 + vec.k), 0) AS score
 				      FROM kw FULL JOIN vec ON kw.id = vec.id) s ON s.id = r.id
 				ORDER BY s.score DESC, r.published DESC NULLS LAST LIMIT $${n + 2} OFFSET $${n + 3}`;
+		} else if (ranked && start.offset + start.limit <= TOP_MATCHES) {
+			const hits = await ranked({ where, rank, params });
+			knownTotal ??= hits.total;
+			all = [hits.ids];
+			sql = `SELECT ${served} AS record FROM (
+				SELECT id, pos FROM unnest($1::text[]) WITH ORDINALITY AS hit(id, pos)
+				ORDER BY pos LIMIT $2 OFFSET $3
+			) p JOIN open_index.records r ON r.id = p.id ORDER BY p.pos`;
 		} else {
-			sql = `SELECT ${served} AS record FROM open_index.records r WHERE ${where} ORDER BY ${rank} DESC, r.published DESC NULLS LAST LIMIT $${n + 1} OFFSET $${n + 2}`;
+			sql = `SELECT ${served} AS record FROM open_index.records r WHERE ${where} ORDER BY ${keywordOrder(rank)} LIMIT $${n + 1} OFFSET $${n + 2}`;
 		}
 	} else if (RANKED[sort]) {
 		const page = RANKED[sort](where, `$${n + 1}::bigint`, `$${n + 2}::bigint`);
@@ -468,12 +505,19 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	// Count the matches in parallel with the page query, unless the cursor already holds the total.
 	const [rows, total] = await Promise.all([
 		db.query<{ record: Record<string, unknown> }>(sql, all).then((r) => r.rows),
-		start.total ?? db.query<{ n: number }>(`SELECT count(*)::int AS n FROM open_index.records r WHERE ${where}`, params).then((r) => Number(r.rows[0].n)),
+		knownTotal ??
+			db
+				.query<{ n: number }>(`SELECT count(*)::int AS n FROM open_index.records r WHERE ${where}`, params)
+				.then((r) => Number(r.rows[0].n)),
 	]);
 	return {
-		query: q, sort, count: rows.length,
-		results: rows.map((r): Record<string, unknown> =>
-			({ ...(fields === 'full' ? r.record : compact(r.record)), links: { self: `/api/v1/records/${r.record.id}` } })),
+		query: q,
+		sort,
+		count: rows.length,
+		results: rows.map((r): Record<string, unknown> => ({
+			...(fields === 'compact' ? compact(r.record) : r.record),
+			links: { self: `/api/v1/records/${r.record.id}` },
+		})),
 		...pageInfo(start, total, rows.length),
 		took_ms: Math.round((performance.now() - t0) * 10) / 10,
 	};

@@ -35,10 +35,25 @@ describe('public route alternate resolution & Link headers', () => {
 		assert.ok(home.links.some((l) => l.includes('rel="api-catalog"')));
 		assert.ok(home.links.some((l) => l.includes('rel="mcp-server-card"')));
 
-		// Parameterized homepage searches keep HTML rather than redirecting to /llms.txt.
-		const searchHome = resolvePublicRoute('/', '?q=spin+glass');
-		assert.equal(searchHome.text, undefined);
-		assert.equal(searchHome.json, undefined);
+		const searchHome = resolvePublicRoute('/', '?q=spin+glass&page=2&span=7d');
+		const text = new URL(searchHome.text!, 'https://example.org');
+		assert.equal(text.pathname, '/api/v1/search');
+		assert.deepEqual(Object.fromEntries(text.searchParams), {
+			q: 'spin glass',
+			sort: 'relevance',
+			page: '2',
+			span: '7d',
+			limit: '50',
+			fields: 'brief',
+			format: 'md',
+		});
+		const filtered = resolvePublicRoute('/', '?q=model%3Aopenai');
+		assert.equal(new URL(filtered.json!, 'https://example.org').searchParams.get('sort'), 'cited');
+		for (const params of ['?feed=mine&q=spin', '?line=1', '?before=2', '?_rsc=abc&q=spin']) {
+			const page = resolvePublicRoute('/', params);
+			assert.equal(page.text, undefined);
+			assert.equal(page.json, undefined);
+		}
 
 		const aiPapers = resolvePublicRoute('/ai-papers');
 		assert.equal(aiPapers.text, '/ai-papers.txt');

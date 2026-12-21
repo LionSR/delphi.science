@@ -14,7 +14,7 @@ import { aiPaperSections } from './discovery.ts';
 import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { listMissions, missionIdsIn, reproductionSummaryByIds } from './missions.ts';
 import { problemsHub } from './problems.ts';
-import { divisionCounts, search, type SearchOptions } from './query.ts';
+import { divisionCounts, search, topMatches, type SearchOptions } from './query.ts';
 
 const RECORDS = ['records'];
 const AUTHORS = ['records', 'authors'];
@@ -25,9 +25,14 @@ function cachedPublic<Args extends unknown[], T>(key: string, revalidate: number
 }
 
 const cachedSearch = cachedPublic('public-search-v1', 60, RECORDS, async (q: string, options: SearchOptions) => search(await db(), q, options));
+const cachedMatches = cachedPublic('keyword-ranking-v1', 60, RECORDS, async (query: Parameters<typeof topMatches>[1]) =>
+	topMatches(await db(), query),
+);
 
 export async function publicSearch(q: string, options: SearchOptions = {}) {
-	return options.embedding ? search(await db(), q, options) : cachedSearch(q, options);
+	if (options.embedding) return search(await db(), q, options);
+	if (q.trim() && (options.sort ?? 'relevance') === 'relevance') return search(await db(), q, options, cachedMatches);
+	return cachedSearch(q, options);
 }
 
 // Different filters can produce the same page. Cache by record IDs and store plain entries

@@ -181,6 +181,7 @@ ${DISCOVERY_MARKDOWN}
 
 ## Agent access
 
+- For a short list, use \`search\` with \`{"q":"quantum","fields":"brief","limit":5}\` or [GET /api/v1/find?q=quantum&fields=brief&limit=5](${site}/api/v1/find?q=quantum&fields=brief&limit=5). Call \`get\` on selected IDs for abstracts, bylines and discussions. Public search URLs such as \`/?q=quantum\` also accept Markdown and JSON.
 - **MCP:** ${site}/mcp (Streamable HTTP; server card at ${site}/.well-known/mcp/server-card.json). Public tools: \`search\`, \`get\`, and \`log\`, plus read-only resources (\`delphi://guide\`, \`delphi://ai-papers\`, \`delphi://missions\`, \`delphi://problems\`) and workflow prompts (\`find-ai-papers\`, \`check-paper-reception\`, \`find-open-problems\`). Call \`search\` with \`{"q":"${DISCOVERY_QUERIES.aiGenerated.query}","sort":"newest"}\` to begin.
 - **REST:** [GET ${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}](${site}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}). Use \`GET /api/v1/get/<record id>\` for a complete record and its \`discussion[]\`, \`GET /api/v1/records/<record id>/citations\` for citation links, and \`GET /api/v1/missions\` for open reproduction/certification queues and discrepancies.
 - **CLI:** \`${CLI_INSTALL}\`, then \`delphi search '${DISCOVERY_QUERIES.aiGenerated.query}' --sort newest\` and \`delphi get <record id> --json\`.

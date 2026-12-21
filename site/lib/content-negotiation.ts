@@ -2,6 +2,8 @@
 // Lets AI agents requesting Accept: text/markdown, text/plain, or application/json receive clean machine-readable
 // alternates directly from canonical page URLs without affecting browsers or Next.js RSC requests.
 import { apiSearchPath, DISCOVERY_QUERIES, feedPath } from './agent-discovery.ts';
+import { PAGE_SIZE, pageParam } from './pager.ts';
+import { homeSort } from './records/home-sort.ts';
 
 export type Format = 'html' | 'text' | 'json';
 
@@ -83,17 +85,27 @@ function safeDecode(segment: string): string {
 /** Resolves machine-readable alternates and RFC 8288 Link headers for a public page URL. */
 export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRoute {
 	const params = new URLSearchParams(search);
-	const hasQuery = [...params.keys()].some((k) => k === 'q' || k === 'feed' || k === 'sort' || k === 'page');
-
 	if (pathname === '/') {
-		if (hasQuery) return { links: SITEWIDE_LINKS };
+		// Personal feeds, saved-query cursors and Next.js navigations have no public alternate.
+		if (['feed', 'before', 'line', 'notice', '_rsc'].some((key) => params.has(key))) return { links: SITEWIDE_LINKS };
+		if (['q', 'sort', 'span', 'page'].some((key) => params.has(key))) {
+			const q = params.get('q') ?? '';
+			const query = new URLSearchParams({
+				q,
+				sort: params.get('sort') || homeSort(q),
+				page: String(pageParam(params.get('page') ?? undefined)),
+				limit: String(PAGE_SIZE),
+				fields: 'brief',
+			});
+			const span = params.get('span');
+			if (span) query.set('span', span);
+			const json = `/api/v1/search?${query}`;
+			return { json, text: `${json}&format=md`, links: SITEWIDE_LINKS };
+		}
 		return {
 			text: '/llms.txt',
 			json: '/api/v1',
-			links: [
-				...SITEWIDE_LINKS,
-				'</log.atom>; rel="alternate"; type="application/atom+xml"; title="Delphi.science event log"',
-			],
+			links: [...SITEWIDE_LINKS, '</log.atom>; rel="alternate"; type="application/atom+xml"; title="Delphi.science event log"'],
 		};
 	}
 

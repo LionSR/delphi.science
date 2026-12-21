@@ -29,14 +29,6 @@ const VIEWS: { label: string; href: string; match?: string[] }[] = [
 	{ label: 'Open problems', href: '/problems' },
 ];
 
-const PURE_FILTER_RE = /^(?:(?:cat|source|is|author|cites|cited_by|family|re|kind|by|to|model|ai):(?:"[^"]+"|\S+))(?:\s+(?:(?:cat|source|is|author|cites|cited_by|family|re|kind|by|to|model|ai):(?:"[^"]+"|\S+)))*$/i;
-
-/** True when a query is empty or consists solely of structured field filters (so ranking defaults to Most cited). */
-export function isPureFilterQuery(q: string): boolean {
-	const trimmed = q.trim();
-	return !trimmed || PURE_FILTER_RE.test(trimmed);
-}
-
 /** Human-readable label for a single active sidebar filter, or empty string for bare/complex queries. */
 export function activeFilterLabel(q: string, subjects: SubjectItem[]): string {
 	const low = q.trim().toLowerCase();

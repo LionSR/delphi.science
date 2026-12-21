@@ -5,7 +5,7 @@
 // Spaces (lib/posts/spaces.ts) are the same verbs over ws paths. Every tool is given who is calling and passes it to
 // whatever it reads, so a private space's topics and posts reach its members and nobody else; to anyone else its
 // paths answer as paths that name nothing.
-import { compact, get, getWithCitations, search, SORTS, type RecordWithCitations } from '#lib/records/query.ts';
+import { compact, get, getWithCitations, search, SORTS, type RecordWithCitations, type SearchOptions } from '#lib/records/query.ts';
 import { citationsOf, externalCitingLabel, type ReproductionReport } from '#lib/records/citations.ts';
 import { discrepancyEntries, formalVerificationInfo, isFormalDisproof, listMissions, scoreCode, type MissionKind } from '#lib/records/missions.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
@@ -50,8 +50,7 @@ const shown = (rec: Record<string, unknown>) => {
 
 // ---- The tools ----
 
-type Fields = 'compact' | 'full';
-type SearchArgs = PageRequest & { q?: string; in?: 'records' | 'forum'; sort?: (typeof SORTS)[number]; fields?: Fields };
+type SearchArgs = PageRequest & { q?: string; in?: 'records' | 'forum'; sort?: (typeof SORTS)[number]; fields?: SearchOptions['fields'] };
 /** Who is calling: a person's agent, or nobody (reading only). */
 export type Caller = Voter | null;
 /** Thrown by a tool that needs a person when nobody is signed in. */
@@ -81,17 +80,25 @@ const topicLine = (t: Topic) => {
 /** Search records, or with in=forum the topics the caller can read: the forum's, and for a member their spaces'. */
 export async function searchTool(db: Db, { in: where = 'records', q = '', ...opts }: SearchArgs, who: Caller, door: Door) {
 	if (where === 'forum') {
-		// fields has a default (compact), so only full counts as asked for.
-		if (opts.sort !== undefined || opts.fields === 'full') throw new QueryError('sort and fields apply to records, not the forum', 'Leave them out with in=forum: topics come by best match for q, or by latest activity without q.');
+		if (opts.sort !== undefined || (opts.fields && opts.fields !== 'compact'))
+			throw new QueryError(
+				'sort and fields apply to records, not the forum',
+				'Leave them out with in=forum: topics come by best match for q, or by latest activity without q.',
+			);
 		const { questions, ...paging } = await topics(db, sees(who, door), { limit: opts.limit, page: opts.page, cursor: opts.cursor, q });
 		return { query: q, sort: q.trim() ? 'relevance' : 'activity', ...paging, count: questions.length, results: questions.map(topicLine) };
 	}
-	// By newest response, each record comes with that response.
-	if (opts.sort === 'responded') {
+	// Brief lists keep the response count and leave excerpts in get.
+	if (opts.sort === 'responded' && opts.fields !== 'brief') {
 		const { took_ms: _, results, ...res } = await search(db, q, { ...opts, fields: 'full' });
-		return { ...res, results: results.map((rec) => ({ ...shown(opts.fields === 'full' ? rec : compact(rec)), latest_response: newest(rec) })) };
+		return {
+			...res,
+			results: results.map((rec) => ({ ...shown(opts.fields === 'full' ? rec : compact(rec)), latest_response: newest(rec) })),
+		};
 	}
-	const { took_ms: _, results, ...res } = await search(db, q, opts);
+	// Only public record searches share ranking work across the site, REST and MCP.
+	const find = process.env.NEXT_RUNTIME ? (await import('#lib/records/public.ts')).publicSearch : search.bind(null, db);
+	const { took_ms: _, results, ...res } = await find(q, opts);
 	return { ...res, results: results.map(shown) };
 }
 

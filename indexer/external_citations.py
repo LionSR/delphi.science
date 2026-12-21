@@ -621,55 +621,7 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                 if is_formal_proof and src_url:
                     # Also append formalization URL and persist formalized/verified in open_index.entries (for direct formalizations).
                     if mark_formal:
-                        cur.execute(
-                            """
-                            UPDATE open_index.records
-                            SET record = jsonb_set(
-                              record,
-                              '{formalizations}',
-                              CASE
-                                WHEN jsonb_typeof(record->'formalizations') = 'array'
-                                     AND (record->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                                  THEN record->'formalizations'
-                                WHEN jsonb_typeof(record->'formalizations') = 'array'
-                                  THEN (record->'formalizations') || to_jsonb(ARRAY[%s]::text[])
-                                ELSE to_jsonb(ARRAY[%s]::text[])
-                              END
-                            )
-                            WHERE id = %s
-                            """,
-                            [src_url, src_url, src_url, tgt_id],
-                        )
-                        cur.execute(
-                            """
-                            UPDATE open_index.entries
-                            SET entry = jsonb_set(
-                                  entry || jsonb_build_object('formalized', true)
-                                    || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
-                                  '{formalizations}',
-                                  CASE
-                                    WHEN jsonb_typeof(entry->'formalizations') = 'array'
-                                         AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                                      THEN entry->'formalizations'
-                                    WHEN jsonb_typeof(entry->'formalizations') = 'array'
-                                      THEN (entry->'formalizations') || to_jsonb(ARRAY[%s]::text[])
-                                    ELSE to_jsonb(ARRAY[%s]::text[])
-                                  END
-                                ),
-                                version = version + 1,
-                                updated_at = now()
-                            WHERE id = %s
-                              AND (
-                                coalesce((entry->>'formalized')::boolean, false) IS NOT TRUE
-                                OR (%s AND coalesce((entry->>'verified')::boolean, false) IS NOT TRUE)
-                                OR NOT (
-                                  jsonb_typeof(entry->'formalizations') = 'array'
-                                  AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                                )
-                              )
-                            """,
-                            [mark_ver, src_url, src_url, src_url, tgt_id, mark_ver, src_url],
-                        )
+                        store.add_record_formalization(cur, tgt_id, src_url, mark_verified=bool(mark_ver))
 
                     # 2. Upsert formal verification row into open_index.reproductions (preserving adaptation vs direct proof semantics).
                     if src_source == "palomar":
@@ -701,22 +653,20 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                         "evidence": [src_source],
                         "sync": "formalizes-backfill",
                     }
-                    cur.execute(
-                        """
-                        INSERT INTO open_index.reproductions
-                          (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
-                           compute, runtime, metrics, source_kind, verified)
-                        VALUES (%s, %s, %s, %s, %s, %s, '', '', '', %s, 'manifest', %s)
-                        ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
-                        DO UPDATE SET coverage = excluded.coverage, outcome = excluded.outcome,
-                          metrics = excluded.metrics, verified = excluded.verified, updated_at = now()
-                        """,
-                        [
-                            tgt_id, src_id, src_id if src_source in ("github", "lean") else None,
-                            src_url, cov[:240], outcome, Jsonb(metrics), bool(mark_ver),
-                        ],
+                    repro_upserted += CC.upsert_reproductions(
+                        [{
+                            "target_id": tgt_id,
+                            "source_record_id": src_id,
+                            "library_id": src_id if src_source in ("github", "lean") else None,
+                            "artifact_url": src_url,
+                            "coverage": cov[:240],
+                            "outcome": outcome,
+                            "metrics": metrics,
+                            "source_kind": "manifest",
+                            "verified": bool(mark_ver),
+                        }],
+                        cursor=cur,
                     )
-                    repro_upserted += cur.rowcount
 
                     # 3. Queue citation edge with resolved group membership and preserved relationship.
                     same_grp = resolver.same_group(src_id, tgt_id)

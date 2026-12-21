@@ -173,7 +173,7 @@ export function HomeSidebarContent({
 									<a
 										href={`/?q=${encodeURIComponent(`model:${row.provider}`)}`}
 										aria-current={activeProvider === row.provider ? 'page' : undefined}
-										title={`Papers declaring or acknowledging ${info.name} across all registries`}
+										title={`${info.name} papers`}
 									>
 										<span className="sidebar-model-label">
 											<span className={`sidebar-model-icon ai-color-${row.provider}`}>
@@ -196,7 +196,7 @@ export function HomeSidebarContent({
 										<a
 											href={`/?q=${encodeURIComponent(`model:${m.id}`)}`}
 											aria-current={activeModelId === m.id ? 'page' : undefined}
-											title={`${m.label} across all registries`}
+											title={`${m.label} papers`}
 										>
 											<span className="sidebar-model-label">
 												<span className={`sidebar-model-icon ai-color-${m.provider}`}>

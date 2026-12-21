@@ -96,7 +96,7 @@ python3 indexer/repo_citations.py consolidate [--dry-run]                 # cons
 python3 indexer/repo_citations.py sync-stars [--dry-run]                  # batch-sync GitHub star counts via GraphQL (github, standalone lean, app, single-repo palomar)
 python3 indexer/repo_citations.py suggest-repos [--min-cites 5]           # list top unresolved cited GitHub repos in record_references
 python3 indexer/repo_citations.py zenodo-citers [--ids arxiv/2611.11049] [--dry-run]  # Zenodo citers of the formalization and gap class
-python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--skip-checked] [--fetch-readmes] [--dry-run]  # 3-state AI disclosures across non-arXiv registries
+python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--skip-checked] [--days 14] [--fetch-readmes] [--dry-run]  # 3-state AI disclosures across non-arXiv registries
 python3 indexer/ai_acknowledgements.py crawl-arxiv [--since 2026-01-01] [--until 2026-08-01] [--mode all|positive|no-ai] [--skip-existing]  # date-windowed INSPIRE/OpenAlex/arXiv-comment AI disclosures
 python3 indexer/ai_acknowledgements.py resync-cached [--workers 8] [--refresh]  # re-parse cached arXiv full text into 3-state AI disclosures
 python3 indexer/ai_acknowledgements.py stats                              # AI disclosure coverage, providers, and model versions

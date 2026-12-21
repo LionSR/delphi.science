@@ -397,8 +397,8 @@ GENERIC_AI_USAGE_RE = re.compile(
     re.I,
 )
 BODY_GENERIC_SELF_DISCLOSURE_RE = re.compile(
-    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:used|utilized|employed|acknowledge(?:s|d)?\s+(?:the\s+)?use\s+of)\s+(?:a\s+|an\s+)?(?:generative[- ]ai(?:\s+tools?)?|ai[- ]based\s+tools?|ai\s+tools?|large\s+language\s+models?(?:\s*\(llms?\))?|llms?)\b[^.;]{0,90}\b(?:for|to|during|throughout)\s+(?:language|writing|editing|polishing|refinement|proofreading|formatting|drafting|translation|clarity|manuscript)|"
-    r"(?:generative[- ]ai(?:\s+tools?)?|ai[- ]based\s+tools?|ai\s+tools?|large\s+language\s+models?(?:\s*\(llms?\))?|llms?)\s+(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily)\s+)?(?:during\s+manuscript\s+preparation|throughout\s+this\s+(?:work|paper|manuscript)|(?:to\s+assist\s+with|for)\s+(?:language|writing|editing|polishing|refinement|proofreading|formatting|drafting|translation|clarity)))\b",
+    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:used|utilized|employed|acknowledge(?:s|d)?\s+(?:the\s+)?use\s+of)\s+(?:a\s+|an\s+)?(?:generative[- ]ai(?:\s+tools?)?|ai[- ]based\s+tools?|ai\s+tools?|large\s+language\s+models?(?:\s*\(llms?\))?|llms?)\b[^.;]{0,90}\b(?:for|to|during|throughout)\s+(?:language\s+(?:editing|polishing|refinement|checking|improvement|correction|clarity)|writing|editing|polishing|refinement|proofreading|copy-?editing|formatting|drafting|typesetting|translation\s+assistance|manuscript\s+preparation)|"
+    r"(?:generative[- ]ai(?:\s+tools?)?|ai[- ]based\s+tools?|ai\s+tools?|large\s+language\s+models?(?:\s*\(llms?\))?|llms?)\s+(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily)\s+)?(?:during\s+manuscript\s+preparation|throughout\s+this\s+(?:work|paper|manuscript)|(?:to\s+assist\s+with|for)\s+(?:language\s+(?:editing|polishing|refinement|checking|improvement|correction|clarity)|writing|editing|polishing|refinement|proofreading|copy-?editing|formatting|drafting|typesetting|translation\s+assistance)))\b",
     re.I,
 )
 BENCHMARK_SENTENCE_RE = re.compile(
@@ -961,6 +961,8 @@ def extract_disclosure_from_sections(
         for heading, body in sections:
             if heading and (AI_HEADING_RE.match(heading) or ACK_HEADING_RE.match(heading)):
                 continue
+            if heading and SKIP_TIER3_HEADING_RE.match(heading) and not MANUSCRIPT_PREP_RE.search(body):
+                continue
             for para in re.split(r"\n{2,}", body):
                 para = para.strip()
                 if len(para) < 20 or not FAST_NO_AI_PREFILTER_RE.search(para):
@@ -970,6 +972,17 @@ def extract_disclosure_from_sections(
                     if BODY_GENERIC_SELF_DISCLOSURE_RE.search(sent)
                     and not NEGATION_SENTENCE_RE.search(sent)
                     and not BENCHMARK_SENTENCE_RE.search(sent)
+                    and (
+                        not is_ml_paper
+                        or bool(
+                            MANUSCRIPT_PREP_RE.search(sent)
+                            or re.search(
+                                r"\b(?:manuscript|proofread\w*|copy-?edit\w*|language\s+(?:editing|polishing|refinement)|formatting\s+assistance|typeset\w*)\b",
+                                sent,
+                                re.I,
+                            )
+                        )
+                    )
                 ]
                 if hit_sents:
                     quote = _best_quote_by_predicate(
@@ -2571,14 +2584,21 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
 
     has_discl = store.has_column(c, "records", "ai_disclosure")
     skip_clause = " AND ai_disclosure = ''" if (getattr(args, "skip_checked", False) and has_discl) else ""
+    days = int(getattr(args, "days", 0) or 0)
+    params: list[Any] = [sources]
+    days_clause = ""
+    if days > 0:
+        cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)
+        days_clause = " AND (added_at >= %s OR updated_at >= %s)"
+        params.extend([cutoff, cutoff])
     rows = c.execute(
         f"""
         SELECT id, source, record
         FROM open_index.records
-        WHERE source = ANY(%s) AND NOT gone AND NOT (record ? 'problem'){skip_clause}
-        ORDER BY source, id
+        WHERE source = ANY(%s) AND NOT gone AND NOT (record ? 'problem'){skip_clause}{days_clause}
+        ORDER BY added_at DESC NULLS LAST, updated_at DESC NULLS LAST, source, id
         """ + (f" LIMIT {int(args.limit)}" if args.limit else ""),
-        [sources],
+        params,
     ).fetchall()
     print(f"Scanning {len(rows)} non-arXiv records across {sources}...", flush=True)
 
@@ -2913,6 +2933,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p1 = sub.add_parser("crawl-non-arxiv", help="Crawl AI declarations & acknowledgements for all non-arXiv registries.")
     p1.add_argument("--sources", default="")
+    p1.add_argument("--days", type=int, default=0, help="Only scan records added or updated within the last N days.")
     p1.add_argument("--limit", type=int, default=0)
     p1.add_argument("--skip-checked", action="store_true", help="Skip records that already have an ai_disclosure state.")
     p1.add_argument("--fetch-readmes", action="store_true", help="Fetch uncached GitHub READMEs for palomar/github/aixiv-online records.")

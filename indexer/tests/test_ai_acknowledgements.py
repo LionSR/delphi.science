@@ -753,6 +753,20 @@ class TestRound2RecallImprovements(unittest.TestCase):
         assert r_rel is not None
         self.assertEqual(r_rel["ai_disclosure"], "none_found")
 
+        # Should reject ML experimental generic-LLM statements in Experiments / Method sections
+        page_ml_exp = """
+        <html><body>
+        <h2>3 Experiments</h2>
+        <p>We used large language models for language modeling.</p>
+        <h2>4 Method</h2>
+        <p>We used LLMs for translation of the benchmark sentences.</p>
+        </body></html>
+        """
+        r_ml_exp = AA.extract_disclosure_from_sections(AA.html_to_sections(page_ml_exp), is_ml_paper=True)
+        self.assertIsNotNone(r_ml_exp)
+        assert r_ml_exp is not None
+        self.assertEqual(r_ml_exp["ai_disclosure"], "none_found")
+
         # Regressions: hyphenated Generative-AI, LLM Compliant Acknowledgement, Author Contribution Statement, AI-based tools, Use of LLMs (LLMs)
         cases = [
             ("Use of Generative-AI tools declaration", "The authors used generative-AI tools for language editing and/or formatting assistance."),

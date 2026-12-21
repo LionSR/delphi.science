@@ -1,15 +1,16 @@
 // Open & solved research problems hub (/problems, /problems.txt, and MCP delphi://problems resource).
 import type { Db } from '#lib/db.ts';
 import { UNTRUSTED_DATA_NOTE } from '#lib/agent-discovery.ts';
-import { NAME, recordPath, SITE, source, truncate } from '#lib/view.ts';
+import { pageLimit } from '#lib/paging.ts';
+import { NAME, idPath, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
-import { search } from './query.ts';
+import { compact, COMPACT_SERVED, parse, ProblemCompiler, PROBLEM_FILTER, PROBLEMS, SEARCH_PAGE, type search } from './query.ts';
 
 export type ProblemSectionDef = {
 	id: string;
 	title: string;
 	query: string;
-	sort: 'newest' | 'cited' | 'responded';
+	sort: 'newest';
 	description: string;
 };
 
@@ -53,51 +54,55 @@ export type ProblemsHubData = {
 	sections: ProblemSection[];
 };
 
-const SOLVED_EXPR = `(EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
-	WHERE t.space_id = 'forum' AND t.accepted_id IS NOT NULL AND m.record_id = r.id)
-	OR r.record->'problem'->>'status' = 'solved')`;
-
+// Share a snapshot across the catalog counts and the four newest-first lists.
+// Keep the statement and abstract out of the scan, then load the selected IDs.
 export async function problemsHub(db: Db, limit = 12): Promise<ProblemsHubData> {
-	const [catalogRows, summaryRow, sections] = await Promise.all([
-		db.query<{ source: string; total: number; open: number; solved: number }>(
-			`SELECT r.source,
-			        count(*)::int AS total,
-			        count(*) FILTER (WHERE NOT ${SOLVED_EXPR} AND r.record->'problem'->>'status' = 'open')::int AS open,
-			        count(*) FILTER (WHERE ${SOLVED_EXPR})::int AS solved
-			 FROM open_index.records r
-			 WHERE NOT r.gone AND r.record ? 'problem'
-			 GROUP BY r.source
-			 ORDER BY total DESC, r.source`,
-		).then((r) => r.rows),
-		db.query<{ total: number; open: number; solved: number; formalized: number }>(
-			`SELECT count(*)::int AS total,
-			        count(*) FILTER (WHERE NOT ${SOLVED_EXPR} AND r.record->'problem'->>'status' = 'open')::int AS open,
-			        count(*) FILTER (WHERE ${SOLVED_EXPR})::int AS solved,
-			        count(*) FILTER (WHERE r.formalized)::int AS formalized
-			 FROM open_index.records r
-			 WHERE NOT r.gone AND r.record ? 'problem'`,
-		).then((r) => r.rows[0] ?? { total: 0, open: 0, solved: 0, formalized: 0 }),
-		Promise.all(PROBLEM_SECTIONS.map(async (def) => {
-			const found = await search(db, def.query, { sort: def.sort, limit });
-			return { ...def, records: found.results, total: found.total };
-		})),
-	]);
-
-	return {
-		counts: {
-			total: Number(summaryRow.total),
-			open: Number(summaryRow.open),
-			solved: Number(summaryRow.solved),
-			formalized: Number(summaryRow.formalized),
-		},
-		catalogs: catalogRows.map((c) => ({
-			source: c.source,
-			total: Number(c.total),
-			open: Number(c.open),
-			solved: Number(c.solved),
-		})),
-		sections,
-	};
+	const compiler = new ProblemCompiler();
+	const size = compiler.p(pageLimit(limit, SEARCH_PAGE));
+	const pages = PROBLEM_SECTIONS.map(
+		({ query }, index) => `(
+		SELECT ${index} AS section, r.id, r.published, count(*) OVER ()::int AS total
+		FROM problems r WHERE ${compiler.tree(parse(query))}
+		ORDER BY r.published DESC NULLS LAST, r.id LIMIT ${size}
+	)`,
+	).join(' UNION ALL ');
+	type Catalog = ProblemCatalogCount & { formalized: number };
+	type Entry = { section: number; total: number; record: Record<string, unknown> };
+	const {
+		rows: [{ counts, entries }],
+	} = await db.query<{ counts: Catalog[]; entries: Entry[] }>(
+		`WITH problems AS MATERIALIZED (SELECT * FROM ${PROBLEMS} p),
+		 catalogs AS (
+		   SELECT source, count(*)::int AS total,
+		          count(*) FILTER (WHERE ${PROBLEM_FILTER.open})::int AS open,
+		          count(*) FILTER (WHERE ${PROBLEM_FILTER.solved})::int AS solved,
+		          count(*) FILTER (WHERE formalized)::int AS formalized
+		   FROM problems r WHERE NOT gone GROUP BY source
+		 ),
+		 pages AS (${pages})
+		 SELECT coalesce((SELECT json_agg(c ORDER BY c.total DESC, c.source) FROM catalogs c), '[]') AS counts,
+		        coalesce((SELECT json_agg(json_build_object('section', p.section, 'total', p.total, 'record', ${COMPACT_SERVED})
+		                   ORDER BY p.published DESC NULLS LAST, p.id)
+		                  FROM pages p JOIN open_index.records r ON r.id = p.id), '[]') AS entries`,
+		compiler.params,
+	);
+	const summary = { total: 0, open: 0, solved: 0, formalized: 0 };
+	const catalogs = counts.map(({ formalized, ...catalog }) => {
+		summary.total += catalog.total;
+		summary.open += catalog.open;
+		summary.solved += catalog.solved;
+		summary.formalized += formalized;
+		return catalog;
+	});
+	const sections = PROBLEM_SECTIONS.map((def, index) => {
+		const selected = entries.filter((row) => row.section === index);
+		const records = selected.map(({ record }) => ({
+			...compact(record),
+			links: { self: `/api/v1/records/${idPath(record.id)}` },
+		}));
+		return { ...def, total: selected[0]?.total ?? 0, records };
+	});
+	return { counts: summary, catalogs, sections };
 }
 
 export function problemsJsonLd(data: ProblemsHubData) {

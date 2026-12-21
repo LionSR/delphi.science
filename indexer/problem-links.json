@@ -1,0 +1,35 @@
+{
+  "duplicates": [
+    [
+      "open-quantum-problems/QF1",
+      "physics-commons/PC-000141"
+    ],
+    [
+      "open-quantum-problems/M19",
+      "physics-open-problems/027"
+    ],
+    [
+      "open-quantum-problems/M5",
+      "physics-open-problems/001",
+      "tnlean/model-uniform-gap-of-the-spin-1-heisenberg-chain-ha-c81b70"
+    ],
+    [
+      "physics-open-problems/002",
+      "tnlean/model-gap-of-the-spin-2-aklt-model-on-the-square-la-82ce07"
+    ],
+    [
+      "open-quantum-problems/A40",
+      "physics-commons/PC-000293"
+    ]
+  ],
+  "related": [
+    [
+      "open-quantum-problems/M12",
+      "physics-open-problems/012"
+    ],
+    [
+      "physics-open-problems/048",
+      "physics-open-problems/002"
+    ]
+  ]
+}

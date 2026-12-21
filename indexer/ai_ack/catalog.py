@@ -107,13 +107,14 @@ CODEX_MANUSCRIPT_RE = re.compile(
 )
 NEGATION_SENTENCE_RE = re.compile(
     r"\b(?:"
-    r"no\s+(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|language\s+models?|chatgpt|claude|gemini|gpt|artificial\s+intelligence)[^.;]{0,110}\b(?:was|were)\s+(?:used|utilized|employed|involved|consulted)|"
-    r"(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence)(?:\s+(?:tools?|models?|systems?|technologies?|assistance))?\s+(?:was|were)\s+not\s+(?:used|utilized|employed|involved)|"
+    r"no\s+(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|language\s+models?|chatgpt|claude|gemini|gpt|artificial\s+intelligence)[^.;]{0,110}\b(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed|involved|consulted)|"
+    r"(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence)(?:\s+(?:tools?|models?|systems?|technologies?|assistance))?\s+(?:was|were|has|have)\s+not\s+(?:been\s+)?(?:used|utilized|employed|involved)|"
     r"(?:we|i|the\s+authors?)\s+(?:did\s+not|have\s+not|never|do\s+not)\s+(?:use|utilize|employ|rely\s+on|consult)[^.;]{0,110}\b(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
     r"without\s+(?:the\s+)?(?:use|assistance|help|aid|involvement)\s+of[^.;]{0,90}\b(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"without\s+(?:any\s+)?(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence)(?:\s+(?:assistance|tools?|help|aid|involvement|use))?\b(?![^.]*;\s*(?:ai|llm|chatgpt|claude|gemini|gpt))(?![^.]*\b(?:before|later|except|however|but|only\s+for)\b)|"
     r"without\s+using\s+(?:any\s+)?(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
     r"not\s+(?:generated|written|drafted|assisted|authored|produced|prepared)\s+(?:in\s+(?:whole|part)\s+or\s+in\s+part\s+)?(?:by|with|using)[^.;]{0,80}\b(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
-    r"neither\s+(?:generative[- ])?(?:ai|llms?|large\s+language\s+models?)\s+nor\b[^.;]{0,80}\b(?:was|were)\s+(?:used|utilized|employed)"
+    r"neither\s+(?:generative[- ])?(?:ai|llms?|large\s+language\s+models?)\s+nor\b[^.;]{0,80}\b(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed)"
     r")\b",
     re.I,
 )

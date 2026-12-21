@@ -1161,6 +1161,25 @@ class TestGitHubAICoauthors(unittest.TestCase):
             hit = AA._github_ai_coauthors(["example/proof"], allow_network=True)
         self.assertIsNone(hit)
 
+    def test_negation_has_been_used_and_without_ai_assistance(self) -> None:
+        for text in (
+            "No generative AI has been used throughout this research, nor in the preparation of the manuscript.",
+            "All formulas in both versions were written and typeset by the author without AI assistance.",
+            "All material in the paper was written by the authors without AI assistance.",
+        ):
+            res = AA.extract_disclosure_from_sections([("AI Disclosure", text)])
+            self.assertIsNotNone(res, text)
+            self.assertEqual(res["ai_disclosure"], "explicit_none", text)
+            self.assertEqual(res["ai_providers"], [], text)
+        for text in (
+            "This work was done without AI except that AI (ChatGPT-6 Astra) was used to check the manuscript for errors, which led to minor corrections.",
+            "Disclosure of AI use— The central ideas of this work were initially conceived by the author without AI assistance, several months before the author found that GPT-5.6 Pro could induce them.",
+            "Results and proofs obtained without AI; AI used only for language polishing.",
+        ):
+            res = AA.extract_disclosure_from_sections([("AI Disclosure", text)])
+            self.assertIsNotNone(res, text)
+            self.assertEqual(res["ai_disclosure"], "declared", text)
+
 
 if __name__ == "__main__":
     unittest.main()

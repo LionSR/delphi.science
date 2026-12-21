@@ -116,6 +116,23 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIs(DI.consolidate_repos, I.consolidate_repos)
         self.assertIs(DI.consolidate_papers, I.consolidate_papers)
 
+    def test_delphi_domain_subpackages_export_expected_symbols(self) -> None:
+        import ai_acknowledgements as AA
+        import delphi.ai_ack as DA
+        import delphi.prove2me as DP
+        import delphi.responses as DR
+        import delphi.sources.general as DSG
+        import prove2me as P
+        import sources as S
+
+        self.assertIs(DA.extract_for_non_arxiv_record, AA.extract_for_non_arxiv_record)
+        self.assertIs(DA.normalize_declared_models, AA.normalize_declared_models)
+        self.assertIs(DP.parse_mission_detail, P.parse_mission_detail)
+        self.assertIs(DSG.ArXiv, S.ArXiv)
+        self.assertTrue(callable(DR.default_registry))
+        reg = DR.default_registry()
+        self.assertGreater(len(reg.strategies), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

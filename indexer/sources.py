@@ -266,7 +266,7 @@ def today() -> str:
 
 # ---- Re-exported modular adapters & discussion helpers (preserves full `sources.*` API) ----
 
-from source_adapters.discussion import (  # noqa: E402, F401
+from delphi.sources.discussion import (  # noqa: E402, F401
     GITHUB_BOILERPLATE,
     GITHUB_HOSTS,
     LINK_CHARS,
@@ -286,7 +286,7 @@ from source_adapters.discussion import (  # noqa: E402, F401
     web_link,
     youtube,
 )
-from source_adapters.general import (  # noqa: E402, F401
+from delphi.sources.general import (  # noqa: E402, F401
     MINOR_WORDS,
     ArXiv,
     Doi,
@@ -303,7 +303,7 @@ from source_adapters.general import (  # noqa: E402, F401
     repo_title,
     web_key,
 )
-from source_adapters.registries import (  # noqa: E402, F401
+from delphi.sources.registries import (  # noqa: E402, F401
     AiXivOnline,
     AnthropicScience,
     Cogentic,
@@ -313,12 +313,12 @@ from source_adapters.registries import (  # noqa: E402, F401
     Palomar,
     YangMillsGroup,
 )
-from source_adapters.problems_math import (  # noqa: E402, F401
+from delphi.sources.problems_math import (  # noqa: E402, F401
     FormalConjectures,
     OpenProblemGarden,
     UnsolvedMath,
 )
-from source_adapters.problems_physics import (  # noqa: E402, F401
+from delphi.sources.problems_physics import (  # noqa: E402, F401
     IampArchive,
     IqoqiOqp,
     OpenQuantumProblems,

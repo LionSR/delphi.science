@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """CLI entrypoint & backwards-compatible facade for AI acknowledgement and 3-state disclosure crawling.
 
-Core logic lives in `indexer/ai_ack/`:
-  - `ai_ack.cache`      — cache paths, disclosure state ranking, shared config
-  - `ai_ack.catalog`    — `llm-zoo` catalog loading, compiled alias regex tiers, model normalization
-  - `ai_ack.extract`    — HTML/LaTeX/Markdown/PDF parsing & 3-state AI disclosure classifier
-  - `ai_ack.registries` — per-registry extractors (Hexagon, aiXiv.online, Palomar, GitHub, Zenodo, OpenAI Math, Anthropic Science, Cogentic, Lean, APP, Yang–Mills)
-  - `ai_ack.arxiv`      — INSPIRE-HEP / arXiv comment / local cohort discovery and paper inspection
-  - `ai_ack.persist`    — transactional bulk Postgres `unnest()` persistence
+Core logic lives in `delphi.ai_ack`:
+  - `delphi.ai_ack.cache`      — cache paths, disclosure state ranking, shared config
+  - `delphi.ai_ack.catalog`    — `llm-zoo` catalog loading, compiled alias regex tiers, model normalization
+  - `delphi.ai_ack.extract`    — HTML/LaTeX/Markdown/PDF parsing & 3-state AI disclosure classifier
+  - `delphi.ai_ack.registries` — per-registry extractors (Hexagon, aiXiv.online, Palomar, GitHub, Zenodo, OpenAI Math, Anthropic Science, Cogentic, Lean, APP, Yang–Mills)
+  - `delphi.ai_ack.arxiv`      — INSPIRE-HEP / arXiv comment / local cohort discovery and paper inspection
+  - `delphi.ai_ack.persist`    — transactional bulk Postgres `unnest()` persistence
 
 Usage:
     python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--dry-run] [--limit N]
@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -29,8 +30,8 @@ import citation_common as CC
 import sources as S
 import store
 
-# Re-export public & test-used helpers from modular `ai_ack` package.
-from ai_ack.arxiv import (
+# Re-export public & test-used helpers from modular `delphi.ai_ack` package.
+from delphi.ai_ack.arxiv import (
     ARXIV_COMMENT_NO_AI_QUERIES,
     ARXIV_COMMENT_POSITIVE_QUERIES,
     INSPIRE_ACK_QUERIES,
@@ -51,7 +52,7 @@ from ai_ack.arxiv import (
     inspect_arxiv_paper,
     strip_ver as _strip_ver,
 )
-from ai_ack.cache import (
+from delphi.ai_ack.cache import (
     DISCLOSURE_RANK,
     INSPIRE_LIT,
     ROOT,
@@ -64,7 +65,7 @@ from ai_ack.cache import (
     set_cache_root as _set_cache_root,
     today as _today,
 )
-from ai_ack.catalog import (
+from delphi.ai_ack.catalog import (
     AI_CONTEXT_RE,
     AI_CTX_REQUIRED_ALIASES,
     ASTRONOMY_GEMINI_RE,
@@ -98,7 +99,7 @@ from ai_ack.catalog import (
     prune_subsumed_model_ids as _prune_subsumed_model_ids,
     sort_providers,
 )
-from ai_ack.extract import (
+from delphi.ai_ack.extract import (
     ACK_HEADING_RE,
     AI_HEADING_RE,
     AI_SECTION_NONE_RE,
@@ -128,12 +129,12 @@ from ai_ack.extract import (
     tex_to_plain as _tex_to_plain,
     tex_to_sections,
 )
-from ai_ack.persist import (
+from delphi.ai_ack.persist import (
     merge_ai_payload as _merge_ai_payload,
     normalized_model_rows as _normalized_model_rows,
     persist_updates,
 )
-from ai_ack.registries import (
+from delphi.ai_ack.registries import (
     GH_CASE_RE,
     GITHUB_AI_BOT_MODELS,
     ML_DOMAINS,
@@ -569,4 +570,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("ai_acknowledgements", sys.modules[__name__])
     raise SystemExit(main())

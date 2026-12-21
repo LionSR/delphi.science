@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import candidates as C  # noqa: E402
-import response_strategies as RS  # noqa: E402
+import delphi.responses as RS  # noqa: E402
 
 
 class _OkStrategy(RS.DiscoveryStrategy):

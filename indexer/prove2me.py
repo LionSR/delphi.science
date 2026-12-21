@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prove2me (https://prove2.me) Lean 4 formal-verification sync adapter & CLI for Delphi.
 
-Core modules live in `indexer/prove2me_sync/`:
+Core modules live in `delphi.prove2me`:
   - `prove2me_sync.urls`     — canonical URL/slug helpers, constants, regexes, formalization-list dedupe
   - `prove2me_sync.parse`    — Next.js RSC/HTML catalog & detail-page parsers, title/author normalization
   - `prove2me_sync.client`   — authenticated REST `Prove2meClient` and cached public HTML fetchers
@@ -22,7 +22,7 @@ from typing import Any
 import citation_common as CC
 import store
 
-from prove2me_sync.client import (
+from delphi.prove2me.client import (
     Prove2meClient,
     _cached_fetch_json,
     _mission_detail_cache_path,
@@ -32,7 +32,7 @@ from prove2me_sync.client import (
     fetch_theorem_detail_cached,
     is_catalog_incomplete,
 )
-from prove2me_sync.matching import (
+from delphi.prove2me.matching import (
     _eligible_for_mission_type,
     _record_arxiv_ids,
     _record_doi,
@@ -44,7 +44,7 @@ from prove2me_sync.matching import (
     select_backfill_batch,
     verify_match,
 )
-from prove2me_sync.parse import (
+from delphi.prove2me.parse import (
     _extract_identifiers,
     author_surnames,
     decode_next_f,
@@ -56,18 +56,18 @@ from prove2me_sync.parse import (
     strip_mission_qualifier,
     title_tokens,
 )
-from prove2me_sync.persist import (
+from delphi.prove2me.persist import (
     _patch_record_formalization,
     _persist_reports,
     _prune_stale_prove2me_missions,
     _record_linked_prove2me_missions,
 )
-from prove2me_sync.reports import (
+from delphi.prove2me.reports import (
     mission_to_reproduction_reports,
     public_match_to_reproduction_report,
     theorem_detail_to_reproduction_report,
 )
-from prove2me_sync.urls import (
+from delphi.prove2me.urls import (
     API_BASE,
     ARXIV_RE,
     CACHE_DIR,

@@ -1,5 +1,5 @@
 """Finds recent X posts that may respond to indexed AI-generated records, orchestrated over the X discovery
-strategies in `indexer/response_strategies/x_strategies.py`:
+strategies in `delphi.responses.x_strategies`:
 
   - `XApiSearchStrategy`: X API v2 recent search (`X_BEARER_TOKEN`, up to 7 days)
   - `XaiQueryStrategy`: xAI Responses API `x_search` (`XAI_API_KEY`, arbitrary date range + live X oEmbed verification)
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import sources as S
-from response_strategies.x_strategies import (
+from delphi.responses.x_strategies import (
     DEFAULT_XAI_DELAY,
     DEFAULT_XAI_MODEL,
     HANDLE_FROM_URL,

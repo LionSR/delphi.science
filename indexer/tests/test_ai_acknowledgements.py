@@ -918,7 +918,7 @@ class TestRound3RecallAndBisection(unittest.TestCase):
         self.assertEqual(r_fund["ai_disclosure"], "none_found")
 
     def test_inspire_bisects_when_window_exceeds_page_cap(self) -> None:
-        import ai_ack.arxiv as AA_ARXIV
+        import delphi.ai_ack.arxiv as AA_ARXIV
 
         calls: list[str] = []
 
@@ -948,7 +948,7 @@ class TestRound3RecallAndBisection(unittest.TestCase):
         self.assertEqual(len(calls), 3)
 
     def test_inspect_arxiv_falls_back_to_pdf_when_eprint_is_pdf(self) -> None:
-        import ai_ack.arxiv as AA_ARXIV
+        import delphi.ai_ack.arxiv as AA_ARXIV
 
         with tempfile.TemporaryDirectory() as tmp:
             cache_root = Path(tmp)
@@ -1000,7 +1000,7 @@ class TestRound3RecallAndBisection(unittest.TestCase):
 
     def test_arxiv_comments_paginate_and_bisect(self) -> None:
         import urllib.parse
-        import ai_ack.arxiv as AA_ARXIV
+        import delphi.ai_ack.arxiv as AA_ARXIV
 
         def _feed(total: int, entries: list[tuple[str, str]]) -> bytes:
             body = "".join(
@@ -1048,7 +1048,7 @@ class TestRound3RecallAndBisection(unittest.TestCase):
 
 class TestGitHubAICoauthors(unittest.TestCase):
     def test_maps_only_recognized_ai_bot_contributors(self) -> None:
-        import ai_ack.registries as AA_REG
+        import delphi.ai_ack.registries as AA_REG
 
         contributors = [
             {"login": "claude[bot]", "type": "Bot", "contributions": 12},
@@ -1089,7 +1089,7 @@ class TestGitHubAICoauthors(unittest.TestCase):
 
     def test_reads_contributor_cache_in_offline_mode(self) -> None:
         import hashlib
-        import ai_ack.registries as AA_REG
+        import delphi.ai_ack.registries as AA_REG
 
         with tempfile.TemporaryDirectory() as tmp:
             cache_root = Path(tmp)
@@ -1114,7 +1114,7 @@ class TestGitHubAICoauthors(unittest.TestCase):
         fetch.assert_not_called()
 
     def test_combines_readme_models_and_prefers_readme_provenance(self) -> None:
-        import ai_ack.registries as AA_REG
+        import delphi.ai_ack.registries as AA_REG
 
         rec = {
             "id": "github/example__proof",
@@ -1151,7 +1151,7 @@ class TestGitHubAICoauthors(unittest.TestCase):
         self.assertEqual(merged["ai_acknowledgement"]["source"], "readme")
 
     def test_ignores_non_ai_bots(self) -> None:
-        import ai_ack.registries as AA_REG
+        import delphi.ai_ack.registries as AA_REG
 
         with mock.patch.object(
             AA_REG.CC,

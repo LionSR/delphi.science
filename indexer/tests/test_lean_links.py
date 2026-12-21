@@ -683,7 +683,7 @@ review:
 
     def test_formalization_yaml_discovery_helper(self) -> None:
         from unittest import mock
-        import source_adapters.general as GEN
+        import delphi.sources.general as GEN
 
         fake_search = {
             "items": [
@@ -702,7 +702,7 @@ review:
 
     def test_github_cited_harvest_preserves_non_lean_repos(self) -> None:
         from unittest import mock
-        import source_adapters.general as GEN
+        import delphi.sources.general as GEN
 
         gh = GEN.GitHub()
         repo_payload = {
@@ -741,7 +741,7 @@ review:
 
     def test_github_from_api_respects_yaml_exclusions_over_readme(self) -> None:
         from unittest import mock
-        import source_adapters.general as GEN
+        import delphi.sources.general as GEN
 
         gh = GEN.GitHub()
         base_repo = {

@@ -8,12 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import citation_common as CC
+from delphi.core.constants import HERE, ROOT
 
 MISSION_URL_RE = re.compile(r"^https?://(?:www\.)?prove2\.me/missions/([^/?#]+)", re.IGNORECASE)
 RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
-HERE = Path(__file__).resolve().parents[1]
-ROOT = HERE.parent
 CACHE_DIR = ROOT / ".cache" / "prove2me"
 API_BASE = "https://prove2.me/api/v1"
 SITE_BASE = "https://prove2.me"

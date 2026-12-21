@@ -13,7 +13,7 @@ from typing import Any, Iterator
 
 import sources as S
 import taxonomy as TX
-from source_adapters.general import ArXiv, GitHub, owner_name
+from delphi.sources.general import ArXiv, GitHub, owner_name
 from sources import (
     BLOCKED_VENUE_META_RE,
     MetaParser,

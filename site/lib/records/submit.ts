@@ -54,7 +54,7 @@ async function checkQuota(db: Db, login: string, day: string) {
 export async function submit(db: Db, link: string, voter: Voter, fetcher: typeof fetch = fetch, moderate?: Moderator, webTransport?: SourceTransport): Promise<Submitted> {
 	const url = (link ?? '').trim();
 	if (!looksLikeLink(url)) throw new QueryError('send one link', SEND);
-	if (blocked(url)) throw new QueryError('this venue is not listed', 'Most of what it holds is not research. Submit the work from arXiv, a journal (DOI) or Zenodo instead.');
+	if (blocked(url)) throw new QueryError('this venue is not supported', 'Submit the work from arXiv, a journal (DOI), or Zenodo instead.');
 	await refuseKeys(db, url);
 	const hit = detect(url);
 	const known = await listed(db, hit ? `${hit.source.name}/${hit.key}` : '', url);
@@ -71,7 +71,7 @@ export async function submit(db: Db, link: string, voter: Voter, fetcher: typeof
 		throw new QueryError(`${hit.source.name} could not be read just now (${e instanceof Error ? e.message : e})`, 'Try again in a few minutes.');
 	}
 	if (!found) throw new QueryError('the site cannot read this link', SEND);
-	if (blockedMetadata(found)) throw new QueryError('this venue is not listed', 'Most of what it holds is not research. Submit the work from arXiv, a journal (DOI) or Zenodo instead.');
+	if (blockedMetadata(found)) throw new QueryError('this venue is not supported', 'Submit the work from arXiv, a journal (DOI), or Zenodo instead.');
 	await refuseKeys(db, JSON.stringify(found));
 	const again = await listed(db, `${found.source}/${found.key}`, found.url); // the same record by another link
 	if (again) return alreadyListed(again);

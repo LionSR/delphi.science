@@ -133,7 +133,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 				)}
 				<div role="group" aria-label="Chart y-axis scale">
 					<button type="button" aria-pressed={!share} onClick={() => setShare(false)}>
-						Records
+						Works
 					</button>
 					<button type="button" aria-pressed={share} onClick={() => setShare(true)}>
 						Share %
@@ -153,7 +153,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 				<p className="count">No dated {lookUp} declarations in this period.</p>
 			)}
 			<p className={styles.note}>
-				Shares use each month’s records naming {denominator}. A record can name several {layers[layer].toLowerCase()}.
+				Shares use each month’s works naming {denominator}. A work can name several {layers[layer].toLowerCase()}.
 				{series.length > 1 && <> Select a name to trace its line.</>}
 			</p>
 		</section>
@@ -224,7 +224,7 @@ function Timeline({
 					ref={svg}
 					viewBox={`0 0 ${W} ${H}`}
 					role="img"
-					aria-label={`Monthly ${share ? 'share' : 'records'} by ${layers[layer].toLowerCase()}, ${monthLabel(months[0], true)} to ${monthLabel(last, true)}`}
+					aria-label={`Monthly ${share ? 'share' : 'works'} by ${layers[layer].toLowerCase()}, ${monthLabel(months[0], true)} to ${monthLabel(last, true)}`}
 				>
 					{ticks.map((t) => (
 						<g key={t}>
@@ -268,7 +268,7 @@ function Timeline({
 												cy={y(value(line, m))}
 												r={j === active ? 3.9 : 2.1}
 											>
-												<title>{`${line.name} · ${monthLabel(m, true)} · ${count(line.months[m] ?? 0, 'record')}`}</title>
+												<title>{`${line.name} · ${monthLabel(m, true)} · ${count(line.months[m] ?? 0, 'work')}`}</title>
 											</circle>
 										),
 								)}
@@ -329,13 +329,13 @@ function Timeline({
 						→
 					</button>
 					<span>
-						{count(total, 'record')} {layer === 'versions' ? 'with a version' : 'naming AI'}
+						{count(total, 'work')} {layer === 'versions' ? 'with a version' : 'naming AI'}
 					</span>
 				</div>
 				{solo ? (
 					<span className={styles.single}>
 						<i className={`trend-swatch ai-bg-${color(0)}`} aria-hidden="true" />
-						{series[0].name} <strong>{count(series[0].months[ym] ?? 0, 'record')}</strong>
+						{series[0].name} <strong>{count(series[0].months[ym] ?? 0, 'work')}</strong>
 						{total > 0 && (
 							<>
 								{' '}

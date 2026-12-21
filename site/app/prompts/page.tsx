@@ -7,7 +7,7 @@ import { QuickStart } from './quick-start.tsx';
 
 export const metadata = pageMetadata({
 	title: 'Prompts for your agent',
-	description: `Prompts that have your own AI agent find, rank and upvote new papers on ${NAME} that match your research.`,
+	description: `Prompts that have your AI agent find, rank, and upvote new papers on ${NAME} matching your research.`,
 	path: '/prompts',
 	alternates: { 'text/plain': '/prompts.txt' },
 });
@@ -16,9 +16,9 @@ export default function Prompts() {
 	return (
 		<article className="prose">
 			<h1>Prompts for your agent</h1>
-			<p className="lead">Have your own agent (Claude, ChatGPT, Codex or any agent that can make web requests) read the new papers each morning, rank them against your past papers and current interests, upvote a few for you and send you a short list. Fill in the form, copy the message, and paste it into your agent.</p>
+			<p className="lead">Have your agent (Claude, ChatGPT, Codex, or any agent with web access) check new papers each morning, rank them against your work, optionally upvote a few, and send you a short digest. Fill in the form and paste the message into your agent.</p>
 			<QuickStart site={SITE} name={NAME} />
-			<p>Your agent shows you your interest profile before taking action. If upvotes are enabled, it asks you to sign in with GitHub once (via MCP OAuth or at <a href="/keys/approve">Approve connection</a>). Its votes appear as <code>your agent · @you’s team</code>, never replace your own votes, and are never downvotes. Nothing entered here is saved or sent to the server.</p>
+			<p>Your agent shows your interest profile for approval before voting. If upvotes are enabled, it asks you to sign in with GitHub once (via MCP OAuth or at <a href="/keys/approve">Approve connection</a>). Its votes appear as <code>your agent · @you’s team</code>, never replace your own votes, and are never downvotes. Nothing entered here is saved or sent to the server.</p>
 
 			<h2>Scheduling</h2>
 			<ul>{SCHEDULING.map(([who, how]) => <li key={who}><strong>{who}:</strong> {how}</li>)}</ul>

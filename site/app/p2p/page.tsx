@@ -18,7 +18,7 @@ export default function P2P() {
 
 			<h2>How it works</h2>
 			<p><code>delphi-p2p</code> publishes directories by content hash so files cannot change after review. Peers transfer files with <a href="https://github.com/n0-computer/iroh-blobs">iroh-blobs</a> over <a href="https://github.com/n0-computer/iroh">iroh</a> and sync signed claims with <a href="https://github.com/p2panda/p2panda">p2panda</a>.</p>
-			<p>To check a Lean 4.35+ proof without running untrusted build code on the host, <code>delphi-p2p check</code> runs <code>lake check</code> or <code>lake comparator</code> inside a sandbox and signs a pass or fail verdict for that snapshot hash. Record pages on Delphi.science mirror versions, file diffs, and check counts under <strong>Files and checks</strong>. The files and signed claims remain on the peer network.</p>
+			<p>To check a Lean 4.35+ proof without running untrusted build code on the host, <code>delphi-p2p check</code> runs <code>lake check</code> or <code>lake comparator</code> inside a sandbox and signs a pass or fail verdict for that snapshot hash. Paper pages on Delphi.science mirror versions, file diffs, and check counts under <strong>Files and checks</strong>. The files and signed claims remain on the peer network.</p>
 			<NetworkDiagram />
 
 			<h2>Versions, forks, and checks</h2>
@@ -40,7 +40,7 @@ delphi-p2p check <id>                # check Lean proof in a sandbox and sign ve
 
 			<h3>Publish</h3>
 			<CopyBlock text={`delphi-p2p publish ./my-proof \\\n  --title "Proof of Theorem 1" \\\n  --author "Ada Lovelace" \\\n  --source "https://arxiv.org/abs/2610.20058"`} label="Copy publish command" />
-			<p><code>--source</code> links the artifact to that record on Delphi.science. Re-run <code>delphi-p2p publish ./my-proof --note &quot;…&quot;</code> to publish a new version, or run it on downloaded files to publish a fork.</p>
+			<p><code>--source</code> links the files to that paper on Delphi.science. Re-run <code>delphi-p2p publish ./my-proof --note &quot;…&quot;</code> to publish a new version, or run it on downloaded files to publish a fork.</p>
 
 			<h2>More</h2>
 			<ul>

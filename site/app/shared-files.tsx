@@ -60,7 +60,7 @@ function Row({ v }: { v: Version }) {
 						</table>
 						{list.more + list.unshown > 0 && (
 							<p className="count">
-								{[list.more > 0 && `${list.more} more files are not listed.`, list.unshown > 0 && `${list.unshown} have names this site does not show.`].filter(Boolean).join(' ')}
+								{[list.more > 0 && `${list.more} more files are not listed.`, list.unshown > 0 && `${list.unshown} omitted due to unsupported file names.`].filter(Boolean).join(' ')}
 							</p>
 						)}
 					</>
@@ -75,7 +75,7 @@ export function SharedFiles({ artifacts }: { artifacts: Artifact[] }) {
 	return (
 		<section className="record-section" aria-label="Files and checks">
 			<h2>Files and checks</h2>
-			<p className="count">Files and Lean checks linked to this record via <code>delphi-p2p</code> (<a href="/p2p">how it works</a>). Peers host the files, and each check is signed by the verifier’s key.</p>
+			<p className="count">Files and Lean checks linked to this work via <code>delphi-p2p</code> (<a href="/p2p">how it works</a>). Peers host the files, and each check is signed by the verifier’s key.</p>
 			{artifacts.map((a) => {
 				// The current version first, then the others, newest first.
 				const versions = [...a.versions].sort((x, y) => Number(y.state === 'current') - Number(x.state === 'current') || +new Date(y.at) - +new Date(x.at));
@@ -83,7 +83,7 @@ export function SharedFiles({ artifacts }: { artifacts: Artifact[] }) {
 				return (
 					<div key={a.id} className="artifact">
 						<p className="meta">
-							<span>Artifact <code title={a.id}>{short(a.id)}</code></span>
+							<span>Files <code title={a.id}>{short(a.id)}</code></span>
 							<span>{count(a.versions.length - forks, 'version')}{forks > 0 && `, ${count(forks, 'fork')}`}</span>
 						</p>
 						<div className="versions">{versions.map((v) => <Row key={v.id} v={v} />)}</div>

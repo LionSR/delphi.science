@@ -447,7 +447,7 @@ function numericalBadge(repro: ReproductionSummary, numLibs: ReproductionLibrary
 	}
 	if (hasNum('failed')) {
 		const via = viaLabel(matchingLibraries(numLibs, 'failed'));
-		return { cls: 'pill warn', text: `failed repro${via}`, title: `Failed reproduction attempt${via ? ` (${via.slice(3)})` : ''}` };
+		return { cls: 'pill warn', text: `failed reproduction${via}`, title: `Failed reproduction attempt${via ? ` (${via.slice(3)})` : ''}` };
 	}
 	return null;
 }

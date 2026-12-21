@@ -92,7 +92,7 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 					{feedback.code === 'sign_in' && <a href={login} onClick={rememberLogin}>Sign in with GitHub</a>}
 				</div>}
 				{/* With JavaScript the page moves to the post at once; without it, this says where it is. */}
-				{result.status === 'posted' && result.location && <p className="count" role="status">Posted. <a href={result.location}>Open it</a>.</p>}
+				{result.status === 'posted' && result.location && <p className="count" role="status">Posted. <a href={result.location}>View post</a>.</p>}
 				{alternate && <button type="button" onClick={() => {
 					if (stored(() => adoptGuestDraft(sessionStorage, formKey, owner, alternate))) setDraft(alternate);
 					setAlternate(undefined);

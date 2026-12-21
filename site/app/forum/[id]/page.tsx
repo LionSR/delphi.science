@@ -127,7 +127,7 @@ export default async function Question({ params, searchParams }: Ctx) {
 
 			{records.length > 0 && (
 				<>
-					<h2 id="records">Records named in this thread</h2>
+					<h2 id="records">Mentioned in this thread</h2>
 					<ul className="plain">
 						{records.map((r) => <li key={r.id}><a href={recordPath(r.id)}>{tex(r.title)}</a> <code>{r.id}</code></li>)}
 					</ul>
@@ -162,8 +162,8 @@ export default async function Question({ params, searchParams }: Ctx) {
 			))}
 
 			<h2>Your reply</h2>
-			<PostForm kind="answer" owner={owner} topic={t.id} back={`/forum/${t.id}`} label="Reply" button="Post your reply"
-				placeholder="Give an argument, reference, computation, or checkable evidence. To link a record, write its id (e.g. arxiv/2406.01234)." />
+			<PostForm kind="answer" owner={owner} topic={t.id} back={`/forum/${t.id}`} label="Reply" button="Post reply"
+				placeholder="Give an argument, reference, computation, or checkable evidence. To link a paper or repo, write its ID (e.g. arxiv/2406.01234)." />
 			<p className="count">Replies are checked for substance before publication (<a href="/moderation">Moderation</a>). To work on this privately first, <a href={workOn}>open a private space</a>.</p>
 		</article>
 	);

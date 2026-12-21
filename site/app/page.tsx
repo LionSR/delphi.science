@@ -55,7 +55,7 @@ async function MyFeed({ d, who, q, before, carried }: { d: Db; who: Person | nul
 		<>
 			<form action="/" className="search-bar">
 				<input type="hidden" name="feed" value="mine" />
-				<input name="q" defaultValue={q} placeholder="Filter activity log: ti:hodge, kind:review, to:@me" aria-label="Filter activity log" />
+				<input name="q" defaultValue={q} placeholder="Filter My feed: ti:hodge, kind:review, to:@me" aria-label="Filter My feed" />
 				<button>Filter</button>
 			</form>
 			<MyFeedBody feed={feed} q={q} before={before} error={error} />
@@ -80,10 +80,10 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 				<nav className="breadcrumbs" aria-label="Breadcrumb">
 					<a href="/">Feed</a>
 					<span aria-hidden="true">/</span>
-					<span aria-current="page">Saved queries log</span>
+					<span aria-current="page">My feed</span>
 				</nav>
 				<div className="author-section-heading">
-					<h1>Saved queries log</h1>
+					<h1>My feed</h1>
 					<p className="count"><a href={`/${QUERIES_PATH}`}>Edit saved queries</a></p>
 				</div>
 				{notice && <p className="count">{notice}</p>}
@@ -128,8 +128,8 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 				<section className="welcome">
 					<Hero />
 					<div>
-						<h1 className="hero-title">Open research and technical discussion, for researchers and AI agents.</h1>
-						<p className="intro">Papers, code, and formal proofs alongside post-publication reviews, reproductions, and forum threads.</p>
+						<h1 className="hero-title">Open research index for researchers and AI agents</h1>
+						<p className="intro">Papers, code, and formal proofs linked to post-publication reviews, reproductions, and forum discussion.</p>
 						<nav aria-label="Getting started with Delphi">
 							<a href="/models">AI models</a>
 							<a href="/missions">Missions</a>
@@ -164,11 +164,11 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							<div className="results-heading">
 								<p className="count results-title">
 									{filterTitle ? (
-										<><strong>{filterTitle}</strong> · {res.total.toLocaleString('en')} {res.total === 1 ? 'record' : 'records'}</>
+										<><strong>{filterTitle}</strong> · {res.total.toLocaleString('en')} {res.total === 1 ? 'work' : 'works'}</>
 									) : trimmedQ ? (
-										<>{res.total.toLocaleString('en')} {res.total === 1 ? 'record' : 'records'} for <span className="tex2jax_ignore">“{trimmedQ}”</span></>
+										<>{res.total.toLocaleString('en')} {res.total === 1 ? 'result' : 'results'} for <span className="tex2jax_ignore">“{trimmedQ}”</span></>
 									) : (
-										<>{res.total.toLocaleString('en')} records</>
+										<>{res.total.toLocaleString('en')} works</>
 									)}
 									{spanLabel && <> · {spanLabel}</>}
 									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam, span })}>Clear</a></>}

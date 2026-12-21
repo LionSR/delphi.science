@@ -4,7 +4,7 @@ import { NAME } from '#lib/view.ts';
 
 export default function manifest(): MetadataRoute.Manifest {
 	return {
-		name: `${NAME} — AI & human–AI paper discovery`,
+		name: `${NAME} — AI and human–AI paper discovery`,
 		short_name: 'Delphi',
 		description: DESCRIPTION,
 		start_url: '/',

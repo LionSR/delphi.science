@@ -8,7 +8,7 @@ import styles from './activity.module.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
-	title: 'Stats · Citations, publications and submissions',
+	title: 'Stats · Citations, publications, and submissions',
 	description:
 		'Trace citations between research sources and compare monthly and weekly publications with direct submissions to Delphi.',
 	path: '/activity',
@@ -40,7 +40,7 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 				<div className={styles.heading}>
 					<h1 id="network-title">Citation network</h1>
 					<nav aria-label="More activity">
-						<a href="#monthly">Records by month ↓</a>
+						<a href="#monthly">Works by month ↓</a>
 						<a href="#submissions">Week by week ↓</a>
 						<a href="/models#versions">AI models ↗</a>
 					</nav>
@@ -49,7 +49,7 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 			</section>
 			<section id="monthly" aria-labelledby="months-title">
 				<div className={styles.heading}>
-					<h2 id="months-title">Records by month</h2>
+					<h2 id="months-title">Works by month</h2>
 					<a href="#submissions">Week by week ↓</a>
 				</div>
 				<Monthly sources={sources} current={weekly.until.slice(0, 7)} />

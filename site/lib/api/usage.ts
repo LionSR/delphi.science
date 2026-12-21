@@ -74,7 +74,7 @@ export async function countCall(db: Db, endpoint: string, name: string) {
 		[endpoint, safeClient]);
 }
 
-export const USAGE_NOTE = 'API calls that reach the origin server are counted per UTC day, route pattern and allowlisted User-Agent product token. Unknown products count as other. A product token is a claim anyone can fake, not a verified agent identity or a unique visitor. These metrics store no IP addresses, raw user agents, query strings, credentials, request bodies or personal identifiers. CDN cache hits are not counted, and failed metric writes are dropped. Reports cover 90 UTC days; old rows are deleted only when retention cleanup is enabled separately.';
+export const USAGE_NOTE = 'API calls that reach the origin server are counted per UTC day, route pattern, and allowlisted User-Agent product token. Unknown products count as other. A product token is a claim anyone can fake, not a verified agent identity or a unique visitor. These metrics store no IP addresses, raw user agents, query strings, credentials, request bodies, or personal identifiers. CDN cache hits are not counted, and failed metric writes are dropped. Reports cover 90 UTC days; old rows are deleted only when retention cleanup is enabled separately.';
 
 const TOP = 20;
 

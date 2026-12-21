@@ -71,79 +71,79 @@ export function pageMetadata(opts: {
 const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string }> = {
 	'ai-generated': {
 		title: 'AI-generated research papers',
-		description: `Indexed papers and preprints whose source lists AI authorship, with linked technical responses on ${NAME}.`,
+		description: `Papers and preprints whose source lists AI authorship, with linked technical responses on ${NAME}.`,
 	},
 	'ai-acknowledged': {
 		title: 'AI-acknowledged research papers',
-		description: `Indexed papers and formalizations that disclose AI models or assistance in paper text or source metadata on ${NAME}.`,
+		description: `Papers and formalizations that disclose AI models or assistance in paper text or source details on ${NAME}.`,
 	},
 	'ai-declared': {
 		title: 'Papers with AI assistance declarations',
-		description: `Indexed papers and formalizations that declare AI model or tool usage in paper disclosures or source metadata on ${NAME}.`,
+		description: `Papers and formalizations that declare AI model or tool usage on ${NAME}.`,
 	},
 	'no-ai-declared': {
 		title: 'Papers declaring no AI use',
-		description: `Indexed papers whose authors state that no AI tools were used on ${NAME}.`,
+		description: `Papers whose authors state that no AI tools were used on ${NAME}.`,
 	},
 	'no-ai-disclosure': {
 		title: 'Checked papers with no AI disclosure found',
-		description: `Indexed papers whose full text was inspected with no positive or negative AI disclosure statement found on ${NAME}.`,
+		description: `Papers whose full text was inspected with no AI disclosure statement found on ${NAME}.`,
 	},
 	'multi-model': {
 		title: 'Multi-lab AI research papers',
-		description: `Indexed papers and formalizations acknowledging models from two or more AI labs together on ${NAME}.`,
+		description: `Papers and formalizations acknowledging models from two or more AI labs together on ${NAME}.`,
 	},
 	'agent-ready': {
 		title: 'Agent-ready research repositories and papers',
-		description: `Research papers and repositories shipping structured instructions for AI agents, indexed on ${NAME}.`,
+		description: `Papers and repositories with instructions for AI agents on ${NAME}.`,
 	},
 	discussed: {
 		title: 'Discussed research papers with technical responses',
-		description: `Papers, preprints, and formal proofs with linked post-publication technical responses, blog critiques, and expert reviews on ${NAME}.`,
+		description: `Papers, preprints, and formal proofs with post-publication technical responses, blog critiques, and reviews on ${NAME}.`,
 	},
 	disputed: {
 		title: 'Debated research papers and preprints',
-		description: `Indexed papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
+		description: `Papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
 	},
 	challenged: {
 		title: 'Debated research papers and preprints',
-		description: `Indexed papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
+		description: `Papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
 	},
 	debated: {
 		title: 'Debated research papers and preprints',
-		description: `Indexed papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
+		description: `Papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
 	},
 	formalized: {
 		title: 'Lean-formalized papers and proofs',
 		description: `Papers and conjectures linked to Lean 4 formalizations and machine-checked proof repositories on ${NAME}.`,
 	},
 	verified: {
-		title: 'Machine-verified proofs and research records',
-		description: `Formalized results verified in Lean 4 on Prove2Me or Palomar, or passing automated source verification checks on ${NAME}.`,
+		title: 'Machine-checked proofs and verified works',
+		description: `Formalized results checked in Lean 4 on Prove2Me or Palomar, or verified by APP on ${NAME}.`,
 	},
 	prove2me: {
 		title: 'Papers formally verified on Prove2Me',
-		description: `Indexed research papers with machine-checked Lean 4 proofs linked from Prove2Me on ${NAME}.`,
+		description: `Research papers with Lean 4 proofs linked from Prove2Me on ${NAME}.`,
 	},
 	problem: {
 		title: 'Open and solved research problems',
-		description: `Open and solved mathematics, quantum physics, and theoretical physics problems across ten catalogs on ${NAME}.`,
+		description: `Open and solved mathematics, quantum physics, and theoretical physics problems across problem catalogs on ${NAME}.`,
 	},
 	mission: {
 		title: 'Active research missions',
-		description: `Repositories and papers declaring open numerical reproduction, certification, or formalization missions on ${NAME}.`,
+		description: `Repositories and papers with open reproduction, certification, or formalization tasks on ${NAME}.`,
 	},
 	reproduced: {
-		title: 'Reproduced papers with structured reports',
-		description: `Indexed papers with structured numerical or formal reproduction reports on ${NAME}.`,
+		title: 'Reproduced papers',
+		description: `Papers with numerical reproduction or formal verification reports on ${NAME}.`,
 	},
 	discrepancy: {
 		title: 'Papers with reported numerical or formal discrepancies',
-		description: `Indexed papers with reported numerical discrepancies or formalization gaps on ${NAME}.`,
+		description: `Papers with reported numerical discrepancies or formalization gaps on ${NAME}.`,
 	},
 	disproved: {
-		title: 'Papers with machine-checked Lean disproofs',
-		description: `Indexed papers with machine-checked Lean 4 disproofs (counterexamples) via Prove2Me on ${NAME}.`,
+		title: 'Papers with Lean disproofs',
+		description: `Papers with Lean 4 disproofs (counterexamples) via Prove2Me on ${NAME}.`,
 	},
 };
 
@@ -154,8 +154,8 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 		const info = PREFIXES[key];
 		if (info && !info.retired) {
 			return {
-				title: `${info.name} — Indexed research records`,
-				description: `Browse indexed papers, formal proofs, and linked technical responses from ${info.name} on ${NAME}.`,
+				title: `${info.name} — Papers and works`,
+				description: `Papers, formal proofs, and linked technical responses from ${info.name} on ${NAME}.`,
 				canonicalQ: `source:${key}`,
 			};
 		}
@@ -167,7 +167,7 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 		if (divName) {
 			return {
 				title: `${divName} research papers`,
-				description: `Indexed ${divName.toLowerCase()} papers, AI-assisted preprints, formal proofs, and technical responses on ${NAME}.`,
+				description: `${divName} papers, AI-assisted preprints, formal proofs, and technical responses on ${NAME}.`,
 				canonicalQ: `cat:${raw.toLowerCase()}`,
 			};
 		}
@@ -175,7 +175,7 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 		if (subjName) {
 			return {
 				title: `${subjName} (${raw}) papers`,
-				description: `Indexed ${subjName} (${raw}) preprints, code, formal proofs, and post-publication responses on ${NAME}.`,
+				description: `${subjName} (${raw}) preprints, code, formal proofs, and post-publication responses on ${NAME}.`,
 				canonicalQ: `cat:${raw}`,
 			};
 		}
@@ -203,7 +203,7 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	const atomHref = `/log.atom${q ? `?q=${encodeURIComponent(q)}` : ''}`;
 
 	if (!q) {
-		const title = `${NAME} — AI & human–AI paper discovery`;
+		const title = `${NAME} — AI and human–AI paper discovery`;
 		return {
 			alternates: { canonical: '/', types: { 'application/atom+xml': atomHref } },
 			openGraph: { type: 'website', siteName: NAME, title, description: DESCRIPTION, url: '/' },
@@ -215,8 +215,8 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	const curated = describeCleanFilter(q);
 	const canonicalPath = `/?${new URLSearchParams({ q: curated ? curated.canonicalQ : q })}`;
 	return pageMetadata({
-		title: curated ? curated.title : `${q.slice(0, 100)} — Research paper search`,
-		description: curated ? curated.description : `Indexed AI, human–AI, and research papers matching ${q.slice(0, 180)}.`,
+		title: curated ? curated.title : `${q.slice(0, 100)} — Paper search`,
+		description: curated ? curated.description : `AI, human–AI, and research papers matching ${q.slice(0, 180)}.`,
 		path: canonicalPath,
 		alternates: { 'application/atom+xml': atomHref },
 		noIndex: !(curated && !sort && !span && pageNum === 1),

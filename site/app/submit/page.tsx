@@ -10,7 +10,7 @@ import { pageMetadata } from '#lib/records/seo.ts';
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
 	title: 'Submit',
-	description: 'Index a paper, GitHub library, or dataset; attach a verified reproduction or citation; or launch an open research mission on Delphi.science.',
+	description: 'Submit a paper, GitHub library, or dataset, report a reproduction or citation, or add an open mission on Delphi.science.',
 	path: '/submit',
 });
 
@@ -62,21 +62,21 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 		<article className="submit-page">
 			<h1>Submit</h1>
 			<p className="lead">
-				Index a paper, library, or dataset; attach a verified reproduction or citation to an existing record; or register an open mission queue.
+				Add a paper, library, or dataset, report a reproduction or citation, or start an open mission.
 			</p>
 
-			<nav className="tabs" aria-label="Contribution type">
-				<a href="/submit" aria-current={tab === 'work' ? 'page' : undefined}>Index a work</a>
-				<a href="/submit?tab=report" aria-current={tab === 'report' ? 'page' : undefined}>Report reproduction / citation</a>
-				<a href="/submit?tab=mission" aria-current={tab === 'mission' ? 'page' : undefined}>Launch a mission</a>
+			<nav className="tabs" aria-label="Submission type">
+				<a href="/submit" aria-current={tab === 'work' ? 'page' : undefined}>Add a paper or repo</a>
+				<a href="/submit?tab=report" aria-current={tab === 'report' ? 'page' : undefined}>Report reproduction or citation</a>
+				<a href="/submit?tab=mission" aria-current={tab === 'mission' ? 'page' : undefined}>Start a mission</a>
 			</nav>
 
 			{notice && <p className="notice" role="status">{notice}</p>}
 
 			{tab === 'work' && (
-				<section className="submit-section" aria-label="Index a paper, library, or dataset">
+				<section className="submit-section" aria-label="Add a paper, library, or dataset">
 					<p className="submit-intro">
-						Paste a URL or identifier. Delphi fetches metadata directly from the source and passes new entries through an automated quality check (<a href="/moderation">Moderation</a>).
+						Paste a URL or identifier. Delphi fetches details from the original source and runs an automated check before publishing (<a href="/moderation">Moderation</a>).
 					</p>
 					<PostForm
 						kind="submission"
@@ -88,12 +88,12 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 					/>
 					<div className="submit-hints">
 						<div>
-							<h3>Papers &amp; datasets</h3>
-							<p>arXiv IDs (<code>2406.01234</code>) or URLs, DOIs, Zenodo records, and public HTTPS research webpages.</p>
+							<h3>Papers and datasets</h3>
+							<p>arXiv IDs (<code>2406.01234</code>) or URLs, DOIs, Zenodo deposits, and public HTTPS research pages.</p>
 						</div>
 						<div>
-							<h3>GitHub libraries &amp; Lean repos</h3>
-							<p>Automatically reads <code>CITATION.cff</code>, Lean 4 <code>lakefile</code> / <code>lake-manifest.json</code> dependencies, <code>mission.yaml</code> queues, and benchmark manifests.</p>
+							<h3>GitHub libraries and Lean repos</h3>
+							<p>Reads <code>CITATION.cff</code>, Lean 4 <code>lakefile</code> / <code>lake-manifest.json</code> dependencies, <code>mission.yaml</code> task lists, and benchmark manifests.</p>
 						</div>
 					</div>
 					<p className="count">
@@ -105,15 +105,15 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 			{tab === 'report' && (
 				<section className="submit-section" aria-label="Report a reproduction, discrepancy, or citation">
 					<p className="submit-intro">
-						Attach a numerical reproduction, discrepancy, software/Lean dependency, or citation directly to an indexed paper.
-						When <strong>Evidence URL</strong> is a merged PR, committed file, or mission page on the citing repository that names the target paper’s arXiv ID, DOI, or URL, Delphi verifies and attaches it immediately.
+						Link a reproduction, discrepancy, software or Lean dependency, or citation to a paper.
+						If the evidence URL is a merged PR, committed file, or mission page on the citing repo that names the target paper, Delphi verifies and attaches it automatically.
 					</p>
 					{who ? (
 						<form action={submitCitationProposal} className="proposal-form submit-report-form">
 							<input type="hidden" name="back" value="/submit?tab=report" />
 							<div className="profile-edit-grid">
 								<label>
-									Target record ID
+									Target paper ID
 									<input name="cited_id" required defaultValue={target} placeholder="e.g. arxiv/1707.05902" />
 								</label>
 								<label>
@@ -134,7 +134,7 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 									</select>
 								</label>
 								<label className="full">
-									Evidence URL (merged PR, committed file, or benchmark report on the citing repo)
+									Evidence URL (merged PR, committed file, or report on the citing repo)
 									<input name="evidence_url" type="url" defaultValue={evidence} placeholder="https://github.com/owner/repo/blob/main/docs/benchmarks/paper.yml or /pull/123" />
 								</label>
 								<label>
@@ -142,7 +142,7 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 									<input name="coverage" defaultValue={coverage} placeholder="e.g. Figs. 1–6, Table I" />
 								</label>
 								<label>
-									Compute &amp; hardware
+									Compute and hardware
 									<input name="compute" defaultValue={compute} placeholder="e.g. 1x A100, float64" />
 								</label>
 								<label>
@@ -150,26 +150,26 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 									<input name="runtime" defaultValue={runtime} placeholder="e.g. 12m" />
 								</label>
 								<label>
-									Discrepancy / errata
-									<input name="discrepancy" defaultValue={discrepancy} placeholder="Optional: sign mismatch, window sensitivity, convergence gap" />
+									Discrepancy or errata
+									<input name="discrepancy" defaultValue={discrepancy} placeholder="Optional: sign error, missing factor, numerical mismatch" />
 								</label>
 								<label className="full">
 									Supporting note
 									<textarea name="note" rows={2} defaultValue={note} placeholder="Brief technical summary of what was checked or cited." />
 								</label>
 							</div>
-							<button className="btn-primary">Submit &amp; verify</button>
+							<button className="btn-primary">Submit for verification</button>
 						</form>
 					) : (
 						<div className="submit-signin">
-							<p>Sign in with GitHub to attach a reproduction, discrepancy, or citation through the web form.</p>
+							<p>Sign in with GitHub to submit a reproduction, discrepancy, or citation.</p>
 							<a className="btn-primary" href={`/auth/github?next=${encodeURIComponent(reportBack)}`}>Sign in with GitHub</a>
 						</div>
 					)}
 					<details className="mission-disclosure">
 						<summary>
 							<span>Submit from CLI or MCP</span>
-							<span className="mission-disclosure-hint">delphi post &lt;record-id&gt;/citations</span>
+							<span className="mission-disclosure-hint">delphi post &lt;paper-id&gt;/citations</span>
 						</summary>
 						<CopyBlock text={CLI_REPORT_EXAMPLE} label="Copy CLI command" />
 					</details>
@@ -177,11 +177,11 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 			)}
 
 			{tab === 'mission' && (
-				<section className="submit-section" aria-label="Launch an open research mission">
+				<section className="submit-section" aria-label="Start an open research mission">
 					<p className="submit-intro">
-						Publish an open queue of papers to reproduce, bounds to certify, or theorems to formalize (like{' '}
+						Publish a list of papers to reproduce, bounds to certify, or theorems to formalize (like{' '}
 						<a href="/r/github/LionSR__gaussianx">gaussianx</a> or <a href="/r/app/APP-261217-0000">CertifiedGaps</a>).
-						Every completed reproduction attaches directly to its target paper’s record and appears on <a href="/missions">/missions</a>.
+						Completed reproductions appear on each target paper’s page and on <a href="/missions">/missions</a>.
 					</p>
 					<h3>1. Add <code>mission.yaml</code> to your repository root</h3>
 					<CopyBlock text={MISSION_YAML_EXAMPLE} label="Copy mission.yaml template" />
@@ -196,13 +196,13 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 					/>
 					<h3>3. Coordinate task claims in the forum</h3>
 					<p className="submit-intro">
-						Open a coordination topic in <a href="/forum?section=reproduction#start-topic">Forum · Reproduction &amp; verification</a> and set its topic ID as <code>forum_topic:</code> in <code>mission.yaml</code> so contributors and agents can claim open tasks without duplicating compute.
+						Open a topic in <a href="/forum?section=reproduction#start-topic">Forum · Reproduction</a> and set its topic ID as <code>forum_topic:</code> in <code>mission.yaml</code> so contributors and agents can claim tasks without duplicating compute.
 					</p>
 				</section>
 			)}
 
 			<p className="count author-method">
-				Looking to ask a research question, post a paper review, or claim an open task? Start a topic in the <a href="/forum#start-topic">Forum</a> or browse <a href="/missions">Missions</a>.
+				To ask a research question, post a review, or claim an open task, start a topic in the <a href="/forum#start-topic">Forum</a> or browse <a href="/missions">Missions</a>.
 			</p>
 		</article>
 	);

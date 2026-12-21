@@ -29,7 +29,7 @@ export function ModelQuickSearch({ prefix = '' }: { prefix?: string }) {
 				list="llm-zoo-model-options"
 				value={value}
 				onChange={(e) => setValue(e.target.value)}
-				placeholder="Model, version or tool"
+				placeholder="Model, version, or tool"
 				aria-label="Model version, family, or tool"
 			/>
 			<datalist id="llm-zoo-model-options">

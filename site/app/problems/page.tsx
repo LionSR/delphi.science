@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = pageMetadata({
 	title: 'Open math and physics problems',
-	description: `Browse open conjectures, quantum and mathematical physics problems, and Lean-formalized problem statements across indexed catalogs on ${NAME}.`,
+	description: `Open conjectures, quantum and mathematical physics problems, and Lean 4 problem statements on ${NAME}.`,
 	path: '/problems',
 	alternates: {
 		'text/plain': '/problems.txt',
@@ -29,10 +29,10 @@ export default async function ProblemsPage() {
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Open problems', path: '/problems' }])} />
 			<h1>Open math and physics problems</h1>
 			<p className="lead">
-				Indexed open conjectures, mathematical physics archives, quantum information problems, and Lean 4 formal statements, linked to partial results, formalizations, and forum discussions.
+				Open conjectures, mathematical and quantum physics problems, and Lean 4 formal statements, linked to partial results, formalizations, and forum discussion.
 			</p>
 			<p className="meta">
-				<span><strong>{counts.total.toLocaleString('en')}</strong> indexed problems</span>
+				<span><strong>{counts.total.toLocaleString('en')}</strong> problems</span>
 				<span><strong>{counts.open.toLocaleString('en')}</strong> open</span>
 				<span><strong>{counts.solved.toLocaleString('en')}</strong> solved</span>
 				<span><strong>{counts.formalized.toLocaleString('en')}</strong> in Lean</span>
@@ -93,7 +93,7 @@ export default async function ProblemsPage() {
 									);
 								})}
 							</ol>
-						) : <p>No matching problems are currently indexed.</p>}
+						) : <p>No matching problems yet.</p>}
 					</section>
 				);
 			})}

@@ -143,7 +143,7 @@ export function missionsMarkdown(data: MissionsPayload): string {
 		...(counts.disproved > 0 ? [`Formal disproofs: ${counts.disproved}`] : []),
 	];
 
-	return `# Missions & reproductions — ${NAME}
+	return `# Missions and reproductions — ${NAME}
 
 > Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.
 
@@ -154,7 +154,7 @@ Web view: ${SITE}/missions | JSON API: ${SITE}/api/v1/missions | Agent guide: ${
 
 ${missionLines || 'No active missions indexed yet.'}
 
-## Reproductions, formal verifications & discrepancies
+## Reproductions, formal verifications, and discrepancies
 
 ${reproLines || 'No reproduction reports indexed yet.'}
 

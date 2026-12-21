@@ -8,7 +8,7 @@ import { impactName } from './model-labels.ts';
 import styles from './impact.module.css';
 
 const levels = { families: 'Models', versions: 'Versions', providers: 'Providers', tools: 'Tools' };
-const labels = { families: 'Model or family', versions: 'Model version', providers: 'Provider', tools: 'Agent or harness' };
+const labels = { families: 'Model or family', versions: 'Model version', providers: 'Provider', tools: 'Coding agent or tool' };
 const scopes = { all: 'All', independent: 'Independent' };
 type Scope = keyof typeof scopes;
 const limit = 8;
@@ -181,7 +181,7 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 				{level === 'providers'
 					? 'Providers receive credit for declarations naming the lab or one of its tools or models.'
 					: level === 'tools'
-						? 'A declared agent or harness receives credit even when the underlying model is unknown.'
+						? 'A declared coding agent or tool receives credit even when the underlying model is unknown.'
 						: level === 'families'
 							? 'A family receives one credit per work, even if several releases are named. Broad declarations stay under their original label.'
 							: 'Only explicitly named versions receive credit. Tool and provider names cannot identify a release.'}{' '}

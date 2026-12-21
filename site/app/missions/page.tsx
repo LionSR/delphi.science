@@ -114,7 +114,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 
 			{missions.length === 0 ? (
 				<p className="count">
-					No indexed repositories declare a <code>mission.yaml</code> for this filter yet.
+					No repositories declare a <code>mission.yaml</code> for this filter yet.
 					Add a <code>mission.yaml</code> to a repository and submit it on <a href="/submit">Submit</a>.
 				</p>
 			) : (
@@ -155,7 +155,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 								<div className="mission-links">
 									{ms.forum_topic ? <a className="mission-primary-link" href={`/forum/${ms.forum_topic}`}>Forum thread</a> : null}
 									{m.repo ? <a className="external" href={m.repo} rel="external">Repository</a> : null}
-									{ms.queue_url ? <a className="external" href={ms.queue_url} rel="external">Queue</a> : null}
+									{ms.queue_url ? <a className="external" href={ms.queue_url} rel="external">Task list</a> : null}
 									{ms.contribute_url ? <a className="external" href={ms.contribute_url} rel="external">Contribute</a> : null}
 									{extraThreads.slice(0, 3).map((t) => (
 										<a key={t.id} href={`/forum/${t.id}`}>#{t.id} {tex(t.title)}</a>
@@ -194,7 +194,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<section id="reports" className="record-section" aria-labelledby="reports-heading">
 				<div className="author-section-heading">
 					<div>
-						<h2 id="reports-heading">Reproductions, formal verifications &amp; discrepancies</h2>
+						<h2 id="reports-heading">Reproductions, formal verifications, and discrepancies</h2>
 						<p className="count">
 							{pages > 1
 								? `Showing ${start + 1}–${start + shownRepros.length} of ${reproductions.length} reports`
@@ -218,7 +218,12 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 					{library ? <a href={hrefFor({ library: '' }, '#reports')}>Clear filter</a> : null}
 				</nav>
 				{shownRepros.length === 0 ? (
-					<p className="count">No reproduction or verification reports match this filter yet.</p>
+					<p className="count">
+						No reproduction or verification reports match this filter yet.
+						{(validOutcome !== 'all' || validVerification !== 'all' || library) && (
+							<> <a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>Clear filters</a>.</>
+						)}
+					</p>
 				) : (
 					<>
 						<ReproductionList

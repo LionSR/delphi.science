@@ -33,7 +33,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const page = pageParam(one(query.page));
 	const profile = await publicAuthorProfile(authorKey(name), citingSource, works);
 	if (!profile) return {};
-	const sourceLabel = citingSource ? source(citingSource).name : 'indexed AI research';
+	const sourceLabel = citingSource ? source(citingSource).name : 'AI research';
 	const worksLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works';
 	const description = profile.citations > 0 || profile.kind === 'person'
 		? `${profile.name}: ${n(profile.citations)} AI citations from ${sourceLabel}, AI h-index ${profile.hIndex}, across ${n(profile.workCount)} cited works.`
@@ -223,7 +223,7 @@ export default async function Author({ params, searchParams }: Context) {
 							/>
 						))}
 					</ol>
-				) : <p className="count">No indexed works yet.</p>}
+				) : <p className="count">No works yet.</p>}
 				<Pager page={page} pages={pages} path={authorPath(profile.key)} params={{ source: citingSource, works, sort }} />
 			</section>
 		</article>

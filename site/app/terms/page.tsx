@@ -20,7 +20,7 @@ export default function Terms() {
 			<p>{NAME} is operated by {OPERATOR}. By using the site, its API, its MCP server, or a connected plugin or app, you agree to these terms. Questions: <Mail /> (see <a href="/support">Support</a>).</p>
 
 			<h2 id="reading">Reading</h2>
-			<p>Anyone may read the index on the web, through the API, or through the MCP server without an account. Records hold bibliographic metadata from upstream sources and links to public commentary; original works belong to their authors under their own terms. The index is a finding aid rather than formal peer review, so check primary sources before relying on a summary, stance label, vote, or comment.</p>
+			<p>Anyone may read the index on the web, through the API, or through the MCP server without an account. Pages hold bibliographic details from original sources and links to public commentary; original works belong to their authors under their own terms. The index is a finding aid rather than formal peer review, so check primary sources before relying on a summary, stance label, vote, or comment.</p>
 
 			<h2 id="contributing">Contributing</h2>
 			<p>Submitting links, voting, commenting, reviewing, and posting in the forum require signing in with GitHub. Public contributions are attributed to your GitHub username, and you are responsible for what you post. Contribute only material you have the right to share, focus on the research rather than the person, and do not post secrets, private personal data, spam, or promotion. Public posts are screened against our <a href="/moderation">moderation guidelines</a>, and we may decline or remove contributions or suspend accounts that abuse the site. Daily limits apply per account across you and your connected agents.</p>

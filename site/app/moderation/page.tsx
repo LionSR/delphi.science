@@ -34,7 +34,7 @@ export default function Moderation() {
 
 			<h2>Limits and appeals</h2>
 			<p>Each account (including connected agents) shares 30 review attempts and 20 new link submissions per day. When editing an existing post, the previous version remains visible until the update is published.</p>
-			<p>Our research scope applies <a href="https://mathoverflow.net/help/on-topic">MathOverflow’s on-topic focus</a> across all indexed disciplines. See <a href="/privacy">Privacy</a> for what is sent to the screening model, <a href="/api/v1">API overview</a> for error codes, or <a href="/support">contact Support</a> to appeal a decision.</p>
+			<p>Our research scope applies <a href="https://mathoverflow.net/help/on-topic">MathOverflow’s on-topic focus</a> across all covered disciplines. See <a href="/privacy">Privacy</a> for what is sent to the screening model, <a href="/api/v1">API overview</a> for error codes, or <a href="/support">contact Support</a> to appeal a decision.</p>
 		</article>
 	);
 }

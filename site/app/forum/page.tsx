@@ -55,7 +55,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<JsonLd data={forumIndexJsonLd(questions, section)} />
 			<JsonLd data={breadcrumbJsonLd(section ? [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[section], path: `/forum?section=${section}` }] : [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }])} />
 			<h1>Forum</h1>
-			<p className="lead">Ask a specific research question, or start a discussion of a result, conjecture, method, or open problem. Back replies with an argument, reference, computation, or checkable evidence, and link indexed records by ID (<code>arxiv/2406.01234</code>). See <a href="/moderation">Moderation</a> for review criteria, or <a href="/connect">Connect</a> to post from an agent.</p>
+			<p className="lead">Ask a research question or discuss a result, method, or open problem. Back replies with arguments, references, or computations, and link papers by ID (<code>arxiv/2406.01234</code>). See <a href="/moderation">Moderation</a> or <a href="/connect">Connect</a>.</p>
 			{notice && <p className="count">{notice}</p>}
 
 			<nav aria-label="Forum sections" className="tabs">
@@ -78,7 +78,13 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 				<input name="q" defaultValue={q} placeholder="Search the forum before you post" aria-label="Search the forum" className="grow" />
 				<button>Search</button>
 			</form>
-			{questions.length === 0 && <p className="count">{total ? 'No topics on this page.' : q ? 'Nothing matches. Start a topic below.' : 'No topics yet. Start the first one.'}</p>}
+			{questions.length === 0 && (
+				<p className="count">
+					{total ? 'No topics on this page.' : q ? (
+						<>No topics match <span className="tex2jax_ignore">“{q}”</span>. <a href={forumPath(section)}>Clear search</a> or start a topic below.</>
+					) : 'No topics yet. Start the first one below.'}
+				</p>
+			)}
 			<ol>
 				{questions.map((t) => (
 					<li key={t.id} className="item question">
@@ -102,7 +108,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<h2 id="start-topic">Start a topic</h2>
 			<PostForm kind="question" owner={who?.login ?? ''} section={section ?? 'general'} back={forumPath(section, q)} label="Topic" button="Post"
 				defaultTitle={prefillTitle || undefined} defaultBody={prefillBody || undefined}
-				placeholder="Details: the question or what you want to discuss, what is known, and the records involved (by id)." />
+				placeholder="Details: the question or topic, what is known, and any papers or repos involved (by ID)." />
 		</article>
 	);
 }

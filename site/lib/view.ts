@@ -21,11 +21,11 @@ export const voteMark = (value: number | null | undefined) => value === 1 ? '▲
 export const tally = (r: Record<string, unknown>) => {
 	const parts: string[] = [];
 	if (r.score) parts.push(`score ${r.score}`);
-	if (r.discussed) parts.push(`🔥 ${r.discussed} ${r.discussed === 1 ? 'response' : 'responses'}`);
+	if (r.discussed) parts.push(`${r.discussed} ${r.discussed === 1 ? 'response' : 'responses'}`);
 	if (r.reviews) parts.push(`${r.reviews} ${r.reviews === 1 ? 'review' : 'reviews'}`);
 	if (r.comments) parts.push(`${r.comments} ${r.comments === 1 ? 'comment' : 'comments'}`);
 	if (r.citations) parts.push(`cited by ${r.citations}`);
-	if (r.mentions) parts.push(`cited in comments by ${r.mentions}`);
+	if (r.mentions) parts.push(`mentioned in ${r.mentions} ${r.mentions === 1 ? 'comment' : 'comments'}`);
 	return parts.join(' · ');
 };
 
@@ -41,7 +41,7 @@ const NAMES = prefixes.prefixes as Record<string, { name: string }>;
 /** The source's name as a tag: it links to the index's records from that source, not to the original work. */
 export const source = (s: unknown) => {
 	const name = NAMES[String(s)]?.name ?? String(s);
-	return { name, href: `/?q=source:${String(s)}`, title: `All ${name} records on ${NAME}` };
+	return { name, href: `/?q=source:${String(s)}`, title: `All ${name} works on ${NAME}` };
 };
 /** The original work at its upstream site (the record's canonical url), to show as an external "Source" link; null without one. */
 /** Where a formalizes identifier (arXiv:…, doi:…, or a URL) leads. */

@@ -27,13 +27,13 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 	const byId = new Map(impact.map((row) => [row.id, row]));
 	return (
 		<section className="record-section" id="tools" aria-labelledby="tools-heading">
-			<h2 id="tools-heading">Coding agents &amp; research harnesses</h2>
+			<h2 id="tools-heading">Coding agents and tools</h2>
 			<p className="count">
-				Names with ↗ open project sites. Select a chart for the monthly history or a count for the matching records.
+				Names with ↗ open project sites. Select a chart for the monthly history or a count for matching works.
 			</p>
 			<div className={styles.figure}>
 				<table className={styles.versions}>
-					<caption className="sr-only">Tools by number of records, publication month and AI h-index</caption>
+					<caption className="sr-only">Tools by number of listings, publication month, and AI h-index</caption>
 					<thead>
 						<tr>
 							<th scope="col">Tool</th>
@@ -42,7 +42,7 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 									12 months
 								</th>
 							)}
-							<th scope="col" className={styles.usage} aria-label="Records on a logarithmic scale">
+							<th scope="col" className={styles.usage} aria-label="Listings on a logarithmic scale">
 								<div className={styles.axis}>
 									{ticks.map((t) => (
 										<span key={t} style={{ left: position(t) }}>
@@ -51,7 +51,7 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 									))}
 								</div>
 							</th>
-							<th scope="col">Records</th>
+							<th scope="col">Listings</th>
 							<th scope="col" className={styles.toolDetails}>
 								Works
 							</th>
@@ -102,7 +102,7 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 									</td>
 									<td className={styles.records}>
 										{records ? (
-											<a href={records} aria-label={`${count(tool.count, 'record')} naming ${tool.label}`}>
+											<a href={records} aria-label={`${count(tool.count, 'work')} naming ${tool.label}`}>
 												{n(tool.count)}
 											</a>
 										) : (

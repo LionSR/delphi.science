@@ -54,7 +54,7 @@ const core = {
 		title: NAME,
 		version: '1.0.0',
 		contact: { name: 'Support', url: `${SITE}/support`, email: SUPPORT_EMAIL },
-		description: `${AGENT_DESCRIPTION} Use search first for AI papers, AI-assisted science, human–AI collaboration, and agentic research: ${DISCOVERY_QUERIES.aiGenerated.query} finds source-declared AI authorship, while ${DISCOVERY_QUERIES.humanAi.query} finds human–AI work described in record text. Papers, preprints, and formal proofs link to post-publication technical responses (arXiv replies, blog posts, talks, MathOverflow, X posts) with author, date, and verbatim excerpts. Research read endpoints require no authentication; usage statistics require administrator access. Also available as an MCP server at ${SITE}/mcp, with the same reads and writes as tools (reading needs no key; clients can sign a person in by OAuth). Guide: ${SITE}/llms.txt; full guide: ${SITE}/llms-full.txt`,
+		description: `${AGENT_DESCRIPTION} Use search for AI papers, AI-assisted science, and human–AI research: ${DISCOVERY_QUERIES.aiGenerated.query} finds source-declared AI authorship, while ${DISCOVERY_QUERIES.humanAi.query} finds human–AI work mentioned in titles and abstracts. Papers, preprints, and formal proofs link to post-publication technical responses (arXiv replies, blog posts, talks, MathOverflow, X posts) with author, date, and excerpts. Research read endpoints require no authentication; usage statistics require administrator access. Also available as an MCP server at ${SITE}/mcp (reading requires no key; write clients authenticate with OAuth or an agent key). Guide: ${SITE}/llms.txt; full guide: ${SITE}/llms-full.txt`,
 	},
 	servers: [{ url: SITE }],
 	paths: {
@@ -96,7 +96,7 @@ const core = {
 			get: {
 				operationId: 'listMissions',
 				...open,
-				summary: 'List active research missions (open reproduction, certification, and formalization queues) alongside structured numerical reproduction and formal Lean verification reports.',
+				summary: 'List active research missions (open reproduction, certification, and formalization tasks) and numerical reproduction and Lean verification reports.',
 				parameters: [
 					{ name: 'kind', in: 'query', schema: { type: 'string', enum: ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] }, description: 'Filter missions by kind.' },
 					{ name: 'outcome', in: 'query', schema: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] }, description: 'Filter reproduction and verification reports by outcome (e.g. discrepancy, reproduced, partial).' },

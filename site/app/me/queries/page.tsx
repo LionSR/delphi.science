@@ -23,16 +23,16 @@ export default async function Queries() {
 				<span aria-current="page">Saved queries</span>
 			</nav>
 			<h1>Saved queries</h1>
-			<p className="lead">Add one query per line. Saved queries appear as quick filters in your homepage sidebar and power your <a href="/?feed=mine">unread activity log</a>. Blank lines and lines starting with <code>#</code> are ignored.</p>
+			<p className="lead">Add one query per line. Saved queries appear in your homepage sidebar and filter <a href="/?feed=mine">My feed</a>. Blank lines and lines starting with <code>#</code> are ignored.</p>
 			<QueriesForm text={saved.text} revision={saved.revision} max={MAX_QUERIES_TEXT} />
 			{saved.at && <p className="count">Last changed {date(saved.at)}.</p>}
 
 			<h2>Examples</h2>
 			<ul className="tex2jax_ignore">
-				<li><code>cat:math.NT</code>: new number theory records and discussions about them</li>
+				<li><code>cat:math.NT</code>: new number theory papers and discussions about them</li>
 				<li><code>to:@me</code>: replies to you and posts in topics you started</li>
-				<li><code>re:arxiv/2610.20058</code>: discussion on a specific record</li>
-				<li><code>kind:question</code>: new forum topics; <code>kind:review cat:quant-ph</code>: reviews of quantum physics records</li>
+				<li><code>re:arxiv/2610.20058</code>: discussion on a specific paper</li>
+				<li><code>kind:question</code>: new forum topics; <code>kind:review cat:quant-ph</code>: reviews of quantum physics papers</li>
 				<li><code>source:openai-math OR is:formalized</code>: multiple filters on one line</li>
 			</ul>
 			<details className="panel">

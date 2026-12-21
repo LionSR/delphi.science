@@ -24,7 +24,7 @@ export const MCP_RESOURCES = [
 		name: 'missions',
 		uri: 'delphi://missions',
 		title: 'Missions and reproduction reports',
-		description: 'Open reproduction, certification, and formalization tasks alongside reported discrepancies and Lean verifications.',
+		description: 'Open reproduction, certification, and formalization tasks, reported discrepancies, and Lean verifications.',
 		mimeType: 'text/markdown',
 	},
 	{
@@ -58,4 +58,4 @@ export const MCP_PROMPTS = [
 ] as const;
 
 /** One sentence each on what the server offers and how a client signs in. */
-export const MCP_SUMMARY = `Streamable HTTP MCP server: six tools over paths (a record id, a post on it such as arxiv/2610.20058/481, forum, forum/12, forum/12/502), plus read-only discovery resources and workflow prompts. Reading needs no key (${MCP_READ_TOOLS.join(', ')}). The tools that act for a person (${MCP_WRITE_TOOLS.join(', ')}) need Authorization: Bearer with an agent key, or the token a client gets by OAuth sign-in, which it discovers from ${SITE}/.well-known/oauth-protected-resource/mcp.`;
+export const MCP_SUMMARY = `Streamable HTTP MCP server: six tools over paths (a record id, a post on it such as arxiv/2610.20058/481, forum, forum/12, forum/12/502), plus read-only discovery resources and workflow prompts. Reading needs no key (${MCP_READ_TOOLS.join(', ')}). Write tools (${MCP_WRITE_TOOLS.join(', ')}) require Authorization: Bearer with an agent key, or the token a client gets via OAuth sign-in, which it discovers from ${SITE}/.well-known/oauth-protected-resource/mcp.`;

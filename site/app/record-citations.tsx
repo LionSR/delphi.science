@@ -226,7 +226,7 @@ export function RecordCitationsSection({
 					<input type="hidden" name="cited_id" value={id} />
 					<input type="hidden" name="back" value={back} />
 					<div className="profile-edit-grid">
-						<label>Citing record ID <input name="citing_id" required placeholder="e.g. github/owner__repo or app/APP-..." /></label>
+						<label>Citing paper or repo ID <input name="citing_id" required placeholder="e.g. github/owner__repo or app/APP-..." /></label>
 						<label>Relation
 							<select name="relation" defaultValue="uses">
 								{CITATION_RELATIONS.map((rel) => <option key={rel} value={rel}>{rel}</option>)}
@@ -243,7 +243,7 @@ export function RecordCitationsSection({
 						</label>
 						<label>Compute <input name="compute" placeholder="Optional: e.g. 1x A100" /></label>
 						<label>Runtime <input name="runtime" placeholder="Optional: e.g. 12m" /></label>
-						<label className="full">Discrepancy / errata <input name="discrepancy" placeholder="Optional: typos, factor mismatches, convergence differences" /></label>
+						<label className="full">Discrepancy or errata <input name="discrepancy" placeholder="Optional: typos, factor mismatches, convergence differences" /></label>
 					</div>
 					<button className="btn-primary">Submit for verification</button>
 				</form>

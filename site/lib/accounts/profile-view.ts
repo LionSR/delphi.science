@@ -108,7 +108,7 @@ function PapersTab({ arxivId, owner, result }: { arxivId: string; owner: boolean
 			p.authors.length ? h('p', { className: 'authors' }, formatAuthors(p.authors)) : null,
 			h('p', { className: 'meta' },
 				p.indexed ? h('a', { className: 'pill accent', href: p.indexed.permalink }, 'On Delphi') : null,
-				p.indexed?.disputed ? h('span', { className: 'pill warn' }, 'Disputed') : null,
+				p.indexed?.disputed ? h('span', { className: 'pill warn' }, 'debated') : null,
 				p.category ? h('a', { className: 'tag', href: `/?q=${encodeURIComponent(`cat:${p.category}`)}` }, p.category) : null,
 				p.published ? h('span', null, date(p.published)) : null,
 				p.indexed ? h('span', null, tally(p.indexed)) : h('code', { className: 'tex2jax_ignore' }, `arXiv:${p.arxivId}`),
@@ -118,13 +118,13 @@ function PapersTab({ arxivId, owner, result }: { arxivId: string; owner: boolean
 
 function ActivityBody({ login, tab, page, who }: { login: string; tab: Tab; page: Profile | null; who?: Partial<PublicProfile> }) {
 	if (!page) return h('p', { role: 'alert' }, 'Public activity is temporarily unavailable. ', h('a', { href: tabPath(login, tab) }, 'Try again'));
-	const empty = tab === 'all' ? 'public posts or comments' : tab === 'votes' ? 'public votes' : tab === 'submissions' ? 'submitted records' : TAB_NAMES[tab].toLowerCase();
+	const empty = tab === 'all' ? 'public posts or comments' : tab === 'votes' ? 'public votes' : tab === 'submissions' ? 'submissions' : TAB_NAMES[tab].toLowerCase();
 	const list = page.tab === 'votes'
 		? page.votes.length > 0 && h(Votes, { login, votes: page.votes, who })
 		: page.tab === 'submissions'
 			? page.submissions.length > 0 && h(Submissions, { login, submissions: page.submissions, who })
 			: page.posts.length > 0 && h(Posts, { posts: page.posts, who });
-	const note = tab === 'votes' ? h('p', { className: 'count' }, 'Record votes only; votes on forum posts are private.') : null;
+	const note = tab === 'votes' ? h('p', { className: 'count' }, 'Votes on papers and repositories only; votes on forum posts are private.') : null;
 	return h('div', null, note, list || h('p', { className: 'count' }, `No ${empty} on this page.`));
 }
 

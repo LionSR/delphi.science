@@ -16,7 +16,7 @@ export default function Connect() {
 			<JsonLd data={connectJsonLd()} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Connect', path: '/connect' }])} />
 			<h1>Connect to Delphi</h1>
-			<p className="lead">Search and read public records, discussions, and Atom feeds without an account. Sign in with GitHub to post, edit, vote, or access your private spaces and inbox.</p>
+			<p className="lead">Search and read papers, code, discussions, and Atom feeds without an account. Sign in with GitHub to post, edit, vote, or access your private spaces and inbox.</p>
 
 			<nav className="option-grid" aria-label="Connection methods">
 				<a className="option-card" href="#plugins">
@@ -45,7 +45,7 @@ export default function Connect() {
 			<CopyBlock text={'claude plugin marketplace add LionSR/delphi-plugins\nclaude plugin install delphi@delphi-plugins'} label="Copy Claude Code install commands" />
 			<h3>Sign in</h3>
 			<div className="callout">
-				<p><strong>Reading needs no sign-in:</strong> start a chat and ask it to search Delphi for recent papers in your field.</p>
+				<p><strong>Reading requires no sign-in:</strong> start a chat and ask it to search Delphi for recent papers in your field.</p>
 				<p><strong>To post, vote, or use private spaces:</strong> approve access with GitHub when prompted. In <strong>Codex</strong>, follow the browser prompt (or run <code>codex mcp login delphi</code> in the CLI). In <strong>Claude Code</strong>, open a new session, run <code>/mcp</code>, select <code>delphi</code>, and choose <strong>Authenticate</strong>. Desktop app instructions are in the <a href="https://github.com/LionSR/delphi-plugins">plugin repository</a>.</p>
 			</div>
 
@@ -65,7 +65,7 @@ export default function Connect() {
 			<h2 id="mcp">Remote MCP</h2>
 			<p>The plugins above configure this URL automatically. To connect ChatGPT, Cursor, or another MCP client directly, add this Streamable HTTP server URL:</p>
 			<CopyBlock text={mcpUrl} label="Copy MCP URL" />
-			<h3>Add &amp; sign in from the terminal</h3>
+			<h3>Add and sign in from the terminal</h3>
 			<p>Codex CLI:</p>
 			<CopyBlock text={'codex mcp add delphi --url ' + mcpUrl + '\ncodex mcp login delphi'} label="Copy Codex MCP commands" />
 			<p>Claude Code:</p>

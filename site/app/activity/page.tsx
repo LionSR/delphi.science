@@ -31,18 +31,23 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 					{ name: 'Stats', path: '/activity' },
 				])}
 			/>
+			<div className={styles.heading}>
+				<h1>Stats</h1>
+				<nav aria-label="Stats sections">
+					<a href="#citations">Citation network ↓</a>
+					<a href="#monthly">Works by month ↓</a>
+					<a href="#submissions">Week by week ↓</a>
+					<a href="/models#versions">AI models ↗</a>
+				</nav>
+			</div>
 			<p className={styles.dateline}>
 				<span>Updated {timestamp} UTC</span>
 				<span>Earlier totals update as older works are indexed.</span>
 			</p>
 			<section id="citations" aria-labelledby="network-title">
 				<div className={styles.heading}>
-					<h1 id="network-title">Citation network</h1>
-					<nav aria-label="More activity">
-						<a href="#monthly">Works by month ↓</a>
-						<a href="#submissions">Week by week ↓</a>
-						<a href="/models#versions">AI models ↗</a>
-					</nav>
+					<h2 id="network-title">Citation network</h2>
+					<a href="#monthly">Works by month ↓</a>
 				</div>
 				<Network network={network} />
 			</section>

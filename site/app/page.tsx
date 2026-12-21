@@ -91,6 +91,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	}
 
 	const isLanding = !q.trim() && !params.sort && !span && page === 1 && !params.feed;
+	const showWelcome = isLanding && !person;
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
 	const [found, filters, saved] = await Promise.all([
@@ -123,15 +124,13 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 
 	return (
 		<>
-			{isLanding ? (
+			{showWelcome ? (
 				<section className="welcome">
 					<Hero />
 					<div>
 						<h1 className="hero-title">Open research index for researchers and AI agents</h1>
 						<p className="intro">Papers, code, and formal proofs linked to post-publication reviews, reproductions, and forum discussion.</p>
 						<nav aria-label="Getting started with Delphi">
-							<a href="/models">AI models</a>
-							<a href="/missions">Missions</a>
 							<a href="/problems">Open problems</a>
 							<a href="/connect#plugins">Codex and Claude Code</a>
 							<a href="/connect#cli">CLI</a>

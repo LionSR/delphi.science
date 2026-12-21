@@ -14,7 +14,7 @@ export function proxy(request: NextRequest) {
 
 	const { pathname, search } = request.nextUrl;
 	const route = resolvePublicRoute(pathname, search);
-	const format = negotiateFormat(request.headers.get('accept'));
+	const format = request.headers.get('rsc') === '1' ? 'html' : negotiateFormat(request.headers.get('accept'));
 	const target = format === 'text' ? route.text : format === 'json' ? route.json : undefined;
 
 	const res = target ? NextResponse.rewrite(new URL(target, request.url)) : NextResponse.next();

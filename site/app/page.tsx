@@ -18,7 +18,8 @@ import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
-import { activeFilterLabel, HomeSidebarContent, isPureFilterQuery } from './home-sidebar.tsx';
+import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
+import { homeSort } from '#lib/records/home-sort.ts';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
 import { openFeed, QUERIES_PATH, queryLines, savedQueries } from '#lib/accounts/queries.ts';
@@ -65,7 +66,7 @@ async function MyFeed({ d, who, q, before, carried }: { d: Db; who: Person | nul
 export default async function Home({ searchParams }: { searchParams: Params }) {
 	const params = await searchParams;
 	const q = params.q ?? '';
-	const defaultSort = isPureFilterQuery(q) ? 'cited' : 'relevance';
+	const defaultSort = homeSort(q);
 	const sort = params.sort || defaultSort;
 	const span = parseTimeSpan(params.span);
 	const page = pageParam(params.page);

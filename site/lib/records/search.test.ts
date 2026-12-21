@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
-import { compact, compile, get, parse, parseTimeSpan, search, spanCutoffDate } from './query.ts';
+import { compact, compile, get, parse, parseTimeSpan, search, spanCutoffDate, topMatches } from './query.ts';
 import { load, type Item } from './load.ts';
 import { agentKeys, createAgentKey, createSession, revokeKey, voterFromKey } from '#lib/accounts/keys.ts';
 import { unvote, vote as actualVote } from './votes.ts';
@@ -70,6 +70,23 @@ describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' },
 		assert.ok((await search(db, 'au:claude')).results.some((x) => String(x.title).startsWith('Zeta23')));
 		assert.ok((await search(db, '"zero-free"')).total >= 1);
 		assert.ok((await search(db, 'lattice*')).total >= r.total);
+	});
+
+	test('reusable keyword ordering keeps fields, limits and cursors independent', async () => {
+		const q = 'ti:lattice';
+		const all = await search(db, q, { limit: 4, fields: 'full' });
+		let hits: Awaited<ReturnType<typeof topMatches>> | undefined;
+		const reuse = async (query: Parameters<typeof topMatches>[1]) => (hits ??= await topMatches(db, query));
+		const first = await search(db, q, { fields: 'brief', limit: 2 }, reuse);
+		const next = await search(db, q, { fields: 'full', limit: 2, cursor: first.next_cursor }, reuse);
+		assert.deepEqual(
+			first.results.map((r) => r.id),
+			all.results.slice(0, 2).map((r) => r.id),
+		);
+		assert.deepEqual(next.results, all.results.slice(2));
+		assert.equal(next.total, all.total);
+		const summary = await search(db, q, { limit: 3 }, reuse);
+		assert.deepEqual(summary.results, (await search(db, q, { limit: 3 })).results);
 	});
 
 	test('compact SQL selection preserves the response in every ranking mode', async () => {

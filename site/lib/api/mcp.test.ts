@@ -62,6 +62,22 @@ describe('what the tools return fits their output schemas, closed', { skip: !exi
 		}
 	});
 
+	test('brief search keeps results and flags while get retains the full discussion', async () => {
+		const q = 'is:discussed';
+		const full = await call('search', { q, sort: 'responded', limit: 5, fields: 'full' });
+		const brief = await call('search', { q, sort: 'responded', limit: 5, fields: 'brief' });
+		assert.deepEqual(problems(tools.search.outputSchema, brief), []);
+		assert.equal(brief.next_cursor, full.next_cursor);
+		assert.ok(brief.results.length);
+		for (const [i, hit] of brief.results.entries()) {
+			for (const key of ['id', 'title', 'source', 'url', 'page', 'discussed', 'score', 'citations'])
+				assert.equal(hit[key], full.results[i][key]);
+			for (const key of ['disputed', 'withdrawn', 'gone', 'verified']) assert.equal(Boolean(hit[key]), Boolean(full.results[i][key]));
+			for (const key of ['summary', 'authors', 'problem', 'discussion', 'latest_response']) assert.equal(key in hit, false);
+		}
+		assert.deepEqual((await call('get', { id: brief.results[0].id })).discussion, full.results[0].discussion);
+	});
+
 	test('search: records compact and full, by newest response with that response, and the forum', async () => {
 		for (const args of [{ q: 'is:discussed', limit: 5 }, { q: `id:${JSON.stringify(discussed)}`, fields: 'full' }, { limit: 3, sort: 'responded' }, { in: 'forum' }]) {
 			assert.deepEqual(problems(tools.search.outputSchema, await call('search', args)), [], JSON.stringify(args));

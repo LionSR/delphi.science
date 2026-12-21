@@ -115,11 +115,12 @@
 							"type": "string",
 							"enum": [
 								"compact",
+								"brief",
 								"full"
 							],
 							"default": "compact"
 						},
-						"description": "Records only. full returns each record whole, with discussion[]."
+						"description": "Records only. Use brief to scan titles, IDs, links, dates, counts and flags without abstracts or excerpts. Use get on chosen IDs. compact adds metadata and summaries. full includes discussion[]."
 					}
 				],
 				"responses": {
@@ -1014,11 +1015,12 @@
 							"type": "string",
 							"enum": [
 								"compact",
+								"brief",
 								"full"
 							],
 							"default": "compact"
 						},
-						"description": "full returns each record whole, with discussion[]."
+						"description": "Use brief to scan titles, IDs, links, dates, counts and flags without abstracts or excerpts. Use get on chosen IDs. compact adds metadata and summaries. full includes discussion[]."
 					},
 					{
 						"name": "format",
@@ -1033,6 +1035,14 @@
 						},
 						"example": "md",
 						"description": "md returns a short Markdown list (title, link, id, date, subject, score) to paste into context."
+					},
+					{
+						"name": "span",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Publication window, as on the public feed. Use 1d, 7d, 30d, 90d, 1y or all."
 					}
 				],
 				"responses": {
@@ -6735,7 +6745,7 @@
 								},
 								"latest_response": {
 									"type": "object",
-									"description": "With sort=responded: the newest response linked to the record (get returns them all).",
+									"description": "With sort=responded and compact or full fields, the newest linked response. Use get for all responses.",
 									"properties": {
 										"author": {
 											"type": "string"

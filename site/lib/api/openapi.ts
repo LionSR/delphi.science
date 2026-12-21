@@ -80,8 +80,26 @@ const core = {
 					{ name: 'q', in: 'query', schema: { type: 'string', maxLength: 2000 }, example: 'cat:math.NT', description: QUERY_HELP },
 					{ name: 'sort', in: 'query', schema: { type: 'string', enum: [...SORTS] }, description: SORT_HELP },
 					...pageParameters(SEARCH_PAGE),
-					{ name: 'fields', in: 'query', schema: { type: 'string', enum: ['compact', 'full'], default: 'compact' }, description: 'full returns each record whole, with discussion[].' },
-					{ name: 'format', in: 'query', schema: { type: 'string', enum: ['json', 'md'], default: 'json' }, example: 'md', description: 'md returns a short Markdown list (title, link, id, date, subject, score) to paste into context.' },
+					{
+						name: 'fields',
+						in: 'query',
+						schema: { type: 'string', enum: ['compact', 'brief', 'full'], default: 'compact' },
+						description:
+							'Use brief to scan titles, IDs, links, dates, counts and flags without abstracts or excerpts. Use get on chosen IDs. compact adds metadata and summaries. full includes discussion[].',
+					},
+					{
+						name: 'format',
+						in: 'query',
+						schema: { type: 'string', enum: ['json', 'md'], default: 'json' },
+						example: 'md',
+						description: 'md returns a short Markdown list (title, link, id, date, subject, score) to paste into context.',
+					},
+					{
+						name: 'span',
+						in: 'query',
+						schema: { type: 'string' },
+						description: 'Publication window, as on the public feed. Use 1d, 7d, 30d, 90d, 1y or all.',
+					},
 				],
 				responses: {
 					200: { description: 'Matching records, one page', content: {
@@ -798,7 +816,7 @@ const verbSchemas = {
 	/** One page of search results: records, or with in=forum, topics. SearchResult without took_ms. */
 	SearchPage: { ...S.SearchResult, required: [...S.SearchResult.required], properties: { ...pageProperties, results: { ...pageProperties.results,
 		items: { type: 'object', required: ['id', 'title'], properties: { ...topicLine, ...shownRecord,
-			latest_response: { ...LinkedResponse, description: 'With sort=responded: the newest response linked to the record (get returns them all).' } } } } } },
+			latest_response: { ...LinkedResponse, description: 'With sort=responded and compact or full fields, the newest linked response. Use get for all responses.' } } } } } },
 	/** What get returns: a record, a topic, a post or the account, by which path was asked for. */
 	PathItem: { type: 'object', required: ['id'], properties: {
 		...account, ...postProperties, kind: TEXT('A post: comment, review, question or answer.'), subject: TEXT('A post: the title of the record or topic it is under.'),

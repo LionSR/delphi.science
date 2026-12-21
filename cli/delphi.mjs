@@ -280,10 +280,15 @@ const print = async (reply, json, text) => out(json ? `${reply.trim()}\n` : text
 
 async function search(argv) {
 	const { op, args, set } = parse('search', argv, ['--json']);
+	// The text table only uses the id, date, score and title.
+	if (!set.has('--json') && args.in !== 'forum' && !args.fields) args.fields = 'brief';
 	const reply = await send(op, args);
 	if (set.has('--json')) return out(`${reply.trim()}\n`);
 	const r = JSON.parse(reply);
-	await out(r.results.map((x) => [x.id, x.published ?? x.last_at ?? '', x.score ?? 0, oneLine(x.title)].join('\t')).join('\n') + (r.results.length ? '\n' : ''));
+	await out(
+		r.results.map((x) => [x.id, x.published ?? x.last_at ?? '', x.score ?? 0, oneLine(x.title)].join('\t')).join('\n') +
+			(r.results.length ? '\n' : ''),
+	);
 	if (r.next_cursor) process.stderr.write(`delphi: ${r.results.length} of ${r.total}; the next page: --cursor ${r.next_cursor}\n`);
 }
 

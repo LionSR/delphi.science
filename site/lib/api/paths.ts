@@ -14,13 +14,13 @@ import { NotFoundError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
-import { NAMED } from '#lib/records/query.ts';
+import { getWithCitations, NAMED, type RecordWithCitations } from '#lib/records/query.ts';
 import { MISSION_KINDS, type MissionKind } from '#lib/records/missions.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
 export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'source'; source: string }
 	| { kind: 'missions'; view?: 'discrepancies' | 'reproductions' | 'formal'; missionKind?: MissionKind }
-	| { kind: 'record'; record: string } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
+	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
 	| { kind: 'spaces' } | { kind: 'space'; space: string } | { kind: 'members'; space: string } | { kind: 'member'; space: string; login: string };
 
@@ -37,7 +37,7 @@ const recordAt = async (db: Db, id: string) =>
  * `who` cannot read, or anything in it. With `spaces` false no ws path names anything, for anyone: that is how the
  * MCP server reads paths while spaces are closed to it (lib/posts/spaces.ts privateOverMcp). With `queries` false
  * me/queries names nothing either, in the same way: the MCP server passes the same switch for both. */
-export async function resolve(db: Db, given: unknown, who: Reader, { spaces = true, queries = true } = {}): Promise<Target> {
+export async function resolve(db: Db, given: unknown, who: Reader, { spaces = true, queries = true, loadRecord = false } = {}): Promise<Target> {
 	const path = typeof given === 'string' ? given.trim().replace(/^\/+|\/+$/g, '') : '';
 	if (!path) return { kind: 'all' };
 	if (path.length > 320) throw new QueryError('the path is too long', PATH_HELP);
@@ -77,8 +77,14 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 		if (path in prefixes.prefixes) return { kind: 'source', source: path };
 		throw new NotFoundError(`no ${path}`, PATH_HELP);
 	}
-	const whole = await recordAt(db, path);
-	if (whole) return { kind: 'record', record: whole };
+	// Reads can fetch the record during path resolution. Writes and thread lookups only need its id.
+	if (loadRecord) {
+		const loaded = await getWithCitations(db, path);
+		if (loaded) return { kind: 'record', record: String(loaded.record.id), loaded };
+	} else {
+		const whole = await recordAt(db, path);
+		if (whole) return { kind: 'record', record: whole };
+	}
 	const last = parts.at(-1)!;
 	if (parts.length > 2 && last === 'citations') {
 		const cited = await recordAt(db, parts.slice(0, -1).join('/'));

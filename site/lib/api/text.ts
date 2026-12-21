@@ -83,12 +83,15 @@ async function posts(db: Db, scope: Scope): Promise<LogEntry[]> {
 
 /** The text form of what a path names: a record or a topic with its thread, or one post. Read as nobody. */
 export async function pathText(db: Db, id: string): Promise<string> {
-	const t = await resolve(db, id, null);
-	if (t.kind !== 'record' && t.kind !== 'topic' && t.kind !== 'post') throw new NotFoundError(`no text form of ${JSON.stringify(id)}`, 'A record, a forum topic and a post have one.');
+	const t = await resolve(db, id, null, { loadRecord: true });
+	if (t.kind !== 'record' && t.kind !== 'topic' && t.kind !== 'post')
+		throw new NotFoundError(`no text form of ${JSON.stringify(id)}`, 'A record, a forum topic and a post have one.');
 	// Through JSON, as the API replies: times become strings.
 	const thing = JSON.parse(JSON.stringify(await getResolved(db, t, id, null, 'rest')));
-	if (t.kind === 'post') return showText(thing);
-	const thread = JSON.parse(JSON.stringify(await posts(db, t.kind === 'record' ? { record: t.record } : topicScope(t.topic, t.space)))) as LogEntry[];
+	if (t.kind === 'post' || (t.kind === 'record' && thing.comments === 0)) return showText(thing);
+	const thread = JSON.parse(
+		JSON.stringify(await posts(db, t.kind === 'record' ? { record: t.record } : topicScope(t.topic, t.space))),
+	) as LogEntry[];
 	if (!thread.length) return showText(thing);
 	return [showText(thing), `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
 }

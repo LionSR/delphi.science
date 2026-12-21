@@ -21,7 +21,7 @@ type Context = {
 };
 
 const SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, string> = {
-	'non-arxiv': 'Non-arXiv (AI & formal) works',
+	'non-arxiv': 'Non-arXiv (AI and formal) works',
 	'ai-generated': 'AI-generated works',
 };
 
@@ -34,7 +34,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const profile = await publicAuthorProfile(authorKey(name), citingSource, works);
 	if (!profile) return {};
 	const sourceLabel = citingSource ? source(citingSource).name : 'AI research';
-	const worksLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works';
+	const worksLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI and formal works';
 	const description = profile.citations > 0 || profile.kind === 'person'
 		? `${profile.name}: ${n(profile.citations)} AI citations from ${sourceLabel}, AI h-index ${profile.hIndex}, across ${n(profile.workCount)} cited works.`
 		: `${profile.name}: ${n(profile.aiWorks)} ${worksLabel}, ${n(profile.references)} references, ${n(profile.citedAuthorCount)} cited authors.`;
@@ -78,7 +78,7 @@ export default async function Author({ params, searchParams }: Context) {
 	const months = yearEnding(current);
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
-	const worksMetricLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works';
+	const worksMetricLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI and formal works';
 	const showScopeFilter = works !== '' || scopeCounts.nonArxiv > 0 || scopeCounts.aiGenerated > 0;
 	const leadParts = [
 		works ? SCOPE_LABELS[works] : '',
@@ -136,7 +136,7 @@ export default async function Author({ params, searchParams }: Context) {
 						</a>
 						{(scopeCounts.nonArxiv > 0 || works === 'non-arxiv') && (
 							<a className="pill" href={authorPath(profile.key, citingSource, 'non-arxiv')} aria-current={works === 'non-arxiv' ? 'page' : undefined}>
-								Non-arXiv (AI &amp; formal) <span className="n">{n(scopeCounts.nonArxiv)}</span>
+								Non-arXiv (AI and formal) <span className="n">{n(scopeCounts.nonArxiv)}</span>
 							</a>
 						)}
 						{(scopeCounts.aiGenerated > 0 || works === 'ai-generated') && (

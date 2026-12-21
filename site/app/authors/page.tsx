@@ -18,7 +18,7 @@ function authorMetrics(works: AuthorWorkScope) {
 		['hIndex', 'AI h-index'],
 		['i10Index', 'AI i10-index'],
 		['workCount', 'Cited works'],
-		['aiWorks', works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works'],
+		['aiWorks', works === 'ai-generated' ? 'AI-generated works' : 'AI and formal works'],
 	] as const;
 }
 
@@ -32,7 +32,7 @@ type Params = Promise<{
 }>;
 
 const WORK_SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, string> = {
-	'non-arxiv': 'non-arXiv (AI & formal) works',
+	'non-arxiv': 'non-arXiv (AI and formal) works',
 	'ai-generated': 'AI-generated works',
 };
 

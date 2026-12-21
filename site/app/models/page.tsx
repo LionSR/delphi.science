@@ -26,8 +26,8 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
 	const { source: src, division: div, trend } = await searchParams;
 	const filtered = Boolean(trend || (src && src !== 'all') || (div && div !== 'all'));
 	return pageMetadata({
-		title: 'AI models in research',
-		description: `AI labs, model versions, and coding tools mentioned in papers and repositories on ${NAME}.`,
+		title: 'AI models',
+		description: `AI models, versions, and harnesses named in papers, repositories, and formalizations on ${NAME}.`,
 		path: '/models',
 		noIndex: filtered,
 	});
@@ -104,15 +104,15 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				])}
 			/>
 
-			<h1>AI models in research</h1>
-			<p className="lead">AI models and tools named in papers, repositories, and formalizations.</p>
+			<h1>AI models</h1>
+			<p className="lead">AI models and harnesses named in papers, repositories, and formalizations.</p>
 			<nav aria-label="Model statistics" className="model-contents">
 				{totals.papers > 0 && (
 					<>
 						<a href="#versions">Versions</a>
 						<a href="#h-index">AI h-index</a>
 						<a href="#adoption">Adoption over time</a>
-						{topHarnesses.length > 0 && <a href="#tools">Coding agents and tools</a>}
+						{topHarnesses.length > 0 && <a href="#tools">Harnesses</a>}
 					</>
 				)}
 				<a href="/activity">Citation network →</a>
@@ -219,16 +219,16 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						<h2 id="specific-models-heading">Model versions</h2>
 						<p className="count">
 							{totals.versionedRecords === 0 ? (
-								'This selection names only providers, tools, or models without a version.'
+								'This selection names only providers, harnesses, or unversioned models.'
 							) : totals.papers === 1 ? (
 								'This work names a specific model version.'
 							) : (
 								<>
-									Shares use the{' '}
+									Shares of the{' '}
 									<strong>
 										{fmt(totals.versionedRecords)} of {fmt(totals.papers)}
 									</strong>{' '}
-									works that name a specific model version.
+									works naming a specific version.
 								</>
 							)}
 						</p>
@@ -244,14 +244,13 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					<section className="record-section" id="h-index" aria-labelledby="h-heading">
 						<h2 id="h-heading">AI h-index</h2>
 						<p className="count">
-							For this estimate, a declaration gives a model full coauthor credit for a work. An index of <i>h</i> means at least{' '}
-							<i>h</i> works have <i>h</i> or more AI citations each.
+							Each declared model receives coauthor credit for the work; an index of <i>h</i> means at least <i>h</i> works
+							have <i>h</i> or more AI citations.
 						</p>
 						<ImpactTable impact={data.impact} />
 						<p className="count">
-							As on <a href="/authors?sort=hindex">author profiles</a>, each citing work from an AI research source counts
-							once per cited work. Independent counts exclude same-group citations. Source and field filters select the credited
-							works.
+							Matches <a href="/authors?sort=hindex">author profiles</a>: one citation per citing AI research work, with
+							same-group citations excluded from independent counts.
 						</p>
 					</section>
 
@@ -260,8 +259,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 							<div>
 								<h2 id="lab-adoption-heading">Works by provider</h2>
 								<p className="count">
-									Solid bars count works naming one provider. Lighter segments count works naming several. Each percentage
-									uses all works naming AI in this selection.
+									Solid: solo provider. Lighter: multiple providers. Shares are out of all works naming AI in this selection.
 								</p>
 							</div>
 						</div>
@@ -318,8 +316,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 								<div>
 									<h2 id="cousage-heading">Providers named together</h2>
 									<p className="count">
-										The diagonal counts works naming only one provider. Other cells count works naming both providers,
-										including works that also name others.
+										Diagonal: solo provider. Off-diagonal: works naming both providers (possibly with others).
 									</p>
 								</div>
 							</div>
@@ -419,7 +416,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						<section className="record-section" aria-labelledby="registries-heading">
 							<h2 id="registries-heading">By source</h2>
 							<p className="count">
-								Numbers count works. Bars divide provider mentions. A work naming two providers contributes once to each.
+								Numbers show works; bars split provider mentions (a work naming two providers counts once for each).
 							</p>
 							<ProviderBreakdown
 								labs={stackedLabs}
@@ -436,7 +433,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					{subjects.length > 0 && (
 						<section className="record-section" aria-labelledby="subjects-heading">
 							<h2 id="subjects-heading">By research field</h2>
-							<p className="count">Each bar shows shares of provider mentions. Numbers count works in the subject.</p>
+							<p className="count">Numbers show works; bars split provider mentions.</p>
 							<ProviderBreakdown
 								labs={stackedLabs}
 								rows={subjects.map((sub) => ({
@@ -543,9 +540,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			)}
 
 			<p className="count author-method">
-				Delphi matches model names in source details, disclosure statements, and project documentation against its model catalog.
-				Each work counts once per model, even if it mentions the model several times. Separate listings of the same work count
-				separately. A missing disclosure leaves AI use unknown, and coverage varies across sources.
+				Matched from source metadata, paper disclosures, and repository READMEs (one count per model per listing; separate
+				listings of the same work count separately). Missing disclosures leave AI use unknown, and coverage varies by source.
 			</p>
 		</article>
 	);

@@ -113,12 +113,12 @@ const views = {
 	published: {
 		label: 'Publication date',
 		verb: 'published',
-		note: 'Older imports count in the week the source published the work or created the repository.',
+		note: 'Grouped by publication or repository creation date (seven-day UTC weeks).',
 	},
 	direct: {
 		label: 'Direct submissions',
 		verb: 'submitted directly to Delphi',
-		note: 'Counts include links accepted through Delphi’s form or API and exclude bulk imports.',
+		note: 'Links submitted through Delphi’s form or API, excluding bulk imports (seven-day UTC weeks).',
 	},
 };
 type View = keyof typeof views;
@@ -152,7 +152,7 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 			</p>
 			{rows.length > 1 && (
 				<>
-					<p className={styles.note}>{views[view].note} Each week covers seven full UTC days.</p>
+					<p className={styles.note}>{views[view].note}</p>
 					{!focused && <Slopegraph rows={rows} prior={range(until, 8)} latest={range(until, 1)} />}
 					<table className={styles.weeks}>
 						<caption className="sr-only">Weekly works by source. Expand a source for daily counts.</caption>
@@ -187,8 +187,7 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 						</tbody>
 					</table>
 					<p className={styles.note}>
-						Each line shows eight weekly totals on its own scale, starting at zero. Select a source to compare daily
-						counts. A dash means the prior week had no works.
+						Sparklines span eight weeks on independent scales. Select a source for daily counts.
 					</p>
 				</>
 			)}
@@ -198,7 +197,7 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 					{data.missingDates.length > 0 && (
 						<p>Sources with no dated works include {data.missingDates.map((key) => source(key).name).join(', ')}.</p>
 					)}
-					<p>These works count toward source totals but do not appear on the publication timeline.</p>
+					<p>Included in source totals, omitted from dated timelines.</p>
 				</details>
 			)}
 		</>

@@ -12,7 +12,7 @@ export function MonthBars({ months, counts, label }: { months: string[]; counts:
 	if (!max) return null;
 	const bar = (v: number, i: number) => `M${2 + i * 4} 16v-${((16 * v) / max).toFixed(2)}`;
 	const description = months.map((key, i) => `${monthLabel(key, i === 0 || key.endsWith('-01'))} ${n(values[i])}`).join(' · ');
-	const text = label ? `${label} by month — ${description}` : description;
+	const text = label ? `${label} by month: ${description}` : description;
 	return (
 		<svg
 			className="month-bars"

@@ -8,9 +8,8 @@ import styles from './activity.module.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
-	title: 'Stats · Citations, publications, and submissions',
-	description:
-		'Trace citations between research sources and compare monthly and weekly publications with direct submissions to Delphi.',
+	title: 'Stats',
+	description: 'Citation flows across research sources, monthly publication totals, and weekly submissions on Delphi.science.',
 	path: '/activity',
 });
 
@@ -29,12 +28,12 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 			<JsonLd
 				data={breadcrumbJsonLd([
 					{ name: 'Home', path: '/' },
-					{ name: 'Citations and submissions', path: '/activity' },
+					{ name: 'Stats', path: '/activity' },
 				])}
 			/>
 			<p className={styles.dateline}>
-				<span>Stats · {timestamp} UTC</span>
-				<span>Earlier totals can change as Delphi indexes older work.</span>
+				<span>Updated {timestamp} UTC</span>
+				<span>Earlier totals update as older works are indexed.</span>
 			</p>
 			<section id="citations" aria-labelledby="network-title">
 				<div className={styles.heading}>

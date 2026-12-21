@@ -27,16 +27,16 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 	const byId = new Map(impact.map((row) => [row.id, row]));
 	return (
 		<section className="record-section" id="tools" aria-labelledby="tools-heading">
-			<h2 id="tools-heading">Coding agents and tools</h2>
+			<h2 id="tools-heading">Coding agents and harnesses</h2>
 			<p className="count">
-				Names with ↗ open project sites. Select a chart for the monthly history or a count for matching works.
+				Names with ↗ open project sites. Select a chart for monthly history or a count for matching works.
 			</p>
 			<div className={styles.figure}>
 				<table className={styles.versions}>
-					<caption className="sr-only">Tools by number of listings, publication month, and AI h-index</caption>
+					<caption className="sr-only">Harnesses by listings, publication month, and AI h-index</caption>
 					<thead>
 						<tr>
-							<th scope="col">Tool</th>
+							<th scope="col">Harness</th>
 							{last && (
 								<th className={styles.trend} scope="col">
 									12 months
@@ -120,11 +120,11 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 				<p>
 					{last && (
 						<>
-							Monthly bars run from {monthLabel(months[0], true)} to {monthLabel(last, true)} on each tool’s own
+							Monthly bars run from {monthLabel(months[0], true)} to {monthLabel(last, true)} on each harness’s own
 							scale.{' '}
 						</>
 					)}
-					<span className={styles.toolDetails}>Each step on the dot plot is tenfold. </span>The{' '}
+					<span className={styles.toolDetails}>Dot plot is logarithmic (10× per step). </span>The{' '}
 					<a href="#h-index">h-index</a> credits each work once.
 				</p>
 			</div>

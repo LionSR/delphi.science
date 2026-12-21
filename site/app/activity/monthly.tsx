@@ -127,9 +127,8 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 				</tbody>
 			</table>
 			<p className={styles.note}>
-				Each row scales from zero to its own peak. Dots mark empty months. Select a count in the last column to browse
-				matching works. Dates come from original publication, registration, or repository creation.
-				{undated > 0 && ` The chart excludes ${count(undated, 'work')} without a date.`}
+				Rows use independent scales; select the rightmost column to browse matching works. Dates reflect publication or
+				repository creation{undated > 0 ? ` (${count(undated, 'undated work')} excluded)` : ''}.
 			</p>
 		</>
 	);

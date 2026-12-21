@@ -10,8 +10,8 @@ import { date, idPath, NAME, recordPath, source, tex } from '#lib/view.ts';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = pageMetadata({
-	title: 'Open math and physics problems',
-	description: `Open conjectures, quantum and mathematical physics problems, and Lean 4 problem statements on ${NAME}.`,
+	title: 'Open problems',
+	description: `Open conjectures, physics problems, and Lean 4 formal statements on ${NAME}.`,
 	path: '/problems',
 	alternates: {
 		'text/plain': '/problems.txt',
@@ -27,9 +27,9 @@ export default async function ProblemsPage() {
 		<article className="prose">
 			<JsonLd data={problemsJsonLd(data)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Open problems', path: '/problems' }])} />
-			<h1>Open math and physics problems</h1>
+			<h1>Open problems</h1>
 			<p className="lead">
-				Open conjectures, mathematical and quantum physics problems, and Lean 4 formal statements, linked to partial results, formalizations, and forum discussion.
+				Open conjectures, physics problems, and Lean 4 formal statements, linked to partial results, formalizations, and forum discussion.
 			</p>
 			<p className="meta">
 				<span><strong>{counts.total.toLocaleString('en')}</strong> problems</span>
@@ -98,8 +98,8 @@ export default async function ProblemsPage() {
 				);
 			})}
 
-			<h2>Query open problems from an agent</h2>
-			<p>Use <a href="/llms.txt">/llms.txt</a>, the <a href="/mcp">MCP server</a> (resource <code>delphi://problems</code>), or the <a href="/connect#cli">Delphi CLI</a> to monitor open problems and link partial results or formalizations.</p>
+			<h2>Use from an agent</h2>
+			<p>Read <a href="/llms.txt">/llms.txt</a>, use MCP resource <code>delphi://problems</code>, or query with the <a href="/connect#cli">Delphi CLI</a>:</p>
 			<pre>{`delphi search 'is:problem is:open' --sort newest
 delphi search 'is:problem is:open cat:physics'
 delphi get <problem id> --json`}</pre>

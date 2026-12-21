@@ -7,8 +7,8 @@ import { count, n } from '../activity/format.ts';
 import { impactName } from './model-labels.ts';
 import styles from './impact.module.css';
 
-const levels = { families: 'Models', versions: 'Versions', providers: 'Providers', tools: 'Tools' };
-const labels = { families: 'Model or family', versions: 'Model version', providers: 'Provider', tools: 'Coding agent or tool' };
+const levels = { families: 'Models', versions: 'Versions', providers: 'Providers', tools: 'Harnesses' };
+const labels = { families: 'Model or family', versions: 'Model version', providers: 'Provider', tools: 'Harness' };
 const scopes = { all: 'All', independent: 'Independent' };
 type Scope = keyof typeof scopes;
 const limit = 8;
@@ -179,13 +179,13 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 			)}
 			<p className="count" aria-live="polite">
 				{level === 'providers'
-					? 'Providers receive credit for declarations naming the lab or one of its tools or models.'
+					? 'Credits the provider whenever a work names the lab, its models, or its harnesses.'
 					: level === 'tools'
-						? 'A declared coding agent or tool receives credit even when the underlying model is unknown.'
+						? 'Credits a declared coding agent or harness even when the underlying model is unnamed.'
 						: level === 'families'
-							? 'A family receives one credit per work, even if several releases are named. Broad declarations stay under their original label.'
-							: 'Only explicitly named versions receive credit. Tool and provider names cannot identify a release.'}{' '}
-				Select a row to inspect the works behind the {scope === 'all' ? 'all-citation' : 'independent'} score.
+							? 'One credit per family per work; broad declarations stay under their original label.'
+							: 'Credits explicitly named versions only; harness or provider names alone do not identify a release.'}{' '}
+				Select a row to inspect the ranked works.
 			</p>
 		</div>
 	);

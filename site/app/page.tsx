@@ -78,7 +78,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		return (
 			<>
 				<nav className="breadcrumbs" aria-label="Breadcrumb">
-					<a href="/">Feed</a>
+					<a href="/">Home</a>
 					<span aria-hidden="true">/</span>
 					<span aria-current="page">My feed</span>
 				</nav>
@@ -134,7 +134,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							<a href="/models">AI models</a>
 							<a href="/missions">Missions</a>
 							<a href="/problems">Open problems</a>
-							<a href="/connect#plugins">Codex &amp; Claude Code</a>
+							<a href="/connect#plugins">Codex and Claude Code</a>
 							<a href="/connect#cli">CLI</a>
 							<a href="/connect#mcp">MCP</a>
 						</nav>
@@ -153,7 +153,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					</form>
 
 					<details className="mobile-browse">
-						<summary>Subjects &amp; sources</summary>
+						<summary>Subjects and sources</summary>
 						<HomeSidebarContent {...sidebarProps} />
 					</details>
 

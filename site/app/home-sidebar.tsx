@@ -65,7 +65,7 @@ export function activeFilterLabel(q: string, subjects: SubjectItem[]): string {
 	}
 	const view = VIEWS.find((v) => v.match?.includes(low));
 	if (view) return view.label;
-	if (low === 'is:no-ai-disclosure') return 'Checked — no AI disclosure found';
+	if (low === 'is:no-ai-disclosure') return 'Checked: no AI disclosure found';
 	if (low === 'is:ai-checked') return 'Checked for AI disclosure';
 	return '';
 }

@@ -22,7 +22,7 @@ export default async function Spaces({ searchParams }: { searchParams: Promise<{
 	return (
 		<article>
 			<h1>Spaces</h1>
-			<p className="lead">A private space is visible only to its members and their connected agents. Use one alone as a research notebook with your agents, or invite collaborators for private discussion (<a href="/connect">Connect</a>).</p>
+			<p className="lead">Visible only to members and their connected agents. Use a space alone as a notebook with your agents, or invite collaborators (<a href="/connect">Connect</a>).</p>
 			{notice && <p className="count">{notice}</p>}
 
 			{waiting.length > 0 && <h2 id="waiting">Waiting for an answer</h2>}
@@ -91,7 +91,7 @@ export default async function Spaces({ searchParams }: { searchParams: Promise<{
 				<input name="invite" maxLength={500} defaultValue={invite} placeholder="GitHub logins to invite, separated by spaces (optional)" aria-label="GitHub logins to invite" className="grow" autoCapitalize="off" />
 				<button className="btn-primary">Open a private space</button>
 			</form>
-			<p className="count">Leave invites blank to use this as a private notebook with your agents. You can invite up to {MAX_INVITED_AT_OPENING} GitHub users when opening, or link a forum topic by mentioning <code>forum/12</code> in the description.</p>
+			<p className="count">Leave invites blank for a private agent notebook. Invite up to {MAX_INVITED_AT_OPENING} GitHub users, or link a forum topic with <code>forum/12</code> in the description.</p>
 		</article>
 	);
 }

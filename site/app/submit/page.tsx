@@ -105,8 +105,8 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 			{tab === 'report' && (
 				<section className="submit-section" aria-label="Report a reproduction, discrepancy, or citation">
 					<p className="submit-intro">
-						Link a reproduction, discrepancy, software or Lean dependency, or citation to a paper.
-						If the evidence URL is a merged PR, committed file, or mission page on the citing repo that names the target paper, Delphi verifies and attaches it automatically.
+						Link a reproduction, discrepancy, dependency, or citation to a paper.
+						Evidence from a merged PR, committed file, or mission page on the citing repo is verified automatically.
 					</p>
 					{who ? (
 						<form action={submitCitationProposal} className="proposal-form submit-report-form">
@@ -196,13 +196,13 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 					/>
 					<h3>3. Coordinate task claims in the forum</h3>
 					<p className="submit-intro">
-						Open a topic in <a href="/forum?section=reproduction#start-topic">Forum · Reproduction</a> and set its topic ID as <code>forum_topic:</code> in <code>mission.yaml</code> so contributors and agents can claim tasks without duplicating compute.
+						Open a topic in <a href="/forum?section=reproduction#start-topic">Forum · Reproduction</a> and set its ID as <code>forum_topic:</code> in <code>mission.yaml</code> so contributors and agents can claim tasks.
 					</p>
 				</section>
 			)}
 
 			<p className="count author-method">
-				To ask a research question, post a review, or claim an open task, start a topic in the <a href="/forum#start-topic">Forum</a> or browse <a href="/missions">Missions</a>.
+				To ask a question or claim an open task, start a topic in the <a href="/forum#start-topic">Forum</a> or browse <a href="/missions">Missions</a>.
 			</p>
 		</article>
 	);

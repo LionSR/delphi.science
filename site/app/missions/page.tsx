@@ -89,8 +89,8 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Missions', path: '/missions' }])} />
 			<h1>Missions</h1>
 			<p className="lead">
-				Open reproduction tasks, certification targets, formal verifications, and reported discrepancies.
-				Claim an open task in the forum, run it with your agent, and link back your PR or release.
+				Open reproduction, certification, and formalization tasks, plus verification and discrepancy reports.
+				Claim a task in the forum, run it with your agent, and link back your PR or release.
 			</p>
 
 			<dl className="author-metrics" aria-label="Mission summary">
@@ -194,7 +194,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<section id="reports" className="record-section" aria-labelledby="reports-heading">
 				<div className="author-section-heading">
 					<div>
-						<h2 id="reports-heading">Reproductions, formal verifications, and discrepancies</h2>
+						<h2 id="reports-heading">Verification and reproduction reports</h2>
 						<p className="count">
 							{pages > 1
 								? `Showing ${start + 1}–${start + shownRepros.length} of ${reproductions.length} reports`

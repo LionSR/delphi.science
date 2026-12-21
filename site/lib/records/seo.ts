@@ -79,7 +79,7 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 	},
 	'ai-declared': {
 		title: 'Papers with AI assistance declarations',
-		description: `Papers and formalizations that declare AI model or tool usage on ${NAME}.`,
+		description: `Papers and formalizations that declare AI model or harness usage on ${NAME}.`,
 	},
 	'no-ai-declared': {
 		title: 'Papers declaring no AI use',
@@ -154,7 +154,7 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 		const info = PREFIXES[key];
 		if (info && !info.retired) {
 			return {
-				title: `${info.name} — Papers and works`,
+				title: `${info.name} · Works`,
 				description: `Papers, formal proofs, and linked technical responses from ${info.name} on ${NAME}.`,
 				canonicalQ: `source:${key}`,
 			};
@@ -203,7 +203,7 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	const atomHref = `/log.atom${q ? `?q=${encodeURIComponent(q)}` : ''}`;
 
 	if (!q) {
-		const title = `${NAME} — AI and human–AI paper discovery`;
+		const title = `${NAME} · Open research index`;
 		return {
 			alternates: { canonical: '/', types: { 'application/atom+xml': atomHref } },
 			openGraph: { type: 'website', siteName: NAME, title, description: DESCRIPTION, url: '/' },
@@ -215,7 +215,7 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	const curated = describeCleanFilter(q);
 	const canonicalPath = `/?${new URLSearchParams({ q: curated ? curated.canonicalQ : q })}`;
 	return pageMetadata({
-		title: curated ? curated.title : `${q.slice(0, 100)} — Paper search`,
+		title: curated ? curated.title : `${q.slice(0, 100)} · Search`,
 		description: curated ? curated.description : `AI, human–AI, and research papers matching ${q.slice(0, 180)}.`,
 		path: canonicalPath,
 		alternates: { 'application/atom+xml': atomHref },

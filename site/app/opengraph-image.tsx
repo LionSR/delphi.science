@@ -2,7 +2,7 @@ import { ImageResponse } from 'next/og';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
 import { NAME } from '#lib/view.ts';
 
-export const alt = `${NAME} — AI and human–AI paper discovery`;
+export const alt = `${NAME} · Open research index`;
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 

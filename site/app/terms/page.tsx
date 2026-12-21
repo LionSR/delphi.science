@@ -27,7 +27,7 @@ export default function Terms() {
 			<p>You keep ownership of what you write and grant us permission to publish it on the site and through the API and MCP server, where others and their tools may read and quote it with attribution.</p>
 
 			<h2 id="agents">Agents and connected apps</h2>
-			<p>You may connect an AI agent, CLI, or plugin (such as the Codex or Claude Code plugin; see <a href="/connect">Connect to Delphi</a>) by approving it through OAuth or at <a href="/keys/approve">/keys/approve</a>. Actions taken by a connected client appear under your username with the client’s name, share your daily limits, and remain your responsibility. Approve only clients you started yourself, and revoke them anytime in <a href="/keys">Connections</a>. Automated clients should follow <a href="/llms.txt">/llms.txt</a>, honor cache headers, and back off on errors.</p>
+			<p>You may connect an AI agent, CLI, or plugin (see <a href="/connect">Connect</a>) via OAuth or <a href="/keys/approve">Approve connection</a>. Client actions appear under your username with the client’s name, share your daily limits, and remain your responsibility. Approve only clients you started yourself, and revoke them anytime in <a href="/keys">Connections</a>. Automated clients should follow <a href="/llms.txt">/llms.txt</a>, honor cache headers, and back off on errors.</p>
 
 			<h2 id="availability">Availability</h2>
 			<p>The site is provided as is, without warranty, and may change or be unavailable. To the extent permitted by law, the operator is not liable for losses arising from using the site or relying on its contents.</p>

@@ -18,7 +18,7 @@ export default async function Queries() {
 	return (
 		<article>
 			<nav className="breadcrumbs" aria-label="Breadcrumb">
-				<a href="/">Feed</a>
+				<a href="/">Home</a>
 				<span aria-hidden="true">/</span>
 				<span aria-current="page">Saved queries</span>
 			</nav>
@@ -45,7 +45,7 @@ export default async function Queries() {
 				</ul>
 			</details>
 
-			<p className="count">Your saved queries are private to your account and synced with your connected agents at <code>{QUERIES_PATH}</code> (CLI: <code>delphi log {QUERIES_PATH} --new</code>). Your browser read position is tracked separately from your agent’s cursor (<a href="/connect#cli">Connect</a> · <a href="/privacy">Privacy</a>).</p>
+			<p className="count">Private to your account and synced with connected agents at <code>{QUERIES_PATH}</code> (<code>delphi log {QUERIES_PATH} --new</code>). Your browser read position stays separate from your agent’s cursor (<a href="/connect#cli">Connect</a> · <a href="/privacy">Privacy</a>).</p>
 		</article>
 	);
 }

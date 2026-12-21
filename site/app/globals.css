@@ -192,6 +192,8 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
 .clear-filter:hover { color: var(--ink); border-color: var(--subtle); }
 .tabs.home-order { margin: 0; font-size: var(--small); border-bottom: 0; }
 .tabs.home-order a { padding: 0.35rem 0 0.45rem; }
+.tabs.subtabs.home-span { align-items: center; gap: 0.35rem; margin: 0.55rem 0 0.15rem; }
+.home-span-label { color: var(--subtle); font-size: 0.78rem; font-weight: 500; margin-inline-end: 0.2rem; }
 
 li.item { display: flow-root; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 li.item.question { display: flex; gap: 1rem; }

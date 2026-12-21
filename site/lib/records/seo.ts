@@ -9,6 +9,7 @@ import {
 	cleanSnippet, extractArxivId, isScholarlyRecord, recordDescription, type ForumTopicDetail,
 } from './json-ld.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
+import { parseTimeSpan } from './query.ts';
 import taxonomy from './taxonomy.json' with { type: 'json' };
 
 export {
@@ -164,8 +165,8 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 	return null;
 }
 
-/** Metadata for / — deduplicates feed=global, default sorts, and pagination while indexing curated filters. */
-export function homeMetadata(params: { q?: string; sort?: string; page?: string; feed?: string }): Metadata {
+/** Metadata for / — deduplicates feed=global, default sorts, time spans, and pagination while indexing curated filters. */
+export function homeMetadata(params: { q?: string; sort?: string; span?: string; page?: string; feed?: string }): Metadata {
 	if (params.feed === 'mine') {
 		return { title: 'My feed', alternates: { canonical: '/' }, robots: { index: false, follow: false } };
 	}
@@ -173,6 +174,7 @@ export function homeMetadata(params: { q?: string; sort?: string; page?: string;
 	const q = (params.q ?? '').trim();
 	const defaultSort = q ? 'relevance' : 'cited';
 	const sort = params.sort && params.sort !== defaultSort ? params.sort : '';
+	const span = parseTimeSpan(params.span);
 	const pageNum = Math.max(1, Number.parseInt(params.page ?? '1', 10) || 1);
 	const atomHref = `/log.atom${q ? `?q=${encodeURIComponent(q)}` : ''}`;
 
@@ -182,7 +184,7 @@ export function homeMetadata(params: { q?: string; sort?: string; page?: string;
 			alternates: { canonical: '/', types: { 'application/atom+xml': atomHref } },
 			openGraph: { type: 'website', siteName: NAME, title, description: DESCRIPTION, url: '/' },
 			twitter: { card: 'summary_large_image', title, description: DESCRIPTION },
-			robots: { index: !sort && pageNum === 1, follow: true },
+			robots: { index: !sort && !span && pageNum === 1, follow: true },
 		};
 	}
 
@@ -193,7 +195,7 @@ export function homeMetadata(params: { q?: string; sort?: string; page?: string;
 		description: curated ? curated.description : `Indexed AI, human–AI, and research papers matching ${q.slice(0, 180)}.`,
 		path: canonicalPath,
 		alternates: { 'application/atom+xml': atomHref },
-		noIndex: !(curated && !sort && pageNum === 1),
+		noIndex: !(curated && !sort && !span && pageNum === 1),
 	});
 }
 

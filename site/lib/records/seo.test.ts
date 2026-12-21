@@ -118,6 +118,9 @@ test('homepage metadata deduplicates feed=global and non-default sorts while ind
 	// Arbitrary free-text search queries stay noindex, follow.
 	assert.deepEqual(homeMetadata({ q: 'spin glass random' }).robots, { index: false, follow: true });
 	assert.deepEqual(homeMetadata({ q: 'source:openai-math', sort: 'newest' }).robots, { index: false, follow: true });
+	assert.deepEqual(homeMetadata({ sort: 'stars', span: '7d' }).robots, { index: false, follow: true });
+	assert.deepEqual(homeMetadata({ span: '30d' }).robots, { index: false, follow: true });
+	assert.deepEqual(homeMetadata({ q: 'cat:math', span: '7d' }).robots, { index: false, follow: true });
 	assert.deepEqual(homeMetadata({ feed: 'mine' }).robots, { index: false, follow: false });
 });
 

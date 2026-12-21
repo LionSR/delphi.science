@@ -14,7 +14,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
-import sources as S
+import delphi.sources as S
 
 SEARCH = "https://api.x.com/2/tweets/search/recent"
 XAI_RESPONSES = "https://api.x.ai/v1/responses"

@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 from typing import Any, Iterable
 
-import store
+import delphi.db.store as store
 from delphi.core.constants import HERE, ROOT
-from store import Conflict, Ref
+from delphi.db.store import Conflict, Ref
 
 DIST = ROOT / "dist"
 SITE = "https://agenticpapers.app"
@@ -30,7 +30,12 @@ BATCH = 20
 RECEPTION_CHARS = 400
 
 # Stances, which count as upvotes and which mark a record disputed; shared with the site.
-STANCE_FILE = json.loads((ROOT / "site" / "lib" / "records" / "stances.json").read_text())
+_STANCES_PATH = ROOT / "site" / "lib" / "records" / "stances.json"
+STANCE_FILE: dict[str, Any] = (
+    json.loads(_STANCES_PATH.read_text())
+    if _STANCES_PATH.exists()
+    else {"stances": {}, "upvoting": [], "disputing": []}
+)
 STANCES: dict[str, str] = STANCE_FILE["stances"]
 UPVOTING = set(STANCE_FILE["upvoting"])
 DISPUTING = set(STANCE_FILE["disputing"])

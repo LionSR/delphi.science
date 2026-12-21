@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Iterable
 
-import citation_common as CC
+import delphi.common as CC
 from delphi.works.edges import (
     PAPER_SOURCES,
     _detect_umbrellas_and_citations,

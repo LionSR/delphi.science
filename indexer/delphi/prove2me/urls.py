@@ -7,7 +7,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-import citation_common as CC
+import delphi.common as CC
 from delphi.core.constants import HERE, ROOT
 
 MISSION_URL_RE = re.compile(r"^https?://(?:www\.)?prove2\.me/missions/([^/?#]+)", re.IGNORECASE)

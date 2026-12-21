@@ -12,8 +12,8 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Literal, TypedDict
 
-import index as I
-import sources as S
+import delphi.index as I
+import delphi.sources as S
 
 # The AI labs, by the names that mark a text as being about their work, with the sources that hold their records. Names
 # match whole and with their case, so "hexagonal" and "the hexagon of exponents" are not mentions.

@@ -11,10 +11,10 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import citation_common as CC
-import software_citations as SW
-import sources as S
-import store
+import delphi.citations.software as SW
+import delphi.common as CC
+import delphi.db.store as store
+import delphi.sources as S
 from delphi.citations.external import facade_attr
 
 AI_CITED_SOURCES = CC.AI_CITED_SOURCES
@@ -197,7 +197,9 @@ def promote_arxiv_targets(
     (`sync-prove2me`), and `formalizes[]` backlinking (`backfill-formalized-arxiv`).
     Skips IDs already present in `records.id` or consolidated via `record->'same_as'`.
     """
-    import index as I
+    from delphi.index import to_item as _to_item
+
+    to_item_fn = CC.facade_attr("index", "to_item", _to_item)
 
     clean_ids = _clean_arxiv_ids(arxiv_ids)
     if not clean_ids:
@@ -227,7 +229,7 @@ def promote_arxiv_targets(
         if not raw:
             continue
         entry = {**raw, "added": day, "added_by": added_by, "refreshed": day}
-        item = I.to_item(entry)
+        item = to_item_fn(entry)
         if not item:
             continue
         entry_pairs.append((item["id"], entry))

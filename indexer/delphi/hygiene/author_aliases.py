@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
-import citation_common as CC
+import delphi.common as CC
 from delphi.works.matching import _ascii_lower, norm_title
 
 _NAME_PARTICLES = frozenset({

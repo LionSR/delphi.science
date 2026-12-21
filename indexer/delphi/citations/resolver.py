@@ -8,13 +8,14 @@ import urllib.parse
 from collections import Counter, defaultdict
 from typing import Any, Iterable
 
-import sources as S
-import store
-from citation_common import (
+import delphi.db.store as store
+import delphi.sources as S
+from delphi.common import (
     ARXIV_RE,
     BARE_YYMM_RE,
     COMMUNITY_GH_ORGS,
     DOI_RE,
+    GENERIC_REPO_NAMES,
     GH_SUBPATH_RE,
     HEX_RE,
     OAI_FAMILY_RE,
@@ -34,7 +35,6 @@ from citation_common import (
     surnames,
     title_words,
 )
-from software_citations import GENERIC_REPO_NAMES
 
 _BARE_URL_SKIP_HOSTS = frozenset({
     "github.com", "arxiv.org", "doi.org", "dx.doi.org", "x.com", "twitter.com",

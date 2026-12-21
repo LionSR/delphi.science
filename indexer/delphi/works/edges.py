@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from typing import Any, Iterable
 
-import citation_common as CC
+import delphi.common as CC
 from delphi.works.matching import (
     _SLUG_STOP,
     _ascii_lower,

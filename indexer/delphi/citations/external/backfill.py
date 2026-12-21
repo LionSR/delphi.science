@@ -9,11 +9,11 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import citation_common as CC
-import repo_parsers as RP
-import software_citations as SW
-import sources as S
-import store
+import delphi.citations.software as SW
+import delphi.common as CC
+import delphi.db.store as store
+import delphi.manifests as RP
+import delphi.sources as S
 from delphi.citations.external import facade_attr
 from delphi.citations.external.arxiv_promote import (
     MONOREPO_ROOTS,
@@ -215,10 +215,10 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
             print(f"  [dry-run] + {it['id']} — {it['title'][:75]}")
         return 0
 
-    import citations as C
+    from delphi.citations.resolver import load_resolver
 
     rp = facade_attr("RP", RP)
-    resolver = C.load_resolver()
+    resolver = CC.facade_attr("citations", "load_resolver", load_resolver)()
     existing_rich = cc.existing_rich_formal_pairs(conn, fallback_syncs=("lean-links", "formalizes-backfill"))
     crosslinked_src = crosslinked_tgt = repro_upserted = cit_upserted = 0
     cit_rows: list[dict[str, Any]] = []
@@ -305,8 +305,9 @@ def _index_citing_arxiv_keys(
     dry_run: bool,
 ) -> tuple[int, int]:
     """Converts fetched arXiv entries into indexed records and links their citing edges."""
-    import index as I
+    from delphi.index import to_item as _to_item
 
+    to_item_fn = CC.facade_attr("index", "to_item", _to_item)
     upsert_entry = facade_attr("_upsert_promoted_entry", _upsert_promoted_entry)
     added = failed = 0
     for key in to_fetch_keys:
@@ -317,7 +318,7 @@ def _index_citing_arxiv_keys(
             failed += 1
             continue
         entry = {**raw, "added": day, "added_by": "harvest:citing-ai", "refreshed": day}
-        item = I.to_item(entry)
+        item = to_item_fn(entry)
         if not item:
             continue
         if dry_run:
@@ -433,7 +434,7 @@ def _alias_existing_canonical_record(
     ref, ex_entry = existing_loaded
     new_same = list(dict.fromkeys([*(ex_entry.get("same_as") or []), tid]))
     if ex_entry.get("same_as") != new_same:
-        import schema as S_
+        import delphi.core.schema as S_
 
         entry_props = set(S_.SPEC["components"]["schemas"]["Entry"]["properties"])
         clean_ex = {k: v for k, v in {**ex_entry, "same_as": new_same}.items() if k in entry_props}
@@ -450,8 +451,11 @@ def _alias_existing_canonical_record(
 
 def cmd_index_cited_ai(args: argparse.Namespace) -> int:
     """Auto-indexes unindexed AI/formal/software targets cited by records (including normal papers), then resolves those edges."""
-    import citations as C
-    import index as I
+    from delphi.citations.storage import cmd_resolve
+    from delphi.index import to_item as _to_item
+
+    to_item_fn = CC.facade_attr("index", "to_item", _to_item)
+    cmd_resolve_fn = CC.facade_attr("citations", "cmd_resolve", cmd_resolve)
 
     store_mod = facade_attr("store", store)
     s_mod = facade_attr("S", S)
@@ -491,7 +495,7 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
                     aliased += 1
                 continue
         entry = {**raw, "added": day, "added_by": "harvest:cited-ai", "refreshed": day}
-        item = I.to_item(entry)
+        item = to_item_fn(entry)
         if not item:
             continue
         if args.dry_run:
@@ -503,7 +507,7 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
         added += 1
         print(f"  + indexed {item['id']} (cited by {n_citing}) — {item['title'][:70]}", flush=True)
     if (added or aliased) and not args.dry_run:
-        C.cmd_resolve(argparse.Namespace(dry_run=False))
+        cmd_resolve_fn(argparse.Namespace(dry_run=False))
     mode = "[dry-run] " if args.dry_run else ""
     print(f"{mode}Done: {added} cited AI/formal targets indexed, {aliased} redirected aliases added, {skipped} filtered, {failed} failed.")
     return 0
@@ -528,7 +532,9 @@ def _query_cited_arxiv_ids(conn: Any, *, min_cites: int, limit: int) -> list[str
 
 def cmd_index_cited_arxiv(args: argparse.Namespace) -> int:
     """Auto-indexes unindexed arXiv papers heavily cited in open_index.record_references, then resolves those edges."""
-    import citations as C
+    from delphi.citations.storage import cmd_resolve
+
+    cmd_resolve_fn = CC.facade_attr("citations", "cmd_resolve", cmd_resolve)
 
     store_mod = facade_attr("store", store)
     promote_fn = facade_attr("promote_arxiv_targets", promote_arxiv_targets)
@@ -544,5 +550,5 @@ def cmd_index_cited_arxiv(args: argparse.Namespace) -> int:
     mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Promoted {len(promoted)} cited arXiv papers.", flush=True)
     if promoted and not dry_run:
-        C.cmd_resolve(argparse.Namespace(dry_run=False))
+        cmd_resolve_fn(argparse.Namespace(dry_run=False))
     return 0

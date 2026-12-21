@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import citation_common as CC
+import delphi.common as CC
 from delphi.core.constants import ROOT
 
 TAXONOMY_PATH = ROOT / "site" / "lib" / "records" / "ai-models.json"

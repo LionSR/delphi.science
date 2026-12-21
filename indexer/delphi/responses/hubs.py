@@ -9,7 +9,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Callable, Literal, TypedDict
 
-import sources as S
+import delphi.sources as S
 
 from .base import (
     Candidate,

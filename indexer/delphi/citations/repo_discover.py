@@ -16,12 +16,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-import citation_common as CC
-import citations as C
-import repo_parsers as RP
-import sources as S
-import store
+import delphi.common as CC
+import delphi.db.store as store
+import delphi.manifests as RP
+import delphi.sources as S
 from delphi.citations.repo_extract import is_notice_path
+from delphi.citations.resolver import Resolver, load_resolver
 
 _GH_SEARCH_LAST = 0.0
 
@@ -45,13 +45,14 @@ def gh_code_search(query: str, *, per_page: int = 30, refresh: bool = False) -> 
     """Cached, rate-limited GitHub Code Search API query (requires GITHUB_TOKEN / GH_TOKEN / gh auth)."""
     global _GH_SEARCH_LAST
     key = hashlib.sha256(f"{query}|{per_page}".encode()).hexdigest()[:24]
-    path = C.CACHE / "gh-code-search" / f"{key}.json"
+    path = CC.facade_attr("citations", "CACHE", CC.CACHE) / "gh-code-search" / f"{key}.json"
     if not refresh and path.exists() and (time.time() - path.stat().st_mtime < 86400):
         try:
             return json.loads(path.read_text()).get("items") or []
         except json.JSONDecodeError:
             pass
-    if not C.GH_TOKEN:
+    tok = CC.facade_attr("citations", "GH_TOKEN", None) or CC.GH_TOKEN
+    if not tok:
         return []
     # GitHub Code Search allows ~10 requests/minute for authenticated users: pace safely at 6.5s.
     wait = 6.5 - (time.time() - _GH_SEARCH_LAST)
@@ -61,7 +62,7 @@ def gh_code_search(query: str, *, per_page: int = 30, refresh: bool = False) -> 
     headers = {
         "User-Agent": "delphi-citations/1.0",
         "Accept": "application/vnd.github+json",
-        "Authorization": f"Bearer {C.GH_TOKEN}",
+        "Authorization": f"Bearer {tok}",
     }
     for attempt in range(3):
         _GH_SEARCH_LAST = time.time()
@@ -93,19 +94,19 @@ def _call_gh_code_search(*args: Any, **kwargs: Any) -> list[dict[str, Any]]:
 
 
 def _repo_metadata(owner_repo: str) -> dict[str, Any]:
-    return C.cached_json(f"https://api.github.com/repos/{owner_repo}", "github-meta") or {}
+    return CC.facade_attr("citations", "cached_json", CC.cached_json)(f"https://api.github.com/repos/{owner_repo}", "github-meta") or {}
 
 
 def _owner_display(login: str) -> str:
     if not login:
         return ""
-    u = C.cached_json(f"https://api.github.com/users/{login}", "github-users") or {}
+    u = CC.facade_attr("citations", "cached_json", CC.cached_json)(f"https://api.github.com/users/{login}", "github-users") or {}
     return S.clean(str(u.get("name") or login))
 
 
 def _resolve_citing_repo(
     citing_repo: str,
-    resolver: C.Resolver,
+    resolver: Resolver,
     repo_to_record: dict[str, str],
 ) -> tuple[str, str | None, str, str, str, str | None]:
     """Maps a citing GitHub owner/repo to (citing_key, citing_id, citing_source, citing_title, citing_authors, cited_at)."""
@@ -154,7 +155,7 @@ def _is_same_group_repo(
 def discover_github_dependents(
     target_id: str,
     target_repo: str,
-    resolver: C.Resolver,
+    resolver: Resolver,
     repo_to_record: dict[str, str],
     *,
     include_code_refs: bool = True,
@@ -228,7 +229,7 @@ def discover_github_dependents(
             if meta.get("fork"):
                 continue
             branch = meta.get("default_branch") or "main"
-            content = C.cached_text(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
+            content = CC.facade_attr("citations", "cached_text", CC.cached_text)(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
             if not content:
                 continue
             if path.endswith("lake-manifest.json"):
@@ -265,7 +266,7 @@ def discover_github_dependents(
             if meta.get("fork"):
                 continue
             branch = meta.get("default_branch") or "main"
-            content = C.cached_text(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
+            content = CC.facade_attr("citations", "cached_text", CC.cached_text)(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
             if target_low not in content.lower():
                 continue
             _record_edge(crepo, rel, extractor, f"{verb} {path}", path, branch, 0.98)
@@ -293,7 +294,7 @@ def discover_github_dependents(
                 if meta.get("fork"):
                     continue
                 branch = meta.get("default_branch") or "main"
-                content = C.cached_text(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
+                content = CC.facade_attr("citations", "cached_text", CC.cached_text)(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
                 if f"github.com/{target_low}" not in content.lower() and target_low not in content.lower():
                     continue
                 seen_in_tier.add(crepo.lower())
@@ -317,7 +318,7 @@ def _date_before_repo(pub_date: str | None, repo_created: str | None) -> bool:
 def discover_openalex_and_zenodo(
     target_id: str,
     target_repo: str,
-    resolver: C.Resolver,
+    resolver: Resolver,
     *,
     companion: dict[str, Any] | None = None,
     repo_created: str | None = None,
@@ -373,7 +374,7 @@ def discover_openalex_and_zenodo(
             return
         if (dest_id, ckey) in edges:
             return
-        nt = C.norm_title(title)
+        nt = CC.norm_title(title)
         if len(nt) >= 18 and (dest_id, nt) in seen_norm_titles:
             return
         if len(nt) >= 18:
@@ -424,13 +425,13 @@ def discover_openalex_and_zenodo(
         if comp.get("doi"):
             comp_dois.append((comp["doi"], f"DOI {comp['doi']}", target_id))
         for doi, label, dest_id in comp_dois:
-            meta = C.cached_json(CC.openalex_work_url(doi), "openalex-work", timeout=12)
+            meta = CC.facade_attr("citations", "cached_json", CC.cached_json)(CC.openalex_work_url(doi), "openalex-work", timeout=12)
             if not isinstance(meta, dict) or not meta.get("id"):
                 continue
             wid = str(meta["id"]).rsplit("/", 1)[-1]
             if not meta.get("cited_by_count"):
                 continue
-            cdata = C.cached_json(CC.openalex_works_url({"filter": f"cites:{wid}", "per-page": 50}), "openalex-cites", timeout=15) or {}
+            cdata = CC.facade_attr("citations", "cached_json", CC.cached_json)(CC.openalex_works_url({"filter": f"cites:{wid}", "per-page": 50}), "openalex-cites", timeout=15) or {}
             ctx_label = f"Cites {label} (OpenAlex)" if dest_id != target_id else f"Cites companion paper {label} (OpenAlex)"
             for w in cdata.get("results") or []:
                 ckey, csrc, curl = _openalex_citing_key(w)
@@ -451,7 +452,7 @@ def discover_openalex_and_zenodo(
         if distinctive:
             oa_queries.append((f'"{repo_name}"', f"Cites {repo_name} (OpenAlex)", False))
         for q, ctx, require_slug in oa_queries:
-            data = C.cached_json(CC.openalex_works_url({"search": q, "per-page": 15}), "openalex", timeout=15) or {}
+            data = CC.facade_attr("citations", "cached_json", CC.cached_json)(CC.openalex_works_url({"search": q, "per-page": 15}), "openalex", timeout=15) or {}
             for w in data.get("results") or []:
                 ckey, csrc, curl = _openalex_citing_key(w)
                 title = str(w.get("title") or "")
@@ -475,7 +476,7 @@ def discover_openalex_and_zenodo(
             z_queries.append((f'"{repo_name}"', f"Cites {repo_name} (Zenodo)", False))
         for q, ctx, require_slug in z_queries:
             url = "https://zenodo.org/api/records?" + urllib.parse.urlencode({"q": q, "size": 15, "sort": "mostrecent"})
-            raw = C.cached_bytes(url, "zenodo-search", timeout=10, retries=1)
+            raw = CC.facade_attr("citations", "cached_bytes", CC.cached_bytes)(url, "zenodo-search", timeout=10, retries=1)
             try:
                 data = json.loads(raw.decode("utf-8", "replace")) if raw else {}
             except json.JSONDecodeError:
@@ -512,7 +513,7 @@ def upsert_external_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
     return CC.upsert_citations(rows, mode="external", dry_run=dry_run)
 
 
-def _build_repo_to_record(resolver: C.Resolver) -> dict[str, str]:
+def _build_repo_to_record(resolver: Resolver) -> dict[str, str]:
     """Maps lowercase GitHub 'owner/repo' -> unique indexed Delphi record ID (preferring github/ then palomar/ then app/)."""
     counts: dict[str, list[str]] = {}
     for rid, info in resolver.by_id.items():
@@ -537,7 +538,7 @@ def _build_repo_to_record(resolver: C.Resolver) -> dict[str, str]:
     return out
 
 
-def _enrich_indexed_citing_ids(rows: list[dict[str, Any]], resolver: C.Resolver) -> None:
+def _enrich_indexed_citing_ids(rows: list[dict[str, Any]], resolver: Resolver) -> None:
     """Links discovered citing_keys (e.g. arxiv/* not preloaded in lightweight resolver) to indexed open_index.records."""
     missing = sorted({
         r["citing_key"]
@@ -571,12 +572,15 @@ def _enrich_indexed_citing_ids(rows: list[dict[str, Any]], resolver: C.Resolver)
 
 
 def cmd_discover(args: argparse.Namespace) -> int:
-    C.GH_TOKEN = C.github_token()
-    if not args.skip_github and not C.GH_TOKEN:
+    tok = CC.facade_attr("citations", "github_token", CC.github_token)()
+    CC.GH_TOKEN = tok
+    if (c_mod := sys.modules.get("citations")) is not None:
+        c_mod.GH_TOKEN = tok
+    if not args.skip_github and not tok:
         print("Warning: no GITHUB_TOKEN/gh auth token; skipping GitHub Code Search.", file=sys.stderr)
         args.skip_github = True
 
-    resolver = C.load_resolver(sources=(
+    resolver = CC.facade_attr("citations", "load_resolver", load_resolver)(sources=(
         "github", "lean", "app", "palomar", "zenodo", "doi",
         "openai-math", "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "web",
     ))
@@ -619,7 +623,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
         rid, repo, rec_json = item
         info = _repo_metadata(repo)
         branch = info.get("default_branch") or "main"
-        cff_text = C.cached_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff", "github-files") or ""
+        cff_text = CC.facade_attr("citations", "cached_text", CC.cached_text)(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff", "github-files") or ""
         companion, _ = RP.parse_citation_cff_companion_and_refs(cff_text, self_repo=repo) if cff_text else ({}, [])
         if rec_json.get("doi"):
             companion.setdefault("doi", rec_json["doi"])

@@ -23,10 +23,11 @@ from delphi.index.consolidate import (
     plan_repo_consolidation,
 )
 from delphi.index.deepseek import GenerationBudget, ask, chat, generation_settings, parse_usd
-from delphi.index.discuss import discuss, disputed, reception, reception_state, upvoting
+from delphi.index.discuss import DISCUSSED, discuss, disputed, reception, reception_state, upvoting
 
 __all__ = [
     "CATEGORIES",
+    "DISCUSSED",
     "DIST",
     "GenerationBudget",
     "HERE",

@@ -8,7 +8,7 @@ import sys
 from typing import Any
 
 import psycopg
-import store
+import delphi.db.store as store
 
 from .cache import DISCLOSURE_RANK, effective_disclosure
 from .catalog import (

@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable, Iterator, TypedDict
 
-import sources as S
+import delphi.sources as S
 
 from .base import (
     FEED_HEADERS,

@@ -12,10 +12,10 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-import citation_common as CC
-import citations as C
-import sources as S
+import delphi.common as CC
+import delphi.sources as S
 from delphi.citations.arxiv import facade_attr
+from delphi.citations.resolver import Resolver
 
 CACHE = CC.CACHE / "arxiv-ai"
 AI_TARGET_SOURCES = CC.AI_TARGET_SOURCES
@@ -53,7 +53,7 @@ def _arxiv_fetch(url: str, bucket: str, *, timeout: int = 25, refresh: bool = Fa
     )
 
 
-def build_openai_folder_map(resolver: C.Resolver) -> dict[str, str]:
+def build_openai_folder_map(resolver: Resolver) -> dict[str, str]:
     """Maps lowercase OpenAI Math preprint folder slugs to their indexed `openai-math/<key>` record id."""
     out: dict[str, str] = {}
     for rid, info in resolver.by_id.items():
@@ -65,9 +65,9 @@ def build_openai_folder_map(resolver: C.Resolver) -> dict[str, str]:
     return out
 
 
-def _detect_direct_url(url: str, resolver: C.Resolver, oai_folders: dict[str, str]) -> str | None:
+def _detect_direct_url(url: str, resolver: Resolver, oai_folders: dict[str, str]) -> str | None:
     """Deterministically resolves a single URL to a specific AI-target record id, or None."""
-    c_mod = facade_attr("C", C)
+    c_mod = facade_attr("C", CC)
     s_mod = facade_attr("S", S)
     ai_sources = facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES)
     try:
@@ -143,7 +143,7 @@ def parse_arxiv_source_archive(raw: bytes) -> tuple[list[dict[str, Any]], list[s
     """Extracts (bibitems, all_urls) from an arXiv e-print source tarball or gzipped TeX file."""
     if not raw or raw.lstrip()[:5] == b"%PDF-":
         return [], []
-    c_mod = facade_attr("C", C)
+    c_mod = facade_attr("C", CC)
     texts = _extract_source_texts(raw)
 
     bibitems: list[dict[str, Any]] = []
@@ -195,7 +195,7 @@ def _filter_and_cache_parsed(
 def extract_one_arxiv(
     arxiv_id: str,
     meta: dict[str, Any],
-    resolver: C.Resolver,
+    resolver: Resolver,
     oai_folders: dict[str, str],
     *,
     refresh: bool = False,

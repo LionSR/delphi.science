@@ -8,8 +8,8 @@ import re
 import urllib.parse
 from typing import Any
 
-import citation_common as CC
-import sources as S
+import delphi.common as CC
+import delphi.sources as S
 
 from .cache import ai_cache, cache_root, today as today_iso
 from .catalog import (

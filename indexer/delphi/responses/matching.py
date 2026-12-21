@@ -10,8 +10,9 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
-import index as I
-import sources as S
+import delphi.db.store as store
+import delphi.index as I
+import delphi.sources as S
 
 from .base import MIN_CONFIDENCE, Candidate, linked_ids, words
 
@@ -98,7 +99,7 @@ class CompanionPropagator:
                         link(rid, target)
         if load_db:
             try:
-                rows = I.store.conn().execute(
+                rows = store.conn().execute(
                     "SELECT c.citing_id, c.cited_id FROM open_index.citations c "
                     "JOIN open_index.records r1 ON r1.id = c.citing_id "
                     "JOIN open_index.records r2 ON r2.id = c.cited_id "

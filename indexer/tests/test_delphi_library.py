@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -225,6 +227,39 @@ class TestDelphiLibrary(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res.returncode, 0, f"failed importing {mod_name} first: {res.stderr}")
+
+    def test_delphi_package_has_no_legacy_top_level_imports(self) -> None:
+        top_mods = {p.stem for p in INDEXER.glob("*.py")}
+        bad: list[str] = []
+        for path in sorted((INDEXER / "delphi").rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name.split(".")[0] in top_mods:
+                            bad.append(f"{path.relative_to(INDEXER)}:{node.lineno} import {alias.name}")
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    if node.module.split(".")[0] in top_mods:
+                        bad.append(f"{path.relative_to(INDEXER)}:{node.lineno} from {node.module}")
+        self.assertEqual(bad, [])
+
+    def test_delphi_package_imports_all_submodules_from_isolated_wheel_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg_root = Path(tmp) / "site-packages"
+            shutil.copytree(INDEXER / "delphi", pkg_root / "delphi")
+            probe = (
+                f"import importlib, pkgutil, sys\n"
+                f"sys.path.insert(0, {str(pkg_root)!r})\n"
+                "import delphi\n"
+                "loaded = []\n"
+                "for modinfo in pkgutil.walk_packages(delphi.__path__, prefix='delphi.'):\n"
+                "    importlib.import_module(modinfo.name)\n"
+                "    loaded.append(modinfo.name)\n"
+                "assert len(loaded) >= 80, len(loaded)\n"
+                "print(len(loaded))\n"
+            )
+            res = subprocess.run([sys.executable, "-c", probe], cwd=tmp, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, f"isolated wheel import failed:\n{res.stderr}")
 
 
 if __name__ == "__main__":

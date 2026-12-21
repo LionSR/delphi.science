@@ -8,7 +8,7 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import store
+import delphi.db.store as store
 
 from .urls import merge_formalizations_list, mission_id_from_url, stale_prove2me_keys
 
@@ -49,7 +49,7 @@ def _persist_reports(c: Any, reports: list[dict[str, Any]], *, dry_run: bool = F
     if dry_run:
         return len(reports), sum(1 for r in reports if r.get("mark_formalized")), 0
 
-    import schema
+    import delphi.core.schema as schema
 
     by_target: dict[str, list[dict[str, Any]]] = {}
     for rep in reports:

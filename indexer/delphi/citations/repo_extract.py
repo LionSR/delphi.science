@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
+import sys
 import urllib.parse
 from typing import Any, Callable
 
-import citation_common as CC
-import citations as C
-import repo_parsers as RP
-import software_citations as SW
+import delphi.citations.software as SW
+import delphi.common as CC
+import delphi.manifests as RP
 
 NOTICE_FILE_RE = re.compile(
     r"^([A-Za-z0-9._-]+[_-])?(notice|notices|third[_-]?party([_-]?(notice|notices|license|licenses|attribution|attributions))?|attribution|attributions)(\.(md|txt|rst|adoc))?$",
@@ -33,7 +33,7 @@ def _extract_fork_ref(citing_id: str, owner_repo: str, info: dict[str, Any] | No
     if not parent_full or parent_full.lower() == owner_repo.lower():
         return []
     parent_url = f"https://github.com/{parent_full}"
-    tid, turl, _ = C.canonical_target(url=parent_url, raw_text=parent_url)
+    tid, turl, _ = CC.canonical_target(url=parent_url, raw_text=parent_url)
     if not tid or tid == citing_id:
         return []
     diverged = SW.is_diverged_fork(info)
@@ -64,7 +64,7 @@ def _repo_subdir(rec: dict[str, Any]) -> str:
     parts = rec["id"].split("/", 1)[1].split("__")
     if len(parts) > 2:
         return "/".join(parts[2:])
-    if sm := C.GH_SUBPATH_RE.search(rec.get("url") or ""):
+    if sm := CC.GH_SUBPATH_RE.search(rec.get("url") or ""):
         return sm[3]
     return ""
 
@@ -75,7 +75,7 @@ def _discover_repo_blobs(owner_repo: str, subdir: str) -> tuple[list[str], list[
     # while subtree-scoped recursive fetches capture nested benchmark/reproduction READMEs in 1 request.
     def list_dir(rel: str) -> tuple[list[str], list[tuple[str, str]]]:
         suffix = f"/{urllib.parse.quote(rel)}" if rel else ""
-        items = C.cached_json(f"https://api.github.com/repos/{owner_repo}/contents{suffix}", "github-dir", timeout=15)
+        items = CC.facade_attr("citations", "cached_json", CC.cached_json)(f"https://api.github.com/repos/{owner_repo}/contents{suffix}", "github-dir", timeout=15)
         if not isinstance(items, list):
             return [], []
         files = [x["path"] for x in items if isinstance(x, dict) and x.get("type") == "file" and x.get("path")]
@@ -104,7 +104,7 @@ def _discover_repo_blobs(owner_repo: str, subdir: str) -> tuple[list[str], list[
             dpath, sha = entry
             sub_files = []
             if sha:
-                sub_tree = C.cached_json(f"https://api.github.com/repos/{owner_repo}/git/trees/{sha}?recursive=1", "github-subtree", timeout=15)
+                sub_tree = CC.facade_attr("citations", "cached_json", CC.cached_json)(f"https://api.github.com/repos/{owner_repo}/git/trees/{sha}?recursive=1", "github-subtree", timeout=15)
                 sub_files = [f"{dpath}/{x['path']}" for x in (sub_tree or {}).get("tree") or [] if x.get("type") == "blob" and x.get("path")]
             if not sub_files:
                 direct_files, sub_dirs = list_dir(dpath)
@@ -133,7 +133,7 @@ def _extract_bib_and_tex_refs(
         text = fetch_blob(bp)
         if not text:
             continue
-        entries = C.parse_bibtex(text)
+        entries = CC.parse_bibtex(text)
         if len(entries) > SW.MAX_BIB_ENTRIES:
             continue
         bib_dirs.add(bp.rsplit("/", 1)[0] if "/" in bp else "")
@@ -143,7 +143,7 @@ def _extract_bib_and_tex_refs(
             pf = dict(item["parsed"])
             ep = pf.get("eprint", "")
             is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
-            tid, turl, doi = C.canonical_target(
+            tid, turl, doi = CC.canonical_target(
                 arxiv_id=ep if is_arxiv and ep else None,
                 doi=pf.get("doi"),
                 url=pf.get("url"),
@@ -169,12 +169,12 @@ def _extract_bib_and_tex_refs(
     for tp in texs[:5]:
         if (tp.rsplit("/", 1)[0] if "/" in tp else "") in bib_dirs:
             continue
-        found = C.parse_tex_bibitems(fetch_blob(tp))
+        found = CC.parse_tex_bibitems(fetch_blob(tp))
         if not found:
             continue
         ev = blob_url(tp)
         for item in found:
-            tid, turl, doi = C.canonical_target(raw_text=item["raw_text"])
+            tid, turl, doi = CC.canonical_target(raw_text=item["raw_text"])
             pf = {**item["parsed"], "evidence_url": ev, **({"doi": doi} if doi else {})}
             out.append({
                 "raw_text": item["raw_text"],
@@ -218,8 +218,8 @@ def _extract_readme_refs(
         ev = blob_url(rp)
         if not is_bench and is_lean_repo and not has_formalization_yaml:
             out.extend(RP.extract_readme_formalizes(text, is_lean_repo=True, evidence_url=ev))
-        urls = [C.clean_url(u) for u in C.URL_RE.findall(text)]
-        inline_arxiv = [f"https://arxiv.org/abs/{C.strip_ver(am[1])}" for am in C.ARXIV_RE.finditer(text)]
+        urls = [CC.clean_url(u) for u in CC.URL_RE.findall(text)]
+        inline_arxiv = [f"https://arxiv.org/abs/{CC.strip_ver(am[1])}" for am in CC.ARXIV_RE.finditer(text)]
         inline_hex = [f"https://hexagonmath.org/abs/{hm[1]}" for hm in RP._INLINE_HEXAGON_RE.finditer(text)]
         for u in dict.fromkeys(u for u in (*urls, *inline_arxiv, *inline_hex) if u):
             if any(h in u.lower() for h in CC.SKIP_README_HOSTS):
@@ -227,7 +227,7 @@ def _extract_readme_refs(
             gh = CC.norm_gh_repo(u)
             if gh and (gh.lower() == owner_repo.lower() or CC.is_non_research_infra(gh)):
                 continue
-            tid, turl, doi = C.canonical_target(url=u, raw_text=u)
+            tid, turl, doi = CC.canonical_target(url=u, raw_text=u)
             if tid and tid != rec_id:
                 out.append({
                     "raw_text": u,
@@ -277,15 +277,18 @@ def _dedupe_repo_refs(
 
 def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
     """Single-pass extractor for fork lineage, Lake/software deps, NOTICE, formalization/reproduction YAML, CITATION.cff, .bib/.tex, and READMEs."""
-    if not C.GH_TOKEN:
-        C.GH_TOKEN = C.github_token()
+    if not (CC.facade_attr("citations", "GH_TOKEN", None) or CC.GH_TOKEN):
+        tok = CC.facade_attr("citations", "github_token", CC.github_token)()
+        CC.GH_TOKEN = tok
+        if (c_mod := sys.modules.get("citations")) is not None:
+            c_mod.GH_TOKEN = tok
     repo_url = (rec["record"] or {}).get("repo") or rec["url"] or ""
     owner_repo = CC.norm_gh_repo(repo_url)
     if not owner_repo:
         return []
 
     subdir = _repo_subdir(rec)
-    info = C.cached_json(f"https://api.github.com/repos/{owner_repo}", "github-meta")
+    info = CC.facade_attr("citations", "cached_json", CC.cached_json)(f"https://api.github.com/repos/{owner_repo}", "github-meta")
     branch = (info or {}).get("default_branch") or "main"
     repo_eligible = SW.is_diverged_fork(info) if isinstance(info, dict) else True
 
@@ -295,7 +298,7 @@ def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
         return f"https://github.com/{owner_repo}/blob/{branch}/{path}"
 
     def fetch_blob(path: str) -> str:
-        return C.cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
+        return CC.facade_attr("citations", "cached_text", CC.cached_text)(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
 
     def _sub_prio(path: str) -> tuple[int, int]:
         return (0 if subdir and path.startswith(f"{subdir}/") else 1, path.count("/"))

@@ -7,7 +7,7 @@ import logging
 import re
 from typing import Any, Callable
 
-import sources as S
+import delphi.sources as S
 
 from .catalog import (
     AI_CONTEXT_RE,

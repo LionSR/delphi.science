@@ -9,7 +9,7 @@ import shlex
 import sys
 from typing import Any
 
-import sources as S
+import delphi.sources as S
 from delphi.index.common import (
     BATCH,
     DISPUTING,

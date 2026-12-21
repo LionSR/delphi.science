@@ -6,8 +6,8 @@ import re
 from typing import Any
 
 import citation_common as CC
-from mission_parsers.manifest import _clean, _dedup_refs, _finalize_mission, _paper_arxiv_id
-from repo_manifests.yaml_util import safe_yaml_dict
+from delphi.manifests.yaml_util import safe_yaml_dict
+from delphi.missions.manifest import _clean, _dedup_refs, _finalize_mission, _paper_arxiv_id
 
 DISCREPANCY_REASON_TAGS = frozenset({"convention", "formula", "labels", "convergence", "parameters"})
 SEVERITY_TAG_RE = re.compile(r"^s([1-5])$", re.I)

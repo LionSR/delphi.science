@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import arxiv_citations as A  # noqa: E402
-from arxiv_cit import discover, resolve, source_parse  # noqa: E402
+from delphi.citations.arxiv import discover, resolve, source_parse  # noqa: E402
 import citations as C  # noqa: E402
 
 

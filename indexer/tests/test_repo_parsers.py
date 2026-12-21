@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for indexer/repo_parsers.py and indexer/repo_manifests/*."""
+"""Unit tests for indexer/repo_parsers.py and indexer/delphi/manifests/*."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import repo_parsers as RP  # noqa: E402
-from repo_manifests import citation_cff, formalization, lake, software, yaml_util  # noqa: E402
+from delphi.manifests import citation_cff, formalization, lake, software, yaml_util  # noqa: E402
 
 
 class TestYamlUtil(unittest.TestCase):

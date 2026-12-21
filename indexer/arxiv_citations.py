@@ -13,10 +13,10 @@ APP). Rather than parsing 100k+ arXiv PDFs, this script uses a two-stage funnel 
      and resolves each bibliography item and explicit AI-venue link against `open_index.records` via
      `citations.Resolver`, enforcing venue and temporal guards before upserting into `open_index.citations`.
 
-Core modules live in `indexer/arxiv_cit/`:
-  - `arxiv_cit.discover`     — candidate discovery across OpenAlex, INSPIRE-HEP, and local indexed arXiv papers
-  - `arxiv_cit.source_parse` — arXiv HTML/source archive parsing & direct AI-venue URL detection
-  - `arxiv_cit.resolve`      — AI citation resolution, persistence, resolver loading, and summary stats
+Core modules live in `indexer/delphi/citations/arxiv/`:
+  - `delphi.citations.arxiv.discover`     — candidate discovery across OpenAlex, INSPIRE-HEP, and local indexed arXiv papers
+  - `delphi.citations.arxiv.source_parse` — arXiv HTML/source archive parsing & direct AI-venue URL detection
+  - `delphi.citations.arxiv.resolve`      — AI citation resolution, persistence, resolver loading, and summary stats
 
 Usage:
     python3 indexer/arxiv_citations.py discover [--since 2026-08-01] [--limit N] [--workers 6] [--dry-run]
@@ -35,7 +35,7 @@ import citations as C
 import sources as S
 import store
 
-from arxiv_cit.discover import (  # noqa: E402
+from delphi.citations.arxiv.discover import (  # noqa: E402
     INSPIRE_FULLTEXT_QUERIES,
     INSPIRE_LIT,
     LOCAL_ABSTRACT_PATTERN,
@@ -52,7 +52,7 @@ from arxiv_cit.discover import (  # noqa: E402
     openalex_arxiv_id,
     openalex_authors,
 )
-from arxiv_cit.resolve import (  # noqa: E402
+from delphi.citations.arxiv.resolve import (  # noqa: E402
     AI_TARGET_SOURCES,
     _date_compatible,
     cmd_stats,
@@ -60,7 +60,7 @@ from arxiv_cit.resolve import (  # noqa: E402
     resolve_arxiv_ai_citations,
     upsert_citations,
 )
-from arxiv_cit.source_parse import (  # noqa: E402
+from delphi.citations.arxiv.source_parse import (  # noqa: E402
     AI_VENUE_HINT_RE,
     ARXIV_DOI_RE,
     ARXIV_URL_RE,

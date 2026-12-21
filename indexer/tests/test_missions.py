@@ -500,7 +500,7 @@ class TestMissions(unittest.TestCase):
         self.assertEqual(len(refs), 1)
 
     def test_missions_facade_reexports_match_submodules(self) -> None:
-        from mission_parsers import benchmark_yaml, certified_gaps, discover, manifest
+        from delphi.missions import benchmark_yaml, certified_gaps, discover, manifest
 
         self.assertIs(M.VALID_MISSION_KINDS, manifest.VALID_MISSION_KINDS)
         self.assertIs(M.parse_mission_manifest, manifest.parse_mission_manifest)

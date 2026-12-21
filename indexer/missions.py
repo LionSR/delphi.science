@@ -3,16 +3,16 @@
 Keeps mission & structured reproduction extraction modular and strictly compliant with the OpenAPI
 `Mission` / `MissionTask` schema in `site/lib/api/openapi.ts`.
 
-Core modules live in `indexer/mission_parsers/`:
-  - `mission_parsers.manifest`       — `mission.yaml` / `reproduction.yaml` parsing, task cleaning, and finalization
-  - `mission_parsers.benchmark_yaml` — gaussianx-style benchmark paper YAML, note scoping, and `queue.yml` adapters
-  - `mission_parsers.certified_gaps` — CertifiedGaps-style `records.yml` leaderboard mission adapter
-  - `mission_parsers.discover`       — GitHub repository mission & reproduction discovery orchestrators
+Core modules live in `indexer/delphi/missions/`:
+  - `delphi.missions.manifest`       — `mission.yaml` / `reproduction.yaml` parsing, task cleaning, and finalization
+  - `delphi.missions.benchmark_yaml` — gaussianx-style benchmark paper YAML, note scoping, and `queue.yml` adapters
+  - `delphi.missions.certified_gaps` — CertifiedGaps-style `records.yml` leaderboard mission adapter
+  - `delphi.missions.discover`       — GitHub repository mission & reproduction discovery orchestrators
 """
 
 from __future__ import annotations
 
-from mission_parsers.benchmark_yaml import (
+from delphi.missions.benchmark_yaml import (
     ARXIV_HINT_RE,
     ARXIV_PREFIX_RE,
     CONFIDENCE_TAG_RE,
@@ -34,15 +34,15 @@ from mission_parsers.benchmark_yaml import (
     parse_benchmark_paper_yaml,
     parse_benchmark_queue_yaml,
 )
-from mission_parsers.certified_gaps import (
+from delphi.missions.certified_gaps import (
     parse_certified_gaps_records_yaml,
 )
-from mission_parsers.discover import (
+from delphi.missions.discover import (
     BENCHMARK_SKIP_YMLS,
     discover_repo_mission,
     discover_repo_reproductions,
 )
-from mission_parsers.manifest import (
+from delphi.missions.manifest import (
     VALID_MISSION_KINDS,
     _clean,
     _clean_stats,

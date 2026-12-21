@@ -2,6 +2,7 @@
 // and external discussion.
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
+import { after } from 'next/server';
 import { cache } from 'react';
 import { comments } from '#lib/posts/comments.ts';
 import { topicsNaming } from '#lib/posts/forum.ts';
@@ -35,7 +36,7 @@ import { recordBreadcrumbsJsonLd, recordJsonLd, recordMetadata } from '#lib/reco
 
 export const dynamic = 'force-dynamic';
 
-const record = cache(async (id: string) => getRecordPage(await db(), id));
+const record = cache(async (id: string) => getRecordPage(await db(), id, after));
 
 export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 	const id = await recordId(ctx);

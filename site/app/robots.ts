@@ -6,7 +6,7 @@ const DISALLOW = ['/auth/', '/oauth/', '/ws/', '/me/', '/keys/approve', '/stats'
 // also fetching the same paper as text and JSON, plus every filter combination.
 // Keep search indexing, user-initiated retrieval and API discovery unchanged.
 const FEED_VARIANTS = ['sort', 'span', 'page'].flatMap((key) => [`/?${key}=`, `/?*&${key}=`]);
-const ALTERNATES = ['/r/*.txt$', '/api/v1/records/', '/log.atom?', '/authors/*?', '/authors?', '/missions?'];
+const ALTERNATES = ['/r/*.txt$', '/r/*.txt?', '/txt/', '/api/v1/records/', '/log.atom?', '/authors/*?', '/authors?', '/missions?'];
 
 export default function robots(): MetadataRoute.Robots {
 	return {
@@ -18,7 +18,7 @@ export default function robots(): MetadataRoute.Robots {
 			},
 			{
 				userAgent: ['ClaudeBot', 'GPTBot'],
-				allow: ['/', '/api/v1/records/*/citations', '/api/v1/records/*/comments', '/api/v1/records/*/vote'],
+				allow: ['/', '/txt/forum/', '/api/v1/records/*/citations', '/api/v1/records/*/comments', '/api/v1/records/*/vote'],
 				disallow: [...DISALLOW, ...FEED_VARIANTS, ...ALTERNATES],
 			},
 		],

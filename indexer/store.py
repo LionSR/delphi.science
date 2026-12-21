@@ -178,7 +178,15 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
     )
     placeholders = ", ".join(["%s"] * len(cols))
     sql = f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}"
-    cur.executemany(sql, [_record_row(item, include_stars) for item in items])
+    rows = [_record_row(item, include_stars) for item in items]
+    if hasattr(cur, "executemany"):
+        cur.executemany(sql, rows)
+    elif hasattr(cur, "cursor"):
+        with cur.cursor() as c:
+            c.executemany(sql, rows)
+    else:
+        for row in rows:
+            cur.execute(sql, row)
 
 
 def upsert_record(cur: Any, item: dict[str, Any], *, update: bool = False) -> None:

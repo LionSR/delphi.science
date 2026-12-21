@@ -835,6 +835,39 @@ class TestZenodoCiters(unittest.TestCase):
             self.assertEqual(m_save.call_args.args[1]["merged_into"], "hexagon/2612.01174")
         self.assertTrue({"ai_model_ids", "ai_providers", "ai_acknowledgement"}.issubset(RC._DERIVED_RECORD_FIELDS))
 
+    def test_upsert_record_accepts_connection_without_executemany(self) -> None:
+        from unittest import mock
+
+        class FakeCursor:
+            def __init__(self) -> None:
+                self.many: list[tuple[str, list[list[object]]]] = []
+
+            def __enter__(self) -> "FakeCursor":
+                return self
+
+            def __exit__(self, *_a: object) -> None:
+                return None
+
+            def executemany(self, sql: str, rows: list[list[object]]) -> None:
+                self.many.append((sql, rows))
+
+        class FakeConnection:
+            def __init__(self) -> None:
+                self.cur = FakeCursor()
+
+            def cursor(self) -> FakeCursor:
+                return self.cur
+
+        conn = FakeConnection()
+        with mock.patch.object(RC.store, "has_column", return_value=True):
+            RC.store.upsert_record(
+                conn,
+                {"id": "hexagon/2612.00487", "source": "hexagon", "url": "https://hexagonmath.org/abs/2612.00487", "title": "Test"},
+                update=True,
+            )
+        self.assertEqual(len(conn.cur.many), 1)
+        self.assertEqual(len(conn.cur.many[0][1]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

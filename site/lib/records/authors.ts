@@ -226,13 +226,16 @@ export async function authorDirectory(
 	const order = options.sort && Object.hasOwn(DIRECTORY_SORT, options.sort) ? DIRECTORY_SORT[options.sort] : DIRECTORY_SORT.citations;
 	const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 50)));
 	async function read(page: number) {
+		// Share the substring filter between the total and the page. Unfiltered reads
+		// can use the ranking index and stop after the requested page.
 		const { rows } = await d.query<{ total: number; profiles: AuthorSummaryRow[]; stale: boolean | null }>(
-			`WITH matching AS NOT MATERIALIZED (
+			`WITH matching AS ${q ? 'MATERIALIZED' : 'NOT MATERIALIZED'} (
 			   SELECT key, kind, name, citations, work_count, ai_works, h_index, i10_index, citing_sources, monthly
 			   FROM open_index.author_directory_stats d
 			   WHERE scope = $1 AND source = $2
 			     AND ($3 = '' OR strpos(d.key, $3) > 0 OR EXISTS (
-			       SELECT 1 FROM open_index.authors alias WHERE alias.canonical_id = d.author_id AND strpos(alias.key, $3) > 0
+			       SELECT 1 FROM open_index.authors alias
+			       WHERE alias.canonical_id IS NOT NULL AND alias.canonical_id = d.author_id AND strpos(alias.key, $3) > 0
 			     ))
 			     AND ($6 = '' OR ($6 = 'ai' AND (d.kind = 'software-agent' OR d.key = ANY($7)))
 			          OR ($6 IN ('person','organization') AND d.kind = $6 AND NOT (d.key = ANY($7))))

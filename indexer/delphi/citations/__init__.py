@@ -9,6 +9,7 @@ Submodules:
   - `repo_discover` — reverse dependent & citation discovery (GitHub Code Search, OpenAlex, Zenodo)
   - `zenodo_citers` — OpenAlex Zenodo-citer discovery and upstream deposit ingestion
   - `maintenance`   — GraphQL star count sync and idempotent graph/record consolidation
+  - `software`      — fork-divergence gating, Lean Lake dep extraction, and reproduction sync
   - `arxiv`         — arXiv-to-AI candidate discovery, HTML/source parsing, and citation resolution
   - `external`      — OpenAlex sync, community proposal verification, and arXiv/AI promotion & backfill
 """
@@ -42,6 +43,10 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "load_shared_github_repos": ("storage", "load_shared_github_repos"),
     "prune_shared_readme_citations": ("storage", "prune_shared_readme_citations"),
     "upsert_batch": ("storage", "upsert_batch"),
+    "cmd_sync_reproductions": ("software", "cmd_sync_reproductions"),
+    "extract_github_repo_refs": ("software", "extract_github_repo_refs"),
+    "extract_lean_deps_from_repo": ("software", "extract_lean_deps_from_repo"),
+    "is_diverged_fork": ("software", "is_diverged_fork"),
 }
 
 __all__ = sorted(_EXPORTS)

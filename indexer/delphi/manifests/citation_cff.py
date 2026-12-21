@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import citation_common as CC
-import sources as S
+import delphi.core as CC
+import delphi.sources as S
 from delphi.manifests.yaml_util import safe_yaml_dict
 
 _BARE_ARXIV_ID_RE = re.compile(r"^(?:arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)

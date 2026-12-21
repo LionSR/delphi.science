@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import citation_common as CC
+import delphi.core as CC
 from delphi.manifests.yaml_util import safe_yaml_dict
 from delphi.missions.manifest import _clean, _dedup_refs, _finalize_mission, _paper_arxiv_id
 

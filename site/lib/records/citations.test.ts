@@ -2,7 +2,9 @@
 import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
-import { get, QUERY_HELP, search } from './query.ts';
+import { get, getWithCitations, QUERY_HELP, search } from './query.ts';
+import { pathText } from '#lib/api/text.ts';
+import { comment } from '#lib/posts/comments.ts';
 import { citationNetwork } from './activity.ts';
 import { recordAuthorLinks } from './authors.ts';
 import {
@@ -434,6 +436,45 @@ describe('citations schema and sorting', () => {
 		const enriched = await recordCitationFields(db, 'arxiv/2612.77777');
 		assert.equal(enriched.cites_ai?.length, 1);
 		assert.equal(enriched.cites_ai?.[0].id, 'openai-math/Example-Result');
+	});
+
+	test('a text lookup reads an empty paper once and still shows uncounted edges, full history and new posts when present', async () => {
+		const id = 'arxiv/2612.11111';
+		await load(db, [{ id, source: 'arxiv', title: 'Graph limits', url: 'https://arxiv.org/abs/2612.11111' }]);
+		let reads = 0;
+		const read = () =>
+			pathText(
+				{
+					query: (sql, params) => {
+						reads++;
+						return db.query(sql, params);
+					},
+				},
+				id,
+			);
+		assert.match(await read(), /Graph limits/);
+		assert.equal(reads, 1);
+		await db.query(
+			`INSERT INTO open_index.citations (citing_key, citing_source, cited_id, eligible, extractor, cited_at)
+			 VALUES ('github/Mirror__copy', 'github', $1, false, 'readme_url', '2026-12-01')`,
+			[id],
+		);
+		assert.match(await read(), /github\/Mirror__copy/);
+		await db.query(
+			`INSERT INTO open_index.citations (citing_key, citing_source, cited_id, extractor, cited_at)
+			 SELECT 'doi/source-' || n, 'doi', $1, 'bibtex', date '2026-10-01' + n FROM generate_series(1, 53) n`,
+			[id],
+		);
+		const full = await citationsWithHistory(db, id);
+		const compact = (await getWithCitations(db, id))!.extra;
+		assert.equal(full.totalCitedBy, 53);
+		assert.equal(full.independentByDay['2026-10-02'], 1);
+		assert.deepEqual(
+			compact.cited_by?.map((e) => e.id),
+			full.citedBy.slice(0, 15).map((e) => e.citing_key),
+		);
+		await comment(db, id, { login: 'Ada', agent: '' }, { body: 'The limiting case is sharp.' }, yes);
+		assert.match(await read(), /The limiting case is sharp/);
 	});
 
 	test('unifies citation counts, citationsOf, and sort=cited across multi-representation works', async () => {

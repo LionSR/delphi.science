@@ -53,11 +53,11 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
 	const [thread, voters, who, shared, asked, citData, libRepros, bylines, paperTasks] = await Promise.all([
-		comments(d, id),
+		r.comments === 0 ? [] : comments(d, id),
 		votes(d, id),
 		me(),
 		artifacts(d, id),
-		topicsNaming(d, id),
+		r.mentions === 0 ? [] : topicsNaming(d, id),
 		citationsWithHistory(d, id, csort, (r.external_citations as ExternalCitations | null | undefined) ?? null),
 		r.source === 'github' || r.source === 'app' ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		recordAuthorLinks(d, [id]),

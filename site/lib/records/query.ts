@@ -5,7 +5,7 @@ import type { Db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
 import { truncate } from '#lib/view.ts';
-import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
+import { AI_RESEARCH_SOURCE_LIST, recordCitationFields } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
@@ -488,6 +488,27 @@ export async function get(db: Db, id: string) {
 		`SELECT ${SERVED} AS record FROM open_index.records r WHERE r.id = ${NAMED}`, [id])).rows;
 	return rows[0]?.record ?? null;
 }
+
+/** REST, text and MCP show the same short lists. Most records have none. Check the indexed
+ * endpoints while reading the record, including non-counting edges and companion works. */
+export async function getWithCitations(db: Db, id: string) {
+	const {
+		rows: [row],
+	} = await db.query<{ record: Record<string, unknown>; linked: boolean }>(
+		`SELECT ${SERVED} AS record,
+		        (EXISTS (SELECT 1 FROM open_index.citations WHERE cited_id = r.id)
+		         OR EXISTS (SELECT 1 FROM open_index.citations WHERE citing_id = r.id)
+		         OR EXISTS (SELECT 1 FROM open_index.reproductions WHERE target_id = r.id)
+		         OR EXISTS (SELECT 1 FROM open_index.work_records WHERE record_id = r.id OR work_id = r.id)) AS linked
+		 FROM open_index.records r WHERE r.id = ${NAMED}`,
+		[id],
+	);
+	if (!row) return null;
+	const extra = row.linked ? await recordCitationFields(db, String(row.record.id)) : {};
+	return { record: row.record, extra };
+}
+
+export type RecordWithCitations = NonNullable<Awaited<ReturnType<typeof getWithCitations>>>;
 
 /** How many records each subject division has, most first. Records with no subject are left out. */
 export const divisionCounts = async (d: Db) => (await d.query<{ division: string; n: number }>(

@@ -5,8 +5,8 @@
 // Spaces (lib/posts/spaces.ts) are the same verbs over ws paths. Every tool is given who is calling and passes it to
 // whatever it reads, so a private space's topics and posts reach its members and nobody else; to anyone else its
 // paths answer as paths that name nothing.
-import { compact, get, search, SORTS } from '#lib/records/query.ts';
-import { citationsOf, externalCitingLabel, recordCitationFields, type ReproductionReport } from '#lib/records/citations.ts';
+import { compact, get, getWithCitations, search, SORTS, type RecordWithCitations } from '#lib/records/query.ts';
+import { citationsOf, externalCitingLabel, type ReproductionReport } from '#lib/records/citations.ts';
 import { discrepancyEntries, formalVerificationInfo, isFormalDisproof, listMissions, scoreCode, type MissionKind } from '#lib/records/missions.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
@@ -95,10 +95,14 @@ export async function searchTool(db: Db, { in: where = 'records', q = '', ...opt
 	return { ...res, results: results.map(shown) };
 }
 
-async function getRecord(db: Db, id: string) {
-	const rec = await get(db, id);
-	if (!rec) throw new NotFoundError(`no record ${JSON.stringify(id)}`, 'Use an id that search returns, e.g. openai-math/The-Quasi-Riemann-Hypothesis.');
-	const extra = await recordCitationFields(db, String(rec.id));
+async function getRecord(db: Db, id: string, loaded?: RecordWithCitations) {
+	const result = loaded ?? (await getWithCitations(db, id));
+	if (!result)
+		throw new NotFoundError(
+			`no record ${JSON.stringify(id)}`,
+			'Use an id that search returns, e.g. openai-math/The-Quasi-Riemann-Hypothesis.',
+		);
+	const { record: rec, extra } = result;
 	const out = shown(rec);
 	return {
 		...out,
@@ -379,7 +383,7 @@ export function parseCitationBody(raw: string): ProposalInput {
 }
 
 export async function getResolved(db: Db, t: Target, id: string, who: Caller, door: Door) {
-	if (t.kind === 'record') return getRecord(db, t.record);
+	if (t.kind === 'record') return getRecord(db, t.record, t.loaded);
 	if (t.kind === 'citations') return getCitationsPath(db, t.record);
 	if (t.kind === 'missions') return getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
 	if (t.kind === 'topic') return getTopic(db, t.topic, t.space, who);
@@ -400,7 +404,8 @@ export async function getResolved(db: Db, t: Target, id: string, who: Caller, do
 }
 
 export async function getTool(db: Db, { id }: { id: string }, who: Caller, door: Door) {
-	return getResolved(db, await resolve(db, id, sees(who, door), at(door)), id, who, door);
+	const target = await resolve(db, id, sees(who, door), { ...at(door), loadRecord: true });
+	return getResolved(db, target, id, who, door);
 }
 
 export const topicScope = (topic: number, space: string): Scope => ({ topic, ...(space === FORUM ? { forum: true as const } : { space }) });

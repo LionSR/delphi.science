@@ -31,28 +31,33 @@ export function isAiAuthor(key: string, kind: AuthorKind): boolean {
 
 /**
  * Single source of truth for AI-research citation edges (Google Scholar semantics):
- * every distinct eligible (cited_id, citing_key) edge from AI_RESEARCH_SOURCE_LIST counts once,
- * including self-citations, collapsing multiple relations from one citing work to one.
+ * every distinct eligible (cited_work_id, citing_work_id) edge from AI_RESEARCH_SOURCE_LIST counts once,
+ * lifting both ends through open_index.work_records (via open_index.work_citations), excluding intra-work
+ * self-citations between representations of the same work, and collapsing multiple relations from one citing work to one.
  */
 export function aiCitationsCte(aiSourcesParam = '$1', citedFilter = ''): string {
 	return `ai_citations AS (
-   SELECT DISTINCT ON (c.cited_id, c.citing_key)
-          c.cited_id, c.citing_key, c.citing_source,
-          coalesce(c.cited_at, citing.published) AS cited_at
-   FROM open_index.citations c
-   LEFT JOIN open_index.records citing ON citing.id = c.citing_id
-   WHERE c.eligible AND c.citing_source = ANY(${aiSourcesParam})${citedFilter ? ` AND ${citedFilter}` : ''}
-   ORDER BY c.cited_id, c.citing_key, (c.relation = 'cites') DESC, c.cited_at DESC NULLS LAST
+   SELECT DISTINCT ON (wc.cited_work_id, wc.citing_work_id)
+          wc.cited_work_id AS work_id, wc.citing_work_id AS citing_key, wc.citing_source,
+          coalesce(wc.cited_at, citing.published) AS cited_at
+   FROM open_index.work_citations wc
+   LEFT JOIN open_index.records citing ON citing.id = wc.citing_id
+   WHERE wc.eligible AND wc.citing_source = ANY(${aiSourcesParam})${citedFilter ? ` AND ${citedFilter}` : ''}
+   ORDER BY wc.cited_work_id, wc.citing_work_id,
+            (wc.citing_id = wc.citing_work_id) DESC NULLS LAST,
+            (wc.relation = 'cites') DESC,
+            coalesce(wc.cited_at, citing.published) DESC NULLS LAST
  )`;
 }
 
 /** Shared SQL FROM/WHERE matching person profile eligibility in authorProfile() so /sitemap/authors.xml emits zero 404s. */
 export const CITED_PERSON_FROM = `
-	FROM open_index.citations c
-	JOIN open_index.records r ON r.id = c.cited_id AND NOT r.gone
+	FROM open_index.work_citations wc
+	LEFT JOIN open_index.work_records wr ON wr.work_id = wc.cited_work_id
+	JOIN open_index.records r ON r.id = coalesce(wr.record_id, wc.cited_work_id) AND NOT r.gone
 	JOIN open_index.record_authors ra ON ra.record_id = r.id
 	JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
-	WHERE c.eligible AND c.citing_source = ANY($1)
+	WHERE wc.eligible AND wc.citing_source = ANY($1)
 `;
 
 export type AuthorWork = {
@@ -182,22 +187,38 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 	async function read(page: number) {
 		const result = (await d.query<{ total: number; profiles: AuthorSummaryRow[] }>(
 			`WITH ${aiCitationsCte('$1')},
-			 filtered AS (
-			   SELECT r.id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name, ai.citing_source, count(*)::int AS n
-			   FROM ai_citations ai
-			   JOIN open_index.records r ON r.id = ai.cited_id
+			 cited_work_ids AS (
+			   SELECT DISTINCT work_id FROM ai_citations
+			 ),
+			 cited_work_members AS (
+			   SELECT cw.work_id, cw.work_id AS record_id FROM cited_work_ids cw
+			   UNION
+			   SELECT cw.work_id, wr.record_id
+			   FROM cited_work_ids cw
+			   JOIN open_index.work_records wr ON wr.work_id = cw.work_id
+			 ),
+			 cited_work_authors AS (
+			   SELECT DISTINCT ON (ra.author_id, cwm.work_id)
+			          cwm.work_id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name
+			   FROM cited_work_members cwm
+			   JOIN open_index.records r ON r.id = cwm.record_id AND NOT r.gone
 			   JOIN open_index.record_authors ra ON ra.record_id = r.id
 			   JOIN open_index.authors a ON a.id = ra.author_id
-			   WHERE NOT r.gone
-			     AND a.kind <> 'unknown'
-			     AND ($2 = '' OR ai.citing_source = $2)
+			   WHERE a.kind <> 'unknown'
+			   ORDER BY ra.author_id, cwm.work_id, (r.id = cwm.work_id) DESC, ra.position
+			 ),
+			 filtered AS (
+			   SELECT cwa.work_id AS id, cwa.author_id, cwa.key, cwa.kind, cwa.author_name, ai.citing_source, count(*)::int AS n
+			   FROM ai_citations ai
+			   JOIN cited_work_authors cwa ON cwa.work_id = ai.work_id
+			   WHERE ($2 = '' OR ai.citing_source = $2)
 			     AND (
 			       $6 = ''
-			       OR ($6 = 'ai' AND (a.kind = 'software-agent' OR a.key = ANY($7)))
-			       OR ($6 = 'person' AND a.kind = 'person' AND NOT (a.key = ANY($7)))
-			       OR ($6 = 'organization' AND a.kind = 'organization' AND NOT (a.key = ANY($7)))
+			       OR ($6 = 'ai' AND (cwa.kind = 'software-agent' OR cwa.key = ANY($7)))
+			       OR ($6 = 'person' AND cwa.kind = 'person' AND NOT (cwa.key = ANY($7)))
+			       OR ($6 = 'organization' AND cwa.kind = 'organization' AND NOT (cwa.key = ANY($7)))
 			     )
-			   GROUP BY r.id, a.id, a.key, a.kind, ra.byline, ai.citing_source
+			   GROUP BY cwa.work_id, cwa.author_id, cwa.key, cwa.kind, cwa.author_name, ai.citing_source
 			 ),
 			 works AS (SELECT author_id, key, kind, id, sum(n)::int AS citations FROM filtered GROUP BY author_id, key, kind, id),
 			 ranked_works AS (
@@ -214,12 +235,19 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			   SELECT * FROM stats WHERE ($3 = '' OR strpos(key, $3) > 0)
 			 ),
 			 authored_counts AS (
-			   SELECT fs.author_id, count(*)::int AS ai_works
+			   SELECT fs.author_id, count(DISTINCT coalesce(wr.work_id, r.id))::int AS ai_works
 			   FROM filtered_stats fs
 			   JOIN open_index.record_authors ra ON ra.author_id = fs.author_id
-			   JOIN open_index.records r ON r.id = ra.record_id
-			   WHERE NOT r.gone
-			     AND (r.source = ANY($1) OR r.origin = 'ai-generated')
+			   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
+			   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
+			   WHERE (r.source = ANY($1) OR r.origin = 'ai-generated')
+			      OR EXISTS (
+			        SELECT 1
+			        FROM open_index.work_records mwr
+			        JOIN open_index.records mr ON mr.id = mwr.record_id AND NOT mr.gone
+			        WHERE mwr.work_id = coalesce(wr.work_id, r.id)
+			          AND (mr.source = ANY($1) OR mr.origin = 'ai-generated')
+			      )
 			   GROUP BY fs.author_id
 			 ),
 			 name_counts AS (SELECT author_id, author_name, sum(n) AS n FROM filtered GROUP BY author_id, author_name),
@@ -274,6 +302,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 
 type EntityRow = { id: string | number; key: string; name: string; kind: AuthorKind };
 type AuthoredWorkRow = {
+	work_id: string;
 	id: string;
 	title: string;
 	url: string;
@@ -282,8 +311,12 @@ type AuthoredWorkRow = {
 	subject: string;
 	published: string | null;
 	same_as: string[] | null;
+	companion_ids: string[] | null;
+	is_ai_work: boolean;
+	member_sources: string[] | null;
 	author_name: string;
-	work_authors: WorkAuthor[];
+	primary_authors: WorkAuthor[] | null;
+	work_authors: WorkAuthor[] | null;
 };
 type WorkCitationRow = {
 	id: string;
@@ -312,64 +345,172 @@ export async function authorProfileWithSources(
 	const isOrg = entity.kind !== 'person';
 	const [workRows, citationRows, outgoing] = await Promise.all([
 		d.query<AuthoredWorkRow>(
-			`SELECT r.id, r.title, r.url, r.source, r.origin, r.subject, to_char(r.published, 'YYYY-MM-DD') AS published,
-			        r.record->'same_as' AS same_as,
-			        ra.byline AS author_name,
+			`WITH authored_raw AS (
+			   SELECT DISTINCT ON (coalesce(wr.work_id, r.id))
+			          coalesce(wr.work_id, r.id) AS work_id,
+			          ra.byline AS author_name
+			   FROM open_index.record_authors ra
+			   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
+			   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
+			   WHERE ra.author_id = $1
+			   ORDER BY coalesce(wr.work_id, r.id), (r.id = coalesce(wr.work_id, r.id)) DESC, ra.position
+			 ),
+			 work_members AS (
+			   SELECT aw.work_id, aw.work_id AS record_id FROM authored_raw aw
+			   UNION
+			   SELECT aw.work_id, wr.record_id
+			   FROM authored_raw aw
+			   JOIN open_index.work_records wr ON wr.work_id = aw.work_id
+			 ),
+			 work_meta AS (
+			   SELECT wm.work_id,
+			          bool_or(mr.source = ANY($2) OR mr.origin = 'ai-generated') AS is_ai_work,
+			          array_agg(DISTINCT mr.source) AS member_sources,
+			          coalesce(array_agg(DISTINCT mr.id ORDER BY mr.id) FILTER (WHERE mr.id <> wm.work_id), ARRAY[]::text[]) AS companion_ids
+			   FROM work_members wm
+			   JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
+			   GROUP BY wm.work_id
+			 ),
+			 primary_rec AS (
+			   SELECT DISTINCT ON (wm.work_id)
+			          wm.work_id, mr.id, mr.title, mr.url, mr.source, mr.origin, mr.subject,
+			          mr.published, mr.record->'same_as' AS same_as
+			   FROM work_members wm
+			   JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
+			   ORDER BY wm.work_id, (mr.id = wm.work_id) DESC, mr.id
+			 )
+			 SELECT aw.work_id, p.id, p.title, p.url, p.source, p.origin, p.subject,
+			        to_char(p.published, 'YYYY-MM-DD') AS published,
+			        p.same_as,
+			        wm.companion_ids,
+			        wm.is_ai_work,
+			        wm.member_sources,
+			        aw.author_name,
 			        (SELECT jsonb_agg(jsonb_build_object('key', wa.key, 'name', wra.byline, 'kind', wa.kind) ORDER BY wra.position)
 			         FROM open_index.record_authors wra
 			         JOIN open_index.authors wa ON wa.id = wra.author_id
-			         WHERE wra.record_id = r.id) AS work_authors
-			 FROM open_index.record_authors ra
-			 JOIN open_index.records r ON r.id = ra.record_id
-			 WHERE ra.author_id = $1 AND NOT r.gone
-			   AND (
-			     r.source = ANY($2)
-			     OR r.origin = 'ai-generated'
-			     OR EXISTS (
-			       SELECT 1 FROM open_index.citations c
-			       WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY($2)
-			     )
-			   )
-			 ORDER BY r.published DESC NULLS LAST, r.id`,
+			         WHERE wra.record_id = p.id) AS primary_authors,
+			        (SELECT jsonb_agg(jsonb_build_object('key', key, 'name', name, 'kind', kind) ORDER BY is_primary DESC, min_pos)
+			         FROM (
+			           SELECT wa.key,
+			                  (array_agg(wra.byline ORDER BY (wra.record_id = p.id) DESC, wra.position))[1] AS name,
+			                  wa.kind,
+			                  bool_or(wra.record_id = p.id) AS is_primary,
+			                  min(wra.position) AS min_pos
+			           FROM work_members m2
+			           JOIN open_index.records mr2 ON mr2.id = m2.record_id AND NOT mr2.gone
+			           JOIN open_index.record_authors wra ON wra.record_id = mr2.id
+			           JOIN open_index.authors wa ON wa.id = wra.author_id
+			           WHERE m2.work_id = aw.work_id
+			           GROUP BY wa.id, wa.key, wa.kind
+			         ) dedup_authors) AS work_authors
+			 FROM authored_raw aw
+			 JOIN primary_rec p ON p.work_id = aw.work_id
+			 JOIN work_meta wm ON wm.work_id = aw.work_id
+			 WHERE wm.is_ai_work
+			    OR EXISTS (
+			      SELECT 1
+			      FROM work_members m3
+			      JOIN open_index.citations c ON c.cited_id = m3.record_id
+			      LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
+			      WHERE m3.work_id = aw.work_id
+			        AND c.eligible
+			        AND c.citing_source = ANY($2)
+			        AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> aw.work_id
+			    )
+			 ORDER BY p.published DESC NULLS LAST, p.id`,
 			[entity.id, AI_CITATIONS_SOURCES],
 		).then((r) => r.rows),
 		d.query<WorkCitationRow>(
-			`WITH author_works AS (
-			   SELECT ra.record_id
+			`WITH author_work_ids AS (
+			   SELECT DISTINCT coalesce(wr.work_id, r.id) AS work_id
 			   FROM open_index.record_authors ra
-			   JOIN open_index.records r ON r.id = ra.record_id
-			   WHERE ra.author_id = $2 AND NOT r.gone
+			   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
+			   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
+			   WHERE ra.author_id = $2
 			 ),
-			 ${aiCitationsCte('$1', 'c.cited_id IN (SELECT record_id FROM author_works)')}
-			 SELECT ai.cited_id AS id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM') AS month, count(*)::int AS n
+			 author_work_members AS (
+			   SELECT w.work_id, w.work_id AS record_id FROM author_work_ids w
+			   UNION
+			   SELECT w.work_id, wr.record_id
+			   FROM author_work_ids w
+			   JOIN open_index.work_records wr ON wr.work_id = w.work_id
+			 ),
+			 ai_citations AS (
+			   SELECT DISTINCT ON (m.work_id, coalesce(cwr.work_id, c.citing_id, c.citing_key))
+			          m.work_id,
+			          coalesce(cwr.work_id, c.citing_id, c.citing_key) AS citing_key,
+			          c.citing_source,
+			          coalesce(c.cited_at, citing.published) AS cited_at
+			   FROM author_work_members m
+			   JOIN open_index.citations c ON c.cited_id = m.record_id
+			   LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
+			   LEFT JOIN open_index.records citing ON citing.id = c.citing_id
+			   WHERE c.eligible
+			     AND c.citing_source = ANY($1)
+			     AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> m.work_id
+			   ORDER BY m.work_id, coalesce(cwr.work_id, c.citing_id, c.citing_key),
+			            (c.citing_id = coalesce(cwr.work_id, c.citing_id, c.citing_key)) DESC NULLS LAST,
+			            (c.relation = 'cites') DESC,
+			            coalesce(c.cited_at, citing.published) DESC NULLS LAST
+			 )
+			 SELECT ai.work_id AS id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM') AS month, count(*)::int AS n
 			 FROM ai_citations ai
-			 GROUP BY ai.cited_id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')`,
+			 GROUP BY ai.work_id, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')`,
 			[AI_CITATIONS_SOURCES, entity.id],
 		).then((r) => r.rows),
 		isOrg
 			? d.query<OutgoingSummaryRow>(
-				`WITH author_works AS (
-				   SELECT ra.record_id
+				`WITH author_work_ids AS (
+				   SELECT DISTINCT coalesce(wr.work_id, r.id) AS work_id
 				   FROM open_index.record_authors ra
-				   JOIN open_index.records r ON r.id = ra.record_id
-				   WHERE ra.author_id = $1 AND NOT r.gone
+				   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
+				   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
+				   WHERE ra.author_id = $1
+				 ),
+				 author_work_members AS (
+				   SELECT w.work_id, w.work_id AS record_id FROM author_work_ids w
+				   UNION
+				   SELECT w.work_id, wr.record_id
+				   FROM author_work_ids w
+				   JOIN open_index.work_records wr ON wr.work_id = w.work_id
 				 ),
 				 outgoing AS (
-				   SELECT DISTINCT c.citing_key, c.cited_id
-				   FROM open_index.citations c
-				   JOIN author_works w ON w.record_id = c.citing_id
-				   JOIN open_index.records cited ON cited.id = c.cited_id
-				   WHERE c.eligible AND NOT cited.gone
+				   SELECT DISTINCT m.work_id AS citing_work_id, coalesce(twr.work_id, c.cited_id) AS cited_work_id
+				   FROM author_work_members m
+				   JOIN open_index.citations c ON c.citing_id = m.record_id
+				   JOIN open_index.records cited ON cited.id = c.cited_id AND NOT cited.gone
+				   LEFT JOIN open_index.work_records twr ON twr.record_id = c.cited_id
+				   WHERE c.eligible
+				     AND coalesce(twr.work_id, c.cited_id) <> m.work_id
 				 ),
-				 per_author AS (
-				   SELECT a.key, a.kind, a.name,
-				          count(*)::int AS citations,
-				          count(DISTINCT o.cited_id)::int AS works
-				   FROM outgoing o
-				   JOIN open_index.record_authors ra ON ra.record_id = o.cited_id
+				 cited_work_ids AS (
+				   SELECT DISTINCT cited_work_id AS work_id FROM outgoing
+				 ),
+				 cited_work_members AS (
+				   SELECT cw.work_id, cw.work_id AS record_id FROM cited_work_ids cw
+				   UNION
+				   SELECT cw.work_id, wr.record_id
+				   FROM cited_work_ids cw
+				   JOIN open_index.work_records wr ON wr.work_id = cw.work_id
+				 ),
+				 cited_work_authors AS (
+				   SELECT DISTINCT ON (ra.author_id, cwm.work_id)
+				          cwm.work_id, a.id AS author_id, a.key, a.kind, a.name
+				   FROM cited_work_members cwm
+				   JOIN open_index.records r ON r.id = cwm.record_id AND NOT r.gone
+				   JOIN open_index.record_authors ra ON ra.record_id = r.id
 				   JOIN open_index.authors a ON a.id = ra.author_id
 				   WHERE a.kind <> 'unknown'
-				   GROUP BY a.id, a.key, a.kind, a.name
+				   ORDER BY ra.author_id, cwm.work_id, (r.id = cwm.work_id) DESC, ra.position
+				 ),
+				 per_author AS (
+				   SELECT cwa.key, cwa.kind, cwa.name,
+				          count(*)::int AS citations,
+				          count(DISTINCT o.cited_work_id)::int AS works
+				   FROM outgoing o
+				   JOIN cited_work_authors cwa ON cwa.work_id = o.cited_work_id
+				   GROUP BY cwa.author_id, cwa.key, cwa.kind, cwa.name
 				 )
 				 SELECT (SELECT count(*)::int FROM outgoing) AS references,
 				        (SELECT count(*)::int FROM per_author) AS cited_author_count,
@@ -386,15 +527,21 @@ export async function authorProfileWithSources(
 	const allCitingSources: Record<string, number> = {};
 	for (const row of citationRows) addCount(allCitingSources, row.citing_source, Number(row.n));
 
-	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[]; isAiWork: boolean };
+	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[]; isAiWork: boolean; memberSources: string[] };
 	const worksById = new Map<string, WorkBucket>();
 	for (const row of workRows) {
+		const primaryAuthors = Array.isArray(row.primary_authors) ? row.primary_authors : [];
 		const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
-		const sameAs = Array.isArray(row.same_as) ? row.same_as.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
-		worksById.set(row.id, {
+		const displayAuthors = primaryAuthors.length ? primaryAuthors : workAuthors;
+		const sameAsRaw = [
+			...(Array.isArray(row.same_as) ? row.same_as : []),
+			...(Array.isArray(row.companion_ids) ? row.companion_ids : []),
+		].filter((x): x is string => typeof x === 'string' && Boolean(x) && x !== row.id);
+		const sameAs = [...new Set(sameAsRaw)];
+		worksById.set(row.work_id, {
 			id: row.id,
 			title: row.title,
-			authors: workAuthors.map((a) => a.name),
+			authors: displayAuthors.map((a) => a.name),
 			url: row.url,
 			source: row.source,
 			subject: row.subject,
@@ -406,7 +553,8 @@ export async function authorProfileWithSources(
 			monthly: {},
 			authorName: row.author_name,
 			personAuthors: workAuthors.filter((a) => a.kind === 'person'),
-			isAiWork: isAiResearchWork(row.source, row.origin),
+			isAiWork: Boolean(row.is_ai_work),
+			memberSources: Array.isArray(row.member_sources) ? row.member_sources : [row.source],
 		});
 	}
 
@@ -460,7 +608,7 @@ export async function authorProfileWithSources(
 	}
 
 	const visibleWorks = (source ? citedWorks : allWorks)
-		.map(({ authorName: _, personAuthors: __, isAiWork: ___, ...work }) => work)
+		.map(({ authorName: _, personAuthors: __, isAiWork: ___, memberSources: ____, ...work }) => work)
 		.sort((a, b) => b.citations - a.citations || b.published.localeCompare(a.published) || a.title.localeCompare(b.title));
 	const citations = citedWorks.reduce((sum, work) => sum + work.citations, 0);
 
@@ -483,7 +631,7 @@ export async function authorProfileWithSources(
 			name: pickPreferredName(coauthorNames.get(coKey) ?? new Map(), coKey),
 			works: count,
 		})).sort((a, b) => b.works - a.works || a.name.localeCompare(b.name)),
-		sources: isOrg ? [...new Set(allWorks.map((work) => work.source))].sort() : [],
+		sources: isOrg ? [...new Set(allWorks.flatMap((work) => work.memberSources))].sort() : [],
 		references: Number(outgoing?.references ?? 0),
 		citedAuthorCount: Number(outgoing?.cited_author_count ?? 0),
 		citedAuthors: (outgoing?.cited_authors ?? []).map((author) => ({

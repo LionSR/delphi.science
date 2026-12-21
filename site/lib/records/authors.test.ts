@@ -5,6 +5,7 @@ import {
 	authorCitationSources, authorDirectory, authorKey, authorProfile, authorProfileWithSources,
 	hIndex, parseAuthorNames, recordAuthorLinks,
 } from './authors.ts';
+import { sitemapAuthors } from './sitemap.ts';
 import { load, type Item } from './load.ts';
 import { emptyDb, migratedDb, migrations } from '#lib/testing.ts';
 
@@ -271,5 +272,96 @@ describe('author citation profiles', () => {
 		assert.deepEqual(hexagon.yearly, { 2026: 1 });
 		assert.deepEqual(hexagon.monthly, { '2026-12': 1 });
 		assert.equal(await authorProfile(db, 'alan-turing', 'hexagon'), null);
+	});
+
+	test('deduplicates multi-representation works across directory, profile, outgoing refs, and sitemap', async () => {
+		const wdb = await migratedDb();
+		try {
+			await load(wdb, [
+				{ id: 'arxiv/2607.09632', source: 'arxiv', title: 'Lean-QIT: Formal Quantum Information Theory', authors: ['Xin Wang', 'Chengkai Zhu'], url: 'https://arxiv.org/abs/2607.09632', published: '2026-07-10', category: 'research' },
+				{ id: 'github/QuAIR__Lean-QIT', source: 'github', title: 'Lean-QIT', authors: ['Xin Wang', 'Chengkai Zhu'], url: 'https://github.com/QuAIR/Lean-QIT', published: '2026-07-01', category: 'library' },
+				{ id: 'arxiv/2610.30216', source: 'arxiv', title: 'Lean-QuantumAlg: Quantum Algorithms in Lean', authors: ['Xin Wang'], url: 'https://arxiv.org/abs/2610.30216', published: '2026-10-20', category: 'research' },
+				{ id: 'github/QudeLeap__Lean-QuantumAlg', source: 'github', title: 'QuantumAlg', authors: ['QudeLeap'], url: 'https://github.com/QudeLeap/Lean-QuantumAlg', published: '2026-10-15', category: 'library' },
+				{ id: 'arxiv/2601.99999', source: 'arxiv', title: 'Solo Self-Cited Work', authors: ['Jane Solo'], url: 'https://arxiv.org/abs/2601.99999', published: '2026-01-01', category: 'research' },
+				{ id: 'github/solo__work', source: 'github', title: 'Solo Work Repo', authors: ['Jane Solo'], url: 'https://github.com/solo/work', published: '2026-01-02', category: 'library' },
+				{ id: 'github/Timeroot__Lean-QuantumInfo', source: 'github', title: 'Lean-QuantumInfo', authors: ['Timeroot'], url: 'https://github.com/Timeroot/Lean-QuantumInfo', published: '2026-08-01', category: 'library' },
+				{ id: 'hexagon/2612.01016', source: 'hexagon', title: 'Hexagon Citing Paper', authors: ['Hex Author'], url: 'https://hexagonmath.org/abs/2612.01016', published: '2026-12-01', category: 'research', origin: 'ai-generated' },
+				{ id: 'palomar/PALOMAR-2026-10-13-000001', source: 'palomar', title: 'Palomar Citing Entry', authors: ['Pal Author'], url: 'https://palomar-registry.org/entry.html?id=PALOMAR-2026-10-13-000001', published: '2026-10-13', category: 'research' },
+				{ id: 'github/competemath__tengoku', source: 'github', title: 'Tengoku', authors: ['CompeteMath'], url: 'https://github.com/competemath/tengoku', published: '2026-11-01', category: 'library' },
+			]);
+			await wdb.query(
+				`INSERT INTO open_index.works (id, title) VALUES
+				   ('arxiv/2607.09632', 'Lean-QIT: Formal Quantum Information Theory'),
+				   ('arxiv/2610.30216', 'Lean-QuantumAlg: Quantum Algorithms in Lean'),
+				   ('arxiv/2601.99999', 'Solo Self-Cited Work')`,
+			);
+			await wdb.query(
+				`INSERT INTO open_index.work_records (work_id, record_id, relation) VALUES
+				   ('arxiv/2607.09632', 'arxiv/2607.09632', 'primary'),
+				   ('arxiv/2607.09632', 'github/QuAIR__Lean-QIT', 'code'),
+				   ('arxiv/2610.30216', 'arxiv/2610.30216', 'primary'),
+				   ('arxiv/2610.30216', 'github/QudeLeap__Lean-QuantumAlg', 'code'),
+				   ('arxiv/2601.99999', 'arxiv/2601.99999', 'primary'),
+				   ('arxiv/2601.99999', 'github/solo__work', 'code')`,
+			);
+			await wdb.query(
+				`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, extractor, cited_at) VALUES
+				   -- Intra-work self-citations (MUST be ignored everywhere)
+				   ('github/QuAIR__Lean-QIT', 'github/QuAIR__Lean-QIT', 'github', 'arxiv/2607.09632', 'cites', true, true, 'readme_url', '2026-07-10'),
+				   ('github/QudeLeap__Lean-QuantumAlg', 'github/QudeLeap__Lean-QuantumAlg', 'github', 'arxiv/2610.30216', 'cites', false, true, 'readme_url', '2026-10-20'),
+				   ('github/solo__work', 'github/solo__work', 'github', 'arxiv/2601.99999', 'cites', true, true, 'readme_url', '2026-01-02'),
+				   -- Same citing repo citing BOTH paper and companion repo of Lean-QIT (MUST count once)
+				   ('github/Timeroot__Lean-QuantumInfo', 'github/Timeroot__Lean-QuantumInfo', 'github', 'arxiv/2607.09632', 'cites', false, true, 'readme_url', '2026-08-01'),
+				   ('github/Timeroot__Lean-QuantumInfo', 'github/Timeroot__Lean-QuantumInfo', 'github', 'github/QuAIR__Lean-QIT', 'cites', false, true, 'readme_url', '2026-08-01'),
+				   -- Paper-only and repo-only citers of Lean-QIT
+				   ('hexagon/2612.01016', 'hexagon/2612.01016', 'hexagon', 'arxiv/2607.09632', 'cites', false, true, 'hexagon_api', '2026-12-01'),
+				   ('palomar/PALOMAR-2026-10-13-000001', 'palomar/PALOMAR-2026-10-13-000001', 'palomar', 'github/QuAIR__Lean-QIT', 'uses', false, true, 'palomar_api', '2026-10-13'),
+				   -- Citer of org-authored companion repo credits the canonical work (and its paper author Xin Wang)
+				   ('github/competemath__tengoku', 'github/competemath__tengoku', 'github', 'github/QudeLeap__Lean-QuantumAlg', 'adapts', false, true, 'gh_notice', '2026-11-01')`,
+			);
+
+			const xin = await authorProfile(wdb, 'xin-wang');
+			assert.ok(xin);
+			assert.equal(xin.workCount, 2);
+			assert.equal(xin.aiWorks, 2);
+			assert.equal(xin.citations, 4);
+			assert.equal(xin.hIndex, 1);
+			assert.deepEqual(xin.citingSources, { github: 2, hexagon: 1, palomar: 1 });
+			assert.deepEqual(xin.works.map((w) => [w.id, w.citations, w.sameAs]), [
+				['arxiv/2607.09632', 3, ['github/QuAIR__Lean-QIT']],
+				['arxiv/2610.30216', 1, ['github/QudeLeap__Lean-QuantumAlg']],
+			]);
+			// Primary byline stays clean (does not leak org name from companion repo).
+			assert.deepEqual(xin.works[1].authors, ['Xin Wang']);
+			// Co-author work count is deduplicated to 1 work, not 2.
+			assert.deepEqual(xin.coauthors, [{ key: 'chengkai-zhu', name: 'Chengkai Zhu', works: 1 }]);
+
+			// Org profile for QudeLeap sees unified work, 1 citation, and 0 outgoing refs (intra-work edge dropped).
+			const qudeleap = await authorProfile(wdb, 'qudeleap');
+			assert.ok(qudeleap);
+			assert.equal(qudeleap.workCount, 1);
+			assert.equal(qudeleap.aiWorks, 1);
+			assert.equal(qudeleap.citations, 1);
+			assert.equal(qudeleap.references, 0);
+
+			// Directory matches profile on every field.
+			const dir = await authorDirectory(wdb, { sort: 'citations' });
+			const xinSummary = dir.profiles.find((p) => p.key === 'xin-wang');
+			assert.ok(xinSummary);
+			assert.equal(xinSummary.citations, xin.citations);
+			assert.equal(xinSummary.workCount, xin.workCount);
+			assert.equal(xinSummary.aiWorks, xin.aiWorks);
+			assert.equal(xinSummary.hIndex, xin.hIndex);
+			assert.deepEqual(xinSummary.citingSources, xin.citingSources);
+
+			// Person with only an intra-work self-citation is excluded from profile, directory, and sitemap (zero 404s).
+			assert.equal(await authorProfile(wdb, 'jane-solo'), null);
+			assert.equal(dir.profiles.some((p) => p.key === 'jane-solo'), false);
+			const sitemapUrls = (await sitemapAuthors(wdb, 'https://delphi.science')).map((u) => u.loc);
+			assert.ok(sitemapUrls.includes('https://delphi.science/authors/xin-wang'));
+			assert.equal(sitemapUrls.includes('https://delphi.science/authors/jane-solo'), false);
+		} finally {
+			await wdb.close();
+		}
 	});
 });

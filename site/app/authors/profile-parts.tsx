@@ -73,6 +73,8 @@ function shortSameAs(sid: string): string {
 	if (sid.startsWith('hexagon/')) return `Hexagon ${sid.slice(8)}`;
 	if (sid.startsWith('palomar/')) return 'Palomar';
 	if (sid.startsWith('zenodo/')) return `Zenodo ${sid.slice(7)}`;
+	if (sid.startsWith('github/')) return `GitHub: ${sid.slice(7).replace('__', '/')}`;
+	if (sid.startsWith('lean/')) return `Lean: ${sid.slice(5).replaceAll('__', '/')}`;
 	return sid;
 }
 

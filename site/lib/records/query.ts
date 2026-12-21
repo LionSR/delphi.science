@@ -205,13 +205,19 @@ export class Compiler {
 		const val = rawValue.trim();
 		const low = val.toLowerCase();
 		if (field === 'cites') {
-			if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id = r.id AND c.cited_id = ${this.p(val)} AND c.eligible)`;
+			if (val.includes('/')) {
+				const p = this.p(val);
+				return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id IN (SELECT open_index.work_member_ids(r.id)) AND c.cited_id IN (SELECT open_index.work_member_ids(${p})) AND open_index.canonical_work_id(r.id) <> open_index.canonical_work_id(${p}) AND c.eligible)`;
+			}
 			if (low === 'ai') {
 				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND (t.source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}) OR t.origin = 'ai-generated'))`;
 			}
 			return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND t.source = ${this.p(low)})`;
 		}
-		if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.citing_key = ${this.p(val)} AND c.eligible)`;
+		if (val.includes('/')) {
+			const p = this.p(val);
+			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id IN (SELECT open_index.work_member_ids(r.id)) AND coalesce(c.citing_id, c.citing_key) IN (SELECT open_index.work_member_ids(${p})) AND open_index.canonical_work_id(r.id) <> open_index.canonical_work_id(${p}) AND c.eligible)`;
+		}
 		if (low === 'ai') {
 			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}))`;
 		}
@@ -337,8 +343,14 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	if (fields !== 'compact' && fields !== 'full') throw new QueryError(`unknown fields ${JSON.stringify(fields)}`, 'Use fields=compact (default) or fields=full.');
 	const served = fields === 'full' ? SERVED : COMPACT_SERVED;
 	const start = pageStart(opts, SEARCH_PAGE);
-	// An empty query lists everything.
-	const { where, params, ranks } = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[] };
+	// An empty query lists everything. When ranking by citations without an explicit source/category/id filter,
+	// collapse secondary work representations so the same underlying work never appears twice in the feed.
+	const compiled = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[] };
+	const dedupCited = sort === 'cited' && !/(?:^|[\s(])(?:source|src|category|id):/i.test(q);
+	const where = dedupCited
+		? `(${compiled.where}) AND NOT EXISTS (SELECT 1 FROM open_index.work_records wr WHERE wr.record_id = r.id AND wr.work_id <> r.id)`
+		: compiled.where;
+	const { params, ranks } = compiled;
 	const n = params.length;
 	let sql: string;
 	const all = [...params];

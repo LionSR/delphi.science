@@ -64,6 +64,7 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	discrepancy: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome = 'discrepancy')", 'has a reported numerical or formal discrepancy'],
 	disproved: [`EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND ${FORMAL_DISPROOF_SQL})`, 'has a Lean disproof'],
 	prove2me: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.metrics->>'platform' = 'prove2me' AND rep.outcome = 'reproduced')", 'formally proved in Lean 4 on Prove2Me'],
+	experimental: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.kind = 'experimental')", 'has an experimental realization'],
 };
 export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
 export const TIME_SPANS = [
@@ -101,8 +102,8 @@ export const SEARCH_PAGE = pageSize('Results', 100, 20);
 // The query language as the docs describe it (OpenAPI, /api/v1, /llms.txt, MCP).
 const IS: Record<string, string> = Object.fromEntries(Object.entries(IS_FLAGS).map(([k, [, meaning]]) => [k, meaning]));
 export const QUERY_FIELDS: Record<string, string> = {
-	'ti au abs all': 'title, author, abstract, or all text',
-	cat: 'subject/division (cat:math, cat:quant-ph)',
+	'ti au abs all': 'title, author, abstract, all',
+	cat: 'subject/division (cat:math)',
 	'source category origin family id': 'exact fields (source:arxiv)',
 	model: 'AI lab/version (model:openai, model:gpt-6)',
 	'cites cited_by': 'citations by id, source, or ai',

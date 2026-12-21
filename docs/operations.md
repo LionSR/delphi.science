@@ -99,6 +99,9 @@ python3 indexer/repo_citations.py suggest-repos [--min-cites 5]           # list
 python3 indexer/repo_citations.py zenodo-citers [--ids arxiv/2611.11049] [--dry-run]  # Zenodo citers of the formalization and gap class
 python3 indexer/data_links.py extract 2609.19282                       # inspect author-linked data/code repositories
 python3 indexer/data_links.py sync [--all-indexed --days 2 | --since 2026-01-01 | --ids arxiv/2609.19282] [--dry-run]
+python3 indexer/experiment_links.py extract 2309.10552                 # inspect experimental realizations in arXiv HTML
+python3 indexer/experiment_links.py sync-curated [--dry-run]           # sync curated theory-to-experiment links
+python3 indexer/experiment_links.py sync [--days 14 | --since 2026-01-01] [--index-targets] [--dry-run]
 python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--skip-checked] [--days 14] [--fetch-readmes] [--workers 6] [--dry-run]  # 3-state AI disclosures across non-arXiv registries
 python3 indexer/ai_acknowledgements.py crawl-arxiv [--since 2026-01-01] [--until 2026-08-01] [--mode all|positive|no-ai] [--cohort formalized|discussed|ai-authors] [--division math] [--skip-existing]  # bisected INSPIRE/arXiv-comment/PDF or cohort AI disclosures
 python3 indexer/ai_acknowledgements.py resync-cached [--workers 8] [--refresh]  # re-parse cached arXiv full text into 3-state AI disclosures

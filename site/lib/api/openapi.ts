@@ -118,7 +118,7 @@ const core = {
 				parameters: [
 					{ name: 'kind', in: 'query', schema: { type: 'string', enum: ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] }, description: 'Filter missions by kind.' },
 					{ name: 'outcome', in: 'query', schema: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] }, description: 'Filter reproduction and verification reports by outcome (e.g. discrepancy, reproduced, partial).' },
-					{ name: 'verification', in: 'query', schema: { type: 'string', enum: ['formal', 'numerical'] }, description: 'Filter reports by verification mode (formal Lean proofs/disproofs vs numerical reproductions).' },
+					{ name: 'verification', in: 'query', schema: { type: 'string', enum: ['formal', 'numerical', 'experimental'] }, description: 'Filter reports by verification mode (formal Lean proofs/disproofs, numerical reproductions, or experimental realizations).' },
 					{ name: 'library', in: 'query', schema: { type: 'string' }, description: 'Filter reproductions to a specific library record ID or external verification platform slug (e.g. prove2me).' },
 					{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, description: 'Maximum reproduction rows returned.' },
 				],
@@ -529,7 +529,7 @@ const core = {
 				counts: { type: 'object', required: ['missions', 'open_tasks', 'reproductions', 'discrepancies'], properties: {
 					missions: { type: 'integer' }, open_tasks: { type: 'integer' },
 					reproductions: { type: 'integer' }, discrepancies: { type: 'integer' },
-					formal: { type: 'integer' }, disproved: { type: 'integer' },
+					formal: { type: 'integer' }, experimental: { type: 'integer' }, disproved: { type: 'integer' },
 				} },
 			} },
 			CitationRef: { type: 'object', properties: {
@@ -539,7 +539,12 @@ const core = {
 			} },
 			ReproductionEntry: { type: 'object', properties: {
 				source_record_id: { type: 'string' }, library_id: { type: 'string' },
-				kind: { type: 'string', enum: ['numerical', 'formal'] }, platform: { type: 'string' },
+				kind: { type: 'string', enum: ['numerical', 'formal', 'experimental'] }, platform: { type: 'string' },
+				device: { type: 'string' },
+				scale: { type: 'object', required: ['count', 'unit'], properties: { count: { type: 'integer' }, unit: { type: 'string' } } },
+				hardware: { type: 'string' }, system: { type: 'string' },
+				scope: { type: 'string', enum: ['full', 'subroutine', 'proof-of-principle', 'benchmark'] },
+				venue: { type: 'string' }, section: { type: 'string' },
 				toolchain: { type: 'string' }, disproved: { type: 'boolean' },
 				artifact_url: { type: 'string' },
 				coverage: { type: 'string' }, outcome: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] },

@@ -30,7 +30,7 @@ export {
 	type RecordMeta,
 };
 
-export const CITATION_RELATIONS = ['cites', 'formalizes', 'adapts', 'extends', 'uses', 'reproduces', 'background'] as const;
+export const CITATION_RELATIONS = ['cites', 'formalizes', 'implements', 'adapts', 'extends', 'uses', 'reproduces', 'background'] as const;
 export type CitationRelation = (typeof CITATION_RELATIONS)[number];
 
 export const REPRODUCTION_OUTCOMES = ['reproduced', 'partial', 'discrepancy', 'failed'] as const;

@@ -7,7 +7,7 @@
 // paths answer as paths that name nothing.
 import { compact, get, getWithCitations, search, SORTS, type RecordWithCitations, type SearchOptions } from '#lib/records/query.ts';
 import { citationsOf, externalCitingLabel, type ReproductionReport } from '#lib/records/citations.ts';
-import { discrepancyEntries, formalVerificationInfo, isFormalDisproof, listMissions, scoreCode, type MissionKind } from '#lib/records/missions.ts';
+import { discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof, listMissions, scoreCode, type MissionKind } from '#lib/records/missions.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
 import { NotFoundError, QueryError } from '#lib/errors.ts';
@@ -194,16 +194,20 @@ async function getMembers(db: Db, id: string, who: Caller, login?: string) {
 
 function formatReproductionRow(r: ReproductionReport, includeTarget: boolean): string {
 	const formal = formalVerificationInfo(r);
+	const exp = experimentalRealizationInfo(r);
 	const disproved = isFormalDisproof(r);
 	const outcome = formal
 		? (disproved ? 'disproved' : r.outcome === 'reproduced' ? 'proved' : r.outcome)
-		: r.outcome;
+		: exp
+			? (r.outcome === 'reproduced' ? 'realized' : `exp-${r.outcome}`)
+			: r.outcome;
 	const status = r.verified ? (formal ? 'lean-checked' : 'verified') : 'unverified';
-	const source = r.library_id ?? r.source_record_id ?? formal?.platformLabel ?? '-';
+	const source = r.library_id ?? r.source_record_id ?? formal?.platformLabel ?? exp?.platformLabel ?? '-';
 	const compute = [
 		r.compute,
 		r.runtime,
 		formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` (${formal.mathlibRev.slice(0, 7)})` : ''}` : '',
+		exp?.hardware && !r.compute.includes(exp.hardware) ? exp.hardware : '',
 	].filter(Boolean).join(' / ') || '-';
 	const entries = discrepancyEntries(r);
 	const discText = entries.length
@@ -218,18 +222,26 @@ function formatReproductionRow(r: ReproductionReport, includeTarget: boolean): s
 		: tabbed(outcome, status, source, r.coverage || '-', compute, discText, r.artifact_url || '-');
 }
 
-async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reproductions' | 'formal'; missionKind?: MissionKind }) {
-	if (opts.view === 'discrepancies' || opts.view === 'reproductions' || opts.view === 'formal') {
+async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reproductions' | 'formal' | 'experimental'; missionKind?: MissionKind }) {
+	if (opts.view === 'discrepancies' || opts.view === 'reproductions' || opts.view === 'formal' || opts.view === 'experimental') {
 		const outcome = opts.view === 'discrepancies' ? 'discrepancy' : undefined;
-		const verification = opts.view === 'formal' ? 'formal' : undefined;
+		const verification = opts.view === 'formal' ? 'formal' : opts.view === 'experimental' ? 'experimental' : undefined;
 		const data = await listMissions(db, { outcome, verification, limit: 100 });
 		const rows = data.reproductions.map((r) => formatReproductionRow(r, true));
 		const total = opts.view === 'discrepancies'
 			? data.counts.discrepancies
 			: opts.view === 'formal'
 				? data.counts.formal
-				: data.counts.reproductions;
-		const label = opts.view === 'discrepancies' ? 'Discrepancies' : opts.view === 'formal' ? 'Formal verifications' : 'Reproductions';
+				: opts.view === 'experimental'
+					? data.counts.experimental
+					: data.counts.reproductions;
+		const label = opts.view === 'discrepancies'
+			? 'Discrepancies'
+			: opts.view === 'formal'
+				? 'Formal verifications'
+				: opts.view === 'experimental'
+					? 'Experimental realizations'
+					: 'Reproductions';
 		const header = `${label} (${data.reproductions.length} of ${total} total): target\toutcome\tstatus\tsource\tcoverage\tcompute\tdiscrepancy\tartifact`;
 		return {
 			id: `missions/${opts.view}`,
@@ -238,8 +250,10 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 				? 'Numerical and formal discrepancies'
 				: opts.view === 'formal'
 					? 'Formal Lean verification reports'
-					: 'Reproduction and verification reports',
-			page: `${SITE}/missions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : ''}#reports`,
+					: opts.view === 'experimental'
+						? 'Experimental realizations of theory proposals'
+						: 'Reproduction and verification reports',
+			page: `${SITE}/missions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : opts.view === 'experimental' ? '?verification=experimental' : ''}#reports`,
 			body: rows.length
 				? `${header}\n${rows.join('\n')}`
 				: 'No matching reproduction or verification reports recorded yet.',
@@ -252,6 +266,7 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 		`Reproductions: ${data.counts.reproductions}`,
 		`Discrepancies: ${data.counts.discrepancies}`,
 		...(data.counts.formal > 0 ? [`Formal: ${data.counts.formal}`] : []),
+		...(data.counts.experimental > 0 ? [`Experimental: ${data.counts.experimental}`] : []),
 		...(data.counts.disproved > 0 ? [`Disproved: ${data.counts.disproved}`] : []),
 	];
 	const sections: string[] = [summaryParts.join(' | ')];
@@ -273,7 +288,7 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 		}
 		sections.push(lines.join('\n'));
 	}
-	sections.push('Next: get missions/discrepancies for reported discrepancies, get missions/formal for Lean verification reports, search is:mission / is:reproduced / is:discrepancy / is:disproved, or post <record-id>/citations to submit a verified reproduction or citation.');
+	sections.push('Next: get missions/discrepancies for reported discrepancies, get missions/formal for Lean verification reports, get missions/experimental for experimental realizations, search is:mission / is:reproduced / is:experimental / is:discrepancy / is:disproved, or post <record-id>/citations to submit a verified reproduction or citation.');
 	return {
 		id: opts.missionKind ? `missions/${opts.missionKind}` : 'missions',
 		kind: 'missions',

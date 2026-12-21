@@ -1,6 +1,6 @@
 // Incoming/outgoing citations, bucket breakdowns, OpenAlex external counts, pending proposals, and structured reproductions.
 import type { Db } from '#lib/db.ts';
-import { discrepancyEntries, formalVerificationInfo, isFormalDisproof } from './missions.ts';
+import { discrepancyEntries, isFormalDisproof, verificationOf } from './missions.ts';
 
 export type CitationBucket = 'scholarly' | 'software' | 'reproduction';
 export type CitationSort = 'important' | 'newest';
@@ -140,14 +140,28 @@ export async function recordCitationFields(db: Db, id: string) {
 	}));
 	const cites_ai = cites.filter((c) => isAiResearchSource(c.source));
 	const reproductions = cits.reproductions.map((r) => {
-		const formal = formalVerificationInfo(r);
+		const detail = verificationOf(r);
 		const disproved = isFormalDisproof(r);
 		const discrepancies = discrepancyEntries(r);
 		return {
 			...(r.source_record_id ? { source_record_id: r.source_record_id } : {}),
 			...(r.library_id ? { library_id: r.library_id } : {}),
-			...(formal ? { kind: 'formal' as const, platform: formal.platform } : {}),
-			...(formal?.toolchain ? { toolchain: formal.toolchain } : {}),
+			...(detail.kind === 'formal' ? {
+				kind: 'formal' as const,
+				platform: detail.info.platform,
+				...(detail.info.toolchain ? { toolchain: detail.info.toolchain } : {}),
+			} : {}),
+			...(detail.kind === 'experimental' ? {
+				kind: 'experimental' as const,
+				platform: detail.info.platform,
+				...(detail.info.device ? { device: detail.info.device } : {}),
+				...(detail.info.scale ? { scale: detail.info.scale } : {}),
+				...(detail.info.hardware ? { hardware: detail.info.hardware } : {}),
+				...(detail.info.system ? { system: detail.info.system } : {}),
+				...(detail.info.scope ? { scope: detail.info.scope } : {}),
+				...(detail.info.venue ? { venue: detail.info.venue } : {}),
+				...(detail.info.section ? { section: detail.info.section } : {}),
+			} : {}),
 			...(disproved ? { disproved: true } : {}),
 			artifact_url: r.artifact_url,
 			coverage: r.coverage,

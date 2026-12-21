@@ -11,8 +11,21 @@ const BARE_ARXIV_RE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)
 export const MISSION_KINDS = ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] as const;
 export type MissionKind = (typeof MISSION_KINDS)[number];
 
-export const VERIFICATION_MODES = ['formal', 'numerical'] as const;
+export const VERIFICATION_MODES = ['formal', 'numerical', 'experimental'] as const;
 export type VerificationMode = (typeof VERIFICATION_MODES)[number];
+
+export const EXPERIMENTAL_PLATFORMS = [
+	'trapped-ion', 'superconducting', 'neutral-atom', 'optical-lattice',
+	'photonic', 'nv-center', 'nmr', 'spin-qubit', 'other',
+] as const;
+export type ExperimentalPlatform = (typeof EXPERIMENTAL_PLATFORMS)[number];
+const EXPERIMENTAL_PLATFORM_SET = new Set<string>(EXPERIMENTAL_PLATFORMS);
+
+export const EXPERIMENTAL_SCOPES = ['full', 'subroutine', 'proof-of-principle', 'benchmark'] as const;
+export type ExperimentalScope = (typeof EXPERIMENTAL_SCOPES)[number];
+const EXPERIMENTAL_SCOPE_SET = new Set<string>(EXPERIMENTAL_SCOPES);
+
+export type ExperimentalScale = { count: number; unit: string };
 
 /** Shared SQL predicate for a machine-checked formal Lean disproof on table alias `rep`. */
 export const FORMAL_DISPROOF_SQL = `(rep.metrics->>'kind' = 'formal' AND (
@@ -55,7 +68,7 @@ export type ReproductionLibrary = {
 	id: string;
 	label: string;
 	outcomes: ReproductionReport['outcome'][];
-	kind?: 'formal' | 'numerical';
+	kind?: 'formal' | 'numerical' | 'experimental';
 	unverified?: boolean;
 	maxSeverity?: number;
 	maxConfidence?: number;
@@ -69,6 +82,7 @@ export type ReproductionSummary = {
 	failed: number;
 	verified: number;
 	formalDisproved?: number;
+	experimental?: number;
 	unconfirmed?: number;
 	numerical?: Partial<Record<ReproductionReport['outcome'], number>>;
 	numericalUnconfirmed?: number;
@@ -77,6 +91,28 @@ export type ReproductionSummary = {
 	outcomeScores?: Partial<Record<ReproductionReport['outcome'], { severity?: number; confidence?: number }>>;
 	libraries?: ReproductionLibrary[];
 };
+
+export type ExperimentalRealizationInfo = {
+	platform: ExperimentalPlatform;
+	platformLabel: string;
+	experimentLabel?: string;
+	device?: string;
+	scale?: ExperimentalScale;
+	hardware?: string;
+	system?: string;
+	scope?: ExperimentalScope;
+	venue?: string;
+	section?: string;
+	artifactLabel?: string;
+	quote?: string;
+	status?: string;
+};
+
+/** Discriminated verification detail for a reproduction row (formal Lean proof, experimental realization, or numerical). */
+export type VerificationDetail =
+	| { kind: 'formal'; info: FormalVerificationInfo }
+	| { kind: 'experimental'; info: ExperimentalRealizationInfo }
+	| { kind: 'numerical' };
 
 export type FormalVerificationInfo = {
 	platform: string;
@@ -143,6 +179,51 @@ export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' |
 		...(typeof m.toolchain === 'string' && m.toolchain.trim() ? { toolchain: m.toolchain.trim() } : {}),
 		...(typeof m.mathlib_rev === 'string' && m.mathlib_rev.trim() ? { mathlibRev: m.mathlib_rev.trim() } : {}),
 	};
+}
+
+/** Extracts structured experimental-realization metadata from a report's metrics JSON. */
+export function experimentalRealizationInfo(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url'>): ExperimentalRealizationInfo | null {
+	const m = rep.metrics as Record<string, unknown> | null | undefined;
+	if (!m || m.kind !== 'experimental') return null;
+	const str = (key: string) => (typeof m[key] === 'string' && m[key].trim() ? m[key].trim() : undefined);
+	const rawPlatform = (str('platform') ?? 'other').toLowerCase();
+	const platform: ExperimentalPlatform = EXPERIMENTAL_PLATFORM_SET.has(rawPlatform)
+		? (rawPlatform as ExperimentalPlatform)
+		: 'other';
+	const platformLabel = str('platform_label') ?? platform;
+	const rawScope = str('scope')?.toLowerCase();
+	const scope = rawScope && EXPERIMENTAL_SCOPE_SET.has(rawScope) ? (rawScope as ExperimentalScope) : undefined;
+	let scale: ExperimentalScale | undefined;
+	if (m.scale && typeof m.scale === 'object') {
+		const sc = m.scale as Record<string, unknown>;
+		const count = typeof sc.count === 'number' && Number.isFinite(sc.count) && sc.count > 0 ? Math.floor(sc.count) : undefined;
+		const unit = typeof sc.unit === 'string' && sc.unit.trim() ? sc.unit.trim() : undefined;
+		if (count !== undefined && unit) scale = { count, unit };
+	}
+	return {
+		platform,
+		platformLabel,
+		...(str('experiment_label') ? { experimentLabel: str('experiment_label') } : {}),
+		...(str('device') ? { device: str('device') } : {}),
+		...(scale ? { scale } : {}),
+		...(str('hardware') ? { hardware: str('hardware') } : {}),
+		...(str('system') ? { system: str('system') } : {}),
+		...(scope ? { scope } : {}),
+		...(str('venue') ? { venue: str('venue') } : {}),
+		...(str('section') ? { section: str('section') } : {}),
+		...(str('artifact_label') ? { artifactLabel: str('artifact_label') } : {}),
+		...(str('quote') ? { quote: str('quote') } : {}),
+		...(str('status') ? { status: str('status') } : {}),
+	};
+}
+
+/** Single discriminated parser for any reproduction report's verification mode and typed metadata. */
+export function verificationOf(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url'>): VerificationDetail {
+	const formal = formalVerificationInfo(rep);
+	if (formal) return { kind: 'formal', info: formal };
+	const exp = experimentalRealizationInfo(rep);
+	if (exp) return { kind: 'experimental', info: exp };
+	return { kind: 'numerical' };
 }
 
 /** True when a formal verification report includes a machine-checked Lean disproof (counterexample). */
@@ -286,19 +367,28 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 	let unconfirmed = 0;
 	for (const x of rows) {
 		const formal = formalVerificationInfo(x);
+		const exp = experimentalRealizationInfo(x);
 		const { severity, confidence } = reproductionScores(x);
 		mergeScorePair(topScore, severity, confidence);
 		const ocScore = byOutcome[x.outcome] ?? (byOutcome[x.outcome] = {});
 		mergeScorePair(ocScore, severity, confidence);
 		if (x.outcome === 'discrepancy' && reproductionPaperStatus(x) === 'unconfirmed') unconfirmed += 1;
-		const lid = x.library_id || x.source_record_id || formal?.platform || '';
+		const lid = x.library_id || x.source_record_id || formal?.platform || exp?.platform || '';
 		if (!lid) continue;
 		let entry = byId.get(lid);
 		if (!entry) {
-			const label = x.library_id || x.source_record_id
-				? shortLibraryLabel(x.library_title || x.source_title, lid)
-				: (formal?.platformLabel ?? lid);
-			entry = { id: lid, label, outcomes: [], ...(formal ? { kind: 'formal' } : {}), ...(!x.verified ? { unverified: true } : {}) };
+			const label = exp
+				? (exp.experimentLabel || exp.platformLabel)
+				: (x.library_id || x.source_record_id)
+					? shortLibraryLabel(x.library_title || x.source_title, lid)
+					: (formal?.platformLabel ?? lid);
+			entry = {
+				id: lid,
+				label,
+				outcomes: [],
+				...(formal ? { kind: 'formal' as const } : exp ? { kind: 'experimental' as const } : {}),
+				...(!x.verified ? { unverified: true } : {}),
+			};
 			byId.set(lid, entry);
 			libraries.push(entry);
 		} else if (x.verified && entry.unverified) {
@@ -308,10 +398,11 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 		mergeScorePair(entry, severity, confidence);
 	}
 	const formalDisproved = rows.filter((x) => isFormalDisproof(x)).length;
+	const experimental = rows.filter((x) => Boolean(experimentalRealizationInfo(x))).length;
 	const numerical: Partial<Record<ReproductionReport['outcome'], number>> = {};
 	let numericalUnconfirmed = 0;
 	for (const x of rows) {
-		if (formalVerificationInfo(x)) continue;
+		if (formalVerificationInfo(x) || experimentalRealizationInfo(x)) continue;
 		numerical[x.outcome] = (numerical[x.outcome] ?? 0) + 1;
 		if (x.outcome === 'discrepancy' && reproductionPaperStatus(x) === 'unconfirmed') numericalUnconfirmed += 1;
 	}
@@ -332,6 +423,7 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 		failed: rows.filter((x) => x.outcome === 'failed').length,
 		verified: rows.filter((x) => x.verified).length,
 		...(formalDisproved > 0 ? { formalDisproved } : {}),
+		...(experimental > 0 ? { experimental } : {}),
 		...(unconfirmed > 0 ? { unconfirmed } : {}),
 		...(Object.keys(numerical).length ? { numerical } : {}),
 		...(numericalUnconfirmed > 0 ? { numericalUnconfirmed } : {}),
@@ -354,7 +446,7 @@ export function shortLibraryLabel(title: string | null | undefined, id: string |
 	return fallback;
 }
 
-export type ReproductionBadgePill = { cls: string; text: string; title: string; formal?: boolean };
+export type ReproductionBadgePill = { cls: string; text: string; title: string; formal?: boolean; experimental?: boolean };
 
 function matchingLibraries(
 	libs: ReproductionLibrary[],
@@ -452,17 +544,46 @@ function numericalBadge(repro: ReproductionSummary, numLibs: ReproductionLibrary
 	return null;
 }
 
-/** Emits unified numerical and/or formal verification pills (side-by-side when a paper has both). */
+function experimentalBadge(expLibs: ReproductionLibrary[]): ReproductionBadgePill | null {
+	if (!expLibs.length) return null;
+	const disc = matchingLibraries(expLibs, 'discrepancy');
+	if (disc.length > 0) {
+		const via = viaLabel(disc);
+		return { cls: 'pill warn', text: `experimental discrepancy${via}`, title: `Experimental discrepancy reported${via ? ` (${via.slice(3)})` : ''}`, experimental: true };
+	}
+	const realized = matchingLibraries(expLibs, 'reproduced');
+	if (realized.length > 0) {
+		const suffix = realized.length === 1 ? ` · ${realized[0].label}` : ` · ${realized[0].label} +${realized.length - 1}`;
+		return { cls: 'pill accent', text: `experiment${suffix}`, title: `Experimentally realized (${realized.map((l) => l.label).join(', ')})`, experimental: true };
+	}
+	const partial = matchingLibraries(expLibs, 'partial');
+	if (partial.length > 0) {
+		const suffix = partial.length === 1 ? ` · ${partial[0].label}` : ` · ${partial[0].label} +${partial.length - 1}`;
+		const allUnverified = partial.every((l) => l.unverified);
+		return {
+			cls: allUnverified ? 'pill muted' : 'pill accent',
+			text: `experiment${suffix}`,
+			title: `${allUnverified ? 'Auto-linked experimental implementation' : 'Partial experimental realization'} (${partial.map((l) => l.label).join(', ')})`,
+			experimental: true,
+		};
+	}
+	return null;
+}
+
+/** Emits unified numerical, formal, and/or experimental verification pills (side-by-side when a paper has multiple). */
 export function reproBadges(repro: ReproductionSummary | undefined): ReproductionBadgePill[] {
 	if (!repro) return [];
 	const libs = repro.libraries ?? [];
 	const formalLibs = libs.filter((l) => l.kind === 'formal');
-	const numLibs = libs.filter((l) => l.kind !== 'formal');
+	const expLibs = libs.filter((l) => l.kind === 'experimental');
+	const numLibs = libs.filter((l) => l.kind !== 'formal' && l.kind !== 'experimental');
 	const out: ReproductionBadgePill[] = [];
+	const nb = numericalBadge(repro, numLibs, formalLibs.length > 0 || expLibs.length > 0);
 	const fb = formalBadge(repro, formalLibs);
-	const nb = numericalBadge(repro, numLibs, formalLibs.length > 0);
+	const eb = experimentalBadge(expLibs);
 	if (nb) out.push(nb);
 	if (fb) out.push(fb);
+	if (eb) out.push(eb);
 	return out;
 }
 
@@ -585,6 +706,7 @@ export type ReproductionSummaryRow = {
 	failed: number;
 	verified: number;
 	formal_disproved: number;
+	experimental: number;
 	unconfirmed: number;
 	numerical_unconfirmed: number;
 	libs: Array<{
@@ -606,19 +728,22 @@ export const REPRODUCTION_SUMMARY_SQL = `SELECT rep.target_id,
 		        count(*) FILTER (WHERE rep.outcome = 'failed')::int AS failed,
 		        count(*) FILTER (WHERE rep.verified)::int AS verified,
 		        count(*) FILTER (WHERE ${FORMAL_DISPROOF_SQL})::int AS formal_disproved,
+		        count(*) FILTER (WHERE rep.kind = 'experimental')::int AS experimental,
 		        count(*) FILTER (WHERE rep.outcome = 'discrepancy'
 		                           AND (lower(coalesce(rep.metrics->>'paper_status', '')) = 'unconfirmed'
 		                                OR (CASE WHEN jsonb_typeof(rep.metrics->'tags') = 'array' THEN rep.metrics->'tags' ELSE '[]'::jsonb END) ? 'unconfirmed'))::int AS unconfirmed,
-		        count(*) FILTER (WHERE coalesce(rep.metrics->>'kind', 'numerical') <> 'formal'
+		        count(*) FILTER (WHERE rep.kind = 'numerical'
 		                           AND rep.outcome = 'discrepancy'
 		                           AND (lower(coalesce(rep.metrics->>'paper_status', '')) = 'unconfirmed'
 		                                OR (CASE WHEN jsonb_typeof(rep.metrics->'tags') = 'array' THEN rep.metrics->'tags' ELSE '[]'::jsonb END) ? 'unconfirmed'))::int AS numerical_unconfirmed,
 		        jsonb_agg(
 		          jsonb_build_object(
 		            'id', coalesce(rep.library_id, rep.source_record_id, nullif(rep.metrics->>'platform', '')),
-		            'title', coalesce(lr.title, nullif(rep.metrics->>'platform_label', ''), nullif(rep.metrics->>'platform', '')),
+		            'title', CASE WHEN rep.kind = 'experimental'
+		                          THEN coalesce(nullif(rep.metrics->>'experiment_label', ''), nullif(rep.metrics->>'platform_label', ''), lr.title, nullif(rep.metrics->>'platform', ''))
+		                          ELSE coalesce(lr.title, nullif(rep.metrics->>'platform_label', ''), nullif(rep.metrics->>'platform', '')) END,
 		            'outcome', rep.outcome,
-		            'kind', nullif(rep.metrics->>'kind', ''),
+		            'kind', rep.kind,
 		            'verified', rep.verified,
 		            'max_severity', CASE WHEN coalesce(rep.metrics->>'max_severity', '') ~ '^[1-5]$' THEN (rep.metrics->>'max_severity')::int END,
 		            'max_confidence', CASE WHEN coalesce(rep.metrics->>'max_confidence', '') ~ '^[1-5]$' THEN (rep.metrics->>'max_confidence')::int END
@@ -646,7 +771,7 @@ export function reproductionSummaries(rows: ReproductionSummaryRow[]) {
 			if (item?.outcome) {
 				const ocScore = byOutcome[item.outcome] ?? (byOutcome[item.outcome] = {});
 				mergeScorePair(ocScore, sev, conf);
-				if (item.kind !== 'formal') {
+				if (item.kind !== 'formal' && item.kind !== 'experimental') {
 					numerical[item.outcome] = (numerical[item.outcome] ?? 0) + 1;
 				}
 			}
@@ -655,9 +780,9 @@ export function reproductionSummaries(rows: ReproductionSummaryRow[]) {
 			if (!entry) {
 				entry = {
 					id: item.id,
-					label: shortLibraryLabel(item.title, item.id),
+					label: item.kind === 'experimental' ? (item.title || shortLibraryLabel(item.title, item.id)) : shortLibraryLabel(item.title, item.id),
 					outcomes: [],
-					...(item.kind === 'formal' ? { kind: 'formal' } : {}),
+					...(item.kind === 'formal' ? { kind: 'formal' as const } : item.kind === 'experimental' ? { kind: 'experimental' as const } : {}),
 					...(item.verified === false ? { unverified: true } : {}),
 				};
 				byId.set(item.id, entry);
@@ -669,6 +794,7 @@ export function reproductionSummaries(rows: ReproductionSummaryRow[]) {
 			mergeScorePair(entry, sev, conf);
 		}
 		const formalDisproved = Number(r.formal_disproved ?? 0);
+		const experimental = Number(r.experimental ?? 0);
 		const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
 		for (const [oc, pair] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }]>) {
 			if (pair.maxSeverity !== undefined || pair.maxConfidence !== undefined) {
@@ -684,6 +810,7 @@ export function reproductionSummaries(rows: ReproductionSummaryRow[]) {
 			total: Number(r.total), reproduced: Number(r.reproduced), partial: Number(r.partial),
 			discrepancy: Number(r.discrepancy), failed: Number(r.failed), verified: Number(r.verified),
 			...(formalDisproved > 0 ? { formalDisproved } : {}),
+			...(experimental > 0 ? { experimental } : {}),
 			...(unc > 0 ? { unconfirmed: unc } : {}),
 			...(Object.keys(numerical).length ? { numerical } : {}),
 			...(numUnc > 0 ? { numericalUnconfirmed: numUnc } : {}),
@@ -784,10 +911,9 @@ export async function listReproductions(
 		params.push(opts.library);
 		conds.push(`(rep.library_id = $${params.length} OR rep.source_record_id = $${params.length} OR rep.metrics->>'platform' = $${params.length})`);
 	}
-	if (opts.verification === 'formal') {
-		conds.push(`rep.metrics->>'kind' = 'formal'`);
-	} else if (opts.verification === 'numerical') {
-		conds.push(`coalesce(rep.metrics->>'kind', 'numerical') <> 'formal'`);
+	if (opts.verification === 'formal' || opts.verification === 'experimental' || opts.verification === 'numerical') {
+		params.push(opts.verification);
+		conds.push(`rep.kind = $${params.length}`);
 	}
 	const limit = Math.min(Math.max(Number(opts.limit ?? 50) || 50, 1), 100);
 	params.push(limit);
@@ -852,13 +978,14 @@ export async function listMissions(
 			 GROUP BY 1`,
 		).then((r) => r.rows),
 		listReproductions(db, { outcome: opts.outcome, library: opts.library, verification: opts.verification, limit: opts.limit }),
-		db.query<{ total: number; discrepancies: number; formal: number; disproved: number }>(
+		db.query<{ total: number; discrepancies: number; formal: number; experimental: number; disproved: number }>(
 			`SELECT count(*)::int AS total,
 			        count(*) FILTER (WHERE rep.outcome = 'discrepancy')::int AS discrepancies,
-			        count(*) FILTER (WHERE rep.metrics->>'kind' = 'formal')::int AS formal,
+			        count(*) FILTER (WHERE rep.kind = 'formal')::int AS formal,
+			        count(*) FILTER (WHERE rep.kind = 'experimental')::int AS experimental,
 			        count(*) FILTER (WHERE ${FORMAL_DISPROOF_SQL})::int AS disproved
 			 FROM open_index.reproductions rep`,
-		).then((r) => r.rows[0] ?? { total: 0, discrepancies: 0, formal: 0, disproved: 0 }),
+		).then((r) => r.rows[0] ?? { total: 0, discrepancies: 0, formal: 0, experimental: 0, disproved: 0 }),
 	]);
 
 	const byLib = new Map<string, ReproductionSummary>();
@@ -907,6 +1034,7 @@ export async function listMissions(
 			reproductions: Number(totalCounts.total),
 			discrepancies: Number(totalCounts.discrepancies),
 			formal: Number(totalCounts.formal),
+			experimental: Number(totalCounts.experimental),
 			disproved: Number(totalCounts.disproved),
 		},
 	};

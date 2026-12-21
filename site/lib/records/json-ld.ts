@@ -11,7 +11,7 @@ import { identifierUrl, NAME, reception, recordPath, SITE, source, truncate } fr
 import { authorPath, type AuthorKind, type AuthorProfile, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
-import { formalVerificationInfo, isFormalDisproof } from './missions.ts';
+import { experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof } from './missions.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 
 type PrefixInfo = { name: string; home?: string; retired?: string };
@@ -156,9 +156,12 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 	const reproductions = extra.reproductions ?? [];
 	const verifiedRepros = reproductions.filter((rep) => rep.verified).length;
 	const formalReports = reproductions.filter((rep) => Boolean(formalVerificationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url })));
+	const experimentalReports = reproductions.filter((rep) => Boolean(experimentalRealizationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url })));
 	const formalDisproofs = formalReports.filter((rep) => isFormalDisproof({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url })).length;
 	const numericalDiscrepancies = reproductions.filter(
-		(rep) => rep.outcome === 'discrepancy' && !formalVerificationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url }),
+		(rep) => rep.outcome === 'discrepancy'
+			&& !formalVerificationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url })
+			&& !experimentalRealizationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url }),
 	).length;
 	const formalDiscrepancies = formalReports.filter((rep) => rep.outcome === 'discrepancy').length;
 	const extCited = Number(extra.externalCitations?.count ?? 0);
@@ -184,6 +187,7 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 		verifiedRepros > 0 ? { name: 'Verified reproductions', value: verifiedRepros } : null,
 		numericalDiscrepancies > 0 ? { name: 'Reported numerical discrepancies', value: numericalDiscrepancies } : null,
 		formalReports.length > 0 ? { name: 'Formal verification reports', value: formalReports.length } : null,
+		experimentalReports.length > 0 ? { name: 'Experimental realizations', value: experimentalReports.length } : null,
 		formalDiscrepancies > 0 ? { name: 'Reported formal discrepancies', value: formalDiscrepancies } : null,
 		formalDisproofs > 0 ? { name: 'Formal Lean disproofs', value: formalDisproofs } : null,
 	].filter(Boolean).map((property) => ({ '@type': 'PropertyValue', ...property! }));

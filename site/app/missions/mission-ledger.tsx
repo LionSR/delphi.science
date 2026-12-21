@@ -1,4 +1,4 @@
-import { ReproductionList, shortLibraryLink } from '#app/record-mission.tsx';
+import { compactReportSourceLink, ReproductionList } from '#app/record-mission.tsx';
 import { Pager, pageParam } from '#lib/pager.ts';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import type { listMissions, MissionKind, VerificationMode } from '#lib/records/missions.ts';
@@ -33,6 +33,9 @@ export function MissionLedger({
 	const start = (page - 1) * REPORTS_PAGE_SIZE;
 	const shownRepros = reproductions.slice(start, start + REPORTS_PAGE_SIZE);
 
+	const numericalCount = Math.max(0, counts.reproductions - counts.formal - counts.experimental);
+	const activeModes = [counts.formal, counts.experimental, numericalCount].filter((n) => n > 0).length;
+
 	return (
 		<section id="reports" className="record-section" aria-labelledby="reports-heading">
 			<div className="author-section-heading">
@@ -55,8 +58,11 @@ export function MissionLedger({
 				{(counts.formal > 0 || verification === 'formal') ? (
 					<a href={hrefFor({ outcome: 'all', verification: 'formal' }, '#reports')} aria-current={verification === 'formal' ? 'page' : undefined}>Formal Lean ({counts.formal})</a>
 				) : null}
-				{(counts.reproductions > counts.formal || verification === 'numerical') ? (
-					<a href={hrefFor({ outcome: 'all', verification: 'numerical' }, '#reports')} aria-current={verification === 'numerical' ? 'page' : undefined}>Numerical ({Math.max(0, counts.reproductions - counts.formal)})</a>
+				{(counts.experimental > 0 || verification === 'experimental') ? (
+					<a href={hrefFor({ outcome: 'all', verification: 'experimental' }, '#reports')} aria-current={verification === 'experimental' ? 'page' : undefined}>Experimental ({counts.experimental})</a>
+				) : null}
+				{(numericalCount > 0 || verification === 'numerical') ? (
+					<a href={hrefFor({ outcome: 'all', verification: 'numerical' }, '#reports')} aria-current={verification === 'numerical' ? 'page' : undefined}>Numerical ({numericalCount})</a>
 				) : null}
 				{library ? <a href={hrefFor({ library: '' }, '#reports')}>Clear filter</a> : null}
 			</nav>
@@ -72,9 +78,9 @@ export function MissionLedger({
 					<ReproductionList
 						rows={shownRepros}
 						compact
-						showMode={verification === 'all' && counts.formal > 0 && counts.reproductions > counts.formal}
+						showMode={verification === 'all' && activeModes > 1}
 						renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
-						renderSource={(rep) => shortLibraryLink(rep)}
+						renderSource={(rep) => compactReportSourceLink(rep)}
 					/>
 					<Pager
 						page={page}

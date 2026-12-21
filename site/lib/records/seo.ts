@@ -117,6 +117,10 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		title: 'Lean-formalized papers and proofs',
 		description: `Papers and conjectures linked to Lean 4 formalizations and machine-checked proof repositories on ${NAME}.`,
 	},
+	experimental: {
+		title: 'Experimentally realized theory proposals',
+		description: `Theoretical proposals and quantum algorithms with linked experimental realizations on physical hardware on ${NAME}.`,
+	},
 	verified: {
 		title: 'Machine-checked proofs and verified works',
 		description: `Formalized results checked in Lean 4 on Prove2Me or Palomar, or verified by APP on ${NAME}.`,

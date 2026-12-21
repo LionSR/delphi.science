@@ -12,6 +12,7 @@ import { citationsOf, recordCitationFields } from './citations.ts';
 import {
 	claimTaskHref,
 	discrepancyEntries,
+	experimentalRealizationInfo,
 	formatFormalizationLink,
 	formalVerificationInfo,
 	forumClaimsByRecordIds,
@@ -23,6 +24,7 @@ import {
 	scoreMeaning,
 	summarizeReproductions,
 	taskPaperLink,
+	verificationOf,
 } from './missions.ts';
 import { homeMetadata } from './seo.ts';
 import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
@@ -575,5 +577,128 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		const mixedCits = await citationsOf(db, provedId);
 		assert.deepEqual(summarizeReproductions(mixedCits.reproductions), mixedSum);
 		assert.deepEqual(reproBadges(mixedSum).map((b) => b.text), ['discrepancy', 'proved · via Prove2Me']);
+	});
+
+	test('experimental realizations: is:experimental, verification=experimental, implements relation, and badges', async () => {
+		const theoryId = 'arxiv/2006.03032';
+		const expId = 'arxiv/2309.10552';
+		await load(db, [
+			{
+				id: theoryId,
+				source: 'arxiv',
+				title: 'Algorithms for quantum simulation at finite energies',
+				authors: ['Sirui Lu', 'Mari Carmen Bañuls', 'J. Ignacio Cirac'],
+				url: 'https://arxiv.org/abs/2006.03032',
+				published: '2020-06-04',
+				subject: 'quant-ph',
+				division: 'physics',
+				category: 'research',
+			},
+			{
+				id: expId,
+				source: 'arxiv',
+				title: 'Measuring the Loschmidt amplitude for finite-energy properties of the Fermi-Hubbard model on an ion-trap quantum computer',
+				authors: ['Kévin Hémery', 'Khaldoon Ghanem', 'Eleanor Crane'],
+				url: 'https://arxiv.org/abs/2309.10552',
+				published: '2023-09-19',
+				subject: 'quant-ph',
+				division: 'physics',
+				category: 'research',
+			},
+		]);
+
+		await db.query(
+			`INSERT INTO open_index.reproductions
+			   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy, compute, runtime, metrics, source_kind, verified)
+			 VALUES ($1, $2, NULL, 'https://doi.org/10.1103/PRXQuantum.5.030323',
+			         'Implements the finite-energy Loschmidt-amplitude filtering subroutine on 32 trapped-ion qubits',
+			         'reproduced', '', 'Quantinuum H2-1 · 32-qubit trapped-ion', '', $3::jsonb, 'manifest', true)`,
+			[theoryId, expId, JSON.stringify({
+				kind: 'experimental',
+				sync: 'curated-experiment',
+				status: 'verified',
+				platform: 'trapped-ion',
+				platform_label: 'Trapped-ion',
+				experiment_label: 'Quantinuum H2-1 (32q)',
+				device: 'Quantinuum H2-1',
+				scale: { count: 32, unit: 'qubits' },
+				hardware: 'Quantinuum H2-1 · 32-qubit trapped-ion',
+				system: '2D Fermi–Hubbard ladder',
+				scope: 'subroutine',
+				venue: 'PRX Quantum 5, 030323 (2024)',
+				section: 'Sec. I–II & App. A',
+			})],
+		);
+		await db.query(
+			`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, same_group, extractor, cited_at)
+			 VALUES ($1, $1, 'arxiv', $2, 'implements', false, 'curated_experiment', '2023-09-19')`,
+			[expId, theoryId],
+		);
+
+		// Search filter is:experimental isolates experimentally realized theory papers.
+		const expSearch = await search(db, 'is:experimental');
+		assert.deepEqual(expSearch.results.map((r) => r.id), [theoryId]);
+
+		// listMissions isolates experimental vs numerical reports accurately.
+		const expList = await listMissions(db, { verification: 'experimental' });
+		assert.equal(expList.counts.experimental, 1);
+		assert.deepEqual(expList.reproductions.map((r) => r.target_id), [theoryId]);
+		const numList = await listMissions(db, { verification: 'numerical' });
+		assert.ok(!numList.reproductions.some((r) => r.target_id === theoryId));
+
+		// Experimental metadata, discriminated verificationOf(), summary parity, and badge rendering.
+		const cits = await citationsOf(db, theoryId);
+		assert.equal(cits.citedBy[0]?.relation, 'implements');
+		const eInfo = experimentalRealizationInfo(cits.reproductions[0]);
+		assert.equal(eInfo?.platform, 'trapped-ion');
+		assert.equal(eInfo?.device, 'Quantinuum H2-1');
+		assert.deepEqual(eInfo?.scale, { count: 32, unit: 'qubits' });
+		assert.equal(eInfo?.system, '2D Fermi–Hubbard ladder');
+		assert.equal(eInfo?.scope, 'subroutine');
+		assert.equal(eInfo?.experimentLabel, 'Quantinuum H2-1 (32q)');
+		assert.equal(eInfo?.venue, 'PRX Quantum 5, 030323 (2024)');
+		const detail = verificationOf(cits.reproductions[0]);
+		assert.equal(detail.kind, 'experimental');
+
+		const dbSum = new Map(await feedCards(db, [theoryId])).get(theoryId)?.repro;
+		assert.ok(dbSum);
+		assert.equal(dbSum.experimental, 1);
+		assert.equal(dbSum.numerical, undefined);
+		assert.deepEqual(summarizeReproductions(cits.reproductions), dbSum);
+		assert.deepEqual(reproBadges(dbSum).map((b) => b.text), ['experiment · Quantinuum H2-1 (32q)']);
+
+		// Triple-track badges: numerical + formal + experimental render cleanly side-by-side.
+		const triBadges = reproBadges({
+			total: 3, reproduced: 3, partial: 0, discrepancy: 0, failed: 0, verified: 3, experimental: 1,
+			libraries: [
+				{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['reproduced'] },
+				{ id: 'prove2me', label: 'Prove2Me', outcomes: ['reproduced'], kind: 'formal' },
+				{ id: expId, label: 'Quantinuum H2-1 (32q)', outcomes: ['reproduced'], kind: 'experimental' },
+			],
+		});
+		assert.deepEqual(triBadges.map((b) => b.text), [
+			'reproduced · via gaussianx',
+			'proved · via Prove2Me',
+			'experiment · Quantinuum H2-1 (32q)',
+		]);
+
+		// Record API fields and MCP missions/experimental path.
+		const fields = await recordCitationFields(db, theoryId);
+		assert.equal(fields.reproductions?.[0]?.kind, 'experimental');
+		assert.equal(fields.reproductions?.[0]?.platform, 'trapped-ion');
+		assert.equal(fields.reproductions?.[0]?.device, 'Quantinuum H2-1');
+		assert.deepEqual(fields.reproductions?.[0]?.scale, { count: 32, unit: 'qubits' });
+		assert.equal(fields.reproductions?.[0]?.scope, 'subroutine');
+		assert.equal(fields.reproductions?.[0]?.hardware, 'Quantinuum H2-1 · 32-qubit trapped-ion');
+
+		const mcpExp = await getTool(db, { id: 'missions/experimental' }, null, 'mcp') as { id: string; body: string };
+		assert.equal(mcpExp.id, 'missions/experimental');
+		assert.match(String(mcpExp.body), /arxiv\/2006\.03032/);
+		assert.match(String(mcpExp.body), /realized/);
+
+		// SEO metadata for is:experimental.
+		const expSeo = homeMetadata({ q: 'is:experimental' });
+		assert.match(String(expSeo.title), /Experimentally realized/i);
+		assert.equal(expSeo.alternates?.canonical, '/?q=is%3Aexperimental');
 	});
 });

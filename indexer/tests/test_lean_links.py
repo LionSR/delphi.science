@@ -528,5 +528,178 @@ sources:
         self.assertEqual(vers, [True, False])
 
 
+class CategoricalFormalizationTest(unittest.TestCase):
+    def test_parse_yaml_meta_per_result_sorries_axioms_and_per_target(self) -> None:
+        import repo_parsers as RP
+
+        # Per-result sorry_count: 0 with comparator & standard axioms (no top-level sorry_count)
+        per_result_ok = """
+sources:
+  - title: "Global Markov property of quantum Gibbs states"
+    id: "hexagon:2612.03328v1"
+    relationship: "formalizes"
+    location: "Theorems 1-3 & Prop 1"
+    file: "QICLean/ManyBody/Entropy/GibbsMarkov/GlobalMarkov.lean"
+    declarations: ["ManyBody.GlobalMarkov.gibbsState_conditionalMutualInformation_le"]
+status:
+  main_results:
+    - declaration: "QOS.main"
+      file: "Solutions/Main.lean"
+      comparator_config: "comparator/main.json"
+      sorry_count: 0
+      axioms: [propext, Classical.choice, Quot.sound]
+review:
+  status: "agent-reviewed"
+  audit_url: "https://example.org/audit"
+"""
+        meta = RP.parse_formalization_yaml_meta(per_result_ok)
+        self.assertTrue(meta["verified_by_yaml"])
+        self.assertEqual(meta["sorry_count"], 0)
+        self.assertEqual(meta["extra_axioms"], [])
+        self.assertEqual(meta["audit_url"], "https://example.org/audit")
+        self.assertIn("hexagon/2612.03328", meta["per_target"])
+        pt = meta["per_target"]["hexagon/2612.03328"]
+        self.assertEqual(pt["location"], "Theorems 1-3 & Prop 1")
+        self.assertEqual(pt["file"], "QICLean/ManyBody/Entropy/GibbsMarkov/GlobalMarkov.lean")
+        self.assertEqual(pt["declarations"], ["ManyBody.GlobalMarkov.gibbsState_conditionalMutualInformation_le"])
+
+        # Per-result extra axiom without top-level axioms must NOT verify
+        per_result_cond = """
+status:
+  main_results:
+    - declaration: "PrimeGap186.main"
+      comparator_config: "comparator/main.json"
+      sorry_count: 0
+      axioms: [propext, Classical.choice, Quot.sound, PrimeGap186.kloosterman_bound]
+review:
+  status: "author-verified"
+"""
+        meta_cond = RP.parse_formalization_yaml_meta(per_result_cond)
+        self.assertFalse(meta_cond["verified_by_yaml"])
+        self.assertEqual(meta_cond["extra_axioms"], ["PrimeGap186.kloosterman_bound"])
+
+    def test_extract_readme_formalizes_arxiv_and_hexagon_with_guards(self) -> None:
+        import repo_parsers as RP
+
+        # Anthropic 3sum-apsp style README
+        readme_3sum = """
+# Truly Subquadratic 3SUM and Truly Subcubic APSP: a Lean 4 formalization
+
+This formalization accompanies the paper *Truly Subquadratic 3SUM and Truly Subcubic APSP* (arXiv:2610.06783v1).
+
+## References
+- Background paper https://arxiv.org/abs/1910.09336
+- Another reference https://arxiv.org/abs/2501.00001
+"""
+        refs = RP.extract_readme_formalizes(readme_3sum, is_lean_repo=True)
+        self.assertEqual([r["target_id"] for r in refs], ["arxiv/2610.06783"])
+        self.assertEqual(refs[0]["relation"], "formalizes")
+        self.assertEqual(RP.extract_readme_formalizes(readme_3sum, is_lean_repo=False), [])
+
+        # Hexagon formalization README
+        readme_hex = """
+# Four Exponentials
+
+A Lean 4 formalization of [*Four exponentials at CM and Beta periods*](https://hexagonmath.org/2611.00171v1).
+"""
+        hex_refs = RP.extract_readme_formalizes(readme_hex, is_lean_repo=True)
+        self.assertEqual([r["target_id"] for r in hex_refs], ["hexagon/2611.00171"])
+
+        # Multi-paper survey lead (> 4 papers) must be skipped to avoid false positives
+        survey = (
+            "Lean 4 formalization of five papers: arXiv:2601.00001, arXiv:2601.00002, "
+            "arXiv:2601.00003, arXiv:2601.00004, arXiv:2601.00005."
+        )
+        self.assertEqual(RP.extract_readme_formalizes(survey, is_lean_repo=True), [])
+
+    def test_enrich_yaml_upgrades_comment_and_blocks_unrelated_target(self) -> None:
+        yaml_by_repo = {
+            "AxiomMath/LogNarayana": """
+sources:
+  - title: "Log-Concavity in Narayana Transforms"
+    id: "https://arxiv.org/abs/2611.13479"
+    location: "Theorems 1.1-1.4"
+    file: "Solution/Basic.lean"
+    relationship: "formalizes"
+status:
+  sorry_count: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+  main_results:
+    - declaration: "LogNarayana.main"
+      comparator_config: "comparator.json"
+review:
+  status: "author-verified"
+"""
+        }
+        evs = [
+            # Genuine author-linked arXiv comment -> MUST upgrade to checked + exact file URL
+            {"target_id": "arxiv/2611.13479", "platform": "github", "repo": "AxiomMath/LogNarayana",
+             "url": "https://github.com/AxiomMath/LogNarayana", "key": "github:axiommath/lognarayana",
+             "evidence": "arxiv-comment"},
+            # Unrelated paper citing the same repo -> MUST NOT be upgraded to verified
+            {"target_id": "arxiv/2611.99999", "platform": "github", "repo": "AxiomMath/LogNarayana",
+             "url": "https://github.com/AxiomMath/LogNarayana", "key": "github:axiommath/lognarayana",
+             "evidence": "arxiv-comment"},
+        ]
+        enriched = L.enrich_yaml_citation_evidence(evs, yaml_fetch=lambda repo, _u: yaml_by_repo.get(repo, ""))
+        by_tid = {e["target_id"]: e for e in enriched}
+        self.assertTrue(by_tid["arxiv/2611.13479"].get("checked"))
+        self.assertEqual(by_tid["arxiv/2611.13479"]["url"], "https://github.com/AxiomMath/LogNarayana/blob/main/Solution/Basic.lean")
+        self.assertEqual(by_tid["arxiv/2611.13479"]["location"], "Theorems 1.1-1.4")
+        self.assertFalse(by_tid["arxiv/2611.99999"].get("checked", False))
+
+    def test_companion_ev_preserves_lean_subpath(self) -> None:
+        ev = L._companion_ev(
+            "arxiv/2610.06783",
+            "lean/anthropics__formal-math__3sum-apsp",
+            "lean",
+            "https://github.com/anthropics/formal-math/tree/main/3sum-apsp",
+            "https://github.com/anthropics/formal-math",
+            False,
+            "3SUM and APSP",
+            "",
+            evidence="companion-record",
+        )
+        self.assertIsNotNone(ev)
+        assert ev is not None
+        self.assertEqual(ev["url"], "https://github.com/anthropics/formal-math/tree/main/3sum-apsp")
+        self.assertEqual(ev["key"], "github:anthropics/formal-math/3sum-apsp")
+        self.assertEqual(L._github_subpath(ev["url"]), "3sum-apsp")
+
+    def test_non_arxiv_paper_evidence_confirms_lean_repos(self) -> None:
+        class _FakeConn:
+            def execute(self, _sql, _params):
+                class _Res:
+                    def fetchall(self_inner):
+                        return [
+                            ("hexagon/2612.00001", "hexagon", "Lean proof", "https://hexagonmath.org/abs/2612.00001", "https://github.com/alice/lean-proof", "Formalized in Lean 4."),
+                            ("aixiv-online/2612.00002", "aixiv-online", "Python sim", "https://aixiv.online/abs/2612.00002", "https://github.com/bob/python-sim", "Numerical experiment."),
+                        ]
+                return _Res()
+
+        langs = {"alice/lean-proof": True, "bob/python-sim": False}
+        evs = L.non_arxiv_paper_evidence(_FakeConn(), lean_check=lambda r: langs[r], workers=1)
+        self.assertEqual([(e["target_id"], e["repo"]) for e in evs], [("hexagon/2612.00001", "alice/lean-proof")])
+
+    def test_formalization_yaml_discovery_helper(self) -> None:
+        from unittest import mock
+        import source_adapters.general as GEN
+
+        fake_search = {
+            "items": [
+                {"repository": {"full_name": "AxiomMath/LogNarayana", "fork": False, "private": False}},
+                {"repository": {"full_name": "someone/forked", "fork": True, "private": False}},
+                {"repository": {"full_name": "LeanPool/lean-pool", "fork": False, "private": False}},
+                {"repository": {"full_name": "AxiomMath/AlreadyStored", "fork": False, "private": False}},
+            ]
+        }
+        with (
+            mock.patch.object(GEN.S, "get_json", return_value=fake_search),
+            mock.patch.object(GEN, "_claimed_github_repos", return_value=set()),
+        ):
+            repos = GEN._formalization_yaml_repos(limit=10, stored={"github/AxiomMath__AlreadyStored"})
+        self.assertEqual(repos, ["AxiomMath/LogNarayana"])
+
+
 if __name__ == "__main__":
     unittest.main()

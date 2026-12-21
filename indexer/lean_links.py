@@ -81,7 +81,13 @@ SKIP_REPOS = frozenset({
     "ajt60gaibb/openproblemsinnla",
     "facebookresearch/atlas-lean",
     "leanpool/lean-pool",
+    "openai/math",
 })
+
+
+def _is_skipped_repo(slug: str) -> bool:
+    low = (slug or "").lower()
+    return low in SKIP_REPOS or low.startswith("google-deepmind/formal-papers")
 SKIP_TARGET_IDS = RP.SKIP_FORMALIZE_TARGETS
 PLATFORM_LABELS = {
     "palomar": "Palomar",
@@ -215,18 +221,35 @@ def _github_raw_url(blob_url: str) -> str:
     return f"https://raw.githubusercontent.com/{m.group(1)}/{m.group(2)}/{m.group(3)}/{m.group(4)}"
 
 
+def _github_subpath(url: str) -> str:
+    """Extracts a directory subpath from a GitHub /tree/<branch>/<dir> or /blob/<branch>/<dir>/<file> URL."""
+    m = re.match(r"https?://github\.com/[^/]+/[^/]+/(?:tree|blob)/[^/]+/(.+)$", (url or "").strip())
+    if not m:
+        return ""
+    sub = m.group(1).strip("/")
+    if "/blob/" in (url or "") and "." in sub.rsplit("/", 1)[-1]:
+        sub = sub.rsplit("/", 1)[0] if "/" in sub else ""
+    return sub
+
+
 def fetch_formalization_yaml(repo: str, evidence_url: str = "") -> str:
-    """Fetches cached formalization.yaml text from an evidence blob URL or repository root."""
+    """Fetches cached formalization.yaml from an evidence blob URL, subproject path, repo root, or lean/ folder."""
     urls: list[str] = []
     if evidence_url and evidence_url.rstrip("/").endswith("formalization.yaml"):
         raw = _github_raw_url(evidence_url)
         if raw:
             urls.append(raw)
-    if repo:
-        urls.append(f"https://raw.githubusercontent.com/{repo}/main/formalization.yaml")
-        urls.append(f"https://raw.githubusercontent.com/{repo}/master/formalization.yaml")
+    elif repo:
+        subpath = _github_subpath(evidence_url)
+        if subpath:
+            urls.append(f"https://raw.githubusercontent.com/{repo}/main/{subpath}/formalization.yaml")
+            urls.append(f"https://raw.githubusercontent.com/{repo}/master/{subpath}/formalization.yaml")
+        else:
+            urls.append(f"https://raw.githubusercontent.com/{repo}/main/formalization.yaml")
+            urls.append(f"https://raw.githubusercontent.com/{repo}/master/formalization.yaml")
+            urls.append(f"https://raw.githubusercontent.com/{repo}/main/lean/formalization.yaml")
     for u in dict.fromkeys(urls):
-        txt = CC.cached_text(u, "lean-links-yaml")
+        txt = CC.cached_text(u, "lean-links-yaml", timeout=8)
         if txt and ("sources:" in txt or "project:" in txt):
             return txt
     return ""
@@ -294,20 +317,27 @@ def companion_formalizes_target(formalizes: Any, target_id: str) -> bool:
     return not rels or "formalizes" in rels
 
 
+def _yaml_hint_url(ev: dict[str, Any]) -> str:
+    if ev.get("yaml_url"):
+        return str(ev["yaml_url"])
+    url = str(ev.get("url") or "")
+    return url if _github_subpath(url) else ""
+
+
 def enrich_yaml_citation_evidence(
     evidence: list[dict[str, Any]],
     *,
     yaml_fetch=fetch_formalization_yaml,
-    workers: int = 6,
+    workers: int = 8,
 ) -> list[dict[str, Any]]:
-    """Validates `formalizes` citation rows against their live formalization.yaml in parallel and upgrades verified ones."""
+    """Validates GitHub/Lean formalization evidence against live formalization.yaml in parallel and upgrades verified ones."""
     keys_to_fetch: list[tuple[str, str]] = []
     seen_keys: set[tuple[str, str]] = set()
     for ev in evidence:
-        if ev.get("evidence") != "formalizes-citation" or ev.get("platform") == "palomar":
+        if ev.get("platform") not in ("github", "lean"):
             continue
         repo = ev.get("repo") or ""
-        ev_url = ev.get("yaml_url") or ""
+        ev_url = _yaml_hint_url(ev)
         ck = (repo.lower(), ev_url)
         if (repo or ev_url) and ck not in seen_keys:
             seen_keys.add(ck)
@@ -333,10 +363,12 @@ def enrich_yaml_citation_evidence(
 
     out: list[dict[str, Any]] = []
     for ev in evidence:
-        if ev.get("evidence") != "formalizes-citation" or ev.get("platform") == "palomar":
+        if ev.get("platform") not in ("github", "lean"):
             out.append(ev)
             continue
-        ck = ((ev.get("repo") or "").lower(), ev.get("yaml_url") or "")
+        repo = ev.get("repo") or ""
+        ev_url = _yaml_hint_url(ev)
+        ck = (repo.lower(), ev_url)
         meta, refs = cache.get(ck, ({}, []))
         if meta:
             if meta.get("role") in RP.STATEMENT_ONLY_ROLES:
@@ -345,8 +377,13 @@ def enrich_yaml_citation_evidence(
             matching_rels = [r["relation"] for r in refs if r.get("target_id") == tid]
             if matching_rels and "formalizes" not in matching_rels:
                 continue
+            formalizes_tids = {r["target_id"] for r in refs if r.get("relation") == "formalizes" and r.get("target_id")}
+            target_confirmed = (
+                tid in formalizes_tids
+                or (not formalizes_tids and ev.get("evidence") in ("formalizes-citation", "companion-record"))
+            )
             ev = dict(ev)
-            if meta.get("verified_by_yaml"):
+            if meta.get("verified_by_yaml") and target_confirmed:
                 ev["checked"] = True
                 ev["yaml_verified"] = True
             if meta.get("review_status"):
@@ -355,7 +392,19 @@ def enrich_yaml_citation_evidence(
                 ev["models"] = meta["models"]
             if meta.get("extra_axioms"):
                 ev["extra_axioms"] = meta["extra_axioms"]
-            goals = [mr["declaration"] for mr in (meta.get("main_results") or []) if mr.get("declaration")]
+            per_t = (meta.get("per_target") or {}).get(tid) or {}
+            if per_t.get("location"):
+                ev["location"] = per_t["location"]
+            if per_t.get("audit_url") or meta.get("audit_url"):
+                ev["audit_url"] = per_t.get("audit_url") or meta.get("audit_url")
+            if per_t.get("file") and repo:
+                bm = re.search(r"github\.com/[^/]+/[^/]+/(?:tree|blob)/([^/]+)/", str(ev_url or ev.get("url") or ""))
+                branch = bm.group(1) if bm else "main"
+                ev["url"] = f"https://github.com/{repo}/blob/{branch}/{per_t['file']}"
+                ev["artifact_label"] = per_t["file"].rsplit("/", 1)[-1]
+            goals = list(per_t.get("declarations") or []) or [
+                mr["declaration"] for mr in (meta.get("main_results") or []) if mr.get("declaration")
+            ]
             if goals:
                 ev["goal_titles"] = goals[:5]
         out.append(ev)
@@ -376,7 +425,7 @@ def _companion_ev(
     yaml_url: str = "",
 ) -> dict[str, Any] | None:
     slug = _repo_slug(crepo or curl).lower()
-    if slug in SKIP_REPOS:
+    if _is_skipped_repo(slug):
         return None
     if csrc == "palomar":
         return {
@@ -385,18 +434,21 @@ def _companion_ev(
             "source_record_id": cid, "title": _clean(ctitle, 140), "checked": bool(cverified),
             "evidence": "palomar", "commit": commit, "lean_confirmed": True,
         }
-    url = crepo or curl
+    url = curl if (csrc == "lean" and curl) else (crepo or curl)
     if not url:
         return None
     owner = slug.split("/", 1)[0] if "/" in slug else ""
     if evidence == "formalizes-citation" and owner in SKIP_OWNERS:
         return None
+    sub = _github_subpath(url)
+    base_key = _repo_key(url) or f"record:{cid}"
+    key = f"{base_key}/{sub.lower()}" if (csrc == "lean" and sub) else base_key
     return {
         "target_id": tid,
         "platform": "github" if "github.com" in url else "lean",
         "repo": _repo_slug(url),
         "url": url,
-        "key": _repo_key(url) or f"record:{cid}",
+        "key": key,
         "source_record_id": cid,
         "title": _clean(ctitle, 140),
         "evidence": evidence,
@@ -405,8 +457,95 @@ def _companion_ev(
     }
 
 
+def non_arxiv_paper_evidence(
+    c: Any,
+    *,
+    lean_check=github_is_lean,
+    workers: int = 6,
+) -> list[dict[str, Any]]:
+    """Scans indexed non-arXiv papers (Hexagon, aiXiv.online, OpenAI Math) for unlinked Lean GitHub repositories."""
+    rows = c.execute(
+        """
+        SELECT id, source, coalesce(title, ''), coalesce(url, ''),
+               coalesce(record->>'repo', ''), coalesce(record->>'summary', '')
+        FROM open_index.records
+        WHERE NOT gone AND NOT formalized
+          AND source IN ('hexagon', 'aixiv-online', 'openai-math')
+          AND id <> ALL(%s)
+          AND (
+            coalesce(record->>'repo', '') ILIKE '%%github.com/%%'
+            OR (coalesce(record->>'summary', '') ~* '\\yLean\\s*4?\\y' AND coalesce(record->>'summary', '') ILIKE '%%github.com/%%')
+            OR coalesce(title, '') ~* '\\yLean\\s*4?\\s+formali[sz]ation\\y'
+          )
+        """,
+        [list(SKIP_TARGET_IDS)],
+    ).fetchall()
+
+    pending: list[tuple[str, dict[str, Any], str]] = []
+    seen_pending: set[tuple[str, str]] = set()
+    for tid, psrc, title, purl, repo_url, summary in rows:
+        own_slug = _repo_slug(purl).lower()
+        context = f"{title}\n{summary}"
+        if repo_url and REPO_URL_RE.search(repo_url):
+            m = REPO_URL_RE.search(repo_url)
+            slug = _repo_slug(repo_url).lower()
+            if m and m.group(2).lower() not in SKIP_OWNERS and not _is_skipped_repo(slug) and slug != own_slug:
+                k = (tid, _repo_key(repo_url))
+                if k not in seen_pending:
+                    seen_pending.add(k)
+                    pending.append((
+                        tid,
+                        {
+                            "platform": m.group(1).lower().split(".", 1)[0],
+                            "repo": _repo_slug(repo_url),
+                            "url": repo_url,
+                            "key": _repo_key(repo_url),
+                            "strong": bool(STRONG_LEAN_RE.search(context)),
+                            "declared": False,
+                        },
+                        f"{psrc}-repo",
+                    ))
+        for art in extract_artifacts(summary, "", context=context):
+            if own_slug and art["repo"].lower() == own_slug:
+                continue
+            k = (tid, art["key"])
+            if k not in seen_pending:
+                seen_pending.add(k)
+                pending.append((tid, art, f"{psrc}-summary"))
+
+    repo_by_key = {art["repo"].lower(): art["repo"] for _, art, _ in pending if art["platform"] == "github" and art.get("repo")}
+    gh_repos = sorted(repo_by_key.items())
+    if gh_repos:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            checked = pool.map(lean_check, (repo for _, repo in gh_repos))
+            lean_by_repo = {key: result for (key, _), result in zip(gh_repos, checked)}
+    else:
+        lean_by_repo = {}
+
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for tid, art, ev_kind in pending:
+        confirmed = lean_by_repo.get(art["repo"].lower()) if art["platform"] == "github" else None
+        # For bare repo fields without Lean mention in text, strictly require GitHub language stats to confirm Lean.
+        if ev_kind.endswith("-repo"):
+            if confirmed is not True:
+                continue
+        elif not art.get("declared") and (confirmed is False or (confirmed is None and not art.get("strong"))):
+            continue
+        if (tid, art["key"]) in seen:
+            continue
+        seen.add((tid, art["key"]))
+        out.append({
+            **art,
+            "target_id": tid,
+            "evidence": ev_kind,
+            "lean_confirmed": bool(confirmed),
+        })
+    return out
+
+
 def db_evidence(c: Any, since: dt.date | None = None, *, check_yaml: bool = True) -> list[dict[str, Any]]:
-    """Existing companion links: `formalized_by`, `citations WHERE relation = 'formalizes'`, and `formalizations[]`."""
+    """Existing companion links: `formalized_by`, `palomar`/`lean` `formalizes[]`, `citations WHERE relation = 'formalizes'`, and `formalizations[]`."""
     del since  # DB links cover all eras; `since` scopes only the arXiv API scan window.
     out: list[dict[str, Any]] = []
 
@@ -431,6 +570,36 @@ def db_evidence(c: Any, since: dt.date | None = None, *, check_yaml: bool = True
         ev = _companion_ev(tid, cid, csrc, curl, crepo, cverified, ctitle, commit, evidence="companion-record")
         if ev:
             out.append(ev)
+
+    # 1b. Direct `record->'formalizes'` declarations on Palomar, Lean, and GitHub records (catches entries before `index.py build` populates `formalized_by`).
+    rows = c.execute(
+        """
+        SELECT comp.id, comp.source, comp.url, coalesce(comp.record->>'repo', ''), comp.verified,
+               comp.title, comp.record->'formalizes', coalesce(comp.record->>'commit', '')
+        FROM open_index.records comp
+        WHERE NOT comp.gone AND comp.source IN ('palomar', 'lean', 'github')
+          AND jsonb_typeof(comp.record->'formalizes') = 'array'
+          AND jsonb_array_length(comp.record->'formalizes') > 0
+        """
+    ).fetchall()
+    for cid, csrc, curl, crepo, cverified, ctitle, cforms, commit in rows:
+        for item in cforms or []:
+            if not isinstance(item, dict):
+                continue
+            rel = str(item.get("relationship") or "formalizes").strip().lower()
+            if rel and rel != "formalizes":
+                continue
+            tid = str(item.get("record") or "").strip()
+            if not tid:
+                ident = str(item.get("identifier") or item.get("url") or "").strip()
+                if ident:
+                    resolved, _, _ = CC.canonical_target(url=ident if ident.startswith("http") else None, raw_text=ident)
+                    tid = resolved or ""
+            if not tid or tid in SKIP_TARGET_IDS or tid.split("/", 1)[0] not in PAPER_SOURCES:
+                continue
+            ev = _companion_ev(tid, cid, csrc, curl, crepo, cverified, ctitle, commit, evidence="companion-record")
+            if ev:
+                out.append(ev)
 
     # 2. `open_index.citations WHERE relation = 'formalizes'` from Palomar, GitHub, and Lean repositories
     rows = c.execute(
@@ -478,7 +647,7 @@ def db_evidence(c: Any, since: dt.date | None = None, *, check_yaml: bool = True
                 continue
             m = REPO_URL_RE.search(url)
             slug = _repo_slug(url).lower()
-            if m.group(2).lower() in SKIP_OWNERS or slug in SKIP_REPOS:
+            if m.group(2).lower() in SKIP_OWNERS or _is_skipped_repo(slug):
                 continue
             if own_slug and slug == own_slug and psrc != "arxiv":
                 continue
@@ -497,7 +666,13 @@ def build_reports(evidence: Iterable[dict[str, Any]], record_ids: set[str]) -> l
         "formalizes-citation": 1,
         "companion-record": 2,
         "record-link": 3,
+        "hexagon-repo": 4,
+        "aixiv-online-repo": 4,
+        "openai-math-repo": 4,
         "arxiv-comment": 4,
+        "hexagon-summary": 5,
+        "aixiv-online-summary": 5,
+        "openai-math-summary": 5,
         "arxiv-summary": 5,
     }
     merged: dict[tuple[str, str], dict[str, Any]] = {}
@@ -512,9 +687,11 @@ def build_reports(evidence: Iterable[dict[str, Any]], record_ids: set[str]) -> l
                 merged[k]["evidence_text"] = ev["evidence_text"]
             if ev.get("checked") and not merged[k].get("checked"):
                 merged[k]["checked"] = True
-                for field in ("yaml_verified", "goal_titles", "review_status"):
+                for field in ("yaml_verified", "goal_titles", "review_status", "location", "audit_url", "artifact_label"):
                     if ev.get(field):
                         merged[k][field] = ev[field]
+                if ev.get("artifact_label") and ev.get("url"):
+                    merged[k]["url"] = ev["url"]
             continue
         merged[k] = dict(ev)
 
@@ -536,11 +713,13 @@ def build_reports(evidence: Iterable[dict[str, Any]], record_ids: set[str]) -> l
             artifact_label = "Ancillary Lean files"
         elif checked and ev.get("yaml_verified"):
             rv = ev.get("review_status") or "comparator"
-            coverage = f"Lean 4 formalization in {repo or label} (0 sorries, standard axioms; {rv})"
-            artifact_label = "Lean proof"
+            loc = f"{ev['location']}: " if ev.get("location") else ""
+            coverage = f"{loc}Lean 4 formalization in {repo or label} (0 sorries, standard axioms; {rv})"
+            artifact_label = str(ev.get("artifact_label") or "Lean proof")
         else:
-            coverage = f"Author-linked Lean 4 formalization in {repo or label} (not independently checked)"
-            artifact_label = "Lean source"
+            loc = f"{ev['location']}: " if ev.get("location") else ""
+            coverage = f"{loc}Author-linked Lean 4 formalization in {repo or label} (not independently checked)"
+            artifact_label = str(ev.get("artifact_label") or "Lean source")
 
         metrics: dict[str, Any] = {
             "kind": "formal",
@@ -551,7 +730,7 @@ def build_reports(evidence: Iterable[dict[str, Any]], record_ids: set[str]) -> l
             "artifact_label": artifact_label,
             "evidence": sources_by_key.get(k) or [],
         }
-        for field in ("repo", "commit", "evidence_text", "goal_titles", "review_status", "models"):
+        for field in ("repo", "commit", "evidence_text", "goal_titles", "review_status", "models", "audit_url"):
             if ev.get(field):
                 metrics[field] = ev[field]
         if checked and ev.get("yaml_verified"):
@@ -579,7 +758,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     hits, complete = ([], True) if args.skip_arxiv else fetch_arxiv_candidates(since, today, max_results=args.max_results)
     print(f"lean-links: {len(hits)} arXiv papers since {since} mention Lean/Mathlib (complete={complete})", flush=True)
-    evidence = comment_evidence(hits) + db_evidence(c, since, check_yaml=not getattr(args, "skip_yaml", False))
+    evidence = (
+        comment_evidence(hits)
+        + non_arxiv_paper_evidence(c)
+        + db_evidence(c, since, check_yaml=False)
+    )
 
     target_ids = sorted({e["target_id"] for e in evidence})
     indexed = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s) AND NOT gone", [target_ids]).fetchall()}
@@ -600,8 +783,33 @@ def cmd_sync(args: argparse.Namespace) -> int:
     gh_ids = sorted({f"github/{e['repo'].replace('/', '__')}" for e in evidence if e.get("platform") == "github" and e.get("repo")})
     record_ids = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s) AND NOT gone", [gh_ids]).fetchall()}
     existing_rich = CC.existing_rich_formal_pairs(c, fallback_syncs=(SYNC_TAG,))
+    # Avoid fetching formalization.yaml for unindexed targets, entries already covered by richer syncs, or verified Palomar keys.
+    palomar_checked_keys = {
+        (e["target_id"], e.get("key") or e["url"])
+        for e in evidence
+        if e.get("platform") == "palomar" and e.get("checked")
+    }
+    indexed_evidence = [e for e in evidence if e["target_id"] in indexed]
+    if not getattr(args, "skip_yaml", False):
+        to_enrich: list[dict[str, Any]] = []
+        passthrough: list[dict[str, Any]] = []
+        for e in indexed_evidence:
+            k = (e["target_id"], e.get("key") or e["url"])
+            srid = e.get("source_record_id") or (
+                f"github/{e['repo'].replace('/', '__')}" if e.get("platform") == "github" and e.get("repo") else None
+            )
+            if (
+                e.get("platform") not in ("github", "lean")
+                or k in palomar_checked_keys
+                or (srid and (e["target_id"], srid) in existing_rich)
+            ):
+                passthrough.append(e)
+            else:
+                to_enrich.append(e)
+        indexed_evidence = passthrough + enrich_yaml_citation_evidence(to_enrich, workers=12)
+
     reports = [
-        r for r in build_reports(evidence, record_ids)
+        r for r in build_reports(indexed_evidence, record_ids)
         if r["target_id"] in indexed and (not r["source_record_id"] or (r["target_id"], r["source_record_id"]) not in existing_rich)
     ]
     skipped = len({e["target_id"] for e in evidence} - indexed)

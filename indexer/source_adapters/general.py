@@ -185,6 +185,54 @@ def _cited_github_repos(min_cites: int, limit: int, stored: set[str]) -> list[st
     return [repo for repo, _, _ in rows]
 
 
+_FORMALIZATION_YAML_SKIP_REPOS = frozenset({
+    "leanpool/lean-pool",
+    "mathlib-initiative/formalization.yaml",
+    "google-deepmind/formal-conjectures",
+    "n1stal/conjecture-lab",
+    "ajt60gaibb/openproblemsinnla",
+    "facebookresearch/atlas-lean",
+    "openai/math",
+})
+
+
+def _formalization_yaml_repos(limit: int, stored: set[str]) -> list[str]:
+    """Discovers public GitHub repositories shipping a mathlib-initiative formalization.yaml manifest."""
+    claimed = _claimed_github_repos()
+    stored_low = {s.lower() for s in stored}
+    out: list[str] = []
+    seen: set[str] = set()
+    q = urllib.parse.quote(
+        "filename:formalization.yaml sources: -org:google-deepmind -repo:LeanPool/lean-pool -repo:mathlib-initiative/formalization.yaml"
+    )
+    max_pages = max(1, min(5, (limit + 99) // 100 + 1))
+    for page in range(1, max_pages + 1):
+        try:
+            data = S.get_json(f"https://api.github.com/search/code?q={q}&per_page=100&page={page}")
+        except (NotFound, SourceError):
+            break
+        items = data.get("items") if isinstance(data, dict) else None
+        if not items:
+            break
+        for it in items:
+            repo_obj = it.get("repository") if isinstance(it, dict) else None
+            slug = str((repo_obj or {}).get("full_name") or "").strip()
+            low = slug.lower()
+            if not slug or low in seen or low in claimed or low in _FORMALIZATION_YAML_SKIP_REPOS:
+                continue
+            if (repo_obj or {}).get("fork") or (repo_obj or {}).get("private"):
+                continue
+            if f"github/{low.replace('/', '__')}" in stored_low:
+                continue
+            seen.add(low)
+            out.append(slug)
+            if len(out) >= limit:
+                return out
+        if len(items) < 100:
+            break
+    return out
+
+
 def _parse_mission_manifest(text: str) -> dict[str, Any]:
     """Parses reproduction.yaml / mission.yaml into an OpenAPI-compliant Mission dict."""
     import missions as M
@@ -239,18 +287,54 @@ class GitHub(Source):
 
         homepage = str(d.get("homepage") or "").strip()
         manifest_file, mission = M.discover_repo_mission(repo, branch, files, _fetch_raw, homepage=homepage)
-        is_lean = bool(files & {"lakefile.toml", "lakefile.lean"}) or (d.get("language") or "").lower() == "lean"
+        fyaml_txt = _fetch_raw("formalization.yaml") if "formalization.yaml" in files else None
+        if not fyaml_txt and "lean" in files:
+            fyaml_txt = _fetch_raw("lean/formalization.yaml")
+        fyaml_formalizes: list[dict[str, Any]] = []
+        fyaml_models: list[str] = []
+        if fyaml_txt:
+            import repo_parsers as RP
+
+            fmeta = RP.parse_formalization_yaml_meta(fyaml_txt)
+            fyaml_models = list(fmeta.get("models") or [])
+            for ref in RP.parse_formalization_yaml_refs(fyaml_txt):
+                if ref.get("relation") != "formalizes":
+                    continue
+                p = ref.get("parsed") or {}
+                item: dict[str, Any] = {
+                    "title": clean(p.get("title") or ""),
+                    "identifier": clean(p.get("id") or p.get("url") or ref.get("target_url") or ""),
+                    "relationship": "formalizes",
+                }
+                if ref.get("target_id"):
+                    item["record"] = ref["target_id"]
+                fyaml_formalizes.append(item)
+            fyaml_formalizes = fyaml_formalizes[:16]
+        is_lean = bool(fyaml_txt) or bool(files & {"lakefile.toml", "lakefile.lean"}) or (d.get("language") or "").lower() == "lean"
         spdx = ((d.get("license") or {}).get("spdx_id") or "").strip()
         if spdx == "NOASSERTION":
             spdx = ""
         topics = list(dict.fromkeys([*(d.get("topics") or []), *(cff.get("keywords") or [])]))[:12]
         summary = trim(d.get("description")) or cff.get("summary") or ""
-        if not summary and "README.md" in files:
+        readme_txt = ""
+        if "README.md" in files and (not summary or (is_lean and not fyaml_formalizes)):
             try:
-                _, para = readme_lead(S.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/README.md"))
-                summary = trim(markdown_text(para))
+                readme_txt = S.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/README.md")
+                if not summary:
+                    _, para = readme_lead(readme_txt)
+                    summary = trim(markdown_text(para))
             except (NotFound, SourceError):
                 pass
+        if is_lean and not fyaml_formalizes and readme_txt:
+            import repo_parsers as RP
+
+            for ref in RP.extract_readme_formalizes(readme_txt, is_lean_repo=True):
+                fyaml_formalizes.append({
+                    "title": "",
+                    "identifier": ref["target_url"] or ref["raw_text"],
+                    "record": ref["target_id"],
+                    "relationship": "formalizes",
+                })
         parent = (d.get("parent") or {}).get("full_name") or (d.get("template_repository") or {}).get("full_name") or ""
         owner_login = ((d.get("owner") or {}).get("login") or "").strip()
         return self.entry(
@@ -267,6 +351,8 @@ class GitHub(Source):
             agent_ready=bool(files & {"AGENTS.md", "CLAUDE.md"}) or bool(manifest_file),
             citation_cff="CITATION.cff" in files,
             formalized=is_lean,
+            **({"formalizes": fyaml_formalizes} if fyaml_formalizes else {}),
+            **({"ai_models": fyaml_models} if fyaml_models else {}),
             doi=cff.get("doi") or "",
             license=cff.get("license") or spdx,
             fork_of=parent,
@@ -295,6 +381,8 @@ class GitHub(Source):
                     if d.get("private") or d.get("fork"):
                         continue
                     entry = self.from_api(d)
+                    if not entry.get("formalized"):
+                        continue
                     if CC.is_non_research_github_repo(
                         d.get("full_name") or repo,
                         title=str(entry.get("title") or ""),
@@ -304,6 +392,38 @@ class GitHub(Source):
                     ):
                         continue
                     yield entry
+                except (NotFound, SourceError):
+                    continue
+            return
+        # Mode 2b: Public GitHub repositories shipping mathlib-initiative formalization.yaml
+        if q_raw == "formalization_yaml" or q_raw.startswith("formalization_yaml:"):
+            import citation_common as CC
+
+            min_stars = 1
+            if m := re.search(r"min_stars=(\d+)", q_raw):
+                min_stars = int(m[1])
+            repos = _formalization_yaml_repos(limit=limit * 2, stored=self.stored)
+            yielded = 0
+            for repo in repos:
+                try:
+                    d = S.get_json(f"https://api.github.com/repos/{repo}")
+                    if d.get("private") or d.get("fork") or int(d.get("stargazers_count") or 0) < min_stars:
+                        continue
+                    entry = self.from_api(d)
+                    if not entry.get("formalized"):
+                        continue
+                    if CC.is_non_research_github_repo(
+                        d.get("full_name") or repo,
+                        title=str(entry.get("title") or ""),
+                        description=str(entry.get("summary") or d.get("description") or ""),
+                        topics=entry.get("tags") or d.get("topics") or (),
+                        has_citation_cff=bool(entry.get("citation_cff")),
+                    ):
+                        continue
+                    yield entry
+                    yielded += 1
+                    if yielded >= limit:
+                        return
                 except (NotFound, SourceError):
                     continue
             return
@@ -322,12 +442,20 @@ class GitHub(Source):
         # Mode 4: GitHub repository search query
         import citation_common as CC
 
+        claimed = _claimed_github_repos()
+        stored_low = {s.lower() for s in self.stored}
         q = urllib.parse.quote(q_raw)
         items = S.get_json(f"https://api.github.com/search/repositories?q={q}&sort=updated&per_page={min(limit, 100)}").get("items", [])
         for d in items[:limit]:
+            full_name = str(d.get("full_name") or "")
+            low = full_name.lower()
+            if not full_name or d.get("fork") or d.get("private") or low in claimed:
+                continue
+            if f"github/{low.replace('/', '__')}" in stored_low:
+                continue
             entry = self.from_api(d)
             if CC.is_non_research_github_repo(
-                d.get("full_name") or "",
+                full_name,
                 title=str(entry.get("title") or ""),
                 description=str(entry.get("summary") or d.get("description") or ""),
                 topics=entry.get("tags") or d.get("topics") or (),

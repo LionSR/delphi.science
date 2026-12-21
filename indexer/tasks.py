@@ -21,8 +21,6 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-import psycopg
-
 import sources as S
 import store
 
@@ -38,6 +36,7 @@ WORKER = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 class Task:
     subject: str
     attempts: int
+    locked_at: dt.datetime | None = None
 
 
 def claim(limit: int = FETCH_BATCH, worker: str = WORKER, lease_seconds: int = LEASE_SECONDS) -> list[Task]:
@@ -70,11 +69,40 @@ def claim(limit: int = FETCH_BATCH, worker: str = WORKER, lease_seconds: int = L
                 last_error = null, completed_at = null, updated_at = now()
             FROM available
             WHERE t.kind = %s AND t.subject = available.subject
-            RETURNING t.subject, t.attempts
+            RETURNING t.subject, t.attempts, t.locked_at
             """,
             [KIND, MAX_ATTEMPTS, lease_seconds, limit, worker, KIND],
         ).fetchall()
-    return [Task(subject, attempts) for subject, attempts in rows]
+    return [Task(subject, attempts, locked_at) for subject, attempts, locked_at in rows]
+
+
+def _lock_owned(cur: Any, chunk: list[Task], worker: str, lease_seconds: int) -> list[Task]:
+    """Locks task rows in primary-key order and returns only those still owned by this worker's active lease."""
+    rows = cur.execute(
+        """
+        SELECT subject, attempts, locked_at
+        FROM open_index.tasks
+        WHERE kind = %s AND subject = ANY(%s)
+          AND status = 'running' AND locked_by = %s
+          AND locked_at >= now() - make_interval(secs => %s)
+        ORDER BY subject
+        FOR UPDATE
+        """,
+        [KIND, [task.subject for task in chunk], worker, lease_seconds],
+    ).fetchall()
+    active = {subject: (attempts, locked_at) for subject, attempts, locked_at in rows}
+    owned: list[Task] = []
+    for task in chunk:
+        state = active.get(task.subject)
+        if state is None:
+            continue
+        attempts, locked_at = state
+        if attempts != task.attempts:
+            continue
+        if task.locked_at is not None and locked_at != task.locked_at:
+            continue
+        owned.append(task)
+    return owned
 
 
 def _complete(cur: Any, claimed: Iterable[Task], worker: str) -> None:
@@ -83,9 +111,10 @@ def _complete(cur: Any, claimed: Iterable[Task], worker: str) -> None:
         UPDATE open_index.tasks
         SET status = 'done', locked_at = null, locked_by = null, last_error = null,
             completed_at = now(), updated_at = now()
-        WHERE kind = %s AND subject = %s AND status = 'running' AND locked_by = %s
+        WHERE kind = %s AND subject = %s AND status = 'running' AND locked_by = %s AND attempts = %s
+          AND (%s::timestamptz IS NULL OR locked_at = %s::timestamptz)
         """,
-        [(KIND, task.subject, worker) for task in claimed],
+        [(KIND, task.subject, worker, task.attempts, task.locked_at, task.locked_at) for task in claimed],
     )
 
 
@@ -96,7 +125,10 @@ def _retry(claimed: list[Task], error: str, worker: str = WORKER) -> None:
     for task in claimed:
         delay = min(3600, 30 * 2 ** max(0, task.attempts - 1))
         run_after = now + dt.timedelta(seconds=delay)
-        rows.append((MAX_ATTEMPTS, MAX_ATTEMPTS, run_after, message, MAX_ATTEMPTS, KIND, task.subject, worker))
+        rows.append((
+            MAX_ATTEMPTS, MAX_ATTEMPTS, run_after, message, MAX_ATTEMPTS,
+            KIND, task.subject, worker, task.attempts, task.locked_at, task.locked_at,
+        ))
     conn = store.conn()
     with conn.transaction(), conn.cursor() as cur:
         cur.executemany(
@@ -107,15 +139,16 @@ def _retry(claimed: list[Task], error: str, worker: str = WORKER) -> None:
                 locked_at = null, locked_by = null, last_error = %s,
                 completed_at = CASE WHEN attempts >= %s THEN now() ELSE null END,
                 updated_at = now()
-            WHERE kind = %s AND subject = %s AND status = 'running' AND locked_by = %s
+            WHERE kind = %s AND subject = %s AND status = 'running' AND locked_by = %s AND attempts = %s
+              AND (%s::timestamptz IS NULL OR locked_at = %s::timestamptz)
             """,
             rows,
         )
 
 
-def _process(claimed: list[Task], worker: str) -> int:
+def _process(claimed: list[Task], worker: str, lease_seconds: int = LEASE_SECONDS) -> int:
     keys = [task.subject.split("/", 1)[1] for task in claimed]
-    fresh = S.BY_NAME["arxiv"].fetch_many(keys, batch=FETCH_BATCH)
+    fresh = S.BY_NAME["arxiv"].fetch_many(keys, batch=FETCH_BATCH, cache=False)
     present = [task for task in claimed if task.subject.split("/", 1)[1] in fresh]
     missing = [task for task in claimed if task.subject.split("/", 1)[1] not in fresh]
     if missing:
@@ -125,32 +158,33 @@ def _process(claimed: list[Task], worker: str) -> int:
         chunk = present[start:start + WRITE_BATCH]
         try:
             chunk_changed = 0
-            with store.conn().transaction():
-                cur = store.conn().cursor()
-                ids = [task.subject for task in chunk]
-                rows = cur.execute(
-                    """
-                    SELECT e.id, e.entry, r.record
-                    FROM open_index.entries e LEFT JOIN open_index.records r ON r.id = e.id
-                    WHERE e.id = ANY(%s)
-                    """,
-                    [ids],
-                ).fetchall()
-                current = {rid: (entry, record) for rid, entry, record in rows}
-                for task in chunk:
-                    if task.subject not in current:
-                        continue
-                    entry, record = current[task.subject]
-                    item = fresh[task.subject.split("/", 1)[1]]
-                    patch = {k: item[k] for k in ("doi", "journal_ref") if item.get(k)}
-                    if record is not None and any(record.get(k) != v for k, v in patch.items()):
-                        store.patch_record_json(cur, task.subject, patch)
-                        chunk_changed += 1
-                    elif any(entry.get(k) != v for k, v in patch.items()):
-                        store.patch_record_json(cur, task.subject, patch)
-                        chunk_changed += 1
-                _complete(cur, chunk, worker)
-                cur.close()
+            conn = store.conn()
+            with conn.transaction(), conn.cursor() as cur:
+                owned = _lock_owned(cur, chunk, worker, lease_seconds)
+                if owned:
+                    ids = [task.subject for task in owned]
+                    rows = cur.execute(
+                        """
+                        SELECT e.id, e.entry, r.record
+                        FROM open_index.entries e LEFT JOIN open_index.records r ON r.id = e.id
+                        WHERE e.id = ANY(%s)
+                        """,
+                        [ids],
+                    ).fetchall()
+                    current = {rid: (entry, record) for rid, entry, record in rows}
+                    for task in owned:
+                        if task.subject not in current:
+                            continue
+                        entry, record = current[task.subject]
+                        item = fresh[task.subject.split("/", 1)[1]]
+                        patch = {k: item[k] for k in ("doi", "journal_ref") if item.get(k)}
+                        if record is not None and any(record.get(k) != v for k, v in patch.items()):
+                            store.patch_record_json(cur, task.subject, patch)
+                            chunk_changed += 1
+                        elif any(entry.get(k) != v for k, v in patch.items()):
+                            store.patch_record_json(cur, task.subject, patch)
+                            chunk_changed += 1
+                    _complete(cur, owned, worker)
             changed += chunk_changed
         except Exception as err:
             _retry(chunk, str(err), worker)
@@ -158,18 +192,18 @@ def _process(claimed: list[Task], worker: str) -> int:
     return changed
 
 
-def work(limit: int = 1000, worker: str = WORKER) -> int:
+def work(limit: int = 1000, worker: str = WORKER, lease_seconds: int = LEASE_SECONDS) -> int:
     conn = store.conn()
     conn.execute("SET statement_timeout = '60s'")
     conn.execute("SET lock_timeout = '10s'")
     processed = changed = 0
     while processed < limit:
-        claimed = claim(min(FETCH_BATCH, limit - processed), worker)
+        claimed = claim(min(FETCH_BATCH, limit - processed), worker, lease_seconds=lease_seconds)
         if not claimed:
             break
         processed += len(claimed)
         try:
-            changed += _process(claimed, worker)
+            changed += _process(claimed, worker, lease_seconds=lease_seconds)
         except (S.SourceError, TimeoutError, OSError, ET.ParseError) as err:
             _retry(claimed, str(err), worker)
             print(f"arXiv fetch retry: {err}", file=sys.stderr)

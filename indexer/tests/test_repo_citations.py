@@ -833,6 +833,7 @@ class TestZenodoCiters(unittest.TestCase):
             RC._patch_entry(fake_conn, "aixiv-online/2612.07844", {"merged_into": "hexagon/2612.01174"})
             m_save.assert_called_once()
             self.assertEqual(m_save.call_args.args[1]["merged_into"], "hexagon/2612.01174")
+        self.assertTrue({"ai_model_ids", "ai_providers", "ai_acknowledgement"}.issubset(RC._DERIVED_RECORD_FIELDS))
 
 
 if __name__ == "__main__":

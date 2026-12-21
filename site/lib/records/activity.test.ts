@@ -4,6 +4,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import { flowDiagram } from '#app/activity/flow.ts';
 import { publishedHref } from '#app/activity/format.ts';
 import { monthlyValues, yearEnding } from '#app/activity/months.ts';
+import { weeklySlopes } from '#app/activity/slopes.ts';
 import { migratedDb } from '#lib/testing.ts';
 import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import { load, type Item } from './load.ts';
@@ -12,6 +13,33 @@ import { search, sourceCounts } from './query.ts';
 function work(id: string, published?: string): Item {
 	return { id, source: id.split('/')[0], title: id, url: 'https://example.org/' + id, ...(published ? { published } : {}) };
 }
+
+test('weekly comparisons preserve both totals and a common linear scale when labels and ranks collide', () => {
+	const row = (source: string, a: number, b: number) => ({ source, weeks: [a, b], days: [] });
+	const totals = row('', 1013, 1705);
+	const lines = weeklySlopes([totals, row('a', 1000, 800), row('b', 10, 801), row('c', 3, 104), row('d', 0, 0), row('e', 0, 0)]);
+	assert.equal(lines.length, 3);
+	assert.deepEqual(weeklySlopes([row('a', 0, 1), row('b', 0, 1)]), []);
+	const many = weeklySlopes([totals, row('a', 1000, 800), row('b', 10, 801), row('c', 3, 100), row('d', 0, 1), row('e', 0, 3)]);
+	assert.ok(many.some((line) => !line.source && line.latest.count === 4));
+	for (const rows of [lines, many]) {
+		for (const side of ['prior', 'latest'] as const) {
+			const points = rows.map((line) => line[side]).sort((a, b) => a.label - b.label);
+			assert.equal(
+				points.reduce((sum, p) => sum + p.count, 0),
+				totals.weeks[side === 'prior' ? 0 : 1],
+			);
+			for (const [i, p] of points.entries()) {
+				assert.ok(Math.abs((100 - p.y) * 10 - p.count) < 1e-8);
+				assert.ok(p.label >= 0 && p.label <= 100);
+				if (i) {
+					assert.ok(points[i - 1].y <= p.y);
+					assert.ok(points[i - 1].label < p.label);
+				}
+			}
+		}
+	}
+});
 
 describe('public activity figures', () => {
 	let db: PGlite;

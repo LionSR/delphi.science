@@ -5,6 +5,7 @@ import type { ActivitySeries, Submissions } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
 import { count, n, percent, publishedHref } from './format.ts';
 import { Sparkline } from './sparkline.tsx';
+import { Slopegraph } from './slopegraph.tsx';
 import styles from './activity.module.css';
 
 function daysBefore(until: string, days: number) {
@@ -152,6 +153,7 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 			{rows.length > 1 && (
 				<>
 					<p className={styles.note}>{views[view].note} Each week covers seven full UTC days.</p>
+					{!focused && <Slopegraph rows={rows} prior={range(until, 8)} latest={range(until, 1)} />}
 					<table className={styles.weeks}>
 						<caption className="sr-only">Weekly records by source. Expand a source for the daily counts.</caption>
 						<thead>

@@ -211,16 +211,24 @@ def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> C.Resolver:
     c_mod = facade_attr("C", C)
     ai_sources = facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES)
     citing_ids = [f"arxiv/{a}" for a in candidate_arxiv_ids]
-    rows = store_mod.conn().execute(
-        """
-        SELECT id, source, url, title, authors, family, published,
-               coalesce(record->>'doi', ''), coalesce(record->>'repo', ''),
-               coalesce(left(abstract, 240), ''), coalesce(record->>'repo_owner', '')
-        FROM open_index.records
-        WHERE source = ANY(%s) OR id = ANY(%s)
-        """,
-        [sorted(ai_sources), citing_ids],
-    ).fetchall()
+    rows = (
+        store_mod.conn()
+        .execute(
+            """
+            SELECT r.id, r.source, r.url, r.title, r.authors, r.family, r.published,
+                   coalesce(f.doi, ''), coalesce(f.repo, ''),
+                   left(r.abstract, 240), coalesce(f.repo_owner, '')
+            FROM open_index.records r
+            -- Keep the source scan on the outside. The resolver uses input order for ties.
+            LEFT JOIN LATERAL (
+                SELECT doi, repo, repo_owner FROM open_index.record_resources WHERE id = r.id LIMIT 1
+            ) f ON true
+            WHERE r.source = ANY(%s) OR r.id = ANY(%s)
+            """,
+            [sorted(ai_sources), citing_ids],
+        )
+        .fetchall()
+    )
     return c_mod.Resolver(rows)
 
 

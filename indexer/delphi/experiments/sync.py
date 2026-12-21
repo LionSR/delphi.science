@@ -443,7 +443,12 @@ def _sync_candidate_rows(
     doi_to_id: dict[str, str] = {}
     if dois_needed:
         for rid, d in c.execute(
-            "SELECT id, lower(coalesce(record->>'doi', '')) FROM open_index.records WHERE NOT gone AND lower(coalesce(record->>'doi', '')) = ANY(%s)",
+            """
+            SELECT f.id, lower(f.doi)
+            FROM open_index.record_resources f
+            JOIN open_index.records r ON r.id = f.id
+            WHERE NOT r.gone AND lower(f.doi) = ANY(%s)
+            """,
             [dois_needed],
         ).fetchall():
             if d:

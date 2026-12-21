@@ -247,7 +247,12 @@ def sync_corpora(
     indexed_records = {
         r[0]: r[1]
         for r in c.execute(
-            "SELECT id, lower(coalesce(record->>'doi', '')) FROM open_index.records WHERE NOT gone AND source = ANY(%s)",
+            """
+            SELECT r.id, lower(coalesce(f.doi, ''))
+            FROM open_index.records r
+            LEFT JOIN open_index.record_resources f ON f.id = r.id
+            WHERE NOT r.gone AND r.source = ANY(%s)
+            """,
             [list(PAPER_SOURCES)],
         ).fetchall()
     }

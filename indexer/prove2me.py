@@ -531,13 +531,11 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
         eligible_sources = sorted(PAPER_SOURCES | PROBLEM_SOURCES)
         rows = c.execute(
             """
-            SELECT id, source, url, title, authors,
-                   record->'same_as' AS same_as,
-                   record->>'doi' AS doi,
-                   record->'formalizations' AS formalizations
-            FROM open_index.records
-            WHERE NOT gone AND source = ANY(%s)
-            ORDER BY id
+            SELECT r.id, r.source, r.url, r.title, r.authors, f.same_as, f.doi, f.formalizations
+            FROM open_index.records r
+            LEFT JOIN open_index.record_resources f ON f.id = r.id
+            WHERE NOT r.gone AND r.source = ANY(%s)
+            ORDER BY r.id
             """,
             [eligible_sources],
         ).fetchall()

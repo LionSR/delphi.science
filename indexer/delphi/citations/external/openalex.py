@@ -28,10 +28,11 @@ def _load_doi_targets(
     doi_for_record = facade_attr("openalex_doi_for_record", openalex_doi_for_record)
     rows = conn.execute(
         """
-        SELECT id, source, coalesce(record->>'doi', '')
-        FROM open_index.records
-        WHERE NOT gone AND source = ANY(%s)
-        ORDER BY published DESC NULLS LAST, id
+        SELECT r.id, r.source, coalesce(f.doi, '')
+        FROM open_index.records r
+        LEFT JOIN open_index.record_resources f ON f.id = r.id
+        WHERE NOT r.gone AND r.source = ANY(%s)
+        ORDER BY r.published DESC NULLS LAST, r.id
         """,
         [sources],
     ).fetchall()

@@ -34,7 +34,7 @@ export function AuthorControls({
 			<div className="author-controls-search">
 				<div className="author-search-field">
 					<label htmlFor="author-query">Search</label>
-					<input id="author-query" name="q" type="search" defaultValue={q} placeholder="Terence Tao, OpenAI" autoComplete="off" />
+					<input id="author-query" name="q" type="search" defaultValue={q} placeholder="Levent Alpöge, OpenAI" autoComplete="off" />
 				</div>
 				<button className="btn-primary">Apply</button>
 			</div>

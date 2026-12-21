@@ -1,7 +1,17 @@
 // Web intake and the bounded HTTPS transport, with scripted responses; no network.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { boundedHttps, publicWebTarget, readPublicWeb, RetrievalError, SourceInputError, webKey, type SourceTransport } from './source-fetch.ts';
+import {
+	boundedHttps,
+	boundedPublicText,
+	publicEvidenceUrl,
+	publicWebTarget,
+	readPublicWeb,
+	RetrievalError,
+	SourceInputError,
+	webKey,
+	type SourceTransport,
+} from './source-fetch.ts';
 
 const url = 'https://blog.example.org/posts/open-chains/';
 const bytes = (value: string) => new TextEncoder().encode(value);
@@ -86,4 +96,53 @@ test('a response over the byte cap is refused, declared or streamed', async () =
 	const big = new Uint8Array(200_000);
 	await assert.rejects(boundedHttps(publicWebTarget(url), { resolve4: dns, connect: async () => wire(200, {}, [big, big]) }), /byte limit/);
 	await assert.rejects(boundedHttps(publicWebTarget(url), { resolve4: dns, connect: async () => wire(200, { 'content-length': '400000' }) }), /byte limit/);
+});
+
+test('publicEvidenceUrl allows public research hosts and strips fragments while refusing local or private targets', () => {
+	assert.equal(publicEvidenceUrl('https://github.com/org/repo/pull/7#issuecomment-42').href, 'https://github.com/org/repo/pull/7');
+	assert.equal(publicEvidenceUrl('https://arxiv.org/abs/2612.90001').href, 'https://arxiv.org/abs/2612.90001');
+	for (const bad of ['http://github.com/org/repo', 'https://localhost/repo', 'https://127.0.0.1/repo', 'https://internal.local/doc']) {
+		assert.throws(() => publicEvidenceUrl(bad), SourceInputError, bad);
+	}
+});
+
+test('boundedPublicText truncates cleanly at maxBytes, follows public redirects, and rejects compressed or credentialed output', async () => {
+	const hops: string[] = [];
+	const fetched = await boundedPublicText('https://github.com/org/repo/blob/main/README.md', {
+		resolve4: dns,
+		maxBytes: 12,
+		connect: async (options) => {
+			hops.push(`${options.hostname}${options.path}`);
+			if (hops.length === 1) return wire(302, { location: 'https://raw.githubusercontent.com/org/repo/main/README.md' });
+			return wire(200, {}, [bytes('01234567'), bytes('89abcdef')]);
+		},
+	});
+	assert.deepEqual(hops, ['github.com/org/repo/blob/main/README.md', 'raw.githubusercontent.com/org/repo/main/README.md']);
+	assert.deepEqual(fetched, {
+		status: 200,
+		text: '0123456789ab',
+		url: 'https://raw.githubusercontent.com/org/repo/main/README.md',
+	});
+
+	assert.equal(
+		await boundedPublicText('https://raw.githubusercontent.com/org/repo/main/README.md', {
+			resolve4: dns,
+			connect: async () => wire(200, { 'content-encoding': 'gzip' }, [bytes('compressed')]),
+		}),
+		null,
+	);
+	assert.equal(
+		await boundedPublicText('https://raw.githubusercontent.com/org/repo/main/README.md', {
+			resolve4: dns,
+			connect: async () => wire(200, {}, [bytes(`secret oik_${'a'.repeat(48)}`)]),
+		}),
+		null,
+	);
+	assert.equal(
+		await boundedPublicText('https://raw.githubusercontent.com/org/repo/main/README.md', {
+			resolve4: async () => ['10.0.0.5'],
+			connect: async () => { throw new Error('must not connect'); },
+		}),
+		null,
+	);
 });

@@ -246,12 +246,12 @@ def _init_catalog_matchers() -> None:
         (re.compile(r"\b(?:Zhipu(?:\s+AI)?|Z\.ai)\s+GLM\b", re.I), "glm", "always"),
     ])
     FREE_SPECIAL_GENERIC.extend([
-        (re.compile(r"\bOpenAI(?:'s|’s)?\s+(?:language\s+models?|models?|LLMs?|AI\s+(?:models?|assistants?|systems?)|reasoning\s+models?)\b", re.I), "openai-internal", "always"),
-        (re.compile(r"\bAnthropic(?:'s|’s)?\s+(?:Claude|language\s+models?|models?|LLMs?|AI\s+(?:models?|assistants?))\b", re.I), "claude", "always"),
+        (re.compile(r"\bOpenAI(?:'s|’s)?(?:\s+and\s+Anthropic(?:'s|’s)?)?\s+(?:language\s+models?|models?|LLMs?|AI\s+(?:models?|assistants?|systems?)|reasoning\s+models?)\b", re.I), "openai-internal", "always"),
+        (re.compile(r"\bAnthropic(?:'s|’s)?(?:\s+and\s+OpenAI(?:'s|’s)?)?\s+(?:Claude|language\s+models?|models?|LLMs?|AI\s+(?:models?|assistants?|systems?))\b", re.I), "claude", "always"),
         (re.compile(r"\bGoogle(?:'s|’s)?\s+(?:Gemini|DeepMind(?:'s)?\s+(?:Gemini|AlphaProof|AlphaEvolve|AI))\b", re.I), "gemini", "always"),
-        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:from|by|of)(?:\s+Anthropic\s+and)?|(?:used|utilized|employed|consulted|made\s+use\s+of)\s+(?:the\s+)?(?:Anthropic\s+and\s+)?)\s*OpenAI\b|\b(?:Anthropic\s+and\s+)?OpenAI(?:\s+and\s+Anthropic)?\s+(?:to\s+assist|for\s+(?:language|editing|writing|coding|proof))", re.I), "openai-internal", "ai"),
-        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:from|by|of)(?:\s+OpenAI\s+and)?|(?:used|utilized|employed|consulted|made\s+use\s+of)\s+(?:the\s+)?(?:OpenAI\s+and\s+)?)\s*Anthropic\b|\b(?:OpenAI\s+and\s+)?Anthropic(?:\s+and\s+OpenAI)?\s+(?:to\s+assist|for\s+(?:language|editing|writing|coding|proof))", re.I), "claude", "ai"),
-        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:from|by|of)|(?:used|utilized|employed|consulted|made\s+use\s+of)\s+(?:the\s+)?)\s*(?:Google\s+)?DeepMind\b|\b(?:Google\s+)?DeepMind\s+(?:to\s+assist|for\s+(?:language|editing|writing|coding|proof))", re.I), "gemini", "ai"),
+        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:(?:developed|provided|built|created)\s+)?(?:from|by|of)(?:\s+Anthropic\s+and)?|(?:used|utilized|employed|consulted|made\s+use\s+of)\s+(?:the\s+)?(?:Anthropic\s+and\s+)?)\s*OpenAI\b|\b(?:Anthropic\s+and\s+)?OpenAI(?:\s+and\s+Anthropic)?\s+(?:to\s+assist|for\s+(?:language|editing|writing|coding|proof))", re.I), "openai-internal", "ai"),
+        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:(?:developed|provided|built|created)\s+)?(?:from|by|of)(?:\s+OpenAI\s+and)?|(?:used|utilized|employed|consulted|made\s+use\s+of)\s+(?:the\s+)?(?:OpenAI\s+and\s+)?)\s*Anthropic\b|\b(?:OpenAI\s+and\s+)?Anthropic(?:\s+and\s+OpenAI)?\s+(?:to\s+assist|for\s+(?:language|editing|writing|coding|proof))", re.I), "claude", "ai"),
+        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:(?:developed|provided|built|created)\s+)?(?:from|by|of)|(?:used|utilized|employed|consulted|made\s+use\s+of)\s+(?:the\s+)?)\s*(?:Google\s+)?DeepMind\b|\b(?:Google\s+)?DeepMind\s+(?:to\s+assist|for\s+(?:language|editing|writing|coding|proof))", re.I), "gemini", "ai"),
     ])
 
     decl_entries.sort()

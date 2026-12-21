@@ -27,10 +27,17 @@ export default async function RecordOpenGraphImage({
 
 	const badges: { label: string; tone: PillTone }[] = [];
 	if (record?.origin === 'ai-generated') badges.push({ label: 'AI-generated', tone: 'muted' });
-	const hasProve2Me = Array.isArray(record?.formalizations)
-		&& record.formalizations.some((u) => typeof u === 'string' && /prove2\.me\//i.test(u));
-	if (record?.verified) badges.push({ label: hasProve2Me ? 'Verified on Prove2Me' : 'Machine-checked', tone: 'accent' });
-	else if (record?.formalized) badges.push({ label: 'Lean formalized', tone: 'accent' });
+	const formalUrls = Array.isArray(record?.formalizations) ? record.formalizations.filter((u): u is string => typeof u === 'string') : [];
+	const hasProve2Me = formalUrls.some((u) => /prove2\.me\//i.test(u));
+	const hasPalomar = formalUrls.some((u) => /palomar-registry\.org\//i.test(u));
+	if (record?.verified) {
+		badges.push({
+			label: hasProve2Me ? 'Verified on Prove2Me' : hasPalomar ? 'Verified on Palomar' : 'Machine-checked',
+			tone: 'accent',
+		});
+	} else if (record?.formalized) {
+		badges.push({ label: 'Lean formalized', tone: 'accent' });
+	}
 	if (record?.withdrawn) badges.push({ label: 'Withdrawn', tone: 'warn' });
 	if (record?.disputed) badges.push({ label: 'Debated', tone: 'warn' });
 	const citations = Number(record?.citations ?? 0);

@@ -8,7 +8,7 @@ import { QUERY_HELP, search } from './query.ts';
 import { citationsOf, recordCitationFields } from './citations.ts';
 import {
 	claimTaskHref, discrepancyEntries, formatFormalizationLink, formalVerificationInfo, forumClaimsByRecordIds, isFormalDisproof, listMissions,
-	missionIdsIn, missionTasksForRecord, reproductionSummaryByIds, scoreCode, scoreMeaning, summarizeReproductions,
+	missionIdsIn, missionTasksForRecord, reproBadges, reproductionSummaryByIds, scoreCode, scoreMeaning, summarizeReproductions,
 	taskPaperLink,
 } from './missions.ts';
 import { homeMetadata } from './seo.ts';
@@ -494,5 +494,21 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.match(String(p2mSeo.title), /Prove2Me/);
 		assert.equal(p2mSeo.alternates?.canonical, '/?q=is%3Aprove2me');
 		assert.deepEqual(p2mSeo.robots, { index: true, follow: true });
+
+		// Dual-track badges: papers with both numerical reproduction and Lean formal proof display both side-by-side,
+		// while unverified author-linked Lean repos show "Lean · via <repo>" instead of "partial proof".
+		const bothBadges = reproBadges({
+			total: 2, reproduced: 2, partial: 0, discrepancy: 0, failed: 0, verified: 2,
+			libraries: [
+				{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['reproduced'] },
+				{ id: 'prove2me', label: 'Prove2Me', outcomes: ['reproduced'], kind: 'formal' },
+			],
+		});
+		assert.deepEqual(bothBadges.map((b) => b.text), ['reproduced · via gaussianx', 'proved · via Prove2Me']);
+		const unverifiedLean = reproBadges({
+			total: 1, reproduced: 0, partial: 1, discrepancy: 0, failed: 0, verified: 0,
+			libraries: [{ id: 'github', label: 'org/lean-repo', outcomes: ['partial'], kind: 'formal', unverified: true }],
+		});
+		assert.deepEqual(unverifiedLean.map((b) => b.text), ['Lean · via org/lean-repo']);
 	});
 });

@@ -404,6 +404,41 @@ class TestProve2me(unittest.TestCase):
             ["https://prove2.me/missions/Shadow_Tomography"],
         )
 
+    def test_backfill_preverification_rejects_background_citations(self) -> None:
+        mission = {
+            "id": "m-goldbach",
+            "name": "Every Odd Number Greater Than 1 is the Sum of at Most Five Primes",
+            "missionType": "ResearchPaper",
+            "url": "https://prove2.me/missions/Every_Odd_Number_Greater_Than_1_is_the_Sum_of_at_Most_Five_Primes",
+        }
+        ids = {"arxivs": ["1201.6656", "1312.7748"], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
+        empty_ids = {"arxivs": [], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
+        detail = {
+            "url": mission["url"],
+            "outcome": "proved",
+            "goal_ids": empty_ids,
+            "primary_ids": ids,
+            "all_ids": ids,
+            "primary_text": "Formalizes Terence Tao's 2012 paper (arXiv:1201.6656); Helfgott later proved the ternary Goldbach conjecture (arXiv:1312.7748).",
+            "full_text": "Formalizes Terence Tao's 2012 paper (arXiv:1201.6656); Helfgott later proved the ternary Goldbach conjecture (arXiv:1312.7748).",
+        }
+        tao_rec = {
+            "id": "arxiv/1201.6656",
+            "source": "arxiv",
+            "title": "Every odd number greater than 1 is the sum of at most five primes",
+            "authors": ["Terence Tao"],
+        }
+        helfgott_rec = {
+            "id": "arxiv/1312.7748",
+            "source": "arxiv",
+            "title": "The ternary Goldbach conjecture is true",
+            "authors": ["Harald Andres Helfgott"],
+        }
+        ok_tao, _ = P.verify_match(mission, detail, tao_rec, "detail_arxiv")
+        ok_helf, _ = P.verify_match(mission, detail, helfgott_rec, "detail_arxiv")
+        self.assertTrue(ok_tao)
+        self.assertFalse(ok_helf)
+
 
 if __name__ == "__main__":
     unittest.main()

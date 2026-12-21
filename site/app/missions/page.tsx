@@ -96,7 +96,10 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<dl className="author-metrics" aria-label="Mission summary">
 				<div><dt>Active missions</dt><dd><a href="#missions">{counts.missions.toLocaleString('en')}</a></dd></div>
 				<div><dt>Open tasks</dt><dd><a href="#missions">{counts.open_tasks.toLocaleString('en')}</a></dd></div>
-				<div><dt>Reproductions</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
+				<div><dt>Reports</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
+				{counts.formal > 0 ? (
+					<div><dt>Formal Lean</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'formal', library: '' }, '#reports')}>{counts.formal.toLocaleString('en')}</a></dd></div>
+				) : null}
 				<div><dt>Discrepancies</dt><dd><a href={hrefFor({ outcome: 'discrepancy', verification: 'all', library: '' }, '#reports')}>{counts.discrepancies.toLocaleString('en')}</a></dd></div>
 			</dl>
 
@@ -220,6 +223,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 					<>
 						<ReproductionList
 							rows={shownRepros}
+							showMode={validVerification === 'all' && counts.formal > 0 && counts.reproductions > counts.formal}
 							renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
 							renderSource={(rep) => shortLibraryLink(rep)}
 						/>

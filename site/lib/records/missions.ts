@@ -56,6 +56,7 @@ export type ReproductionLibrary = {
 	label: string;
 	outcomes: ReproductionReport['outcome'][];
 	kind?: 'formal' | 'numerical';
+	unverified?: boolean;
 	maxSeverity?: number;
 	maxConfidence?: number;
 };
@@ -78,6 +79,7 @@ export type ReproductionSummary = {
 export type FormalVerificationInfo = {
 	platform: string;
 	platformLabel: string;
+	artifactLabel?: string;
 	missionId?: string;
 	missionName?: string;
 	missionUrl?: string;
@@ -124,6 +126,7 @@ export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' |
 	return {
 		platform,
 		platformLabel,
+		...(typeof m.artifact_label === 'string' && m.artifact_label.trim() ? { artifactLabel: m.artifact_label.trim() } : {}),
 		...(typeof m.mission_id === 'string' && m.mission_id.trim() ? { missionId: m.mission_id.trim() } : {}),
 		...(typeof m.mission_name === 'string' && m.mission_name.trim() ? { missionName: m.mission_name.trim() } : {}),
 		...(rawUrl ? { missionUrl: rawUrl } : {}),
@@ -293,9 +296,11 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 			const label = x.library_id || x.source_record_id
 				? shortLibraryLabel(x.library_title || x.source_title, lid)
 				: (formal?.platformLabel ?? lid);
-			entry = { id: lid, label, outcomes: [], ...(formal ? { kind: 'formal' } : {}) };
+			entry = { id: lid, label, outcomes: [], ...(formal ? { kind: 'formal' } : {}), ...(!x.verified ? { unverified: true } : {}) };
 			byId.set(lid, entry);
 			libraries.push(entry);
+		} else if (x.verified && entry.unverified) {
+			delete entry.unverified;
 		}
 		if (!entry.outcomes.includes(x.outcome)) entry.outcomes.push(x.outcome);
 		mergeScorePair(entry, severity, confidence);
@@ -336,6 +341,115 @@ export function shortLibraryLabel(title: string | null | undefined, id: string |
 	const fallback = (id || '').trim();
 	if (fallback.startsWith('github/')) return fallback.slice(7).split('__').slice(1).join('__') || fallback.slice(7);
 	return fallback;
+}
+
+export type ReproductionBadgePill = { cls: string; text: string; title: string; formal?: boolean };
+
+function matchingLibraries(
+	libs: ReproductionLibrary[],
+	outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed',
+): ReproductionLibrary[] {
+	return libs.filter((lib) => lib.outcomes.includes(outcome));
+}
+
+function viaLabel(matching: ReproductionLibrary[]): string {
+	if (matching.length === 1) return ` · via ${matching[0].label}`;
+	if (matching.length > 1) return ` · via ${matching[0].label} +${matching.length - 1}`;
+	return '';
+}
+
+function formalBadge(repro: ReproductionSummary, formalLibs: ReproductionLibrary[]): ReproductionBadgePill | null {
+	if (!formalLibs.length) return null;
+	const disc = matchingLibraries(formalLibs, 'discrepancy');
+	if (disc.length > 0) {
+		const via = viaLabel(disc);
+		if ((repro.formalDisproved ?? 0) > 0) {
+			return { cls: 'pill warn', text: `disproved${via}`, title: `Formal Lean disproof reported${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+		}
+		return { cls: 'pill warn', text: `formal discrepancy${via}`, title: `Formalization discrepancy reported${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+	}
+	const proved = matchingLibraries(formalLibs, 'reproduced');
+	if (proved.length > 0) {
+		const via = viaLabel(proved);
+		return { cls: 'pill accent', text: `proved${via}`, title: `Formally proved in Lean${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+	}
+	const partial = matchingLibraries(formalLibs, 'partial');
+	if (partial.length > 0) {
+		const via = viaLabel(partial);
+		const allUnverified = partial.every((l) => l.unverified);
+		if (allUnverified) {
+			return { cls: 'pill muted', text: `Lean${via}`, title: `Author-linked Lean formalization (not independently checked)${via ? ` · ${via.slice(3)}` : ''}`, formal: true };
+		}
+		return { cls: 'pill muted', text: `partial proof${via}`, title: `Partial formal verification${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+	}
+	return null;
+}
+
+function numericalBadge(repro: ReproductionSummary, numLibs: ReproductionLibrary[], hasFormal: boolean): ReproductionBadgePill | null {
+	const hasNum = (outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed') => {
+		if (matchingLibraries(numLibs, outcome).length > 0) return true;
+		if (hasFormal) return false;
+		return repro[outcome] > 0;
+	};
+	const scoreFor = (outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed') => {
+		const s = repro.outcomeScores?.[outcome];
+		const severity = s?.severity;
+		const confidence = s?.confidence;
+		const code = scoreCode(severity, confidence);
+		return {
+			severity,
+			confidence,
+			suffix: code ? ` · ${code}` : '',
+			meaning: scoreMeaning(severity, confidence),
+		};
+	};
+
+	if (hasNum('discrepancy')) {
+		const via = viaLabel(matchingLibraries(numLibs, 'discrepancy'));
+		const { severity, suffix, meaning } = scoreFor('discrepancy');
+		const highSeverity = (severity ?? 0) >= 4;
+		const isUnconfirmed = (repro.unconfirmed ?? 0) >= repro.discrepancy;
+		const cls = highSeverity || !isUnconfirmed ? 'pill warn' : 'pill muted';
+		const label = isUnconfirmed && !highSeverity ? 'unconfirmed' : 'discrepancy';
+		const titleParts = [
+			isUnconfirmed ? 'Unconfirmed numerical comparison' : 'Numerical discrepancy reported',
+			meaning,
+			via ? via.slice(3) : '',
+		].filter(Boolean);
+		return { cls, text: `${label}${suffix}${via}`, title: titleParts.join(' · ') };
+	}
+	if (hasNum('reproduced')) {
+		const via = viaLabel(matchingLibraries(numLibs, 'reproduced'));
+		const { meaning } = scoreFor('reproduced');
+		const titleParts = ['Numerically reproduced', meaning, via ? via.slice(3) : ''].filter(Boolean);
+		return { cls: 'pill accent', text: `reproduced${via}`, title: titleParts.join(' · ') };
+	}
+	if (hasNum('partial')) {
+		const via = viaLabel(matchingLibraries(numLibs, 'partial'));
+		const { severity, suffix, meaning } = scoreFor('partial');
+		const cls = (severity ?? 0) >= 5 ? 'pill warn' : 'pill muted';
+		const titleParts = ['Partial numerical reproduction', meaning, via ? via.slice(3) : ''].filter(Boolean);
+		return { cls, text: `partial${suffix}${via}`, title: titleParts.join(' · ') };
+	}
+	if (hasNum('failed')) {
+		const via = viaLabel(matchingLibraries(numLibs, 'failed'));
+		return { cls: 'pill warn', text: `failed repro${via}`, title: `Failed reproduction attempt${via ? ` (${via.slice(3)})` : ''}` };
+	}
+	return null;
+}
+
+/** Emits unified numerical and/or formal verification pills (side-by-side when a paper has both). */
+export function reproBadges(repro: ReproductionSummary | undefined): ReproductionBadgePill[] {
+	if (!repro) return [];
+	const libs = repro.libraries ?? [];
+	const formalLibs = libs.filter((l) => l.kind === 'formal');
+	const numLibs = libs.filter((l) => l.kind !== 'formal');
+	const out: ReproductionBadgePill[] = [];
+	const fb = formalBadge(repro, formalLibs);
+	const nb = numericalBadge(repro, numLibs, formalLibs.length > 0);
+	if (nb) out.push(nb);
+	if (fb) out.push(fb);
+	return out;
 }
 
 /** Human-readable label for a formalization URL stored in `record.formalizations[]`. */
@@ -457,6 +571,7 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		formal_disproved: number; unconfirmed: number;
 		libs: Array<{
 			id: string | null; title: string | null; outcome: ReproductionReport['outcome']; kind: string | null;
+			verified: boolean | null;
 			max_severity: number | null; max_confidence: number | null;
 		}>;
 	}>(
@@ -477,6 +592,7 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		            'title', coalesce(lr.title, nullif(rep.metrics->>'platform_label', ''), nullif(rep.metrics->>'platform', '')),
 		            'outcome', rep.outcome,
 		            'kind', nullif(rep.metrics->>'kind', ''),
+		            'verified', rep.verified,
 		            'max_severity', CASE WHEN coalesce(rep.metrics->>'max_severity', '') ~ '^[1-5]$' THEN (rep.metrics->>'max_severity')::int END,
 		            'max_confidence', CASE WHEN coalesce(rep.metrics->>'max_confidence', '') ~ '^[1-5]$' THEN (rep.metrics->>'max_confidence')::int END
 		          )
@@ -509,9 +625,12 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 					label: shortLibraryLabel(item.title, item.id),
 					outcomes: [],
 					...(item.kind === 'formal' ? { kind: 'formal' } : {}),
+					...(item.verified === false ? { unverified: true } : {}),
 				};
 				byId.set(item.id, entry);
 				libraries.push(entry);
+			} else if (item.verified === true && entry.unverified) {
+				delete entry.unverified;
 			}
 			if (item.outcome && !entry.outcomes.includes(item.outcome)) entry.outcomes.push(item.outcome);
 			mergeScorePair(entry, sev, conf);

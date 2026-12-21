@@ -45,7 +45,8 @@ function outcomeLabel(rep: ReproductionReport): string {
 	if (formal) {
 		if (isFormalDisproof(rep)) return 'disproved';
 		if (isLinkedFormalization(rep)) return 'linked';
-		if (rep.outcome === 'reproduced') return formal.missionId ? 'proved' : 'formalized';
+		if (rep.outcome === 'reproduced') return 'proved';
+		if (rep.outcome === 'partial' && !rep.verified) return 'Lean linked';
 		return rep.outcome;
 	}
 	if (rep.outcome === 'reproduced') return 'full match';
@@ -178,10 +179,12 @@ export function ReproductionList({
 	rows,
 	renderTitle,
 	renderSource,
+	showMode = false,
 }: {
 	rows: ReproductionReport[];
 	renderTitle: (rep: ReproductionReport) => ReactNode;
 	renderSource?: (rep: ReproductionReport) => ReactNode;
+	showMode?: boolean;
 }) {
 	return (
 		<ol className="repro-list">
@@ -189,6 +192,9 @@ export function ReproductionList({
 				const formal = formalVerificationInfo(rep);
 				const isTheoremUrl = Boolean(rep.artifact_url && /\/theorems\//i.test(rep.artifact_url));
 				const scope = (isTheoremUrl && formal?.missionName) ? formal.missionName : compactScope(rep.coverage);
+				const artifactLinkText = formal
+					? (formal.artifactLabel || `${formal.platformLabel} ${isTheoremUrl ? 'theorem' : 'mission'}`)
+					: 'Benchmark report';
 				const toolchain = formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` · Mathlib ${formal.mathlibRev.slice(0, 7)}` : ''}` : '';
 				const compute = [
 					compactCompute(rep.compute, rep.runtime),
@@ -206,6 +212,7 @@ export function ReproductionList({
 								{scope ? <span className="repro-scope">{tex(scope)}</span> : null}
 							</span>
 							<span className="repro-badges">
+								{showMode ? <span className="pill muted">{formal ? 'Lean 4' : 'Numerical'}</span> : null}
 								<span className={outcomePillClass(rep)}>{outcomeLabel(rep)}</span>
 								{rep.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
 								{formal?.audited === true ? (
@@ -218,7 +225,11 @@ export function ReproductionList({
 						{(src || rep.artifact_url || compute) && (
 							<p className="meta">
 								{src}
-								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">{formal ? formalArtifactLabel(rep, formal) : 'Benchmark report'}</a> : null}
+								{rep.artifact_url ? (
+									<a className="external" href={rep.artifact_url} rel="external">
+										{formal ? (formal.artifactLabel || formalArtifactLabel(rep, formal)) : artifactLinkText}
+									</a>
+								) : null}
 								{compute ? <span>{compute}</span> : null}
 							</p>
 						)}
@@ -420,6 +431,7 @@ export function RecordReproductionsSection({
 					</div>
 					<ReproductionList
 						rows={reproductions}
+						showMode={formalCount > 0 && formalCount < reproductions.length}
 						renderTitle={(rep) => shortLibraryLink(rep) ?? 'Community report'}
 					/>
 				</>

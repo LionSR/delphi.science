@@ -145,19 +145,12 @@ def has_column(cur: Any, table: str, column: str) -> bool:
     ).fetchone())
 
 
-def upsert_record(cur: Any, item: dict[str, Any], *, update: bool = False) -> None:
-    """Inserts (or updates when `update=True`) a record in open_index.records, keeping column parity with load.ts."""
+def _record_row(item: dict[str, Any], include_stars: bool) -> list[Any]:
     rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
     content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
     pub = item.get("published") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(item.get("published") or "")) else None
     stars = max(0, int(item.get("stars") or 0))
-    include_stars = has_column(cur, "records", "stars")
-    cols = [
-        "id", "source", "url", "title", "authors", "abstract", "tags", "subject", "division", "domain", "published",
-        "category", "origin", "family", "agent_ready", "formalized", "verified", "withdrawn", "gone",
-        *(["stars"] if include_stars else []), "record", "content_hash",
-    ]
-    vals: list[Any] = [
+    return [
         item["id"], item["source"], item["url"], item["title"],
         "; ".join(str(a) for a in (item.get("authors") or [])), str(item.get("summary") or ""),
         " ".join(str(t) for t in (item.get("tags") or [])), str(item.get("subject") or ""),
@@ -167,15 +160,30 @@ def upsert_record(cur: Any, item: dict[str, Any], *, update: bool = False) -> No
         bool(item.get("withdrawn")), bool(item.get("gone")),
         *([stars] if include_stars else []), Jsonb(item), content_hash,
     ]
+
+
+def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = False) -> None:
+    """Batch-inserts (or updates when `update=True`) records in open_index.records with column parity to load.ts."""
+    if not items:
+        return
+    include_stars = has_column(cur, "records", "stars")
+    cols = [
+        "id", "source", "url", "title", "authors", "abstract", "tags", "subject", "division", "domain", "published",
+        "category", "origin", "family", "agent_ready", "formalized", "verified", "withdrawn", "gone",
+        *(["stars"] if include_stars else []), "record", "content_hash",
+    ]
     conflict = (
         "DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id")
         if update else "DO NOTHING"
     )
     placeholders = ", ".join(["%s"] * len(cols))
-    cur.execute(
-        f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}",
-        vals,
-    )
+    sql = f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}"
+    cur.executemany(sql, [_record_row(item, include_stars) for item in items])
+
+
+def upsert_record(cur: Any, item: dict[str, Any], *, update: bool = False) -> None:
+    """Inserts (or updates when `update=True`) a record in open_index.records, keeping column parity with load.ts."""
+    upsert_records(cur, [item], update=update)
 
 
 def patch_record_json(cur: Any, record_id: str, patch: dict[str, Any]) -> bool:

@@ -1195,9 +1195,9 @@ def verify_match(
         return True, "title+id"
     if id_in_goal and (title_overlap >= 0.4 or bool(matched_authors)):
         return True, "goal_id"
-    if id_in_primary and len(prim_arxivs) == 1 and bool(rec_arxivs & prim_arxivs) and bool(matched_authors):
+    if id_in_primary and len(prim_arxivs) == 1 and bool(rec_arxivs & prim_arxivs) and bool(matched_authors) and title_overlap >= 0.45:
         return True, "sole_primary_id+author"
-    if id_in_primary and (title_overlap >= 0.55 or (title_overlap >= 0.35 and bool(matched_authors))):
+    if id_in_primary and (title_overlap >= 0.55 or (title_overlap >= 0.45 and bool(matched_authors))):
         return True, "primary_id+title"
     if title_exact and matched_authors:
         return True, f"title+author({matched_authors[0]})"
@@ -1652,8 +1652,161 @@ def collect_public_reports(
         "records": len({r["target_id"] for r in reports}),
         "by_source": by_source,
         "by_reason": by_reason,
+        "promoted_arxiv": 0,
     }
-    return reports, stats
+    return reports, stats, missions, idx
+
+
+def collect_public_backfill_reports(
+    conn: Any,
+    missions: list[dict[str, Any]],
+    idx: dict[str, Any],
+    matched_mission_urls: set[str],
+    *,
+    workers: int = 8,
+    detail_ttl: int = 24 * 3600,
+    backfill_limit: int = 0,
+    dry_run: bool = False,
+) -> tuple[list[dict[str, Any]], int]:
+    """Scans unmatched completed Prove2Me ResearchPaper missions, strictly verifies candidate arXiv IDs
+    against live arXiv metadata via `verify_match`, promotes verified papers via `promote_arxiv_targets`,
+    and returns their formal verification reports.
+    """
+    import external_citations as EXT
+
+    unmatched: list[dict[str, Any]] = []
+    for m in missions:
+        if m.get("missionType") != "ResearchPaper":
+            continue
+        url = canonical_prove2me_url(str(m.get("url") or ""))
+        if not url or url in matched_mission_urls:
+            continue
+        # Skip OpenAI-named missions (belong to openai-math) and benchmark/conjecture collection missions (not papers).
+        mname_low = str(m.get("name") or "").lower()
+        if re.search(r"(?:\(\s*openai\s*\)|[—–-]\s*openai\b|\bopenai\b)", mname_low):
+            continue
+        if re.match(r"^(?:tcs500\s*#|erd[oő]s\s+problem\s*#|problem\s*#)", mname_low):
+            continue
+        unmatched.append(m)
+    if backfill_limit > 0:
+        unmatched = unmatched[:backfill_limit]
+    if not unmatched:
+        return [], 0
+
+    print(f"[prove2me] Backfill: scanning {len(unmatched)} unmatched ResearchPaper mission pages...", flush=True)
+    detail_by_url: dict[str, dict[str, Any]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {ex.submit(fetch_mission_detail_cached, m["url"], detail_ttl): m["url"] for m in unmatched}
+        done = 0
+        for fut in concurrent.futures.as_completed(futs):
+            done += 1
+            u = futs[fut]
+            if res := fut.result():
+                detail_by_url[u] = res
+            if done % 250 == 0 or done == len(unmatched):
+                print(f"[prove2me] Backfill: scanned {done}/{len(unmatched)} mission pages...", flush=True)
+
+    # Extract candidate arXiv IDs not already indexed in Delphi.
+    existing_arxivs = set(idx.get("by_arxiv", {}).keys())
+    mission_candidates: list[tuple[dict[str, Any], dict[str, Any], list[str]]] = []
+    all_candidate_aids: list[str] = []
+    seen_aids: set[str] = set()
+    for m in unmatched:
+        det = detail_by_url.get(m["url"])
+        if not det or det.get("outcome") not in ("proved", "disproved"):
+            continue
+        goal_aids = list((det.get("goal_ids") or {}).get("arxivs") or [])
+        prim_aids = list((det.get("primary_ids") or {}).get("arxivs") or [])
+        # Prefer goal_ids when present; otherwise check primary_ids (description before ## References).
+        cand_aids = list(dict.fromkeys(goal_aids + prim_aids))
+        missing_here = [a for a in cand_aids if a not in existing_arxivs]
+        if not missing_here:
+            continue
+        mission_candidates.append((m, det, missing_here))
+        for a in missing_here:
+            if a not in seen_aids:
+                seen_aids.add(a)
+                all_candidate_aids.append(a)
+
+    if not all_candidate_aids:
+        return [], 0
+
+    print(
+        f"[prove2me] Backfill: fetching arXiv metadata for {len(all_candidate_aids)} candidate papers "
+        f"across {len(mission_candidates)} missions...",
+        flush=True,
+    )
+    fetched_arxiv = EXT.fetch_arxiv_metadata_batch(all_candidate_aids)
+
+    # Strictly verify every (mission, detail, arXiv paper) pair before promoting a single record.
+    verified_pairs: list[tuple[dict[str, Any], dict[str, Any], str]] = []
+    for m, det, cand_aids in mission_candidates:
+        goal_set = set((det.get("goal_ids") or {}).get("arxivs") or [])
+        m_title_toks = title_tokens(norm_title(m.get("name") or ""))
+        scored: list[tuple[tuple[int, float], str]] = []
+        for aid in cand_aids:
+            raw = fetched_arxiv.get(aid)
+            if not raw:
+                continue
+            cand_rec = {
+                "id": f"arxiv/{aid}",
+                "source": "arxiv",
+                "url": raw.get("url") or f"https://arxiv.org/abs/{aid}",
+                "title": raw.get("title") or "",
+                "authors": list(raw.get("authors") or []),
+            }
+            ok, _reason = verify_match(m, det, cand_rec, "detail_arxiv")
+            if not ok:
+                continue
+            r_toks = title_tokens(norm_title(cand_rec["title"]))
+            overlap = len(m_title_toks & r_toks) / max(1, min(len(m_title_toks), len(r_toks))) if (m_title_toks and r_toks) else 0.0
+            scored.append(((1 if aid in goal_set else 0, overlap), aid))
+        if not scored:
+            continue
+        scored.sort(reverse=True)
+        # Keep multiple targets only when explicitly co-cited inside the Lean goal file; otherwise take the best verified paper.
+        if sum(1 for (in_goal, _), _ in scored if in_goal) > 1:
+            chosen = [aid for (in_goal, _), aid in scored if in_goal]
+        else:
+            chosen = [scored[0][1]]
+        for aid in chosen:
+            verified_pairs.append((m, det, aid))
+
+    if not verified_pairs:
+        return [], 0
+
+    verified_aids = list(dict.fromkeys(aid for _, _, aid in verified_pairs))
+    promoted_items = EXT.promote_arxiv_targets(
+        conn,
+        verified_aids,
+        added_by="harvest:prove2me-target",
+        dry_run=dry_run,
+        prefetched=fetched_arxiv,
+    )
+    valid_ids = {it["id"] for it in promoted_items}
+    # Also include any verified IDs that already existed (e.g. concurrent insert or same_as).
+    if not dry_run:
+        existing_now = {
+            r[0]
+            for r in conn.execute(
+                "SELECT id FROM open_index.records WHERE id = ANY(%s)",
+                [[f"arxiv/{a}" for a in verified_aids]],
+            ).fetchall()
+        }
+        valid_ids |= existing_now
+
+    reports: list[dict[str, Any]] = []
+    seen_rep: set[tuple[str, str]] = set()
+    for m, det, aid in verified_pairs:
+        tid = f"arxiv/{aid}"
+        if tid not in valid_ids:
+            continue
+        rep = public_match_to_reproduction_report(tid, m, det)
+        key = (tid, rep["artifact_url"])
+        if key not in seen_rep:
+            seen_rep.add(key)
+            reports.append(rep)
+    return reports, len(promoted_items)
 
 
 
@@ -1738,15 +1891,17 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
     # Optional: promote unindexed arXiv target papers that Prove2me verified or disproved.
     indexed_targets = 0
     if index_targets and all_reports:
-        indexed_targets = EXT.promote_missing_arxiv_targets(
-            [rp["target_id"] for rp in all_reports],
-            set(resolver.by_id),
-            added_by="harvest:prove2me-target",
-            conn=c,
-            dry_run=dry_run,
-        )
-        if not dry_run and indexed_targets:
-            resolver = C.load_resolver()
+        missing_aids = list(dict.fromkeys(
+            rp["target_id"][6:] for rp in all_reports
+            if rp["target_id"].startswith("arxiv/") and rp["target_id"] not in resolver.by_id
+        ))
+        if missing_aids:
+            promoted = EXT.promote_arxiv_targets(
+                c, missing_aids, added_by="harvest:prove2me-target", dry_run=dry_run,
+            )
+            indexed_targets = len(promoted)
+            if not dry_run and promoted:
+                resolver = C.load_resolver()
 
     valid_reports = [rep for rep in all_reports if rep["target_id"] in resolver.by_id]
     skipped_unindexed = len(all_reports) - len(valid_reports)
@@ -1839,7 +1994,7 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
             }
             for r in rows
         ]
-        reports, stats = collect_public_reports(
+        reports, stats, missions, idx = collect_public_reports(
             records,
             mission_types=mission_types,
             workers=workers,
@@ -1847,6 +2002,31 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
             catalog_ttl=catalog_ttl,
             detail_ttl=detail_ttl,
         )
+        promoted_arxiv = 0
+        if bool(getattr(args, "index_targets", False)):
+            backfill_limit = int(getattr(args, "backfill_limit", 0) or 0)
+            matched_urls = {canonical_prove2me_url(r["artifact_url"]) for r in reports if r.get("artifact_url")}
+            bf_reports, promoted_arxiv = collect_public_backfill_reports(
+                c,
+                missions,
+                idx,
+                matched_urls,
+                workers=workers,
+                detail_ttl=detail_ttl,
+                backfill_limit=backfill_limit,
+                dry_run=dry_run,
+            )
+            if bf_reports:
+                existing_keys = {(r["target_id"], r["artifact_url"]) for r in reports}
+                for br in bf_reports:
+                    k = (br["target_id"], br["artifact_url"])
+                    if k not in existing_keys:
+                        existing_keys.add(k)
+                        reports.append(br)
+                        stats["by_source"]["arxiv"] = stats["by_source"].get("arxiv", 0) + 1
+                stats["reports"] = len(reports)
+                stats["records"] = len({r["target_id"] for r in reports})
+                stats["promoted_arxiv"] = promoted_arxiv
         synced, rec_p, ent_p = _persist_reports(c, reports, dry_run=dry_run)
         total_synced += synced
         total_rec_patched += rec_p
@@ -1855,7 +2035,8 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
         print(
             f"{prefix}sync-prove2me (public): scanned {stats['missions_scanned']} completed missions; "
             f"synced {synced} formal verification reports across {stats['records']} records "
-            f"({rec_p} records updated, {ent_p} entries persisted). Sources: {stats['by_source']}",
+            f"({promoted_arxiv} arXiv targets promoted, {rec_p} records updated, {ent_p} entries persisted). "
+            f"Sources: {stats['by_source']}",
             flush=True,
         )
         if dry_run:
@@ -1879,6 +2060,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, default=200)
     ap.add_argument("--with-history", action="store_true")
     ap.add_argument("--index-targets", action="store_true")
+    ap.add_argument("--backfill-limit", type=int, default=0)
     ap.add_argument("--refresh", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     return cmd_sync_prove2me(ap.parse_args(argv))

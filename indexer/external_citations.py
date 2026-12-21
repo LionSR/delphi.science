@@ -6,11 +6,14 @@ Separated from indexer/citations.py so core citation extraction and resolution s
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
+import time
 from collections import defaultdict
 from datetime import date as dt_date
+from pathlib import Path
 from typing import Any
 
 from psycopg.types.json import Jsonb
@@ -279,23 +282,164 @@ def _upsert_promoted_entry(cur: Any, entry: dict[str, Any], item: dict[str, Any]
     store.upsert_record(cur, item)
 
 
-def fetch_arxiv_batch(aids: list[str]) -> dict[str, dict[str, Any]]:
-    """Batch-fetches arXiv metadata with a per-ID fallback when a batch request fails."""
-    unique = list(dict.fromkeys(a for a in aids if a))
-    if not unique:
-        return {}
-    arxiv = S.ArXiv()
+ARXIV_ID_RE = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?$", re.IGNORECASE)
+ARXIV_META_CACHE = Path(__file__).resolve().parent.parent / ".cache" / "arxiv_entries.json"
+
+
+def _load_arxiv_meta_cache() -> dict[str, dict[str, Any]]:
     try:
-        return arxiv.fetch_many(unique)
-    except S.SourceError as err:
-        print(f"  batch arXiv fetch failed ({err}); falling back per-id", file=sys.stderr)
+        if ARXIV_META_CACHE.exists():
+            data = json.loads(ARXIV_META_CACHE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _save_arxiv_meta_cache(cache: dict[str, dict[str, Any]]) -> None:
+    try:
+        ARXIV_META_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        ARXIV_META_CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def fetch_arxiv_metadata_batch(
+    arxiv_ids: list[str],
+    *,
+    batch: int = 25,
+    retries: int = 3,
+    sleep_s: float = 1.5,
+) -> dict[str, dict[str, Any]]:
+    """Resiliently fetches arXiv metadata in batches with per-ID disk caching, returning {versionless_id: raw_entry}."""
+    clean = list(dict.fromkeys(
+        re.sub(r"v\d+$", "", a.strip(), flags=re.IGNORECASE)
+        for a in arxiv_ids
+        if a and ARXIV_ID_RE.match(a.strip())
+    ))
+    if not clean:
+        return {}
+    disk_cache = _load_arxiv_meta_cache()
+    out: dict[str, dict[str, Any]] = {}
+    to_fetch: list[str] = []
+    for aid in clean:
+        if aid in disk_cache:
+            out[aid] = disk_cache[aid]
+        else:
+            to_fetch.append(aid)
+    if not to_fetch:
+        return out
+
+    arxiv = S.ArXiv()
+    added = 0
+    for start in range(0, len(to_fetch), batch):
+        chunk = to_fetch[start : start + batch]
         fetched: dict[str, dict[str, Any]] = {}
-        for aid in unique:
+        for attempt in range(retries):
             try:
-                fetched[aid] = arxiv.fetch(aid)
-            except (S.NotFound, S.SourceError):
-                continue
-        return fetched
+                fetched = arxiv.fetch_many(chunk, batch=len(chunk))
+                break
+            except S.SourceError as err:
+                if attempt + 1 < retries:
+                    time.sleep(sleep_s * (attempt + 1))
+                else:
+                    print(f"  arXiv batch {start}..{start + len(chunk)} failed ({err}); skipping chunk", file=sys.stderr)
+        out.update(fetched)
+        disk_cache.update(fetched)
+        added += len(fetched)
+        if start + batch < len(to_fetch) and (start // batch + 1) % 20 == 0:
+            _save_arxiv_meta_cache(disk_cache)
+            print(f"  fetched {min(start + batch, len(to_fetch))}/{len(to_fetch)} arXiv metadata entries...", flush=True)
+    if added:
+        _save_arxiv_meta_cache(disk_cache)
+    return out
+
+
+def fetch_arxiv_batch(aids: list[str]) -> dict[str, dict[str, Any]]:
+    """Compatibility alias for batch-fetching arXiv metadata."""
+    return fetch_arxiv_metadata_batch(aids)
+
+
+def promote_arxiv_targets(
+    conn: Any,
+    arxiv_ids: list[str],
+    *,
+    added_by: str,
+    dry_run: bool = False,
+    prefetched: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Promotes unindexed arXiv target papers into open_index.entries and open_index.records.
+
+    Shared across numerical reproductions (`sync-reproductions`), Prove2Me formal verifications
+    (`sync-prove2me`), and `formalizes[]` backlinking (`backfill-formalized-arxiv`).
+    Skips IDs already present in `records.id` or consolidated via `record->'same_as'`.
+    """
+    import index as I
+
+    clean_ids = list(dict.fromkeys(
+        re.sub(r"v\d+$", "", a.strip(), flags=re.IGNORECASE)
+        for a in arxiv_ids
+        if a and ARXIV_ID_RE.match(a.strip())
+    ))
+    if not clean_ids:
+        return []
+    candidate_rids = [f"arxiv/{a}" for a in clean_ids]
+    existing_ids = {
+        r[0]
+        for r in conn.execute(
+            "SELECT id FROM open_index.records WHERE id = ANY(%s)",
+            [candidate_rids],
+        ).fetchall()
+    }
+    existing_same = {
+        r[0]
+        for r in conn.execute(
+            """
+            SELECT elem
+            FROM open_index.records r,
+                 LATERAL jsonb_array_elements_text(
+                   CASE WHEN jsonb_typeof(r.record->'same_as') = 'array'
+                     THEN r.record->'same_as' ELSE '[]'::jsonb END
+                 ) AS elem
+            WHERE NOT r.gone AND elem = ANY(%s)
+            """,
+            [candidate_rids],
+        ).fetchall()
+    }
+    missing = [a for a in clean_ids if f"arxiv/{a}" not in existing_ids and f"arxiv/{a}" not in existing_same]
+    if not missing:
+        return []
+
+    fetched: dict[str, dict[str, Any]] = {}
+    if prefetched:
+        for aid in missing:
+            if aid in prefetched:
+                fetched[aid] = prefetched[aid]
+    to_fetch = [aid for aid in missing if aid not in fetched]
+    if to_fetch:
+        fetched.update(fetch_arxiv_metadata_batch(to_fetch))
+
+    day = S.today()
+    entry_pairs: list[tuple[str, dict[str, Any]]] = []
+    items: list[dict[str, Any]] = []
+    for aid in missing:
+        raw = fetched.get(aid)
+        if not raw:
+            continue
+        entry = {**raw, "added": day, "added_by": added_by, "refreshed": day}
+        item = I.to_item(entry)
+        if not item:
+            continue
+        entry_pairs.append((item["id"], entry))
+        items.append(item)
+
+    if not dry_run and items:
+        store.add_all(entry_pairs)
+        with conn.cursor() as cur:
+            store.upsert_records(cur, items)
+        conn.commit()
+    return items
 
 
 def promote_missing_arxiv_targets(
@@ -306,30 +450,282 @@ def promote_missing_arxiv_targets(
     conn: Any,
     dry_run: bool = False,
 ) -> int:
-    """Promotes missing `arxiv/<id>` targets referenced by reproductions or formalizations into entries + records."""
-    import index as I
-
+    """Compatibility wrapper returning the count of promoted missing `arxiv/<id>` targets."""
     missing_aids = list(dict.fromkeys(
         tid[6:] for tid in target_ids
         if tid.startswith("arxiv/") and tid not in existing_ids
     ))
     if not missing_aids:
         return 0
-    fetched = fetch_arxiv_batch(missing_aids)
-    day = S.today()
-    promoted = 0
-    for raw in fetched.values():
-        entry = {**raw, "added": day, "added_by": added_by, "refreshed": day}
-        item = I.to_item(entry)
-        if not item:
+    return len(promote_arxiv_targets(conn, missing_aids, added_by=added_by, dry_run=dry_run))
+
+
+def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
+    """Promotes unindexed arXiv papers named in `formalizes[]` (Palomar, GitHub Lean, Formal Conjectures) and cross-links both directions."""
+    c = store.conn()
+    limit = int(getattr(args, "limit", 500) or 500)
+    dry_run = bool(getattr(args, "dry_run", False))
+
+    # Find records whose formalizes[] points to an arXiv identifier lacking a linked record ID.
+    rows = c.execute(
+        """
+        SELECT r.id, r.source, r.title, r.url, r.verified, r.published, r.record->'formalizes'
+        FROM open_index.records r
+        WHERE NOT r.gone
+          AND jsonb_typeof(r.record->'formalizes') = 'array'
+          AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(r.record->'formalizes') elem
+            WHERE elem->>'record' IS NULL AND elem->>'identifier' ILIKE 'arxiv:%'
+          )
+        ORDER BY (r.source = 'palomar') DESC, (r.source IN ('github', 'lean')) DESC, r.id
+        """
+    ).fetchall()
+
+    links: list[tuple[str, str, str, str, bool, Any, list[dict[str, Any]], list[str]]] = []
+    aids_ordered: list[str] = []
+    seen_aids: set[str] = set()
+    for src_id, src_source, src_title, src_url, src_verified, src_pub, form_list in rows:
+        if not isinstance(form_list, list):
             continue
-        promoted += 1
-        if not dry_run:
-            with conn.cursor() as cur:
-                _upsert_promoted_entry(cur, entry, item)
-    if not dry_run and promoted:
-        conn.commit()
-    return promoted
+        rec_aids: list[str] = []
+        for elem in form_list:
+            if not isinstance(elem, dict) or elem.get("record"):
+                continue
+            ident = str(elem.get("identifier") or "").strip()
+            m = re.match(r"^arxiv:(.+)$", ident, re.IGNORECASE)
+            if not m:
+                continue
+            aid = re.sub(r"v\d+$", "", m.group(1).strip(), flags=re.IGNORECASE)
+            if not ARXIV_ID_RE.match(aid):
+                continue
+            rec_aids.append(aid)
+            if aid not in seen_aids and (limit <= 0 or len(aids_ordered) < limit):
+                seen_aids.add(aid)
+                aids_ordered.append(aid)
+        if rec_aids:
+            links.append((src_id, src_source, src_title, src_url, bool(src_verified), src_pub, form_list, rec_aids))
+
+    allowed_aids = set(aids_ordered)
+    promoted = promote_arxiv_targets(c, aids_ordered, added_by="harvest:formalized-target", dry_run=dry_run)
+    promoted_by_id = {it["id"]: it["title"] for it in promoted}
+
+    # Resolve all target arXiv titles (both previously indexed and newly promoted, including same_as aliases).
+    target_rids = [f"arxiv/{a}" for a in aids_ordered]
+    resolved_targets: dict[str, tuple[str, str]] = {}  # arxiv/<aid> -> (actual_record_id, title)
+    if target_rids:
+        for rid, title in c.execute("SELECT id, title FROM open_index.records WHERE id = ANY(%s)", [target_rids]).fetchall():
+            resolved_targets[rid] = (rid, title)
+        for rid, title, elem in c.execute(
+            """
+            SELECT r.id, r.title, elem
+            FROM open_index.records r,
+                 LATERAL jsonb_array_elements_text(
+                   CASE WHEN jsonb_typeof(r.record->'same_as') = 'array'
+                     THEN r.record->'same_as' ELSE '[]'::jsonb END
+                 ) AS elem
+            WHERE NOT r.gone AND elem = ANY(%s)
+            """,
+            [target_rids],
+        ).fetchall():
+            resolved_targets.setdefault(elem, (rid, title))
+    for rid, title in promoted_by_id.items():
+        resolved_targets.setdefault(rid, (rid, title))
+
+    crosslinked_src = crosslinked_tgt = repro_upserted = cit_upserted = 0
+    cit_rows: list[dict[str, Any]] = []
+    if dry_run:
+        print(
+            f"[dry-run] backfill-formalized-arxiv: {len(aids_ordered)} unlinked arXiv targets across {len(links)} records; "
+            f"would promote {len(promoted)} new arXiv papers."
+        )
+        for it in promoted[:15]:
+            print(f"  [dry-run] + {it['id']} — {it['title'][:75]}")
+        return 0
+
+    for src_id, src_source, src_title, src_url, src_verified, src_pub, form_list, _rec_aids in links:
+        changed = False
+        new_form: list[dict[str, Any]] = []
+        matched_targets: list[tuple[str, str]] = []
+        for elem in form_list:
+            if not isinstance(elem, dict):
+                continue
+            item_copy = dict(elem)
+            if not item_copy.get("record"):
+                ident = str(item_copy.get("identifier") or "").strip()
+                m = re.match(r"^arxiv:(.+)$", ident, re.IGNORECASE)
+                if m:
+                    aid = re.sub(r"v\d+$", "", m.group(1).strip(), flags=re.IGNORECASE)
+                    if aid in allowed_aids and f"arxiv/{aid}" in resolved_targets:
+                        tgt_id, tgt_title = resolved_targets[f"arxiv/{aid}"]
+                        item_copy["record"] = tgt_id
+                        item_copy.setdefault("title", tgt_title)
+                        matched_targets.append((tgt_id, tgt_title))
+                        changed = True
+            new_form.append(item_copy)
+
+        if not changed:
+            continue
+        with c.cursor() as cur:
+            cur.execute(
+                "UPDATE open_index.records SET record = jsonb_set(record, '{formalizes}', %s::jsonb) WHERE id = %s",
+                [Jsonb(new_form), src_id],
+            )
+            crosslinked_src += 1
+
+            is_formal_proof = src_source in ("palomar", "github", "lean")
+            for tgt_id, _tgt_title in matched_targets:
+                # 1. Append {id, title} to target's formalized_by[] (and formalized/verified/formalizations[] for Lean proof records).
+                fb_obj = Jsonb([{"id": src_id, "title": src_title}])
+                cur.execute(
+                    """
+                    UPDATE open_index.records
+                    SET formalized = formalized OR %s,
+                        verified = verified OR %s,
+                        record = jsonb_set(
+                          record
+                            || CASE WHEN %s THEN jsonb_build_object('formalized', true) ELSE '{}'::jsonb END
+                            || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
+                          '{formalized_by}',
+                          CASE
+                            WHEN jsonb_typeof(record->'formalized_by') = 'array'
+                                 AND EXISTS (
+                                   SELECT 1 FROM jsonb_array_elements(record->'formalized_by') e
+                                   WHERE e->>'id' = %s
+                                 )
+                              THEN record->'formalized_by'
+                            WHEN jsonb_typeof(record->'formalized_by') = 'array'
+                              THEN (record->'formalized_by') || %s
+                            ELSE %s
+                          END
+                        )
+                    WHERE id = %s
+                    """,
+                    [
+                        is_formal_proof, is_formal_proof and src_verified,
+                        is_formal_proof, is_formal_proof and src_verified,
+                        src_id, fb_obj, fb_obj, tgt_id,
+                    ],
+                )
+                crosslinked_tgt += cur.rowcount
+
+                if is_formal_proof and src_url:
+                    # Also append formalization URL and persist formalized/verified in open_index.entries.
+                    mark_ver = src_source == "palomar" and src_verified
+                    cur.execute(
+                        """
+                        UPDATE open_index.records
+                        SET record = jsonb_set(
+                          record,
+                          '{formalizations}',
+                          CASE
+                            WHEN jsonb_typeof(record->'formalizations') = 'array'
+                                 AND (record->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+                              THEN record->'formalizations'
+                            WHEN jsonb_typeof(record->'formalizations') = 'array'
+                              THEN (record->'formalizations') || to_jsonb(ARRAY[%s]::text[])
+                            ELSE to_jsonb(ARRAY[%s]::text[])
+                          END
+                        )
+                        WHERE id = %s
+                        """,
+                        [src_url, src_url, src_url, tgt_id],
+                    )
+                    cur.execute(
+                        """
+                        UPDATE open_index.entries
+                        SET entry = jsonb_set(
+                              entry || jsonb_build_object('formalized', true)
+                                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
+                              '{formalizations}',
+                              CASE
+                                WHEN jsonb_typeof(entry->'formalizations') = 'array'
+                                     AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+                                  THEN entry->'formalizations'
+                                WHEN jsonb_typeof(entry->'formalizations') = 'array'
+                                  THEN (entry->'formalizations') || to_jsonb(ARRAY[%s]::text[])
+                                ELSE to_jsonb(ARRAY[%s]::text[])
+                              END
+                            ),
+                            version = version + 1,
+                            updated_at = now()
+                        WHERE id = %s
+                          AND (
+                            coalesce((entry->>'formalized')::boolean, false) IS NOT TRUE
+                            OR (%s AND coalesce((entry->>'verified')::boolean, false) IS NOT TRUE)
+                            OR NOT (
+                              jsonb_typeof(entry->'formalizations') = 'array'
+                              AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+                            )
+                          )
+                        """,
+                        [mark_ver, src_url, src_url, src_url, tgt_id, mark_ver, src_url],
+                    )
+
+                    # 2. Upsert formal verification row into open_index.reproductions (unified with numerical reproductions).
+                    if src_source == "palomar":
+                        plat = "palomar"
+                        plat_label = "Palomar"
+                        art_label = "Palomar entry"
+                        outcome = "reproduced" if src_verified else "partial"
+                        cov = f"Palomar entry “{src_title[:120]}”: Lean 4 proof kernel-checked at a pinned commit" if src_verified else f"Palomar entry “{src_title[:120]}”"
+                    else:
+                        plat = "github"
+                        plat_label = src_id[7:].replace("__", "/", 1) if src_id.startswith("github/") else src_title[:60]
+                        art_label = "Lean source"
+                        outcome = "partial"
+                        cov = f"Lean 4 formalization in {plat_label}"
+                    metrics = {
+                        "kind": "formal",
+                        "platform": plat,
+                        "platform_label": plat_label,
+                        "artifact_label": art_label,
+                        "status": "checked" if (src_source == "palomar" and src_verified) else "linked",
+                        "evidence": [src_source],
+                        "sync": "formalizes-backfill",
+                    }
+                    cur.execute(
+                        """
+                        INSERT INTO open_index.reproductions
+                          (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
+                           compute, runtime, metrics, source_kind, verified)
+                        VALUES (%s, %s, %s, %s, %s, %s, '', '', '', %s, 'manifest', %s)
+                        ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
+                        DO UPDATE SET coverage = excluded.coverage, outcome = excluded.outcome,
+                          metrics = excluded.metrics, verified = excluded.verified, updated_at = now()
+                        """,
+                        [
+                            tgt_id, src_id, src_id if src_source in ("github", "lean") else None,
+                            src_url, cov[:240], outcome, Jsonb(metrics), bool(src_source == "palomar" and src_verified),
+                        ],
+                    )
+                    repro_upserted += cur.rowcount
+
+                    # 3. Queue formalizes citation edge so citation counts & graphs stay consistent.
+                    cit_rows.append({
+                        "citing_key": src_id,
+                        "citing_id": src_id,
+                        "citing_source": src_source,
+                        "cited_id": tgt_id,
+                        "relation": "formalizes",
+                        "same_group": False,
+                        "eligible": True,
+                        "evidence_url": src_url,
+                        "extractor": "formalizes_backfill",
+                        "confidence": 1.0,
+                        "context": "",
+                        "cited_at": src_pub.isoformat() if hasattr(src_pub, "isoformat") else (src_pub or None),
+                    })
+
+    if cit_rows:
+        cit_upserted = CC.upsert_citations(cit_rows, mode="enrich", dry_run=dry_run)
+
+    print(
+        f"backfill-formalized-arxiv: promoted {len(promoted)} new arXiv papers; "
+        f"cross-linked {crosslinked_src} formalizing records -> {crosslinked_tgt} targets "
+        f"({repro_upserted} formal reproduction rows, {cit_upserted} citation edges).",
+        flush=True,
+    )
+    return 0
 
 
 def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:

@@ -82,8 +82,9 @@ jobs:
           python3 indexer/repo_citations.py sync-stars
           python3 indexer/citations.py extract --workers 6
           python3 indexer/citations.py resolve
-          python3 indexer/citations.py sync-reproductions --limit 100
-          python3 indexer/citations.py sync-prove2me --limit 200 --with-history
+          python3 indexer/citations.py sync-reproductions --limit 100 --index-targets
+          python3 indexer/citations.py sync-prove2me --limit 200 --with-history --index-targets --backfill-limit 100
+          python3 indexer/citations.py backfill-formalized-arxiv --limit 100
           python3 indexer/lean_links.py sync --index-targets --index-limit 100
           python3 indexer/citations.py verify-proposals --limit 50
           python3 indexer/repo_citations.py discover --sources github,lean,app --skip-github --skip-zenodo --workers 6

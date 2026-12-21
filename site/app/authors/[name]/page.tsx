@@ -2,13 +2,14 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { ProviderLogoDefinitions, hasRepeatedLogos } from '#app/provider-logos.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
-import { authorKey, authorPath, parseAuthorWorkScope, type AuthorWorkScope } from '#lib/records/authors.ts';
+import { authorWorkScopeLinks } from '#lib/records/author-pages.ts';
+import { authorKey, authorPath, parseAuthorWorkScope, type AuthorProfileScope } from '#lib/records/authors.ts';
 import { isAiResearchSource } from '#lib/records/citations.ts';
 import { publicAuthorProfile, publicAuthorProfileWithSources } from '#lib/records/public.ts';
 import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { decodeSegment, recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
-import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
+import { AuthorBreadcrumbs, groupWorksByFamily, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from '../scope-labels.ts';
 import { CitationChart } from '../citation-chart.tsx';
 import { count } from '../../activity/format.ts';
@@ -29,7 +30,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const release = one(query.release), family = one(query.family), field = one(query.field);
 	const sort = one(query.sort);
 	const page = pageParam(one(query.page));
-	const profile = await publicAuthorProfile(authorKey(decodeSegment(name)), citingSource, works, release, family, field);
+	const profile = await publicAuthorProfile(authorKey(decodeSegment(name)), { source: citingSource, works, release, family, field });
 	if (!profile) return {};
 	const sourceLabel = citingSource ? source(citingSource).name : 'AI research';
 	const worksLabel = aiWorksLabel(works);
@@ -58,24 +59,13 @@ export default async function Author({ params, searchParams }: Context) {
 	const citingSource = one(query.source);
 	const works = parseAuthorWorkScope(one(query.works));
 	const release = one(query.release), family = one(query.family), field = one(query.field);
-	const bundle = await publicAuthorProfileWithSources(key, citingSource, works, release, family, field);
+	const scope: AuthorProfileScope = { source: citingSource, works, release, family, field };
+	const bundle = await publicAuthorProfileWithSources(key, scope);
 	if (!bundle) notFound();
-	if (bundle.profile.key !== key) permanentRedirect(authorPath(bundle.profile.key, citingSource, works));
+	if (bundle.profile.key !== key) permanentRedirect(authorPath(bundle.profile.key, scope));
 	const { profile, allCitingSources, monthlyBySource, scopeCounts } = bundle;
 	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, one(query.sort), pageParam(one(query.page)));
-	const hasFamilies = shown.some((work) => Boolean(work.family));
-	const publicationGroups: { key: string; label: string; works: typeof shown }[] = [];
-	if (hasFamilies) {
-		for (const work of shown) {
-			const groupKey = work.family || 'independent';
-			let group = publicationGroups.find((item) => item.key === groupKey);
-			if (!group) {
-				group = { key: groupKey, label: work.familyTitle || (work.family ? `Family ${work.family}` : 'Independent results'), works: [] };
-				publicationGroups.push(group);
-			}
-			group.works.push(work);
-		}
-	}
+	const publicationGroups = groupWorksByFamily(shown);
 	const activeTag = citingSource ? source(citingSource) : null;
 	const registries = Object.entries(allCitingSources)
 		.sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
@@ -92,7 +82,7 @@ export default async function Author({ params, searchParams }: Context) {
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
 	const worksMetricLabel = aiWorksLabel(works);
 	const sharedLogos = hasRepeatedLogos(shown.flatMap((work) => work.aiProviders ?? []));
-	const showScopeFilter = works !== '' || scopeCounts.nonArxiv > 0 || scopeCounts.aiGenerated > 0;
+	const scopeLinks = authorWorkScopeLinks(profile.key, scope, scopeCounts);
 	const leadParts = [
 		works ? AUTHOR_WORK_SCOPE_LABELS[works] : '',
 		activeTag ? `Cited by ${activeTag.name}` : '',
@@ -143,21 +133,13 @@ export default async function Author({ params, searchParams }: Context) {
 					current={current}
 				/>
 				<CitingModels {...bundle.citingModels} total={profile.citations} />
-				{showScopeFilter && (
+				{scopeLinks.length > 0 && (
 					<nav className="author-source-filter" aria-label="Filter by work scope">
-						<a className="pill" href={authorPath(profile.key, citingSource)} aria-current={!works ? 'page' : undefined}>
-							All works <span className="n">{n(scopeCounts.all)}</span>
-						</a>
-						{(scopeCounts.nonArxiv > 0 || works === 'non-arxiv') && (
-							<a className="pill" href={authorPath(profile.key, citingSource, 'non-arxiv')} aria-current={works === 'non-arxiv' ? 'page' : undefined}>
-								Non-arXiv (AI and formal) <span className="n">{n(scopeCounts.nonArxiv)}</span>
+						{scopeLinks.map((pill) => (
+							<a key={pill.works || 'all'} className="pill" href={pill.href} aria-current={pill.active ? 'page' : undefined}>
+								{pill.label} <span className="n">{n(pill.count)}</span>
 							</a>
-						)}
-						{(scopeCounts.aiGenerated > 0 || works === 'ai-generated') && (
-							<a className="pill" href={authorPath(profile.key, citingSource, 'ai-generated')} aria-current={works === 'ai-generated' ? 'page' : undefined}>
-								AI-generated <span className="n">{n(scopeCounts.aiGenerated)}</span>
-							</a>
-						)}
+						))}
 					</nav>
 				)}
 			</section>
@@ -228,7 +210,7 @@ export default async function Author({ params, searchParams }: Context) {
 					/>
 				</div>
 				{shown.length ? (
-					hasFamilies ? (
+					publicationGroups.length > 0 ? (
 						<div className="publication-groups">
 							{publicationGroups.map((group, groupIndex) => (
 								<section key={group.key} className="publication-family" aria-label={group.label}>

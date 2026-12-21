@@ -26,6 +26,20 @@ export type SortableWork = {
 	citations: number;
 };
 
+export function groupWorksByFamily<T extends SortableWork>(works: T[]): { key: string; label: string; works: T[] }[] {
+	if (!works.some((work) => work.family)) return [];
+	const groups: { key: string; label: string; works: T[] }[] = [];
+	for (const work of works) {
+		const key = work.family || 'independent';
+		let group = groups.find((item) => item.key === key);
+		if (!group) {
+			group = { key, label: work.familyTitle || (work.family ? `Family ${work.family}` : 'Independent results'), works: [] };
+			groups.push(group);
+		}
+		group.works.push(work);
+	}
+	return groups;
+}
 export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { name: string; citingSource?: string; works?: string }) {
 	const params = new URLSearchParams();
 	if (citingSource) params.set('source', citingSource);

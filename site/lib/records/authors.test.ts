@@ -2,9 +2,10 @@ import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import {
-	authorCitationSources, authorDirectory, authorKey, authorProfile, authorProfileWithSources,
-	hIndex, parseAuthorNames, recordAuthorLinks, refreshAuthorDirectory,
+	authorCitationSources, authorDirectory, authorKey, authorPath, authorProfile, authorProfileWithSources,
+	cacheAuthorProfileByScope, hIndex, parseAuthorNames, parseAuthorWorkScope, recordAuthorLinks, refreshAuthorDirectory,
 } from './authors.ts';
+import { authorWorkScopeLinks } from './author-pages.ts';
 import { referencePage } from './references.ts';
 import { sitemapAuthors } from './sitemap.ts';
 import { load, type Item } from './load.ts';
@@ -97,7 +98,7 @@ describe('author citation profiles', () => {
 				months: { '2026-10': 2 },
 			})),
 		);
-		const hexagon = await authorProfileWithSources(db, 'ada-lovelace', 'hexagon');
+		const hexagon = await authorProfileWithSources(db, 'ada-lovelace', { source: 'hexagon' });
 		assert.deepEqual(hexagon?.citingModels, { covered: 0, versions: [] });
 	});
 
@@ -325,12 +326,12 @@ describe('author citation profiles', () => {
 		]);
 		for (const cited of openai.citedAuthors) {
 			assert.ok(cited.citations >= cited.works);
-			const target = await authorProfile(db, cited.key, 'openai-math');
+			const target = await authorProfile(db, cited.key, { source: 'openai-math' });
 			assert.equal(cited.citations, target?.citations);
 		}
 
 		// Organizations can also be filtered by citing source while keeping allCitingSources intact.
-		const filtered = await authorProfileWithSources(db, 'openai', 'hexagon');
+		const filtered = await authorProfileWithSources(db, 'openai', { source: 'hexagon' });
 		assert.ok(filtered);
 		assert.equal(filtered.profile.citations, 1);
 		assert.equal(filtered.profile.workCount, 1);
@@ -349,8 +350,8 @@ describe('author citation profiles', () => {
 		assert.equal(hexagon.citedAuthorCount, 3);
 	});
 
-	test('filters organizations by release, result family, and field', async () => {
-		const scoped = await authorProfileWithSources(db, 'openai', '', '', '2026-10', '001', 'math.NT');
+	test('filters organizations by release, result family, and field and preserves raw bibliography evidence', async () => {
+		const scoped = await authorProfileWithSources(db, 'openai', { release: '2026-10', family: '001', field: 'math.NT' });
 		assert.ok(scoped);
 		assert.equal(scoped.profile.works.length, 1);
 		assert.equal(scoped.profile.works[0].id, 'openai-math/First-Result');
@@ -363,6 +364,102 @@ describe('author citation profiles', () => {
 		assert.deepEqual(scoped.profile.familyOptions.map((option) => option.value), ['002', '001']);
 		assert.deepEqual(scoped.profile.fieldOptions.map((option) => option.value), ['cs.CC', 'math.NT']);
 		assert.deepEqual(scoped.allCitingSources, { 'openai-math': 3, hexagon: 1 });
+		assert.deepEqual(scoped.scopeCounts, { all: 1, nonArxiv: 1, aiGenerated: 1 });
+
+		// Work-scope pill URLs preserve active publication filters so destinations match displayed counts.
+		const scope = { release: '2026-10', family: '001', field: 'math.NT' };
+		const pills = authorWorkScopeLinks('openai', scope, scoped.scopeCounts);
+		assert.deepEqual(
+			pills.map(({ works, count, href, active }) => ({ works, count, href, active })),
+			[
+				{ works: '', count: 1, href: '/authors/openai?release=2026-10&family=001&field=math.NT', active: true },
+				{ works: 'non-arxiv', count: 1, href: '/authors/openai?works=non-arxiv&release=2026-10&family=001&field=math.NT', active: false },
+				{ works: 'ai-generated', count: 1, href: '/authors/openai?works=ai-generated&release=2026-10&family=001&field=math.NT', active: false },
+			],
+		);
+		for (const pill of pills) {
+			const params = new URL(pill.href, 'https://delphi.science').searchParams;
+			const target = await authorProfileWithSources(db, 'openai', {
+				source: params.get('source') ?? '',
+				works: parseAuthorWorkScope(params.get('works') ?? ''),
+				release: params.get('release') ?? '',
+				family: params.get('family') ?? '',
+				field: params.get('field') ?? '',
+			});
+			assert.equal(target?.profile.citations, pill.count);
+		}
+		assert.equal(
+			authorPath('openai', { source: 'openai-math', works: 'ai-generated', release: '2026-10', family: '001', field: 'math.NT' }),
+			'/authors/openai?source=openai-math&works=ai-generated&release=2026-10&family=001&field=math.NT',
+		);
+		assert.equal(authorPath('openai', 'openai-math', 'non-arxiv'), '/authors/openai?source=openai-math&works=non-arxiv');
+		assert.deepEqual(authorWorkScopeLinks('ada-lovelace', {}, { all: 4, nonArxiv: 0, aiGenerated: 0 }), []);
+	});
+
+	test('unpacks author profile scopes into primitive cache arguments for reference-equality deduplication', () => {
+		// Mimics React.cache: compares each argument by Object.is (SameValueZero via Map), never deep-comparing objects.
+		type TrieNode<R> = { children: Map<unknown, TrieNode<R>>; hasValue: boolean; value?: R };
+		const reactLikeCache = <Args extends unknown[], R>(fn: (...args: Args) => R) => {
+			const root: TrieNode<R> = { children: new Map(), hasValue: false };
+			return (...args: Args): R => {
+				let node = root;
+				for (const arg of args) {
+					let next = node.children.get(arg);
+					if (!next) {
+						next = { children: new Map(), hasValue: false };
+						node.children.set(arg, next);
+					}
+					node = next;
+				}
+				if (!node.hasValue) {
+					node.value = fn(...args);
+					node.hasValue = true;
+				}
+				return node.value as R;
+			};
+		};
+
+		// Sanity check: the reference-equality cache misses on distinct object literals.
+		let objectCalls = 0;
+		const cachedByObject = reactLikeCache((_key: string, _scope: { source?: string }) => ++objectCalls);
+		assert.equal(cachedByObject('openai', { source: 'openai-math' }), 1);
+		assert.equal(cachedByObject('openai', { source: 'openai-math' }), 2);
+
+		const seenArgTypes: string[][] = [];
+		let loadCalls = 0;
+		const cached = cacheAuthorProfileByScope(
+			(key, scope) => ({ call: ++loadCalls, key, scope }),
+			(fn) =>
+				reactLikeCache((...args) => {
+					seenArgTypes.push(args.map((arg) => typeof arg));
+					return fn(...args);
+				}),
+		);
+
+		const scopeA = { source: 'openai-math', works: 'non-arxiv' as const, release: '2026-10', family: '001', field: 'math.NT' };
+		const scopeB = { source: 'openai-math', works: 'non-arxiv' as const, release: '2026-10', family: '001', field: 'math.NT' };
+		assert.notEqual(scopeA, scopeB);
+		const first = cached('openai', scopeA);
+		const second = cached('openai', scopeB);
+		assert.strictEqual(first, second);
+		assert.equal(loadCalls, 1);
+		assert.deepEqual(first.scope, scopeA);
+
+		// Omitted, empty, and all-blank scopes normalize to the exact same primitive arguments.
+		const d1 = cached('openai');
+		const d2 = cached('openai', {});
+		const d3 = cached('openai', { source: '', works: '', release: '', family: '', field: '' });
+		assert.strictEqual(d1, d2);
+		assert.strictEqual(d2, d3);
+		assert.equal(loadCalls, 2);
+
+		// Changing any scope dimension misses the cache and forwards the updated value.
+		assert.equal(cached('openai', { ...scopeA, field: 'cs.CC' }).call, 3);
+		assert.equal(cached('openai', { ...scopeA, family: '002' }).call, 4);
+		assert.equal(cached('openai', { ...scopeA, release: '2026-11' }).call, 5);
+		assert.equal(cached('openai', { ...scopeA, works: 'ai-generated' }).call, 6);
+		assert.equal(cached('openai', { ...scopeA, source: 'hexagon' }).call, 7);
+		assert.ok(seenArgTypes.every((types) => types.length === 6 && types.every((t) => t === 'string')));
 	});
 
 	test('paginates raw evidence after filtering resolution while preserving the full bibliography counts', async () => {
@@ -484,19 +581,19 @@ describe('author citation profiles', () => {
 
 	test('filters profiles and citation years to one AI source', async () => {
 		assert.deepEqual(await authorCitationSources(db), ['hexagon', 'openai-math']);
-		const openai = await authorProfile(db, 'ada-lovelace', 'openai-math');
+		const openai = await authorProfile(db, 'ada-lovelace', { source: 'openai-math' });
 		assert.ok(openai);
 		assert.equal(openai.citations, 3);
 		assert.deepEqual(openai.citingSources, { 'openai-math': 3 });
 		assert.deepEqual(openai.yearly, { 2026: 3 });
 		assert.deepEqual(openai.monthly, { '2026-10': 2, '2026-11': 1 });
-		const hexagon = await authorProfile(db, 'ada-lovelace', 'hexagon');
+		const hexagon = await authorProfile(db, 'ada-lovelace', { source: 'hexagon' });
 		assert.ok(hexagon);
 		assert.equal(hexagon.citations, 1);
 		assert.equal(hexagon.workCount, 1);
 		assert.deepEqual(hexagon.yearly, { 2026: 1 });
 		assert.deepEqual(hexagon.monthly, { '2026-12': 1 });
-		assert.equal(await authorProfile(db, 'alan-turing', 'hexagon'), null);
+		assert.equal(await authorProfile(db, 'alan-turing', { source: 'hexagon' }), null);
 	});
 
 	test('filters directory and profile metrics by non-arXiv and AI-generated work scopes', async () => {
@@ -514,7 +611,7 @@ describe('author citation profiles', () => {
 				['alan-turing', 1, 1, 1],
 			]);
 			for (const summary of nonArxiv.profiles) {
-				const bundle = await authorProfileWithSources(db, summary.key, '', 'non-arxiv');
+				const bundle = await authorProfileWithSources(db, summary.key, { works: 'non-arxiv' });
 				assert.ok(bundle);
 				assert.equal(bundle.profile.citations, summary.citations);
 				assert.equal(bundle.profile.workCount, summary.workCount);
@@ -526,7 +623,7 @@ describe('author citation profiles', () => {
 			assert.deepEqual(aiGen.profiles.map((p) => [p.key, p.citations, p.workCount, p.aiWorks]), [
 				['openai', 1, 1, 2],
 			]);
-			const openaiAi = await authorProfileWithSources(db, 'openai', '', 'ai-generated');
+			const openaiAi = await authorProfileWithSources(db, 'openai', { works: 'ai-generated' });
 			assert.ok(openaiAi);
 			assert.equal(openaiAi.profile.citations, 1);
 			assert.equal(openaiAi.profile.workCount, 1);

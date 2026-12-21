@@ -465,7 +465,7 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .author-controls button { min-height: var(--control); flex: none; }
 .author-results-heading > a { margin-bottom: 0.4rem; font-size: var(--small); }
 .author-rankings { margin-top: 0; }
-.author-ranking { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.8rem 1.2rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
+.author-ranking { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.25rem 0.75rem; padding: 0.25rem 0; border-bottom: 1px solid var(--rule); line-height: 1.35; }
 .author-ranking-main { min-width: 0; }
 .author-name-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.4rem; }
 .author-ranking-name { color: var(--ink); font-size: 1.06rem; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
@@ -477,8 +477,8 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .author-coauthors .n,
 .author-source-filter .n { color: var(--muted); font-variant-numeric: tabular-nums; }
 .author-source-filter .n { margin-left: 0.25rem; }
-.author-row-metrics { display: flex; gap: 0.9rem; margin: 0; }
-.author-row-metrics > div { min-width: 3rem; text-align: right; }
+.author-row-metrics { display: flex; gap: 0.65rem; margin: 0; }
+.author-row-metrics > div { display: flex; align-items: baseline; gap: 0.3rem; min-width: 0; text-align: right; white-space: nowrap; }
 .author-row-metrics dt { color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
 .author-row-metrics dd { margin: 0; font-size: 1.02rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .author-row-metrics dd.is-zero { color: var(--subtle); font-weight: 400; }
@@ -505,7 +505,7 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .author-source-filter a[aria-current='page'] .n { color: inherit; }
 .author-coauthors ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem 1rem; margin: 0.65rem 0 0; padding: 0; list-style: none; font-size: var(--small); }
 .author-coauthors li { min-width: 0; overflow-wrap: anywhere; }
-.publications-heading { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
+.publications-heading { margin-top: 1rem; padding-top: 0.5rem; border-top: 1px solid var(--rule); }
 .publications-heading h2 { margin-top: 0; }
 .publications-heading .count { margin: 0; }
 .author-publication-sort { align-items: center; margin: 0; }

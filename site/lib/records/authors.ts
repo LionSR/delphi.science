@@ -160,10 +160,19 @@ export function authorKey(name: string): string {
 	return folded(name).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 }
 
-export function authorPath(key: string, source = '', works: AuthorWorkScope = ''): string {
+export function authorPath(key: string, scope: AuthorProfileScope): string;
+export function authorPath(key: string, source?: string, works?: AuthorWorkScope): string;
+export function authorPath(key: string, sourceOrScope: string | AuthorProfileScope = '', works: AuthorWorkScope = ''): string {
+	const scope: AuthorProfileScope = typeof sourceOrScope === 'string'
+		? { source: sourceOrScope, works }
+		: sourceOrScope;
 	const params = new URLSearchParams();
-	if (source) params.set('source', source);
-	if (works) params.set('works', works);
+	if (scope.source) params.set('source', scope.source);
+	const workScope = parseAuthorWorkScope(scope.works);
+	if (workScope) params.set('works', workScope);
+	if (scope.release) params.set('release', scope.release);
+	if (scope.family) params.set('family', scope.family);
+	if (scope.field) params.set('field', scope.field);
 	const qs = params.toString();
 	return `/authors/${encodeURIComponent(key)}${qs ? `?${qs}` : ''}`;
 }
@@ -319,15 +328,72 @@ type OutgoingSummaryRow = {
 	cited_authors: Omit<CitedAuthorSummary, 'aiAuthor'>[];
 };
 
+export type AuthorProfileScope = {
+	source?: string;
+	works?: AuthorWorkScope;
+	release?: string;
+	family?: string;
+	field?: string;
+};
+
+export type AuthorProfileScopeArgs = [
+	key: string,
+	source: string,
+	works: AuthorWorkScope,
+	release: string,
+	family: string,
+	field: string,
+];
+
+/** Unpacks a scope object into primitive string arguments so reference-based caches (such as React.cache) deduplicate equal scopes. */
+export function cacheAuthorProfileByScope<T>(
+	load: (key: string, scope: Required<AuthorProfileScope>) => T,
+	memoize: (fn: (...args: AuthorProfileScopeArgs) => T) => (...args: AuthorProfileScopeArgs) => T,
+): (key: string, scope?: AuthorProfileScope) => T {
+	const cached = memoize((key, source, works, release, family, field) =>
+		load(key, { source, works, release, family, field }),
+	);
+	return (key: string, scope: AuthorProfileScope = {}) =>
+		cached(
+			key,
+			scope.source ?? '',
+			parseAuthorWorkScope(scope.works),
+			scope.release ?? '',
+			scope.family ?? '',
+			scope.field ?? '',
+		);
+}
+
+function matchesAuthorWorkScope(row: Pick<AuthoredWorkRow, 'published' | 'family' | 'subject'>, scope: AuthorProfileScope): boolean {
+	return (!scope.release || (row.published ?? '').slice(0, 7) === scope.release)
+		&& (!scope.family || row.family === scope.family)
+		&& (!scope.field || row.subject === scope.field);
+}
+
+function matchesAuthorWorkKind(isAiWork: boolean, isAiGenerated: boolean, workScope: AuthorWorkScope): boolean {
+	return !workScope || (workScope === 'non-arxiv' && isAiWork) || (workScope === 'ai-generated' && isAiGenerated);
+}
+
+function authorScopeOptions(rows: Pick<AuthoredWorkRow, 'published' | 'family' | 'family_title' | 'subject'>[]) {
+	const releaseOptions = [...new Set(rows.map((row) => row.published?.slice(0, 7) ?? '').filter(Boolean))]
+		.sort((a, b) => b.localeCompare(a))
+		.map((value) => ({ value, label: value }));
+	const familyByKey = new Map<string, string>();
+	for (const row of rows) {
+		if (row.family && !familyByKey.has(row.family)) familyByKey.set(row.family, row.family_title || `Family ${row.family}`);
+	}
+	const familyOptions = [...familyByKey].map(([value, label]) => ({ value, label }));
+	const fieldOptions = [...new Set(rows.map((row) => row.subject).filter(Boolean))]
+		.sort()
+		.map((value) => ({ value, label: value }));
+	return { releaseOptions, familyOptions, fieldOptions };
+}
+
 /** Loads a unified Google-Scholar-style profile for any person, organization, or software agent, plus its citing sources and per-scope citation counts. */
 export async function authorProfileWithSources(
 	d: Db,
 	key: string,
-	source = '',
-	works: AuthorWorkScope = '',
-	release = '',
-	family = '',
-	field = '',
+	scope: AuthorProfileScope = {},
 ): Promise<{
 	profile: AuthorProfile;
 	allCitingSources: Record<string, number>;
@@ -335,7 +401,8 @@ export async function authorProfileWithSources(
 	citingModels: ReturnType<typeof versionUsage>;
 	scopeCounts: AuthorScopeCounts;
 } | null> {
-	const scope = parseAuthorWorkScope(works);
+	const { source = '', release = '', family = '', field = '' } = scope;
+	const workScope = parseAuthorWorkScope(scope.works);
 	const entity = (await d.query<EntityRow>(
 		`SELECT coalesce(ca.id, a.id) AS id,
 		        coalesce(ca.key, a.key) AS key,
@@ -580,35 +647,23 @@ export async function authorProfileWithSources(
 	const scopeCounts: AuthorScopeCounts = { all: 0, nonArxiv: 0, aiGenerated: 0 };
 	const inScope = new Set<string>();
 	for (const row of workRows) {
+		if (matchesAuthorWorkKind(row.is_ai_work, row.is_ai_generated, workScope)) inScope.add(row.work_id);
+		if (!matchesAuthorWorkScope(row, scope)) continue;
 		const c = citesByWork.get(row.work_id) ?? 0;
 		scopeCounts.all += c;
 		if (row.is_ai_work) scopeCounts.nonArxiv += c;
 		if (row.is_ai_generated) scopeCounts.aiGenerated += c;
-		if (!scope || (scope === 'non-arxiv' && row.is_ai_work) || (scope === 'ai-generated' && row.is_ai_generated)) inScope.add(row.work_id);
 	}
 
 	const allCitingSources: Record<string, number> = {};
 	for (const row of citationRows) if (inScope.has(row.id)) addCount(allCitingSources, row.citing_source, Number(row.n));
 
-	const releaseOptions = [...new Set(workRows.map((row) => row.published?.slice(0, 7) ?? '').filter(Boolean))]
-		.sort((a, b) => b.localeCompare(a))
-		.map((value) => ({ value, label: value }));
-	const familyByKey = new Map<string, string>();
-	for (const row of workRows) {
-		if (row.family && !familyByKey.has(row.family)) familyByKey.set(row.family, row.family_title || `Family ${row.family}`);
-	}
-	const familyOptions = [...familyByKey].map(([value, label]) => ({ value, label }));
-	const fieldOptions = [...new Set(workRows.map((row) => row.subject).filter(Boolean))]
-		.sort()
-		.map((value) => ({ value, label: value }));
+	const { releaseOptions, familyOptions, fieldOptions } = authorScopeOptions(workRows);
 
 	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[]; isAiWork: boolean; isAiGenerated: boolean; memberSources: string[] };
 	const worksById = new Map<string, WorkBucket>();
 	for (const row of workRows) {
-		if (!inScope.has(row.work_id)) continue;
-		if (release && (row.published ?? '').slice(0, 7) !== release) continue;
-		if (family && row.family !== family) continue;
-		if (field && row.subject !== field) continue;
+		if (!inScope.has(row.work_id) || !matchesAuthorWorkScope(row, scope)) continue;
 		const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
 		const sameAsRaw = [
 			...(Array.isArray(row.same_as) ? row.same_as : []),
@@ -664,7 +719,7 @@ export async function authorProfileWithSources(
 
 	const allWorks = [...worksById.values()];
 	const citedWorks = allWorks.filter((work) => work.citations > 0);
-	const aiWorkCount = allWorks.filter((work) => (scope === 'ai-generated' ? work.isAiGenerated : work.isAiWork)).length;
+	const aiWorkCount = allWorks.filter((work) => (workScope === 'ai-generated' ? work.isAiGenerated : work.isAiWork)).length;
 	const hasWorkFilter = Boolean(release || family || field);
 	if (!isOrg && !hasWorkFilter && citedWorks.length === 0) return null;
 
@@ -746,13 +801,9 @@ export async function authorProfileWithSources(
 export async function authorProfile(
 	d: Db,
 	key: string,
-	source = '',
-	works: AuthorWorkScope = '',
-	release = '',
-	family = '',
-	field = '',
+	scope: AuthorProfileScope = {},
 ): Promise<AuthorProfile | null> {
-	return (await authorProfileWithSources(d, key, source, works, release, family, field))?.profile ?? null;
+	return (await authorProfileWithSources(d, key, scope))?.profile ?? null;
 }
 
 export async function authorCitationSources(d: Db): Promise<string[]> {

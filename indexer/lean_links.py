@@ -168,7 +168,8 @@ def fetch_arxiv_candidates(since: dt.date, until: dt.date, *, max_results: int =
         out.extend(page)
         start += len(page)
         time.sleep(3)
-    return out, True
+    # Hitting the max_results cap means older matches were never seen: report incomplete so nothing is pruned.
+    return out, start >= total
 
 
 def github_is_lean(repo: str) -> bool | None:

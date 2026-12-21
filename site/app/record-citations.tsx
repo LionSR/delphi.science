@@ -1,5 +1,5 @@
 // Incoming/outgoing citations, OpenAlex scholarly counts, pending proposals, and proposal form on a record page.
-import { submitCitationProposal } from '#app/actions.ts';
+import { CitationProposalForm } from '#app/citation-proposal-form.tsx';
 import {
 	externalCitingLabel,
 	externalCitingUrl,
@@ -10,7 +10,6 @@ import {
 	type OutgoingCitation,
 	type RecordCitationHistory,
 } from '#lib/records/citations.ts';
-import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { date, recordPath, source, tex } from '#lib/view.ts';
 import { CitationDays } from './activity/citation-days.tsx';
 
@@ -222,31 +221,7 @@ export function RecordCitationsSection({
 			)}
 			<details className="panel">
 				<summary>Propose a citation, software/Lean dependency, or reproduction</summary>
-				<form action={submitCitationProposal} className="proposal-form">
-					<input type="hidden" name="cited_id" value={id} />
-					<input type="hidden" name="back" value={back} />
-					<div className="profile-edit-grid">
-						<label>Citing paper or repo ID <input name="citing_id" required placeholder="e.g. github/owner__repo or app/APP-..." /></label>
-						<label>Relation
-							<select name="relation" defaultValue="uses">
-								{CITATION_RELATIONS.map((rel) => <option key={rel} value={rel}>{rel}</option>)}
-							</select>
-						</label>
-						<label className="full">Evidence URL <input name="evidence_url" type="url" placeholder="https://github.com/owner/repo/blob/main/lakefile.toml or PR/paper URL" /></label>
-						<label className="full">Supporting note <textarea name="note" rows={2} placeholder="Quote the dependency, benchmark, or citation context." /></label>
-						<label>Reproduction coverage <input name="coverage" placeholder="Optional: e.g. Figs. 2-4 of 5" /></label>
-						<label>Reproduction outcome
-							<select name="outcome" defaultValue="">
-								<option value="">(not a reproduction)</option>
-								{REPRODUCTION_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
-							</select>
-						</label>
-						<label>Compute <input name="compute" placeholder="Optional: e.g. 1x A100" /></label>
-						<label>Runtime <input name="runtime" placeholder="Optional: e.g. 12m" /></label>
-						<label className="full">Discrepancy or errata <input name="discrepancy" placeholder="Optional: typos, factor mismatches, convergence differences" /></label>
-					</div>
-					<button className="btn-primary">Submit for verification</button>
-				</form>
+				<CitationProposalForm fixedTargetId={id} back={back} />
 			</details>
 		</section>
 	);

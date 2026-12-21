@@ -4,7 +4,7 @@ import { AccountNavigation } from '#lib/accounts/navigation.ts';
 import { me } from '#lib/accounts/session.ts';
 import { canReadUsage } from '#lib/api/usage-admin.ts';
 import { REPO } from '#lib/contact.ts';
-import { DESCRIPTION, DISCOVERY_KEYWORDS, websiteJsonLd } from '#lib/agent-discovery.ts';
+import { DESCRIPTION, DISCOVERY_KEYWORDS, SITE_TITLE, websiteJsonLd } from '#lib/agent-discovery.ts';
 import { NAME, SITE } from '#lib/view.ts';
 import { JsonLd } from './json-ld.tsx';
 import { signOut } from './actions.ts';
@@ -14,11 +14,11 @@ import './globals.css';
 
 export const metadata = {
 	metadataBase: new URL(SITE),
-	title: { default: `${NAME} · Open research index`, template: `%s · ${NAME}` },
+	title: { default: SITE_TITLE, template: `%s · ${NAME}` },
 	description: DESCRIPTION,
 	keywords: DISCOVERY_KEYWORDS,
-	openGraph: { type: 'website', siteName: NAME, title: `${NAME} · Open research index`, description: DESCRIPTION, url: '/' },
-	twitter: { card: 'summary_large_image', title: `${NAME} · Open research index`, description: DESCRIPTION },
+	openGraph: { type: 'website', siteName: NAME, title: SITE_TITLE, description: DESCRIPTION, url: '/' },
+	twitter: { card: 'summary_large_image', title: SITE_TITLE, description: DESCRIPTION },
 };
 
 // Titles and abstracts use inline TeX ($…$); GitHub's $`…`$ is rewritten to $…$ before rendering.

@@ -18,6 +18,7 @@ import { date, identifierUrl, idPath, original, reception, recordId, recordPath,
 import { publicNames } from '#lib/accounts/people.ts';
 import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordAiModels } from '#app/ai-model-logos.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
@@ -100,13 +101,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		<article>
 			<JsonLd data={recordJsonLd(r, id, bylines.get(id), { thread, asked, cites, reproductions, externalCitations })} />
 			<JsonLd data={recordBreadcrumbsJsonLd(r, id)} />
-			<nav className="breadcrumbs" aria-label="Breadcrumb">
-				<a href="/">Home</a>
-				<span aria-hidden="true">/</span>
-				<a href={tag.href}>{tag.name}</a>
-				<span aria-hidden="true">/</span>
-				<span aria-current="page">{id}</span>
-			</nav>
+			<Breadcrumbs items={[{ label: tag.name, href: tag.href }, { label: id }]} />
 			{notice && <p className="count">{notice}</p>}
 			<header className="record-head">
 				<h1>{tex(r.title)}</h1>

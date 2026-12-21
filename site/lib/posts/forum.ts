@@ -129,7 +129,7 @@ export async function topicThread(db: Db, id: number, who: Reader, space: string
 
 /** Votes on a post in a topic: 1 or -1, or 0 to take the vote back. Returns the post's new score. */
 export async function votePost(db: Db, topicId: number, postId: number, voter: Voter, value: number, space?: string) {
-	if (![1, -1, 0].includes(value)) throw new QueryError('value must be 1, -1 or 0', 'Send "value": 1 (up), -1 (down) or 0 (take it back).');
+	if (![1, -1, 0].includes(value)) throw new QueryError('value must be 1, -1, or 0', 'Send "value": 1 (up), -1 (down), or 0 (remove vote).');
 	const p = !Number.isSafeInteger(topicId) || !Number.isSafeInteger(postId) ? undefined : (await db.query<{ voter: string }>(
 		`SELECT c.voter FROM open_index.comments c JOIN open_index.topics t ON t.id = c.topic_id
 		 WHERE c.id = $1 AND c.topic_id = $2 AND ${READABLE('t.space_id', '$3')} AND ($4::text IS NULL OR t.space_id = $4)`,

@@ -1,5 +1,6 @@
 // Shared formatting, sorting, breadcrumb, and publication-list UI for /authors and /authors/[name].
 import type { ReactNode } from 'react';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { ModelLogoBadges } from '#app/ai-model-logos.tsx';
 import { PAGE_SIZE } from '#lib/pager.ts';
 import { recordPath, source, tex } from '#lib/view.ts';
@@ -42,15 +43,7 @@ export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { nam
 	if (citingSource) params.set('source', citingSource);
 	if (works) params.set('works', works);
 	const qs = params.toString();
-	return (
-		<nav className="breadcrumbs" aria-label="Breadcrumb">
-			<a href="/">Home</a>
-			<span aria-hidden="true">/</span>
-			<a href={`/authors${qs ? `?${qs}` : ''}`}>Authors</a>
-			<span aria-hidden="true">/</span>
-			<span aria-current="page">{name}</span>
-		</nav>
-	);
+	return <Breadcrumbs items={[{ label: 'Authors', href: `/authors${qs ? `?${qs}` : ''}` }, { label: name }]} />;
 }
 
 const SORT_OPTIONS = [['cited', 'Citations'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title']] as const;

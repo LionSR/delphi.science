@@ -906,3 +906,22 @@ export async function listMissions(
 		},
 	};
 }
+
+/** Shared default agent runner prompt for a mission repository (/missions and /r/<id>). */
+export function defaultMissionPrompt(opts: {
+	id: string;
+	repo?: string | null;
+	url: string;
+	mission?: MissionData;
+	site: string;
+}): string {
+	const ms = opts.mission;
+	if (ms?.prompt) return ms.prompt;
+	return [
+		`Use ${opts.repo || opts.url} (${opts.id}) to work on an open task on my machine.`,
+		ms?.skill ? `Read ${ms.skill} in the repository first.` : 'Read AGENTS.md / README.md in the repository first.',
+		...(ms?.queue?.length ? [`Open targets: ${ms.queue.slice(0, 8).join(', ')}.`] : []),
+		`Before running compute, check ${opts.site}/missions (or Delphi CLI / MCP) for existing forum claims, partial reproductions, and known discrepancies.`,
+		'Run the calculation or formalization, open a PR (or APP release), and submit coverage, compute, runtime, and any discrepancies back to Delphi.',
+	].join('\n');
+}

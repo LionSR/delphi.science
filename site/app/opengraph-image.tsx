@@ -1,8 +1,9 @@
 import { ImageResponse } from 'next/og';
+import { SITE_TITLE } from '#lib/agent-discovery.ts';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
 import { NAME } from '#lib/view.ts';
 
-export const alt = `${NAME} · Open research index`;
+export const alt = SITE_TITLE;
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 

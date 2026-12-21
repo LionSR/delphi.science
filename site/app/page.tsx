@@ -10,6 +10,7 @@ import { me } from '#lib/accounts/session.ts';
 import { date, original, recordPath, source, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
+import { Breadcrumbs } from './breadcrumbs.tsx';
 import { Hero } from './logo.tsx';
 import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
@@ -75,11 +76,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	if (chooseFeed(params) === 'mine') {
 		return (
 			<>
-				<nav className="breadcrumbs" aria-label="Breadcrumb">
-					<a href="/">Home</a>
-					<span aria-hidden="true">/</span>
-					<span aria-current="page">My feed</span>
-				</nav>
+				<Breadcrumbs items={[{ label: 'My feed' }]} />
 				<div className="author-section-heading">
 					<h1>My feed</h1>
 					<p className="count"><a href={`/${QUERIES_PATH}`}>Edit saved queries</a></p>

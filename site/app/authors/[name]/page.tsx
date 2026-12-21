@@ -8,6 +8,7 @@ import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageM
 import { recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
+import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from '../scope-labels.ts';
 import { CitationChart } from '../citation-chart.tsx';
 import { count } from '../../activity/format.ts';
 import { yearEnding } from '../../activity/months.ts';
@@ -20,11 +21,6 @@ type Context = {
 	searchParams: Promise<{ source?: string | string[]; works?: string | string[]; sort?: string | string[]; page?: string | string[] }>;
 };
 
-const SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, string> = {
-	'non-arxiv': 'Non-arXiv (AI and formal) works',
-	'ai-generated': 'AI-generated works',
-};
-
 export async function generateMetadata({ params, searchParams }: Context): Promise<Metadata> {
 	const [{ name }, query] = await Promise.all([params, searchParams]);
 	const citingSource = one(query.source);
@@ -34,7 +30,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const profile = await publicAuthorProfile(authorKey(name), citingSource, works);
 	if (!profile) return {};
 	const sourceLabel = citingSource ? source(citingSource).name : 'AI research';
-	const worksLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI and formal works';
+	const worksLabel = aiWorksLabel(works);
 	const description = profile.citations > 0 || profile.kind === 'person'
 		? `${profile.name}: ${n(profile.citations)} AI citations from ${sourceLabel}, AI h-index ${profile.hIndex}, across ${n(profile.workCount)} cited works.`
 		: `${profile.name}: ${n(profile.aiWorks)} ${worksLabel}, ${n(profile.references)} references, ${n(profile.citedAuthorCount)} cited authors.`;
@@ -78,10 +74,10 @@ export default async function Author({ params, searchParams }: Context) {
 	const months = yearEnding(current);
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
-	const worksMetricLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI and formal works';
+	const worksMetricLabel = aiWorksLabel(works);
 	const showScopeFilter = works !== '' || scopeCounts.nonArxiv > 0 || scopeCounts.aiGenerated > 0;
 	const leadParts = [
-		works ? SCOPE_LABELS[works] : '',
+		works ? AUTHOR_WORK_SCOPE_LABELS[works] : '',
 		activeTag ? `Cited by ${activeTag.name}` : '',
 	].filter(Boolean);
 

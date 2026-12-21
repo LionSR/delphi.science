@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Tests for the durable metadata task queue and arXiv worker."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+INDEXER = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(INDEXER))
+
+import index  # noqa: E402
+import sources as S  # noqa: E402
+import store  # noqa: E402
+import tasks  # noqa: E402
+import test_index  # noqa: E402
+from store import Ref  # noqa: E402
+
+
+class MetadataTasks(test_index.Stored):
+    def setUp(self) -> None:
+        super().setUp()
+        store.conn().execute("TRUNCATE open_index.tasks")
+
+    def add(self, rid: str = "arxiv/2601.00001", **fields) -> dict:
+        source, key = rid.split("/", 1)
+        entry = {"source": source, "key": key, "url": f"https://example.org/{key}", "title": "A paper", **fields}
+        store.save(Ref(rid), entry)
+        store.upsert_record(store.conn(), index.to_item(entry))
+        return entry
+
+    def task(self, rid: str = "arxiv/2601.00001"):
+        return store.conn().execute(
+            "SELECT status, attempts, last_error FROM open_index.tasks WHERE kind = 'arxiv_metadata' AND subject = %s",
+            [rid],
+        ).fetchone()
+
+    def test_insert_trigger_enqueues_only_incomplete_arxiv_entries(self) -> None:
+        self.add()
+        self.add("web/example")
+        self.add("arxiv/2601.00002", doi="10.1000/a", journal_ref="Journal 1 (2026)")
+        rows = store.conn().execute("SELECT subject, status FROM open_index.tasks ORDER BY subject").fetchall()
+        self.assertEqual(rows, [("arxiv/2601.00001", "queued")])
+
+    def test_worker_updates_entry_and_record_and_is_idempotent(self) -> None:
+        self.add()
+        fresh = {"2601.00001": {"doi": "10.1000/example", "journal_ref": "Journal 1, 2 (2026)"}}
+        with patch.object(S.BY_NAME["arxiv"], "fetch_many", return_value=fresh) as fetch:
+            self.assertEqual(tasks.work(limit=10, worker="test"), 1)
+            fetch.assert_called_once_with(["2601.00001"], batch=200)
+        _, entry = store.get("arxiv/2601.00001")
+        record = store.conn().execute("SELECT record FROM open_index.records WHERE id = 'arxiv/2601.00001'").fetchone()[0]
+        self.assertEqual((entry["doi"], entry["journal_ref"]), ("10.1000/example", "Journal 1, 2 (2026)"))
+        self.assertEqual((record["doi"], record["journal_ref"]), ("10.1000/example", "Journal 1, 2 (2026)"))
+        self.assertEqual(self.task(), ("done", 1, None))
+        version = store.get("arxiv/2601.00001")[0].version
+        store.conn().execute("UPDATE open_index.tasks SET status = 'queued', completed_at = null")
+        with patch.object(S.BY_NAME["arxiv"], "fetch_many", return_value=fresh):
+            self.assertEqual(tasks.work(limit=10, worker="test"), 0)
+        self.assertEqual(store.get("arxiv/2601.00001")[0].version, version)
+
+    def test_fetch_failure_backs_off_then_succeeds(self) -> None:
+        self.add()
+        with patch.object(S.BY_NAME["arxiv"], "fetch_many", side_effect=S.SourceError("temporary")):
+            tasks.work(limit=10, worker="test")
+        status, attempts, error = self.task()
+        self.assertEqual((status, attempts), ("queued", 1))
+        self.assertIn("temporary", error)
+        run_after = store.conn().execute("SELECT run_after > now() FROM open_index.tasks").fetchone()[0]
+        self.assertTrue(run_after)
+        store.conn().execute("UPDATE open_index.tasks SET run_after = now()")
+        with patch.object(S.BY_NAME["arxiv"], "fetch_many", return_value={"2601.00001": {"doi": "10.1000/retry"}}):
+            self.assertEqual(tasks.work(limit=10, worker="test"), 1)
+        self.assertEqual(self.task(), ("done", 2, None))
+
+    def test_last_attempt_marks_task_failed(self) -> None:
+        self.add()
+        store.conn().execute("UPDATE open_index.tasks SET attempts = %s", [tasks.MAX_ATTEMPTS - 1])
+        with patch.object(S.BY_NAME["arxiv"], "fetch_many", side_effect=S.SourceError("permanent")):
+            tasks.work(limit=10, worker="test")
+        self.assertEqual(self.task()[0], "failed")
+        self.assertEqual(tasks.claim(worker="other"), [])
+        self.assertEqual(tasks.enqueue(retry_failed=True), 1)
+        self.assertEqual(self.task()[0:2], ("queued", 0))
+
+    def test_expired_lease_can_be_claimed_by_another_worker(self) -> None:
+        self.add()
+        store.conn().execute(
+            "UPDATE open_index.tasks SET status = 'running', attempts = 1, locked_at = now() - interval '1 hour', locked_by = 'old'"
+        )
+        claimed = tasks.claim(worker="first", lease_seconds=1)
+        self.assertEqual([(t.subject, t.attempts) for t in claimed], [("arxiv/2601.00001", 2)])
+        self.assertEqual(tasks.claim(worker="second", lease_seconds=1), [])
+        store.conn().execute("UPDATE open_index.tasks SET locked_at = now() - interval '1 hour'")
+        self.assertEqual(tasks.claim(worker="second", lease_seconds=1)[0].attempts, 3)
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

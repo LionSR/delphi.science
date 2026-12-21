@@ -101,7 +101,7 @@ export type RecordCitations = {
 const MAX_SHOWN = 50;
 
 export const AI_RESEARCH_SOURCE_LIST = [
-	'openai-math', 'hexagon', 'palomar', 'app', 'cogentic',
+	'openai-math', 'hexagon', 'aixiv-online', 'palomar', 'app', 'cogentic',
 	'yang-mills-group', 'anthropic-science', 'lean', 'github',
 ] as const;
 
@@ -192,6 +192,7 @@ export function externalCitingUrl(key: string): string {
 	if (key.startsWith('arxiv/')) return `https://arxiv.org/abs/${key.slice(6)}`;
 	if (key.startsWith('doi/')) return `https://doi.org/${key.slice(4).replaceAll('__', '/')}`;
 	if (key.startsWith('hexagon/')) return `https://hexagonmath.org/abs/${key.slice(8)}`;
+	if (key.startsWith('aixiv-online/')) return `https://aixiv.online/abs/${key.slice(13)}`;
 	if (key.startsWith('zenodo/')) return `https://zenodo.org/records/${key.slice(7)}`;
 	if (key.startsWith('github/')) return `https://github.com/${key.slice(7).replace('__', '/')}`;
 	if (key.startsWith('lean/')) {

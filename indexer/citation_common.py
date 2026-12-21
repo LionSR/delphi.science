@@ -36,7 +36,7 @@ CACHE = ROOT / ".cache" / "citations"
 # ---- Canonical source & relation registries ----
 
 DEFAULT_SOURCES = (
-    "hexagon", "palomar", "openai-math", "app", "cogentic",
+    "hexagon", "aixiv-online", "palomar", "openai-math", "app", "cogentic",
     "yang-mills-group", "anthropic-science", "zenodo", "github", "lean",
 )
 PROBLEM_LIST_SOURCES = frozenset({
@@ -48,11 +48,11 @@ VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "reproduc
 VALID_OUTCOMES = frozenset({"reproduced", "partial", "discrepancy", "failed"})
 
 AI_CITED_SOURCES = (
-    "openai-math", "hexagon", "palomar", "app", "cogentic",
+    "openai-math", "hexagon", "aixiv-online", "palomar", "app", "cogentic",
     "yang-mills-group", "anthropic-science", "lean", "github",
 )
 AI_TARGET_SOURCES: frozenset[str] = frozenset({
-    "openai-math", "hexagon", "palomar", "anthropic-science",
+    "openai-math", "hexagon", "aixiv-online", "palomar", "anthropic-science",
     "cogentic", "yang-mills-group", "app", "lean", "web",
 })
 
@@ -257,6 +257,7 @@ ARXIV_URL_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s,;}\])>\"']+)", re.I)
 URL_RE = re.compile(r"https?://[^\s<>\"'}\])]+")
 HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
+AIXIV_ONLINE_RE = re.compile(r"\b(?:aixiv-online[:\s]+|aixiv\.online/(?:abs|pdf|api/v1/papers)/)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 PALOMAR_RE = re.compile(r"\b(PALOMAR-\d{4}-\d{2}-\d{2}-\d{6})\b")
 APP_RE = re.compile(r"\b(APP-\d{6}-\d{4})\b")
 FC_LEAN_RE = re.compile(r"FormalConjectures/([A-Za-z0-9_./-]+?)\.lean")
@@ -292,6 +293,7 @@ _HOST_RATE_LOCKS: dict[str, threading.Lock] = {}
 _HOST_LAST: dict[str, float] = {}
 HOST_CONCURRENCY = {
     "hexagonmath.org": 4,
+    "aixiv.online": 4,
     "data.palomar-registry.org": 6,
     "api.github.com": 6,
     "api.openalex.org": 5,
@@ -701,6 +703,9 @@ def canonical_target(
     if m := HEX_RE.search(raw_text):
         hid = strip_ver(m[1])
         return f"hexagon/{hid}", f"https://hexagonmath.org/abs/{hid}", norm_doi
+    if m := AIXIV_ONLINE_RE.search(raw_text):
+        aid = strip_ver(m[1])
+        return f"aixiv-online/{aid}", f"https://aixiv.online/abs/{aid}", norm_doi
     if m := ARXIV_RE.search(raw_text):
         aid = strip_ver(m[1])
         return f"arxiv/{aid}", f"https://arxiv.org/abs/{aid}", norm_doi

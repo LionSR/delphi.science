@@ -33,8 +33,9 @@ export function blocked(link: string) {
 }
 
 /** Rejects cross-deposits (e.g. Zenodo records or DOIs) minted by blocked single-author AI paper factories. */
-export function blockedMetadata(entry: { url?: string; title?: string; authors?: unknown; summary?: string }): boolean {
+export function blockedMetadata(entry: { url?: string; repo?: string; title?: string; authors?: unknown; summary?: string }): boolean {
 	if (entry.url && blocked(entry.url)) return true;
+	if (entry.repo && blocked(entry.repo)) return true;
 	const authors = Array.isArray(entry.authors) ? entry.authors.join(' ; ') : String(entry.authors ?? '');
 	return BLOCKED_VENUE_META_RE.test(authors)
 		|| BLOCKED_VENUE_META_RE.test(entry.summary ?? '')
@@ -86,7 +87,7 @@ function entry(source: string, key: string, f: Omit<Entry, 'key' | 'source'>): E
 	return e;
 }
 
-const BOOKKEEPING = new Set(['key', 'added', 'added_by', 'refreshed']);
+const BOOKKEEPING = new Set(['key', 'added', 'added_by', 'refreshed', 'updated', 'version', 'license']);
 
 /** The record served for an entry not labelled yet (index.py to_item). */
 export function itemOf(e: Entry): Item {
@@ -155,6 +156,51 @@ const SOURCES: Source[] = [
 				url: `https://arxiv.org/abs/${id}`, title: clean(xmlTags(e, 'title')[0]),
 				authors: xmlTags(e, 'author').map((a) => clean(xmlTags(a, 'name')[0])).filter(Boolean), summary: summarize(xmlTags(e, 'summary')[0]), domain,
 				tags: [...e.matchAll(/<category[^>]*term="([^"]+)"/g)].map((m) => m[1]), published: isoDate(xmlTags(e, 'published')[0]),
+			});
+		},
+	},
+	{
+		name: 'aixiv-online',
+		patterns: [/^(?:https?:\/\/)?(?:www\.)?aixiv\.online\/(?:abs|pdf|api\/v1\/papers)\/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?\/?$/i, /^aixiv-online:(\d{4}\.\d{4,5})(?:v\d+)?$/i],
+		async read(key, get) {
+			const d = await (await get(`https://aixiv.online/api/v1/papers/${encodeURIComponent(key)}`, 'application/json')).json();
+			if (d.kind !== 'native') {
+				throw new Error('This aiXiv entry is mirrored from another archive; submit the original arXiv, Hexagon, or Zenodo link instead.');
+			}
+			const aid = String(d.aixiv_id || key).replace(/v\d+$/i, '');
+			const repoObj = d.repository && typeof d.repository === 'object' ? d.repository as { url?: string; verified?: boolean } : null;
+			const rawRepo = typeof repoObj?.url === 'string' ? repoObj.url.trim() : '';
+			const repoUrl = /^https?:\/\//i.test(rawRepo) ? rawRepo : '';
+			const proc = d.ai_process && typeof d.ai_process === 'object' ? d.ai_process as { models?: string; contribution_level?: string } : null;
+			const rawModels = typeof proc?.models === 'string' ? proc.models.split(',').map((s) => clean(s)).filter(Boolean) : [];
+			const nonModels = /^(?:python|lean(?:\s|$)|mathlib(?:\s|$)|julia|mathematica|sage|sagemath|rust|c\+\+|coq|isabelle)/i;
+			const aiModels = rawModels.filter((m) => !nonModels.test(m)).slice(0, 10);
+			const hasLean = rawModels.some((m) => /\blean\b/i.test(m)) || Boolean(d.lean_formalization);
+			const contrib = clean(proc?.contribution_level);
+			const isAiGen = ['ai-authored', 'ai-discovered', 'ai-derived'].includes(contrib.toLowerCase());
+			const verMatch = String(d.latest_version ?? '').match(/(\d+)/);
+			const tags = [
+				...(Array.isArray(d.categories) ? d.categories.map((c: unknown) => clean(c)).filter(Boolean) : []),
+				...(typeof d.msc_class === 'string' && clean(d.msc_class) ? [`msc:${clean(d.msc_class)}`] : []),
+			];
+			return entry('aixiv-online', aid, {
+				url: clean(d.url) || `https://aixiv.online/abs/${aid}`,
+				pdf: clean(d.pdf_url) || `https://aixiv.online/pdf/${aid}`,
+				...(repoUrl ? { repo: repoUrl } : {}),
+				title: clean(d.title),
+				authors: Array.isArray(d.authors) ? d.authors.map((a: unknown) => clean(a)).filter(Boolean) : [],
+				summary: summarize(d.abstract),
+				domain: clean(d.primary_category),
+				tags: [...new Set(tags)].slice(0, 12),
+				published: isoDate(d.published),
+				updated: isoDate(d.updated_at),
+				...(verMatch ? { version: Number(verMatch[1]) } : {}),
+				...(clean(d.license) ? { license: clean(d.license) } : {}),
+				...(aiModels.length ? { ai_models: aiModels } : {}),
+				...(contrib ? { authorship: contrib } : {}),
+				...(isAiGen ? { origin: 'ai-generated' } : {}),
+				...(hasLean ? { formalized: true } : {}),
+				...(d.withdrawn ? { withdrawn: true } : {}),
 			});
 		},
 	},

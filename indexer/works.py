@@ -40,15 +40,16 @@ WORK_PRIMARY_PRIORITY: dict[str, int] = {
     "arxiv": 5,
     "cogentic": 6,
     "hexagon": 7,
-    "palomar": 8,
-    "zenodo": 9,
-    "lean": 10,
-    "github": 11,
+    "aixiv-online": 8,
+    "palomar": 9,
+    "zenodo": 10,
+    "lean": 11,
+    "github": 12,
 }
 
 PAPER_SOURCES = frozenset({
     "app", "openai-math", "anthropic-science", "yang-mills-group",
-    "web", "arxiv", "cogentic", "hexagon", "zenodo",
+    "web", "arxiv", "cogentic", "hexagon", "aixiv-online", "zenodo",
 })
 
 _GREEK_MAP = {

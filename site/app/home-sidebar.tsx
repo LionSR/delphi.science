@@ -7,7 +7,7 @@ export type SubjectItem = { key: string; name: string; n: number };
 export type SourceItem = { source: string; n: number };
 
 const PRIMARY_SOURCES = new Set([
-	'arxiv', 'hexagon', 'palomar', 'github', 'openai-math', 'zenodo',
+	'arxiv', 'hexagon', 'aixiv-online', 'palomar', 'github', 'openai-math', 'zenodo',
 	'anthropic-science', 'cogentic', 'app', 'lean', 'yang-mills-group',
 ]);
 

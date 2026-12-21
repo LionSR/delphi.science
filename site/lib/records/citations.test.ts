@@ -500,11 +500,18 @@ describe('citations schema and sorting', () => {
 				 VALUES ('hexagon/2612.77771', 'hexagon', $1, true, 'bibtex')`,
 				[id],
 			);
-			// Until the directory refreshes, the live graph must supply the new profile.
-			const changed = await getRecordPage(db, id);
+			// Keep the live link even when nobody has opened the directory since the import.
+			const pending: (() => Promise<void>)[] = [];
+			const read = () => getRecordPage(db, id, (work) => pending.push(work));
+			const changed = await read();
 			assert.equal(changed?.byline?.[0].has_profile, true);
-			await refreshAuthorDirectory(db);
-			assert.deepEqual((await getRecordPage(db, id))?.byline, changed?.byline);
+			assert.equal(pending.length, 0);
+			await db.query("UPDATE open_index.author_directory_state SET refreshed_at = now() - interval '5 minutes'");
+			await Promise.all([read(), read()]);
+			assert.equal(pending.length, 1);
+			await pending[0]();
+			assert.equal(await refreshAuthorDirectory(db), false);
+			assert.deepEqual((await read())?.byline, changed?.byline);
 		} finally {
 			await db.query('DELETE FROM open_index.records WHERE id = $1', [id]);
 		}

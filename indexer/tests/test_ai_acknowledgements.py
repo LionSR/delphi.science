@@ -1213,12 +1213,94 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         )
         self.assertEqual(AA._extract_commit_message_ai_models(plain_math), [])
 
+        # Human employees at AI labs must not be misclassified as AI coauthors,
+        # while explicit automated/noreply model coauthors are recognized.
+        human_lab_employees = (
+            "feat: polish theorem\n\n"
+            "Co-authored-by: Jane Doe <jane@anthropic.com>\n"
+            "Co-authored-by: John Smith <john@openai.com>\n"
+            "Co-authored-by: Alex Lee <alex@harmonic.fun>\n"
+        )
+        self.assertEqual(AA._extract_commit_message_ai_models(human_lab_employees), [])
+        self.assertEqual(
+            AA._extract_commit_message_ai_models("feat: fix\n\nCo-authored-by: Claude <noreply@anthropic.com>"),
+            ["claude"],
+        )
+
         # Aristotle bot trailer and inline provenance sentence.
         ar_msg = "Proved lemma\n\nCo-authored-by: aristotle-harmonic[bot] <123+aristotle-harmonic[bot]@users.noreply.github.com>"
         self.assertEqual(AA._extract_commit_message_ai_models(ar_msg), ["aristotle"])
 
         inline_msg = "Only Lean source changes are included. Prepared with Codex using the ChatGPT subscription."
         self.assertEqual(AA._extract_commit_message_ai_models(inline_msg), ["chatgpt", "codex"])
+
+    def test_aixiv_preserves_formalization_yaml_provenance_and_palomar_scopes_commits(self) -> None:
+        import delphi.ai_ack.registries as AA_REG
+
+        yaml_url = "https://raw.githubusercontent.com/example/aixiv-repo/main/formalization.yaml"
+        yaml_text = "version: 'v0.2'\nautomation:\n  method: autonomous\n  models: []\nreview:\n  status: agent-reviewed\n"
+        rec_aixiv = {
+            "id": "aixiv-online/2612.99999",
+            "source": "aixiv-online",
+            "repo": "https://github.com/example/aixiv-repo",
+            "url": "https://aixiv.online/abs/2612.99999",
+        }
+        with (
+            mock.patch.object(AA_REG, "cached_github_texts", return_value=[(yaml_text, yaml_url)]),
+            mock.patch.object(AA_REG, "github_ai_commit_models", return_value=None),
+        ):
+            res_aixiv = AA.extract_for_non_arxiv_record(rec_aixiv, hex_cache={}, pal_cache={}, allow_network=False)
+
+        self.assertIsNotNone(res_aixiv)
+        assert res_aixiv is not None
+        self.assertEqual(res_aixiv["ai_disclosure"], "declared")
+        self.assertEqual(res_aixiv["ai_providers"], ["other"])
+        self.assertEqual(res_aixiv["ai_acknowledgement"]["source"], "formalization_yaml")
+        self.assertEqual(res_aixiv["ai_acknowledgement"]["url"], yaml_url)
+        self.assertIn("automation.method=autonomous", res_aixiv["ai_acknowledgement"]["quote"])
+
+        # Palomar submission passes source.commit and source.project_path into github_ai_commit_models.
+        pal_cache = {
+            "pal-123": {
+                "id": "pal-123",
+                "abstract": "Formal proof of theorem X.",
+                "source": {
+                    "repository": "https://github.com/example/monorepo",
+                    "commit": "deadbeef1234",
+                    "project_path": "subproj/proof",
+                },
+            }
+        }
+        rec_pal = {
+            "id": "palomar/pal-123",
+            "source": "palomar",
+            "url": "https://palomar-registry.org/pal-123",
+        }
+        seen_urls: list[str] = []
+
+        def fake_json(url: str, bucket: str, **_kw):
+            seen_urls.append(url)
+            if bucket == "gh-commits":
+                return [{"commit": {"message": "feat: finish subproj\n\n🤖 Prepared with Codex"}}]
+            return []
+
+        with (
+            mock.patch.object(AA_REG, "cached_github_texts", return_value=[]),
+            mock.patch.object(AA_REG.CC, "cached_json", side_effect=fake_json),
+        ):
+            res_pal = AA.extract_for_non_arxiv_record(rec_pal, hex_cache={}, pal_cache=pal_cache, allow_network=True)
+
+        self.assertIsNotNone(res_pal)
+        assert res_pal is not None
+        self.assertEqual(res_pal["ai_model_ids"], ["codex"])
+        self.assertEqual(
+            res_pal["ai_acknowledgement"]["url"],
+            "https://github.com/example/monorepo/commits/deadbeef1234/subproj/proof",
+        )
+        self.assertIn(
+            "https://api.github.com/repos/example/monorepo/commits?per_page=100&sha=deadbeef1234&path=subproj%2Fproof",
+            seen_urls,
+        )
 
     def test_github_ai_commit_models_aggregates_tauceti_style_commits(self) -> None:
         import delphi.ai_ack.registries as AA_REG

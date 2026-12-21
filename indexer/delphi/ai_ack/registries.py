@@ -72,9 +72,8 @@ _COMMIT_INLINE_PROVENANCE_RE = re.compile(
     re.I,
 )
 _AI_COAUTHOR_EMAIL_RE = re.compile(
-    r"(?:@anthropic\.com|@openai\.com|@harmonic\.fun|@deepseek\.com|@cursor\.sh|@cursor\.com|"
-    r"(?:claude|codex|copilot|cursor|aristotle|harmonic|gemini|antigravity|deepseek)[^@]*\[bot\]@|"
-    r"noreply@(?:anthropic|openai|cursor)\.)",
+    r"(?:^(?:noreply|claude|codex|copilot|cursor|aristotle|gemini|antigravity|deepseek)@(?:anthropic\.com|openai\.com|harmonic\.fun|deepseek\.com|cursor\.sh|cursor\.com)|"
+    r"(?:claude|codex|copilot|cursor|aristotle|harmonic|gemini|antigravity|deepseek)[^@]*\[bot\]@)",
     re.I,
 )
 _HUMAN_AMBIGUOUS_COAUTHOR_IDS = frozenset({"claude", "gemini"})
@@ -297,14 +296,9 @@ def extract_commit_message_ai_models(message: str) -> list[str]:
                 continue
             has_ai_email = bool(email and _AI_COAUTHOR_EMAIL_RE.search(email))
             if has_ai_email:
-                _, mids, _ = match_free_text_models(f"{name} {email}", force_ai_ctx=True)
-                if not mids:
-                    if "@anthropic.com" in email.lower():
-                        mids = ["claude"]
-                    elif "@openai.com" in email.lower():
-                        mids = ["openai-internal"]
-                    elif "aristotle" in email.lower() or "harmonic" in email.lower():
-                        mids = ["aristotle"]
+                _, mids, _ = match_free_text_models(name, force_ai_ctx=True)
+                if not mids and "[bot]@" in email.lower():
+                    _, mids, _ = match_free_text_models(email.split("@", 1)[0], force_ai_ctx=True)
                 found.extend(mids)
             else:
                 _, mids, _ = match_free_text_models(name, force_ai_ctx=True)
@@ -330,14 +324,25 @@ def github_ai_commit_models(
     repo_slugs: list[str],
     *,
     allow_network: bool,
+    sha: str = "",
+    path: str = "",
 ) -> dict[str, Any] | None:
     """Scans recent GitHub commits for AI bot authors, Co-Authored-By trailers, and attribution footers."""
     seen: set[str] = set()
+    clean_sha = sha.strip()
+    clean_path = path.strip("/")
+    params: list[tuple[str, str]] = [("per_page", "100")]
+    if clean_sha:
+        params.append(("sha", clean_sha))
+    if clean_path:
+        params.append(("path", clean_path))
+    query = urllib.parse.urlencode(params)
+
     for slug in repo_slugs:
         if not slug or slug.lower() in seen:
             continue
         seen.add(slug.lower())
-        api_url = f"https://api.github.com/repos/{slug}/commits?per_page=100"
+        api_url = f"https://api.github.com/repos/{slug}/commits?{query}"
         data = _cached_github_api_json(api_url, "gh-commits", allow_network=allow_network)
         if not isinstance(data, list) or not data:
             continue
@@ -375,13 +380,19 @@ def github_ai_commit_models(
             f"{MODEL_BY_ID[mid]['label']} ({counts[mid]})"
             for mid in sorted(pruned_mids, key=lambda m: (-counts[m], m))[:10]
         ]
+        if clean_sha and clean_path:
+            commits_url = f"https://github.com/{slug}/commits/{urllib.parse.quote(clean_sha)}/{urllib.parse.quote(clean_path)}"
+        elif clean_sha:
+            commits_url = f"https://github.com/{slug}/commits/{urllib.parse.quote(clean_sha)}"
+        else:
+            commits_url = f"https://github.com/{slug}/commits"
         return {
             "ai_model_ids": pruned_mids,
             "ai_acknowledgement": {
                 "source": "github_commits",
                 "section": "GitHub commits",
                 "quote": f"AI models and harnesses attributed in recent commits ({attributed} of {total}): " + ", ".join(quote_parts) + ".",
-                "url": f"https://github.com/{slug}/commits",
+                "url": commits_url,
                 "extracted_at": today_iso(),
             },
         }
@@ -609,19 +620,21 @@ def _extract_aixiv_online(
 
     url = str(rec.get("url") or f"https://aixiv.online/abs/{key}")
     if provs:
-        if not declared_hit and commit_hit:
-            ack = commit_hit["ai_acknowledgement"]
-            return _make_payload(
-                disclosure="declared",
-                providers=provs,
-                model_ids=mids,
-                models=labels,
-                source=ack["source"],
-                section=ack["section"],
-                quote=ack["quote"],
-                url=ack["url"],
-                extracted_at=ack["extracted_at"],
-            )
+        if not declared_hit:
+            chosen = commit_hit or yaml_hit
+            if chosen:
+                ack = chosen["ai_acknowledgement"]
+                return _make_payload(
+                    disclosure="declared",
+                    providers=provs,
+                    model_ids=mids,
+                    models=labels,
+                    source=ack["source"],
+                    section=ack["section"],
+                    quote=ack["quote"],
+                    url=ack["url"],
+                    extracted_at=ack["extracted_at"],
+                )
         return _make_payload(
             disclosure="declared",
             providers=provs,
@@ -746,6 +759,7 @@ def _extract_palomar(
     texts: list[tuple[str, str]] = []
     slugs: list[str] = []
     branches: list[str] = ["main", "master"]
+    commit_sha = ""
     subdir = ""
     if pal:
         if pal.get("abstract"):
@@ -764,9 +778,11 @@ def _extract_palomar(
                 if exact:
                     slugs.extend([exact, exact.lower()])
             if psrc.get("commit"):
-                branches.insert(0, str(psrc["commit"]))
+                commit_sha = str(psrc["commit"]).strip()
+                if commit_sha:
+                    branches.insert(0, commit_sha)
             if psrc.get("project_path"):
-                subdir = str(psrc["project_path"])
+                subdir = str(psrc["project_path"]).strip()
     elif rec.get("summary"):
         texts.append(("Palomar abstract", str(rec["summary"])))
 
@@ -789,7 +805,7 @@ def _extract_palomar(
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
     coauthors = github_ai_coauthors(slugs, allow_network=allow_network)
-    commit_hit = github_ai_commit_models(slugs, allow_network=allow_network)
+    commit_hit = github_ai_commit_models(slugs, allow_network=allow_network, sha=commit_sha, path=subdir)
     if hit and hit["ai_disclosure"] == "declared":
         provs, mids, labels = ids_to_providers_and_labels([
             *hit["ai_model_ids"],

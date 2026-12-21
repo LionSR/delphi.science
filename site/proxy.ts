@@ -14,7 +14,8 @@ export function proxy(request: NextRequest) {
 
 	const { pathname, search } = request.nextUrl;
 	const route = resolvePublicRoute(pathname, search);
-	const format = request.headers.get('rsc') === '1' ? 'html' : negotiateFormat(request.headers.get('accept'));
+	const navigation = request.headers.has('rsc') || request.nextUrl.searchParams.has('_rsc');
+	const format = navigation ? 'html' : negotiateFormat(request.headers.get('accept'));
 	const target = format === 'text' ? route.text : format === 'json' ? route.json : undefined;
 
 	const res = target ? NextResponse.rewrite(new URL(target, request.url)) : NextResponse.next();
@@ -23,25 +24,58 @@ export function proxy(request: NextRequest) {
 	return res;
 }
 
+// Match before Next strips internal navigation headers in Proxy. Skip
+// content negotiation and discovery work for React Server Component requests.
 export const config = {
 	matcher: [
-		'/',
-		'/ai-papers',
-		'/about',
-		'/authors/:path*',
-		'/connect',
-		'/forum',
-		'/forum/:id(\\d+)',
-		'/missions',
-		'/moderation',
-		'/p2p',
-		'/privacy',
-		'/problems',
-		'/prompts',
-		'/r/:prefix/:suffix',
-		'/submit',
-		'/support',
-		'/terms',
-		'/u/:login',
+		{
+			source: '/',
+			missing: [
+				{ type: 'header', key: 'rsc' },
+				{ type: 'query', key: '_rsc' },
+			],
+		},
+		{
+			source: '/:page(ai-papers|about|connect|forum|missions|moderation|p2p|privacy|problems|prompts|submit|support|terms)',
+			missing: [
+				{ type: 'header', key: 'rsc' },
+				{ type: 'query', key: '_rsc' },
+			],
+		},
+		{
+			source: '/authors/:path*',
+			missing: [
+				{ type: 'header', key: 'rsc' },
+				{ type: 'query', key: '_rsc' },
+			],
+		},
+		{
+			source: '/forum/:id(\\d+)',
+			missing: [
+				{ type: 'header', key: 'rsc' },
+				{ type: 'query', key: '_rsc' },
+			],
+		},
+		{
+			source: '/r/:prefix/:suffix',
+			missing: [
+				{ type: 'header', key: 'rsc' },
+				{ type: 'query', key: '_rsc' },
+			],
+		},
+		{
+			source: '/r/:prefix/:suffix/references',
+			missing: [
+				{ type: 'header', key: 'rsc' },
+				{ type: 'query', key: '_rsc' },
+			],
+		},
+		{
+			source: '/u/:login',
+			missing: [
+				{ type: 'header', key: 'rsc' },
+				{ type: 'query', key: '_rsc' },
+			],
+		},
 	],
 };

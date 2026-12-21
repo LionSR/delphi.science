@@ -4,7 +4,7 @@
 import { apiSearchPath, DISCOVERY_QUERIES, feedPath } from './agent-discovery.ts';
 import { PAGE_SIZE, pageParam } from './pager.ts';
 import { homeSort } from './records/home-sort.ts';
-import { decodeSegment } from './view.ts';
+import { decodeSegment, joinId } from './view.ts';
 
 export type Format = 'html' | 'text' | 'json';
 
@@ -79,9 +79,34 @@ export type NegotiatedRoute = {
 const RECORD_RE = /^\/r\/([^/]+)\/([^/]+)$/;
 const FORUM_TOPIC_RE = /^\/forum\/(\d+)$/;
 
+// Unknown filters and Next.js navigations stay on the original page.
+// A repeated filter is unset, as on the HTML page.
+function listViews(params: URLSearchParams, fields: string[], view: Record<string, string>): NegotiatedRoute {
+	const query = new URLSearchParams(view);
+	for (const key of params.keys()) {
+		if (!fields.includes(key)) return { links: SITEWIDE_LINKS };
+		if (params.getAll(key).length === 1) query.set(key, params.get(key)!);
+	}
+	return { json: '/read?' + query + '&format=json', text: '/read?' + query + '&format=text', links: SITEWIDE_LINKS };
+}
+
 /** Resolves machine-readable alternates and RFC 8288 Link headers for a public page URL. */
 export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRoute {
 	const params = new URLSearchParams(search);
+	if (pathname === '/authors') {
+		return listViews(params, ['q', 'source', 'kind', 'works', 'sort', 'page'], { view: 'authors' });
+	}
+	const author = pathname.match(/^\/authors\/([^/]+)$/);
+	if (author) {
+		return listViews(params, ['source', 'works', 'sort', 'page', 'release', 'family', 'field'], {
+			view: 'profile',
+			name: decodeSegment(author[1]),
+		});
+	}
+	const refs = pathname.match(/^\/r\/([^/]+)\/([^/]+)\/references$/);
+	if (refs) {
+		return listViews(params, ['status', 'page'], { view: 'references', id: joinId({ prefix: refs[1], suffix: refs[2] }) });
+	}
 	if (pathname === '/') {
 		// Personal feeds, saved-query cursors and Next.js navigations have no public alternate.
 		if (['feed', 'before', 'line', 'notice', '_rsc'].some((key) => params.has(key))) return { links: SITEWIDE_LINKS };

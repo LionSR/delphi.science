@@ -8,7 +8,8 @@ import {
 import { referencePage } from './references.ts';
 import { sitemapAuthors } from './sitemap.ts';
 import { load, type Item } from './load.ts';
-import { emptyDb, migratedDb, migrations } from '#lib/testing.ts';
+import { allowRouteImports, emptyDb, migratedDb, migrations, useDb } from '#lib/testing.ts';
+import { resolvePublicRoute } from '#lib/content-negotiation.ts';
 
 const FIXTURE: Item[] = [
 	{ id: 'arxiv/2001.00001', source: 'arxiv', title: 'First cited human paper', authors: ['Lovelace, Ada', 'OpenAI', 'The Formal Conjectures Authors'], url: 'https://arxiv.org/abs/2001.00001', published: '2020-01-01', category: 'research' },
@@ -98,6 +99,41 @@ describe('author citation profiles', () => {
 		);
 		const hexagon = await authorProfileWithSources(db, 'ada-lovelace', 'hexagon');
 		assert.deepEqual(hexagon?.citingModels, { covered: 0, versions: [] });
+	});
+
+	test('compact public pages follow the same author scope, work order and reference status as HTML', async () => {
+		allowRouteImports();
+		const { GET } = await import('#app/read/route.ts');
+		useDb(db);
+		try {
+			const read = async (path: string, search: string) => {
+				const { json } = resolvePublicRoute(path, search);
+				const response = await GET(new Request(new URL(json!, 'https://example.org')));
+				assert.equal(response.status, 200);
+				return response.json();
+			};
+			const directory = await read('/authors', '?kind=person&source=hexagon');
+			assert.deepEqual(
+				directory.results.map((r: { name: string }) => r.name),
+				['Ada Lovelace'],
+			);
+			const url = new URL(directory.results[0].url);
+			const ada = await read(url.pathname, url.search);
+			assert.equal(ada.author.citations, 1);
+			const lab = await read('/authors/openai', '?works=ai-generated&sort=newest');
+			assert.deepEqual(
+				lab.results.map((r: { id: string }) => r.id),
+				['openai-math/Second-Result', 'openai-math/First-Result'],
+			);
+			const references = await read('/r/openai-math/Second-Result/references', '?status=unresolved');
+			assert.equal(references.total, 1);
+			assert.equal(references.results[0].resolved_id, null);
+			assert.equal(references.results[0].title, 'A work not yet indexed');
+			assert.equal(resolvePublicRoute('/authors', '?_rsc=1').text, undefined);
+			assert.equal(resolvePublicRoute('/authors/openai', '?view=references').json, undefined);
+		} finally {
+			useDb();
+		}
 	});
 
 	test('normalizes person names and classifies entities in SQL', async () => {

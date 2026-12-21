@@ -5113,7 +5113,7 @@
 						"items": {
 							"$ref": "#/components/schemas/CitationRef"
 						},
-						"description": "Indexed AI, formal-proof, and research-software works cited by this record."
+						"description": "Works cited by this record that declare AI use, are AI-generated, or come from an AI, formal-proof or research-software source."
 					},
 					"reproductions": {
 						"type": "array",
@@ -6744,7 +6744,7 @@
 									"items": {
 										"$ref": "#/components/schemas/CitationRef"
 									},
-									"description": "Indexed AI, formal-proof, and research-software works cited by this record."
+									"description": "Works cited by this record that declare AI use, are AI-generated, or come from an AI, formal-proof or research-software source."
 								},
 								"reproductions": {
 									"type": "array",
@@ -7294,7 +7294,7 @@
 						"items": {
 							"$ref": "#/components/schemas/CitationRef"
 						},
-						"description": "Indexed AI, formal-proof, and research-software works cited by this record."
+						"description": "Works cited by this record that declare AI use, are AI-generated, or come from an AI, formal-proof or research-software source."
 					},
 					"reproductions": {
 						"type": "array",

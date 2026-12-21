@@ -61,7 +61,7 @@ export async function publicRecordFilters() {
 }
 
 const cachedModelAnalytics = cachedPublic(
-	'public-model-analytics-v9', 300, [...RECORDS, 'authors'],
+	'public-model-analytics-v10', 300, [...RECORDS, 'authors'],
 	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
 );
 export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
@@ -99,10 +99,10 @@ export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
 // distinct scope objects with identical values.
 export const publicAuthorProfileWithSources = cacheAuthorProfileByScope(
 	async (key, scope) => authorProfileWithSources(await db(), key, scope),
-	(fn) => cache(cachedPublic('public-author-profile-sources-v15', 300, AUTHORS, fn)),
+	(fn) => cache(cachedPublic('public-author-profile-sources-v16', 300, AUTHORS, fn)),
 );
 
 export const publicAuthorProfile = async (...args: Parameters<typeof publicAuthorProfileWithSources>) =>
 	(await publicAuthorProfileWithSources(...args))?.profile ?? null;
 
-export const publicAuthorSources = cachedPublic('public-author-sources-v2', 300, AUTHORS, async () => authorCitationSources(await db()));
+export const publicAuthorSources = cachedPublic('public-author-sources-v3', 300, AUTHORS, async () => authorCitationSources(await db()));

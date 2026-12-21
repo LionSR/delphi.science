@@ -7,7 +7,7 @@ import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts'
 import { READABLE } from '#lib/posts/visibility.ts';
 import { idPath, truncate } from '#lib/view.ts';
 import { CARD_AUTHOR_LIMIT } from './authors.ts';
-import { AI_RESEARCH_SOURCE_LIST, recordCitationFields } from './citations.ts';
+import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, declaresAi, isAiWorkSql, recordCitationFields } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
 import { FILTER_COUNTS, groupedCount } from './filter-counts.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
@@ -42,8 +42,8 @@ const FILTER_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	withdrawn: ['r.withdrawn', 'withdrawn at its source'],
 	'agent-ready': ['r.agent_ready', 'includes instructions for AI agents (on agenticpapers.app)'],
 	'ai-generated': ["r.origin = 'ai-generated'", 'source declares AI authorship'],
-	'ai-acknowledged': ["(r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0)", 'declares AI assistance or models (alias of is:ai-declared)'],
-	'ai-declared': ["(r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0)", 'declares AI assistance or models'],
+	'ai-acknowledged': [declaresAi('r'), 'declares AI assistance or models (alias of is:ai-declared)'],
+	'ai-declared': [declaresAi('r'), 'declares AI assistance or models'],
 	'no-ai-declared': ["r.ai_disclosure = 'explicit_none'", 'author states no AI was used'],
 	'no-ai-disclosure': ["r.ai_disclosure = 'none_found'", 'full text checked, no AI declaration found'],
 	'ai-checked': ["(r.ai_disclosure <> '' OR cardinality(r.ai_providers) > 0)", 'full text checked for AI declaration'],
@@ -322,12 +322,12 @@ export class Compiler {
 		}
 		if (field === 'cites') {
 			if (low === 'ai') {
-				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND (t.source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}) OR t.origin = 'ai-generated'))`;
+				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND ${isAiWorkSql('t', this.p([...AI_RESEARCH_SOURCE_LIST]))})`;
 			}
 			return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND t.source = ${this.p(low)})`;
 		}
 		if (low === 'ai') {
-			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}))`;
+			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND ${citedByAiSql('c', this.p([...AI_RESEARCH_SOURCE_LIST]))})`;
 		}
 		return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ${this.p(low)})`;
 	}

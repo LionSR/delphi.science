@@ -249,7 +249,7 @@ export const coreSchemas = {
 		external_citations: { $ref: '#/components/schemas/ExternalCitations' },
 		cited_by: { type: 'array', items: { $ref: '#/components/schemas/CitationRef' }, description: 'Preview of citing works in the Delphi citation graph.' },
 		cites: { type: 'array', items: { $ref: '#/components/schemas/CitationRef' }, description: 'Preview of indexed works cited by this record.' },
-		cites_ai: { type: 'array', items: { $ref: '#/components/schemas/CitationRef' }, description: 'Indexed AI, formal-proof, and research-software works cited by this record.' },
+		cites_ai: { type: 'array', items: { $ref: '#/components/schemas/CitationRef' }, description: 'Works cited by this record that declare AI use, are AI-generated, or come from an AI, formal-proof or research-software source.' },
 		reproductions: { type: 'array', items: { $ref: '#/components/schemas/ReproductionEntry' }, description: 'Structured reproduction and formal verification reports targeting this record.' },
 		mentions: { type: 'integer', description: 'Number of distinct users whose comments reference this record ID (sort=mentions).' },
 		discussed: { type: 'integer', description: 'Number of linked responses in discussion[].' },

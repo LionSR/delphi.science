@@ -259,7 +259,7 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
                     "cited_id": resolved_id,
                     "relation": r["relation"],
                     "same_group": resolver.same_group(rid, resolved_id),
-                    "eligible": True,
+                    "eligible": is_diverged_fork(info),
                     "evidence_url": str(r.get("evidence_url") or (r.get("parsed") or {}).get("evidence_url") or ""),
                     "extractor": r["extractor"],
                     "confidence": conf,

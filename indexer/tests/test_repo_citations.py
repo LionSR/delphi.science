@@ -488,6 +488,56 @@ preferred-citation:
         self.assertIn(("github/LionSR__TNLean", "uses"), targets)
         self.assertIn(("doi/10.1000__rootref", "cites"), targets)
 
+    def test_sync_reproductions_preserves_mirror_fork_ineligibility(self) -> None:
+        import argparse
+        import missions as M
+        import software_citations as SW
+
+        rid = "github/bob__mirror"
+        target = "arxiv/1706.03762"
+        mirror = {
+            "default_branch": "main",
+            "fork": True,
+            "created_at": "2026-12-20T10:00:00Z",
+            "pushed_at": "2026-12-19T10:00:00Z",
+            "parent": {"full_name": "LionSR/gaussianx", "pushed_at": "2026-12-19T10:00:00Z"},
+        }
+
+        class _Result:
+            def fetchall(self) -> list[tuple[object, ...]]:
+                return [(rid, "github", "https://github.com/bob/mirror", {"repo": "https://github.com/bob/mirror"})]
+
+        class _Conn:
+            def execute(self, *_args: object) -> _Result:
+                return _Result()
+
+        class _Resolver:
+            by_id = {rid: {"source": "github"}, target: {"source": "arxiv"}}
+
+            def resolve_one(self, _ref: object) -> tuple[str, str, float]:
+                return target, "", 1.0
+
+            def same_group(self, _a: str, _b: str) -> bool:
+                return False
+
+        refs = [{"relation": "reproduces", "extractor": "benchmark_yaml", "evidence_url": "https://example.org/evidence", "parsed": {}}]
+        captured: list[dict[str, object]] = []
+
+        def fake_json(url: str, _bucket: str, **_kw: object) -> object:
+            return [] if url.endswith("/contents") else mirror
+
+        with mock.patch.object(SW.store, "conn", return_value=_Conn()), \
+             mock.patch.object(C, "cached_json", side_effect=fake_json), \
+             mock.patch.object(C, "load_resolver", return_value=_Resolver()), \
+             mock.patch.object(M, "discover_repo_reproductions", return_value=([], refs, {})), \
+             mock.patch.object(M, "discover_repo_mission", return_value=("", {})), \
+             mock.patch.object(SW.CC, "upsert_citations", side_effect=lambda rows, **_kw: (captured.extend(rows), len(rows))[1]):
+            rc = SW.cmd_sync_reproductions(argparse.Namespace(sources="github", ids=rid, limit=1, index_targets=False, dry_run=False))
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(captured), 1)
+        self.assertFalse(captured[0]["eligible"])
+
 
 class TestZenodoCiters(unittest.TestCase):
     def test_class_is_formalization_and_gap_papers_in_harvest_subjects(self) -> None:

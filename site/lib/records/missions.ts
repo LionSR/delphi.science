@@ -748,7 +748,7 @@ export async function forumClaimsByRecordIds(db: Db, ids: string[]): Promise<Map
 		 FROM open_index.mentions m
 		 JOIN open_index.comments c ON c.id = m.comment_id
 		 JOIN open_index.topics t ON t.id = c.topic_id
-		 LEFT JOIN open_index.comments q ON q.topic_id = t.id AND q.parent_id IS NULL
+		 LEFT JOIN open_index.comments q ON q.id = t.question_id
 		 WHERE t.space_id = $2 AND m.record_id = ANY($1)
 		 ORDER BY t.last_at DESC, id DESC
 		 LIMIT 200`,

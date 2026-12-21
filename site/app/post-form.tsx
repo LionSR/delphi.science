@@ -4,7 +4,7 @@ import { SECTIONS, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { sendPost } from './actions.ts';
-import { adoptGuestDraft, clearDraft, emptyDraft, markDraftLogin, restoreDraft, saveDraft, stored, type Draft } from '#lib/posts/drafts.ts';
+import { adoptGuestDraft, clearDraft, emptyDraft, hasDraftContent, markDraftLogin, restoreDraft, saveDraft, stored, type Draft } from '#lib/posts/drafts.ts';
 import type { PostFormState } from '#lib/posts/feedback.ts';
 import type { PostInput } from '#lib/posts/form-submit.ts';
 import copy from '#lib/posts/copy.json';
@@ -44,7 +44,7 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 	const login = `/auth/github?next=${encodeURIComponent(back)}`;
 	useEffect(() => {
 		const restored = stored(() => restoreDraft(sessionStorage, formKey, owner));
-		if (restored) { setDraft(restored.draft); setAlternate(restored.alternate); }
+		if (restored && (restored.alternate || hasDraftContent(restored.draft))) { setDraft(restored.draft); setAlternate(restored.alternate); }
 		setReady(true);
 	}, [formKey, owner]);
 	useEffect(() => {

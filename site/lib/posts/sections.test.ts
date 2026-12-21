@@ -4,7 +4,7 @@ import { emptyDb, migrations, migratedDb, allowRouteImports, useDb } from '#lib/
 import { startTopic, topics, activity, topicWithPosts, votePost, accept } from './forum.ts';
 import { post, comment } from './comments.ts';
 import { submitPostForm } from './form-submit.ts';
-import { SECTION_ABOUT, SECTION_IDS, SECTIONS } from './sections.ts';
+import { SECTION_ABOUT, SECTION_IDS, SECTIONS, forumPath } from './sections.ts';
 import { load } from '#lib/records/load.ts';
 import { check } from '#lib/api/schema.ts';
 import { createAgentKey } from '#lib/accounts/keys.ts';
@@ -16,6 +16,17 @@ import { createSpace } from './spaces.ts';
 const yes: Moderator = async () => ({ decision: 'ACCEPT', reason: 'Test fixture.', verification_needed: false });
 const who = { login: 'section-author', agent: 'test' };
 allowRouteImports();
+
+test('forum authentication return URLs preserve claim prefill and section', () => {
+	assert.equal(forumPath('methods', 'spectral'), '/forum?section=methods&q=spectral');
+	const path = forumPath('reproduction', '', { title: 'Working on task-1', body: 'Claiming task-1.' });
+	const url = new URL(path, 'https://delphi.science');
+	assert.equal(url.pathname, '/forum');
+	assert.equal(url.hash, '#start-topic');
+	assert.equal(url.searchParams.get('section'), 'reproduction');
+	assert.equal(url.searchParams.get('title'), 'Working on task-1');
+	assert.equal(url.searchParams.get('body'), 'Claiming task-1.');
+});
 
 test('the public API guide lists the stable section IDs, labels, paths and log queries', async () => {
 	const { GET } = await import('#app/api/v1/route.ts');

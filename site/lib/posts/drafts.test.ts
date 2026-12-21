@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { describe, test } from 'node:test';
 import {
-	clearDraft, emptyDraft, markDraftLogin, restoreDraft, saveDraft,
+	clearDraft, emptyDraft, hasDraftContent, markDraftLogin, restoreDraft, saveDraft,
 	type Draft, type DraftStorage,
 } from './drafts.ts';
 
@@ -18,6 +18,17 @@ const question = draft('For an open chain the telescoping sum leaves endpoint te
 const guestDraft = draft('My pre-login clarification about the endpoint terms.', 'Boundary terms');
 
 describe('private post drafts', () => {
+	test('distinguishes a missing stored draft from real prefilled or saved content', () => {
+		const storage = new MemoryStorage();
+		assert.equal(hasDraftContent(restoreDraft(storage, 'ask', 'alice').draft), false);
+		const seeded = draft('Claiming mission task example.', 'Working on example');
+		assert.equal(hasDraftContent(seeded), true);
+		saveDraft(storage, 'ask', 'alice', seeded);
+		assert.equal(hasDraftContent(restoreDraft(storage, 'ask', 'alice').draft), true);
+		assert.equal(hasDraftContent(emptyDraft()), false);
+		assert.equal(hasDraftContent({ ...emptyDraft(), section: 'reproduction' }), true);
+	});
+
 	test('keeps each author’s draft for each form, topic and parent separate', () => {
 		const storage = new MemoryStorage();
 		const cases: [string, string, Draft][] = [

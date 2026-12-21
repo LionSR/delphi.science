@@ -15,6 +15,7 @@ import { homeMetadata } from './seo.ts';
 import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
 import { check } from '#lib/api/schema.ts';
 import { startTopic } from '#lib/posts/forum.ts';
+import { post } from '#lib/posts/comments.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
 
 const yes: Moderator = async () => ({ decision: 'ACCEPT', reason: 'Test fixture only.', verification_needed: false });
@@ -97,7 +98,7 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			   ('arxiv/1707.05902', NULL, NULL, 'https://example.org/partial', 'Fig. 2 only', 'partial', '', '', '', 'community', false),
 			   ('arxiv/1305.4577', 'github/LionSR__gaussianx', 'github/LionSR__gaussianx', 'https://sirui-lu.com/gaussianx/benchmarks/fermi_hubbard/kraus_hubbard/', 'Table I & Fig. 2', 'reproduced', '', '1x H100', '8m', 'manifest', true)`,
 		);
-		await startTopic(
+		const claimed = await startTopic(
 			db,
 			{ login: 'alice', agent: '' },
 			{
@@ -105,6 +106,13 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 				body: 'Running extra fixed-N starts for arxiv/1305.4577 using github/LionSR__gaussianx.',
 				section: 'general',
 			},
+			yes,
+		);
+		await post(
+			db,
+			{ topic: claimed.id },
+			{ login: 'carol', agent: '' },
+			{ body: 'An answer mentioning kraus-fig2-check must not become the opening claim text.' },
 			yes,
 		);
 		// Mission anchor coordination thread mentioning an example task ID must NOT mark that task as "in progress".
@@ -205,6 +213,7 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 
 		const claims = await forumClaimsByRecordIds(db, ['arxiv/1305.4577']);
 		assert.equal(claims.get('arxiv/1305.4577')?.length, 1);
+		assert.equal(claims.get('arxiv/1305.4577')?.[0].body, 'Running extra fixed-N starts for arxiv/1305.4577 using github/LionSR__gaussianx.');
 		assert.match(claimTaskHref('github/LionSR__gaussianx', { id: 'polaron-linewidths', paper: 'arxiv/1707.05902' }), /^\/forum\?.*#start-topic$/);
 	});
 

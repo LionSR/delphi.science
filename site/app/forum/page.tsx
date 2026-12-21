@@ -100,7 +100,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<Pager page={page} pages={pages} path="/forum" params={{ q, section: section ?? '' }} />
 
 			<h2 id="start-topic">Start a topic</h2>
-			<PostForm kind="question" owner={who?.login ?? ''} section={section ?? 'general'} back={forumPath(section, q)} label="Topic" button="Post"
+			<PostForm kind="question" owner={who?.login ?? ''} section={section ?? 'general'} back={forumPath(section, q, { title: prefillTitle, body: prefillBody })} label="Topic" button="Post"
 				defaultTitle={prefillTitle || undefined} defaultBody={prefillBody || undefined}
 				placeholder="Details: the question or what you want to discuss, what is known, and the records involved (by id)." />
 		</article>

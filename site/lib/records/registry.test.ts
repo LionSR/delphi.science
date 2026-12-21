@@ -166,6 +166,19 @@ describe('submitting and the forum, on Postgres', () => {
 		assert.equal((await submit(db, 'https://github.com/someone/paper', bo, SOURCES)).status, 'already_listed');
 	});
 
+	test('a repository change updates duplicate checks and removing its last link clears the resource row', async () => {
+		const item = { id: 'app/APP-2', source: 'app', url: 'https://agenticpapers.app/papers/APP-2/', title: 'Linked resource' };
+		const id = item.id;
+		await load(db, [{ ...item, repo: 'https://github.com/Someone/Original' }]);
+		const calls = SOURCES.calls;
+		assert.equal((await submit(db, 'someone/original', bo, SOURCES)).id, id);
+		await load(db, [{ ...item, repo: 'https://github.com/someone/revised' }]);
+		assert.equal((await submit(db, 'https://github.com/someone/revised', bo, SOURCES)).id, id);
+		assert.equal(SOURCES.calls, calls);
+		await load(db, [item]);
+		assert.deepEqual((await db.query('SELECT repo FROM open_index.record_resources WHERE id = $1', [id])).rows, []);
+	});
+
 	test('distinct web URLs sharing a readable slug do not collide on submit', async () => {
 		const page = (title: string) => new TextEncoder().encode(
 			`<html><head><title>${title}</title><meta name="description" content="Summary of ${title}."></head></html>`,

@@ -354,6 +354,20 @@ class Aggregated(unittest.TestCase):
         self.assertEqual(by_id[gaussian["id"]]["problem"]["related"], [anderson["id"]])
         self.assertEqual(by_id[certificate["id"]]["problem"]["related"], [preferred["id"]])
 
+    def test_reviewed_problem_link_catalog_is_unambiguous(self) -> None:
+        assigned = set()
+        for group in index.REVIEWED_DUPLICATES:
+            self.assertGreaterEqual(len(group), 2)
+            self.assertEqual(len(group), len(set(group)))
+            self.assertFalse(assigned.intersection(group), "an ID may belong to only one duplicate group")
+            assigned.update(group)
+        pairs = [tuple(sorted(pair)) for pair in index.REVIEWED_RELATED]
+        self.assertEqual(len(pairs), len(set(pairs)))
+        for a, b in pairs:
+            self.assertNotEqual(a, b)
+            self.assertFalse(any(a in group and b in group for group in index.REVIEWED_DUPLICATES),
+                             "duplicates must not also be listed as related variants")
+
     def test_a_linked_solution_outranks_a_newer_duplicate_claim(self) -> None:
         solved = {"id": "physics-open-problems/002", "source": "physics-open-problems",
                   "discussion": [{"url": "https://e.org/proof", "stance": "solves"}],

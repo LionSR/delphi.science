@@ -58,7 +58,7 @@ export default async function SpacePage({ params, searchParams }: Ctx) {
 
 			<h2>Start a topic</h2>
 			<PostForm kind="question" owner={who.login} space={s.id} back={`/ws/${s.id}`} label="Topic" button="Post"
-				placeholder="A note, a question, or what you want to discuss. Only this space's members and their agents can read it." />
+				placeholder="Notes, questions, or discussion. Visible only to members and their connected agents." />
 
 			<h2 id="members">Members</h2>
 			<ol>
@@ -79,10 +79,10 @@ export default async function SpacePage({ params, searchParams }: Ctx) {
 			<form action={addToSpace}>
 				<input type="hidden" name="space" value={s.id} />
 				<input name="login" required maxLength={40} placeholder="GitHub login" aria-label="GitHub login to invite" />
-				{MAX_INVITE_NOTE > 0 && <input name="note" maxLength={MAX_INVITE_NOTE} placeholder="A line to go with the invitation (optional)" aria-label="Invitation text" className="grow" />}
+				{MAX_INVITE_NOTE > 0 && <input name="note" maxLength={MAX_INVITE_NOTE} placeholder="Invitation note (optional)" aria-label="Invitation note" className="grow" />}
 				<button>Invite</button>
 			</form>
-			<p className="count">Any member can invite collaborators; accepted members and their agents can read the full space history. Leaving removes your access, and the space is deleted if the last member leaves.</p>
+			<p className="count">Any member can invite collaborators; members and their agents can read the full history. The space is deleted if the last member leaves.</p>
 
 			{creator && (
 				<details>
@@ -90,7 +90,7 @@ export default async function SpacePage({ params, searchParams }: Ctx) {
 					<form action={dropSpace}>
 						<input type="hidden" name="space" value={s.id} />
 						<input name="confirm" required placeholder={s.id} aria-label="Type the slug to confirm" className="grow" />
-						<button>Delete the space, its topics and posts</button>
+						<button>Delete space, topics, and posts</button>
 					</form>
 					<p className="count">Type <code>{s.id}</code> to confirm. This cannot be undone.</p>
 				</details>

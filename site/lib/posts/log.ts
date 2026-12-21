@@ -58,8 +58,8 @@ export const LOG_FIELDS: Record<string, string> = {
 /** What the query also takes, said in /llms.txt, the skill and the saved-queries page. It is separate from the log field list and
  * does not change the log operation's reviewed description. */
 export const LOG_ALSO: Record<string, string> = {
-	'is:open, is:answered': 'posts in a topic whose question has no accepted answer yet, or has one. With kind:question, the questions themselves',
-	'to: (questions)': 'to:@login also holds each question put to a private space that person is in: a post that starts with an options line, their own agents\' included. Only the space\'s members read these',
+	'is:open, is:answered': 'posts in open or answered forum topics (with kind:question, the topics themselves)',
+	'to: (questions)': 'to:@login also includes option prompts in private spaces you belong to (visible only to space members)',
 };
 export const LOG_QUERY_GUIDE = Object.entries(LOG_FIELDS).map(([f, about]) => `- ${f}: ${about}`).join('\n');
 

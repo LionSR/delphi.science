@@ -14,7 +14,7 @@
 .board th:first-child { text-align: left; padding-left: 0; }
 .board tbody th { width: 30%; }
 .board tbody th button { display: flex; align-items: center; gap: 0.5rem; text-align: left; color: var(--ink); overflow-wrap: anywhere; width: 100%; }
-.board tbody th button span[aria-hidden] { width: 0.85rem; text-align: center; color: var(--accent); }
+.board tbody th button span[aria-hidden] { flex: none; width: 0.85rem; text-align: center; color: var(--accent); }
 .board td[data-active] { font-weight: 600; }
 .board tbody tr:has([aria-expanded='true']),
 .board tbody tr:has(th):hover { background: var(--surface); }

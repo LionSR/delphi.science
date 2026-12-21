@@ -1,9 +1,11 @@
 import { Define } from '#app/define.tsx';
+import { ProviderLogo } from '#app/provider-logos.tsx';
 import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import { modelInfo } from '#lib/records/ai-models-catalog.ts';
 import { count, n } from '../activity/format.ts';
 import { UsageBars } from './usage-bars.tsx';
 import { monthLabel, yearEnding } from '../activity/months.ts';
+import { rowProvider } from './model-labels.ts';
 import { exactLink } from './version-table.tsx';
 import styles from './version-table.module.css';
 
@@ -71,14 +73,19 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 							return (
 								<tr key={tool.id}>
 									<th scope="row">
-										{url ? (
-											<a href={url} className={styles.project}>
-												{tool.label}
-												<span aria-hidden="true">↗</span>
-											</a>
-										) : (
-											tool.label
-										)}
+										<div className={styles.model}>
+											<span className={`ai-color-${rowProvider(tool.id, 'tools')}`}>
+												<ProviderLogo provider={rowProvider(tool.id, 'tools')} />
+											</span>
+											{url ? (
+												<a href={url} className={styles.project}>
+													{tool.label}
+													<span aria-hidden="true">↗</span>
+												</a>
+											) : (
+												tool.label
+											)}
+										</div>
 									</th>
 									{last && (
 										<td className={styles.trend}>

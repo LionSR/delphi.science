@@ -4,7 +4,8 @@ import { Fragment, useState } from 'react';
 import { recordPath } from '#lib/view.ts';
 import type { ImpactCounts, ImpactLevel, ModelImpact } from '#lib/records/model-impact.ts';
 import { count, n } from '../activity/format.ts';
-import { impactName } from './model-labels.ts';
+import { impactName, rowProvider } from './model-labels.ts';
+import { ProviderLogo } from '#app/provider-logos.tsx';
 import styles from './impact.module.css';
 
 const levels = { families: 'Models', versions: 'Versions', providers: 'Providers', tools: 'Harnesses' };
@@ -150,6 +151,9 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 									<th scope="row">
 										<button type="button" aria-expanded={active} onClick={() => setExpanded(active ? '' : row.id)}>
 											<span aria-hidden="true">{active ? '−' : '+'}</span>
+											<span className={`ai-color-${rowProvider(row.id, level)}`}>
+												<ProviderLogo provider={rowProvider(row.id, level)} />
+											</span>
 											{name}
 										</button>
 									</th>

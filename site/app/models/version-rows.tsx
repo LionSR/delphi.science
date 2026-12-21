@@ -1,11 +1,13 @@
 'use client';
 
 import { Fragment, useState } from 'react';
+import { ProviderLogo } from '#app/provider-logos.tsx';
 import { source } from '#lib/view.ts';
 import type { VersionUsage } from '#lib/records/model-usage.ts';
 import { count, n, percent } from '../activity/format.ts';
 import { UsageBars } from './usage-bars.tsx';
 import { monthLabel } from '../activity/months.ts';
+import { rowProvider } from './model-labels.ts';
 import styles from './version-table.module.css';
 
 type Row = VersionUsage & { name: string; href?: string };
@@ -124,6 +126,9 @@ export function VersionRows({
 											>
 												<span aria-hidden="true">{open ? '−' : '+'}</span>
 											</button>
+											<span className={`ai-color-${rowProvider(row.id, 'versions')}`}>
+												<ProviderLogo provider={rowProvider(row.id, 'versions')} />
+											</span>
 											{row.href ? <a href={row.href}>{row.name}</a> : row.name}
 										</div>
 									</th>

@@ -38,6 +38,7 @@
 .trend a { display: block; line-height: 1.75rem; }
 .trend a:hover { background: var(--surface-hover); }
 .model { display: flex; align-items: center; }
+.model > span:has(> :global(.ai-logo)) { flex: none; margin-inline-end: 0.5rem; }
 .model button { flex: 0 0 1.65rem; padding: 0; height: 1.65rem; margin-inline-start: -0.25rem; outline-offset: -2px; }
 .model button:hover { color: var(--ink); }
 .share { display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; }

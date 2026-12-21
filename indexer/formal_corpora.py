@@ -23,14 +23,8 @@ FORMAL_PAPERS_DEFAULT_YEARS = (
     "pre1500", "1500s", "1600s", "1700s", "1800s", "1900s", "1910s", "1920s", "1930s", "1940s", "1950s",
     "1960s", "1970s", "1980s", "1990s", *(str(y) for y in range(2000, 2028)),
 )
-PAPER_SOURCES = (
-    "arxiv", "openai-math", "hexagon", "app",
-    "anthropic-science", "cogentic", "yang-mills-group", "web",
-)
-
-
-def _strip_version(aid: str) -> str:
-    return re.sub(r"v\d+$", "", aid.strip())
+PAPER_SOURCES = CC.PAPER_SOURCES
+_strip_version = CC.strip_arxiv_version
 
 
 def sparse_checkout_yamls(repo_slug: str, dest: Path, pattern: str = "**/formalization.yaml") -> list[Path]:

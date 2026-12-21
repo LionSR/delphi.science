@@ -460,14 +460,13 @@ def promote_missing_arxiv_targets(
     return len(promote_arxiv_targets(conn, missing_aids, added_by=added_by, dry_run=dry_run))
 
 
-def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
-    """Promotes unindexed arXiv papers named in `formalizes[]` (Palomar, GitHub Lean, Formal Conjectures) and cross-links both directions."""
-    c = store.conn()
-    limit = int(getattr(args, "limit", 500) or 500)
-    dry_run = bool(getattr(args, "dry_run", False))
-
-    # Find records whose formalizes[] points to an arXiv identifier lacking a linked record ID.
-    rows = c.execute(
+def _collect_unlinked_formalizes(
+    conn: Any,
+    *,
+    limit: int,
+) -> tuple[list[tuple[str, str, str, str, bool, Any, list[dict[str, Any]], list[str]]], list[str]]:
+    """Queries records whose `formalizes[]` has unlinked `arxiv:` identifiers."""
+    rows = conn.execute(
         """
         SELECT r.id, r.source, r.title, r.url, r.verified, r.published, r.record->'formalizes'
         FROM open_index.records r
@@ -495,7 +494,7 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
             m = re.match(r"^arxiv:(.+)$", ident, re.IGNORECASE)
             if not m:
                 continue
-            aid = re.sub(r"v\d+$", "", m.group(1).strip(), flags=re.IGNORECASE)
+            aid = CC.strip_arxiv_version(m.group(1))
             if not ARXIV_ID_RE.match(aid):
                 continue
             rec_aids.append(aid)
@@ -504,18 +503,21 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                 aids_ordered.append(aid)
         if rec_aids:
             links.append((src_id, src_source, src_title, src_url, bool(src_verified), src_pub, form_list, rec_aids))
+    return links, aids_ordered
 
-    allowed_aids = set(aids_ordered)
-    promoted = promote_arxiv_targets(c, aids_ordered, added_by="harvest:formalized-target", dry_run=dry_run)
-    promoted_by_id = {it["id"]: it["title"] for it in promoted}
 
-    # Resolve all target arXiv titles (both previously indexed and newly promoted, including same_as aliases).
+def _resolve_arxiv_targets(
+    conn: Any,
+    aids_ordered: list[str],
+    promoted: list[dict[str, Any]],
+) -> dict[str, tuple[str, str]]:
+    """Resolves `arxiv/<aid>` -> `(canonical_record_id, title)` across direct IDs, `same_as`, and promoted rows."""
     target_rids = [f"arxiv/{a}" for a in aids_ordered]
-    resolved_targets: dict[str, tuple[str, str]] = {}  # arxiv/<aid> -> (actual_record_id, title)
+    resolved: dict[str, tuple[str, str]] = {}
     if target_rids:
-        for rid, title in c.execute("SELECT id, title FROM open_index.records WHERE id = ANY(%s)", [target_rids]).fetchall():
-            resolved_targets[rid] = (rid, title)
-        for rid, title, elem in c.execute(
+        for rid, title in conn.execute("SELECT id, title FROM open_index.records WHERE id = ANY(%s)", [target_rids]).fetchall():
+            resolved[rid] = (rid, title)
+        for rid, title, elem in conn.execute(
             """
             SELECT r.id, r.title, elem
             FROM open_index.records r,
@@ -527,12 +529,113 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
             """,
             [target_rids],
         ).fetchall():
-            resolved_targets.setdefault(elem, (rid, title))
-    for rid, title in promoted_by_id.items():
-        resolved_targets.setdefault(rid, (rid, title))
+            resolved.setdefault(elem, (rid, title))
+    for it in promoted:
+        resolved.setdefault(it["id"], (it["id"], it["title"]))
+    return resolved
 
-    crosslinked_src = crosslinked_tgt = repro_upserted = cit_upserted = 0
-    cit_rows: list[dict[str, Any]] = []
+
+def _append_formalized_by_entry(
+    cur: Any,
+    *,
+    target_id: str,
+    src_id: str,
+    src_title: str,
+    mark_formal: bool,
+    mark_ver: bool,
+) -> int:
+    fb_obj = Jsonb([{"id": src_id, "title": src_title}])
+    cur.execute(
+        """
+        UPDATE open_index.records
+        SET formalized = formalized OR %s,
+            verified = verified OR %s,
+            record = jsonb_set(
+              record
+                || CASE WHEN %s THEN jsonb_build_object('formalized', true) ELSE '{}'::jsonb END
+                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
+              '{formalized_by}',
+              CASE
+                WHEN jsonb_typeof(record->'formalized_by') = 'array'
+                     AND EXISTS (
+                       SELECT 1 FROM jsonb_array_elements(record->'formalized_by') e
+                       WHERE e->>'id' = %s
+                     )
+                  THEN record->'formalized_by'
+                WHEN jsonb_typeof(record->'formalized_by') = 'array'
+                  THEN (record->'formalized_by') || %s
+                ELSE %s
+              END
+            )
+        WHERE id = %s
+        """,
+        [mark_formal, mark_ver, mark_formal, mark_ver, src_id, fb_obj, fb_obj, target_id],
+    )
+    return cur.rowcount or 0
+
+
+def _build_backfill_repro_row(
+    *,
+    target_id: str,
+    src_id: str,
+    src_source: str,
+    src_title: str,
+    src_url: str,
+    src_verified: bool,
+    rel: str,
+) -> dict[str, Any]:
+    is_direct = rel != "adapts"
+    mark_ver = is_direct and src_source == "palomar" and src_verified
+    if src_source == "palomar":
+        plat, plat_label, art_label = "palomar", "Palomar", "Palomar entry"
+        if not is_direct:
+            outcome = "partial"
+            cov = f"Palomar adaptation “{src_title[:110]}” (formalizes a variant rather than the statement as written)"
+        elif src_verified:
+            outcome = "reproduced"
+            cov = f"Palomar entry “{src_title[:120]}”: Lean 4 proof kernel-checked at a pinned commit"
+        else:
+            outcome = "partial"
+            cov = f"Palomar entry “{src_title[:120]}”"
+    else:
+        plat = "github"
+        plat_label = src_id[7:].replace("__", "/", 1) if src_id.startswith("github/") else src_title[:60]
+        art_label = "Lean source"
+        outcome = "partial"
+        cov = f"Lean 4 {'adaptation' if not is_direct else 'formalization'} in {plat_label}"
+    return {
+        "target_id": target_id,
+        "source_record_id": src_id,
+        "library_id": src_id if src_source in ("github", "lean") else None,
+        "artifact_url": src_url,
+        "coverage": cov[:240],
+        "outcome": outcome,
+        "metrics": {
+            "kind": "formal",
+            "platform": plat,
+            "platform_label": plat_label,
+            "artifact_label": art_label,
+            "relationship": rel,
+            "status": "checked" if mark_ver else ("adapted" if not is_direct else "linked"),
+            "evidence": [src_source],
+            "sync": "formalizes-backfill",
+        },
+        "source_kind": "manifest",
+        "verified": bool(mark_ver),
+    }
+
+
+def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
+    """Promotes unindexed arXiv papers named in `formalizes[]` (Palomar, GitHub Lean, Formal Conjectures) and cross-links both directions."""
+    c = store.conn()
+    limit = int(getattr(args, "limit", 500) or 500)
+    dry_run = bool(getattr(args, "dry_run", False))
+
+    links, aids_ordered = _collect_unlinked_formalizes(c, limit=limit)
+    allowed_aids = set(aids_ordered)
+    promoted = promote_arxiv_targets(c, aids_ordered, added_by="harvest:formalized-target", dry_run=dry_run)
+    resolved_targets = _resolve_arxiv_targets(c, aids_ordered, promoted)
+
     if dry_run:
         print(
             f"[dry-run] backfill-formalized-arxiv: {len(aids_ordered)} unlinked arXiv targets across {len(links)} records; "
@@ -547,8 +650,10 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
 
     resolver = C.load_resolver()
     existing_rich = CC.existing_rich_formal_pairs(c, fallback_syncs=("lean-links", "formalizes-backfill"))
+    crosslinked_src = crosslinked_tgt = repro_upserted = cit_upserted = 0
+    cit_rows: list[dict[str, Any]] = []
 
-    for src_id, src_source, src_title, src_url, src_verified, src_pub, form_list, _rec_aids in links:
+    for src_id, src_source, src_title, src_url, src_verified, src_pub, form_list, _ in links:
         changed = False
         new_form: list[dict[str, Any]] = []
         matched_targets: list[tuple[str, str, str]] = []
@@ -557,18 +662,16 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                 continue
             item_copy = dict(elem)
             if not item_copy.get("record"):
-                ident = str(item_copy.get("identifier") or "").strip()
-                m = re.match(r"^arxiv:(.+)$", ident, re.IGNORECASE)
+                m = re.match(r"^arxiv:(.+)$", str(item_copy.get("identifier") or "").strip(), re.IGNORECASE)
                 if m:
-                    aid = re.sub(r"v\d+$", "", m.group(1).strip(), flags=re.IGNORECASE)
+                    aid = CC.strip_arxiv_version(m.group(1))
                     if aid in allowed_aids and f"arxiv/{aid}" in resolved_targets:
                         tgt_id, tgt_title = resolved_targets[f"arxiv/{aid}"]
                         if tgt_id in RP.SKIP_FORMALIZE_TARGETS:
                             new_form.append(item_copy)
                             continue
                         rel = str(item_copy.get("relationship") or "formalizes").strip().lower()
-                        if rel not in ("formalizes", "adapts"):
-                            rel = "formalizes"
+                        rel = rel if rel in ("formalizes", "adapts") else "formalizes"
                         item_copy["record"] = tgt_id
                         item_copy.setdefault("title", tgt_title)
                         matched_targets.append((tgt_id, tgt_title, rel))
@@ -583,107 +686,34 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                 [Jsonb(new_form), src_id],
             )
             crosslinked_src += 1
-
             is_formal_proof = src_source in ("palomar", "github", "lean")
-            for tgt_id, _tgt_title, rel in matched_targets:
-                is_direct_formalization = rel != "adapts"
-                mark_formal = is_formal_proof and is_direct_formalization
+            for tgt_id, _, rel in matched_targets:
+                is_direct = rel != "adapts"
+                mark_formal = is_formal_proof and is_direct
                 mark_ver = mark_formal and src_source == "palomar" and src_verified
-                # 1. Append {id, title} to target's formalized_by[] (only asserting verified for direct formalizations, not adaptations).
-                fb_obj = Jsonb([{"id": src_id, "title": src_title}])
-                cur.execute(
-                    """
-                    UPDATE open_index.records
-                    SET formalized = formalized OR %s,
-                        verified = verified OR %s,
-                        record = jsonb_set(
-                          record
-                            || CASE WHEN %s THEN jsonb_build_object('formalized', true) ELSE '{}'::jsonb END
-                            || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
-                          '{formalized_by}',
-                          CASE
-                            WHEN jsonb_typeof(record->'formalized_by') = 'array'
-                                 AND EXISTS (
-                                   SELECT 1 FROM jsonb_array_elements(record->'formalized_by') e
-                                   WHERE e->>'id' = %s
-                                 )
-                              THEN record->'formalized_by'
-                            WHEN jsonb_typeof(record->'formalized_by') = 'array'
-                              THEN (record->'formalized_by') || %s
-                            ELSE %s
-                          END
-                        )
-                    WHERE id = %s
-                    """,
-                    [
-                        mark_formal, mark_ver,
-                        mark_formal, mark_ver,
-                        src_id, fb_obj, fb_obj, tgt_id,
-                    ],
+                crosslinked_tgt += _append_formalized_by_entry(
+                    cur, target_id=tgt_id, src_id=src_id, src_title=src_title,
+                    mark_formal=mark_formal, mark_ver=mark_ver,
                 )
-                crosslinked_tgt += cur.rowcount
-
                 if is_formal_proof and src_url:
-                    # Also append formalization URL and persist formalized/verified in open_index.entries (for direct formalizations).
                     if mark_formal:
                         store.add_record_formalization(cur, tgt_id, src_url, mark_verified=bool(mark_ver))
-
-                    # 2. Upsert formal verification row into open_index.reproductions (preserving adaptation vs direct proof semantics).
-                    if src_source == "palomar":
-                        plat = "palomar"
-                        plat_label = "Palomar"
-                        art_label = "Palomar entry"
-                        if not is_direct_formalization:
-                            outcome = "partial"
-                            cov = f"Palomar adaptation “{src_title[:110]}” (formalizes a variant rather than the statement as written)"
-                        elif src_verified:
-                            outcome = "reproduced"
-                            cov = f"Palomar entry “{src_title[:120]}”: Lean 4 proof kernel-checked at a pinned commit"
-                        else:
-                            outcome = "partial"
-                            cov = f"Palomar entry “{src_title[:120]}”"
-                    else:
-                        plat = "github"
-                        plat_label = src_id[7:].replace("__", "/", 1) if src_id.startswith("github/") else src_title[:60]
-                        art_label = "Lean source"
-                        outcome = "partial"
-                        cov = f"Lean 4 {'adaptation' if not is_direct_formalization else 'formalization'} in {plat_label}"
-                    metrics = {
-                        "kind": "formal",
-                        "platform": plat,
-                        "platform_label": plat_label,
-                        "artifact_label": art_label,
-                        "relationship": rel,
-                        "status": "checked" if mark_ver else ("adapted" if not is_direct_formalization else "linked"),
-                        "evidence": [src_source],
-                        "sync": "formalizes-backfill",
-                    }
                     if (tgt_id, src_id) not in existing_rich:
                         repro_upserted += CC.upsert_reproductions(
-                            [{
-                                "target_id": tgt_id,
-                                "source_record_id": src_id,
-                                "library_id": src_id if src_source in ("github", "lean") else None,
-                                "artifact_url": src_url,
-                                "coverage": cov[:240],
-                                "outcome": outcome,
-                                "metrics": metrics,
-                                "source_kind": "manifest",
-                                "verified": bool(mark_ver),
-                            }],
+                            [_build_backfill_repro_row(
+                                target_id=tgt_id, src_id=src_id, src_source=src_source,
+                                src_title=src_title, src_url=src_url, src_verified=src_verified, rel=rel,
+                            )],
                             cursor=cur,
                             only_overwrite_sync="formalizes-backfill",
                         )
-
-                    # 3. Queue citation edge with resolved group membership and preserved relationship.
-                    same_grp = resolver.same_group(src_id, tgt_id)
                     cit_rows.append({
                         "citing_key": src_id,
                         "citing_id": src_id,
                         "citing_source": src_source,
                         "cited_id": tgt_id,
                         "relation": rel,
-                        "same_group": same_grp,
+                        "same_group": resolver.same_group(src_id, tgt_id),
                         "eligible": True,
                         "evidence_url": src_url,
                         "extractor": "formalizes_backfill",

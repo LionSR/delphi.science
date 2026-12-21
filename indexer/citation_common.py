@@ -55,6 +55,41 @@ AI_TARGET_SOURCES: frozenset[str] = frozenset({
     "openai-math", "hexagon", "aixiv-online", "palomar", "anthropic-science",
     "cogentic", "yang-mills-group", "app", "lean", "web",
 })
+# Core paper/preprint sources eligible as formalization targets (excludes problem lists and repos).
+PAPER_SOURCES = (
+    "arxiv", "openai-math", "hexagon", "app",
+    "anthropic-science", "cogentic", "yang-mills-group", "web",
+)
+# Broader paper sources including Zenodo & aiXiv (used for cross-source work unification).
+ALL_PAPER_SOURCES: frozenset[str] = frozenset((*PAPER_SOURCES, "aixiv-online", "zenodo"))
+
+
+def strip_arxiv_version(aid: str) -> str:
+    """Strips a trailing `vN` revision suffix from an arXiv identifier."""
+    return re.sub(r"v\d+$", "", (aid or "").strip(), flags=re.IGNORECASE)
+
+
+class UnionFind:
+    """Path-compressed disjoint-set forest with deterministic lexicographic/numeric roots."""
+
+    def __init__(self, items: Iterable[Any]):
+        self.parent: dict[Any, Any] = {x: x for x in items}
+
+    def find(self, x: Any) -> Any:
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, a: Any, b: Any) -> bool:
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+        if ra < rb:
+            self.parent[rb] = ra
+        else:
+            self.parent[ra] = rb
+        return True
 
 GENERIC_AUTHORS = {
     "openai", "google", "anthropic", "deepmind", "google deepmind",

@@ -86,8 +86,7 @@ def _clean(value: Any, limit: int = 240) -> str:
     return CC.clean_text(value, limit)
 
 
-def _strip_version(aid: str) -> str:
-    return re.sub(r"v\d+$", "", aid.strip())
+_strip_version = CC.strip_arxiv_version
 
 
 def extract_artifacts(text: str, arxiv_id: str = "") -> list[dict[str, Any]]:

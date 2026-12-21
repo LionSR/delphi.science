@@ -14,7 +14,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import sys
 import unicodedata
@@ -47,10 +46,7 @@ WORK_PRIMARY_PRIORITY: dict[str, int] = {
     "github": 12,
 }
 
-PAPER_SOURCES = frozenset({
-    "app", "openai-math", "anthropic-science", "yang-mills-group",
-    "web", "arxiv", "cogentic", "hexagon", "aixiv-online", "zenodo",
-})
+PAPER_SOURCES = CC.ALL_PAPER_SOURCES
 
 SAME_SOURCE_DUP_SOURCES = frozenset({
     "hexagon", "openai-math", "palomar", "app", "anthropic-science", "cogentic",
@@ -351,36 +347,10 @@ def _primary_sort_key(rec: dict[str, Any]) -> tuple[int, str, str]:
     )
 
 
-class _UnionFind:
-    def __init__(self, items: Iterable[str]):
-        self.parent: dict[str, str] = {x: x for x in items}
-
-    def find(self, x: str) -> str:
-        while self.parent[x] != x:
-            self.parent[x] = self.parent[self.parent[x]]
-            x = self.parent[x]
-        return x
-
-    def union(self, a: str, b: str) -> bool:
-        ra, rb = self.find(a), self.find(b)
-        if ra == rb:
-            return False
-        if ra < rb:
-            self.parent[rb] = ra
-        else:
-            self.parent[ra] = rb
-        return True
+_UnionFind = CC.UnionFind
 
 
-def build_work_groups(
-    records: list[dict[str, Any]],
-    citations: list[dict[str, Any]],
-) -> tuple[list[WorkGroup], list[LinkEvidence]]:
-    """Groups live non-problem records into canonical multi-representation works.
-
-    Returns only multi-record works (len(members) >= 2); singleton records resolve via
-    coalesce(wr.work_id, r.id) without needing rows in open_index.works/work_records.
-    """
+def _normalize_live_records(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
     for raw in records:
         if raw.get("gone") or raw.get("problem"):
@@ -413,8 +383,20 @@ def build_work_groups(
             "gh_owner": gh_owner,
             "rname": rname,
         }
+    return by_id
 
-    # --- Detect multi-work umbrella GitHub repositories ---
+
+def _detect_umbrellas_and_citations(
+    by_id: dict[str, dict[str, Any]],
+    citations: list[dict[str, Any]],
+) -> tuple[
+    dict[str, list[str]],
+    dict[str, list[str]],
+    set[str],
+    set[str],
+    dict[str, list[dict[str, Any]]],
+    dict[str, set[str]],
+]:
     non_gh_by_slug: dict[str, list[str]] = defaultdict(list)
     gh_by_slug: dict[str, list[str]] = defaultdict(list)
     for rid, rec in by_id.items():
@@ -428,11 +410,9 @@ def build_work_groups(
 
     umbrella_slugs: set[str] = set(CC.DEDICATED_MONOREPOS)
     for slug, rids in non_gh_by_slug.items():
-        distinct_titles = {by_id[r]["nt"] for r in rids if by_id[r]["nt"]}
-        if len(distinct_titles) > 1:
+        if len({by_id[r]["nt"] for r in rids if by_id[r]["nt"]}) > 1:
             umbrella_slugs.add(slug)
 
-    # Also treat github/* records whose formalized_by already lists >= 2 distinct child records as umbrella host repos
     umbrella_gh_ids: set[str] = set()
     for rid, rec in by_id.items():
         if rec["source"] == "github":
@@ -442,7 +422,6 @@ def build_work_groups(
             if isinstance(fb, list) and len(fb) >= 2:
                 umbrella_gh_ids.add(rid)
 
-    # Index citations between live records
     cits_by_citing: dict[str, list[dict[str, Any]]] = defaultdict(list)
     cff_companions: dict[str, set[str]] = defaultdict(set)
     for c in citations:
@@ -457,7 +436,6 @@ def build_work_groups(
         if ck in by_id and cid in by_id and ck != cid:
             cits_by_citing[ck].append(c)
 
-    # Any github repo that cites/formalizes >= 2 distinct non-github titles (same_group) is an umbrella for non-title rules
     gh_same_group_targets: dict[str, set[str]] = defaultdict(set)
     for ck, clist in cits_by_citing.items():
         if by_id[ck]["source"] != "github":
@@ -470,21 +448,32 @@ def build_work_groups(
         if len(titles) >= 2:
             umbrella_gh_ids.add(gid)
 
-    raw_edges: list[LinkEvidence] = []
+    return non_gh_by_slug, gh_by_slug, umbrella_slugs, umbrella_gh_ids, cits_by_citing, cff_companions
 
-    def add_edge(a: str, b: str, rule: str, detail: str = "") -> None:
-        if a == b or a not in by_id or b not in by_id:
-            return
-        lo, hi = (a, b) if a < b else (b, a)
-        raw_edges.append(LinkEvidence(lo, hi, rule, detail))
 
-    # --- Rule 1: Cross-source exact same normalized title ---
+def _same_author_same_source(ra: dict[str, Any], rb: dict[str, Any]) -> bool:
+    if person_author_match(ra["authors"], rb["authors"], ra["gh_owner"], rb["gh_owner"]):
+        return True
+    na = re.sub(r"\s+", " ", _ascii_lower(ra["authors"])).strip()
+    nb = re.sub(r"\s+", " ", _ascii_lower(rb["authors"])).strip()
+    return bool(na and na == nb)
+
+
+def _edges_exact_and_same_source(
+    by_id: dict[str, dict[str, Any]],
+    umbrella_slugs: set[str],
+    add_edge: Any,
+) -> None:
+    """Rules 1 & 1b: cross-source exact title matches and same-source duplicate submissions."""
     by_nt: dict[str, list[str]] = defaultdict(list)
+    by_src_nt: dict[tuple[str, str], list[str]] = defaultdict(list)
     for rid, rec in by_id.items():
         if len(rec["nt"]) >= 15 and len(rec["nt"].split()) >= 2:
             by_nt[rec["nt"]].append(rid)
+            if rec["source"] in SAME_SOURCE_DUP_SOURCES:
+                by_src_nt[(rec["source"], rec["nt"])].append(rid)
 
-    for nt, rids in sorted(by_nt.items()):
+    for _, rids in sorted(by_nt.items()):
         if len({by_id[r]["source"] for r in rids}) <= 1 or len(rids) > 6:
             continue
         for i, a in enumerate(rids):
@@ -500,30 +489,15 @@ def build_work_groups(
                 elif ra["sum80"] and ra["sum80"] == rb["sum80"]:
                     add_edge(a, b, "exact_title", "summary match")
 
-    # --- Rule 1b: Same-source duplicate submissions (re-uploads / date-stamped revisions) ---
-    by_src_nt: dict[tuple[str, str], list[str]] = defaultdict(list)
-    for rid, rec in by_id.items():
-        if rec["source"] in SAME_SOURCE_DUP_SOURCES and len(rec["nt"]) >= 15 and len(rec["nt"].split()) >= 2:
-            by_src_nt[(rec["source"], rec["nt"])].append(rid)
-
-    def _same_author_same_source(ra: dict[str, Any], rb: dict[str, Any]) -> bool:
-        if person_author_match(ra["authors"], rb["authors"], ra["gh_owner"], rb["gh_owner"]):
-            return True
-        na = re.sub(r"\s+", " ", _ascii_lower(ra["authors"])).strip()
-        nb = re.sub(r"\s+", " ", _ascii_lower(rb["authors"])).strip()
-        return bool(na and na == nb)
-
     for (src, nt), rids in sorted(by_src_nt.items()):
         if len(rids) < 2:
             continue
         if src == "palomar":
-            # Early Palomar entries often share an owner/repo placeholder title for distinct theorems:
-            # require identical 80-char normalized summary prefix AND matching author.
             by_sum: dict[str, list[str]] = defaultdict(list)
             for rid in rids:
                 if by_id[rid]["sum80"]:
                     by_sum[by_id[rid]["sum80"]].append(rid)
-            for sum80, group_ids in sorted(by_sum.items()):
+            for _, group_ids in sorted(by_sum.items()):
                 if len(group_ids) < 2 or len(group_ids) > 8:
                     continue
                 for i, a in enumerate(group_ids):
@@ -538,19 +512,25 @@ def build_work_groups(
                     if _same_author_same_source(by_id[a], by_id[b]):
                         add_edge(a, b, "same_source_duplicate", f"{src} title+author")
 
-    # --- Rule 2: Explicit 1-to-1 CITATION.cff companion paper declaration ---
-    # Only group when a single non-umbrella repository uniquely points to a single paper
-    # (when multiple distinct libraries share one paper in CITATION.cff, e.g. TNLean + QICLean, keep them separate).
+
+def _edges_declared_links(
+    by_id: dict[str, dict[str, Any]],
+    cff_companions: dict[str, set[str]],
+    non_gh_by_slug: dict[str, list[str]],
+    gh_by_slug: dict[str, list[str]],
+    umbrella_slugs: set[str],
+    umbrella_gh_ids: set[str],
+    add_edge: Any,
+) -> None:
+    """Rules 2, 3 & 4: 1-to-1 CITATION.cff companions, 1-to-1 repo links, and paper->Palomar formalizations."""
     repos_for_paper: dict[str, set[str]] = defaultdict(set)
     for gid, pids in cff_companions.items():
         if len(pids) == 1 and gid not in umbrella_gh_ids:
             repos_for_paper[next(iter(pids))].add(gid)
     for pid, gids in sorted(repos_for_paper.items()):
         if len(gids) == 1:
-            gid = next(iter(gids))
-            add_edge(gid, pid, "citation_cff", f"1-to-1 CITATION.cff -> {pid}")
+            add_edge(next(iter(gids)), pid, "citation_cff", f"1-to-1 CITATION.cff -> {pid}")
 
-    # --- Rule 3: Explicit 1-to-1 record.repo link (non-umbrella) ---
     for slug, non_gh_ids in sorted(non_gh_by_slug.items()):
         if slug in umbrella_slugs or len(non_gh_ids) != 1:
             continue
@@ -558,7 +538,6 @@ def build_work_groups(
         if len(gids) == 1 and gids[0] not in umbrella_gh_ids:
             add_edge(non_gh_ids[0], gids[0], "repo_1to1", slug)
 
-    # --- Rule 4: Paper record.formalizations -> live Palomar entry ---
     pal_backrefs: dict[str, set[str]] = defaultdict(set)
     paper_to_pals: list[tuple[str, str]] = []
     for rid, rec in by_id.items():
@@ -568,20 +547,16 @@ def build_work_groups(
         if not isinstance(forms, list):
             continue
         for u in forms:
-            if not isinstance(u, str):
-                continue
-            if m := _PALOMAR_ID_RE.search(u):
+            if isinstance(u, str) and (m := _PALOMAR_ID_RE.search(u)):
                 pid = f"palomar/{m.group(1)}"
                 if pid in by_id:
                     pal_backrefs[pid].add(rid)
                     paper_to_pals.append((rid, pid))
 
     for paper_id, pal_id in paper_to_pals:
-        # Never collapse a Palomar entry referenced by multiple distinct papers
         if len(pal_backrefs[pal_id]) != 1:
             continue
-        p = by_id[paper_id]
-        q = by_id[pal_id]
+        p, q = by_id[paper_id], by_id[pal_id]
         if p["source"] == "hexagon":
             if person_author_match(p["authors"], q["authors"], p["gh_owner"], q["gh_owner"]):
                 add_edge(paper_id, pal_id, "declared_formalization", "hexagon author match")
@@ -592,26 +567,31 @@ def build_work_groups(
                 and not _THIRD_PARTY_SUMMARY_RE.match(q["summary"].strip())
             ):
                 add_edge(paper_id, pal_id, "declared_formalization", "hexagon org exact title")
-        else:
-            if not person_author_match(p["authors"], q["authors"], p["gh_owner"], q["gh_owner"]):
-                continue
-            # Ensure the Palomar entry uniquely formalizes this paper (not a multi-paper or auxiliary theorem)
-            q_formalizes = [
-                f for f in (q.get("formalizes") or [])
-                if isinstance(f, dict) and str(f.get("relationship") or "formalizes").lower() == "formalizes"
-            ]
-            explicit_formalizes = False
-            if len(q_formalizes) == 1:
-                f = q_formalizes[0]
-                frec = str(f.get("record") or "")
-                fident = str(f.get("identifier") or "")
-                if frec == paper_id or (paper_id.startswith("arxiv/") and paper_id[6:] in fident):
-                    explicit_formalizes = True
-            if explicit_formalizes or p["nt"] == q["nt"] or _title_token_jaccard(p["nt"], q["nt"]) >= 0.45:
-                add_edge(paper_id, pal_id, "declared_formalization", f"{p['source']} author formalization")
+            continue
+        if not person_author_match(p["authors"], q["authors"], p["gh_owner"], q["gh_owner"]):
+            continue
+        q_formalizes = [
+            f for f in (q.get("formalizes") or [])
+            if isinstance(f, dict) and str(f.get("relationship") or "formalizes").lower() == "formalizes"
+        ]
+        explicit_formalizes = False
+        if len(q_formalizes) == 1:
+            frec = str(q_formalizes[0].get("record") or "")
+            fident = str(q_formalizes[0].get("identifier") or "")
+            if frec == paper_id or (paper_id.startswith("arxiv/") and paper_id[6:] in fident):
+                explicit_formalizes = True
+        if explicit_formalizes or p["nt"] == q["nt"] or _title_token_jaccard(p["nt"], q["nt"]) >= 0.45:
+            add_edge(paper_id, pal_id, "declared_formalization", f"{p['source']} author formalization")
 
-    # --- Rule 5: Companion GitHub/Lean repo <-> paper via named prefix, formalizes edge, or unique author slug ---
-    # Pre-index papers by distinctive title tokens for fast unique-match lookup (Rule 5c)
+
+def _edges_companion_repos(
+    by_id: dict[str, dict[str, Any]],
+    cits_by_citing: dict[str, list[dict[str, Any]]],
+    umbrella_slugs: set[str],
+    umbrella_gh_ids: set[str],
+    add_edge: Any,
+) -> None:
+    """Rule 5: Companion GitHub/Lean repo <-> paper via named prefix, formalizes edge, or unique author slug."""
     papers_by_token: dict[str, set[str]] = defaultdict(set)
     for rid, rec in by_id.items():
         if rec["source"] in PAPER_SOURCES:
@@ -624,29 +604,22 @@ def build_work_groups(
             continue
         rname = g["rname"]
         rname_norm = norm_title(rname.replace("_", " ").replace("-", " "))
-        # Skip dedicated monorepo roots (subpath lean/* entries have 2 '__' and are fine)
         if g["source"] == "github" and g["gh_slug"] in CC.DEDICATED_MONOREPOS:
             continue
 
-        # Direct citation targets of g that are papers
         cited_papers: dict[str, set[str]] = defaultdict(set)
         for c in cits_by_citing.get(gid, ()):
             tid = str(c["cited_id"])
             if by_id[tid]["source"] in PAPER_SOURCES:
                 cited_papers[tid].add(str(c.get("relation") or "cites"))
 
-        # (5a) Exact named-system prefix "<RepoName>:" on a cited paper (e.g. Lean-QIT:, Lean-QuantumAlg:, TorchLean:)
         if len(rname_norm) >= 7 and rname_norm not in CC.GENERIC_REPO_NAMES:
             pref_pat = re.compile(r"^" + re.escape(rname_norm) + r"\b")
             for tid in sorted(cited_papers):
                 p = by_id[tid]
-                if ":" in p["title"] and pref_pat.match(p["nt"]):
-                    head_norm = norm_title(p["title"].split(":", 1)[0])
-                    if head_norm == rname_norm:
-                        add_edge(gid, tid, "companion_repo_title", f"named prefix {rname}")
+                if ":" in p["title"] and pref_pat.match(p["nt"]) and norm_title(p["title"].split(":", 1)[0]) == rname_norm:
+                    add_edge(gid, tid, "companion_repo_title", f"named prefix {rname}")
 
-        # (5b) Non-umbrella repo with degree-1 formalizes edge to paper + same author + topic or >=2 shared authors
-        # Guard against merging a recent formalization into a much older paper (>2 years earlier) with a single overlapping co-author.
         slug_toks = _distinctive_slug_tokens(rname)
         formalize_targets = [tid for tid, rels in cited_papers.items() if "formalizes" in rels]
         if len(formalize_targets) == 1 and gid not in umbrella_gh_ids:
@@ -661,10 +634,7 @@ def build_work_groups(
                 if slug_hits >= 2 or shared_cnt >= 2 or _title_token_jaccard(g["nt"], p["nt"]) >= 0.35:
                     add_edge(gid, tid, "companion_repo_title", "same-author formalizes")
 
-        # (5c) Distinctive repo-slug tokens uniquely matching a paper by the same author
-        # Requires either a direct citation edge + >=2 distinctive tokens, or >=3 distinctive tokens (no generic 2-word collisions).
         if g["source"] == "github" and len(slug_toks) >= 2 and g["gh_slug"] not in umbrella_slugs:
-            # Prefer a unique match among directly cited papers by the same author first
             cited_matched = [
                 tid for tid in sorted(cited_papers)
                 if all(t in set(by_id[tid]["nt"].split()) for t in slug_toks)
@@ -682,7 +652,9 @@ def build_work_groups(
                 if len(matched) == 1:
                     add_edge(gid, matched[0], "companion_repo_title", f"unique author slug {rname}")
 
-    # --- Rule 6: Official lab announcement (web/anthropic-science) <-> official lab repo (github/lean) ---
+
+def _edges_lab_announcements(by_id: dict[str, dict[str, Any]], add_edge: Any) -> None:
+    """Rule 6: Official lab announcement (web/anthropic-science) <-> official lab repo (github/lean)."""
     lab_announcements = [rid for rid, r in by_id.items() if r["source"] in ("web", "anthropic-science") and _lab_family(r)]
     lab_repos = [rid for rid, r in by_id.items() if r["source"] in ("github", "lean") and _lab_family(r)]
     for aid in sorted(lab_announcements):
@@ -695,7 +667,6 @@ def build_work_groups(
             if _lab_family(rr) != lab:
                 continue
             r_toks = {w for w in (rr["nt"] + " " + norm_title(rr["rname"])).split() if len(w) >= 4 and w not in _SLUG_STOP}
-            # Also split camelCase repo names like NavierStokesAndEuler -> navier stokes euler
             camel = re.sub(r"([a-z])([A-Z])", r"\1 \2", rr["rname"])
             r_toks |= {w for w in norm_title(camel).split() if len(w) >= 4 and w not in _SLUG_STOP}
             if len(a_toks & r_toks) >= 2:
@@ -703,11 +674,14 @@ def build_work_groups(
         if len(matches) == 1:
             add_edge(aid, matches[0], "lab_announcement_pair", f"{lab} pair")
 
-    # --- Build connected components with transitive safety guardrail ---
-    # Never let a non-exact-title edge merge two distinct paper records with different titles.
+
+def _assemble_work_groups(
+    by_id: dict[str, dict[str, Any]],
+    raw_edges: list[LinkEvidence],
+) -> tuple[list[WorkGroup], list[LinkEvidence]]:
+    """Merges candidate edges under the different-title paper guardrail and builds WorkGroups."""
     uf = _UnionFind(by_id.keys())
     accepted: list[LinkEvidence] = []
-    # Deduplicate raw edges preserving rule priority (exact_title first!)
     rule_order = {
         "exact_title": 0,
         "same_source_duplicate": 0,
@@ -728,14 +702,10 @@ def build_work_groups(
         ra, rb = uf.find(ev.a), uf.find(ev.b)
         if ra == rb:
             continue
-        # Guardrail: merging ra and rb must not place two different-title paper sources into one work
-        # (except official lab announcement + paper if ever linked; here both have distinct PAPER_SOURCES).
         papers_a = [m for m in comp_members[ra] if by_id[m]["source"] in PAPER_SOURCES]
         papers_b = [m for m in comp_members[rb] if by_id[m]["source"] in PAPER_SOURCES]
         if papers_a and papers_b:
-            titles_a = {by_id[m]["nt"] for m in papers_a}
-            titles_b = {by_id[m]["nt"] for m in papers_b}
-            if not (titles_a & titles_b):
+            if not ({by_id[m]["nt"] for m in papers_a} & {by_id[m]["nt"] for m in papers_b}):
                 continue
         uf.union(ra, rb)
         new_root = uf.find(ra)
@@ -743,7 +713,6 @@ def build_work_groups(
         comp_members[new_root] |= comp_members.pop(other_root)
         accepted.append(ev)
 
-    # Assemble canonical WorkGroups for every multi-record component
     comp_rules: dict[str, set[str]] = defaultdict(set)
     for ev in accepted:
         comp_rules[uf.find(ev.a)].add(ev.rule)
@@ -754,16 +723,43 @@ def build_work_groups(
             continue
         ordered = sorted(members, key=lambda rid: _primary_sort_key(by_id[rid]))
         wid = ordered[0]
-        title = by_id[wid]["title"] or wid
         rel_members = tuple((rid, _relation_for_member(by_id[rid], rid == wid)) for rid in ordered)
         groups.append(WorkGroup(
             work_id=wid,
-            title=title,
+            title=by_id[wid]["title"] or wid,
             members=rel_members,
             rules=tuple(sorted(comp_rules.get(root, set()))),
         ))
     groups.sort(key=lambda g: g.work_id)
     return groups, accepted
+
+
+def build_work_groups(
+    records: list[dict[str, Any]],
+    citations: list[dict[str, Any]],
+) -> tuple[list[WorkGroup], list[LinkEvidence]]:
+    """Groups live non-problem records into canonical multi-representation works.
+
+    Returns only multi-record works (len(members) >= 2); singleton records resolve via
+    coalesce(wr.work_id, r.id) without needing rows in open_index.works/work_records.
+    """
+    by_id = _normalize_live_records(records)
+    non_gh_by_slug, gh_by_slug, umbrella_slugs, umbrella_gh_ids, cits_by_citing, cff_companions = (
+        _detect_umbrellas_and_citations(by_id, citations)
+    )
+    raw_edges: list[LinkEvidence] = []
+
+    def add_edge(a: str, b: str, rule: str, detail: str = "") -> None:
+        if a == b or a not in by_id or b not in by_id:
+            return
+        lo, hi = (a, b) if a < b else (b, a)
+        raw_edges.append(LinkEvidence(lo, hi, rule, detail))
+
+    _edges_exact_and_same_source(by_id, umbrella_slugs, add_edge)
+    _edges_declared_links(by_id, cff_companions, non_gh_by_slug, gh_by_slug, umbrella_slugs, umbrella_gh_ids, add_edge)
+    _edges_companion_repos(by_id, cits_by_citing, umbrella_slugs, umbrella_gh_ids, add_edge)
+    _edges_lab_announcements(by_id, add_edge)
+    return _assemble_work_groups(by_id, raw_edges)
 
 
 def fetch_inputs(conn: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

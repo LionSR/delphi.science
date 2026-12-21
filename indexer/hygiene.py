@@ -156,45 +156,23 @@ def _is_abbreviated_form(toks: list[str], peers: list[list[str]]) -> bool:
     return False
 
 
-class _UnionFind:
-    def __init__(self, items: Iterable[int]):
-        self.parent = {x: x for x in items}
-
-    def find(self, x: int) -> int:
-        while self.parent[x] != x:
-            self.parent[x] = self.parent[self.parent[x]]
-            x = self.parent[x]
-        return x
-
-    def union(self, a: int, b: int) -> bool:
-        ra, rb = self.find(a), self.find(b)
-        if ra == rb:
-            return False
-        if ra < rb:
-            self.parent[rb] = ra
-        else:
-            self.parent[ra] = rb
-        return True
+_UnionFind = CC.UnionFind
 
 
-def build_author_aliases(
+def _index_author_profiles(
     authors: list[dict[str, Any]],
-    *,
-    surname_freq: dict[str, int],
-    all_first_last_middles: dict[tuple[str, str], set[str]],
-    orcid_to_authors: dict[str, list[int]] | None = None,
-) -> list[AuthorAliasEdge]:
-    """Deterministically computes high-precision 1-hop canonical author aliases.
-
-    Pure function operating on pre-fetched author metadata so every positive match and negative
-    boundary (common East Asian surnames, hyphenated Chinese given names, conflicting middle
-    initials, distinct common-surname homonyms) can be unit-tested exhaustively.
-    """
+) -> tuple[
+    dict[int, dict[str, Any]],
+    dict[tuple[str, str], list[int]],
+    dict[tuple[str, str], list[int]],
+    dict[tuple[str, ...], list[int]],
+    dict[str, list[int]],
+    dict[tuple[str, ...], list[int]],
+]:
     by_id: dict[int, dict[str, Any]] = {}
     for raw in authors:
         aid = int(raw["id"])
         name = str(raw.get("name") or "")
-        toks = _name_tokens(name)
         by_id[aid] = {
             "id": aid,
             "key": str(raw.get("key") or ""),
@@ -205,11 +183,10 @@ def build_author_aliases(
             "coauthors": set(raw.get("coauthors") or ()),
             "gh_owners": {str(o).lower() for o in (raw.get("gh_owners") or ()) if o},
             "title_tokens": set(raw.get("title_tokens") or ()),
-            "toks": toks,
+            "toks": _name_tokens(name),
             "hyphen_given": _has_hyphenated_given(name),
         }
 
-    # Index by (first, last), leading-initial (second, last), sorted 2-token pair, exact tokens, and software-agent tokens
     by_fl: dict[tuple[str, str], list[int]] = defaultdict(list)
     by_pair: dict[tuple[str, str], list[int]] = defaultdict(list)
     by_exact_toks: dict[tuple[str, ...], list[int]] = defaultdict(list)
@@ -233,6 +210,21 @@ def build_author_aliases(
         by_exact_toks[tuple(t)].append(aid)
         by_concat["".join(t)].append(aid)
 
+    return by_id, by_fl, by_pair, by_exact_toks, by_concat, by_agent_toks
+
+
+def _collect_author_alias_candidates(
+    by_id: dict[int, dict[str, Any]],
+    by_fl: dict[tuple[str, str], list[int]],
+    by_pair: dict[tuple[str, str], list[int]],
+    by_exact_toks: dict[tuple[str, ...], list[int]],
+    by_concat: dict[str, list[int]],
+    by_agent_toks: dict[tuple[str, ...], list[int]],
+    *,
+    surname_freq: dict[str, int],
+    all_first_last_middles: dict[tuple[str, str], set[str]],
+    orcid_to_authors: dict[str, list[int]] | None,
+) -> list[tuple[int, int, str, str]]:
     candidate_links: list[tuple[int, int, str, str]] = []
 
     def add_link(a: int, b: int, rule: str, detail: str = "") -> None:
@@ -241,19 +233,16 @@ def build_author_aliases(
         lo, hi = (a, b) if a < b else (b, a)
         candidate_links.append((lo, hi, rule, detail))
 
-    # --- Rule 0: Verified shared ORCID ---
     for orcid, aids in sorted((orcid_to_authors or {}).items()):
         live = sorted({a for a in aids if a in by_id and by_id[a]["kind"] == "person"})
         for b in live[1:]:
             add_link(live[0], b, "orcid", orcid)
 
-    # --- Rule 1: Software-agent token-set match (e.g. "Codex (OpenAI)" <-> "OpenAI Codex") ---
     for _, aids in sorted(by_agent_toks.items()):
         uniq = sorted(set(aids))
         for b in uniq[1:]:
             add_link(uniq[0], b, "software_agent", "token set")
 
-    # --- Rule 2: Same token sequence or same concatenated full name (hyphen/space/diacritic variants) ---
     for _, aids in sorted(by_exact_toks.items()):
         uniq = sorted(set(aids))
         for i, a in enumerate(uniq):
@@ -268,9 +257,7 @@ def build_author_aliases(
             ia = by_id[a]
             for b in uniq[i + 1 :]:
                 ib = by_id[b]
-                if ia["toks"] == ib["toks"]:
-                    continue
-                if ia["toks"][-1] != ib["toks"][-1]:
+                if ia["toks"] == ib["toks"] or ia["toks"][-1] != ib["toks"][-1]:
                     continue
                 shared_w = len(ia["works"] & ib["works"])
                 shared_co = len(ia["coauthors"] & ib["coauthors"])
@@ -278,7 +265,6 @@ def build_author_aliases(
                 if shared_w >= 1 or shared_co >= 1 or sf <= 20:
                     add_link(a, b, "concat_name", f"sn={sf} co={shared_co} w={shared_w}")
 
-    # --- Rule 3: Middle-initial expansion & middle-initial omission ---
     seen_fl_pairs: set[tuple[int, int]] = set()
     for (first, last), aids in sorted(by_fl.items()):
         uniq = sorted(set(aids))
@@ -298,37 +284,21 @@ def build_author_aliases(
                 tb = ib["toks"]
                 if ta == tb:
                     continue
-
                 shared_w = len(ia["works"] & ib["works"])
                 shared_co = len(ia["coauthors"] & ib["coauthors"])
                 shared_gh = bool(ia["gh_owners"] & ib["gh_owners"]) or _gh_owner_matches_name(ia["gh_owners"], tb) or _gh_owner_matches_name(ib["gh_owners"], ta)
-
-                # Guardrail 1: never merge hyphenated multi-syllable given name with bare syllable
-                # (e.g. "Hong-Bin Chen" vs "Hong Chen", "Wei-Yuan Li" vs "Wei Li") without shared work!
                 if ia["hyphen_given"] != ib["hyphen_given"] and shared_w == 0:
                     continue
-
-                # Extract middle tokens relative to the matched (first, last) anchor
                 ma = ta[1:-1] if ta[0] == first else ([ta[0]] + ta[2:-1])
                 mb = tb[1:-1] if tb[0] == first else ([tb[0]] + tb[2:-1])
-
-                # Guardrail 2: middle tokens must be compatible (no conflicting initials or distinct full names)
                 compat, is_expansion = _middles_compatible(ma, mb)
                 if not compat:
                     continue
-
-                # Guardrail 3: single-letter first name (e.g. "P. Pyatov" <-> "P. N. Pyatov", "J. I. Cirac")
-                if len(first) == 1:
-                    if not (sf <= 5 and (shared_w >= 1 or shared_co >= 1 or len(distinct_middles) <= 1)):
-                        continue
-
-                # Guardrail 4: if one side omits middle completely and the DB has >=2 conflicting middle initials
-                # for (first, last), require direct corroboration (shared work, coauthor, or GitHub owner).
+                if len(first) == 1 and not (sf <= 5 and (shared_w >= 1 or shared_co >= 1 or len(distinct_middles) <= 1)):
+                    continue
                 is_omission = (not _strip_particles(ma)) or (not _strip_particles(mb))
                 if is_omission and len(distinct_middles) >= 2 and not (shared_w >= 1 or shared_co >= 1 or shared_gh):
                     continue
-
-                # Positive evidence decision
                 if shared_w >= 1:
                     add_link(a, b, "middle_variant", f"shared_work={shared_w} sn={sf}")
                 elif shared_co >= 1:
@@ -344,7 +314,6 @@ def build_author_aliases(
                     if len(shared_toks) >= 2:
                         add_link(a, b, "middle_topic_match", f"sn={sf} toks={sorted(shared_toks)[:3]}")
 
-    # --- Rule 4: Reversed 2-token East Asian name order ---
     for (t1, t2), aids in sorted(by_pair.items()):
         uniq = sorted(set(aids))
         if len(uniq) < 2:
@@ -353,41 +322,36 @@ def build_author_aliases(
             ia = by_id[a]
             for b in uniq[i + 1 :]:
                 ib = by_id[b]
-                if ia["toks"] == ib["toks"]:
-                    continue
-                if ia["toks"] != list(reversed(ib["toks"])):
+                if ia["toks"] == ib["toks"] or ia["toks"] != list(reversed(ib["toks"])):
                     continue
                 shared_w = len(ia["works"] & ib["works"])
                 shared_co = len(ia["coauthors"] & ib["coauthors"])
                 if shared_w >= 1 or shared_co >= 1:
                     add_link(a, b, "reversed_order", f"co={shared_co} w={shared_w}")
                     continue
-                sf1 = surname_freq.get(t1, 0)
-                sf2 = surname_freq.get(t2, 0)
+                sf1, sf2 = surname_freq.get(t1, 0), surname_freq.get(t2, 0)
                 hi_sf, lo_sf, lo_tok = (sf1, sf2, t2) if sf1 >= sf2 else (sf2, sf1, t1)
                 if hi_sf >= 100 and lo_sf <= 10 and len(lo_tok) >= 4:
                     add_link(a, b, "reversed_order", f"family_sf={hi_sf} given={lo_tok}(sf={lo_sf})")
 
-    # --- Connected components with conflict safety check ---
+    return candidate_links
+
+
+def _merge_alias_components(
+    by_id: dict[int, dict[str, Any]],
+    candidate_links: list[tuple[int, int, str, str]],
+) -> tuple[dict[int, set[int]], dict[int, list[str]]]:
     uf = _UnionFind(by_id.keys())
     rule_prio = {
-        "orcid": 0,
-        "software_agent": 0,
-        "exact_tokens": 1,
-        "concat_name": 2,
-        "middle_variant": 3,
-        "middle_expansion": 4,
-        "reversed_order": 5,
-        "rare_surname_middle": 6,
-        "middle_topic_match": 7,
+        "orcid": 0, "software_agent": 0, "exact_tokens": 1, "concat_name": 2,
+        "middle_variant": 3, "middle_expansion": 4, "reversed_order": 5,
+        "rare_surname_middle": 6, "middle_topic_match": 7,
     }
     ordered = sorted(candidate_links, key=lambda x: (rule_prio.get(x[2], 99), x[0], x[1]))
     comp_members: dict[int, set[int]] = {aid: {aid} for aid in by_id}
     comp_rules: dict[int, list[str]] = defaultdict(list)
 
     def _component_compatible(m1: set[int], m2: set[int], rule: str) -> bool:
-        # Never transitively merge two authors in the same component that have incompatible middle initials
-        # (e.g. David M. Evans + David Evans + David E. Evans).
         if rule in ("orcid", "software_agent", "reversed_order"):
             return True
         combined = [by_id[x] for x in (m1 | m2)]
@@ -402,9 +366,7 @@ def build_author_aliases(
 
     for a, b, rule, detail in ordered:
         ra, rb = uf.find(a), uf.find(b)
-        if ra == rb:
-            continue
-        if not _component_compatible(comp_members[ra], comp_members[rb], rule):
+        if ra == rb or not _component_compatible(comp_members[ra], comp_members[rb], rule):
             continue
         uf.union(ra, rb)
         new_root = uf.find(ra)
@@ -413,33 +375,34 @@ def build_author_aliases(
         comp_rules[new_root].extend(comp_rules.pop(other, []))
         comp_rules[new_root].append(f"{rule}:{detail}" if detail else rule)
 
-    # Pick canonical winner for each multi-member component
+    return comp_members, comp_rules
+
+
+def _select_canonical_winners(
+    by_id: dict[int, dict[str, Any]],
+    comp_members: dict[int, set[int]],
+    comp_rules: dict[int, list[str]],
+    surname_freq: dict[str, int],
+) -> list[AuthorAliasEdge]:
     edges: list[AuthorAliasEdge] = []
     for root, members in sorted(comp_members.items()):
         if len(members) < 2:
             continue
         member_infos = [by_id[m] for m in sorted(members)]
         all_toks = [m["toks"] for m in member_infos]
-        rules = sorted(set(r.split(":", 1)[0] for r in comp_rules.get(root, [])))
-        is_reversal = "reversed_order" in rules and len({tuple(m["toks"]) for m in member_infos}) == 2 and all(len(m["toks"]) == 2 for m in member_infos)
+        rules = sorted({r.split(":", 1)[0] for r in comp_rules.get(root, [])})
+        is_reversal = (
+            "reversed_order" in rules
+            and len({tuple(m["toks"]) for m in member_infos}) == 2
+            and all(len(m["toks"]) == 2 for m in member_infos)
+        )
 
         def _winner_key(info: dict[str, Any]) -> tuple[Any, ...]:
             t = info["toks"]
-            # 1. For East Asian 2-token reversals, prefer Western "Given Family" order (higher surname_freq last)
             western_pref = 1 if (is_reversal and surname_freq.get(t[-1], 0) > surname_freq.get(t[0], 0)) else 0
-            # 2. Avoid abbreviated initial forms when another member spells them out
             not_abbrev = 0 if _is_abbreviated_form(t, all_toks) else 1
-            # 3. Prefer non-ASCII diacritics / cleaner capitalization, higher citation count, fuller name
             has_diacritics = 1 if info["name"] != _fold_ascii(info["name"]).title() and any(ord(ch) > 127 for ch in info["name"]) else 0
-            return (
-                western_pref,
-                not_abbrev,
-                info["cites"],
-                sum(len(w) >= 2 for w in t),
-                has_diacritics,
-                len(info["name"]),
-                -info["id"],
-            )
+            return (western_pref, not_abbrev, info["cites"], sum(len(w) >= 2 for w in t), has_diacritics, len(info["name"]), -info["id"])
 
         winner = max(member_infos, key=_winner_key)
         rule_label = "+".join(rules)
@@ -458,6 +421,25 @@ def build_author_aliases(
 
     edges.sort(key=lambda e: (e.canonical_name.lower(), e.alias_name.lower(), e.alias_id))
     return edges
+
+
+def build_author_aliases(
+    authors: list[dict[str, Any]],
+    *,
+    surname_freq: dict[str, int],
+    all_first_last_middles: dict[tuple[str, str], set[str]],
+    orcid_to_authors: dict[str, list[int]] | None = None,
+) -> list[AuthorAliasEdge]:
+    """Deterministically computes high-precision 1-hop canonical author aliases."""
+    by_id, by_fl, by_pair, by_exact_toks, by_concat, by_agent_toks = _index_author_profiles(authors)
+    candidates = _collect_author_alias_candidates(
+        by_id, by_fl, by_pair, by_exact_toks, by_concat, by_agent_toks,
+        surname_freq=surname_freq,
+        all_first_last_middles=all_first_last_middles,
+        orcid_to_authors=orcid_to_authors,
+    )
+    comp_members, comp_rules = _merge_alias_components(by_id, candidates)
+    return _select_canonical_winners(by_id, comp_members, comp_rules, surname_freq)
 
 
 # ---- Phase 1: Citation Graph Hygiene ----
@@ -526,43 +508,33 @@ def _rewrite_citation_citing_key(
     return "rewritten"
 
 
-def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
-    """Fixes malformed OpenAlex keys, stale merged_into citing keys, unlinked live citers, and external title matches."""
-    stats = {
-        "openalex_url_fixed": 0,
-        "merged_into_fixed": 0,
-        "citing_id_backfilled": 0,
-        "external_title_linked": 0,
-        "targets_refreshed": 0,
-    }
-    touched_targets: set[str] = set()
-
-    # 1. Normalize https://openalex.org/W... -> openalex/W...
+def _fix_openalex_url_keys(conn: Any, touched: set[str], *, dry_run: bool) -> int:
     oa_rows = conn.execute(
         "SELECT citing_key, cited_id, relation, citing_source FROM open_index.citations WHERE citing_key ~* '^https?://openalex\\.org/W'"
     ).fetchall()
     for ck, cid, rel, csrc in oa_rows:
         new_key = f"openalex/{CC.oa_short(ck)}"
-        stats["openalex_url_fixed"] += 1
-        touched_targets.add(cid)
+        touched.add(cid)
         if dry_run:
             print(f"  [cit:openalex-url] {ck} -> {new_key} (cited={cid}, rel={rel})")
         else:
             _rewrite_citation_citing_key(conn, ck, cid, rel, new_key, None, csrc or "doi")
+    return len(oa_rows)
 
-    # 2. Rewrite stale merged_into citing_keys
+
+def _rewrite_merged_citing_keys(
+    conn: Any,
+    live_meta: dict[str, tuple[str, str, str, str]],
+    touched: set[str],
+    *,
+    dry_run: bool,
+) -> int:
     merged_map = {
         rid: target
         for rid, target in conn.execute(
             "SELECT id, entry->>'merged_into' FROM open_index.entries WHERE entry ? 'merged_into'"
         ).fetchall()
         if target
-    }
-    live_meta = {
-        rid: (src, title, authors, repo)
-        for rid, src, title, authors, repo in conn.execute(
-            "SELECT id, source, title, coalesce(authors, ''), coalesce(record->>'repo', '') FROM open_index.records WHERE NOT gone"
-        ).fetchall()
     }
     stale_rows = conn.execute(
         """
@@ -571,6 +543,7 @@ def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]
         JOIN open_index.entries e ON e.id = c.citing_key AND e.entry ? 'merged_into'
         """
     ).fetchall()
+    fixed = 0
     for ck, cid, rel in stale_rows:
         dest = _follow_merged_into(ck, merged_map)
         if dest == ck:
@@ -578,14 +551,16 @@ def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]
         live = live_meta.get(dest)
         new_cid = dest if live else None
         new_src = live[0] if live else dest.split("/", 1)[0]
-        stats["merged_into_fixed"] += 1
-        touched_targets.add(cid)
+        fixed += 1
+        touched.add(cid)
         if dry_run:
             print(f"  [cit:merged-into] {ck} -> {dest} (cited={cid}, rel={rel})")
         else:
             _rewrite_citation_citing_key(conn, ck, cid, rel, dest, new_cid, new_src)
+    return fixed
 
-    # 3. Backfill citing_id IS NULL where citing_key is now a live non-gone record
+
+def _backfill_live_citing_ids(conn: Any, touched: set[str], *, dry_run: bool) -> int:
     unlinked_rows = conn.execute(
         """
         SELECT c.citing_key, c.cited_id, c.relation, r.source
@@ -594,9 +569,8 @@ def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]
         WHERE c.citing_id IS NULL
         """
     ).fetchall()
-    stats["citing_id_backfilled"] = len(unlinked_rows)
     for ck, cid, rel, rsrc in unlinked_rows:
-        touched_targets.add(cid)
+        touched.add(cid)
         if dry_run:
             print(f"  [cit:backfill-id] {ck} ({rsrc}) -> {cid} [{rel}]")
     if not dry_run and unlinked_rows:
@@ -608,12 +582,17 @@ def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]
             WHERE c.citing_id IS NULL AND r.id = c.citing_key AND NOT r.gone
             """
         )
+    return len(unlinked_rows)
 
-    # 4. Link remaining external citing_id IS NULL rows matching a live record by exact title (>=25 chars) + author
-    work_of = {
-        rid: wid
-        for wid, rid in conn.execute("SELECT work_id, record_id FROM open_index.work_records").fetchall()
-    }
+
+def _link_external_title_matches(
+    conn: Any,
+    live_meta: dict[str, tuple[str, str, str, str]],
+    touched: set[str],
+    *,
+    dry_run: bool,
+) -> int:
+    work_of = {rid: wid for wid, rid in conn.execute("SELECT work_id, record_id FROM open_index.work_records").fetchall()}
     by_nt: dict[str, list[tuple[str, str, str, str]]] = defaultdict(list)
     for rid, (src, title, authors, repo) in live_meta.items():
         nt = W.norm_title(title)
@@ -629,12 +608,11 @@ def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]
         WHERE citing_id IS NULL AND eligible AND length(coalesce(citing_title, '')) >= 25
         """
     ).fetchall()
-    for ck, csrc, cid, rel, ctitle, cauthors in ext_rows:
-        # Skip rows already handled in step 1/3 during dry-run
+    linked = 0
+    for ck, _, cid, rel, ctitle, cauthors in ext_rows:
         if ck in live_meta or re.match(r"^https?://openalex\.org/W", ck, re.I):
             continue
-        nt = W.norm_title(ctitle or "")
-        cands = by_nt.get(nt)
+        cands = by_nt.get(W.norm_title(ctitle or ""))
         if not cands:
             continue
         cited_wid = work_of.get(cid, cid)
@@ -648,22 +626,39 @@ def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]
             continue
         live_id = matched_works[0]
         live_src = live_meta[live_id][0]
-        stats["external_title_linked"] += 1
-        touched_targets.add(cid)
+        linked += 1
+        touched.add(cid)
         if ck.startswith("openalex/"):
             if dry_run:
                 print(f"  [cit:openalex-live] {ck} -> {live_id} (cited={cid}, title={ctitle[:55]!r})")
             else:
                 _rewrite_citation_citing_key(conn, ck, cid, rel, live_id, live_id, live_src)
+        elif dry_run:
+            print(f"  [cit:ext-live-id] {ck} citing_id -> {live_id} (cited={cid}, title={ctitle[:55]!r})")
         else:
-            if dry_run:
-                print(f"  [cit:ext-live-id] {ck} citing_id -> {live_id} (cited={cid}, title={ctitle[:55]!r})")
-            else:
-                conn.execute(
-                    "UPDATE open_index.citations SET citing_id = %s WHERE citing_key = %s AND cited_id = %s AND relation = %s",
-                    [live_id, ck, cid, rel],
-                )
+            conn.execute(
+                "UPDATE open_index.citations SET citing_id = %s WHERE citing_key = %s AND cited_id = %s AND relation = %s",
+                [live_id, ck, cid, rel],
+            )
+    return linked
 
+
+def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
+    """Fixes malformed OpenAlex keys, stale merged_into citing keys, unlinked live citers, and external title matches."""
+    touched_targets: set[str] = set()
+    live_meta = {
+        rid: (src, title, authors, repo)
+        for rid, src, title, authors, repo in conn.execute(
+            "SELECT id, source, title, coalesce(authors, ''), coalesce(record->>'repo', '') FROM open_index.records WHERE NOT gone"
+        ).fetchall()
+    }
+    stats = {
+        "openalex_url_fixed": _fix_openalex_url_keys(conn, touched_targets, dry_run=dry_run),
+        "merged_into_fixed": _rewrite_merged_citing_keys(conn, live_meta, touched_targets, dry_run=dry_run),
+        "citing_id_backfilled": _backfill_live_citing_ids(conn, touched_targets, dry_run=dry_run),
+        "external_title_linked": _link_external_title_matches(conn, live_meta, touched_targets, dry_run=dry_run),
+        "targets_refreshed": 0,
+    }
     if not dry_run and touched_targets:
         for tid in sorted(touched_targets):
             conn.execute("SELECT open_index.refresh_citation_counts(%s)", [tid])

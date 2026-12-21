@@ -25,7 +25,7 @@ export const tally = (r: Record<string, unknown>) => {
 	if (r.reviews) parts.push(`${r.reviews} ${r.reviews === 1 ? 'review' : 'reviews'}`);
 	if (r.comments) parts.push(`${r.comments} ${r.comments === 1 ? 'comment' : 'comments'}`);
 	if (r.citations) parts.push(`cited by ${r.citations}`);
-	if (r.mentions) parts.push(`mentioned in ${r.mentions} ${r.mentions === 1 ? 'comment' : 'comments'}`);
+	if (r.mentions) parts.push(`mentioned by ${r.mentions} ${r.mentions === 1 ? 'person' : 'people'}`);
 	return parts.join(' · ');
 };
 

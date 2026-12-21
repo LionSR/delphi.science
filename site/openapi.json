@@ -75,7 +75,7 @@
 								"responded"
 							]
 						},
-						"description": "Records only. relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most mentioned in comments, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance)."
+						"description": "Records only. relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most distinct commenters naming the record ID, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance)."
 					},
 					{
 						"name": "limit",
@@ -974,7 +974,7 @@
 								"responded"
 							]
 						},
-						"description": "relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most mentioned in comments, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance)."
+						"description": "relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most distinct commenters naming the record ID, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance)."
 					},
 					{
 						"name": "limit",

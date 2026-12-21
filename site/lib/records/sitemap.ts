@@ -42,15 +42,28 @@ const iso = (d: string | Date | null | undefined) => (d ? new Date(d).toISOStrin
 /** How many files the records need: at least one, for the site's own pages. */
 export const fileCount = (records: number) => Math.max(1, Math.ceil(records / RECORDS_PER_FILE));
 
-export async function sitemapFiles(db: Db): Promise<number> {
-	const { rows } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM open_index.records');
-	return fileCount(Number(rows[0].n));
-}
+const RECORD_COUNT = '(SELECT coalesce(sum(n), 0)::bigint FROM open_index.record_filter_counts)';
+
+// The insert and content-change triggers stamp records and changes with the same
+// transaction time. Walk changes_at newest first, skipping deleted or superseded rows.
+const lastChanged = (liveOnly: boolean) => `(SELECT r.updated_at
+	FROM open_index.changes c
+	JOIN open_index.records r ON r.id = c.record_id AND r.updated_at = c.at
+	WHERE c.kind <> 'removed' ${liveOnly ? 'AND NOT r.gone' : ''}
+	ORDER BY c.at DESC LIMIT 1)`;
 
 /** File n: its slice of the records by id, each with its last change. */
 export async function sitemapFile(db: Db, site: string, n: number): Promise<Url[]> {
+	const offset = n * RECORDS_PER_FILE;
+	if (!Number.isSafeInteger(offset) || offset < 0) return [];
+	// Find the first key in the primary index before reading timestamps. A nonexistent
+	// file skips even the offset scan. Both steps see the same snapshot.
 	const { rows } = await db.query<{ id: string; updated_at: string | Date }>(
-		'SELECT id, updated_at FROM open_index.records ORDER BY id LIMIT $1 OFFSET $2', [RECORDS_PER_FILE, n * RECORDS_PER_FILE]);
+		`SELECT id, updated_at FROM open_index.records
+		 WHERE id >= (SELECT id FROM open_index.records WHERE $2::bigint < ${RECORD_COUNT} ORDER BY id LIMIT 1 OFFSET $2)
+		 ORDER BY id LIMIT $1`,
+		[RECORDS_PER_FILE, offset],
+	);
 	const records = rows.map((r) => ({ loc: `${site}${recordPath(r.id)}`, lastmod: iso(r.updated_at) }));
 	return n === 0 ? [...PAGES.map((p) => ({ loc: `${site}${p}` })), ...records] : records;
 }
@@ -104,35 +117,39 @@ export async function sitemapCollections(db: Db, site: string): Promise<Url[]> {
 
 /** All child sitemaps to list in /sitemap.xml, with lastmod when available. */
 export async function sitemapIndexEntries(db: Db, site: string): Promise<Url[]> {
-	const [recMeta, forumMeta, authorMeta] = await Promise.all([
-		db.query<{ n: number; lastmod: string | Date | null }>('SELECT count(*)::int AS n, max(updated_at) AS lastmod FROM open_index.records')
-			.then((r) => r.rows[0]),
-		db.query<{ n: number; lastmod: string | Date | null }>('SELECT count(*)::int AS n, max(last_at) AS lastmod FROM open_index.topics WHERE space_id = $1', [FORUM])
-			.then((r) => r.rows[0]),
-		db.query<{ has_any: boolean; lastmod: string | Date | null }>(
-			`SELECT EXISTS (
-			   SELECT 1 FROM open_index.authors WHERE canonical_id IS NULL AND kind IN ('organization', 'software-agent')
-			   UNION ALL
-			   SELECT 1 ${CITED_PERSON_FROM}
-			 ) AS has_any,
-			 (SELECT max(updated_at) FROM open_index.records WHERE NOT gone) AS lastmod`,
-			[AI_CITATIONS_SOURCES],
-		).then((r) => r.rows[0]),
-	]);
-	const files = fileCount(Number(recMeta?.n ?? 0));
-	const recLastmod = iso(recMeta?.lastmod);
+	type Timestamp = string | Date | null;
+	const {
+		rows: [meta],
+	} = await db.query<{
+		n: number | string;
+		changed: Timestamp;
+		forum: Timestamp;
+		authors: boolean;
+		live: Timestamp;
+	}>(
+		`SELECT ${RECORD_COUNT} AS n, ${lastChanged(false)} AS changed,
+		        (SELECT max(last_at) FROM open_index.topics WHERE space_id = $2) AS forum,
+		        EXISTS (
+		          SELECT 1 FROM open_index.authors WHERE canonical_id IS NULL AND kind IN ('organization', 'software-agent')
+		          UNION ALL
+		          SELECT 1 ${CITED_PERSON_FROM}
+		        ) AS authors, ${lastChanged(true)} AS live`,
+		[AI_CITATIONS_SOURCES, FORUM],
+	);
+	const files = fileCount(Number(meta.n));
+	const recLastmod = iso(meta.changed);
 	const entries: Url[] = Array.from({ length: files }, (_, n) => ({
 		loc: `${site}/sitemap/${n}.xml`,
 		...(recLastmod ? { lastmod: recLastmod } : {}),
 	}));
-	if (Number(recMeta?.n ?? 0) > 0) {
+	if (Number(meta.n) > 0) {
 		entries.push({ loc: `${site}/sitemap/collections.xml`, ...(recLastmod ? { lastmod: recLastmod } : {}) });
 	}
-	if (Number(forumMeta?.n ?? 0) > 0) {
-		entries.push({ loc: `${site}/sitemap/forum.xml`, ...(forumMeta?.lastmod ? { lastmod: iso(forumMeta.lastmod) } : {}) });
+	if (meta.forum) {
+		entries.push({ loc: `${site}/sitemap/forum.xml`, lastmod: iso(meta.forum) });
 	}
-	if (authorMeta?.has_any) {
-		entries.push({ loc: `${site}/sitemap/authors.xml`, ...(authorMeta?.lastmod ? { lastmod: iso(authorMeta.lastmod) } : {}) });
+	if (meta.authors) {
+		entries.push({ loc: `${site}/sitemap/authors.xml`, ...(meta.live ? { lastmod: iso(meta.live) } : {}) });
 	}
 	return entries;
 }

@@ -29,6 +29,32 @@ describe('sitemap', () => {
 		assert.equal(xmlResponse('').headers.get('Cache-Control'), 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400');
 	});
 
+	test('sitemap timestamps skip removed records and exclude unavailable works for author pages', async () => {
+		const db = await migratedDb();
+		try {
+			const site = 'https://delphi.science';
+			assert.deepEqual(await sitemapIndexEntries(db, site), [{ loc: `${site}/sitemap/0.xml` }]);
+			assert.equal((await sitemapFile(db, site, 0)).length, PAGES.length);
+			const work = { id: 'openai-math/First', source: 'openai-math', title: 'First', authors: ['OpenAI'], url: 'https://example.org/1' };
+			const other = { ...work, id: 'openai-math/Second', title: 'Second', url: 'https://example.org/2' };
+			await load(db, [work]);
+			await load(db, [other]);
+			await load(db, [{ ...other, gone: true }]);
+			const file = await sitemapFile(db, site, 0);
+			const first = file.find((r) => r.loc.endsWith('/First'))!;
+			const second = file.find((r) => r.loc.endsWith('/Second'))!;
+			const entries = await sitemapIndexEntries(db, site);
+			assert.equal(entries[0].lastmod, second.lastmod);
+			assert.equal(entries.find((entry) => entry.loc.endsWith('/authors.xml'))?.lastmod, first.lastmod);
+			await db.query('DELETE FROM open_index.records WHERE id = $1', [other.id]);
+			assert.equal((await sitemapIndexEntries(db, site))[0].lastmod, first.lastmod);
+			assert.deepEqual(await sitemapFile(db, site, 1), []);
+			assert.deepEqual(await sitemapFile(db, site, Number.MAX_SAFE_INTEGER), []);
+		} finally {
+			await db.close();
+		}
+	});
+
 	test('Postgres sitemaps include records, public forum topics (no private spaces), and live author/org profiles', async () => {
 		const db = await migratedDb();
 		try {

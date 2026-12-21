@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { hasAuthorRowAiBadge } from '#lib/records/ai-models.ts';
+import { hasAuthorRowAiBadge } from '#lib/records/ai-models-catalog.ts';
 import { authorPath, type RecordAuthorLink } from '#lib/records/authors.ts';
 import { ModelLogoBadges } from './ai-model-logos.tsx';
 

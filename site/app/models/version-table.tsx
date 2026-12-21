@@ -1,5 +1,5 @@
 import type { VersionUsage } from '#lib/records/model-usage.ts';
-import { modelInfo, resolveModelQuery } from '#lib/records/ai-models.ts';
+import { modelInfo, resolveModelQuery } from '#lib/records/ai-models-catalog.ts';
 import { count, n } from '../activity/format.ts';
 import { monthLabel, yearEnding } from '../activity/months.ts';
 import { VersionRows } from './version-rows.tsx';

@@ -12,6 +12,7 @@ import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
+import { aiCollaboratorsOf } from '#lib/records/collaborations.ts';
 import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
@@ -21,6 +22,7 @@ import { artifacts } from '#lib/p2p/claims.ts';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordAiModels } from '#app/ai-model-logos.tsx';
+import { RecordAiCollaborations } from '#app/record-collaborations.tsx';
 import { RecordRepositories } from '#app/record-repositories.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
@@ -54,7 +56,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
 	const external = (r.external_citations as ExternalCitations | undefined) ?? null;
-	const [thread, voters, who, shared, asked, citData, libRepros, paperTasks] = await Promise.all([
+	const [thread, voters, who, shared, asked, citData, libRepros, paperTasks, collaborations] = await Promise.all([
 		r.comments === 0 ? [] : comments(d, id),
 		page.has_votes ? votes(d, id) : [],
 		me(),
@@ -63,6 +65,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		page.has_history ? citationsWithHistory(d, id, csort, external) : emptyCitationHistory(external),
 		r.source === 'github' || r.source === 'app' || page.has_implementations ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		page.has_tasks ? missionTasksForRecord(d, id) : [],
+		aiCollaboratorsOf(d, id),
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
 	const implementedTargets = libRepros.filter((x) => Boolean(experimentalRealizationInfo(x)));
@@ -171,6 +174,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			)}
 			{(problem?.statement || r.summary) ? <p className="abstract">{tex(problem?.statement || r.summary)}</p> : null}
 			<RecordAiModels record={r} />
+			<RecordAiCollaborations events={collaborations} />
 			{(r.pdf || r.repo || r.doi) ? (
 				<p className="meta publication-meta">
 					{r.pdf ? <a href={String(r.pdf)}>PDF</a> : null}

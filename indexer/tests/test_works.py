@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 INDEXER = Path(__file__).resolve().parents[1]
 if str(INDEXER) not in sys.path:
@@ -27,6 +28,29 @@ class WorkGroupingTests(unittest.TestCase):
             W.norm_title("Trifferent codes have exponential growth strictly below $3/2$"),
             W.norm_title("Trifferent codes have exponential growth strictly below 3/2"),
         )
+
+    def test_full_work_inputs_remain_usable_by_library_callers(self) -> None:
+        row = ("web/paper", "web", "A result", None, None, None, [], [], [], "https://example.org/paper", "A short abstract.")
+        conn = Mock()
+        conn.execute.return_value.fetchall.side_effect = [[row], []]
+        records, citations = W.fetch_inputs(conn)
+        self.assertEqual(records[0]["url"], row[-2])
+        self.assertEqual(records[0]["summary"], row[-1])
+        self.assertEqual(W.build_work_groups(records, citations), ([], []))
+
+    def test_summary_matching_after_batched_fetch(self) -> None:
+        rows = [
+            ("arxiv/2601.12345", "arxiv", "A long formula for π", "Alex Howard", None, None, None, None, None),
+            ("hexagon/2612.77771", "hexagon", r"A long formula for $\pi$", "Sam Wilson", None, None, None, None, None),
+            ("arxiv/2601.12346", "arxiv", "A different calculation", "Sam Wilson", None, None, None, None, None),
+        ]
+        summary = "An explicit new estimate for the remainder of the series is obtained by integration by parts."
+        conn = Mock()
+        conn.execute.return_value.fetchall.side_effect = [rows, [(row[0], summary) for row in rows[:2]], []]
+        by_id, citations = WG._grouping_inputs(conn)
+        groups, evidence = WG._group_normalized(by_id, citations)
+        self.assertEqual({rid for rid, _ in groups[0].members}, {row[0] for row in rows[:2]})
+        self.assertEqual(evidence[0].detail, "summary match")
 
     def test_person_author_match_handles_variants_and_rejects_common_surname_collision(self) -> None:
         self.assertTrue(W.person_author_match("Lin Hanlin; Zheng Hao", "Hanlin Lin; Hao Zheng"))

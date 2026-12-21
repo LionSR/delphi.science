@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from typing import Any
+from collections import Counter, defaultdict
+from typing import Any, Iterable
 
 import citation_common as CC
 from delphi.works.edges import (
@@ -15,7 +15,7 @@ from delphi.works.edges import (
     _edges_lab_announcements,
     _normalize_live_records,
 )
-from delphi.works.matching import LinkEvidence, WorkGroup
+from delphi.works.matching import LinkEvidence, WorkGroup, norm_summary_prefix
 
 # Deterministic priority for choosing the canonical primary record_id (= work_id) of a work.
 WORK_PRIMARY_PRIORITY: dict[str, int] = {
@@ -128,9 +128,12 @@ def build_work_groups(
     Returns only multi-record works (len(members) >= 2); singleton records resolve via
     coalesce(wr.work_id, r.id) without needing rows in open_index.works/work_records.
     """
-    by_id = _normalize_live_records(records)
-    non_gh_by_slug, gh_by_slug, umbrella_slugs, umbrella_gh_ids, cits_by_citing, cff_companions = (
-        _detect_umbrellas_and_citations(by_id, citations)
+    return _group_normalized(_normalize_live_records(records), citations)
+
+
+def _group_normalized(by_id: dict[str, dict[str, Any]], citations: list[dict[str, Any]]) -> tuple[list[WorkGroup], list[LinkEvidence]]:
+    non_gh_by_slug, gh_by_slug, umbrella_slugs, umbrella_gh_ids, cits_by_citing, cff_companions = _detect_umbrellas_and_citations(
+        by_id, citations
     )
     raw_edges: list[LinkEvidence] = []
 
@@ -148,38 +151,66 @@ def build_work_groups(
 
 
 def fetch_inputs(conn: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Loads candidate live records and eligible indexed citation edges from Postgres."""
+    """Return full candidate metadata and eligible citation edges for library callers."""
+    return list(_candidate_records(conn, full=True)), _citation_rows(conn)
+
+
+def _candidate_records(conn: Any, *, full: bool) -> Iterable[dict[str, Any]]:
+    metadata = ", r.url, left(r.abstract, 240)" if full else ""
     rec_rows = conn.execute(
-        """
-        SELECT id, source, title, authors, to_char(published, 'YYYY-MM-DD') AS published,
-               coalesce(record->>'repo', '') AS repo,
-               coalesce(record->>'url', '') AS url,
-               left(coalesce(record->>'summary', ''), 240) AS summary,
-               coalesce(record->'formalizations', '[]'::jsonb) AS formalizations,
-               coalesce(record->'formalizes', '[]'::jsonb) AS formalizes,
-               coalesce(record->'formalized_by', '[]'::jsonb) AS formalized_by
-        FROM open_index.records
-        WHERE NOT gone AND NOT (record ? 'problem')
+        f"""
+        SELECT r.id, r.source, r.title, r.authors, to_char(r.published, 'YYYY-MM-DD'),
+               f.repo, coalesce(f.formalizations, '[]'::jsonb), coalesce(f.formalizes, '[]'::jsonb),
+               coalesce(f.formalized_by, '[]'::jsonb){metadata}
+        FROM open_index.records r
+        LEFT JOIN open_index.record_resources f ON f.id = r.id
+        WHERE NOT r.gone AND NOT EXISTS (SELECT FROM open_index.record_problems p WHERE p.id = r.id)
           AND (
-            source <> 'arxiv'
-            OR citations_count > 0
-            OR total_citations_count > 0
-            OR coalesce(record->>'repo', '') <> ''
-            OR record ? 'formalized_by'
-            OR record ? 'formalizations'
-            OR published >= '2026-06-01'
+            r.source <> 'arxiv'
+            OR r.citations_count > 0
+            OR r.total_citations_count > 0
+            OR coalesce(f.repo, '') <> ''
+            OR f.formalized_by IS NOT NULL
+            OR f.formalizations IS NOT NULL
+            OR r.published >= '2026-06-01'
           )
-        ORDER BY id
+        ORDER BY r.id
         """
     ).fetchall()
-    records = [
-        {
-            "id": r[0], "source": r[1], "title": r[2], "authors": r[3] or "",
-            "published": r[4] or "", "repo": r[5], "url": r[6], "summary": r[7],
-            "formalizations": r[8], "formalizes": r[9], "formalized_by": r[10],
+    for r in rec_rows:
+        record = {
+            "id": r[0],
+            "source": r[1],
+            "title": r[2],
+            "authors": r[3] or "",
+            "published": r[4] or "",
+            "repo": r[5] or "",
+            "formalizations": r[6],
+            "formalizes": r[7],
+            "formalized_by": r[8],
         }
-        for r in rec_rows
-    ]
+        if full:
+            record.update(url=r[9], summary=r[10])
+        yield record
+
+
+def _grouping_inputs(conn: Any) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    by_id = _normalize_live_records(_candidate_records(conn, full=False))
+    # The title and Palomar rules only read summaries on equal normalized
+    # titles. Fetch their prefixes together instead of transferring every abstract.
+    counts = Counter(rec["nt"] for rec in by_id.values() if rec["nt"])
+    repeated = [rid for rid, rec in by_id.items() if counts[rec["nt"]] > 1]
+    if repeated:
+        for rid, summary in conn.execute(
+            "SELECT id, left(abstract, 240) FROM open_index.records WHERE id = ANY(%s)",
+            [repeated],
+        ).fetchall():
+            by_id[rid]["summary"] = summary or ""
+            by_id[rid]["sum80"] = norm_summary_prefix(summary or "", 80)
+    return by_id, _citation_rows(conn)
+
+
+def _citation_rows(conn: Any) -> list[dict[str, Any]]:
     cit_rows = conn.execute(
         """
         SELECT citing_id, cited_id, relation, same_group, context
@@ -187,14 +218,16 @@ def fetch_inputs(conn: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]
         WHERE eligible AND citing_id IS NOT NULL
         """
     ).fetchall()
-    citations = [
+    return [
         {
-            "citing_id": r[0], "cited_id": r[1], "relation": r[2],
-            "same_group": bool(r[3]), "context": r[4] or "",
+            "citing_id": r[0],
+            "cited_id": r[1],
+            "relation": r[2],
+            "same_group": bool(r[3]),
+            "context": r[4] or "",
         }
         for r in cit_rows
     ]
-    return records, citations
 
 
 def apply_work_groups(conn: Any, groups: list[WorkGroup]) -> dict[str, int]:

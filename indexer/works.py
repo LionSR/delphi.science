@@ -45,6 +45,8 @@ from delphi.works.graph import (  # noqa: E402
     WORK_PRIMARY_PRIORITY,
     _UnionFind,
     _assemble_work_groups,
+    _group_normalized,
+    _grouping_inputs,
     _primary_sort_key,
     _relation_for_member,
     apply_work_groups,
@@ -78,8 +80,11 @@ def main(argv: Iterable[str] | None = None) -> int:
     args = ap.parse_args(list(argv) if argv is not None else None)
 
     conn = store.conn()
-    records, citations = fetch_inputs(conn)
-    groups, evidence = build_work_groups(records, citations)
+    # Read the titles, matching summaries and citation edges from the same import.
+    with conn.transaction():
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        by_id, citations = _grouping_inputs(conn)
+    groups, evidence = _group_normalized(by_id, citations)
 
     if args.dry_run:
         shown = [g for g in groups if not args.rule or args.rule in g.rules]

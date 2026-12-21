@@ -96,7 +96,10 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<dl className="author-metrics" aria-label="Mission summary">
 				<div><dt>Active missions</dt><dd><a href="#missions">{counts.missions.toLocaleString('en')}</a></dd></div>
 				<div><dt>Open tasks</dt><dd><a href="#missions">{counts.open_tasks.toLocaleString('en')}</a></dd></div>
-				<div><dt>Reproductions</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
+				<div><dt>Reports</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
+				{counts.formal > 0 ? (
+					<div><dt>Formal Lean</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'formal', library: '' }, '#reports')}>{counts.formal.toLocaleString('en')}</a></dd></div>
+				) : null}
 				<div><dt>Discrepancies</dt><dd><a href={hrefFor({ outcome: 'discrepancy', verification: 'all', library: '' }, '#reports')}>{counts.discrepancies.toLocaleString('en')}</a></dd></div>
 			</dl>
 
@@ -209,6 +212,9 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 					{(counts.formal > 0 || validVerification === 'formal') ? (
 						<a href={hrefFor({ outcome: 'all', verification: 'formal' }, '#reports')} aria-current={validVerification === 'formal' ? 'page' : undefined}>Formal Lean ({counts.formal})</a>
 					) : null}
+					{(counts.reproductions > counts.formal || validVerification === 'numerical') ? (
+						<a href={hrefFor({ outcome: 'all', verification: 'numerical' }, '#reports')} aria-current={validVerification === 'numerical' ? 'page' : undefined}>Numerical ({Math.max(0, counts.reproductions - counts.formal)})</a>
+					) : null}
 					{library ? <a href={hrefFor({ library: '' }, '#reports')}>Clear filter</a> : null}
 				</nav>
 				{shownRepros.length === 0 ? (
@@ -217,6 +223,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 					<>
 						<ReproductionList
 							rows={shownRepros}
+							showMode={validVerification === 'all' && counts.formal > 0 && counts.reproductions > counts.formal}
 							renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
 							renderSource={(rep) => shortLibraryLink(rep)}
 						/>
@@ -242,6 +249,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 				CLI <code>delphi get missions</code> ·{' '}
 				Search <a href="/?q=is%3Amission"><code>is:mission</code></a>,{' '}
 				<a href="/?q=is%3Areproduced"><code>is:reproduced</code></a>,{' '}
+				<a href="/?q=is%3Aprove2me"><code>is:prove2me</code></a>,{' '}
 				<a href="/?q=is%3Adiscrepancy"><code>is:discrepancy</code></a>,{' '}
 				<a href="/?q=is%3Adisproved"><code>is:disproved</code></a>.
 			</p>

@@ -76,6 +76,7 @@ from citation_common import (
 from external_citations import (
     AI_CITED_SOURCES,
     citing_arxiv_id_from_key,
+    cmd_backfill_formalized_arxiv,
     cmd_index_cited_ai,
     cmd_index_citing_arxiv,
     cmd_sync_openalex,
@@ -1663,11 +1664,21 @@ def parser() -> argparse.ArgumentParser:
     sr.add_argument("--index-targets", action="store_true", help="also promote unindexed arXiv target papers referenced by reproductions")
     sr.add_argument("--dry-run", action="store_true")
 
-    sp = sub.add_parser("sync-prove2me", help="sync public Prove2me Lean 4 formal-verification missions into open_index.reproductions")
+    sp = sub.add_parser("sync-prove2me", help="sync public Prove2Me Lean 4 formal-verification missions into open_index.reproductions")
+    sp.add_argument("--mode", choices=("auto", "public", "api"), default="auto", help="sync source: public web catalog, authenticated API, or both (default: auto)")
+    sp.add_argument("--types", default="ResearchPaper,OpenProblem", help="comma-separated public Prove2Me mission types to scan")
+    sp.add_argument("--workers", type=int, default=6, help="concurrent HTTP workers for public catalog sync")
+    sp.add_argument("--limit-pages", type=int, default=0, help="max catalog pages per mission type (0 = all)")
+    sp.add_argument("--refresh", action="store_true", help="bypass local Prove2Me HTML cache")
     sp.add_argument("--limit", type=int, default=200)
     sp.add_argument("--with-history", action="store_true", help="also fetch milestone edit histories for statement-mismatch notes")
-    sp.add_argument("--index-targets", action="store_true", help="also promote unindexed arXiv target papers referenced by Prove2me missions")
+    sp.add_argument("--index-targets", action="store_true", help="also promote verified unindexed arXiv target papers referenced by Prove2Me missions")
+    sp.add_argument("--backfill-limit", type=int, default=0, help="max unmatched Prove2Me ResearchPaper missions to scan for arXiv backfilling (0 = all)")
     sp.add_argument("--dry-run", action="store_true")
+
+    bf = sub.add_parser("backfill-formalized-arxiv", help="promote unindexed arXiv papers named in formalizes[] (Palomar, Lean repos, Formal Conjectures) and cross-link both directions")
+    bf.add_argument("--limit", type=int, default=500)
+    bf.add_argument("--dry-run", action="store_true")
 
     ic = sub.add_parser("index-citing-arxiv", help="auto-index human arXiv papers (any category) that cite indexed AI/formal/code works")
     ic.add_argument("--sources", default=",".join(AI_CITED_SOURCES))
@@ -1702,6 +1713,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     if args.cmd == "sync-prove2me":
         import prove2me as P
         return P.cmd_sync_prove2me(args)
+    if args.cmd == "backfill-formalized-arxiv":
+        return cmd_backfill_formalized_arxiv(args)
     if args.cmd == "index-citing-arxiv":
         return cmd_index_citing_arxiv(args)
     if args.cmd == "index-cited-ai":

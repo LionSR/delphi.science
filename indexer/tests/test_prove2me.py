@@ -29,6 +29,11 @@ class _FakeResponse:
         return None
 
 
+def _rsc_html(payload: str, extra_html: str = "") -> str:
+    escaped = json.dumps(payload)[1:-1]
+    return f'<html><head><title>Test · Prove2Me</title></head><body>{extra_html}<script>self.__next_f.push([1,"{escaped}"])</script></body></html>'
+
+
 class TestProve2me(unittest.TestCase):
     def test_proved_mission_maps_to_verified_formal_reproduction(self) -> None:
         mission = {
@@ -267,6 +272,358 @@ class TestProve2me(unittest.TestCase):
         sql_blob = "\n".join(sql for sql, _ in cur.calls[2:])
         self.assertIn("UPDATE open_index.records", sql_blob)
         self.assertIn("UPDATE open_index.entries", sql_blob)
+
+    def test_slug_encoding_uuid_mission_url_and_canonical_urls(self) -> None:
+        name = "Gadjev (2026): two-sided estimates for the finite Hardy constant in l_p"
+        slug = P.encode_mission_slug(name)
+        self.assertEqual(slug, "Gadjev_(2026)%3A_two-sided_estimates_for_the_finite_Hardy_constant_in_l~up")
+        self.assertEqual(P.decode_mission_slug(slug), name)
+        self.assertEqual(
+            P._mission_url("0207574b-726e-468d-ab32-e32578652546", name),
+            f"https://prove2.me/missions/{slug}",
+        )
+        self.assertEqual(
+            P.canonical_prove2me_url("https://www.prove2.me/missions/Test_Mission?invite=1#goal"),
+            "https://prove2.me/missions/Test_Mission",
+        )
+        self.assertEqual(P.canonical_prove2me_url("https://example.org/missions/Foo"), "")
+
+    def test_norm_title_handles_latex_backticks_and_greek(self) -> None:
+        self.assertEqual(
+            P.norm_title(r"Sharp even frame potentials\\[2pt]with a prescribed second moment"),
+            "sharp even frame potentials with a prescribed second moment",
+        )
+        self.assertEqual(
+            P.norm_title(r"The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $`\mathrm{Re}(s) > 1/2`$"),
+            P.norm_title(r"The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $\mathrm{Re}(s) > 1/2$"),
+        )
+        self.assertEqual(
+            P.norm_title(r"Exact derandomization of logarithmic space: $\mathsf{L} = \mathsf{RL} = \mathsf{BPL}$"),
+            P.norm_title("Exact derandomization of logarithmic space: L = RL = BPL"),
+        )
+
+    def test_public_catalog_and_detail_parsers(self) -> None:
+        mission = {
+            "id": "0207574b-726e-468d-ab32-e32578652546",
+            "name": "Gadjev (2026): two-sided estimates in l_p",
+            "description": "Formalizes arXiv:2612.13332.",
+            "missionType": "ResearchPaper",
+            "captain": "alice",
+            "completed": True,
+            "theoremCount": 42,
+            "contributorCount": 5,
+            "audited": True,
+        }
+        cat_payload = (
+            '18:["$","$L34","id",{"mission":' + json.dumps(mission, separators=(",", ":")) + '}]\n'
+            '31:["$","span",null,{"children":["Page ",2," of ",10]}]'
+        )
+        extra = '<a href="/missions/Gadjev_(2026)%3A_two-sided_estimates_in_l~up">link</a>'
+        ms, cur, total = P.parse_catalog_page(_rsc_html(cat_payload, extra))
+        self.assertEqual((cur, total, len(ms)), (2, 10, 1))
+        self.assertEqual(ms[0]["url"], "https://prove2.me/missions/Gadjev_(2026)%3A_two-sided_estimates_in_l~up")
+
+        desc = (
+            "## Motivation\n\nFormalizes Theorem 1.2 of https://arxiv.org/abs/2608.06345.\n\n"
+            "## References\n\n- Background https://arxiv.org/abs/1509.07127\n"
+            "- Platform https://arxiv.org/abs/2608.28433\n"
+        )
+        goal_code = "namespace DimFreeShadow\n/-- Theorem 1.2 (arXiv:2608.06345). -/\ntheorem main : True := by sorry\n"
+        det_payload = (
+            f'24:T{len(desc.encode("utf-8")):x},{desc}\n'
+            f'2a:T{len(goal_code.encode("utf-8")):x},{goal_code}\n'
+            '26:["$","section",null,{"children":[["$","div",null,{"children":["Goal"," · ",["$","$L29",null,{"text":"Theorem 1.2 — shadow tomography"}]]}],'
+            '["$","span",null,{"className":"h-mh-status h-mh-status-proved","children":"PROVED"}]]}]'
+        )
+        det = P.parse_mission_detail(_rsc_html(det_payload), "https://prove2.me/missions/Shadow")
+        self.assertEqual(det["outcome"], "proved")
+        self.assertEqual(det["goals"], ["Theorem 1.2 — shadow tomography"])
+        self.assertEqual(det["goal_ids"]["arxivs"], ["2608.06345"])
+        self.assertEqual(det["primary_ids"]["arxivs"], ["2608.06345"])
+        self.assertEqual(det["all_ids"]["arxivs"], ["2608.06345", "1509.07127"])
+
+        thm_payload = '["$","span",null,{"className":"h-pedia-status h-pedia-status-proved","children":"Proved"}]'
+        self.assertEqual(P.parse_theorem_detail(_rsc_html(thm_payload), "https://prove2.me/theorems/t1")["outcome"], "proved")
+
+    def test_verify_match_guards_and_public_report_generation(self) -> None:
+        empty_ids = {"arxivs": [], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
+        # 1. Exact title + author corroboration (e.g. STOC submission without arXiv ID in mission text).
+        ok, reason = P.verify_match(
+            {"id": "m1", "name": "Quantum circuit compilation with constant overhead", "missionType": "ResearchPaper"},
+            {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": empty_ids, "all_ids": empty_ids,
+             "primary_text": "Zhang, Tan, Kothari, Gosset and Gidney (STOC 2027).",
+             "full_text": "Zhang, Tan, Kothari, Gosset and Gidney (STOC 2027)."},
+            {"id": "arxiv/2609.39092", "source": "arxiv", "title": "Quantum circuit compilation with constant overhead",
+             "authors": ["Chenyi Zhang", "Xinyu Tan", "Robin Kothari"]},
+            "exact_title",
+        )
+        self.assertTrue(ok)
+        self.assertTrue(reason.startswith("title+author"))
+
+        # 2. Distinct OpenAI papers (Spherical vs Ising) must NOT cross-match.
+        oai_ids = {**empty_ids, "openai_paths": ["preprints/The-free-energy-of-the-spherical-random-perceptron/paper.pdf"]}
+        ok_ising, _ = P.verify_match(
+            {"id": "m2", "name": "The free energy of the spherical random perceptron", "missionType": "ResearchPaper"},
+            {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": oai_ids, "all_ids": oai_ids,
+             "primary_text": "OpenAI spherical random perceptron.", "full_text": "OpenAI spherical random perceptron."},
+            {"id": "openai-math/The-free-energy-of-the-Ising-random-perceptron", "source": "openai-math",
+             "url": "https://github.com/openai/math/tree/main/preprints/The-free-energy-of-the-Ising-random-perceptron",
+             "title": "The free energy of the Ising random perceptron", "authors": ["OpenAI"]},
+            "token_overlap",
+        )
+        self.assertFalse(ok_ising)
+
+        # 3. OpenAI mission must not match an unrelated non-OpenAI arXiv paper mentioned in References.
+        ok_cat, reason_cat = P.verify_match(
+            {"id": "m3", "name": "Catalan’s constant is irrational — OpenAI Lean", "missionType": "ResearchPaper"},
+            {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": empty_ids,
+             "all_ids": {**empty_ids, "arxivs": ["2609.04176"]}, "primary_text": "OpenAI Lean proof.", "full_text": "Ref: 2609.04176."},
+            {"id": "arxiv/2609.04176", "source": "arxiv", "title": "Catalan's constant is irrational", "authors": ["Jane Doe"]},
+            "qualified_title",
+        )
+        self.assertFalse(ok_cat)
+        self.assertEqual(reason_cat, "openai_mission_non_openai_record")
+
+        # 4. Public proved match produces audited Prove2Me reproduction report and strips ?invite=1 from formalizations.
+        rep = P.public_match_to_reproduction_report(
+            "arxiv/2608.06345",
+            {"id": "u1", "name": "Shadow Tomography", "url": "https://prove2.me/missions/Shadow_Tomography",
+             "audited": True, "theoremCount": 53, "contributorCount": 13, "captain": "Iris Ye"},
+            {"url": "https://prove2.me/missions/Shadow_Tomography", "outcome": "proved",
+             "goal_statuses": ["PROVED"], "goals": ["Theorem 1.2"]},
+        )
+        self.assertEqual(rep["outcome"], "reproduced")
+        self.assertTrue(rep["mark_verified"])
+        self.assertEqual(rep["metrics"]["audited"], True)
+        self.assertEqual(rep["metrics"]["theorems"], 53)
+        self.assertEqual(rep["metrics"]["contributors"], 13)
+        self.assertEqual(rep["metrics"]["captain"], "Iris Ye")
+        self.assertEqual(rep["metrics"]["goal_titles"], ["Theorem 1.2"])
+        self.assertEqual(
+            P.merge_formalizations_list(["https://prove2.me/missions/Shadow_Tomography?invite=1"], "https://prove2.me/missions/Shadow_Tomography"),
+            ["https://prove2.me/missions/Shadow_Tomography"],
+        )
+
+    def test_backfill_preverification_rejects_background_citations(self) -> None:
+        mission = {
+            "id": "m-goldbach",
+            "name": "Every Odd Number Greater Than 1 is the Sum of at Most Five Primes",
+            "missionType": "ResearchPaper",
+            "url": "https://prove2.me/missions/Every_Odd_Number_Greater_Than_1_is_the_Sum_of_at_Most_Five_Primes",
+        }
+        ids = {"arxivs": ["1201.6656", "1312.7748"], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
+        empty_ids = {"arxivs": [], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
+        detail = {
+            "url": mission["url"],
+            "outcome": "proved",
+            "goal_ids": empty_ids,
+            "primary_ids": ids,
+            "all_ids": ids,
+            "primary_text": "Formalizes Terence Tao's 2012 paper (arXiv:1201.6656); Helfgott later proved the ternary Goldbach conjecture (arXiv:1312.7748).",
+            "full_text": "Formalizes Terence Tao's 2012 paper (arXiv:1201.6656); Helfgott later proved the ternary Goldbach conjecture (arXiv:1312.7748).",
+        }
+        tao_rec = {
+            "id": "arxiv/1201.6656",
+            "source": "arxiv",
+            "title": "Every odd number greater than 1 is the sum of at most five primes",
+            "authors": ["Terence Tao"],
+        }
+        helfgott_rec = {
+            "id": "arxiv/1312.7748",
+            "source": "arxiv",
+            "title": "The ternary Goldbach conjecture is true",
+            "authors": ["Harald Andres Helfgott"],
+        }
+        ok_tao, _ = P.verify_match(mission, detail, tao_rec, "detail_arxiv")
+        ok_helf, _ = P.verify_match(mission, detail, helfgott_rec, "detail_arxiv")
+        self.assertTrue(ok_tao)
+        self.assertFalse(ok_helf)
+
+    def test_long_uuid_mission_url_uses_untruncated_name_and_year_guard_blocks_predecessor(self) -> None:
+        long_name = "A" * 160 + " Final Theorem"
+        reports = P.mission_to_reproduction_reports(
+            {
+                "id": "0207574b-726e-468d-ab32-e32578652546",
+                "name": long_name,
+                "status": "Proved",
+                "visibility": "public",
+                "goals": [{"theorem_id": "t1", "status": "Proved"}],
+            },
+            [{"type": "paper", "url": "https://arxiv.org/abs/2608.06345"}],
+            [],
+        )
+        self.assertEqual(len(reports), 1)
+        self.assertNotIn("…", reports[0]["artifact_url"])
+        self.assertNotIn("%E2%80%A6", reports[0]["artifact_url"])
+        self.assertTrue(reports[0]["artifact_url"].endswith("Final_Theorem"))
+        self.assertTrue(reports[0]["metrics"]["mission_name"].endswith("…"))
+
+        empty = {"arxivs": [], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
+        ok, reason = P.verify_match(
+            {"id": "m-jepa", "name": "Platonic Representation Theorem for JEPAs (Balestriero–LeCun 2026)", "missionType": "ResearchPaper"},
+            {
+                "outcome": "proved",
+                "goal_ids": empty,
+                "primary_ids": {**empty, "arxivs": ["2405.07987"]},
+                "all_ids": {**empty, "arxivs": ["2405.07987"]},
+                "primary_text": "Builds on the Platonic Representation Hypothesis (arXiv:2405.07987).",
+                "full_text": "Builds on the Platonic Representation Hypothesis (arXiv:2405.07987).",
+            },
+            {
+                "id": "arxiv/2405.07987",
+                "source": "arxiv",
+                "title": "The Platonic Representation Hypothesis",
+                "authors": ["Minyoung Huh", "Brian Cheung", "Tongzhou Wang", "Phillip Isola"],
+                "published": "2024-05-13",
+            },
+            "detail_arxiv",
+        )
+        self.assertFalse(ok)
+        self.assertTrue(reason.startswith("mission_year_conflict:"))
+
+    def test_select_backfill_batch_advances_across_days_and_skips_freshly_cached_misses(self) -> None:
+        import datetime as dt
+        import tempfile
+
+        missions = [{"id": f"m{i}", "url": f"https://prove2.me/missions/Mission_{i}"} for i in range(10)]
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td)
+            day1 = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 21))
+            day2 = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 22))
+            self.assertEqual(len(day1), 4)
+            self.assertEqual(len(day2), 4)
+            self.assertNotEqual([m["id"] for m in day1], [m["id"] for m in day2])
+
+            (cdir / "mission").mkdir(parents=True, exist_ok=True)
+            for m in missions[:6]:
+                cp = P._mission_detail_cache_path(m["url"], cache_dir=cdir)
+                assert cp is not None
+                cp.write_text("{}")
+            picked = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 21))
+            self.assertEqual(sorted(m["id"] for m in picked), ["m6", "m7", "m8", "m9"])
+
+    def test_prune_stale_prove2me_missions_keeps_emitted_and_skips_empty_or_dry_run(self) -> None:
+        class _FakeResult:
+            def __init__(self, rows: list[tuple[str, str]]) -> None:
+                self._rows = rows
+
+            def fetchall(self) -> list[tuple[str, str]]:
+                return self._rows
+
+        class _FakeCur:
+            def __init__(self) -> None:
+                self.deleted: list[tuple[str, str]] = []
+                self.rowcount = 1
+
+            def __enter__(self) -> _FakeCur:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def execute(self, sql: str, params: list[Any]) -> None:
+                if "DELETE FROM open_index.reproductions" in sql:
+                    self.deleted.append((params[0], params[1]))
+
+        class _FakeConn:
+            def __init__(self) -> None:
+                self.cur = _FakeCur()
+                self.commits = 0
+
+            def execute(self, sql: str) -> _FakeResult:
+                return _FakeResult([
+                    ("arxiv/1", "https://prove2.me/missions/Active"),
+                    ("arxiv/2", "https://prove2.me/missions/Reopened"),
+                ])
+
+            def cursor(self) -> _FakeCur:
+                return self.cur
+
+            def commit(self) -> None:
+                self.commits += 1
+
+        conn = _FakeConn()
+        self.assertEqual(P._prune_stale_prove2me_missions(conn, set(), dry_run=False), 0)
+        self.assertEqual(P._prune_stale_prove2me_missions(conn, {("arxiv/1", "https://prove2.me/missions/Active")}, dry_run=True), 0)
+        pruned = P._prune_stale_prove2me_missions(conn, {("arxiv/1", "https://prove2.me/missions/Active")}, dry_run=False)
+        self.assertEqual(pruned, 1)
+        self.assertEqual(conn.cur.deleted, [("arxiv/2", "https://prove2.me/missions/Reopened")])
+        self.assertEqual(conn.commits, 1)
+
+    def test_backfill_formalized_arxiv_preserves_adapts_relationship_and_same_group(self) -> None:
+        import argparse
+        from unittest import mock
+        import citations as C
+        import external_citations as EXT
+
+        class _Res:
+            def __init__(self, rows: list[Any]) -> None:
+                self._rows = rows
+
+            def fetchall(self) -> list[Any]:
+                return self._rows
+
+        class _Cur:
+            def __init__(self) -> None:
+                self.repro_inserts: list[list[Any]] = []
+                self.record_updates: list[list[Any]] = []
+                self.rowcount = 1
+
+            def __enter__(self) -> _Cur:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def execute(self, sql: str, params: list[Any]) -> None:
+                if "INSERT INTO open_index.reproductions" in sql:
+                    self.repro_inserts.append(list(params))
+                elif "formalized_by" in sql:
+                    self.record_updates.append(list(params))
+
+        class _Conn:
+            def __init__(self) -> None:
+                self.cur = _Cur()
+
+            def execute(self, sql: str, params: Any = None) -> _Res:
+                if "r.record->'formalizes'" in sql:
+                    return _Res([(
+                        "palomar/PAL-1",
+                        "palomar",
+                        "Variant proof",
+                        "https://palomar-registry.org/entries/PAL-1",
+                        True,
+                        "2026-10-01",
+                        [{"identifier": "arXiv:2401.00001", "relationship": "adapts"}],
+                    )])
+                if "SELECT id, title FROM open_index.records" in sql:
+                    return _Res([("arxiv/2401.00001", "Original Paper")])
+                return _Res([])
+
+            def cursor(self) -> _Cur:
+                return self.cur
+
+        class _FakeResolver:
+            def same_group(self, a: str, b: str) -> bool:
+                return a == "palomar/PAL-1" and b == "arxiv/2401.00001"
+
+        conn = _Conn()
+        captured_cits: list[dict[str, Any]] = []
+        with mock.patch.object(EXT.store, "conn", return_value=conn), \
+             mock.patch.object(EXT, "promote_arxiv_targets", return_value=[]), \
+             mock.patch.object(C, "load_resolver", return_value=_FakeResolver()), \
+             mock.patch.object(EXT.CC, "upsert_citations", side_effect=lambda rows, **kw: (captured_cits.extend(rows), len(rows))[1]):
+            rc = EXT.cmd_backfill_formalized_arxiv(argparse.Namespace(limit=10, dry_run=False))
+        self.assertEqual(rc, 0)
+        # Adaptation must NOT mark original record formalized/verified, nor emit outcome='reproduced'/verified=True.
+        self.assertEqual(conn.cur.record_updates[0][:4], [False, False, False, False])
+        self.assertEqual(len(conn.cur.repro_inserts), 1)
+        self.assertEqual(conn.cur.repro_inserts[0][5], "partial")
+        self.assertFalse(conn.cur.repro_inserts[0][7])
+        # Citation edge preserves relation='adapts' and computed same_group=True.
+        self.assertEqual(len(captured_cits), 1)
+        self.assertEqual(captured_cits[0]["relation"], "adapts")
+        self.assertTrue(captured_cits[0]["same_group"])
 
 
 if __name__ == "__main__":

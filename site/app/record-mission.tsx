@@ -33,8 +33,9 @@ function isLinkedFormalization(rep: ReproductionReport): boolean {
 	return formalMetric(rep, 'status') === 'linked';
 }
 
-/** Link text for a formal report's artifact: a Prove2me mission, a Palomar entry, or Lean source files. */
+/** Link text for a formal report's artifact: a Prove2Me theorem/mission, a Palomar entry, or Lean source files. */
 function formalArtifactLabel(rep: ReproductionReport, formal: NonNullable<ReturnType<typeof formalVerificationInfo>>): string {
+	if (rep.artifact_url && /\/theorems\//i.test(rep.artifact_url)) return `${formal.platformLabel} theorem`;
 	if (formal.missionId) return `${formal.platformLabel} mission`;
 	return formalMetric(rep, 'artifact_label') || `${formal.platformLabel} formalization`;
 }
@@ -44,7 +45,8 @@ function outcomeLabel(rep: ReproductionReport): string {
 	if (formal) {
 		if (isFormalDisproof(rep)) return 'disproved';
 		if (isLinkedFormalization(rep)) return 'linked';
-		if (rep.outcome === 'reproduced') return formal.missionId ? 'proved' : 'formalized';
+		if (rep.outcome === 'reproduced') return 'proved';
+		if (rep.outcome === 'partial' && !rep.verified) return 'Lean linked';
 		return rep.outcome;
 	}
 	if (rep.outcome === 'reproduced') return 'full match';
@@ -177,18 +179,30 @@ export function ReproductionList({
 	rows,
 	renderTitle,
 	renderSource,
+	showMode = false,
 }: {
 	rows: ReproductionReport[];
 	renderTitle: (rep: ReproductionReport) => ReactNode;
 	renderSource?: (rep: ReproductionReport) => ReactNode;
+	showMode?: boolean;
 }) {
 	return (
 		<ol className="repro-list">
 			{rows.map((rep) => {
 				const formal = formalVerificationInfo(rep);
-				const scope = compactScope(rep.coverage);
+				const isTheoremUrl = Boolean(rep.artifact_url && /\/theorems\//i.test(rep.artifact_url));
+				const scope = (isTheoremUrl && formal?.missionName) ? formal.missionName : compactScope(rep.coverage);
+				const artifactLinkText = formal
+					? (formal.artifactLabel || `${formal.platformLabel} ${isTheoremUrl ? 'theorem' : 'mission'}`)
+					: 'Benchmark report';
 				const toolchain = formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` · Mathlib ${formal.mathlibRev.slice(0, 7)}` : ''}` : '';
-				const compute = [compactCompute(rep.compute, rep.runtime), toolchain].filter(Boolean).join(' · ');
+				const compute = [
+					compactCompute(rep.compute, rep.runtime),
+					formal?.theorems ? `${formal.theorems.toLocaleString('en')} Lean ${formal.theorems === 1 ? 'theorem' : 'theorems'}` : '',
+					formal?.contributors ? `${formal.contributors.toLocaleString('en')} ${formal.contributors === 1 ? 'contributor' : 'contributors'}` : '',
+					formal?.captain ? `captain: ${formal.captain}` : '',
+					toolchain,
+				].filter(Boolean).join(' · ');
 				const src = renderSource?.(rep);
 				return (
 					<li key={rep.id} className="repro-item">
@@ -198,17 +212,34 @@ export function ReproductionList({
 								{scope ? <span className="repro-scope">{tex(scope)}</span> : null}
 							</span>
 							<span className="repro-badges">
+								{showMode ? <span className="pill muted">{formal ? 'Lean 4' : 'Numerical'}</span> : null}
 								<span className={outcomePillClass(rep)}>{outcomeLabel(rep)}</span>
 								{rep.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
+								{formal?.audited === true ? (
+									<span className="pill" title="Mission goal statements and definitions audited for faithfulness">audited</span>
+								) : formal?.audited === false ? (
+									<span className="pill muted" title="Lean 4 proof compiled; statement faithfulness audit pending">audit pending</span>
+								) : null}
 							</span>
 						</div>
 						{(src || rep.artifact_url || compute) && (
 							<p className="meta">
 								{src}
-								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">{formal ? formalArtifactLabel(rep, formal) : 'Benchmark report'}</a> : null}
+								{rep.artifact_url ? (
+									<a className="external" href={rep.artifact_url} rel="external">
+										{formal ? (formal.artifactLabel || formalArtifactLabel(rep, formal)) : artifactLinkText}
+									</a>
+								) : null}
 								{compute ? <span>{compute}</span> : null}
 							</p>
 						)}
+						{formal?.goalTitles && formal.goalTitles.length > 0 ? (
+							<p className="repro-compute">
+								{formal.goalTitles.length === 1 ? 'Goal: ' : 'Goals: '}
+								{tex(formal.goalTitles.slice(0, 2).join('; '))}
+								{formal.goalTitles.length > 2 ? ` (+${formal.goalTitles.length - 2} more)` : ''}
+							</p>
+						) : null}
 						<FindingsList rep={rep} />
 					</li>
 				);
@@ -371,25 +402,36 @@ export function RecordReproductionsSection({
 	}
 
 	const formalCount = reproductions.filter((r) => Boolean(formalVerificationInfo(r))).length;
+	const allFormal = reproductions.length > 0 && formalCount === reproductions.length;
 	const linkedOnly = reproductions.length > 0 && reproductions.every(isLinkedFormalization);
+	const hasProve2Me = reproductions.some((r) => formalVerificationInfo(r)?.platform === 'prove2me');
 	const reproHeading = linkedOnly
 		? (reproductions.length === 1 ? 'Lean formalization' : `Lean formalizations (${reproductions.length})`)
-		: formalCount === reproductions.length
+		: allFormal
 		? (reproductions.length === 1 ? 'Formal verification' : `Formal verifications (${reproductions.length})`)
 		: formalCount > 0
 			? `Verifications & reproductions (${reproductions.length})`
 			: (reproductions.length === 1 ? 'Reproduction' : `Reproductions (${reproductions.length})`);
 
 	return (
-		<section id="reproductions" className="record-section" aria-label="Reproductions and open follow-up tasks">
+		<section id="reproductions" className="record-section" aria-label={allFormal ? 'Formal verification' : 'Reproductions and open follow-up tasks'}>
 			{reproductions.length > 0 && (
 				<>
 					<div className="author-section-heading">
 						<h2>{reproHeading}</h2>
-						<a href="/missions#reports">All reports</a>
+						<p className="count">
+							{hasProve2Me && (
+								<>
+									<a href="/?q=is%3Aprove2me">All Prove2Me-verified</a>
+									{' · '}
+								</>
+							)}
+							<a href={allFormal ? '/missions?verification=formal#reports' : '/missions#reports'}>All reports</a>
+						</p>
 					</div>
 					<ReproductionList
 						rows={reproductions}
+						showMode={formalCount > 0 && formalCount < reproductions.length}
 						renderTitle={(rep) => shortLibraryLink(rep) ?? 'Community report'}
 					/>
 				</>

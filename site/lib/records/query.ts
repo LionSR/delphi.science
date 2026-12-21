@@ -44,6 +44,7 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a structured numerical reproduction or formal proof report'],
 	discrepancy: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome = 'discrepancy')", 'has a reported numerical or formal discrepancy'],
 	disproved: [`EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND ${FORMAL_DISPROOF_SQL})`, 'has a machine-checked Lean disproof'],
+	prove2me: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.metrics->>'platform' = 'prove2me' AND rep.outcome = 'reproduced')", 'formally proved in Lean 4 on Prove2Me'],
 };
 export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
 export const TIME_SPANS = [

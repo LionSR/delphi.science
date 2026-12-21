@@ -8,9 +8,10 @@ import { QUERY_HELP, search } from './query.ts';
 import { citationsOf, recordCitationFields } from './citations.ts';
 import {
 	claimTaskHref, discrepancyEntries, formatFormalizationLink, formalVerificationInfo, forumClaimsByRecordIds, isFormalDisproof, listMissions,
-	missionIdsIn, missionTasksForRecord, reproductionSummaryByIds, scoreCode, scoreMeaning, summarizeReproductions,
+	missionIdsIn, missionTasksForRecord, reproBadges, reproductionSummaryByIds, scoreCode, scoreMeaning, summarizeReproductions,
 	taskPaperLink,
 } from './missions.ts';
+import { homeMetadata } from './seo.ts';
 import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
 import { check } from '#lib/api/schema.ts';
 import { startTopic } from '#lib/posts/forum.ts';
@@ -435,8 +436,92 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 
 		// formatFormalizationLink gives readable labels for Prove2me, Palomar, Mathlib, and GitHub links.
 		assert.deepEqual(formatFormalizationLink('https://prove2.me/missions/abc-123'), { label: 'Prove2me mission', platform: 'prove2me' });
+		assert.deepEqual(
+			formatFormalizationLink('https://prove2.me/missions/Gadjev_(2026)%3A_two-sided_in_l~up'),
+			{ label: 'Prove2Me: Gadjev (2026): two-sided in l_p', platform: 'prove2me' },
+		);
 		assert.deepEqual(formatFormalizationLink('https://data.palomar-registry.org/entry/1'), { label: 'Palomar', platform: 'palomar' });
 		assert.deepEqual(formatFormalizationLink('https://github.com/leanprover-community/mathlib4/blob/master/Foo.lean'), { label: 'Mathlib', platform: 'mathlib' });
 		assert.deepEqual(formatFormalizationLink('https://github.com/LionSR/gaussianx'), { label: 'LionSR/gaussianx', platform: 'github' });
+
+		// Proved Prove2Me mission: is:prove2me excludes disproved missions, exposes audited/theorem metadata, and builds indexable SEO metadata.
+		const provedId = 'arxiv/2608.06345';
+		assert.equal(await load(db, [{
+			id: provedId,
+			source: 'arxiv',
+			title: 'Dimension-Free Polylogarithmic Quantum Shadow Tomography',
+			authors: ['Hsin-Yuan Huang'],
+			url: 'https://arxiv.org/abs/2608.06345',
+			published: '2026-08-10',
+			category: 'research',
+			formalized: true,
+			verified: true,
+			formalizations: ['https://prove2.me/missions/Dimension-Free_Polylogarithmic_Quantum_Shadow_Tomography'],
+		}]), 1);
+		await db.query(
+			`INSERT INTO open_index.reproductions
+			   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy, compute, runtime, metrics, source_kind, verified)
+			 VALUES ($1, NULL, NULL, 'https://prove2.me/missions/Dimension-Free_Polylogarithmic_Quantum_Shadow_Tomography', 'Main goal proved in Lean 4; audited mission core', 'reproduced', '', '', '', $2::jsonb, 'manifest', true)`,
+			[provedId, JSON.stringify({
+				kind: 'formal',
+				platform: 'prove2me',
+				platform_label: 'Prove2Me',
+				mission_id: '0207574b-726e-468d-ab32-e32578652546',
+				mission_name: 'Dimension-Free Polylogarithmic Quantum Shadow Tomography',
+				mission_url: 'https://prove2.me/missions/Dimension-Free_Polylogarithmic_Quantum_Shadow_Tomography',
+				mission_status: 'Proved',
+				audited: true,
+				theorems: 53,
+				contributors: 13,
+				captain: 'Iris Ye',
+				goal_titles: ['Theorem 1.2 — shadow tomography'],
+				goals: { proved: 1, disproved: 0, open: 0, total: 1 },
+			})],
+		);
+
+		const p2mHits = await search(db, 'is:prove2me');
+		assert.deepEqual(p2mHits.results.map((r) => r.id), [provedId]);
+
+		const provedCits = await citationsOf(db, provedId);
+		const pInfo = formalVerificationInfo(provedCits.reproductions[0]);
+		assert.equal(pInfo?.audited, true);
+		assert.equal(pInfo?.theorems, 53);
+		assert.equal(pInfo?.contributors, 13);
+		assert.equal(pInfo?.captain, 'Iris Ye');
+		assert.deepEqual(pInfo?.goalTitles, ['Theorem 1.2 — shadow tomography']);
+
+		const p2mSeo = homeMetadata({ q: 'is:prove2me' });
+		assert.match(String(p2mSeo.title), /Prove2Me/);
+		assert.equal(p2mSeo.alternates?.canonical, '/?q=is%3Aprove2me');
+		assert.deepEqual(p2mSeo.robots, { index: true, follow: true });
+
+		// Dual-track badges: papers with both numerical reproduction and Lean formal proof display both side-by-side,
+		// while unverified author-linked Lean repos show "Lean · via <repo>" instead of "partial proof".
+		const bothBadges = reproBadges({
+			total: 2, reproduced: 2, partial: 0, discrepancy: 0, failed: 0, verified: 2,
+			libraries: [
+				{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['reproduced'] },
+				{ id: 'prove2me', label: 'Prove2Me', outcomes: ['reproduced'], kind: 'formal' },
+			],
+		});
+		assert.deepEqual(bothBadges.map((b) => b.text), ['reproduced · via gaussianx', 'proved · via Prove2Me']);
+		const unverifiedLean = reproBadges({
+			total: 1, reproduced: 0, partial: 1, discrepancy: 0, failed: 0, verified: 0,
+			libraries: [{ id: 'github', label: 'org/lean-repo', outcomes: ['partial'], kind: 'formal', unverified: true }],
+		});
+		assert.deepEqual(unverifiedLean.map((b) => b.text), ['Lean · via org/lean-repo']);
+
+		// Formal proof + unattributed numerical community discrepancy (library_id & source_record_id both null) keeps both pills.
+		await db.query(
+			`INSERT INTO open_index.reproductions
+			   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy, compute, runtime, metrics, source_kind, verified)
+			 VALUES ($1, NULL, NULL, 'https://example.org/community-check', 'Table 2 mismatch', 'discrepancy', 'Table 2 differs by 15%', '', '', '{}'::jsonb, 'community', false)`,
+			[provedId],
+		);
+		const mixedSum = (await reproductionSummaryByIds(db, [provedId])).get(provedId);
+		assert.ok(mixedSum);
+		const mixedCits = await citationsOf(db, provedId);
+		assert.deepEqual(summarizeReproductions(mixedCits.reproductions), mixedSum);
+		assert.deepEqual(reproBadges(mixedSum).map((b) => b.text), ['discrepancy', 'proved · via Prove2Me']);
 	});
 });

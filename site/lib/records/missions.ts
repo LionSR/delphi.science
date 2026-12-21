@@ -56,6 +56,7 @@ export type ReproductionLibrary = {
 	label: string;
 	outcomes: ReproductionReport['outcome'][];
 	kind?: 'formal' | 'numerical';
+	unverified?: boolean;
 	maxSeverity?: number;
 	maxConfidence?: number;
 };
@@ -69,6 +70,8 @@ export type ReproductionSummary = {
 	verified: number;
 	formalDisproved?: number;
 	unconfirmed?: number;
+	numerical?: Partial<Record<ReproductionReport['outcome'], number>>;
+	numericalUnconfirmed?: number;
 	maxSeverity?: number;
 	maxConfidence?: number;
 	outcomeScores?: Partial<Record<ReproductionReport['outcome'], { severity?: number; confidence?: number }>>;
@@ -78,17 +81,23 @@ export type ReproductionSummary = {
 export type FormalVerificationInfo = {
 	platform: string;
 	platformLabel: string;
+	artifactLabel?: string;
 	missionId?: string;
 	missionName?: string;
 	missionUrl?: string;
 	missionStatus?: string;
+	audited?: boolean;
+	theorems?: number;
+	contributors?: number;
+	captain?: string;
+	goalTitles?: string[];
 	goals?: { proved: number; disproved: number; open: number; total: number };
 	milestones?: { completed: number; disproved: number; total: number };
 	toolchain?: string;
 	mathlibRev?: string;
 };
 
-/** Extracts structured formal-verification metadata (e.g. Prove2me Lean 4 missions) from a report's metrics JSON. */
+/** Extracts structured formal-verification metadata (e.g. Prove2Me Lean 4 missions) from a report's metrics JSON. */
 export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url'>): FormalVerificationInfo | null {
 	const m = rep.metrics as Record<string, unknown> | null | undefined;
 	if (!m || m.kind !== 'formal') return null;
@@ -111,13 +120,24 @@ export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' |
 		disproved: num(m.milestones, 'disproved'),
 		total: num(m.milestones, 'total'),
 	} : undefined;
+	const goalTitles = Array.isArray(m.goal_titles)
+		? m.goal_titles.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim()).slice(0, 5)
+		: [];
+	const theorems = typeof m.theorems === 'number' && Number.isFinite(m.theorems) && m.theorems > 0 ? Math.floor(m.theorems) : undefined;
+	const contributors = typeof m.contributors === 'number' && Number.isFinite(m.contributors) && m.contributors > 0 ? Math.floor(m.contributors) : undefined;
 	return {
 		platform,
 		platformLabel,
+		...(typeof m.artifact_label === 'string' && m.artifact_label.trim() ? { artifactLabel: m.artifact_label.trim() } : {}),
 		...(typeof m.mission_id === 'string' && m.mission_id.trim() ? { missionId: m.mission_id.trim() } : {}),
 		...(typeof m.mission_name === 'string' && m.mission_name.trim() ? { missionName: m.mission_name.trim() } : {}),
 		...(rawUrl ? { missionUrl: rawUrl } : {}),
 		...(typeof m.mission_status === 'string' && m.mission_status.trim() ? { missionStatus: m.mission_status.trim() } : {}),
+		...(typeof m.audited === 'boolean' ? { audited: m.audited } : {}),
+		...(theorems !== undefined ? { theorems } : {}),
+		...(contributors !== undefined ? { contributors } : {}),
+		...(typeof m.captain === 'string' && m.captain.trim() ? { captain: m.captain.trim() } : {}),
+		...(goalTitles.length ? { goalTitles } : {}),
 		...(goalsObj && goalsObj.total > 0 ? { goals: goalsObj } : {}),
 		...(msObj && msObj.total > 0 ? { milestones: msObj } : {}),
 		...(typeof m.toolchain === 'string' && m.toolchain.trim() ? { toolchain: m.toolchain.trim() } : {}),
@@ -278,14 +298,23 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 			const label = x.library_id || x.source_record_id
 				? shortLibraryLabel(x.library_title || x.source_title, lid)
 				: (formal?.platformLabel ?? lid);
-			entry = { id: lid, label, outcomes: [], ...(formal ? { kind: 'formal' } : {}) };
+			entry = { id: lid, label, outcomes: [], ...(formal ? { kind: 'formal' } : {}), ...(!x.verified ? { unverified: true } : {}) };
 			byId.set(lid, entry);
 			libraries.push(entry);
+		} else if (x.verified && entry.unverified) {
+			delete entry.unverified;
 		}
 		if (!entry.outcomes.includes(x.outcome)) entry.outcomes.push(x.outcome);
 		mergeScorePair(entry, severity, confidence);
 	}
 	const formalDisproved = rows.filter((x) => isFormalDisproof(x)).length;
+	const numerical: Partial<Record<ReproductionReport['outcome'], number>> = {};
+	let numericalUnconfirmed = 0;
+	for (const x of rows) {
+		if (formalVerificationInfo(x)) continue;
+		numerical[x.outcome] = (numerical[x.outcome] ?? 0) + 1;
+		if (x.outcome === 'discrepancy' && reproductionPaperStatus(x) === 'unconfirmed') numericalUnconfirmed += 1;
+	}
 	const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
 	for (const [oc, pair] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }]>) {
 		if (pair.maxSeverity !== undefined || pair.maxConfidence !== undefined) {
@@ -304,6 +333,8 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 		verified: rows.filter((x) => x.verified).length,
 		...(formalDisproved > 0 ? { formalDisproved } : {}),
 		...(unconfirmed > 0 ? { unconfirmed } : {}),
+		...(Object.keys(numerical).length ? { numerical } : {}),
+		...(numericalUnconfirmed > 0 ? { numericalUnconfirmed } : {}),
 		...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
 		...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
 		...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),
@@ -323,11 +354,139 @@ export function shortLibraryLabel(title: string | null | undefined, id: string |
 	return fallback;
 }
 
+export type ReproductionBadgePill = { cls: string; text: string; title: string; formal?: boolean };
+
+function matchingLibraries(
+	libs: ReproductionLibrary[],
+	outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed',
+): ReproductionLibrary[] {
+	return libs.filter((lib) => lib.outcomes.includes(outcome));
+}
+
+function viaLabel(matching: ReproductionLibrary[]): string {
+	if (matching.length === 1) return ` · via ${matching[0].label}`;
+	if (matching.length > 1) return ` · via ${matching[0].label} +${matching.length - 1}`;
+	return '';
+}
+
+function formalBadge(repro: ReproductionSummary, formalLibs: ReproductionLibrary[]): ReproductionBadgePill | null {
+	if (!formalLibs.length) return null;
+	const disc = matchingLibraries(formalLibs, 'discrepancy');
+	if (disc.length > 0) {
+		const via = viaLabel(disc);
+		if ((repro.formalDisproved ?? 0) > 0) {
+			return { cls: 'pill warn', text: `disproved${via}`, title: `Formal Lean disproof reported${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+		}
+		return { cls: 'pill warn', text: `formal discrepancy${via}`, title: `Formalization discrepancy reported${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+	}
+	const proved = matchingLibraries(formalLibs, 'reproduced');
+	if (proved.length > 0) {
+		const via = viaLabel(proved);
+		return { cls: 'pill accent', text: `proved${via}`, title: `Formally proved in Lean${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+	}
+	const partial = matchingLibraries(formalLibs, 'partial');
+	if (partial.length > 0) {
+		const via = viaLabel(partial);
+		const allUnverified = partial.every((l) => l.unverified);
+		if (allUnverified) {
+			return { cls: 'pill muted', text: `Lean${via}`, title: `Author-linked Lean formalization (not independently checked)${via ? ` · ${via.slice(3)}` : ''}`, formal: true };
+		}
+		return { cls: 'pill muted', text: `partial proof${via}`, title: `Partial formal verification${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+	}
+	return null;
+}
+
+function numericalBadge(repro: ReproductionSummary, numLibs: ReproductionLibrary[], hasFormal: boolean): ReproductionBadgePill | null {
+	const hasNum = (outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed') => {
+		if (matchingLibraries(numLibs, outcome).length > 0) return true;
+		if (repro.numerical) return (repro.numerical[outcome] ?? 0) > 0;
+		if (hasFormal) return false;
+		return repro[outcome] > 0;
+	};
+	const scoreFor = (outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed') => {
+		const s = repro.outcomeScores?.[outcome];
+		const severity = s?.severity;
+		const confidence = s?.confidence;
+		const code = scoreCode(severity, confidence);
+		return {
+			severity,
+			confidence,
+			suffix: code ? ` · ${code}` : '',
+			meaning: scoreMeaning(severity, confidence),
+		};
+	};
+
+	if (hasNum('discrepancy')) {
+		const via = viaLabel(matchingLibraries(numLibs, 'discrepancy'));
+		const { severity, suffix, meaning } = scoreFor('discrepancy');
+		const highSeverity = (severity ?? 0) >= 4;
+		const numDiscCount = repro.numerical?.discrepancy ?? repro.discrepancy;
+		const numUncCount = repro.numerical ? (repro.numericalUnconfirmed ?? 0) : (repro.unconfirmed ?? 0);
+		const isUnconfirmed = numDiscCount > 0 && numUncCount >= numDiscCount;
+		const cls = highSeverity || !isUnconfirmed ? 'pill warn' : 'pill muted';
+		const label = isUnconfirmed && !highSeverity ? 'unconfirmed' : 'discrepancy';
+		const titleParts = [
+			isUnconfirmed ? 'Unconfirmed numerical comparison' : 'Numerical discrepancy reported',
+			meaning,
+			via ? via.slice(3) : '',
+		].filter(Boolean);
+		return { cls, text: `${label}${suffix}${via}`, title: titleParts.join(' · ') };
+	}
+	if (hasNum('reproduced')) {
+		const via = viaLabel(matchingLibraries(numLibs, 'reproduced'));
+		const { meaning } = scoreFor('reproduced');
+		const titleParts = ['Numerically reproduced', meaning, via ? via.slice(3) : ''].filter(Boolean);
+		return { cls: 'pill accent', text: `reproduced${via}`, title: titleParts.join(' · ') };
+	}
+	if (hasNum('partial')) {
+		const via = viaLabel(matchingLibraries(numLibs, 'partial'));
+		const { severity, suffix, meaning } = scoreFor('partial');
+		const cls = (severity ?? 0) >= 5 ? 'pill warn' : 'pill muted';
+		const titleParts = ['Partial numerical reproduction', meaning, via ? via.slice(3) : ''].filter(Boolean);
+		return { cls, text: `partial${suffix}${via}`, title: titleParts.join(' · ') };
+	}
+	if (hasNum('failed')) {
+		const via = viaLabel(matchingLibraries(numLibs, 'failed'));
+		return { cls: 'pill warn', text: `failed repro${via}`, title: `Failed reproduction attempt${via ? ` (${via.slice(3)})` : ''}` };
+	}
+	return null;
+}
+
+/** Emits unified numerical and/or formal verification pills (side-by-side when a paper has both). */
+export function reproBadges(repro: ReproductionSummary | undefined): ReproductionBadgePill[] {
+	if (!repro) return [];
+	const libs = repro.libraries ?? [];
+	const formalLibs = libs.filter((l) => l.kind === 'formal');
+	const numLibs = libs.filter((l) => l.kind !== 'formal');
+	const out: ReproductionBadgePill[] = [];
+	const fb = formalBadge(repro, formalLibs);
+	const nb = numericalBadge(repro, numLibs, formalLibs.length > 0);
+	if (nb) out.push(nb);
+	if (fb) out.push(fb);
+	return out;
+}
+
 /** Human-readable label for a formalization URL stored in `record.formalizations[]`. */
 export function formatFormalizationLink(rawUrl: string): { label: string; platform?: string } {
 	const url = rawUrl.trim();
-	if (/^https?:\/\/(?:www\.)?prove2\.me\/missions\/[^/?#]+/i.test(url)) {
-		return { label: 'Prove2me mission', platform: 'prove2me' };
+	const p2mMission = url.match(/^https?:\/\/(?:www\.)?prove2\.me\/missions\/([^/?#]+)/i);
+	if (p2mMission) {
+		const slug = p2mMission[1];
+		// Opaque IDs (UUIDs or short hyphenated slugs without Prove2Me's title encoding) keep the compact label.
+		if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug) || !/[_%~]/.test(slug)) {
+			return { label: 'Prove2me mission', platform: 'prove2me' };
+		}
+		let decoded = slug;
+		try {
+			decoded = decodeURIComponent(decoded);
+		} catch {
+			// keep raw slug if percent-encoding is malformed
+		}
+		decoded = decoded.replaceAll('_', ' ').replaceAll('~u', '_').replaceAll('~s', '/').replaceAll('~t', '~');
+		return {
+			label: `Prove2Me: ${decoded.length > 64 ? `${decoded.slice(0, 63).trimEnd()}…` : decoded}`,
+			platform: 'prove2me',
+		};
 	}
 	if (/^https?:\/\/(?:www\.)?prove2\.me\/theorems\/[^/?#]+/i.test(url)) {
 		return { label: 'Prove2me theorem', platform: 'prove2me' };
@@ -423,9 +582,10 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 	if (!ids.length) return map;
 	const { rows } = await db.query<{
 		target_id: string; total: number; reproduced: number; partial: number; discrepancy: number; failed: number; verified: number;
-		formal_disproved: number; unconfirmed: number;
+		formal_disproved: number; unconfirmed: number; numerical_unconfirmed: number;
 		libs: Array<{
 			id: string | null; title: string | null; outcome: ReproductionReport['outcome']; kind: string | null;
+			verified: boolean | null;
 			max_severity: number | null; max_confidence: number | null;
 		}>;
 	}>(
@@ -440,12 +600,17 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		        count(*) FILTER (WHERE rep.outcome = 'discrepancy'
 		                           AND (lower(coalesce(rep.metrics->>'paper_status', '')) = 'unconfirmed'
 		                                OR (CASE WHEN jsonb_typeof(rep.metrics->'tags') = 'array' THEN rep.metrics->'tags' ELSE '[]'::jsonb END) ? 'unconfirmed'))::int AS unconfirmed,
+		        count(*) FILTER (WHERE coalesce(rep.metrics->>'kind', 'numerical') <> 'formal'
+		                           AND rep.outcome = 'discrepancy'
+		                           AND (lower(coalesce(rep.metrics->>'paper_status', '')) = 'unconfirmed'
+		                                OR (CASE WHEN jsonb_typeof(rep.metrics->'tags') = 'array' THEN rep.metrics->'tags' ELSE '[]'::jsonb END) ? 'unconfirmed'))::int AS numerical_unconfirmed,
 		        jsonb_agg(
 		          jsonb_build_object(
 		            'id', coalesce(rep.library_id, rep.source_record_id, nullif(rep.metrics->>'platform', '')),
 		            'title', coalesce(lr.title, nullif(rep.metrics->>'platform_label', ''), nullif(rep.metrics->>'platform', '')),
 		            'outcome', rep.outcome,
 		            'kind', nullif(rep.metrics->>'kind', ''),
+		            'verified', rep.verified,
 		            'max_severity', CASE WHEN coalesce(rep.metrics->>'max_severity', '') ~ '^[1-5]$' THEN (rep.metrics->>'max_severity')::int END,
 		            'max_confidence', CASE WHEN coalesce(rep.metrics->>'max_confidence', '') ~ '^[1-5]$' THEN (rep.metrics->>'max_confidence')::int END
 		          )
@@ -462,6 +627,7 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		const byId = new Map<string, ReproductionLibrary>();
 		const topScore: { maxSeverity?: number; maxConfidence?: number } = {};
 		const byOutcome: Partial<Record<ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }>> = {};
+		const numerical: Partial<Record<ReproductionReport['outcome'], number>> = {};
 		for (const item of Array.isArray(r.libs) ? r.libs : []) {
 			const sev = validLevel(item?.max_severity);
 			const conf = validLevel(item?.max_confidence);
@@ -469,6 +635,9 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 			if (item?.outcome) {
 				const ocScore = byOutcome[item.outcome] ?? (byOutcome[item.outcome] = {});
 				mergeScorePair(ocScore, sev, conf);
+				if (item.kind !== 'formal') {
+					numerical[item.outcome] = (numerical[item.outcome] ?? 0) + 1;
+				}
 			}
 			if (!item?.id) continue;
 			let entry = byId.get(item.id);
@@ -478,9 +647,12 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 					label: shortLibraryLabel(item.title, item.id),
 					outcomes: [],
 					...(item.kind === 'formal' ? { kind: 'formal' } : {}),
+					...(item.verified === false ? { unverified: true } : {}),
 				};
 				byId.set(item.id, entry);
 				libraries.push(entry);
+			} else if (item.verified === true && entry.unverified) {
+				delete entry.unverified;
 			}
 			if (item.outcome && !entry.outcomes.includes(item.outcome)) entry.outcomes.push(item.outcome);
 			mergeScorePair(entry, sev, conf);
@@ -496,11 +668,14 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 			}
 		}
 		const unc = Number(r.unconfirmed ?? 0);
+		const numUnc = Number(r.numerical_unconfirmed ?? 0);
 		map.set(r.target_id, {
 			total: Number(r.total), reproduced: Number(r.reproduced), partial: Number(r.partial),
 			discrepancy: Number(r.discrepancy), failed: Number(r.failed), verified: Number(r.verified),
 			...(formalDisproved > 0 ? { formalDisproved } : {}),
 			...(unc > 0 ? { unconfirmed: unc } : {}),
+			...(Object.keys(numerical).length ? { numerical } : {}),
+			...(numUnc > 0 ? { numericalUnconfirmed: numUnc } : {}),
 			...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
 			...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
 			...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),

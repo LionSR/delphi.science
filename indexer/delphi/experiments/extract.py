@@ -35,11 +35,12 @@ CANDIDATE_ABSTRACT_RE = (
     r".{0,110}(?:trapped[- ]ion|superconducting|rydberg|neutral[- ]atom|optical lattice|photonic|nv[- ]center|nitrogen[- ]vacancy|nmr|ionq)"
 )
 
-# Titles that indicate review/perspective/theory-proposal/comparison papers rather than primary hardware experiments.
+# Titles that indicate review/perspective/comment/theory-proposal/comparison papers rather than primary hardware experiments.
 NON_EXPERIMENTAL_TITLE_RE = re.compile(
+    r"(?:^\s*(?:a\s+)?comment\s+on\b|^\s*reply\s+to\b|^\s*erratum\b|"
     r"\b(?:assessment\s+and\s+proposals?|comparison\s+of\s+[\w\s-]{0,40}protocols?|"
     r"review\s+of|a\s+review\b|roadmap\s+for|perspective\s+on|tutorial\s+on|"
-    r"proposal\s+for|proposals\s+for|blueprints?\s+for|architecture\s+proposal)\b",
+    r"proposal\s+for|proposals\s+for|blueprints?\s+for|architecture\s+proposal)\b)",
     re.I,
 )
 

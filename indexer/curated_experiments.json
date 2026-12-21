@@ -604,6 +604,332 @@
       "scale": { "count": 127, "unit": "qubits" },
       "label": "IBM Eagle (127q)",
       "hardware": "IBM Eagle · 127-qubit heavy-hex superconducting processor"
+    },
+    "arxiv/quant-ph/0308080": {
+      "artifact_url": "https://doi.org/10.1038/nature02008",
+      "venue": "Nature 425, 937 (2003)",
+      "platform": "optical-lattice",
+      "device": "Munich spin-dependent optical lattice",
+      "label": "Munich controlled collisions",
+      "hardware": "Ultracold 87Rb atoms in a spin-dependent optical lattice"
+    },
+    "arxiv/1809.05540": {
+      "artifact_url": "https://doi.org/10.1038/s41586-019-1070-1",
+      "venue": "Nature 568, 207 (2019)",
+      "platform": "neutral-atom",
+      "device": "Harvard Rydberg array",
+      "scale": { "count": 51, "unit": "atoms" },
+      "label": "Harvard Rydberg KZM (51 atoms)",
+      "hardware": "51-atom programmable 1D Rydberg optical-tweezer simulator"
+    },
+    "arxiv/2012.12281": {
+      "artifact_url": "https://doi.org/10.1038/s41586-021-03582-4",
+      "venue": "Nature 595, 227 (2021)",
+      "platform": "neutral-atom",
+      "device": "Harvard Rydberg array",
+      "scale": { "count": 256, "unit": "atoms" },
+      "label": "Harvard Rydberg (256 atoms)",
+      "hardware": "256-atom programmable 2D Rydberg optical-tweezer array"
+    },
+    "arxiv/2202.05847": {
+      "artifact_url": "https://doi.org/10.1038/s41567-022-01741-6",
+      "venue": "Nat. Phys. 18, 1324 (2022)",
+      "platform": "superconducting",
+      "device": "D-Wave Advantage",
+      "scale": { "count": 2000, "unit": "qubits" },
+      "label": "D-Wave coherent annealing (2000q)",
+      "hardware": "Programmable 2000-qubit superconducting flux-qubit quantum annealer"
+    },
+    "arxiv/1605.04570": {
+      "artifact_url": "https://doi.org/10.1038/nature18318",
+      "venue": "Nature 534, 516 (2016)",
+      "platform": "trapped-ion",
+      "device": "Innsbruck ion trap",
+      "scale": { "count": 4, "unit": "qubits" },
+      "label": "Innsbruck LGT (4q)",
+      "hardware": "4-qubit trapped 40Ca+ ion digital quantum simulator"
+    },
+    "arxiv/2107.11387": {
+      "artifact_url": "https://doi.org/10.1038/s41467-022-34279-5",
+      "venue": "Nat. Commun. 13, 6248 (2022)",
+      "platform": "trapped-ion",
+      "device": "UMD / IonQ & IBM devices",
+      "label": "Cross-platform ion/SC",
+      "hardware": "Cross-platform randomized measurements across trapped-ion and superconducting processors"
+    },
+    "arxiv/1512.06860": {
+      "artifact_url": "https://doi.org/10.1103/PhysRevX.6.031007",
+      "venue": "Phys. Rev. X 6, 031007 (2016)",
+      "platform": "superconducting",
+      "device": "UCSB / Google superconducting chip",
+      "scale": { "count": 2, "unit": "qubits" },
+      "label": "Google/UCSB VQE H2",
+      "hardware": "Superconducting transmon qubits simulating molecular hydrogen"
+    },
+    "arxiv/1704.05018": {
+      "artifact_url": "https://doi.org/10.1038/nature23879",
+      "venue": "Nature 549, 242 (2017)",
+      "platform": "superconducting",
+      "device": "IBM superconducting processor",
+      "scale": { "count": 6, "unit": "qubits" },
+      "label": "IBM VQE (6q)",
+      "hardware": "6-qubit superconducting transmon processor (H2, LiH, BeH2)"
+    },
+    "arxiv/2004.04174": {
+      "artifact_url": "https://doi.org/10.1126/science.abb9811",
+      "venue": "Science 369, 1084 (2020)",
+      "platform": "superconducting",
+      "device": "Google Sycamore",
+      "scale": { "count": 12, "unit": "qubits" },
+      "label": "Google Sycamore HF (12q)",
+      "hardware": "Google Sycamore · 12 superconducting qubits simulating H6–H12 chains"
+    },
+    "arxiv/1910.11333": {
+      "artifact_url": "https://doi.org/10.1038/s41586-019-1666-5",
+      "venue": "Nature 574, 505 (2019)",
+      "platform": "superconducting",
+      "device": "Google Sycamore",
+      "scale": { "count": 53, "unit": "qubits" },
+      "label": "Google Sycamore (53q)",
+      "hardware": "Google Sycamore · 53-qubit superconducting processor"
+    },
+    "arxiv/2106.14734": {
+      "artifact_url": "https://doi.org/10.1103/PhysRevLett.127.180501",
+      "venue": "Phys. Rev. Lett. 127, 180501 (2021)",
+      "platform": "superconducting",
+      "device": "USTC Zuchongzhi",
+      "scale": { "count": 56, "unit": "qubits" },
+      "label": "USTC Zuchongzhi (56q)",
+      "hardware": "USTC Zuchongzhi · 56-qubit superconducting processor"
+    },
+    "arxiv/2304.11119": {
+      "artifact_url": "https://doi.org/10.1038/s41586-024-07998-6",
+      "venue": "Nature 634, 328 (2024)",
+      "platform": "superconducting",
+      "device": "Google Sycamore",
+      "scale": { "count": 70, "unit": "qubits" },
+      "label": "Google Sycamore RCS (70q)",
+      "hardware": "Google Sycamore · 70-qubit superconducting processor"
+    },
+    "arxiv/1212.2234": {
+      "artifact_url": "https://doi.org/10.1126/science.1231440",
+      "venue": "Science 339, 794 (2013)",
+      "platform": "photonic",
+      "device": "UQ tunable photonic circuit",
+      "scale": { "count": 3, "unit": "photons" },
+      "label": "UQ photonic BosonSampling",
+      "hardware": "3-photon 6-mode tunable linear-optical interferometer"
+    },
+    "arxiv/1212.2622": {
+      "artifact_url": "https://doi.org/10.1126/science.1231692",
+      "venue": "Science 339, 798 (2013)",
+      "platform": "photonic",
+      "device": "Oxford integrated photonic chip",
+      "scale": { "count": 3, "unit": "photons" },
+      "label": "Oxford photonic chip",
+      "hardware": "Integrated silica-on-silicon waveguide photonic chip (3 photons, 6 modes)"
+    },
+    "arxiv/1212.2240": {
+      "artifact_url": "https://doi.org/10.1038/nphoton.2013.102",
+      "venue": "Nat. Photonics 7, 540 (2013)",
+      "platform": "photonic",
+      "device": "Vienna integrated photonic chip",
+      "scale": { "count": 3, "unit": "photons" },
+      "label": "Vienna photonic BosonSampling",
+      "hardware": "3-photon 5-mode integrated linear-optical interferometer"
+    },
+    "arxiv/1910.09930": {
+      "artifact_url": "https://doi.org/10.1103/PhysRevLett.123.250503",
+      "venue": "Phys. Rev. Lett. 123, 250503 (2019)",
+      "platform": "photonic",
+      "device": "USTC 60-mode interferometer",
+      "scale": { "count": 20, "unit": "photons" },
+      "label": "USTC 20-photon BosonSampling",
+      "hardware": "20-input-photon 60-mode linear-optical interferometer (14 photons detected)"
+    },
+    "doi/10.1103__physrevlett.49.1804": {
+      "artifact_url": "https://doi.org/10.1103/PhysRevLett.49.1804",
+      "venue": "Phys. Rev. Lett. 49, 1804 (1982)",
+      "platform": "photonic",
+      "device": "Orsay fast-switching Bell setup",
+      "label": "Orsay Bell test (Aspect 1982)",
+      "hardware": "Calcium atomic cascade photon pairs with 10 ns acousto-optic analyzer switches"
+    },
+    "arxiv/1508.05949": {
+      "artifact_url": "https://doi.org/10.1038/nature15759",
+      "venue": "Nature 526, 682 (2015)",
+      "platform": "nv-center",
+      "device": "Delft 1.3 km NV link",
+      "label": "Delft NV Bell test (1.3 km)",
+      "hardware": "Entangled diamond NV-center electron spins separated by 1.3 km"
+    },
+    "arxiv/1511.03190": {
+      "artifact_url": "https://doi.org/10.1103/PhysRevLett.115.250401",
+      "venue": "Phys. Rev. Lett. 115, 250401 (2015)",
+      "platform": "photonic",
+      "device": "Vienna loophole-free Bell setup",
+      "label": "Vienna photonic Bell test",
+      "hardware": "High-efficiency superconducting-nanowire entangled photon Bell test"
+    },
+    "arxiv/1511.03189": {
+      "artifact_url": "https://doi.org/10.1103/PhysRevLett.115.250402",
+      "venue": "Phys. Rev. Lett. 115, 250402 (2015)",
+      "platform": "photonic",
+      "device": "NIST loophole-free Bell setup",
+      "label": "NIST photonic Bell test",
+      "hardware": "Entangled photon pairs over 185 m with high-efficiency superconducting detectors"
+    },
+    "doi/10.1038__s41586-023-05885-0": {
+      "artifact_url": "https://doi.org/10.1038/s41586-023-05885-0",
+      "venue": "Nature 617, 265 (2023)",
+      "platform": "superconducting",
+      "device": "ETH 30 m cryogenic link",
+      "label": "ETH superconducting Bell test",
+      "hardware": "Superconducting qubits linked by a 30 m cryogenic microwave waveguide"
+    },
+    "doi/10.1038__37539": {
+      "artifact_url": "https://doi.org/10.1038/37539",
+      "venue": "Nature 390, 575 (1997)",
+      "platform": "photonic",
+      "device": "Innsbruck photonic teleportation",
+      "label": "Innsbruck photonic teleportation",
+      "hardware": "Parametric down-conversion entangled photon polarization teleportation setup"
+    },
+    "doi/10.1038__nature02570": {
+      "artifact_url": "https://doi.org/10.1038/nature02570",
+      "venue": "Nature 429, 734 (2004)",
+      "platform": "trapped-ion",
+      "device": "Innsbruck 40Ca+ ion trap",
+      "scale": { "count": 3, "unit": "ions" },
+      "label": "Innsbruck ion teleportation",
+      "hardware": "Three trapped 40Ca+ ions performing deterministic quantum teleportation"
+    },
+    "doi/10.1038__nature02608": {
+      "artifact_url": "https://doi.org/10.1038/nature02608",
+      "venue": "Nature 429, 737 (2004)",
+      "platform": "trapped-ion",
+      "device": "NIST 9Be+ ion trap",
+      "scale": { "count": 3, "unit": "ions" },
+      "label": "NIST ion teleportation",
+      "hardware": "Three trapped 9Be+ ions with real-time conditional state reconstruction"
+    },
+    "arxiv/1707.00934": {
+      "artifact_url": "https://doi.org/10.1038/nature23675",
+      "venue": "Nature 549, 70 (2017)",
+      "platform": "photonic",
+      "device": "Micius quantum satellite",
+      "label": "Micius satellite teleportation",
+      "hardware": "Ground-to-satellite photonic quantum teleportation over up to 1,400 km"
+    },
+    "doi/10.1038__s41586-020-2401-y": {
+      "artifact_url": "https://doi.org/10.1038/s41586-020-2401-y",
+      "venue": "Nature 582, 501 (2020)",
+      "platform": "photonic",
+      "device": "Micius quantum satellite",
+      "label": "Micius E91 QKD (1,120 km)",
+      "hardware": "Satellite-distributed entangled photon pairs between ground stations 1,120 km apart"
+    },
+    "arxiv/2112.03708": {
+      "artifact_url": "https://doi.org/10.1038/s41586-022-04566-8",
+      "venue": "Nature 605, 669 (2022)",
+      "platform": "superconducting",
+      "device": "ETH 17-qubit surface code",
+      "scale": { "count": 17, "unit": "qubits" },
+      "label": "ETH surface code (17q)",
+      "hardware": "17-qubit superconducting processor running repeated distance-3 surface-code cycles"
+    },
+    "arxiv/2207.06431": {
+      "artifact_url": "https://doi.org/10.1038/s41586-022-05434-1",
+      "venue": "Nature 614, 678 (2023)",
+      "platform": "superconducting",
+      "device": "Google Sycamore",
+      "scale": { "count": 49, "unit": "qubits" },
+      "label": "Google Sycamore QEC (49q)",
+      "hardware": "49-qubit superconducting processor scaling from distance-3 to distance-5 surface code"
+    },
+    "arxiv/2107.07505": {
+      "artifact_url": "https://doi.org/10.1103/PhysRevX.11.041058",
+      "venue": "Phys. Rev. X 11, 041058 (2021)",
+      "platform": "trapped-ion",
+      "device": "Quantinuum H1",
+      "scale": { "count": 10, "unit": "qubits" },
+      "label": "Quantinuum H1 color code",
+      "hardware": "10-qubit QCCD trapped-ion processor running real-time [[7,1,3]] color-code QEC"
+    },
+    "arxiv/2111.12654": {
+      "artifact_url": "https://doi.org/10.1038/s41586-022-04721-1",
+      "venue": "Nature 605, 675 (2022)",
+      "platform": "trapped-ion",
+      "device": "Innsbruck 16-ion processor",
+      "scale": { "count": 16, "unit": "qubits" },
+      "label": "Innsbruck FT universal gates (16q)",
+      "hardware": "16-qubit trapped-ion quantum processor implementing fault-tolerant universal color-code gates"
+    },
+    "arxiv/2412.15165": {
+      "artifact_url": "https://doi.org/10.1038/s41586-025-09367-3",
+      "venue": "Nature 645, 620 (2025)",
+      "platform": "neutral-atom",
+      "device": "QuEra / Harvard neutral-atom array",
+      "label": "QuEra magic-state distillation",
+      "hardware": "Neutral-atom quantum computer performing logical 5-to-1 magic-state distillation"
+    },
+    "arxiv/1501.05661": {
+      "artifact_url": "https://doi.org/10.1126/science.aaa7432",
+      "venue": "Science 349, 842 (2015)",
+      "platform": "optical-lattice",
+      "device": "Munich Aubry–André lattice",
+      "label": "Munich 1D MBL lattice",
+      "hardware": "Interacting ultracold 40K fermions in a 1D quasi-random optical lattice"
+    },
+    "arxiv/1604.04178": {
+      "artifact_url": "https://doi.org/10.1126/science.aaf8834",
+      "venue": "Science 352, 1547 (2016)",
+      "platform": "optical-lattice",
+      "device": "Munich 2D disordered lattice",
+      "label": "Munich 2D MBL lattice",
+      "hardware": "Interacting ultracold 87Rb bosons in a 2D optical lattice with programmable disorder"
+    },
+    "arxiv/1508.07026": {
+      "artifact_url": "https://doi.org/10.1038/nphys3783",
+      "venue": "Nat. Phys. 12, 907 (2016)",
+      "platform": "trapped-ion",
+      "device": "UMD 10-ion MBL chain",
+      "scale": { "count": 10, "unit": "ions" },
+      "label": "UMD trapped-ion MBL (10 ions)",
+      "hardware": "10-ion trapped 171Yb+ Ising chain with programmable random site disorder"
+    },
+    "arxiv/2103.10421": {
+      "artifact_url": "https://doi.org/10.1038/s41586-022-04688-z",
+      "venue": "Nature 606, 484 (2022)",
+      "platform": "optical-lattice",
+      "device": "Munich Fermi–Hubbard microscope",
+      "label": "Munich Haldane SPT ladder",
+      "hardware": "Ultracold 6Li fermions in optical-lattice ladders with spin- and density-resolved imaging"
+    },
+    "arxiv/0712.1853": {
+      "artifact_url": "https://doi.org/10.1126/science.1150841",
+      "venue": "Science 319, 295 (2008)",
+      "platform": "optical-lattice",
+      "device": "Munich double-well optical lattice",
+      "label": "Munich superexchange lattice",
+      "hardware": "Ultracold 87Rb atoms in a spin-dependent double-well optical lattice"
+    },
+    "arxiv/1212.2634": {
+      "artifact_url": "https://doi.org/10.1126/science.1236362",
+      "venue": "Science 340, 1307 (2013)",
+      "platform": "optical-lattice",
+      "device": "ETH dimerized optical lattice",
+      "label": "ETH quantum magnetism",
+      "hardware": "Ultracold fermionic 40K atoms in a tunable dimerized optical lattice"
+    },
+    "arxiv/1612.08000": {
+      "artifact_url": "https://doi.org/10.1038/nphys4244",
+      "venue": "Nat. Phys. 13, 1158 (2017)",
+      "platform": "trapped-ion",
+      "device": "Innsbruck 14-ion simulator",
+      "scale": { "count": 14, "unit": "ions" },
+      "label": "Innsbruck MPS tomography (14q)",
+      "hardware": "Up to 14 trapped 40Ca+ ion qubits reconstructed via matrix-product-state tomography"
     }
   },
   "links": [
@@ -1279,6 +1605,358 @@
       "scope": "subroutine",
       "outcome": "reproduced",
       "coverage": "Uses sparse Pauli–Lindblad layer noise learning to perform precise noise amplification and zero-noise extrapolation across 127 superconducting qubits"
+    },
+    {
+      "experiment": "arxiv/quant-ph/0308080",
+      "target_id": "arxiv/quant-ph/9810087",
+      "system": "Spin-dependent optical-lattice cluster entanglement",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Implements state-dependent optical-lattice transport and controlled cold collisions between neighboring ultracold atoms to generate multiparticle entanglement"
+    },
+    {
+      "experiment": "arxiv/1809.05540",
+      "target_id": "arxiv/cond-mat/0503511",
+      "system": "51-atom Rydberg quantum Kibble–Zurek scaling",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Verifies quantum Kibble–Zurek critical scaling of correlation lengths across Z2, Z3, and Z4 phase transitions in a 51-atom Rydberg simulator"
+    },
+    {
+      "experiment": "arxiv/1809.05540",
+      "target_id": "arxiv/cond-mat/0509490",
+      "system": "1D Rydberg Ising quench dynamics",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Measures universal power-law defect scaling predicted for linear sweeps across the 1D quantum Ising transition in a 51-atom Rydberg chain"
+    },
+    {
+      "experiment": "arxiv/2202.05847",
+      "target_id": "arxiv/cond-mat/0503511",
+      "system": "2000-qubit coherent Ising Kibble–Zurek quench",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Observes coherent quantum Kibble–Zurek defect-density scaling across nanosecond quenches on a 2000-qubit superconducting transverse-field Ising chain"
+    },
+    {
+      "experiment": "arxiv/2202.05847",
+      "target_id": "arxiv/cond-mat/0509490",
+      "system": "2000-qubit 1D quantum Ising chain",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Reproduces exact free-fermion Kibble–Zurek kink statistics and correlations of the 1D quantum Ising model on a 2000-qubit superconducting annealer"
+    },
+    {
+      "experiment": "arxiv/1605.04570",
+      "target_id": "arxiv/1306.2162",
+      "system": "4-qubit 1D lattice Schwinger model",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates digital trapped-ion quantum simulation of real-time electron-positron pair creation and entanglement dynamics in the lattice Schwinger model"
+    },
+    {
+      "experiment": "arxiv/2107.11387",
+      "target_id": "arxiv/1909.01282",
+      "system": "Cross-platform randomized-measurement verification",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Implements randomized-measurement cross-platform fidelity estimation comparing quantum states prepared independently on trapped-ion and superconducting devices"
+    },
+    {
+      "experiment": "arxiv/1512.06860",
+      "target_id": "arxiv/1304.3061",
+      "system": "Molecular hydrogen (H2) VQE",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Computes the dissociation energy curve of molecular hydrogen via VQE on superconducting qubits and demonstrates resilience to systematic control errors"
+    },
+    {
+      "experiment": "arxiv/1512.06860",
+      "target_id": "arxiv/quant-ph/0003137",
+      "system": "Bravyi–Kitaev encoded H2 Hamiltonian",
+      "scope": "subroutine",
+      "outcome": "reproduced",
+      "coverage": "Uses the Bravyi–Kitaev fermion-to-qubit transformation to compress the H2 molecular Hamiltonian onto two superconducting qubits"
+    },
+    {
+      "experiment": "arxiv/1704.05018",
+      "target_id": "arxiv/1304.3061",
+      "system": "H2, LiH, and BeH2 hardware-efficient VQE",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Implements a hardware-efficient variational quantum eigensolver on up to 6 superconducting qubits for small molecules and a Heisenberg spin model"
+    },
+    {
+      "experiment": "arxiv/1704.05018",
+      "target_id": "arxiv/quant-ph/0003137",
+      "system": "Parity/Bravyi–Kitaev molecular Hamiltonians",
+      "scope": "subroutine",
+      "outcome": "reproduced",
+      "coverage": "Uses Bravyi–Kitaev and parity fermion-to-qubit mappings to reduce qubit counts for LiH and BeH2 ground-state simulations on superconducting hardware"
+    },
+    {
+      "experiment": "arxiv/2004.04174",
+      "target_id": "arxiv/1304.3061",
+      "system": "12-qubit Hartree–Fock VQE (H6–H12, diazene)",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Executes variational Hartree–Fock electronic-structure optimization across up to 12 superconducting qubits on Google Sycamore"
+    },
+    {
+      "experiment": "arxiv/1910.11333",
+      "target_id": "arxiv/1608.00263",
+      "system": "53-qubit random circuit sampling (XEB)",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Executes 53-qubit random quantum circuits on Google Sycamore and certifies beyond-classical sampling fidelity via linear cross-entropy benchmarking (XEB)"
+    },
+    {
+      "experiment": "arxiv/2106.14734",
+      "target_id": "arxiv/1608.00263",
+      "system": "56-qubit random circuit sampling (XEB)",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates 56-qubit 20-cycle random circuit sampling on USTC Zuchongzhi verified with linear cross-entropy benchmarking"
+    },
+    {
+      "experiment": "arxiv/2304.11119",
+      "target_id": "arxiv/1608.00263",
+      "system": "70-qubit RCS noise-induced phase transition",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Maps the competition between entanglement growth and decoherence in random circuit sampling on up to 70 superconducting qubits via XEB"
+    },
+    {
+      "experiment": "arxiv/1212.2234",
+      "target_id": "arxiv/1011.3245",
+      "system": "3-photon 6-mode BosonSampling",
+      "scope": "proof-of-principle",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates 3-photon BosonSampling in a tunable linear-optical circuit and validates output distributions against matrix permanents"
+    },
+    {
+      "experiment": "arxiv/1212.2622",
+      "target_id": "arxiv/1011.3245",
+      "system": "Integrated photonic-chip BosonSampling",
+      "scope": "proof-of-principle",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates 3-photon BosonSampling on an integrated 6-mode silica-on-silicon photonic chip"
+    },
+    {
+      "experiment": "arxiv/1212.2240",
+      "target_id": "arxiv/1011.3245",
+      "system": "5-mode integrated BosonSampling",
+      "scope": "proof-of-principle",
+      "outcome": "reproduced",
+      "coverage": "Realizes 3-photon BosonSampling in an integrated 5-mode photonic interferometer with statistical verification against distinguishable bosons"
+    },
+    {
+      "experiment": "arxiv/1910.09930",
+      "target_id": "arxiv/1011.3245",
+      "system": "20-photon 60-mode BosonSampling",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Scales single-photon BosonSampling to 20 quantum-dot input photons in a 60-mode interferometer spanning a 10^14-dimensional Hilbert space"
+    },
+    {
+      "experiment": "doi/10.1103__physrevlett.49.1804",
+      "target_id": "doi/10.1103__physicsphysiquefizika.1.195",
+      "system": "Time-varying analyzer Bell test",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Violates Bell's inequality by 5 standard deviations while switching optical analyzer orientations faster than the light-travel time between stations"
+    },
+    {
+      "experiment": "doi/10.1103__physrevlett.49.1804",
+      "target_id": "doi/10.1103__physrevlett.23.880",
+      "system": "Time-varying CHSH Bell test",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Tests the CHSH form of Bell's inequality with fast acousto-optic switches closing the static locality loophole"
+    },
+    {
+      "experiment": "arxiv/1508.05949",
+      "target_id": "doi/10.1103__physrevlett.23.880",
+      "system": "1.3 km loophole-free NV-spin CHSH test",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Achieves the first simultaneous locality- and detection-loophole-free violation of the CHSH Bell inequality (S = 2.42) using entangled diamond NV spins 1.3 km apart"
+    },
+    {
+      "experiment": "arxiv/1511.03190",
+      "target_id": "doi/10.1103__physicsphysiquefizika.1.195",
+      "system": "Loophole-free photonic Bell test (Vienna)",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Performs a loophole-free violation of Bell's inequality (p = 3.7e-31) with entangled photons, fast random setting choices, and high-efficiency superconducting detectors"
+    },
+    {
+      "experiment": "arxiv/1511.03189",
+      "target_id": "doi/10.1103__physicsphysiquefizika.1.195",
+      "system": "Loophole-free photonic Bell test (NIST)",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Closes locality, detection, and freedom-of-choice loopholes simultaneously in a photonic Bell test over 185 m (p = 2.3e-7)"
+    },
+    {
+      "experiment": "doi/10.1038__s41586-023-05885-0",
+      "target_id": "doi/10.1103__physrevlett.23.880",
+      "system": "30 m cryogenic superconducting CHSH test",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates a loophole-free violation of the CHSH Bell inequality (S = 2.0747, >22 sigma) between two superconducting circuits linked by a 30 m cryogenic waveguide"
+    },
+    {
+      "experiment": "doi/10.1038__37539",
+      "target_id": "doi/10.1103__physrevlett.70.1895",
+      "system": "Single-photon polarization teleportation",
+      "scope": "proof-of-principle",
+      "outcome": "reproduced",
+      "coverage": "Performs the first experimental quantum teleportation of an unknown single-photon polarization state via Bell-state projection and EPR photon pairs"
+    },
+    {
+      "experiment": "doi/10.1038__nature02570",
+      "target_id": "doi/10.1103__physrevlett.70.1895",
+      "system": "Deterministic trapped-ion teleportation",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Achieves deterministic, unconditional quantum teleportation of atomic qubit states between trapped 40Ca+ ions with 75% fidelity"
+    },
+    {
+      "experiment": "doi/10.1038__nature02608",
+      "target_id": "doi/10.1103__physrevlett.70.1895",
+      "system": "Deterministic 9Be+ ion teleportation",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates deterministic quantum teleportation with real-time classical feedforward and state reconstruction on three trapped 9Be+ ions (78% fidelity)"
+    },
+    {
+      "experiment": "arxiv/1707.00934",
+      "target_id": "doi/10.1103__physrevlett.70.1895",
+      "system": "1,400 km ground-to-satellite teleportation",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Teleports independent single-photon qubits from a Tibetan ground station to the Micius low-Earth-orbit satellite across distances up to 1,400 km"
+    },
+    {
+      "experiment": "doi/10.1038__s41586-020-2401-y",
+      "target_id": "doi/10.1103__physrevlett.67.661",
+      "system": "1,120 km satellite E91 QKD",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Realizes Ekert's entanglement-based quantum key distribution (E91) without trusted relays between ground stations separated by 1,120 km via the Micius satellite"
+    },
+    {
+      "experiment": "arxiv/2112.03708",
+      "target_id": "arxiv/1208.0928",
+      "system": "17-qubit distance-3 surface code",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates repeated multi-round stabilizer measurement and real-time error decoding on a 17-qubit distance-3 superconducting surface code"
+    },
+    {
+      "experiment": "arxiv/2207.06431",
+      "target_id": "arxiv/1208.0928",
+      "system": "Distance-5 vs distance-3 surface code",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates logical error suppression when scaling a superconducting surface code from distance-3 (17 qubits) to distance-5 (49 qubits)"
+    },
+    {
+      "experiment": "arxiv/2107.07505",
+      "target_id": "arxiv/quant-ph/0605138",
+      "system": "Real-time [[7,1,3]] color-code QEC",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates multiple rounds of fault-tolerant syndrome extraction and real-time conditional error correction on the [[7,1,3]] color code"
+    },
+    {
+      "experiment": "arxiv/2111.12654",
+      "target_id": "arxiv/quant-ph/0605138",
+      "system": "Fault-tolerant universal color-code gates",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates a universal fault-tolerant gate set (transversal Clifford gates plus fault-tolerant magic-state T gate) on two [[7,1,3]] color-code logical qubits"
+    },
+    {
+      "experiment": "arxiv/2412.15165",
+      "target_id": "arxiv/quant-ph/0403025",
+      "system": "Logical 5-to-1 magic-state distillation",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Demonstrates magic-state distillation entirely at the logical level across distance-3 and distance-5 color codes on a neutral-atom quantum computer"
+    },
+    {
+      "experiment": "arxiv/1501.05661",
+      "target_id": "arxiv/cond-mat/0506617",
+      "system": "1D quasi-random Fermi–Hubbard MBL",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Observes persistent charge-density-wave imbalance breaking ergodicity in interacting ultracold fermions in a 1D quasi-random optical lattice"
+    },
+    {
+      "experiment": "arxiv/1604.04178",
+      "target_id": "arxiv/cond-mat/0506617",
+      "system": "2D disordered Bose–Hubbard MBL",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Observes localization of an interacting 2D bosonic quantum gas in a disordered optical lattice with single-atom resolution"
+    },
+    {
+      "experiment": "arxiv/1508.07026",
+      "target_id": "arxiv/cond-mat/0506617",
+      "system": "10-ion disordered Ising MBL chain",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Observes many-body localization and logarithmic entanglement-proxy growth in a 10-ion trapped-ion spin chain with programmable random disorder"
+    },
+    {
+      "experiment": "arxiv/2103.10421",
+      "target_id": "doi/10.1103__physrevlett.50.1153",
+      "system": "Fermi–Hubbard ladder Haldane SPT phase",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Measures non-local spin string order and protected spin-1/2 edge states of the symmetry-protected topological Haldane phase in optical-lattice ladders"
+    },
+    {
+      "experiment": "arxiv/2103.10421",
+      "target_id": "doi/10.1103__physrevlett.59.799",
+      "system": "Spin-1 valence-bond-solid string order",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Directly images non-local string order parameters and fractionalized edge excitations characteristic of the AKLT valence-bond-solid state"
+    },
+    {
+      "experiment": "arxiv/0712.1853",
+      "target_id": "arxiv/cond-mat/0210564",
+      "system": "Optical-lattice bosonic superexchange",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Time-resolves coherent second-order superexchange spin oscillations and demonstrates tunable ferromagnetic and antiferromagnetic couplings in an optical lattice"
+    },
+    {
+      "experiment": "arxiv/1212.2634",
+      "target_id": "arxiv/cond-mat/0210564",
+      "system": "Dimerized optical-lattice antiferromagnetism",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Observes short-range antiferromagnetic singlet-triplet spin correlations driven by superexchange in ultracold fermions in a tunable optical lattice"
+    },
+    {
+      "experiment": "arxiv/2012.12281",
+      "target_id": "arxiv/quant-ph/0011028",
+      "system": "256-atom 2D Rydberg quantum phases",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Uses programmable Rydberg dipole blockade across 256 neutral atoms in a 2D square lattice to map checkerboard, striated, and star quantum phases"
+    },
+    {
+      "experiment": "arxiv/1612.08000",
+      "target_id": "arxiv/1101.4366",
+      "system": "14-ion matrix-product-state tomography",
+      "scope": "full",
+      "outcome": "reproduced",
+      "coverage": "Implements polynomial-scaling matrix-product-state tomography to reconstruct entangled 14-qubit trapped-ion many-body states from local measurements"
     }
   ]
 }

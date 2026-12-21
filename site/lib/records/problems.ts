@@ -40,7 +40,7 @@ export const PROBLEM_SECTIONS: readonly ProblemSectionDef[] = [
 		title: 'Recently solved problems',
 		query: 'is:problem is:solved',
 		sort: 'newest',
-		description: 'Problems settled at their upstream catalog or by an accepted answer in Delphi’s forum.',
+		description: 'Problems settled in their original catalog or by an accepted answer in Delphi’s forum.',
 	},
 ];
 
@@ -106,7 +106,7 @@ export function problemsJsonLd(data: ProblemsHubData) {
 		id: `${SITE}/problems#collection`,
 		additionalType: 'https://schema.org/DataCatalog',
 		name: `Open math and physics problems · ${NAME}`,
-		description: `Open and solved problems across ${data.catalogs.length || 10} mathematics, quantum physics, and Lean formalization catalogs on ${NAME}.`,
+		description: `Open and solved problems across mathematics, quantum physics, and Lean formalization catalogs on ${NAME}.`,
 		path: '/problems',
 		items: [...unique.values()].map((r) => ({ name: r.title, path: recordPath(r.id) })),
 	});

@@ -401,7 +401,7 @@ export function organizationProfileJsonLd(profile: Pick<AuthorProfile, 'key' | '
 
 export const authorDirectoryJsonLd = (profiles: { key: string; name: string }[]): JsonLd => collectionPageJsonLd({
 	name: `Authors cited by AI research · ${NAME}`,
-	description: `People and organizations cited by indexed AI research on ${NAME}.`,
+	description: `People and organizations cited by AI research on ${NAME}.`,
 	path: '/authors',
 	items: profiles.map((p) => ({ name: p.name, path: authorPath(p.key) })),
 });
@@ -412,13 +412,13 @@ export const missionsJsonLd = (data: {
 	counts: { missions: number; open_tasks: number; reproductions: number; discrepancies: number; formal?: number; disproved?: number };
 }): JsonLd => collectionPageJsonLd({
 	id: `${SITE}/missions#collection`,
-	name: `Missions & reproductions · ${NAME}`,
+	name: `Missions and reproductions · ${NAME}`,
 	description: `Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.`,
 	path: '/missions',
 	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: recordPath(m.id) })),
 	hasPart: {
 		'@type': 'Dataset',
-		name: `${NAME} Reproduction & Verification Reports`,
+		name: `${NAME} Reproduction and Verification Reports`,
 		description: `${data.counts.reproductions} numerical reproduction and formal verification reports including ${data.counts.discrepancies} reported discrepancies.`,
 		url: `${SITE}/missions#reports`,
 		isAccessibleForFree: true,

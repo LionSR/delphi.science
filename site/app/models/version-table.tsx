@@ -8,7 +8,7 @@ import styles from './version-table.module.css';
 type Props = {
 	versions: VersionUsage[];
 	covered: number;
-	unit: 'records' | 'citations';
+	unit: 'works' | 'citations';
 	prefix?: string;
 	trendBase?: string;
 };
@@ -39,7 +39,7 @@ export function VersionTable({ versions, covered, unit, prefix, trendBase }: Pro
 		<div className={styles.figure}>
 			<VersionRows rows={rows} covered={covered} unit={unit} registries={ordered} months={months} trendBase={trendBase} />
 			<p>
-				Shares overlap when records name several versions.
+				Shares overlap when works name several versions.
 				{trendBase && last && <> Select a chart to see its history.</>}
 				{last && (
 					<>
@@ -64,7 +64,7 @@ export function CitingModels({ versions, covered, total }: { versions: VersionUs
 				</span>
 			</summary>
 			<p id="citing-models">
-				Shares use the {count(covered, 'citation')} from records naming a model version. A work citing two of this author’s
+				Shares use the {count(covered, 'citation')} from works naming a model version. A work citing two of this author’s
 				papers contributes two citations.
 			</p>
 			<VersionTable unit="citations" covered={covered} versions={versions} />

@@ -2,7 +2,7 @@ import { ImageResponse } from 'next/og';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
 import { NAME } from '#lib/view.ts';
 
-export const alt = `${NAME} — AI & human–AI paper discovery`;
+export const alt = `${NAME} · Open research index`;
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 
@@ -20,10 +20,10 @@ export default function OpenGraphImage() {
 
 				<div style={{ display: 'flex', flexDirection: 'column', gap: 22, maxWidth: 1020 }}>
 					<div style={{ fontSize: 56, fontWeight: 700, lineHeight: 1.14, letterSpacing: '-0.025em', color: OG_COLORS.ink }}>
-						AI &amp; human–AI research papers, formal proofs, and technical responses.
+						AI and human–AI papers, formal proofs, and technical responses.
 					</div>
 					<div style={{ fontSize: 26, lineHeight: 1.45, color: OG_COLORS.muted }}>
-						Search preprints, Lean formalizations, open math &amp; physics problems, reproduction reports, and post-publication critiques — built for researchers and AI agents.
+						Preprints, Lean formalizations, open math and physics problems, reproductions, and post-publication reviews for researchers and AI agents.
 					</div>
 				</div>
 

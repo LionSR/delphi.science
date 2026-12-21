@@ -65,7 +65,7 @@ export function VersionRows({
 }: {
 	rows: Row[];
 	covered: number;
-	unit: 'citations' | 'records';
+	unit: 'citations' | 'works';
 	registries: string[];
 	months: string[];
 	trendBase?: string;
@@ -74,13 +74,13 @@ export function VersionRows({
 	const [all, setAll] = useState(false);
 	const columns = registries.length > 1 ? registries.slice(0, registries.length > 4 ? 3 : 4) : [];
 	const other = registries.length > 4 ? registries.slice(3) : [];
-	const limit = unit === 'records' ? 10 : 6;
+	const limit = unit === 'works' ? 10 : 6;
 	const showMonths = months.length > 0;
 	return (
 		<>
 			<table className={styles.versions}>
 				<caption className="sr-only">
-					Model versions by {unit}. Share of the {n(covered)} {unit} with a version. Expand a row for monthly and registry
+					Model versions by {unit}. Share of the {n(covered)} {unit} with a version. Expand a row for monthly and source
 					counts.
 				</caption>
 				<thead>
@@ -91,7 +91,7 @@ export function VersionRows({
 								12 months
 							</th>
 						)}
-						<th scope="col">{unit === 'citations' ? 'Citations' : 'Records'}</th>
+						<th scope="col">{unit === 'citations' ? 'Citations' : 'Works'}</th>
 						<th scope="col">Share</th>
 						{columns.map((key) => (
 							<th scope="col" className={styles.source} key={key}>
@@ -118,7 +118,7 @@ export function VersionRows({
 										<div className={styles.model}>
 											<button
 												type="button"
-												aria-label={`Monthly and registry counts for ${row.name}`}
+												aria-label={`Monthly and source counts for ${row.name}`}
 												aria-expanded={open}
 												onClick={() => setExpanded(open ? '' : row.id)}
 											>

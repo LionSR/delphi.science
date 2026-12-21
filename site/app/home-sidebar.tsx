@@ -65,7 +65,7 @@ export function activeFilterLabel(q: string, subjects: SubjectItem[]): string {
 	}
 	const view = VIEWS.find((v) => v.match?.includes(low));
 	if (view) return view.label;
-	if (low === 'is:no-ai-disclosure') return 'Checked — no AI disclosure found';
+	if (low === 'is:no-ai-disclosure') return 'Checked: no AI disclosure found';
 	if (low === 'is:ai-checked') return 'Checked for AI disclosure';
 	return '';
 }
@@ -133,7 +133,7 @@ export function HomeSidebarContent({
 				<ul className="sidebar-list">
 					<li>
 						<a href="/" aria-current={!active ? 'page' : undefined}>
-							<span>All records</span>
+							<span>All works</span>
 						</a>
 					</li>
 					{subjects.map((d) => {
@@ -178,7 +178,7 @@ export function HomeSidebarContent({
 									<a
 										href={`/?q=${encodeURIComponent(`model:${row.provider}`)}&sort=newest`}
 										aria-current={activeProvider === row.provider ? 'page' : undefined}
-										title={`Records naming ${info.name}`}
+										title={`Works naming ${info.name}`}
 									>
 										<span className="sidebar-model-label">
 											<span className={`sidebar-model-icon ai-color-${row.provider}`}>
@@ -202,7 +202,7 @@ export function HomeSidebarContent({
 										<a
 											href={`/?q=${encodeURIComponent(`model:${m.id}`)}&sort=newest`}
 											aria-current={activeModelId === m.id ? 'page' : undefined}
-											title={`Records naming ${m.label}`}
+											title={`Works naming ${m.label}`}
 										>
 											<span className="sidebar-model-label">
 												<span className={`sidebar-model-icon ai-color-${m.provider}`}>
@@ -260,7 +260,7 @@ export function HomeSidebarContent({
 					)}
 					{savedQueryLines.length > 0 && (
 						<p className="sidebar-foot">
-							<a href="/?feed=mine">Unread activity log</a>
+							<a href="/?feed=mine">Open My feed</a>
 						</p>
 					)}
 				</section>

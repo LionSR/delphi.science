@@ -44,6 +44,8 @@ export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { nam
 	const qs = params.toString();
 	return (
 		<nav className="breadcrumbs" aria-label="Breadcrumb">
+			<a href="/">Home</a>
+			<span aria-hidden="true">/</span>
 			<a href={`/authors${qs ? `?${qs}` : ''}`}>Authors</a>
 			<span aria-hidden="true">/</span>
 			<span aria-current="page">{name}</span>

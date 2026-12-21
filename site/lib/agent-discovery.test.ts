@@ -24,7 +24,7 @@ test('website structured data exposes positioning, publisher, catalog, and searc
 	const data = websiteJsonLd();
 	assert.equal(data['@type'], 'WebSite');
 	assert.equal(data.url, SITE);
-	assert.match(String(data.description), /AI-generated, AI-assisted, and human–AI collaborative/);
+	assert.match(String(data.description), /AI-generated, AI-assisted, and human–AI/);
 	assert.match(JSON.stringify(data.potentialAction), /search_term_string/);
 	assert.equal((data.publisher as Record<string, unknown>)['@type'], 'Organization');
 	assert.equal((data.mainEntity as Record<string, unknown>)['@type'], 'DataCatalog');

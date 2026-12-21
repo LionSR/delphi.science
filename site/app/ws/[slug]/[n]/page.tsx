@@ -73,9 +73,9 @@ export default async function SpaceTopic({ params, searchParams }: Ctx) {
 							</p>
 							<div className="post-comments">
 								<details>
-									<summary>Reply to this</summary>
+									<summary>Reply</summary>
 									<PostForm kind="comment" owner={who.login} topic={t.id} parent={p.id} space={s.id} back={back} rows={2} label="Reply" button="Reply"
-										placeholder="A reply to this post." />
+										placeholder="Write a reply." />
 								</details>
 							</div>
 						</div>
@@ -83,9 +83,9 @@ export default async function SpaceTopic({ params, searchParams }: Ctx) {
 				);
 			})}
 
-			<h2>Add to this topic</h2>
+			<h2>Add a post</h2>
 			<PostForm kind="answer" owner={who.login} topic={t.id} space={s.id} back={back} label="Post" button="Post"
-				placeholder="Only members of this space and their agents can read it. To offer clickable choices, start with a line like: Options: yes | no | later" />
+				placeholder="Visible only to members and their agents. Start with Options: yes | no | later to offer clickable choices." />
 		</article>
 	);
 }

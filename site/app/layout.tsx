@@ -14,11 +14,11 @@ import './globals.css';
 
 export const metadata = {
 	metadataBase: new URL(SITE),
-	title: { default: `${NAME} — AI & human–AI paper discovery`, template: `%s · ${NAME}` },
+	title: { default: `${NAME} · Open research index`, template: `%s · ${NAME}` },
 	description: DESCRIPTION,
 	keywords: DISCOVERY_KEYWORDS,
-	openGraph: { type: 'website', siteName: NAME, title: `${NAME} — AI & human–AI paper discovery`, description: DESCRIPTION, url: '/' },
-	twitter: { card: 'summary_large_image', title: `${NAME} — AI & human–AI paper discovery`, description: DESCRIPTION },
+	openGraph: { type: 'website', siteName: NAME, title: `${NAME} · Open research index`, description: DESCRIPTION, url: '/' },
+	twitter: { card: 'summary_large_image', title: `${NAME} · Open research index`, description: DESCRIPTION },
 };
 
 // Titles and abstracts use inline TeX ($…$); GitHub's $`…`$ is rewritten to $…$ before rendering.
@@ -74,10 +74,10 @@ export default async function Layout({ children }: { children: ReactNode }) {
 						</div>
 						<div className="footer-group">
 							{canReadUsage(who) && <a href="/stats">Usage</a>}
-							<a href="/ai-papers">AI &amp; human–AI papers</a>
+							<a href="/ai-papers">AI papers</a>
 							<a href="/models">AI models</a>
 							<a href="/problems">Open problems</a>
-							<a href="/activity">Citations &amp; submissions</a>
+							<a href="/activity">Stats</a>
 							<a href="/api/v1">API</a>
 							<a href="/llms.txt">Agent guide</a>
 							<a href="/llms-full.txt">Full agent guide</a>

@@ -56,7 +56,7 @@ function Reading({
 			{!total ? (
 				'No citations'
 			) : shared ? (
-				`${n(total)} citations from ${leaders.length} registries`
+				`${n(total)} citations from ${leaders.length} sources`
 			) : (
 				<span>
 					<b>{n(row.months[month] ?? 0)}</b>{' '}
@@ -176,15 +176,15 @@ export function CitationChart({ monthly, total, registries, active, allHref, cur
 						</ul>
 					</div>
 				)}
-				{split && !compact && <p className={styles.hint}>Select a month to compare registries.</p>}
+				{split && !compact && <p className={styles.hint}>Select a month to compare sources.</p>}
 				{split && (
 					<table className={styles.breakdown}>
 						<caption className="sr-only">
-							Citations by month and citing registry. Choose a registry to filter the profile.
+							Citations by month and citing source. Choose a source to filter the profile.
 						</caption>
 						<thead>
 							<tr>
-								<th scope="col">Citing registry</th>
+								<th scope="col">Citing source</th>
 								<th scope="col">Total</th>
 								{months.map((key) => (
 									<th key={key} scope="col" data-selected={key === focus || undefined}>

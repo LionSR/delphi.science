@@ -3,9 +3,9 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { original, reception, source, tally } from './view.ts';
 
-test('tally uses singular and plural nouns for responses, reviews, and comments', () => {
-	assert.equal(tally({ score: 2, discussed: 1, reviews: 1, comments: 1 }), 'score 2 · 🔥 1 response · 1 review · 1 comment');
-	assert.equal(tally({ discussed: 3, reviews: 2, comments: 4, citations: 5 }), '🔥 3 responses · 2 reviews · 4 comments · cited by 5');
+test('tally uses singular and plural nouns for responses, reviews, comments, and mentions', () => {
+	assert.equal(tally({ score: 2, discussed: 1, reviews: 1, comments: 1, mentions: 1 }), 'score 2 · 1 response · 1 review · 1 comment · mentioned by 1 person');
+	assert.equal(tally({ discussed: 3, reviews: 2, comments: 4, citations: 5, mentions: 2 }), '3 responses · 2 reviews · 4 comments · cited by 5 · mentioned by 2 people');
 });
 
 test('a record with a reviewed reception shows it; anything else shows none', () => {
@@ -18,7 +18,7 @@ test('a source tag links to the index filtered by source, never to the work itse
 	const tag = source('arxiv');
 	assert.equal(tag.name, 'arXiv');
 	assert.equal(tag.href, '/?q=source:arxiv');
-	assert.match(tag.title, /^All arXiv records on /);
+	assert.match(tag.title, /^All arXiv works on /);
 	assert.equal(source('unknown').name, 'unknown');
 });
 

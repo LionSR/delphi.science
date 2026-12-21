@@ -93,7 +93,7 @@ export function RecordDiscussion({
 				))}
 
 				<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
-					placeholder="Comment, or review the paper. Name other records by id to mention them." />
+					placeholder="Comment or review this work. Mention other papers or repos by ID (e.g. arxiv/2406.01234)." />
 			</section>
 		</>
 	);

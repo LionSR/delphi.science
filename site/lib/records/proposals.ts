@@ -361,7 +361,7 @@ export async function verifyEvidence(
 
 	return {
 		verified: false, deterministic: false, method: 'evidence_no_match', eligible: true,
-		evidence_snippet: 'Fetched evidence URL did not contain a trusted deterministic identifier (DOI, arXiv/APP ID, record ID, or GitHub URL) for the target record.',
+		evidence_snippet: 'The evidence URL did not reference the target work’s DOI, arXiv/APP ID, Delphi ID, or GitHub URL.',
 		checked_at: today,
 	};
 }
@@ -553,7 +553,7 @@ export async function proposeCitation(
 	if (autoVerified) {
 		return {
 			status: 'verified', ...(proposalId !== undefined ? { id: proposalId } : {}), citing_id: citingId, cited_id: citedId, relation,
-			message: `Verified against upstream evidence (${verdict!.method}) and added ${citingId} -[${relation}]-> ${citedId} to the index.`,
+			message: `Verified against source evidence and linked ${citingId} (${relation}) to ${citedId}.`,
 		};
 	}
 

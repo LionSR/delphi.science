@@ -8,9 +8,8 @@ import styles from './activity.module.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
-	title: 'Stats · Citations, publications and submissions',
-	description:
-		'Trace citations between research sources and compare monthly and weekly publications with direct submissions to Delphi.',
+	title: 'Stats',
+	description: 'Citation flows across research sources, monthly publication totals, and weekly submissions on Delphi.science.',
 	path: '/activity',
 });
 
@@ -29,18 +28,18 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 			<JsonLd
 				data={breadcrumbJsonLd([
 					{ name: 'Home', path: '/' },
-					{ name: 'Citations and submissions', path: '/activity' },
+					{ name: 'Stats', path: '/activity' },
 				])}
 			/>
 			<p className={styles.dateline}>
-				<span>Stats · {timestamp} UTC</span>
-				<span>Earlier totals can change as Delphi indexes older work.</span>
+				<span>Updated {timestamp} UTC</span>
+				<span>Earlier totals update as older works are indexed.</span>
 			</p>
 			<section id="citations" aria-labelledby="network-title">
 				<div className={styles.heading}>
 					<h1 id="network-title">Citation network</h1>
 					<nav aria-label="More activity">
-						<a href="#monthly">Records by month ↓</a>
+						<a href="#monthly">Works by month ↓</a>
 						<a href="#submissions">Week by week ↓</a>
 						<a href="/models#versions">AI models ↗</a>
 					</nav>
@@ -49,7 +48,7 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 			</section>
 			<section id="monthly" aria-labelledby="months-title">
 				<div className={styles.heading}>
-					<h2 id="months-title">Records by month</h2>
+					<h2 id="months-title">Works by month</h2>
 					<a href="#submissions">Week by week ↓</a>
 				</div>
 				<Monthly sources={sources} current={weekly.until.slice(0, 7)} />

@@ -65,12 +65,12 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 				</div>
 			</div>
 			<p className={styles.lead} aria-live="polite">
-				<strong>{count(total.values.at(-1)!, 'record')}</strong> published {description}
+				<strong>{count(total.values.at(-1)!, 'work')}</strong> published {description}
 				{end === current ? ' so far' : ''}.
 			</p>
 			<table className={styles.months}>
 				<caption className="sr-only">
-					{cumulative ? 'Cumulative records through each month' : 'Records in each month'} by publication date
+					{cumulative ? 'Cumulative works through each month' : 'Works in each month'} by publication date
 				</caption>
 				<thead>
 					<tr>
@@ -105,7 +105,7 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 										{value && months[i] === end ? (
 											<a
 												href={publishedHref(row.key, period)}
-												aria-label={`${count(value, 'record')} from ${row.key ? tag.name : 'all sources'} dated ${description}`}
+												aria-label={`${count(value, 'work')} from ${row.key ? tag.name : 'all sources'} dated ${description}`}
 											>
 												{n(value)}
 											</a>
@@ -127,9 +127,8 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 				</tbody>
 			</table>
 			<p className={styles.note}>
-				Each row scales from zero to its own peak. Dots mark empty months. Select a count in the last column to see the
-				records. Dates come from the original publication, registration or repository creation.
-				{undated > 0 && ` The chart excludes ${count(undated, 'record')} without a date.`}
+				Rows use independent scales; select the rightmost column to browse matching works. Dates reflect publication or
+				repository creation{undated > 0 ? ` (${count(undated, 'undated work')} excluded)` : ''}.
 			</p>
 		</>
 	);

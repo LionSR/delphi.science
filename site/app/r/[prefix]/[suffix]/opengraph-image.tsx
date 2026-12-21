@@ -5,7 +5,7 @@ import { get } from '#lib/records/query.ts';
 import { date, joinId, NAME, source, truncate } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
-export const alt = `Research record on ${NAME}`;
+export const alt = `Research work on ${NAME}`;
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 
@@ -36,7 +36,7 @@ export default async function RecordOpenGraphImage({
 			tone: 'accent',
 		});
 	} else if (record?.formalized) {
-		badges.push({ label: 'Lean formalized', tone: 'accent' });
+		badges.push({ label: 'Lean-formalized', tone: 'accent' });
 	}
 	if (record?.withdrawn) badges.push({ label: 'Withdrawn', tone: 'warn' });
 	if (record?.disputed) badges.push({ label: 'Debated', tone: 'warn' });

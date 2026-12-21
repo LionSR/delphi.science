@@ -32,7 +32,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 		const tab = typeof rawTab === 'string' ? rawTab : '';
 		const page = pageParam(Array.isArray(rawPage) ? rawPage[0] : rawPage);
 		return pageMetadata({
-			title: `${label} — Profile`,
+			title: `${label} · Profile`,
 			description,
 			path: `/u/${encodeURIComponent(login)}`,
 			type: 'profile',

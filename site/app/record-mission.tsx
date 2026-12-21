@@ -300,7 +300,7 @@ export function RecordMissionSection({
 			{(openCount > 0 || mission?.stats?.completed || mission?.stats?.discrepancies || mission?.queue_url || mission?.contribute_url || mission?.forum_topic) && (
 				<div className="mission-links">
 					{mission?.forum_topic ? <a className="mission-primary-link" href={`/forum/${mission.forum_topic}`}>Forum thread</a> : null}
-					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Queue</a> : null}
+					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Task list</a> : null}
 					{mission?.contribute_url ? <a className="external" href={mission.contribute_url} rel="external">Contribute</a> : null}
 					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open</span> : null}
 					{mission?.stats?.completed ? (
@@ -319,7 +319,7 @@ export function RecordMissionSection({
 			)}
 			{tasks.length === 0 && mission?.queue && mission.queue.length > 0 && (
 				<p className="meta">
-					<span>Open queue</span>
+					<span>Open targets</span>
 					{mission.queue.slice(0, 15).map((q) => {
 						const link = taskPaperLink(q);
 						return <a key={q} href={link.href} className={link.external ? 'external' : undefined} rel={link.external ? 'external' : undefined}><code>{q}</code></a>;
@@ -410,7 +410,7 @@ export function RecordReproductionsSection({
 		: allFormal
 		? (reproductions.length === 1 ? 'Formal verification' : `Formal verifications (${reproductions.length})`)
 		: formalCount > 0
-			? `Verifications & reproductions (${reproductions.length})`
+			? `Verifications and reproductions (${reproductions.length})`
 			: (reproductions.length === 1 ? 'Reproduction' : `Reproductions (${reproductions.length})`);
 
 	return (
@@ -446,7 +446,7 @@ export function RecordReproductionsSection({
 							<p className="meta">
 								<span>Mission: <a href={recordPath(group.missionId)}><strong>{group.title}</strong></a></span>
 								{group.forumTopic ? <a href={`/forum/${group.forumTopic}`}>Forum thread</a> : null}
-								<a href={`/missions#${group.missionId.replaceAll('/', '-')}`}>Mission queue</a>
+								<a href={`/missions#${group.missionId.replaceAll('/', '-')}`}>Mission tasks</a>
 							</p>
 							<MissionTaskList
 								missionId={group.missionId}

@@ -28,14 +28,14 @@ function Connections({ pairs }: { pairs: CitationPair[] }) {
 	return (
 		<details className={styles.pairs}>
 			<summary>Explore {count(pairs.length, 'source pair')}</summary>
-			<p>Links show matching source records. A single work can have several records.</p>
+			<p>Links open matching works; one paper can appear in multiple sources.</p>
 			<table>
 				<thead>
 					<tr>
 						<th scope="col">Citing</th>
 						<th scope="col">Cited</th>
 						<th scope="col">Citations</th>
-						<th scope="col">Cited records</th>
+						<th scope="col">Cited works</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -48,7 +48,7 @@ function Connections({ pairs }: { pairs: CitationPair[] }) {
 								{p.citing ? (
 									<a
 										href={targets(p)}
-										aria-label={`View ${count(p.records, 'record')} from ${label(p.cited)} cited by ${label(p.citing)}`}
+										aria-label={`View ${count(p.records, 'work')} from ${label(p.cited)} cited by ${label(p.citing)}`}
 									>
 										{n(p.records)}
 									</a>
@@ -177,18 +177,18 @@ export function Network({ network }: { network: CitationNetwork }) {
 									</strong>{' '}
 									· {count(first.citations, 'citation')} ({percent(first.citations / network.citations)})
 								</span>
-								{first.citing && <a href={targets(first)}>View {count(first.records, 'cited record')}</a>}
+								{first.citing && <a href={targets(first)}>View {count(first.records, 'cited work')}</a>}
 							</>
 						)}
 					</div>
-					<p>Wider bands show more citations. Select a source on either side to see the breakdown.</p>
+					<p>Select any source to filter its citations.</p>
 				</figcaption>
 			</figure>
 			<Connections pairs={pairs} />
 			<p className={styles.note}>
-				Each pair of works counts once per direction. Counts include software dependencies, reproductions,{' '}
-				{count(network.sameGroup, 'same-group citation')} and {count(network.external, 'citation')} from outside Delphi.
-				OpenAlex totals are separate.
+				Each pair of works counts once per direction. Includes software dependencies, reproductions,{' '}
+				{count(network.sameGroup, 'same-group citation')}, and {count(network.external, 'external citation')}. OpenAlex
+				totals are separate.
 			</p>
 		</>
 	);

@@ -60,7 +60,7 @@ function Daily({ row, until, published }: { row: ActivitySeries; until: string; 
 				);
 			})}
 			{published && week.some(Boolean) && (
-				<a href={publishedHref(row.source, `[${start} TO ${end}]`)}>View records for {range(until, 1)}</a>
+				<a href={publishedHref(row.source, `[${start} TO ${end}]`)}>View works for {range(until, 1)}</a>
 			)}
 		</div>
 	);
@@ -113,12 +113,12 @@ const views = {
 	published: {
 		label: 'Publication date',
 		verb: 'published',
-		note: 'Older imports count in the week the source published the work or created the repository.',
+		note: 'Grouped by publication or repository creation date (seven-day UTC weeks).',
 	},
 	direct: {
 		label: 'Direct submissions',
 		verb: 'submitted directly to Delphi',
-		note: 'Counts include links accepted through Delphi’s form or API and exclude bulk imports.',
+		note: 'Links submitted through Delphi’s form or API, excluding bulk imports (seven-day UTC weeks).',
 	},
 };
 type View = keyof typeof views;
@@ -133,7 +133,7 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 	const shown = focused ? [rows[0], focused, ...rows.slice(1).filter((row) => row !== focused)] : rows;
 	return (
 		<>
-			<div className={styles.toggle} role="group" aria-label="Count records by">
+			<div className={styles.toggle} role="group" aria-label="Count works by">
 				{(Object.keys(views) as View[]).map((key) => (
 					<button key={key} type="button" aria-pressed={key === view} onClick={() => setView(key)}>
 						{views[key].label}
@@ -143,19 +143,19 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 			<p className={styles.lead} aria-live="polite">
 				{rows.length > 1 ? (
 					<>
-						<strong>{count(total, 'record')}</strong> {views[view].verb} {range(until, 1, true)}, compared with{' '}
+						<strong>{count(total, 'work')}</strong> {views[view].verb} {range(until, 1, true)}, compared with{' '}
 						{n(rows[0].weeks.at(-2)!)} the week before.
 					</>
 				) : (
-					'No records with these dates are available.'
+					'No works with these dates are available.'
 				)}
 			</p>
 			{rows.length > 1 && (
 				<>
-					<p className={styles.note}>{views[view].note} Each week covers seven full UTC days.</p>
+					<p className={styles.note}>{views[view].note}</p>
 					{!focused && <Slopegraph rows={rows} prior={range(until, 8)} latest={range(until, 1)} />}
 					<table className={styles.weeks}>
-						<caption className="sr-only">Weekly records by source. Expand a source for the daily counts.</caption>
+						<caption className="sr-only">Weekly works by source. Expand a source for daily counts.</caption>
 						<thead>
 							<tr>
 								<th scope="col">
@@ -187,18 +187,17 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 						</tbody>
 					</table>
 					<p className={styles.note}>
-						Each line shows eight weekly totals on its own scale, starting at zero. Select a source to compare daily
-						counts. A dash means the prior week had no records.
+						Sparklines span eight weeks on independent scales. Select a source for daily counts.
 					</p>
 				</>
 			)}
 			{view === 'published' && data.undated > 0 && (
 				<details>
-					<summary>{count(data.undated, 'record')} without a publication date</summary>
+					<summary>{count(data.undated, 'work')} without a publication date</summary>
 					{data.missingDates.length > 0 && (
-						<p>Sources with no dated records include {data.missingDates.map((key) => source(key).name).join(', ')}.</p>
+						<p>Sources with no dated works include {data.missingDates.map((key) => source(key).name).join(', ')}.</p>
 					)}
-					<p>These records count toward source totals but have no place on the publication timeline.</p>
+					<p>Included in source totals, omitted from dated timelines.</p>
 				</details>
 			)}
 		</>

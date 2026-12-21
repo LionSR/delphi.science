@@ -18,7 +18,7 @@ function authorMetrics(works: AuthorWorkScope) {
 		['hIndex', 'AI h-index'],
 		['i10Index', 'AI i10-index'],
 		['workCount', 'Cited works'],
-		['aiWorks', works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works'],
+		['aiWorks', works === 'ai-generated' ? 'AI-generated works' : 'AI and formal works'],
 	] as const;
 }
 
@@ -32,7 +32,7 @@ type Params = Promise<{
 }>;
 
 const WORK_SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, string> = {
-	'non-arxiv': 'non-arXiv (AI & formal) works',
+	'non-arxiv': 'non-arXiv (AI and formal) works',
 	'ai-generated': 'AI-generated works',
 };
 
@@ -47,7 +47,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
 	const filtered = Boolean(q || src || kind || works || (sort && sort !== 'citations') || page > 1);
 	return pageMetadata({
 		title: 'Authors',
-		description: 'People and organizations cited by indexed AI research, with AI citation counts, AI h-index, and AI i10-index.',
+		description: 'People and organizations cited by AI research, with AI citation counts, AI h-index, and AI i10-index.',
 		path: '/authors',
 		noIndex: filtered,
 	});
@@ -97,7 +97,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 			/>
 			<h1>Authors</h1>
 			<p className="lead">
-				People and organizations cited by indexed AI research. <a href="/models#h-index">AI model h-indices →</a>
+				People and organizations cited by AI research. <a href="/models#h-index">AI model h-indices →</a>
 			</p>
 			<AuthorControls
 				q={q}
@@ -188,7 +188,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 				) : (
 					<div className="author-empty">
 						<h2>No matching authors</h2>
-						<p>Try another name or filter.</p>
+						<p>Try another name or filter{(q || activeSource || kind || works) ? <>, or <a href="/authors">clear filters</a></> : ''}.</p>
 					</div>
 				)}
 			</div>

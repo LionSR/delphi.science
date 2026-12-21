@@ -43,7 +43,7 @@ export function AuthorControls({
 					<label htmlFor="author-works">Cited works</label>
 					<select id="author-works" name="works" defaultValue={works} onChange={submitForm}>
 						<option value="">All works</option>
-						<option value="non-arxiv">Non-arXiv (AI &amp; formal)</option>
+						<option value="non-arxiv">Non-arXiv (AI and formal)</option>
 						<option value="ai-generated">AI-generated only</option>
 					</select>
 				</div>

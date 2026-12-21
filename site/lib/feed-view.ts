@@ -50,23 +50,23 @@ function FeedSources({ queries }: { queries: string[] }) {
 }
 
 /** Nobody is signed in: My feed belongs to an account. */
-const SignInForFeed = () => h('p', { className: 'notice' }, 'This activity log shows new records and discussions matching your saved queries. ',
-	h('a', { href: `/auth/github?next=${encodeURIComponent('/?feed=mine')}` }, 'Sign in with GitHub'), ' to see yours, or ', h('a', { href: '/' }, 'browse the feed'), '.');
+const SignInForFeed = () => h('p', { className: 'notice' }, 'My feed shows new papers and discussions matching your saved queries. ',
+	h('a', { href: `/auth/github?next=${encodeURIComponent('/?feed=mine')}` }, 'Sign in with GitHub'), ' to see yours, or ', h('a', { href: '/' }, 'browse the main feed'), '.');
 
 /** Signed in, with no saved queries: say what one is and where to add it. */
 const NoQueries = () => h('div', { className: 'notice' },
 	h('p', null, h('strong', null, 'You have no saved queries yet.'), ' Add one topic or filter per line (such as ', h('code', null, 'cat:math.NT'), ', ', h('code', null, 'spin glass'), ', or ', h('code', null, 'to:@me'),
-		') to follow matching new records and discussions here or from your agent.'),
+		') to follow new papers and discussions here or from your agent.'),
 	h('p', null, h('a', { href: EDITOR }, 'Add saved queries'), ' · ', h('a', { href: '/' }, 'Back to feed')));
 
 /** Saved queries, and nothing matches. The main feed is offered as a link, never shown in its place. */
 function NoMatches({ q, older }: { q: string; older: boolean }) {
 	return h('p', { className: 'notice' },
-		older ? 'Nothing older in your activity log.' : q ? h(Fragment, null, 'Nothing in your saved queries matches ', h('code', { className: 'tex2jax_ignore' }, q), '.') : 'Nothing matches your saved queries yet.',
-		' ', q && !older ? h('a', { href: pageHref('/', { q }) }, 'Search everything for it') : h('a', { href: EDITOR }, 'Edit your saved queries'), '.');
+		older ? 'No older items in My feed.' : q ? h(Fragment, null, 'Nothing in your saved queries matches ', h('code', { className: 'tex2jax_ignore' }, q), '.') : 'Nothing matches your saved queries yet.',
+		' ', q && !older ? h('a', { href: pageHref('/', { q }) }, `Search all works for “${q}”`) : h('a', { href: EDITOR }, 'Edit saved queries'), '.');
 }
 
-const KIND: Record<string, string> = { record: 'New record', question: 'Question', answer: 'Reply', comment: 'Comment', review: 'Review' };
+const KIND: Record<string, string> = { record: 'New paper', question: 'Question', answer: 'Reply', comment: 'Comment', review: 'Review' };
 
 /** The page that shows an entry, as a local link. For a post that is new to the reader it carries the line, so the
  * thread can mark the same posts as new that the feed did. */

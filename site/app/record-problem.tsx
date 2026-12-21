@@ -42,13 +42,13 @@ export function RecordProblem({
 			{problem?.target ? <p className="count"><strong>Verification target or checker scope:</strong> {tex(problem.target)}</p> : null}
 			{problem?.variants?.length ? (
 				<section className="record-section" aria-label="Remaining questions and variants">
-					<h2>Remaining questions &amp; variants</h2>
+					<h2>Remaining questions and variants</h2>
 					{problem.variants.map((v) => <p key={`${v.source}:${v.statement}`}>{tex(v.statement)}{v.source ? <> <a className="external" href={v.source}>Source</a></> : null}</p>)}
 				</section>
 			) : null}
 			{problem?.references?.length ? (
 				<details className="panel">
-					<summary>Problem references &amp; evidence ({problem.references.length})</summary>
+					<summary>Problem references and evidence ({problem.references.length})</summary>
 					<ul className="plain">
 						{problem.references.map((ref) => <li key={`${ref.url}:${ref.role}:${ref.title}`}>
 							{ref.url ? <a className="external" href={ref.url}>{tex(ref.title)}</a> : tex(ref.title)}
@@ -87,7 +87,7 @@ export function RecordProblem({
 				const hasRepos = formalizedBy.some((b) => String(b.id ?? '').startsWith('github/'));
 				const label = recordSource === 'github'
 					? 'Palomar entries in this repository'
-					: hasRepos ? 'Code & formalizations' : 'Stated in Lean';
+					: hasRepos ? 'Code and formalizations' : 'Stated in Lean';
 				return formalizedBy.length > 8 ? (
 					<details className="panel">
 						<summary>{label} ({formalizedBy.length})</summary>

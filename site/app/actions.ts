@@ -61,7 +61,7 @@ export async function sendPost(_previous: PostFormState, form: FormData): Promis
 	// What was sent, to fill the form again if it is not posted: without JavaScript the page is all the author has.
 	const draft = { title, body, review, ...(isSection(rawSection) ? { section: rawSection as Section } : {}) };
 	if (!(FORM_KINDS as readonly string[]).includes(kind)) {
-		return { status: 'failed', feedback: { code: 'bad_request', message: 'Choose a topic, reply, comment or review form.', fix: 'Open the relevant thread and try again.' } };
+		return { status: 'failed', feedback: { code: 'bad_request', message: 'Choose a topic, reply, comment, or review form.', fix: 'Open the relevant thread and try again.' } };
 	}
 	try {
 		const who = await me();
@@ -207,7 +207,7 @@ export async function approveApp(form: FormData) {
 
 export async function denyApp(form: FormData) {
 	const { request } = await appRequest(form);
-	redirect(redirectBack(request.redirect_uri, { error: 'access_denied', error_description: 'the person did not approve', state: request.state }));
+	redirect(redirectBack(request.redirect_uri, { error: 'access_denied', error_description: 'access was denied by the user', state: request.state }));
 }
 
 export async function dropKey(form: FormData) {

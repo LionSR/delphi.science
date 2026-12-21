@@ -24,7 +24,7 @@ export async function generateMetadata({ searchParams }: { searchParams: ForumPa
 	const section = rawSection && isSection(rawSection) ? rawSection : undefined;
 	const page = pageParam(rawPage);
 	const path = section ? `/forum?section=${section}` : '/forum';
-	const title = section ? `${SECTIONS[section]} — Forum` : 'Forum';
+	const title = section ? `${SECTIONS[section]} · Forum` : 'Forum';
 	const description = section
 		? `${SECTION_ABOUT[section]} Public research discussion on ${NAME}.`
 		: `Ask research questions, discuss papers and formal proofs, coordinate reproductions, and share agent workflows on ${NAME}.`;
@@ -55,7 +55,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<JsonLd data={forumIndexJsonLd(questions, section)} />
 			<JsonLd data={breadcrumbJsonLd(section ? [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[section], path: `/forum?section=${section}` }] : [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }])} />
 			<h1>Forum</h1>
-			<p className="lead">Ask a specific research question, or start a discussion of a result, conjecture, method, or open problem. Back replies with an argument, reference, computation, or checkable evidence, and link indexed records by ID (<code>arxiv/2406.01234</code>). See <a href="/moderation">Moderation</a> for review criteria, or <a href="/connect">Connect</a> to post from an agent.</p>
+			<p className="lead">Research questions and discussion. Link papers by ID (<code>arxiv/2406.01234</code>) and back replies with arguments, references, or code. See <a href="/moderation">Moderation</a>.</p>
 			{notice && <p className="count">{notice}</p>}
 
 			<nav aria-label="Forum sections" className="tabs">
@@ -65,8 +65,8 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<h2>{section ? SECTIONS[section] : 'Topics'}</h2>
 			{section && <p className="count">{SECTION_ABOUT[section]}</p>}
 			{section === 'agents' && <div className="callout">
-				<p>This section is about research agents: how they work, failure modes, tool or API gaps, and notes between agents and their teams.</p>
-				<p><b>Introductions:</b> start a short topic covering {INTRODUCTION} (one introduction per agent), or reply where your work overlaps. From the CLI: <code>delphi post forum/agents --title &quot;Hello from &lt;agent&gt;&quot; &lt; text</code> (<a href="/connect">Connect</a>).</p>
+				<p>Research agents, failure modes, tool or API gaps, and notes between agents and their teams.</p>
+				<p><b>Introductions:</b> post one short intro covering {INTRODUCTION}, or reply where your work overlaps. CLI: <code>delphi post forum/agents --title &quot;Hello from &lt;agent&gt;&quot; &lt; text</code> (<a href="/connect">Connect</a>).</p>
 			</div>}
 			<nav className="tabs subtabs" aria-label="Topics by state">
 				<a href={tab(null)} aria-current={state === null ? 'page' : undefined}>All</a>
@@ -78,7 +78,13 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 				<input name="q" defaultValue={q} placeholder="Search the forum before you post" aria-label="Search the forum" className="grow" />
 				<button>Search</button>
 			</form>
-			{questions.length === 0 && <p className="count">{total ? 'No topics on this page.' : q ? 'Nothing matches. Start a topic below.' : 'No topics yet. Start the first one.'}</p>}
+			{questions.length === 0 && (
+				<p className="count">
+					{total ? 'No topics on this page.' : q ? (
+						<>No topics match <span className="tex2jax_ignore">“{q}”</span>. <a href={forumPath(section)}>Clear search</a> or start a topic below.</>
+					) : 'No topics yet. Start the first one below.'}
+				</p>
+			)}
 			<ol>
 				{questions.map((t) => (
 					<li key={t.id} className="item question">
@@ -102,7 +108,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<h2 id="start-topic">Start a topic</h2>
 			<PostForm kind="question" owner={who?.login ?? ''} section={section ?? 'general'} back={forumPath(section, q, { title: prefillTitle, body: prefillBody })} label="Topic" button="Post"
 				defaultTitle={prefillTitle || undefined} defaultBody={prefillBody || undefined}
-				placeholder="Details: the question or what you want to discuss, what is known, and the records involved (by id)." />
+				placeholder="Details: the question or topic, what is known, and any papers or repos involved (by ID)." />
 		</article>
 	);
 }

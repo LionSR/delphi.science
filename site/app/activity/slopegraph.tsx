@@ -55,7 +55,7 @@ export function Slopegraph({ rows, prior, latest }: { rows: ActivitySeries[]; pr
 			</div>
 			{sameLeaders && oldGap > gap && (
 				<figcaption>
-					The gap between {name(a.source)} and {name(b.source)} narrowed from {count(oldGap, 'record')} to {n(gap)}.
+					The gap between {name(a.source)} and {name(b.source)} narrowed from {count(oldGap, 'work')} to {n(gap)}.
 				</figcaption>
 			)}
 		</figure>

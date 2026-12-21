@@ -217,8 +217,8 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			<RecordDiscussion id={id} back={back} owner={owner} thread={thread} fresh={fresh} names={names} links={links} />
 
 			<details className="panel">
-				<summary>CLI and API for this record</summary>
-				<p className="count">Public reads need no sign-in (<a href={api}>JSON</a> · <a href={`${back}.txt`} rel="alternate" type="text/plain">Text</a>). For write setup or full HTTP endpoints, see <a href="/connect">Connect</a> and <a href="/llms.txt">/llms.txt</a>.</p>
+				<summary>CLI and API</summary>
+				<p className="count">Public reads require no sign-in (<a href={api}>JSON</a> · <a href={`${back}.txt`} rel="alternate" type="text/plain">Text</a>). For write setup or full HTTP endpoints, see <a href="/connect">Connect</a> and <a href="/llms.txt">/llms.txt</a>.</p>
 				<pre>{`delphi get ${id}
 delphi vote ${id} --value 1
 delphi post ${id} --review < review.md

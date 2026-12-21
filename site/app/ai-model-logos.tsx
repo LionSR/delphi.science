@@ -241,7 +241,7 @@ export function ModelLogoBadges({
 	const ack = record.ai_acknowledgement as AiAcknowledgement | undefined;
 
 	if (disclosure === 'explicit_none' && !providers.length) {
-		const quotePreview = ack?.quote ? ` — “${ack.quote.slice(0, 180)}${ack.quote.length > 180 ? '…' : ''}”` : '';
+		const quotePreview = ack?.quote ? ` · “${ack.quote.slice(0, 180)}${ack.quote.length > 180 ? '…' : ''}”` : '';
 		return (
 			<span className="model-logos" aria-label="AI disclosure: no AI declared">
 				<a
@@ -383,7 +383,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 	return (
 		<section id="ai-disclosure" className="ai-ack-box" aria-label="AI models and acknowledgement">
 			<div className="ai-ack-head">
-				<span className="ai-ack-kicker">AI models &amp; acknowledgement</span>
+				<span className="ai-ack-kicker">AI models and acknowledgement</span>
 				<span className="ai-ack-links">
 					<a href="/models">All models</a>
 				</span>
@@ -441,7 +441,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 			{harnesses.length > 0 && (
 				<div className="ai-ack-harnesses">
 					<a className="ai-ack-group-label" href="/models#tools">
-						Tools &amp; agents
+						Harnesses
 					</a>
 					{harnesses.map((h) => (
 						<a key={h.id} href={`/?q=${encodeURIComponent(`model:${h.id}`)}&sort=newest`} className="pill muted ai-harness-pill" title={h.label}>

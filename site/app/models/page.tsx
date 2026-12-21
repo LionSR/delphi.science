@@ -26,8 +26,8 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
 	const { source: src, division: div, trend } = await searchParams;
 	const filtered = Boolean(trend || (src && src !== 'all') || (div && div !== 'all'));
 	return pageMetadata({
-		title: 'AI models in research',
-		description: `AI labs, model versions, and coding tools mentioned in indexed papers and repositories on ${NAME}.`,
+		title: 'AI models',
+		description: `AI models, versions, and harnesses named in papers, repositories, and formalizations on ${NAME}.`,
 		path: '/models',
 		noIndex: filtered,
 	});
@@ -104,23 +104,23 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				])}
 			/>
 
-			<h1>AI models in research</h1>
-			<p className="lead">AI models and tools named in papers, repositories and formalizations.</p>
+			<h1>AI models</h1>
+			<p className="lead">AI models and harnesses named in papers, repositories, and formalizations.</p>
 			<nav aria-label="Model statistics" className="model-contents">
 				{totals.papers > 0 && (
 					<>
 						<a href="#versions">Versions</a>
 						<a href="#h-index">AI h-index</a>
 						<a href="#adoption">Adoption over time</a>
-						{topHarnesses.length > 0 && <a href="#tools">Agents and harnesses</a>}
+						{topHarnesses.length > 0 && <a href="#tools">Harnesses</a>}
 					</>
 				)}
 				<a href="/activity">Citation network →</a>
 			</nav>
 			<div className="models-controls">
 				<form className="models-filters" action="/models" aria-label="Filter AI model statistics">
-					<select name="source" defaultValue={activeSource} aria-label="Registry">
-						<option value="all">All registries</option>
+					<select name="source" defaultValue={activeSource} aria-label="Source">
+						<option value="all">All sources</option>
 						{availableSources.map((s) => (
 							<option key={s.source} value={s.source}>
 								{source(s.source).name} · {fmt(s.n)}
@@ -173,7 +173,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					<div className="disclosure-card-head">
 						<span className="ai-ack-kicker">AI disclosures</span>
 						<a href={searchHref('is:ai-checked')} className="count">
-							{fmt(disclosure.checked)} checked records
+							{fmt(disclosure.checked)} checked works
 						</a>
 					</div>
 					<div className="disclosure-bar">
@@ -208,8 +208,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 			{totals.papers === 0 && disclosure.checked === 0 && (
 				<div className="author-empty">
-					<h2>No matching records</h2>
-					<p>Clear the registry or field filter above to see all records.</p>
+					<h2>No matching works</h2>
+					<p>Try another source or field, or <a href="/models">clear filters</a>.</p>
 				</div>
 			)}
 
@@ -219,21 +219,21 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						<h2 id="specific-models-heading">Model versions</h2>
 						<p className="count">
 							{totals.versionedRecords === 0 ? (
-								'This selection names only providers, tools or models without a version.'
+								'This selection names only providers, harnesses, or unversioned models.'
 							) : totals.papers === 1 ? (
-								'This record names a specific model version.'
+								'This work names a specific model version.'
 							) : (
 								<>
-									Shares use the{' '}
+									Shares of the{' '}
 									<strong>
 										{fmt(totals.versionedRecords)} of {fmt(totals.papers)}
 									</strong>{' '}
-									records that name a specific model version.
+									works naming a specific version.
 								</>
 							)}
 						</p>
 						<VersionTable
-							unit="records"
+							unit="works"
 							covered={totals.versionedRecords}
 							versions={topModels}
 							prefix={filterQueryPrefix}
@@ -244,24 +244,22 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					<section className="record-section" id="h-index" aria-labelledby="h-heading">
 						<h2 id="h-heading">AI h-index</h2>
 						<p className="count">
-							For this estimate, a declaration gives a model full coauthor credit for a work. An index of <i>h</i> means at least{' '}
-							<i>h</i> works have <i>h</i> or more AI citations each.
+							Each declared model receives coauthor credit for the work; an index of <i>h</i> means at least <i>h</i> works
+							have <i>h</i> or more AI citations.
 						</p>
 						<ImpactTable impact={data.impact} />
 						<p className="count">
-							As on <a href="/authors?sort=hindex">author profiles</a>, each citing work from an indexed AI research source counts
-							once per cited work. Independent counts exclude same-group citations. Registry and field filters select the credited
-							works.
+							Matches <a href="/authors?sort=hindex">author profiles</a>: one citation per citing AI research work, with
+							same-group citations excluded from independent counts.
 						</p>
 					</section>
 
 					<section className="record-section" aria-labelledby="lab-adoption-heading">
 						<div className="author-section-heading">
 							<div>
-								<h2 id="lab-adoption-heading">Records by provider</h2>
+								<h2 id="lab-adoption-heading">Works by provider</h2>
 								<p className="count">
-									Solid bars count records naming one provider. Lighter segments count records naming several. Each percentage
-									uses all records naming AI in this selection.
+									Solid: solo provider. Lighter: multiple providers. Shares are out of all works naming AI in this selection.
 								</p>
 							</div>
 						</div>
@@ -318,8 +316,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 								<div>
 									<h2 id="cousage-heading">Providers named together</h2>
 									<p className="count">
-										The diagonal counts records naming only one provider. Other cells count records naming both providers,
-										including records that also name others.
+										Diagonal: solo provider. Off-diagonal: works naming both providers (possibly with others).
 									</p>
 								</div>
 							</div>
@@ -367,13 +364,13 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 																}
 															>
 																{isDiag ? (
-																	<span title={`${providerInfo(rowLab).name} alone · ${fmt(count)} records`}>
+																	<span title={`${providerInfo(rowLab).name} alone · ${fmt(count)} works`}>
 																		{fmt(count)}
 																	</span>
 																) : count > 0 ? (
 																	<a
 																		href={searchHref(`model:${rowLab} model:${colLab}`)}
-																		title={`${providerInfo(rowLab).name} + ${providerInfo(colLab).name} · ${fmt(count)} records`}
+																		title={`${providerInfo(rowLab).name} + ${providerInfo(colLab).name} · ${fmt(count)} works`}
 																	>
 																		{fmt(count)}
 																	</a>
@@ -417,9 +414,9 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 					{activeSource === 'all' && registries.length > 1 && (
 						<section className="record-section" aria-labelledby="registries-heading">
-							<h2 id="registries-heading">Across registries</h2>
+							<h2 id="registries-heading">By source</h2>
 							<p className="count">
-								Numbers count records. Bars divide provider mentions. A record naming two providers contributes once to each.
+								Numbers show works; bars split provider mentions (a work naming two providers counts once for each).
 							</p>
 							<ProviderBreakdown
 								labs={stackedLabs}
@@ -436,7 +433,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					{subjects.length > 0 && (
 						<section className="record-section" aria-labelledby="subjects-heading">
 							<h2 id="subjects-heading">By research field</h2>
-							<p className="count">Each bar shows shares of provider mentions. Numbers count records in the subject.</p>
+							<p className="count">Numbers show works; bars split provider mentions.</p>
 							<ProviderBreakdown
 								labs={stackedLabs}
 								rows={subjects.map((sub) => ({
@@ -543,9 +540,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			)}
 
 			<p className="count author-method">
-				Delphi matches model names in source metadata, disclosure statements and project documentation to the <code>llm-zoo</code>{' '}
-				catalog. Each record counts once per model, even if it mentions the model several times. Separate registrations of the same work
-				count separately. A missing disclosure leaves AI use unknown. Coverage varies across sources.
+				Matched from source metadata, paper disclosures, and repository READMEs (one count per model per listing; separate
+				listings of the same work count separately). Missing disclosures leave AI use unknown, and coverage varies by source.
 			</p>
 		</article>
 	);

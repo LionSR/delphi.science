@@ -48,7 +48,7 @@ export function EditPost({ id, owner, body, revision }: { id: number; owner: str
 				router.refresh();
 			} else setFeedback(result.feedback);
 		} catch {
-			setFeedback({ code: 'editing_unconfirmed', message: 'Saving could not be confirmed.', fix: 'Your draft is kept. Check the current post before trying again.' });
+			setFeedback({ code: 'editing_unconfirmed', message: 'Could not confirm save.', fix: 'Your draft is kept. Check the post before retrying.' });
 		} finally {
 			saving.current = false;
 			setPending(false);
@@ -60,7 +60,7 @@ export function EditPost({ id, owner, body, revision }: { id: number; owner: str
 		<fieldset disabled={pending}>
 			<textarea autoFocus aria-label="Edit post" required maxLength={MAX_BODY} rows={6} value={draft.body} onChange={e => remember({ ...draft, body: e.target.value })} />
 			{feedback && <div role="alert"><PostFeedbackText feedback={feedback} /></div>}
-			{draft.revision !== revision && <p role="status">The post has changed since this draft. Cancel to start again from the current text.</p>}
+			{draft.revision !== revision && <p role="status">This post was updated since you started editing. Cancel to reload the latest text.</p>}
 			<div className="edit-actions">
 				<button disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>
 				<button type="button" disabled={pending} onClick={cancel}>Cancel</button>

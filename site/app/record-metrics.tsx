@@ -49,7 +49,7 @@ export function RecordMetrics({
 					className="cite-metric"
 					href={externalCitations.url}
 					rel="external"
-					title={`External scholarly citations indexed by ${externalCitations.source}`}
+					title={`Scholarly citations via ${externalCitations.source}`}
 				>
 					OpenAlex <strong>{externalCitations.count.toLocaleString('en')}</strong>
 				</a>

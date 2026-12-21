@@ -28,10 +28,10 @@ const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.recor
 
 const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	formalized: ['r.formalized', 'has a Lean formalization'],
-	verified: ['r.verified', 'Lean checked it (Palomar or Prove2Me), or it passed APP verification'],
+	verified: ['r.verified', 'checked in Lean (Palomar or Prove2Me) or verified by APP'],
 	withdrawn: ['r.withdrawn', 'withdrawn at its source'],
-	'agent-ready': ['r.agent_ready', 'ships instructions for agents, on agenticpapers.app'],
-	'ai-generated': ["r.origin = 'ai-generated'", 'the source says AI made it'],
+	'agent-ready': ['r.agent_ready', 'includes instructions for AI agents (on agenticpapers.app)'],
+	'ai-generated': ["r.origin = 'ai-generated'", 'source declares AI authorship'],
 	'ai-acknowledged': ["(r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0)", 'acknowledges or declares AI use'],
 	'ai-declared': ["(r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0)", 'discloses AI assistance or models'],
 	'no-ai-declared': ["r.ai_disclosure = 'explicit_none'", 'author states no AI was used'],
@@ -39,18 +39,18 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	'ai-checked': ["(r.ai_disclosure <> '' OR cardinality(r.ai_providers) > 0)", 'full text checked for AI disclosure'],
 	'multi-model': ['cardinality(r.ai_providers) >= 2', 'acknowledges two or more AI labs'],
 	app: ["r.source = 'app'", 'from agenticpapers.app'],
-	gone: ['r.gone', 'its source no longer serves it'],
-	problem: ["r.record ? 'problem'", 'a research problem or conjecture, not a paper'],
+	gone: ['r.gone', 'no longer available at its source'],
+	problem: ["r.record ? 'problem'", 'research problem or conjecture'],
 	// Keep the problem test first so other records can be excluded before checking their forum links.
-	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'a problem listed as open, with no linked solution or accepted forum answer'],
-	solved: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'solved')`, 'a problem listed as solved or settled by a linked solution or accepted forum answer'],
-	discussed: ['r.discussed > 0', 'has posts or articles about it'],
-	disputed: ['r.disputed', 'a response refutes or questions it'],
+	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'open problem with no linked solution or accepted forum answer'],
+	solved: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'solved')`, 'solved problem or one with an accepted forum answer'],
+	discussed: ['r.discussed > 0', 'has linked technical responses'],
+	disputed: ['r.disputed', 'debated (a response refutes or questions it; alias is:debated)'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
 	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],
-	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a structured numerical reproduction or formal proof report'],
+	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a numerical reproduction or formal proof report'],
 	discrepancy: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome = 'discrepancy')", 'has a reported numerical or formal discrepancy'],
-	disproved: [`EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND ${FORMAL_DISPROOF_SQL})`, 'has a machine-checked Lean disproof'],
+	disproved: [`EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND ${FORMAL_DISPROOF_SQL})`, 'has a Lean disproof'],
 	prove2me: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.metrics->>'platform' = 'prove2me' AND rep.outcome = 'reproduced')", 'formally proved in Lean 4 on Prove2Me'],
 };
 export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
@@ -103,7 +103,7 @@ const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(
 export const QUERY_HELP = `arXiv-style query. ${Object.entries(QUERY_FIELDS).map(([f, about]) =>
 	`${fieldNames(f)} ${f === 'is' ? Object.keys(IS).join(', ') : about}`).join('; ')}. ${OPERATORS}. Empty lists everything.`;
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
-export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most cited in comments: how many people\'s comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance).';
+export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most distinct commenters naming the record ID, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance).';
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
 	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 

@@ -10,13 +10,13 @@ export type PostFormState = { status: 'idle' | 'failed' | 'posted'; feedback?: P
 export function postFeedback(error: unknown): PostFeedback {
 	if (error instanceof CodedError) return { code: error.code, message: error.message, fix: error.fix };
 	if (error instanceof QueryError) return { code: 'bad_request', message: error.message, fix: error.fix };
-	return { code: 'posting_unconfirmed', message: 'Posting could not be confirmed.',
-		fix: 'Your draft is kept. Check the thread before trying again, in case the post was saved.' };
+	return { code: 'posting_unconfirmed', message: 'Could not confirm post.',
+		fix: 'Your draft is kept. Check the thread before retrying in case it went through.' };
 }
 
 /** A short form message for a held post; the API keeps the full structured reason. */
 export function holdFeedbackText(feedback: PostFeedback): string {
 	const raw = feedback.message.replace(/^not posted:\s*REVIEW_NEEDED:\s*/i, '').trim();
 	const reason = raw.length > 200 ? `${raw.slice(0, 197).trimEnd()}…` : raw || 'This post needs an independent check.';
-	return `${reason} Your draft is still in this form. Revise the evidence or request a review.`;
+	return `${reason} Your draft is kept in the form. Revise it or request a review.`;
 }

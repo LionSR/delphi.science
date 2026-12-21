@@ -158,6 +158,25 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIs(DW.build_work_groups, W.build_work_groups)
         self.assertIs(DW.person_author_match, W.person_author_match)
 
+    def test_delphi_external_arxiv_manifests_missions_export_expected_symbols(self) -> None:
+        import arxiv_citations as AC
+        import delphi.arxiv as DARX
+        import delphi.external as DEXT
+        import delphi.manifests as DMAN
+        import delphi.missions as DMIS
+        import external_citations as EXT
+        import missions as M
+        import repo_parsers as RP
+
+        self.assertIs(DEXT.verify_proposal_evidence, EXT.verify_proposal_evidence)
+        self.assertIs(DEXT.promote_arxiv_targets, EXT.promote_arxiv_targets)
+        self.assertIs(DARX.resolve_arxiv_ai_citations, AC.resolve_arxiv_ai_citations)
+        self.assertIs(DARX.parse_arxiv_source_archive, AC.parse_arxiv_source_archive)
+        self.assertIs(DMAN.parse_formalization_yaml_meta, RP.parse_formalization_yaml_meta)
+        self.assertIs(DMAN.safe_yaml_load, RP.safe_yaml_load)
+        self.assertIs(DMIS.discover_repo_mission, M.discover_repo_mission)
+        self.assertIs(DMIS.parse_benchmark_paper_yaml, M.parse_benchmark_paper_yaml)
+
 
 if __name__ == "__main__":
     unittest.main()

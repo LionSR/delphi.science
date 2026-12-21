@@ -15,7 +15,7 @@ from typing import Any
 import citation_common as CC
 import citations as C
 import sources as S
-from arxiv_cit import facade_attr
+from delphi.arxiv import facade_attr
 
 CACHE = CC.CACHE / "arxiv-ai"
 AI_TARGET_SOURCES = CC.AI_TARGET_SOURCES
@@ -201,7 +201,7 @@ def extract_one_arxiv(
     refresh: bool = False,
 ) -> tuple[str, str, list[dict[str, Any]]]:
     """Fetches arXiv HTML (or source fallback) for one candidate paper and returns (arxiv_id, mode, citation_rows)."""
-    from arxiv_cit.resolve import resolve_arxiv_ai_citations
+    from delphi.arxiv.resolve import resolve_arxiv_ai_citations
 
     cache_root = facade_attr("CACHE", CACHE)
     resolve_fn = facade_attr("resolve_arxiv_ai_citations", resolve_arxiv_ai_citations)

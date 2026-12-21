@@ -3,11 +3,11 @@
 
 Separated from indexer/citations.py so core citation extraction and resolution stay compact and maintainable.
 
-Core modules live in `indexer/external_cit/`:
-  - `external_cit.openalex`      — OpenAlex scholarly citation sync
-  - `external_cit.proposals`     — deterministic community citation proposal verification & DB persistence
-  - `external_cit.arxiv_promote` — bidirectional arXiv/AI target identification, arXiv API batch metadata, and idempotent promotion
-  - `external_cit.backfill`      — formalization backlinking & automatic indexing of citing/cited arXiv and AI records
+Core modules live in `delphi.external`:
+  - `delphi.external.openalex`      — OpenAlex scholarly citation sync
+  - `delphi.external.proposals`     — deterministic community citation proposal verification & DB persistence
+  - `delphi.external.arxiv_promote` — bidirectional arXiv/AI target identification, arXiv API batch metadata, and idempotent promotion
+  - `delphi.external.backfill`      — formalization backlinking & automatic indexing of citing/cited arXiv and AI records
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import software_citations as SW
 import sources as S
 import store
 
-from external_cit.arxiv_promote import (  # noqa: E402
+from delphi.external.arxiv_promote import (  # noqa: E402
     AI_CITED_SOURCES,
     ARXIV_ID_RE,
     ARXIV_META_CACHE,
@@ -41,20 +41,20 @@ from external_cit.arxiv_promote import (  # noqa: E402
     promote_arxiv_targets,
     promote_missing_arxiv_targets,
 )
-from external_cit.backfill import (  # noqa: E402
+from delphi.external.backfill import (  # noqa: E402
     _build_backfill_repro_row,
     cmd_backfill_formalized_arxiv,
     cmd_index_cited_ai,
     cmd_index_cited_arxiv,
     cmd_index_citing_arxiv,
 )
-from external_cit.openalex import (  # noqa: E402
+from delphi.external.openalex import (  # noqa: E402
     cmd_sync_openalex,
     openalex_doi_for_record,
     parse_openalex_citing_work,
     parse_openalex_work,
 )
-from external_cit.proposals import (  # noqa: E402
+from delphi.external.proposals import (  # noqa: E402
     cmd_verify_proposals,
     verify_proposal_evidence,
 )

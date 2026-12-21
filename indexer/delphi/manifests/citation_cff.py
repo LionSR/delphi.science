@@ -7,7 +7,7 @@ from typing import Any
 
 import citation_common as CC
 import sources as S
-from repo_manifests.yaml_util import safe_yaml_dict
+from delphi.manifests.yaml_util import safe_yaml_dict
 
 _BARE_ARXIV_ID_RE = re.compile(r"^(?:arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
 
@@ -32,9 +32,11 @@ def _extract_doc_doi(doc: dict[str, Any], *, include_preferred: bool = False) ->
     doi = str(doc.get("doi") or "").strip()
     if not doi:
         for ident in doc.get("identifiers") or []:
-            if isinstance(ident, dict) and str(ident.get("type") or "").lower() == "doi" and ident.get("value"):
-                doi = str(ident["value"]).strip()
-                break
+            if isinstance(ident, dict) and str(ident.get("type") or "").lower() == "doi":
+                val = str(ident.get("value") or "").strip()
+                if val:
+                    doi = val
+                    break
     if not doi and include_preferred and isinstance(doc.get("preferred-citation"), dict):
         doi = str(doc["preferred-citation"].get("doi") or "").strip()
     return doi

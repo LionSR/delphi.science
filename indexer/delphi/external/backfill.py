@@ -14,8 +14,8 @@ import repo_parsers as RP
 import software_citations as SW
 import sources as S
 import store
-from external_cit import facade_attr
-from external_cit.arxiv_promote import (
+from delphi.external import facade_attr
+from delphi.external.arxiv_promote import (
     MONOREPO_ROOTS,
     _PROMOTABLE_AI_SOURCES,
     _append_formalized_by_entry,

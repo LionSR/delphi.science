@@ -13,9 +13,9 @@ import citation_common as CC
 import citations as C
 import sources as S
 import store
-from arxiv_cit import facade_attr
-from arxiv_cit.resolve import load_ai_resolver, upsert_citations
-from arxiv_cit.source_parse import CACHE, build_openai_folder_map, extract_one_arxiv
+from delphi.arxiv import facade_attr
+from delphi.arxiv.resolve import load_ai_resolver, upsert_citations
+from delphi.arxiv.source_parse import CACHE, build_openai_folder_map, extract_one_arxiv
 
 OPENALEX_WORKS = CC.OPENALEX_WORKS
 OPENALEX_ARXIV_SOURCE = CC.OPENALEX_ARXIV_SOURCE
@@ -52,7 +52,8 @@ openalex_arxiv_id = CC.openalex_arxiv_id
 
 
 def openalex_authors(w: dict[str, Any]) -> str:
-    return CC.openalex_authors(w, max_authors=12)
+    cc = facade_attr("CC", CC)
+    return cc.openalex_authors(w, max_authors=12)
 
 
 def _api_json(url: str, bucket: str, *, timeout: int = 20, refresh: bool = False) -> Any:

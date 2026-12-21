@@ -10,8 +10,8 @@ import citation_common as CC
 import citations as C
 import sources as S
 import store
-from arxiv_cit import facade_attr
-from arxiv_cit.source_parse import AI_VENUE_HINT_RE, _detect_direct_url
+from delphi.arxiv import facade_attr
+from delphi.arxiv.source_parse import AI_VENUE_HINT_RE, _detect_direct_url
 
 AI_TARGET_SOURCES = CC.AI_TARGET_SOURCES
 

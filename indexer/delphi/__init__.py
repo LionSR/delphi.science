@@ -5,8 +5,12 @@ Layered architecture:
     repository filters, BibTeX/TeX parsers, OpenAlex helpers, `UnionFind`).
   - `delphi.db`        — Postgres persistence helpers for citations and reproductions.
   - `delphi.sources`   — source adapters (arXiv, GitHub, Zenodo, Hexagon, Palomar, aiXiv, physics/math catalogs).
+  - `delphi.manifests` — offline repository manifest parsers (Lakefiles, CITATION.cff, formalization.yaml, NOTICE, pyproject).
+  - `delphi.missions`  — declarative mission manifests and structured benchmark/CertifiedGaps queue adapters.
   - `delphi.citations` — bibliographic extraction, in-memory resolution, repository dependent
     discovery, Zenodo citers, and citation-graph maintenance.
+  - `delphi.external`  — OpenAlex scholarly citation sync, proposal verification, bidirectional arXiv/AI promotion, and backfill.
+  - `delphi.arxiv`     — arXiv candidate discovery, HTML/source tarball parsing, and AI citation resolution.
   - `delphi.works`     — canonical multi-representation work grouping and equivalence edges.
   - `delphi.hygiene`   — graph-wide citation/count drift repair and canonical author aliasing.
   - `delphi.index`     — DeepSeek classification, linked-response curation, problem/repo/paper

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for indexer/repo_parsers.py and indexer/repo_manifests/*."""
+"""Unit tests for indexer/repo_parsers.py and indexer/delphi/manifests/*."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import repo_parsers as RP  # noqa: E402
-from repo_manifests import citation_cff, formalization, lake, software, yaml_util  # noqa: E402
+from delphi.manifests import citation_cff, formalization, lake, software, yaml_util  # noqa: E402
 
 
 class TestYamlUtil(unittest.TestCase):
@@ -202,6 +202,20 @@ class TestCitationCffParsers(unittest.TestCase):
         """
         meta = citation_cff.parse_citation_cff_metadata(cff)
         self.assertEqual(meta["doi"], "10.1000/pref")
+
+    def test_whitespace_only_doi_identifier_does_not_block_later_doi(self) -> None:
+        cff = """
+        title: "Blank DOI First"
+        identifiers:
+          - type: doi
+            value: "   "
+          - type: doi
+            value: "https://doi.org/10.5281/zenodo.12345"
+        """
+        meta = citation_cff.parse_citation_cff_metadata(cff)
+        self.assertEqual(meta["doi"], "10.5281/zenodo.12345")
+        comp, _ = citation_cff.parse_citation_cff_companion_and_refs(cff)
+        self.assertEqual(comp["doi"], "https://doi.org/10.5281/zenodo.12345")
 
 
 class TestFormalizationParsers(unittest.TestCase):

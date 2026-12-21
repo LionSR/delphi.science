@@ -1,4 +1,4 @@
-"""Offline unit tests for indexer/external_citations.py and indexer/external_cit/* (no network or database)."""
+"""Offline unit tests for indexer/external_citations.py and indexer/delphi/external/* (no network or database)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import citations as C  # noqa: E402
 import external_citations as EXT  # noqa: E402
-from external_cit import arxiv_promote, backfill, openalex, proposals  # noqa: E402
+from delphi.external import arxiv_promote, backfill, openalex, proposals  # noqa: E402
 
 
 SAMPLE_ARXIV_ATOM_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -279,7 +279,7 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
 
             with mock.patch.object(EXT, "ARXIV_META_CACHE", cache_file), \
                  mock.patch.object(EXT.S, "get", side_effect=_flaky_get), \
-                 mock.patch("external_cit.arxiv_promote.time.sleep") as mock_sleep:
+                 mock.patch("delphi.external.arxiv_promote.time.sleep") as mock_sleep:
                 res = EXT.fetch_arxiv_metadata_batch(["2612.12345"], retries=2, sleep_s=0.01)
             self.assertEqual(calls["n"], 2)
             mock_sleep.assert_called_once()
@@ -290,6 +290,17 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
             out = EXT.fetch_arxiv_batch(["2612.12345"])
         m.assert_called_once_with(["2612.12345"])
         self.assertEqual(out, {"2612.12345": {"key": "2612.12345"}})
+
+    def test_fetch_arxiv_metadata_batch_honors_facade_cache_hooks(self) -> None:
+        saved: list[dict[str, Any]] = []
+        with mock.patch.object(EXT, "_load_arxiv_meta_cache", return_value={}) as m_load, \
+             mock.patch.object(EXT, "_save_arxiv_meta_cache", side_effect=lambda c: saved.append(dict(c))) as m_save, \
+             mock.patch.object(EXT.S, "get", return_value=SAMPLE_ARXIV_ATOM_XML):
+            res = EXT.fetch_arxiv_metadata_batch(["2612.12345"])
+        m_load.assert_called_once()
+        m_save.assert_called_once()
+        self.assertIn("2612.12345", res)
+        self.assertIn("2612.12345", saved[0])
 
 
 class TestBackfillAndPromotion(unittest.TestCase):
@@ -509,6 +520,16 @@ class TestBackfillAndPromotion(unittest.TestCase):
         self.assertEqual(captured_edges[0]["citing_key"], "arxiv/2612.00099")
         self.assertEqual(captured_edges[0]["cited_id"], "arxiv/2401.00001")
         self.assertFalse(captured_edges[0]["same_group"])
+
+        # Programmatic callers omitting `max_citing_per_work` when `ingest_citing=False` must succeed.
+        conn2 = _Conn()
+        with mock.patch.object(EXT.store, "conn", return_value=conn2), \
+             mock.patch.object(C, "load_resolver", return_value=resolver), \
+             mock.patch.object(C, "cached_json", side_effect=_fake_cached_json):
+            rc2 = EXT.cmd_sync_openalex(argparse.Namespace(
+                sources="arxiv", limit=10, ingest_citing=False, dry_run=True,
+            ))
+        self.assertEqual(rc2, 0)
 
 
 class TestFacadeCompatibility(unittest.TestCase):

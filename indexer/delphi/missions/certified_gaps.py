@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 import citation_common as CC
-from mission_parsers.manifest import _clean, _finalize_mission, _resolve_repo_url
-from repo_manifests.yaml_util import safe_yaml_dict
+from delphi.manifests.yaml_util import safe_yaml_dict
+from delphi.missions.manifest import _clean, _finalize_mission, _resolve_repo_url
 
 
 def _build_challenge_task(

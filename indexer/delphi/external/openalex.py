@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 
 import citation_common as CC
 import store
-from external_cit import facade_attr
+from delphi.external import facade_attr
 
 # Re-export canonical OpenAlex parsers from citation_common.
 openalex_doi_for_record = CC.openalex_doi_for_record
@@ -167,6 +167,8 @@ def cmd_sync_openalex(args: argparse.Namespace) -> int:
         return 0
 
     mailto = os.environ.get("OPENALEX_MAILTO", "admin@delphi.science")
+    ingest_citing = bool(args.ingest_citing)
+    max_citing_per_work = int(getattr(args, "max_citing_per_work", 25)) if ingest_citing else 25
     updated = edges_added = 0
     for i in range(0, len(all_dois), 50):
         chunk = all_dois[i : i + 50]
@@ -174,8 +176,8 @@ def cmd_sync_openalex(args: argparse.Namespace) -> int:
             chunk,
             doi_to_rids,
             resolver,
-            ingest_citing=bool(args.ingest_citing),
-            max_citing_per_work=int(args.max_citing_per_work),
+            ingest_citing=ingest_citing,
+            max_citing_per_work=max_citing_per_work,
             mailto=mailto,
             cached_json_fn=C.cached_json,
         )

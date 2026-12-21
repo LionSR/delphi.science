@@ -1,4 +1,4 @@
-"""Offline unit tests for indexer/arxiv_citations.py (no network or database)."""
+"""Offline unit tests for indexer/arxiv_citations.py and indexer/delphi/arxiv/* (no network or database)."""
 
 import datetime as dt
 import gzip
@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import arxiv_citations as A  # noqa: E402
-from arxiv_cit import discover, resolve, source_parse  # noqa: E402
+from delphi.arxiv import discover, resolve, source_parse  # noqa: E402
 import citations as C  # noqa: E402
 
 
@@ -265,6 +265,13 @@ class ParsingAndResolution(unittest.TestCase):
         parsed = A.parser().parse_args(["discover", "--arxiv", "2612.21913", "--dry-run"])
         self.assertEqual((parsed.cmd, parsed.arxiv, parsed.dry_run), ("discover", "2612.21913", True))
         self.assertEqual(A.parser().parse_args(["stats"]).cmd, "stats")
+
+        # Verify openalex_authors routes CC through the facade so monkeypatches take effect.
+        fake_cc = mock.Mock()
+        fake_cc.openalex_authors.return_value = "Alice Smith"
+        with mock.patch.object(A, "CC", fake_cc):
+            self.assertEqual(A.openalex_authors({"authorships": []}), "Alice Smith")
+        fake_cc.openalex_authors.assert_called_once_with({"authorships": []}, max_authors=12)
 
 
 if __name__ == "__main__":

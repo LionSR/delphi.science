@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 import citation_common as CC
-from repo_manifests.yaml_util import safe_yaml_dict
+from delphi.manifests.yaml_util import safe_yaml_dict
 
 VALID_MISSION_KINDS = frozenset({"reproduction", "certification", "formalization", "benchmark", "research"})
 _ARXIV_ID_RE = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})$", re.I)

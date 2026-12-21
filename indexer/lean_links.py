@@ -242,7 +242,7 @@ def companion_formalizes_target(formalizes: Any, target_id: str) -> bool:
     return not rels or "formalizes" in rels
 
 
-def db_evidence(c: Any, since: dt.date) -> list[dict[str, Any]]:
+def db_evidence(c: Any, since: dt.date, until: dt.date | None = None) -> list[dict[str, Any]]:
     """Existing companion links: Palomar/Lean/GitHub records in `formalized_by`, and Lean repos on formalized papers."""
     out: list[dict[str, Any]] = []
     rows = c.execute(
@@ -254,10 +254,10 @@ def db_evidence(c: Any, since: dt.date) -> list[dict[str, Any]]:
           CASE WHEN jsonb_typeof(p.record->'formalized_by') = 'array' THEN p.record->'formalized_by' ELSE '[]'::jsonb END
         ) b
         JOIN open_index.records comp ON comp.id = b->>'id'
-        WHERE p.source = ANY(%s) AND NOT p.gone AND (p.source <> 'arxiv' OR p.published >= %s)
+        WHERE p.source = ANY(%s) AND NOT p.gone AND (p.source <> 'arxiv' OR (p.published >= %s AND p.published <= %s))
           AND NOT comp.gone AND comp.source IN ('palomar', 'github', 'lean')
         """,
-        [list(PAPER_SOURCES), since],
+        [list(PAPER_SOURCES), since, until or dt.date.max],
     ).fetchall()
     for tid, cid, csrc, curl, crepo, cverified, ctitle, cforms, commit in rows:
         if not companion_formalizes_target(cforms, tid) or _repo_slug(crepo or curl).lower() in SKIP_REPOS:
@@ -284,9 +284,9 @@ def db_evidence(c: Any, since: dt.date) -> list[dict[str, Any]]:
         SELECT p.id, p.source, coalesce(p.url, ''), coalesce(p.record->>'repo', ''),
                CASE WHEN jsonb_typeof(p.record->'formalizations') = 'array' THEN p.record->'formalizations' ELSE '[]'::jsonb END
         FROM open_index.records p
-        WHERE p.source = ANY(%s) AND NOT p.gone AND p.formalized AND (p.source <> 'arxiv' OR p.published >= %s)
+        WHERE p.source = ANY(%s) AND NOT p.gone AND p.formalized AND (p.source <> 'arxiv' OR (p.published >= %s AND p.published <= %s))
         """,
-        [list(PAPER_SOURCES), since],
+        [list(PAPER_SOURCES), since, until or dt.date.max],
     ).fetchall()
     for tid, psrc, purl, repo, forms in rows:
         own_slug = _repo_slug(purl).lower()
@@ -331,14 +331,14 @@ def build_reports(evidence: Iterable[dict[str, Any]], record_ids: set[str]) -> l
         label = PLATFORM_LABELS.get(platform, platform)
         if platform == "palomar":
             subject = f"Palomar entry “{ev['title']}”" if ev.get("title") else "Palomar entry"
-            coverage = (f"{subject}: Lean 4 proof kernel-checked at a pinned commit" if checked
-                        else f"{subject}: Lean 4 formalization registered, not yet kernel-checked")
+            coverage = (f"{subject}: Lean proof kernel-checked at a pinned commit" if checked
+                        else f"{subject}: Lean formalization registered, not yet kernel-checked")
             artifact_label = "Palomar entry"
         elif platform == "arxiv-anc":
-            coverage = "Lean 4 formalization in the paper's arXiv ancillary files (not independently checked)"
+            coverage = "Lean formalization in the paper's arXiv ancillary files (not independently checked)"
             artifact_label = "Ancillary Lean files"
         else:
-            coverage = f"Author-linked Lean 4 formalization in {repo or label} (not independently checked)"
+            coverage = f"Author-linked Lean formalization in {repo or label} (not independently checked)"
             artifact_label = "Lean source"
         metrics: dict[str, Any] = {
             "kind": "formal",
@@ -373,12 +373,13 @@ def cmd_sync(args: argparse.Namespace) -> int:
     CC.GH_TOKEN = CC.GH_TOKEN or CC.github_token()
     today = dt.date.today()
     since = dt.date.fromisoformat(args.since) if args.since else dt.date(today.year, 1, 1)
+    until = dt.date.fromisoformat(args.until) if args.until else today
     dry_run = bool(args.dry_run)
     c = store.conn()
 
-    hits, complete = ([], True) if args.skip_arxiv else fetch_arxiv_candidates(since, today, max_results=args.max_results)
+    hits, complete = ([], True) if args.skip_arxiv else fetch_arxiv_candidates(since, until, max_results=args.max_results)
     print(f"lean-links: {len(hits)} arXiv papers since {since} mention Lean/Mathlib (complete={complete})", flush=True)
-    evidence = comment_evidence(hits) + db_evidence(c, since)
+    evidence = comment_evidence(hits) + db_evidence(c, since, until)
 
     target_ids = sorted({e["target_id"] for e in evidence})
     indexed = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s) AND NOT gone", [target_ids]).fetchall()}
@@ -436,9 +437,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
             """
             SELECT rep.target_id, rep.artifact_url
             FROM open_index.reproductions rep JOIN open_index.records r ON r.id = rep.target_id
-            WHERE rep.metrics->>'sync' = %s AND (r.source <> 'arxiv' OR r.published >= %s)
+            WHERE rep.metrics->>'sync' = %s AND (r.source <> 'arxiv' OR (r.published >= %s AND r.published <= %s))
             """,
-            [SYNC_TAG, since],
+            [SYNC_TAG, since, until],
         ).fetchall()
         with c.cursor() as cur:
             for tid, url in existing:
@@ -464,6 +465,7 @@ def parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("sync", help="link Lean formalizations of arXiv papers and list them as formal reproductions")
     sp.add_argument("--since", help="earliest arXiv submission date (YYYY-MM-DD); default: January 1 of this year")
+    sp.add_argument("--until", help="latest arXiv submission date (YYYY-MM-DD) for a bounded backfill; default: today")
     sp.add_argument("--max-results", type=int, default=6000, help="cap on arXiv API hits to scan")
     sp.add_argument("--skip-arxiv", action="store_true", help="only use links already in the index (no arXiv API scan, no pruning)")
     sp.add_argument("--index-targets", action="store_true", help="index arXiv papers with Lean links that are not yet in Delphi")

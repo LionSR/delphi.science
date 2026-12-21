@@ -282,9 +282,10 @@ def _fetch_author_context(
                coalesce(wr.work_id, r.id) AS work_id,
                r.id AS record_id,
                r.title,
-               coalesce(r.record->>'repo', '') AS repo
+               coalesce(f.repo, '') AS repo
         FROM open_index.record_authors ra
         JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
+        LEFT JOIN open_index.record_resources f ON f.id = r.id
         LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
         WHERE ra.author_id = ANY(%s)
         """,

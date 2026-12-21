@@ -234,7 +234,12 @@ def sync_citation_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]
     live_meta = {
         rid: (src, title, authors, repo)
         for rid, src, title, authors, repo in conn.execute(
-            "SELECT id, source, title, coalesce(authors, ''), coalesce(record->>'repo', '') FROM open_index.records WHERE NOT gone"
+            """
+            SELECT r.id, r.source, r.title, coalesce(r.authors, ''), coalesce(f.repo, '')
+            FROM open_index.records r
+            LEFT JOIN open_index.record_resources f ON f.id = r.id
+            WHERE NOT r.gone
+            """
         ).fetchall()
     }
     stats = {

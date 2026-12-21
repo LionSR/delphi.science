@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from typing import Any
+from typing import Any, Iterable
 
 import citation_common as CC
 from delphi.works.matching import (
@@ -49,7 +49,7 @@ def _lab_family(rec: dict[str, Any]) -> str:
     return ""
 
 
-def _normalize_live_records(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _normalize_live_records(records: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     by_id: dict[str, dict[str, Any]] = {}
     for raw in records:
         if raw.get("gone") or raw.get("problem"):
@@ -74,7 +74,7 @@ def _normalize_live_records(records: list[dict[str, Any]]) -> dict[str, dict[str
             "published": str(raw.get("published") or ""),
             "summary": str(raw.get("summary") or ""),
             "nt": norm_title(title),
-            "sum80": norm_summary_prefix(str(raw.get("summary") or ""), 80),
+            "sum80": norm_summary_prefix(str(raw["summary"]), 80) if raw.get("summary") else "",
             "gh_slug": gh_slug,
             "gh_owner": gh_owner,
             "rname": rname,

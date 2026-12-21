@@ -625,5 +625,49 @@ class TestCitations(unittest.TestCase):
         )
 
 
+class TestSharedReadmeGuard(unittest.TestCase):
+    def test_is_shared_readme_ref(self):
+        shared = {"rajathgadagkar/conjectures"}
+        self.assertTrue(
+            C.is_shared_readme_ref(
+                {
+                    "extractor": "readme_url",
+                    "evidence_url": "https://github.com/rajathgadagkar/conjectures/blob/main/README.md",
+                },
+                shared,
+            )
+        )
+        # Case-insensitive repo match
+        self.assertTrue(
+            C.is_shared_readme_ref(
+                {
+                    "extractor": "readme_url",
+                    "parsed": {"evidence_url": "https://github.com/RajathGadagkar/Conjectures/blob/main/README.md"},
+                },
+                shared,
+            )
+        )
+        # Non-readme_url extractors (e.g. bibtex, pdf_refs) remain allowed
+        self.assertFalse(
+            C.is_shared_readme_ref(
+                {
+                    "extractor": "bibtex",
+                    "evidence_url": "https://github.com/rajathgadagkar/conjectures/blob/main/refs.bib",
+                },
+                shared,
+            )
+        )
+        # Non-shared repo readme_url remains allowed
+        self.assertFalse(
+            C.is_shared_readme_ref(
+                {
+                    "extractor": "readme_url",
+                    "evidence_url": "https://github.com/someone/single-paper/blob/main/README.md",
+                },
+                shared,
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

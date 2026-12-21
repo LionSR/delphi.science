@@ -1,4 +1,4 @@
-"""Offline unit tests for indexer/external_citations.py and indexer/external_cit/* (no network or database)."""
+"""Offline unit tests for indexer/external_citations.py and indexer/delphi/citations/external/* (no network or database)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import citations as C  # noqa: E402
 import external_citations as EXT  # noqa: E402
-from external_cit import arxiv_promote, backfill, openalex, proposals  # noqa: E402
+from delphi.citations.external import arxiv_promote, backfill, openalex, proposals  # noqa: E402
 
 
 SAMPLE_ARXIV_ATOM_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -279,7 +279,7 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
 
             with mock.patch.object(EXT, "ARXIV_META_CACHE", cache_file), \
                  mock.patch.object(EXT.S, "get", side_effect=_flaky_get), \
-                 mock.patch("external_cit.arxiv_promote.time.sleep") as mock_sleep:
+                 mock.patch("delphi.citations.external.arxiv_promote.time.sleep") as mock_sleep:
                 res = EXT.fetch_arxiv_metadata_batch(["2612.12345"], retries=2, sleep_s=0.01)
             self.assertEqual(calls["n"], 2)
             mock_sleep.assert_called_once()

@@ -1,4 +1,4 @@
-"""Focused modules behind `indexer/external_citations.py`.
+"""OpenAlex sync, community proposal verification, and arXiv/AI promotion backing `indexer/external_citations.py`.
 
 - `openalex`      — OpenAlex scholarly citation count & citing-edge sync
 - `proposals`     — deterministic community citation proposal verification & DB persistence

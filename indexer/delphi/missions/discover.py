@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from mission_parsers.benchmark_yaml import parse_benchmark_paper_yaml, parse_benchmark_queue_yaml
-from mission_parsers.certified_gaps import parse_certified_gaps_records_yaml
-from mission_parsers.manifest import _dedup_refs, _finalize_mission, parse_mission_manifest_doc
-from repo_manifests.software import parse_reproduction_manifest
-from repo_manifests.yaml_util import safe_yaml_dict
+from delphi.manifests.software import parse_reproduction_manifest
+from delphi.manifests.yaml_util import safe_yaml_dict
+from delphi.missions.benchmark_yaml import parse_benchmark_paper_yaml, parse_benchmark_queue_yaml
+from delphi.missions.certified_gaps import parse_certified_gaps_records_yaml
+from delphi.missions.manifest import _dedup_refs, _finalize_mission, parse_mission_manifest_doc
 
 BENCHMARK_SKIP_YMLS = frozenset({"comparisons.yml", "explore.yml", "index.yml", "protocol.yml", "queue.yml", "tags.yml"})
 

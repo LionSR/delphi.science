@@ -15,7 +15,7 @@ import citation_common as CC
 import software_citations as SW
 import sources as S
 import store
-from external_cit import facade_attr
+from delphi.citations.external import facade_attr
 
 AI_CITED_SOURCES = CC.AI_CITED_SOURCES
 MONOREPO_ROOTS = CC.MONOREPO_ROOTS

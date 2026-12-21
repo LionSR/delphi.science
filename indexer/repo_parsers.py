@@ -1,22 +1,22 @@
 """Backward-compatible facade for offline repository manifest and citation metadata parsers.
 
-Core modules live in `indexer/repo_manifests/`:
-  - `repo_manifests.yaml_util`     — shared fast PyYAML `CSafeLoader` / `SafeLoader` helpers
-  - `repo_manifests.lake`          — Lean 4 `lakefile.toml`, `lakefile.lean`, and `lake-manifest.json`
-  - `repo_manifests.citation_cff`  — `CITATION.cff` metadata, companion paper info, and references
-  - `repo_manifests.formalization` — `formalization.yaml` v0.4 metadata/refs and Lean README leads
-  - `repo_manifests.software`      — `NOTICE`, `pyproject.toml`, git manifests, and `reproduction.yaml`
+Core modules live in `indexer/delphi/manifests/`:
+  - `delphi.manifests.yaml_util`     — shared fast PyYAML `CSafeLoader` / `SafeLoader` helpers
+  - `delphi.manifests.lake`          — Lean 4 `lakefile.toml`, `lakefile.lean`, and `lake-manifest.json`
+  - `delphi.manifests.citation_cff`  — `CITATION.cff` metadata, companion paper info, and references
+  - `delphi.manifests.formalization` — `formalization.yaml` v0.4 metadata/refs and Lean README leads
+  - `delphi.manifests.software`      — `NOTICE`, `pyproject.toml`, git manifests, and `reproduction.yaml`
 """
 
 from __future__ import annotations
 
-from repo_manifests.citation_cff import (
+from delphi.manifests.citation_cff import (
     _cff_authors,
     parse_citation_cff_companion_and_refs,
     parse_citation_cff_metadata,
     parse_citation_cff_refs,
 )
-from repo_manifests.formalization import (
+from delphi.manifests.formalization import (
     HUMAN_REVIEW_STATUSES,
     SKIP_FORMALIZE_TARGETS,
     STANDARD_LEAN_AXIOMS,
@@ -30,7 +30,7 @@ from repo_manifests.formalization import (
     parse_formalization_yaml_meta,
     parse_formalization_yaml_refs,
 )
-from repo_manifests.lake import (
+from delphi.manifests.lake import (
     parse_lake_manifest,
     parse_lake_manifest_entries,
     parse_lake_manifest_refs,
@@ -38,13 +38,13 @@ from repo_manifests.lake import (
     parse_lakefile_refs,
     parse_lakefile_toml,
 )
-from repo_manifests.software import (
+from delphi.manifests.software import (
     parse_git_manifest_urls,
     parse_notice_attributions,
     parse_pyproject_deps,
     parse_reproduction_manifest,
 )
-from repo_manifests.yaml_util import (
+from delphi.manifests.yaml_util import (
     safe_yaml_dict,
     safe_yaml_load,
 )

@@ -7,7 +7,7 @@ from typing import Any
 
 import citation_common as CC
 import sources as S
-from repo_manifests.yaml_util import safe_yaml_dict
+from delphi.manifests.yaml_util import safe_yaml_dict
 
 STANDARD_LEAN_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 STATEMENT_ONLY_ROLES = frozenset({

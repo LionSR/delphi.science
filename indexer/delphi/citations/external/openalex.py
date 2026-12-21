@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 
 import citation_common as CC
 import store
-from external_cit import facade_attr
+from delphi.citations.external import facade_attr
 
 # Re-export canonical OpenAlex parsers from citation_common.
 openalex_doi_for_record = CC.openalex_doi_for_record

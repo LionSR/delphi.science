@@ -9,60 +9,54 @@ Submodules:
   - `repo_discover` — reverse dependent & citation discovery (GitHub Code Search, OpenAlex, Zenodo)
   - `zenodo_citers` — OpenAlex Zenodo-citer discovery and upstream deposit ingestion
   - `maintenance`   — GraphQL star count sync and idempotent graph/record consolidation
+  - `arxiv`         — arXiv-to-AI candidate discovery, HTML/source parsing, and citation resolution
+  - `external`      — OpenAlex sync, community proposal verification, and arXiv/AI promotion & backfill
 """
 
 from __future__ import annotations
 
-from delphi.citations.extractors import (
-    EXTRACTORS,
-    extract_aixiv_online,
-    extract_github_like,
-    extract_hexagon,
-    extract_openai_math,
-    extract_palomar,
-    extract_repo,
-    extract_zenodo,
-    parse_pdf_references,
-    parse_reference_text,
-)
-from delphi.citations.repo_discover import (
-    discover_github_dependents,
-    discover_openalex_and_zenodo,
-    gh_code_search,
-    upsert_external_citations,
-)
-from delphi.citations.repo_extract import extract_repo_references, is_notice_path
-from delphi.citations.resolver import Resolver, load_resolver
-from delphi.citations.storage import (
-    build_citation_row,
-    is_shared_readme_ref,
-    load_shared_github_repos,
-    prune_shared_readme_citations,
-    upsert_batch,
-)
+import importlib
+from typing import Any
 
-__all__ = [
-    "EXTRACTORS",
-    "Resolver",
-    "build_citation_row",
-    "discover_github_dependents",
-    "discover_openalex_and_zenodo",
-    "extract_aixiv_online",
-    "extract_github_like",
-    "extract_hexagon",
-    "extract_openai_math",
-    "extract_palomar",
-    "extract_repo",
-    "extract_repo_references",
-    "extract_zenodo",
-    "gh_code_search",
-    "is_notice_path",
-    "is_shared_readme_ref",
-    "load_resolver",
-    "load_shared_github_repos",
-    "parse_pdf_references",
-    "parse_reference_text",
-    "prune_shared_readme_citations",
-    "upsert_batch",
-    "upsert_external_citations",
-]
+_EXPORTS: dict[str, tuple[str, str]] = {
+    "EXTRACTORS": ("extractors", "EXTRACTORS"),
+    "extract_aixiv_online": ("extractors", "extract_aixiv_online"),
+    "extract_github_like": ("extractors", "extract_github_like"),
+    "extract_hexagon": ("extractors", "extract_hexagon"),
+    "extract_openai_math": ("extractors", "extract_openai_math"),
+    "extract_palomar": ("extractors", "extract_palomar"),
+    "extract_repo": ("extractors", "extract_repo"),
+    "extract_zenodo": ("extractors", "extract_zenodo"),
+    "parse_pdf_references": ("extractors", "parse_pdf_references"),
+    "parse_reference_text": ("extractors", "parse_reference_text"),
+    "discover_github_dependents": ("repo_discover", "discover_github_dependents"),
+    "discover_openalex_and_zenodo": ("repo_discover", "discover_openalex_and_zenodo"),
+    "gh_code_search": ("repo_discover", "gh_code_search"),
+    "upsert_external_citations": ("repo_discover", "upsert_external_citations"),
+    "extract_repo_references": ("repo_extract", "extract_repo_references"),
+    "is_notice_path": ("repo_extract", "is_notice_path"),
+    "Resolver": ("resolver", "Resolver"),
+    "load_resolver": ("resolver", "load_resolver"),
+    "build_citation_row": ("storage", "build_citation_row"),
+    "is_shared_readme_ref": ("storage", "is_shared_readme_ref"),
+    "load_shared_github_repos": ("storage", "load_shared_github_repos"),
+    "prune_shared_readme_citations": ("storage", "prune_shared_readme_citations"),
+    "upsert_batch": ("storage", "upsert_batch"),
+}
+
+__all__ = sorted(_EXPORTS)
+
+
+def __getattr__(name: str) -> Any:
+    target = _EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    submod_name, attr_name = target
+    mod = importlib.import_module(f"{__name__}.{submod_name}")
+    value = getattr(mod, attr_name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

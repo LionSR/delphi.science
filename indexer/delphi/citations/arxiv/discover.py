@@ -13,9 +13,9 @@ import citation_common as CC
 import citations as C
 import sources as S
 import store
-from arxiv_cit import facade_attr
-from arxiv_cit.resolve import load_ai_resolver, upsert_citations
-from arxiv_cit.source_parse import CACHE, build_openai_folder_map, extract_one_arxiv
+from delphi.citations.arxiv import facade_attr
+from delphi.citations.arxiv.resolve import load_ai_resolver, upsert_citations
+from delphi.citations.arxiv.source_parse import CACHE, build_openai_folder_map, extract_one_arxiv
 
 OPENALEX_WORKS = CC.OPENALEX_WORKS
 OPENALEX_ARXIV_SOURCE = CC.OPENALEX_ARXIV_SOURCE

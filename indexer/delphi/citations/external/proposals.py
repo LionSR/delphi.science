@@ -13,7 +13,7 @@ import citation_common as CC
 import repo_parsers as RP
 import software_citations as SW
 import store
-from external_cit import facade_attr
+from delphi.citations.external import facade_attr
 
 _PROPOSAL_PROBE_FILES: tuple[str, ...] = (
     "CITATION.cff",

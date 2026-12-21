@@ -158,6 +158,36 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIs(DW.build_work_groups, W.build_work_groups)
         self.assertIs(DW.person_author_match, W.person_author_match)
 
+    def test_delphi_arxiv_external_manifests_and_missions_subpackages(self) -> None:
+        import arxiv_citations as AC
+        import delphi.citations.arxiv.discover as DCAD
+        import delphi.citations.external.openalex as DCEO
+        import delphi.manifests as DM
+        import delphi.missions as DMI
+        import external_citations as EC
+        import missions as M
+        import repo_parsers as RP
+
+        self.assertIs(DCAD.cmd_discover, AC.cmd_discover)
+        self.assertIs(DCEO.cmd_sync_openalex, EC.cmd_sync_openalex)
+        self.assertIs(DM.parse_citation_cff_metadata, RP.parse_citation_cff_metadata)
+        self.assertIs(DM.parse_formalization_yaml_meta, RP.parse_formalization_yaml_meta)
+        self.assertIs(DMI.discover_repo_mission, M.discover_repo_mission)
+        self.assertIs(DMI.parse_mission_manifest, M.parse_mission_manifest)
+
+    def test_citation_entry_modules_import_in_any_order_without_cycles(self) -> None:
+        for mod_name in ("external_citations", "arxiv_citations", "citations", "repo_citations"):
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    f"import sys; sys.path.insert(0, {str(INDEXER)!r}); import {mod_name}; import delphi.citations as DC; assert DC.Resolver",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, f"failed importing {mod_name} first: {res.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()

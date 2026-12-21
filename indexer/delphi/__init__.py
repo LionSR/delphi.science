@@ -6,7 +6,11 @@ Layered architecture:
   - `delphi.db`        — Postgres persistence helpers for citations and reproductions.
   - `delphi.sources`   — source adapters (arXiv, GitHub, Zenodo, Hexagon, Palomar, aiXiv, physics/math catalogs).
   - `delphi.citations` — bibliographic extraction, in-memory resolution, repository dependent
-    discovery, Zenodo citers, and citation-graph maintenance.
+    discovery, Zenodo citers, arXiv-to-AI citation discovery (`arxiv`), OpenAlex/proposal
+    external citation sync (`external`), and citation-graph maintenance.
+  - `delphi.manifests` — offline repository manifest and citation metadata parsers
+    (`CITATION.cff`, `lakefile`, `formalization.yaml`, `pyproject.toml`, `NOTICE`, `reproduction.yaml`).
+  - `delphi.missions`  — declarative `mission.yaml` / `reproduction.yaml` and native benchmark/leaderboard adapters.
   - `delphi.works`     — canonical multi-representation work grouping and equivalence edges.
   - `delphi.hygiene`   — graph-wide citation/count drift repair and canonical author aliasing.
   - `delphi.index`     — DeepSeek classification, linked-response curation, problem/repo/paper

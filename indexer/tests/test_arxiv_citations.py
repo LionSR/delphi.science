@@ -266,6 +266,13 @@ class ParsingAndResolution(unittest.TestCase):
         self.assertEqual((parsed.cmd, parsed.arxiv, parsed.dry_run), ("discover", "2612.21913", True))
         self.assertEqual(A.parser().parse_args(["stats"]).cmd, "stats")
 
+    def test_openalex_authors_honors_facade_cc_patch(self):
+        fake_cc = mock.Mock()
+        fake_cc.openalex_authors.return_value = "Patched Author"
+        with mock.patch.object(A, "CC", fake_cc):
+            self.assertEqual(A.openalex_authors({"authorships": []}), "Patched Author")
+        fake_cc.openalex_authors.assert_called_once_with({"authorships": []}, max_authors=12)
+
 
 if __name__ == "__main__":
     unittest.main()

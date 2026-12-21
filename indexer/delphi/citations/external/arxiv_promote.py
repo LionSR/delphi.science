@@ -111,7 +111,9 @@ def fetch_arxiv_metadata_batch(
     clean = _clean_arxiv_ids(arxiv_ids)
     if not clean:
         return {}
-    disk_cache = _load_arxiv_meta_cache()
+    load_cache = facade_attr("_load_arxiv_meta_cache", _load_arxiv_meta_cache)
+    save_cache = facade_attr("_save_arxiv_meta_cache", _save_arxiv_meta_cache)
+    disk_cache = load_cache()
     out: dict[str, dict[str, Any]] = {}
     to_fetch: list[str] = []
     for aid in clean:
@@ -141,10 +143,10 @@ def fetch_arxiv_metadata_batch(
         disk_cache.update(fetched)
         added += len(fetched)
         if start + batch < len(to_fetch) and (start // batch + 1) % 20 == 0:
-            _save_arxiv_meta_cache(disk_cache)
+            save_cache(disk_cache)
             print(f"  fetched {min(start + batch, len(to_fetch))}/{len(to_fetch)} arXiv metadata entries...", flush=True)
     if added:
-        _save_arxiv_meta_cache(disk_cache)
+        save_cache(disk_cache)
     return out
 
 

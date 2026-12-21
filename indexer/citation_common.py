@@ -1136,34 +1136,61 @@ DO UPDATE SET
 """
 
 
+_REPRO_UPSERT_BATCH_SQL = """
+INSERT INTO open_index.reproductions
+  (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
+   compute, runtime, metrics, source_kind, verified)
+SELECT
+  x.target_id, x.source_record_id, x.library_id, x.artifact_url, x.coverage, x.outcome,
+  x.discrepancy, x.compute, x.runtime, x.metrics, x.source_kind, x.verified
+FROM jsonb_to_recordset(%s::jsonb) AS x(
+  target_id text, source_record_id text, library_id text, artifact_url text,
+  coverage text, outcome text, discrepancy text, compute text, runtime text,
+  metrics jsonb, source_kind text, verified boolean
+)
+ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
+DO UPDATE SET
+  library_id  = excluded.library_id,
+  coverage    = excluded.coverage,
+  outcome     = excluded.outcome,
+  discrepancy = excluded.discrepancy,
+  compute     = excluded.compute,
+  runtime     = excluded.runtime,
+  metrics     = excluded.metrics,
+  verified    = excluded.verified,
+  updated_at  = now()
+"""
+
+
 def upsert_reproductions(
     rows: list[dict[str, Any]],
     *,
     cursor: Any = None,
     dry_run: bool = False,
     only_overwrite_sync: str | None = None,
+    batch_size: int = 500,
 ) -> int:
     """Schema-consistent upsert into open_index.reproductions for repo manifests and external verifiers.
 
     When `only_overwrite_sync` is given, conflicting rows are updated only when their existing
     `metrics->>'sync'` is empty or matches `only_overwrite_sync` (so fallback syncs never clobber
-    richer curated/manifest rows).
+    richer curated/manifest rows). Batches multi-row payloads via `jsonb_to_recordset` so syncing
+    thousands of formalization rows completes in seconds.
     """
     if not rows:
         return 0
     if dry_run:
         return len(rows)
 
-    sql = (
-        _REPRO_UPSERT_SQL
-        + "WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)\n"
-        if only_overwrite_sync
-        else _REPRO_UPSERT_SQL
-    )
-
     def _run(cur: Any) -> int:
-        written = 0
-        for rep in rows:
+        if len(rows) == 1:
+            rep = rows[0]
+            sql = (
+                _REPRO_UPSERT_SQL
+                + "WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)\n"
+                if only_overwrite_sync
+                else _REPRO_UPSERT_SQL
+            )
             params: list[Any] = [
                 rep["target_id"],
                 rep.get("source_record_id"),
@@ -1181,7 +1208,41 @@ def upsert_reproductions(
             if only_overwrite_sync:
                 params.append(only_overwrite_sync)
             cur.execute(sql, params)
-            written += cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 1
+            return cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 1
+
+        # Deduplicate on the unique conflict key within the batch (Postgres rejects duplicate keys in one INSERT).
+        dedup: dict[tuple[str, str, str], dict[str, Any]] = {}
+        for rep in rows:
+            k = (rep["target_id"], rep.get("source_record_id") or "", rep["artifact_url"])
+            dedup[k] = {
+                "target_id": rep["target_id"],
+                "source_record_id": rep.get("source_record_id"),
+                "library_id": rep.get("library_id"),
+                "artifact_url": rep["artifact_url"],
+                "coverage": str(rep.get("coverage") or ""),
+                "outcome": rep["outcome"],
+                "discrepancy": str(rep.get("discrepancy") or ""),
+                "compute": str(rep.get("compute") or ""),
+                "runtime": str(rep.get("runtime") or ""),
+                "metrics": rep.get("metrics") or {},
+                "source_kind": str(rep.get("source_kind") or "manifest"),
+                "verified": bool(rep.get("verified", False)),
+            }
+        payload = list(dedup.values())
+        sql = (
+            _REPRO_UPSERT_BATCH_SQL
+            + "WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)\n"
+            if only_overwrite_sync
+            else _REPRO_UPSERT_BATCH_SQL
+        )
+        written = 0
+        for i in range(0, len(payload), batch_size):
+            chunk = payload[i : i + batch_size]
+            params_b: list[Any] = [Jsonb(chunk)]
+            if only_overwrite_sync:
+                params_b.append(only_overwrite_sync)
+            cur.execute(sql, params_b)
+            written += cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else len(chunk)
         return written
 
     if cursor is not None:

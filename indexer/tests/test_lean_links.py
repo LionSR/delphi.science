@@ -153,6 +153,170 @@ class BuildReportsTest(unittest.TestCase):
         self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
         self.assertEqual(calls[0][1][-1], L.SYNC_TAG)
 
+        # Multi-row payloads batch via jsonb_to_recordset and deduplicate conflict keys inside the batch.
+        calls.clear()
+        rep2 = {**rep, "target_id": "arxiv/2612.3"}
+        written_b = CC.upsert_reproductions([rep, rep, rep2], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("jsonb_to_recordset", calls[0][0])
+        self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
+        self.assertEqual(len(calls[0][1][0].obj), 2)
+        self.assertGreaterEqual(written_b, 1)
+
+
+class FormalizationYamlAndCorporaTest(unittest.TestCase):
+    def test_parse_formalization_yaml_respects_relationship_role_and_skip_targets(self) -> None:
+        import repo_parsers as RP
+
+        yaml_text = """
+version: "v0.4"
+repository:
+  role: "substantive-development"
+sources:
+  - title: "Main Paper"
+    id: "https://arxiv.org/abs/2601.14411"
+    relationship: "formalizes"
+  - title: "Background Paper"
+    id: "https://arxiv.org/abs/2502.17655"
+    relationship: "background"
+  - title: "Adapted Paper"
+    id: "https://arxiv.org/abs/2411.19826"
+    relationship: "adapts"
+  - title: "The Lean Mathematical Library"
+    id: "https://arxiv.org/abs/1910.09336"
+    relationship: "formalizes"
+"""
+        refs = RP.parse_formalization_yaml_refs(yaml_text)
+        by_tid = {r["target_id"]: r["relation"] for r in refs}
+        self.assertEqual(by_tid["arxiv/2601.14411"], "formalizes")
+        self.assertEqual(by_tid["arxiv/2502.17655"], "cites")
+        self.assertEqual(by_tid["arxiv/2411.19826"], "adapts")
+        self.assertEqual(by_tid["arxiv/1910.09336"], "cites")
+
+        stmt_only = """
+repository:
+  role: "conjecture-collection"
+sources:
+  - title: "Open Conjecture"
+    id: "https://arxiv.org/abs/2605.12345"
+    relationship: "formalizes"
+"""
+        stmt_refs = RP.parse_formalization_yaml_refs(stmt_only)
+        self.assertEqual(stmt_refs[0]["relation"], "cites")
+
+    def test_parse_formalization_yaml_meta_epistemic_bar(self) -> None:
+        import repo_parsers as RP
+
+        agent_yaml = """
+status:
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+review:
+  status: "agent-reviewed"
+automation:
+  methods:
+    - models: ["Gemini 4"]
+"""
+        m_agent = RP.parse_formalization_yaml_meta(agent_yaml)
+        self.assertFalse(m_agent["verified_by_yaml"])
+        self.assertEqual(m_agent["models"], ["Gemini 4"])
+        self.assertEqual(m_agent["extra_axioms"], [])
+
+        comp_yaml = """
+status:
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+  main_results:
+    - declaration: "MyPkg.main_thm"
+      file: "Solution.lean"
+      comparator_config: "comparator.json"
+review:
+  status: "author-verified"
+"""
+        m_comp = RP.parse_formalization_yaml_meta(comp_yaml)
+        self.assertTrue(m_comp["verified_by_yaml"])
+        self.assertTrue(m_comp["has_comparator"])
+
+        mega_yaml = """
+status:
+  sorry_count: 0
+  axioms: [propext, Classical.choice, Quot.sound, PaperLib.SomeMegatheorem]
+review:
+  status: "author-verified"
+"""
+        m_mega = RP.parse_formalization_yaml_meta(mega_yaml)
+        self.assertFalse(m_mega["verified_by_yaml"])
+        self.assertEqual(m_mega["extra_axioms"], ["PaperLib.SomeMegatheorem"])
+
+    def test_enrich_yaml_citation_evidence_drops_background_and_upgrades_verified(self) -> None:
+        yaml_by_repo = {
+            "proj/kakeya": """
+sources:
+  - id: "https://arxiv.org/abs/2601.14411"
+    relationship: "formalizes"
+  - id: "https://arxiv.org/abs/2502.17655"
+    relationship: "background"
+status:
+  sorry_count: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+  main_results:
+    - declaration: "Kakeya.main"
+      comparator_config: "comparator.json"
+review:
+  status: "author-verified"
+"""
+        }
+        evs = [
+            {"target_id": "arxiv/2601.14411", "platform": "github", "repo": "proj/kakeya",
+             "url": "https://github.com/proj/kakeya", "key": "github:proj/kakeya",
+             "evidence": "formalizes-citation", "yaml_url": ""},
+            {"target_id": "arxiv/2502.17655", "platform": "github", "repo": "proj/kakeya",
+             "url": "https://github.com/proj/kakeya", "key": "github:proj/kakeya",
+             "evidence": "formalizes-citation", "yaml_url": ""},
+        ]
+        enriched = L.enrich_yaml_citation_evidence(evs, yaml_fetch=lambda repo, _u: yaml_by_repo.get(repo, ""))
+        self.assertEqual([e["target_id"] for e in enriched], ["arxiv/2601.14411"])
+        self.assertTrue(enriched[0]["checked"])
+        self.assertEqual(enriched[0]["goal_titles"], ["Kakeya.main"])
+
+    def test_build_formal_paper_report_and_lean_pool_report(self) -> None:
+        rep_agent = L.build_formal_paper_report(
+            target_id="arxiv/2601.00032",
+            year="2026",
+            pkg_rel_dir="arxiv/2601.00032",
+            meta={"verified_by_yaml": False, "sorry_count": 0, "extra_axioms": ["PaperLib.Mega"], "models": ["Gemini 4"], "review_status": "agent-reviewed"},
+            source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        self.assertFalse(rep_agent["verified"])
+        self.assertEqual(rep_agent["outcome"], "partial")
+        self.assertEqual(rep_agent["metrics"]["status"], "linked")
+        self.assertEqual(rep_agent["metrics"]["megatheorem_count"], 1)
+        self.assertIn("not human-audited", rep_agent["coverage"])
+
+        rep_lp = L.build_lean_pool_report(
+            target_id="openai-math/The-abc-conjecture",
+            pkg_rel_dir="LeanPool/ABCConjecture",
+            meta={"verified_by_yaml": False, "project_name": "The abc conjecture", "extra_axioms": [], "main_results": []},
+        )
+        self.assertEqual(rep_lp["metrics"]["sync"], L.LEAN_POOL_SYNC_TAG)
+        self.assertEqual(rep_lp["artifact_url"], "https://github.com/LeanPool/lean-pool/tree/main/LeanPool/ABCConjecture")
+
+    def test_curated_manifest_is_valid_and_unique(self) -> None:
+        import json
+
+        data = json.loads(L.CURATED_MANIFEST.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(data), 40)
+        seen: set[tuple[str, str]] = set()
+        for item in data:
+            self.assertIn("target_id", item)
+            self.assertIn("artifact_url", item)
+            self.assertTrue(item["artifact_url"].startswith("https://"))
+            key = (item["target_id"], item["artifact_url"])
+            self.assertNotIn(key, seen)
+            seen.add(key)
+
 
 if __name__ == "__main__":
     unittest.main()

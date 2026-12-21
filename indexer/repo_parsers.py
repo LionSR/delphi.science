@@ -376,6 +376,129 @@ def parse_notice_attributions(text: str, filename: str = "NOTICE", *, self_repo:
     return out
 
 
+STANDARD_LEAN_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+STATEMENT_ONLY_ROLES = frozenset({
+    "statement-only",
+    "conjecture-collection",
+    "problem-collection",
+    "benchmark",
+})
+# Foundational theorem-prover / library papers often mislisted under `sources:` instead of `related_formalizations:`.
+SKIP_FORMALIZE_TARGETS = frozenset({
+    "arxiv/1910.09336",  # The Lean Mathematical Library (Mathlib)
+    "arxiv/2102.06205",  # The Lean 4 Theorem Prover and Programming Language
+})
+HUMAN_REVIEW_STATUSES = frozenset({
+    "author-verified",
+    "human-reviewed",
+    "peer-reviewed",
+    "community-reviewed",
+})
+
+
+def _yaml_source_relation(raw_rel: str, role: str, target_id: str | None) -> str:
+    """Maps formalization.yaml source relationship + repository role to a Delphi citation relation."""
+    if role in STATEMENT_ONLY_ROLES:
+        return "cites"
+    rel = (raw_rel or "").strip().lower()
+    if rel in ("adapts", "extends"):
+        return "adapts"
+    if rel and rel != "formalizes":
+        return "cites"
+    if target_id and target_id in SKIP_FORMALIZE_TARGETS:
+        return "cites"
+    return "formalizes"
+
+
+def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
+    """Extracts structured verification & epistemic metadata from mathlib-initiative formalization.yaml v0.4."""
+    try:
+        import yaml
+        doc = yaml.safe_load(text) or {}
+    except Exception:
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    proj = doc.get("project") if isinstance(doc.get("project"), dict) else {}
+    repo = doc.get("repository") if isinstance(doc.get("repository"), dict) else {}
+    status = doc.get("status") if isinstance(doc.get("status"), dict) else {}
+    review = doc.get("review") if isinstance(doc.get("review"), dict) else {}
+    automation = doc.get("automation") if isinstance(doc.get("automation"), dict) else {}
+
+    role = S.clean(str(repo.get("role") or "")).lower()
+    review_status = S.clean(str(review.get("status") or ""))
+
+    def _opt_int(val: Any) -> int | None:
+        if val is None or isinstance(val, bool):
+            return None
+        try:
+            return int(val)
+        except (TypeError, ValueError):
+            return None
+
+    sorry_count = _opt_int(status.get("sorry_count"))
+    sorry_in_defs = _opt_int(status.get("sorry_in_definitions"))
+    raw_axioms = status.get("axioms") if isinstance(status.get("axioms"), list) else []
+    axioms = [S.clean(str(a)) for a in raw_axioms if str(a).strip()]
+    extra_axioms = [a for a in axioms if a not in STANDARD_LEAN_AXIOMS]
+
+    main_results: list[dict[str, Any]] = []
+    has_comparator = False
+    for mr in status.get("main_results") or []:
+        if not isinstance(mr, dict):
+            continue
+        decl = S.clean(str(mr.get("declaration") or ""))
+        fpath = S.clean(str(mr.get("file") or ""))
+        comp = S.clean(str(mr.get("comparator_config") or ""))
+        if comp:
+            has_comparator = True
+        mr_ax = [S.clean(str(a)) for a in (mr.get("axioms") or []) if str(a).strip()] if isinstance(mr.get("axioms"), list) else []
+        if decl or fpath:
+            main_results.append({
+                "declaration": decl,
+                "file": fpath,
+                "comparator_config": comp,
+                "sorry_count": _opt_int(mr.get("sorry_count")),
+                "axioms": mr_ax,
+            })
+
+    models: list[str] = []
+    seen_models: set[str] = set()
+    for meth in automation.get("methods") or []:
+        if not isinstance(meth, dict):
+            continue
+        for mod in meth.get("models") or []:
+            ms = S.clean(str(mod))
+            if ms and ms not in seen_models:
+                seen_models.add(ms)
+                models.append(ms)
+
+    # Strictly verified only when: not statement-only, 0 sorries, standard axioms only,
+    # AND backed by comparator or explicit human/author review (never agent-reviewed alone).
+    axioms_clean = bool(axioms) and not extra_axioms
+    if not axioms and main_results:
+        all_mr_ax = [a for mr in main_results for a in mr["axioms"]]
+        axioms_clean = bool(all_mr_ax) and all(a in STANDARD_LEAN_AXIOMS for a in all_mr_ax)
+    mr_sorries_ok = all(mr["sorry_count"] in (0, None) for mr in main_results)
+    sorries_ok = (sorry_count == 0 and sorry_in_defs in (0, None) and mr_sorries_ok)
+    reviewed_or_comp = has_comparator or (review_status.lower() in HUMAN_REVIEW_STATUSES)
+    verified_by_yaml = (role not in STATEMENT_ONLY_ROLES) and sorries_ok and axioms_clean and reviewed_or_comp
+
+    return {
+        "project_name": S.clean(str(proj.get("name") or "")),
+        "role": role,
+        "sorry_count": sorry_count,
+        "sorry_in_definitions": sorry_in_defs,
+        "axioms": axioms,
+        "extra_axioms": extra_axioms,
+        "has_comparator": has_comparator,
+        "main_results": main_results,
+        "review_status": review_status,
+        "models": models,
+        "verified_by_yaml": verified_by_yaml,
+    }
+
+
 def parse_formalization_yaml_refs(text: str, *, evidence_url: str = "") -> list[dict[str, Any]]:
     """Extracts source papers from mathlib-initiative formalization.yaml."""
     try:
@@ -385,6 +508,8 @@ def parse_formalization_yaml_refs(text: str, *, evidence_url: str = "") -> list[
         return []
     if not isinstance(doc, dict):
         return []
+    repo = doc.get("repository") if isinstance(doc.get("repository"), dict) else {}
+    role = S.clean(str(repo.get("role") or "")).lower()
     out: list[dict[str, Any]] = []
     for src in doc.get("sources") or []:
         if not isinstance(src, dict):
@@ -395,7 +520,9 @@ def parse_formalization_yaml_refs(text: str, *, evidence_url: str = "") -> list[
             continue
         raw = f"{title} ({ident})".strip() if title and ident else (title or ident)
         tid, turl, doi = CC.canonical_target(url=ident if ident.startswith("http") else None, raw_text=raw)
-        parsed = {k: str(src[k]) for k in ("title", "id", "type", "url") if src.get(k)}
+        raw_rel = S.clean(str(src.get("relationship") or ""))
+        relation = _yaml_source_relation(raw_rel, role, tid)
+        parsed = {k: str(src[k]) for k in ("title", "id", "type", "url", "relationship") if src.get(k)}
         if doi:
             parsed["doi"] = doi
         if evidence_url:
@@ -405,7 +532,7 @@ def parse_formalization_yaml_refs(text: str, *, evidence_url: str = "") -> list[
             "parsed": parsed,
             "target_id": tid,
             "target_url": turl,
-            "relation": "formalizes",
+            "relation": relation,
             "extractor": "formalization_yaml",
             **({"evidence_url": evidence_url} if evidence_url else {}),
         })

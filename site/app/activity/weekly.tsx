@@ -113,12 +113,10 @@ const views = {
 	published: {
 		label: 'Publication date',
 		verb: 'published',
-		note: 'Grouped by publication or repository creation date (seven-day UTC weeks).',
 	},
 	direct: {
 		label: 'Direct submissions',
 		verb: 'submitted directly to Delphi',
-		note: 'Links submitted through Delphi’s form or API, excluding bulk imports (seven-day UTC weeks).',
 	},
 };
 type View = keyof typeof views;
@@ -152,7 +150,6 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 			</p>
 			{rows.length > 1 && (
 				<>
-					<p className={styles.note}>{views[view].note}</p>
 					{!focused && <Slopegraph rows={rows} prior={range(until, 8)} latest={range(until, 1)} />}
 					<table className={styles.weeks}>
 						<caption className="sr-only">Weekly works by source. Expand a source for daily counts.</caption>
@@ -186,9 +183,6 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 							))}
 						</tbody>
 					</table>
-					<p className={styles.note}>
-						Sparklines span eight weeks on independent scales. Select a source for daily counts.
-					</p>
 				</>
 			)}
 			{view === 'published' && data.undated > 0 && (
@@ -197,7 +191,6 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 					{data.missingDates.length > 0 && (
 						<p>Sources with no dated works include {data.missingDates.map((key) => source(key).name).join(', ')}.</p>
 					)}
-					<p>Included in source totals, omitted from dated timelines.</p>
 				</details>
 			)}
 		</>

@@ -14,5 +14,5 @@ export function impactName(id: string, level: ImpactLevel) {
 		!model.version &&
 		providerInfo(model.provider).short === model.label &&
 		AI_MODELS.some((m) => m.provider === model.provider && m.version && m.family !== id);
-	return familyName(id) + (broad ? ' (unspecified)' : '');
+	return familyName(id) + (broad ? ', model not named' : '');
 }

@@ -176,7 +176,6 @@ export function CitationChart({ monthly, total, registries, active, allHref, cur
 						</ul>
 					</div>
 				)}
-				{split && !compact && <p className={styles.hint}>Select a month to compare sources.</p>}
 				{split && (
 					<table className={styles.breakdown}>
 						<caption className="sr-only">

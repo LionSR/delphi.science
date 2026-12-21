@@ -1,4 +1,4 @@
-.chart { --registry-width: 10.1rem; --total-width: 3.8rem; margin: 1.15rem 0 0; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.chart { --registry-width: 10.1rem; --total-width: 3.8rem; margin: 1.25rem 0 0; font-size: var(--tiny); font-variant-numeric: tabular-nums; }
 .chart [data-registry] { background-color: var(--tone, var(--muted)); fill: var(--tone, var(--muted)); }
 .chart [data-registry='hexagon'] { --tone: var(--accent); }
 .chart [data-registry='palomar'] { --tone: #26837b; }
@@ -21,12 +21,12 @@
 .chart [data-faint] { opacity: 0.22; }
 
 .plot { display: flex; align-items: center; }
-.reading { box-sizing: border-box; flex: 0 0 calc(var(--registry-width) + var(--total-width)); padding-right: 1.5rem; font: 1.1rem/1.4 var(--serif); text-wrap: pretty; }
-.reading time { display: block; font: 0.8rem/1.5 var(--sans); color: var(--muted); margin: 0 0 0.25rem; }
+.reading { box-sizing: border-box; flex: 0 0 calc(var(--registry-width) + var(--total-width)); padding-right: 1.5rem; font: var(--title)/1.5 var(--serif); text-wrap: pretty; }
+.reading time { display: block; font: var(--tiny)/1.5 var(--sans); color: var(--muted); margin: 0 0 0.25rem; }
 .bars { flex: 1; display: flex; margin: 0; padding: 0; list-style: none; }
 .bars li { flex: 1; min-inline-size: 0; }
 .bars .bar { width: 100%; display: grid; grid-template-rows: 1.45rem 6.5rem 1.5rem; padding: 0; border: 0; border-radius: 0; color: inherit; text-align: center; font: inherit; }
-.bar time { grid-row: 3; align-self: end; color: var(--muted); white-space: nowrap; font-size: 0.76rem; }
+.bar time { grid-row: 3; align-self: end; color: var(--muted); white-space: nowrap; font-size: var(--tiny); }
 .track { display: grid; justify-items: center; min-height: 0; border-bottom: 1px solid var(--rule); }
 .track svg { display: block; width: min(1.65rem, 55%); height: 100%; }
 .bars [aria-pressed='true'],
@@ -37,22 +37,22 @@
 .chart[data-split] .bar { grid-template-rows: 1.45rem 7rem; }
 .chart[data-split] .bar time { display: none; }
 .breakdown { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.breakdown :is(th, td) { text-align: center; padding: 0.18rem 0; }
+.breakdown :is(th, td) { text-align: center; padding: 0.125rem 0; }
 .breakdown th { font-weight: 400; }
-.breakdown thead th { font-size: 0.76rem; color: var(--muted); white-space: nowrap; border-bottom: 1px solid var(--rule); }
+.breakdown thead th { font-size: var(--tiny); color: var(--muted); white-space: nowrap; border-bottom: 1px solid var(--rule); }
 .breakdown th:first-child { width: var(--registry-width); text-align: left; }
-.breakdown tr > :nth-child(2) { width: var(--total-width); text-align: right; padding-right: 0.85rem; box-sizing: border-box; font-weight: 550; }
+.breakdown tr > :nth-child(2) { width: var(--total-width); text-align: right; padding-right: 0.75rem; box-sizing: border-box; font-weight: 500; }
 .breakdown a { display: inline-flex; gap: 0.5rem; align-items: center; color: inherit; text-decoration-color: var(--rule); text-underline-offset: 0.18em; }
 .breakdown [data-registry] { flex: 0 0 0.65rem; height: 0.65rem; }
 .breakdown tbody tr:is(:hover, :focus-within) { background: var(--surface); }
 .zero { color: var(--subtle); }
-.chart figcaption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.6rem; color: var(--muted); }
+.chart figcaption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.5rem; color: var(--muted); }
 .chart figcaption a { text-decoration: none; }
 .hint { display: none; }
 .chart a:hover { color: var(--accent); text-decoration: underline; }
 
 @media (max-width: 48rem) {
-	.hint { display: block; color: var(--muted); font-size: 0.76rem; margin: 0.45rem 0 0; }
+	.hint { display: block; color: var(--muted); font-size: var(--tiny); margin: 0.5rem 0 0; }
 	.reading { display: none; }
 	.bars { display: grid; }
 	.bars .bar,
@@ -66,7 +66,7 @@
 	.breakdown { margin-top: 0.5rem; }
 	.breakdown tr > :nth-child(n + 3):not([data-selected]) { display: none; }
 	.breakdown th:first-child { width: 53%; }
-	.breakdown tr > :nth-child(2) { width: 24%; padding-right: 0.65rem; }
+	.breakdown tr > :nth-child(2) { width: 24%; padding-right: 0.75rem; }
 }
 .chart[data-single] .bar { grid-template: auto / 1fr; }
 .chart[data-single] :is(.value, .bar time) { display: none; }

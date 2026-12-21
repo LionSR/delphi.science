@@ -8,6 +8,7 @@ import { source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorControls } from './author-controls.tsx';
 import { n, one } from './profile-parts.tsx';
+import { Define } from '#app/define.tsx';
 import { monthLabel, recentMonths } from '../activity/months.ts';
 import { hasComparison, MonthBars } from '../activity/month-bars.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from './scope-labels.ts';
@@ -84,7 +85,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 			/>
 			<h1>Authors</h1>
 			<p className="lead">
-				People and organizations cited by AI research. For models, see the <a href="/models#h-index">AI h-index</a>.
+				People and organizations cited by AI research. <Define term="h-index">How they are counted</Define>
 			</p>
 			<AuthorControls
 				q={q}

@@ -25,7 +25,7 @@ export function AcknowledgementFeed({
 }: {
 	headingId: string;
 	title: string;
-	subtitle: string;
+	subtitle?: string;
 	moreHref?: string;
 	moreLabel?: string;
 	items: AckFeedItem[];
@@ -36,7 +36,7 @@ export function AcknowledgementFeed({
 			<div className="author-section-heading">
 				<div>
 					<h2 id={headingId}>{title}</h2>
-					<p className="count">{subtitle}</p>
+					{subtitle && <p className="count">{subtitle}</p>}
 				</div>
 				{moreHref && moreLabel && (
 					<p className="count">

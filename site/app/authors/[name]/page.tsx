@@ -11,6 +11,7 @@ import { decodeSegment, recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, groupWorksByFamily, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from '../scope-labels.ts';
+import { Define } from '#app/define.tsx';
 import { CitationChart } from '../citation-chart.tsx';
 import { count } from '../../activity/format.ts';
 import { yearEnding } from '../../activity/months.ts';
@@ -113,7 +114,7 @@ export default async function Author({ params, searchParams }: Context) {
 
 			<section aria-labelledby="impact-heading">
 				<div className="author-section-heading">
-					<h2 id="impact-heading">AI citations</h2>
+					<h2 id="impact-heading">AI citations <Define term="ai-citation" /></h2>
 				</div>
 				<dl className="author-metrics citation-metrics">
 					<div><dt>AI citations</dt><dd>{n(profile.citations)}</dd></div>

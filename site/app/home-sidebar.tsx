@@ -16,6 +16,8 @@ const PRIMARY_SOURCES = new Set([
 ]);
 
 const VIEWS: { label: string; href: string; match?: string[] }[] = [
+	{ label: 'Papers', href: '/?q=is%3Apaper', match: ['is:paper'] },
+	{ label: 'Software', href: '/?q=category%3Alibrary', match: ['category:library'] },
 	{ label: 'Debated', href: '/?q=is%3Adebated', match: ['is:debated', 'is:challenged', 'is:disputed'] },
 	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
 	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },

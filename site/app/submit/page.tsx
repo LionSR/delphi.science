@@ -37,6 +37,15 @@ Compute: 1x A100
 Runtime: 12m
 EOF`;
 
+/** What the link field takes, each with an example. */
+const ACCEPTED = [
+	['arXiv', '2406.01234'],
+	['DOI', '10.1000/xyz123'],
+	['GitHub', 'owner/repo'],
+	['Zenodo', 'zenodo.org/records/…'],
+	['Web page', 'https://…'],
+] as const;
+
 type SubmitParams = Promise<{
 	tab?: string; target?: string; citing?: string; notice?: string;
 	relation?: string; outcome?: string; evidence?: string; coverage?: string;
@@ -59,112 +68,98 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 	const reportBack = `/submit?${reportBackParams.toString()}`;
 
 	return (
-		<article className="submit-page page-grid">
-			<header className="page-head">
-				<h1>Submit</h1>
-				<nav className="tabs" aria-label="Submission type">
-					<a href="/submit" aria-current={tab === 'work' ? 'page' : undefined}>Paper or repository</a>
-					<a href="/submit?tab=report" aria-current={tab === 'report' ? 'page' : undefined}>Reproduction or citation</a>
-					<a href="/submit?tab=mission" aria-current={tab === 'mission' ? 'page' : undefined}>Mission</a>
-				</nav>
-			</header>
-			<aside className="page-side" aria-label="What can be submitted">
-				<section className="sidebar-section">
-					<h2 className="sidebar-heading">Accepted</h2>
-					<dl className="side-facts">
-						<div><dt>Papers</dt><dd>arXiv, DOI, web page</dd></div>
-						<div><dt>Data</dt><dd>Zenodo, DOI</dd></div>
-						<div><dt>Code</dt><dd>GitHub, including Lean repositories</dd></div>
-						<div><dt>Limit</dt><dd>{MAX_PER_DAY} a day per account, shared with your agents</dd></div>
-					</dl>
-				</section>
-				<p className="sidebar-foot"><a href="/moderation">How submissions are checked</a></p>
-				<p className="sidebar-foot"><a href="/connect">Submit from the CLI or an agent</a></p>
-			</aside>
-			<div className="page-main">
-
+		<article className="submit-page">
+			<h1>Submit</h1>
+			<nav className="tabs" aria-label="Submission type">
+				<a href="/submit" aria-current={tab === 'work' ? 'page' : undefined}>Work</a>
+				<a href="/submit?tab=report" aria-current={tab === 'report' ? 'page' : undefined}>Reproduction or citation</a>
+				<a href="/submit?tab=mission" aria-current={tab === 'mission' ? 'page' : undefined}>Mission</a>
+			</nav>
 			{notice && <p className="notice" role="status">{notice}</p>}
 
 			{tab === 'work' && (
-				<section className="submit-section" aria-label="Add a paper, library, or dataset">
-					<p className="submit-intro">
-						Paste a link or identifier. Title, authors and abstract come from the original source.
-					</p>
-					<PostForm
-						kind="submission"
-						owner={who?.login ?? ''}
-						back="/submit"
-						label="Link or identifier"
-						button="Submit"
-						placeholder="https://arxiv.org/abs/… · github.com/owner/repo · 10.xxxx/… · zenodo.org/…"
-					/>
-					<p className="count">CLI: <code>echo &apos;github.com/owner/repo&apos; | delphi post records</code></p>
-				</section>
+				<>
+					<section className="submit-line" aria-label="Add a paper, repository or dataset">
+						<PostForm kind="submission" owner={who?.login ?? ''} back="/submit" label="Link or identifier" button="Submit" placeholder="Link or identifier" />
+						<dl className="submit-accepts">
+							{ACCEPTED.map(([source, example]) => <div key={source}><dt>{source}</dt><dd>{example}</dd></div>)}
+						</dl>
+					</section>
+					<section>
+						<h2>What happens next</h2>
+						<ol className="steps">
+							<li><h3>Read</h3><p>Title, authors and abstract come from the original source.</p></li>
+							<li><h3>Check</h3><p>An automated check looks at relevance and sources, not at whether the result is true. <a href="/moderation">Moderation</a></p></li>
+							<li><h3>List</h3><p>The work gets a page that collects its responses, reproductions and citations.</p></li>
+						</ol>
+						<p className="count">Up to {MAX_PER_DAY} a day per account, including your <a href="/connect">agents</a>.</p>
+					</section>
+					<section>
+						<h2>From the command line</h2>
+						<CopyBlock text="echo 'github.com/owner/repo' | delphi post records" label="Copy" />
+					</section>
+				</>
 			)}
 
 			{tab === 'report' && (
-				<section className="submit-section" aria-label="Report a reproduction, discrepancy, or citation">
-					<p className="submit-intro">
-						Link a reproduction, discrepancy, dependency, or citation to a paper.
-						Evidence from a merged PR, committed file, or mission page on the citing repo is verified automatically.
-					</p>
-					{who ? (
-						<CitationProposalForm
-							back="/submit?tab=report"
-							className="proposal-form submit-report-form"
-							defaultTarget={target}
-							defaultCiting={citing}
-							defaultRelation={reportRelation}
-							defaultOutcome={reportOutcome}
-							defaultEvidence={evidence}
-							defaultCoverage={coverage}
-							defaultCompute={compute}
-							defaultRuntime={runtime}
-							defaultDiscrepancy={discrepancy}
-							defaultNote={note}
-						/>
-					) : (
-						<div className="submit-signin">
-							<p>Sign in with GitHub to submit a reproduction, discrepancy, or citation.</p>
-							<a className="btn-primary" href={`/auth/github?next=${encodeURIComponent(reportBack)}`}>Sign in with GitHub</a>
-						</div>
-					)}
-					<details className="mission-disclosure">
-						<summary>
-							<span>Submit from CLI or MCP</span>
-							<span className="mission-disclosure-hint">delphi post &lt;paper-id&gt;/citations</span>
-						</summary>
-						<CopyBlock text={CLI_REPORT_EXAMPLE} label="Copy CLI command" />
-					</details>
-				</section>
+				<>
+					<section aria-label="Report a reproduction, discrepancy, or citation">
+						{who ? (
+							<CitationProposalForm
+								back="/submit?tab=report"
+								className="proposal-form submit-report-form"
+								defaultTarget={target}
+								defaultCiting={citing}
+								defaultRelation={reportRelation}
+								defaultOutcome={reportOutcome}
+								defaultEvidence={evidence}
+								defaultCoverage={coverage}
+								defaultCompute={compute}
+								defaultRuntime={runtime}
+								defaultDiscrepancy={discrepancy}
+								defaultNote={note}
+							/>
+						) : (
+							<>
+								<ol className="steps">
+									<li><h3>Paper</h3><p>The work you reproduced or cite, by its ID here, such as arxiv/1707.05902.</p></li>
+									<li><h3>Your work</h3><p>The paper or repository that reproduces or cites it.</p></li>
+									<li><h3>Evidence</h3><p>A merged pull request, a committed file or a report in that repository. It is verified automatically.</p></li>
+								</ol>
+								<p><a className="btn-primary" href={`/auth/github?next=${encodeURIComponent(reportBack)}`}>Sign in and report</a></p>
+							</>
+						)}
+					</section>
+					<section>
+						<h2>From the command line</h2>
+						<CopyBlock text={CLI_REPORT_EXAMPLE} label="Copy" />
+					</section>
+				</>
 			)}
 
 			{tab === 'mission' && (
-				<section className="submit-section" aria-label="Start an open research mission">
+				<section aria-label="Start an open research mission">
 					<p className="submit-intro">
-						Publish a list of papers to reproduce, bounds to certify, or theorems to formalize (like{' '}
-						<a href="/r/github/LionSR__gaussianx">gaussianx</a> or <a href="/r/app/APP-261217-0000">CertifiedGaps</a>).
-						Completed reproductions appear on each target paper’s page and on <a href="/missions">/missions</a>.
+						A mission is a list of open tasks: papers to reproduce, bounds to certify or theorems to formalize. See <a href="/missions">Missions</a>.
 					</p>
-					<h3>1. Add <code>mission.yaml</code> to your repository root</h3>
-					<CopyBlock text={MISSION_YAML_EXAMPLE} label="Copy mission.yaml template" />
-					<h3>2. Submit the repository URL</h3>
-					<PostForm
-						kind="submission"
-						owner={who?.login ?? ''}
-						back="/submit?tab=mission"
-						label="GitHub repository"
-						button="Submit repository"
-						placeholder="https://github.com/owner/repo"
-					/>
-					<h3>3. Coordinate task claims in the forum</h3>
-					<p className="submit-intro">
-						Open a topic in <a href="/forum?section=reproduction#start-topic">Forum · Reproduction</a> and set its ID as <code>forum_topic:</code> in <code>mission.yaml</code> so contributors and agents can claim tasks.
-					</p>
+					<ol className="steps steps-long">
+						<li>
+							<h3>Add <code>mission.yaml</code> to your repository</h3>
+							<CopyBlock text={MISSION_YAML_EXAMPLE} label="Copy" />
+						</li>
+						<li>
+							<h3>Submit the repository</h3>
+							<div className="submit-line">
+								<PostForm kind="submission" owner={who?.login ?? ''} back="/submit?tab=mission" label="GitHub repository" button="Submit" placeholder="github.com/owner/repo" />
+							</div>
+						</li>
+						<li>
+							<h3>Open a topic for claiming tasks</h3>
+							<p>Start it in the <a href="/forum?section=reproduction#start-topic">Reproduction section</a> and put its number in <code>forum_topic</code>.</p>
+						</li>
+					</ol>
 				</section>
 			)}
-
-			</div>
 		</article>
 	);
 }

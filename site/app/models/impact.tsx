@@ -41,7 +41,6 @@ function Threshold({ score, scope, name }: { score: ImpactCounts; scope: Scope; 
 					'No credited work has a qualifying citation.'
 				)}
 			</p>
-			{h > 0 && <p>Rank above, citations below. Select a count to open the work.</p>}
 			<ol aria-label="Ranked works and their AI citations">
 				{works.map(({ id, n: citations }, i) => (
 					<li key={id}>
@@ -60,17 +59,23 @@ function Threshold({ score, scope, name }: { score: ImpactCounts; scope: Scope; 
 	);
 }
 
-function Range({ all, independent, max }: { all: number; independent: number; max: number }) {
-	// The two dots share a zero and a common maximum for every row of this ranking.
-	const x = (h: number) => 4 + (112 * h) / max;
+/** Citations of a group's works from most to least cited. The shaded square, h works by h citations, is the h-index.
+ * Rows share one scale, and a bar that would leave the chart is cut near its top. */
+function Curve({ score: { h, top }, max }: { score: ImpactCounts; max: number }) {
+	const cap = Math.ceil(max * 1.4) + 1, unit = 24 / cap;
+	const bars = top.slice(0, Math.floor(120 / unit));
 	return (
-		<svg className={styles.range} viewBox="0 0 120 12" aria-hidden="true">
-			<path d="M4 6H116" stroke="var(--rule)" />
-			<path d={`M${x(independent)} 6H${x(all)}`} stroke="currentColor" strokeWidth="1.5" />
-			<circle cx={x(all)} cy="6" r="3.3" fill="currentColor" />
-			{all !== independent && (
-				<circle cx={x(independent)} cy="6" r="2.8" fill="var(--bg)" stroke="currentColor" strokeWidth="1.4" />
-			)}
+		<svg className={styles.curve} viewBox="0 0 120 24" aria-hidden="true">
+			<rect y={24 - h * unit} width={h * unit} height={h * unit} />
+			{bars.map((n, i) => (
+				<path
+					key={i}
+					data-in={i < h || undefined}
+					strokeWidth={unit * 0.7}
+					strokeDasharray={n > cap ? `${22 - unit * 0.6} 1.4 100` : undefined}
+					d={`M${(i + 0.5) * unit} 24v${-Math.min(n, cap) * unit}`}
+				/>
+			))}
 		</svg>
 	);
 }
@@ -107,9 +112,6 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 						</button>
 					))}
 				</div>
-				<span>
-					<b aria-hidden="true">●</b> All AI citations <b aria-hidden="true">○</b> Independent only
-				</span>
 			</div>
 			<table>
 				<caption className="sr-only">
@@ -126,8 +128,8 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 							AI citations
 						</th>
 						<th scope="col" className={styles.plot}>
-							AI h-index
-						</th>
+							Citations per work
+							</th>
 						{(Object.keys(scopes) as Scope[]).map((key) => (
 							<th key={key} scope="col" aria-sort={scope === key ? 'descending' : undefined}>
 								<button type="button" onClick={() => setScope(key)} aria-label={`${scopes[key]} AI h-index`}>
@@ -155,7 +157,7 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 									<td className={styles.extra}>{n(row[scope].cited)}</td>
 									<td className={styles.extra}>{n(row[scope].citations)}</td>
 									<td className={styles.plot}>
-										<Range all={row.all.h} independent={row.independent.h} max={max} />
+										<Curve score={row[scope]} max={max} />
 									</td>
 									<td data-active={scope === 'all' || undefined}>{n(row.all.h)}</td>
 									<td data-active={scope === 'independent' || undefined}>{n(row.independent.h)}</td>
@@ -177,16 +179,6 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 					{more ? 'Show fewer' : `Show ${n(rows.length - limit)} more`}
 				</button>
 			)}
-			<p className="count" aria-live="polite">
-				{level === 'providers'
-					? 'Credits the provider whenever a work names the lab, its models, or its harnesses.'
-					: level === 'tools'
-						? 'Credits a declared coding agent or harness even when the underlying model is unnamed.'
-						: level === 'families'
-							? 'One credit per family per work; broad declarations stay under their original label.'
-							: 'Credits explicitly named versions only; harness or provider names alone do not identify a release.'}{' '}
-				Select a row to inspect the ranked works.
-			</p>
 		</div>
 	);
 }

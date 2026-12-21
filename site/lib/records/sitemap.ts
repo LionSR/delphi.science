@@ -27,6 +27,7 @@ export const PAGES = [
 	'/connect',
 	'/prompts',
 	'/p2p',
+	'/definitions',
 	'/moderation',
 	'/submit',
 	'/privacy',

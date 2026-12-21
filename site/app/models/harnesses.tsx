@@ -1,3 +1,4 @@
+import { Define } from '#app/define.tsx';
 import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import { modelInfo } from '#lib/records/ai-models-catalog.ts';
 import { count, n } from '../activity/format.ts';
@@ -28,10 +29,7 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 	const byId = new Map(impact.map((row) => [row.id, row]));
 	return (
 		<section className="record-section" id="tools" aria-labelledby="tools-heading">
-			<h2 id="tools-heading">Coding agents and harnesses</h2>
-			<p className="count">
-				Names with ↗ open project sites. Select a chart for monthly history or a count for matching works.
-			</p>
+			<h2 id="tools-heading">Harnesses <Define term="harness" /></h2>
 			<div className={styles.figure}>
 				<table className={styles.versions}>
 					<caption className="sr-only">Harnesses by listings, publication month, and AI h-index</caption>
@@ -118,16 +116,7 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 						})}
 					</tbody>
 				</table>
-				<p>
-					{last && (
-						<>
-							Monthly bars run from {monthLabel(months[0], true)} to {monthLabel(last, true)} on each harness’s own
-							scale.{' '}
-						</>
-					)}
-					<span className={styles.toolDetails}>Dot plot is logarithmic (10× per step). </span>The{' '}
-					<a href="#h-index">h-index</a> credits each work once.
-				</p>
+				<p className={styles.toolDetails}>The dots are on a logarithmic scale.</p>
 			</div>
 		</section>
 	);

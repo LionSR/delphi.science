@@ -28,7 +28,6 @@ function Connections({ pairs }: { pairs: CitationPair[] }) {
 	return (
 		<details className={styles.pairs}>
 			<summary>Explore {count(pairs.length, 'source pair')}</summary>
-			<p>Links open matching works; one paper can appear in multiple sources.</p>
 			<table>
 				<thead>
 					<tr>
@@ -181,14 +180,11 @@ export function Network({ network }: { network: CitationNetwork }) {
 							</>
 						)}
 					</div>
-					<p>Select any source to filter its citations.</p>
 				</figcaption>
 			</figure>
 			<Connections pairs={pairs} />
 			<p className={styles.note}>
-				Each pair of works counts once per direction. Includes software dependencies, reproductions,{' '}
-				{count(network.sameGroup, 'same-group citation')}, and {count(network.external, 'external citation')}. OpenAlex
-				totals are separate.
+				Includes {count(network.sameGroup, 'same-group citation')} and {count(network.external, 'citation')} from works outside the index.
 			</p>
 		</>
 	);

@@ -39,6 +39,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 					<header>
 						<a href="/" className="name"><Logo />{NAME}</a>
 						<nav aria-label="Primary">
+							<a href="/?q=is%3Apaper">Papers</a>
 							<a href="/problems">Problems</a>
 							<a href="/missions">Missions</a>
 							<a href="/forum">Forum</a>
@@ -86,6 +87,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 							<span className="footer-heading">Project</span>
 							<div className="footer-links">
 								<a href="/about">About</a>
+								<a href="/definitions">Definitions</a>
 								<a href="/moderation">Moderation</a>
 								<a href="/privacy">Privacy</a>
 								<a href="/terms">Terms</a>

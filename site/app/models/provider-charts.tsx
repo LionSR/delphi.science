@@ -22,7 +22,7 @@ export function ProviderBars({
 				<div>
 					<h2 id="lab-adoption-heading">Works by provider</h2>
 					<p className="count">
-						Solid: solo provider. Lighter: multiple providers. Shares are out of all works naming AI in this selection.
+						Solid: the only provider named. Lighter: named with others.
 					</p>
 				</div>
 			</div>
@@ -96,7 +96,7 @@ export function CoUsageMatrix({
 				<div>
 					<h2 id="cousage-heading">Providers named together</h2>
 					<p className="count">
-						Diagonal: solo provider. Off-diagonal: works naming both providers (possibly with others).
+						Diagonal: the only provider named.
 					</p>
 				</div>
 			</div>

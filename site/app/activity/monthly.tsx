@@ -126,10 +126,7 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 					})}
 				</tbody>
 			</table>
-			<p className={styles.note}>
-				Rows use independent scales; select the rightmost column to browse matching works. Dates reflect publication or
-				repository creation{undated > 0 ? ` (${count(undated, 'undated work')} excluded)` : ''}.
-			</p>
+			{undated > 0 && <p className={styles.note}>{count(undated, 'undated work')} not shown.</p>}
 		</>
 	);
 }

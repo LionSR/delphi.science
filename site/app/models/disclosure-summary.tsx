@@ -1,4 +1,5 @@
 // 3-state AI disclosure coverage bar and legend card for /models.
+import { Define } from '#app/define.tsx';
 import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import { n as fmt, percent } from '../activity/format.ts';
 
@@ -18,7 +19,7 @@ export function DisclosureSummary({
 	return (
 		<section className="disclosure-card" aria-label="AI declaration coverage">
 			<div className="disclosure-card-head">
-				<span className="ai-ack-kicker">AI declarations</span>
+				<span className="ai-ack-kicker">AI declarations <Define term="ai-declaration" /></span>
 				<a href={searchHref('is:ai-checked')} className="count">
 					{fmt(disclosure.checked)} checked works
 				</a>

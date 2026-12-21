@@ -53,6 +53,7 @@ const FILTER_FLAGS: Record<string, [sql: string, meaning: string]> = {
 };
 const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	...FILTER_FLAGS,
+	paper: ["(r.category = 'research' AND NOT EXISTS (SELECT 1 FROM open_index.record_problems p WHERE p.id = r.id))", 'a paper: not a repository, dataset or problem'],
 	problem: ["r.record ? 'problem'", 'research problem or conjecture'],
 	// Keep the problem test first so other records can be excluded before checking their forum links.
 	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'open problem with no linked solution or accepted forum answer'],

@@ -1,6 +1,7 @@
 // /models: AI lab, model version, and tool usage across indexed sources.
 import type { Metadata } from 'next';
 import { ProviderLogoDefinitions } from '#app/provider-logos.tsx';
+import { Define } from '#app/define.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { publicModelAnalytics } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
@@ -86,17 +87,6 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 			<h1>AI models</h1>
 			<p className="lead">AI models and harnesses named in papers, repositories, and formalizations.</p>
-			<nav aria-label="Model statistics" className="model-contents">
-				{totals.papers > 0 && (
-					<>
-						<a href="#versions">Versions</a>
-						<a href="#h-index">AI h-index</a>
-						<a href="#adoption">Adoption over time</a>
-						{topHarnesses.length > 0 && <a href="#tools">Harnesses</a>}
-					</>
-				)}
-				<a href="/activity">Citation network</a>
-			</nav>
 
 			<div className="models-controls">
 				<form className="models-filters" action="/models" aria-label="Filter AI model statistics">
@@ -162,7 +152,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			{totals.papers > 0 && (
 				<>
 					<section className="record-section" id="versions" aria-labelledby="specific-models-heading">
-						<h2 id="specific-models-heading">Model versions</h2>
+						<h2 id="specific-models-heading">Model versions <Define term="share" /></h2>
 						<p className="count">
 							{totals.versionedRecords === 0 ? (
 								'This selection names only providers, harnesses, or unversioned models.'
@@ -170,11 +160,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 								'This work names a specific model version.'
 							) : (
 								<>
-									Shares of the{' '}
-									<strong>
-										{fmt(totals.versionedRecords)} of {fmt(totals.papers)}
-									</strong>{' '}
-									works naming a specific version.
+									{fmt(totals.versionedRecords)} of {fmt(totals.papers)} works name a version.
 								</>
 							)}
 						</p>
@@ -188,16 +174,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					</section>
 
 					<section className="record-section" id="h-index" aria-labelledby="h-heading">
-						<h2 id="h-heading">AI h-index</h2>
-						<p className="count">
-							Each declared model receives coauthor credit for the work; an index of <i>h</i> means at least <i>h</i> works
-							have <i>h</i> or more AI citations.
-						</p>
+						<h2 id="h-heading">AI h-index <Define term="h-index" /></h2>
 						<ImpactTable impact={data.impact} />
-						<p className="count">
-							Matches <a href="/authors?sort=hindex">author profiles</a>: one citation per citing AI research work, with
-							same-group citations excluded from independent counts.
-						</p>
 					</section>
 
 					<ProviderBars providers={providers} totalPapers={totals.papers} activeSource={activeSource} searchHref={searchHref} />
@@ -217,9 +195,6 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					{activeSource === 'all' && registries.length > 1 && (
 						<section className="record-section" aria-labelledby="registries-heading">
 							<h2 id="registries-heading">By source</h2>
-							<p className="count">
-								Numbers show works; bars split provider mentions (a work naming two providers counts once for each).
-							</p>
 							<ProviderBreakdown
 								labs={stackedLabs}
 								rows={registries.map((reg) => ({
@@ -235,7 +210,6 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					{subjects.length > 0 && (
 						<section className="record-section" aria-labelledby="subjects-heading">
 							<h2 id="subjects-heading">By research field</h2>
-							<p className="count">Numbers show works; bars split provider mentions.</p>
 							<ProviderBreakdown
 								labs={stackedLabs}
 								rows={subjects.map((sub) => ({
@@ -252,7 +226,6 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					<AcknowledgementFeed
 						headingId="recent-acks-heading"
 						title="Recent AI declarations"
-						subtitle="Excerpts from paper declarations, source metadata, and repository READMEs."
 						items={recentAcknowledgements.map((item) => ({
 							id: item.id,
 							title: item.title,
@@ -276,7 +249,6 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			<AcknowledgementFeed
 				headingId="recent-no-ai-heading"
 				title="Recent “no AI” declarations"
-				subtitle="Papers whose authors state that no AI tools were used."
 				moreHref={searchHref('is:no-ai-declared')}
 				moreLabel={`Browse all ${fmt(disclosure.explicitNone)}`}
 				items={disclosure.recentExplicitNone.map((item) => ({
@@ -291,10 +263,6 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				}))}
 			/>
 
-			<p className="count author-method">
-				Matched from source metadata, paper declarations, and repository READMEs (one count per model per listing; separate
-				listings of the same work count separately). Missing declarations leave AI use unknown, and coverage varies by source.
-			</p>
 		</article>
 	);
 }

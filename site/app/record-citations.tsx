@@ -1,4 +1,5 @@
 // Citing works, references, pending proposals and the proposal form on a record page.
+import { Define } from '#app/define.tsx';
 import { CitationProposalForm } from '#app/citation-proposal-form.tsx';
 import {
 	externalCitingLabel,
@@ -101,7 +102,7 @@ export function RecordCitationsSection({
 						)}
 					</div>
 					{totalCitedBy > independentCitedBy && (
-						<p className="count">Counts independent works. With works by the same group, {totalCitedBy.toLocaleString('en')}.</p>
+						<p className="count"><Define term="independent-citation">Independent works</Define> only; {totalCitedBy.toLocaleString('en')} with the same group.</p>
 					)}
 					{totalCitedBy > citedBy.length && (
 						<p className="count">Showing {citedBy.length} of {totalCitedBy.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cites:${id}`)}&sort=${sort === 'newest' ? 'newest' : 'cited'}`}>View all in search</a></p>

@@ -1,5 +1,6 @@
 'use client';
 
+import { Define } from '#app/define.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { count, n, percent } from '../activity/format.ts';
 import { monthLabel } from '../activity/months.ts';
@@ -52,11 +53,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 
 	return (
 		<section className="record-section" id="adoption" aria-labelledby="timeline-heading">
-			<h2 id="timeline-heading">Adoption over time</h2>
-			<p className="count">
-				By publication or creation month; revisions can declare newer models.
-				{last === current && <> {monthLabel(current, true)} is in progress.</>}
-			</p>
+			<h2 id="timeline-heading">Adoption over time <Define term="month" /></h2>
 			<div className={styles.controls}>
 				<div role="group" aria-label="Compare declarations by">
 					{available.map((key) => (
@@ -152,10 +149,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 			) : (
 				<p className="count">No dated {lookUp} declarations in this period.</p>
 			)}
-			<p className={styles.note}>
-				Shares are out of each month’s works naming {denominator}; one work can name several {layers[layer].toLowerCase()}.
-				{series.length > 1 && <> Select a series to highlight it.</>}
-			</p>
+			{share && <p className={styles.note}>Share of the works each month that name {denominator}.</p>}
 		</section>
 	);
 }

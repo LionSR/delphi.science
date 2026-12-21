@@ -343,6 +343,177 @@ class TestMissions(unittest.TestCase):
         self.assertFalse(reps_find[0]["verified"])
         self.assertEqual(reps_find[0]["metrics"]["audit"]["verdict"], "findings")
 
+    def test_mission_manifest_sanitization_and_dict_queue_entries(self) -> None:
+        raw = """
+        title: "Structured Queue"
+        description: "Fallback summary field."
+        kind: invalid_kind
+        forum_topic: true
+        targets:
+          - arxiv/2401.00001
+          - id: custom-task
+            name: "Custom Task"
+            arxiv: 2402.00002v3
+            needs: compute
+            family: SpinChains
+            link: https://example.org/t
+            notes: "Run DMRG."
+        tasks:
+          - id: custom-task
+            title: "Duplicate should be ignored"
+        stats:
+          open_tasks: 2
+          completed: -1
+          discrepancies: false
+        """
+        m = M.parse_mission_manifest(raw)
+        self.assertEqual(schema.problems(m, {"$ref": "#/components/schemas/Mission"}, "sanitized"), [])
+        self.assertEqual(m["summary"], "Fallback summary field.")
+        self.assertNotIn("kind", m)
+        self.assertNotIn("forum_topic", m)
+        self.assertEqual(m["queue"], ["arxiv/2401.00001", "custom-task"])
+        self.assertEqual(len(m["tasks"]), 1)
+        self.assertEqual(m["tasks"][0]["paper"], "arxiv/2402.00002")
+        self.assertEqual(m["tasks"][0]["group"], "SpinChains")
+        self.assertEqual(m["stats"], {"open_tasks": 2})
+        self.assertEqual(M.parse_mission_manifest("bad: [yaml"), {})
+
+    def test_benchmark_helpers_and_queue_paper_inference(self) -> None:
+        meas = {"gap": {"metric": "spectral-gap", "local": 0.41, "paper": 0.4105}}
+        self.assertEqual(M._expand_measurements("Value {measurement:gap.local} vs {measurement:gap.paper}", meas), "Value 0.41 vs 0.4105")
+        self.assertEqual(M._expand_measurements("{measurement:gap}", meas), "0.41 vs 0.4105 spectral gap")
+        self.assertEqual(M._first_sentence("See Fig. 2 for details. Second sentence."), "See Fig. 2 for details.")
+        self.assertEqual(M._first_sentence("1x A100 · 12 min runtime"), "1x A100")
+
+        pmap = {"bose-hubbard": ["arxiv/1907.04837"], "polaron": ["arxiv/1707.05902"]}
+        known = ["1005.1234", "1910.00001", "1910.00002"]
+        # Anchor hint
+        self.assertEqual(M._infer_queue_run_paper({"anchor": "arxiv_2401.00001-fig1"}, pmap=pmap, known_arxiv=known), "arxiv/2401.00001")
+        # Unique YYMM ref prefix
+        self.assertEqual(M._infer_queue_run_paper({"refs": ["1005-fig3"]}, pmap=pmap, known_arxiv=known), "arxiv/1005.1234")
+        # Ambiguous YYMM prefix falls through to page map
+        self.assertEqual(M._infer_queue_run_paper({"refs": ["1910-fig2"], "page": "bose-hubbard"}, pmap=pmap, known_arxiv=known), "arxiv/1907.04837")
+        # Trailing token match
+        self.assertEqual(M._infer_queue_run_paper({"page": "holstein-polaron"}, pmap=pmap, known_arxiv=known), "arxiv/1707.05902")
+
+        doi_yml = """
+        papers:
+          - doi: 10.1103/PhysRevX.9.011001
+            tags: [calculated]
+            coverage: "Computed Table II. Additional context."
+        """
+        reps, refs, _ = M.parse_benchmark_paper_yaml(
+            doi_yml,
+            "docs/benchmarks/spin/doi_case.yml",
+            citing_id="github/org__lib",
+            owner_repo="org/lib",
+        )
+        self.assertEqual(reps[0]["target_id"], "doi/10.1103__PhysRevX.9.011001")
+        self.assertEqual(reps[0]["outcome"], "partial")
+        self.assertEqual(reps[0]["metrics"]["paper_status"], "calculated")
+        self.assertEqual(refs[0]["target_id"], "doi/10.1103__PhysRevX.9.011001")
+
+    def test_discover_repo_mission_merging_and_autodetection(self) -> None:
+        files = {
+            "mission.yaml": """
+            title: "Custom Override Title"
+            queue_file: "custom/queue.yml"
+            stats:
+              completed: 99
+            """,
+            "custom/queue.yml": """
+            title: "Default Queue Title"
+            runs:
+              task-a:
+                page: demo
+                needs: compute
+                observables: [energy]
+            """,
+            "home_page/_data/records.yml": """
+            families:
+              - key: fam1
+                name: Family 1
+            records:
+              - id: r1
+                family: fam1
+                tier: certified
+              - id: t1
+                family: fam1
+                parameter: J=1
+                tier: target
+            """,
+        }
+        # Explicit mission.yaml overrides title & merges stats with queue_file tasks.
+        mfile, mission = M.discover_repo_mission(
+            "org/repo",
+            "main",
+            {"mission.yaml"},
+            lambda p: files.get(p),
+            homepage="https://example.org",
+            completed_count=5,
+        )
+        self.assertEqual(mfile, "mission.yaml")
+        self.assertEqual(mission["title"], "Custom Override Title")
+        self.assertEqual(mission["tasks"][0]["id"], "task-a")
+        self.assertEqual(mission["stats"], {"open_tasks": 1, "completed": 99})
+
+        # CertifiedGaps auto-detection when home_page is present without mission.yaml.
+        mfile_cg, mission_cg = M.discover_repo_mission(
+            "LionSR/CertifiedGaps",
+            "main",
+            {"home_page"},
+            lambda p: files.get(p),
+        )
+        self.assertEqual(mfile_cg, "home_page/_data/records.yml")
+        self.assertEqual(mission_cg["kind"], "certification")
+        self.assertEqual(mission_cg["stats"], {"open_tasks": 1, "completed": 1, "families": 1})
+
+    def test_discover_repo_reproductions_merges_manifest_and_skips_meta_ymls(self) -> None:
+        files = {
+            "reproduction.yaml": """
+            reproductions:
+              - paper: arXiv:1707.05902
+                artifact: https://example.org/benchmarks/cat_a/paper1/
+                coverage: "Fig. 1"
+                outcome: reproduced
+            """,
+            "docs/benchmarks/cat_a/paper1.yml": "papers:\n  - arxiv: 1707.05902\n    tags: [full]\n",
+            "docs/benchmarks/queue.yml": "runs: {}\n",
+            "docs/benchmarks/cat_a/index.yml": "papers:\n  - arxiv: 9999.99999\n",
+        }
+        reps, refs, _ = M.discover_repo_reproductions(
+            "github/org__repo",
+            "org/repo",
+            "main",
+            {"reproduction.yaml", "docs"},
+            lambda p: files.get(p),
+            list_benchmark_ymls=lambda: [
+                "docs/benchmarks/cat_a/paper1.yml",
+                "docs/benchmarks/queue.yml",
+                "docs/benchmarks/cat_a/index.yml",
+            ],
+            homepage="https://example.org",
+        )
+        # Duplicate (target_id, artifact_url) across reproduction.yaml & paper1.yml is deduplicated; index.yml/queue.yml skipped.
+        self.assertEqual(len(reps), 1)
+        self.assertEqual(reps[0]["target_id"], "arxiv/1707.05902")
+        self.assertEqual(len(refs), 1)
+
+    def test_missions_facade_reexports_match_submodules(self) -> None:
+        from mission_parsers import benchmark_yaml, certified_gaps, discover, manifest
+
+        self.assertIs(M.VALID_MISSION_KINDS, manifest.VALID_MISSION_KINDS)
+        self.assertIs(M.parse_mission_manifest, manifest.parse_mission_manifest)
+        self.assertIs(M._finalize_mission, manifest._finalize_mission)
+        self.assertIs(M._clean_task, manifest._clean_task)
+        self.assertIs(M._parse_benchmark_notes, benchmark_yaml._parse_benchmark_notes)
+        self.assertIs(M._scope_notes_for_paper, benchmark_yaml._scope_notes_for_paper)
+        self.assertIs(M.parse_benchmark_paper_yaml, benchmark_yaml.parse_benchmark_paper_yaml)
+        self.assertIs(M.parse_benchmark_queue_yaml, benchmark_yaml.parse_benchmark_queue_yaml)
+        self.assertIs(M.parse_certified_gaps_records_yaml, certified_gaps.parse_certified_gaps_records_yaml)
+        self.assertIs(M.discover_repo_mission, discover.discover_repo_mission)
+        self.assertIs(M.discover_repo_reproductions, discover.discover_repo_reproductions)
+
 
 if __name__ == "__main__":
     unittest.main()

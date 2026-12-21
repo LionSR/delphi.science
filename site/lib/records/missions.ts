@@ -576,20 +576,29 @@ export function claimTaskHref(missionId: string, task: { id: string; title?: str
 	return `/forum?${new URLSearchParams({ section: 'reproduction', title, body })}#start-topic`;
 }
 
-/** Summarizes structured reproduction outcomes and primary reproducing libraries per target record ID (for card & header badges). */
-export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<Map<string, ReproductionSummary>> {
-	const map = new Map<string, ReproductionSummary>();
-	if (!ids.length) return map;
-	const { rows } = await db.query<{
-		target_id: string; total: number; reproduced: number; partial: number; discrepancy: number; failed: number; verified: number;
-		formal_disproved: number; unconfirmed: number; numerical_unconfirmed: number;
-		libs: Array<{
-			id: string | null; title: string | null; outcome: ReproductionReport['outcome']; kind: string | null;
-			verified: boolean | null;
-			max_severity: number | null; max_confidence: number | null;
-		}>;
-	}>(
-		`SELECT rep.target_id,
+export type ReproductionSummaryRow = {
+	target_id: string;
+	total: number;
+	reproduced: number;
+	partial: number;
+	discrepancy: number;
+	failed: number;
+	verified: number;
+	formal_disproved: number;
+	unconfirmed: number;
+	numerical_unconfirmed: number;
+	libs: Array<{
+		id: string | null;
+		title: string | null;
+		outcome: ReproductionReport['outcome'];
+		kind: string | null;
+		verified: boolean | null;
+		max_severity: number | null;
+		max_confidence: number | null;
+	}>;
+};
+
+export const REPRODUCTION_SUMMARY_SQL = `SELECT rep.target_id,
 		        count(*)::int AS total,
 		        count(*) FILTER (WHERE rep.outcome = 'reproduced')::int AS reproduced,
 		        count(*) FILTER (WHERE rep.outcome = 'partial')::int AS partial,
@@ -619,9 +628,11 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		 FROM open_index.reproductions rep
 		 LEFT JOIN open_index.records lr ON lr.id = coalesce(rep.library_id, rep.source_record_id)
 		 WHERE rep.target_id = ANY($1)
-		 GROUP BY rep.target_id`,
-		[ids],
-	);
+		 GROUP BY rep.target_id`;
+
+/** Summarizes structured reproduction outcomes and primary reproducing libraries per target record ID. */
+export function reproductionSummaries(rows: ReproductionSummaryRow[]) {
+	const map = new Map<string, ReproductionSummary>();
 	for (const r of rows) {
 		const libraries: ReproductionLibrary[] = [];
 		const byId = new Map<string, ReproductionLibrary>();
@@ -731,16 +742,6 @@ export async function missionTasksForRecord(db: Db, recordId: string): Promise<P
 		}
 	}
 	return out;
-}
-
-/** Returns the subset of record IDs that declare an active mission (avoids inflating COMPACT search JSON). */
-export async function missionIdsIn(db: Db, ids: string[]): Promise<Set<string>> {
-	if (!ids.length) return new Set();
-	const { rows } = await db.query<{ id: string }>(
-		`SELECT id FROM open_index.records WHERE id = ANY($1) AND record ? 'mission'`,
-		[ids],
-	);
-	return new Set(rows.map((r) => r.id));
 }
 
 /** Public forum topics naming any of the given record IDs (for anti-collision task claiming). */

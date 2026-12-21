@@ -1387,10 +1387,6 @@ def _gh_graphql(query: str, token: str) -> dict[str, Any]:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
-def _has_stars_column(conn: Any) -> bool:
-    return store.has_column(conn, "records", "stars")
-
-
 def cmd_sync_stars(args: argparse.Namespace) -> int:
     """Batch-syncs GitHub star counts via GraphQL for github, standalone lean, app, and single-repo palomar records."""
     token = C.github_token()
@@ -1398,7 +1394,7 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
         print("Error: GITHUB_TOKEN / GH_TOKEN / gh auth required for GraphQL star sync.", file=sys.stderr)
         return 1
     c = store.conn()
-    has_col = _has_stars_column(c)
+    has_col = store.has_column(c, "records", "stars")
     if has_col:
         rows = c.execute(
             """

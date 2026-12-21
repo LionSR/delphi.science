@@ -12,8 +12,6 @@ import re
 import urllib.parse
 from typing import Any
 
-from psycopg.types.json import Jsonb
-
 import citation_common as CC
 import repo_parsers as RP
 import store
@@ -119,9 +117,7 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
     """Syncs mission metadata, structured reproductions, and `reproduces` edges for github/app/lean repositories."""
     import citations as C
     import external_citations as EXT
-    import index as I
     import missions as M
-    import sources as S
 
     C.GH_TOKEN = C.github_token()
     c = store.conn()
@@ -198,24 +194,16 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
 
         # Optional: promote missing arXiv target papers referenced by this mission's reproductions so every row resolves.
         if index_targets and reports:
-            missing_aids = list(dict.fromkeys(
-                rp["target_id"][6:] for rp in reports
-                if rp["target_id"].startswith("arxiv/") and rp["target_id"] not in resolver.by_id
-            ))
-            if missing_aids:
-                fetched = S.ArXiv().fetch_many(missing_aids)
-                day = S.today()
-                for aid, raw in fetched.items():
-                    entry = {**raw, "added": day, "added_by": "harvest:reproduction-target", "refreshed": day}
-                    item = I.to_item(entry)
-                    if not item:
-                        continue
-                    indexed_targets += 1
-                    if not args.dry_run:
-                        with c.cursor() as cur:
-                            EXT._upsert_promoted_entry(cur, entry, item)
-                if not args.dry_run and fetched:
-                    resolver = C.load_resolver()
+            promoted_here = EXT.promote_missing_arxiv_targets(
+                [rp["target_id"] for rp in reports],
+                set(resolver.by_id),
+                added_by="harvest:reproduction-target",
+                conn=c,
+                dry_run=args.dry_run,
+            )
+            indexed_targets += promoted_here
+            if not args.dry_run and promoted_here:
+                resolver = C.load_resolver()
 
         if mission:
             synced_missions += 1
@@ -224,14 +212,7 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
             else:
                 patch = {"mission": mission, **({"reproduction_manifest": manifest_file} if manifest_file else {})}
                 with c.cursor() as cur:
-                    cur.execute(
-                        "UPDATE open_index.records SET record = record || %s::jsonb WHERE id = %s",
-                        [Jsonb(patch), rid],
-                    )
-                    cur.execute(
-                        "UPDATE open_index.entries SET entry = entry || %s::jsonb, version = version + 1, updated_at = now() WHERE id = %s",
-                        [Jsonb(patch), rid],
-                    )
+                    store.patch_record_json(cur, rid, patch)
 
         valid_reports = [rep for rep in reports if rep["target_id"] in resolver.by_id]
         synced_reps += len(valid_reports)
@@ -239,34 +220,21 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
             for rep in valid_reports[:10]:
                 print(f"  [dry-run] {rid} reproduces {rep['target_id']} ({rep['outcome']}, {rep['coverage']})")
         elif valid_reports:
+            prepared = [
+                {
+                    **rep,
+                    "source_record_id": rid,
+                    "library_id": rep["library_id"] if rep["library_id"] in resolver.by_id else rid,
+                    "source_kind": "manifest",
+                }
+                for rep in valid_reports
+            ]
             with c.cursor() as cur:
-                for rep in valid_reports:
-                    lib_id = rep["library_id"] if rep["library_id"] in resolver.by_id else rid
-                    cur.execute(
-                        """
-                        INSERT INTO open_index.reproductions
-                          (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
-                           compute, runtime, metrics, source_kind, verified)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'manifest', %s)
-                        ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
-                        DO UPDATE SET library_id = excluded.library_id, coverage = excluded.coverage,
-                          outcome = excluded.outcome, discrepancy = excluded.discrepancy, compute = excluded.compute,
-                          runtime = excluded.runtime, metrics = excluded.metrics, verified = excluded.verified,
-                          updated_at = now()
-                        """,
-                        [
-                            rep["target_id"], rid, lib_id, rep["artifact_url"], rep["coverage"], rep["outcome"],
-                            rep["discrepancy"], rep["compute"], rep["runtime"], Jsonb(rep["metrics"]), rep["verified"],
-                        ],
-                    )
-                keep_keys = [f"{rep['target_id']}\t{rep['artifact_url']}" for rep in valid_reports]
-                cur.execute(
-                    """
-                    DELETE FROM open_index.reproductions
-                    WHERE source_record_id = %s AND source_kind = 'manifest'
-                      AND NOT ((target_id || E'\\t' || artifact_url) = ANY(%s))
-                    """,
-                    [rid, keep_keys],
+                CC.upsert_reproductions(prepared, cursor=cur)
+                CC.prune_manifest_reproductions(
+                    source_record_id=rid,
+                    keep_keys=[(rep["target_id"], rep["artifact_url"]) for rep in prepared],
+                    cursor=cur,
                 )
 
         if refs:

@@ -4,26 +4,13 @@ import { isBlockedHost, publicWebTarget, readPublicWeb, RetrievalError, webKey, 
 import { check, type Entry, type Item } from '#lib/api/schema.ts';
 import { decodeEntities, truncate, xmlTags } from '#lib/view.ts';
 import { divisionOf, isNamedSubject } from './taxonomy.ts';
+import blocklist from './blocklist.json' with { type: 'json' };
 
 export class NotFound extends Error {}
 
-// General developer tooling, packaging, sandbox, build-system, and single-author AI paper-mill GitHub owners/repos (synced with indexer/citation_common.py).
-const BLOCKED_GH_OWNERS = new Set([
-	'astral-sh', 'containers', 'pypa', 'pytest-dev', 'pre-commit', 'actions',
-	'docker', 'moby', 'nixos', 'homebrew', 'bazelbuild', 'rust-lang', 'nodejs',
-	'withastro', 'vercel', 'oven-sh', 'denoland', 'prefix-dev', 'conda', 'mamba-org',
-	'python-poetry', 'jqlang', 'ninja-build', 'mesonbuild',
-	// Single-author AI paper factories (AIRR.SCIENCE & Evidence Press).
-	'lluiseriksson', 'ipitchford',
-]);
-const BLOCKED_GH_REPOS = new Set([
-	'casey/just', 'zouuup/landrun', 'ulfjack/ryu', 'kitware/cmake',
-	'psf/black', 'python/mypy', 'tox-dev/tox', 'wntrblm/nox',
-	'git/git', 'cli/cli', 'burntsushi/ripgrep', 'sharkdp/fd', 'sharkdp/bat', 'junegunn/fzf',
-	'neovim/neovim', 'microsoft/vscode', 'microsoft/typescript', 'vitejs/vite', 'facebook/react',
-	'sphinx-doc/sphinx', 'squidfunk/mkdocs-material', 'mkdocs/mkdocs',
-	'leanprover/lake', 'leanprover-community/intentions',
-]);
+// General developer tooling, packaging, sandbox, build-system, and single-author AI paper-mill GitHub owners/repos (shared via blocklist.json).
+const BLOCKED_GH_OWNERS = new Set([...blocklist.dev_infra_owners, ...blocklist.venue_github_owners]);
+const BLOCKED_GH_REPOS = new Set([...blocklist.dev_infra_repos, ...blocklist.blocked_lean_repos]);
 
 function isBlockedGithubRepo(link: string): boolean {
 	const m = link.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#].*)?$/i)
@@ -34,8 +21,8 @@ function isBlockedGithubRepo(link: string): boolean {
 	return BLOCKED_GH_OWNERS.has(owner) || BLOCKED_GH_REPOS.has(repo);
 }
 
-// Mostly-pseudoscience or single-author AI paper-mill venues (sources.py BLOCKED_HOSTS) and blocked GitHub accounts/repos.
-const BLOCKED_VENUE_META_RE = /\b(?:airr\.science|evidencepress\.org|lluis\s+eriksson|eriksson,\s*lluis|aphonic\s+drift)\b/i;
+// Mostly-pseudoscience or single-author AI paper-mill venues (blocklist.json) and blocked GitHub accounts/repos.
+const BLOCKED_VENUE_META_RE = new RegExp(`\\b(?:${blocklist.venue_metadata_patterns.join('|')})\\b`, 'i');
 
 export function blocked(link: string) {
 	const url = link.trim();

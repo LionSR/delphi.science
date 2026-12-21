@@ -1,0 +1,77 @@
+{
+	"hosts": [
+		"vixra.org",
+		"aixiv.science",
+		"clawxiv.org",
+		"jaigp.org",
+		"airr.science",
+		"evidencepress.org"
+	],
+	"venue_github_owners": [
+		"lluiseriksson",
+		"ipitchford"
+	],
+	"dev_infra_owners": [
+		"astral-sh",
+		"containers",
+		"pypa",
+		"pytest-dev",
+		"pre-commit",
+		"actions",
+		"docker",
+		"moby",
+		"nixos",
+		"homebrew",
+		"bazelbuild",
+		"rust-lang",
+		"nodejs",
+		"withastro",
+		"vercel",
+		"oven-sh",
+		"denoland",
+		"prefix-dev",
+		"conda",
+		"mamba-org",
+		"python-poetry",
+		"jqlang",
+		"ninja-build",
+		"mesonbuild"
+	],
+	"dev_infra_repos": [
+		"casey/just",
+		"zouuup/landrun",
+		"ulfjack/ryu",
+		"kitware/cmake",
+		"psf/black",
+		"python/mypy",
+		"tox-dev/tox",
+		"wntrblm/nox",
+		"git/git",
+		"cli/cli",
+		"burntsushi/ripgrep",
+		"sharkdp/fd",
+		"sharkdp/bat",
+		"junegunn/fzf",
+		"neovim/neovim",
+		"microsoft/vscode",
+		"microsoft/typescript",
+		"vitejs/vite",
+		"facebook/react",
+		"sphinx-doc/sphinx",
+		"squidfunk/mkdocs-material",
+		"mkdocs/mkdocs",
+		"jongwony/epistemic-protocols",
+		"lucablanchi/lucablanchi.it"
+	],
+	"blocked_lean_repos": [
+		"leanprover/lake",
+		"leanprover-community/intentions"
+	],
+	"venue_metadata_patterns": [
+		"airr\\.science",
+		"evidencepress\\.org",
+		"lluis\\s+eriksson",
+		"eriksson,\\s*lluis",
+		"aphonic\\s+drift"
+	]
+}

@@ -25,8 +25,6 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-from psycopg.types.json import Jsonb
-
 import citation_common as CC
 import store
 
@@ -38,8 +36,7 @@ RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 
 
 def _clean(value: Any, limit: int = 240) -> str:
-    text = re.sub(r"\s+", " ", str(value or "")).strip()
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    return CC.clean_text(value, limit)
 
 
 def _mission_url(mission_id: str) -> str:
@@ -483,68 +480,6 @@ def _record_linked_prove2me_missions(c: Any) -> dict[str, list[str]]:
     return by_mission
 
 
-def _patch_record_formalization(cur: Any, target_id: str, artifact_url: str, mark_verified: bool) -> bool:
-    """Monotonically updates formalized/verified/formalizations on both open_index.records and open_index.entries."""
-    cur.execute(
-        """
-        UPDATE open_index.records
-        SET formalized = true,
-            verified = verified OR %s,
-            record = jsonb_set(
-              record || jsonb_build_object('formalized', true)
-                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
-              '{formalizations}',
-              CASE
-                WHEN jsonb_typeof(record->'formalizations') = 'array'
-                     AND (record->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                  THEN record->'formalizations'
-                WHEN jsonb_typeof(record->'formalizations') = 'array'
-                  THEN (record->'formalizations') || to_jsonb(ARRAY[%s]::text[])
-                ELSE to_jsonb(ARRAY[%s]::text[])
-              END
-            )
-        WHERE id = %s
-        """,
-        [mark_verified, mark_verified, artifact_url, artifact_url, artifact_url, target_id],
-    )
-    updated_records = cur.rowcount > 0
-    # Mirror into open_index.entries so daily `index.py build` + `load-open-index.ts` preserves formalization flags.
-    cur.execute(
-        """
-        UPDATE open_index.entries
-        SET entry = jsonb_set(
-              entry || jsonb_build_object('formalized', true)
-                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
-              '{formalizations}',
-              CASE
-                WHEN jsonb_typeof(entry->'formalizations') = 'array'
-                     AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                  THEN entry->'formalizations'
-                WHEN jsonb_typeof(entry->'formalizations') = 'array'
-                  THEN (entry->'formalizations') || to_jsonb(ARRAY[%s]::text[])
-                ELSE to_jsonb(ARRAY[%s]::text[])
-              END
-            ),
-            version = version + 1,
-            updated_at = now()
-        WHERE id = %s
-          AND (
-            coalesce((entry->>'formalized')::boolean, false) IS NOT TRUE
-            OR (%s AND coalesce((entry->>'verified')::boolean, false) IS NOT TRUE)
-            OR NOT (
-              jsonb_typeof(entry->'formalizations') = 'array'
-              AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-            )
-          )
-        """,
-        [
-            mark_verified, artifact_url, artifact_url, artifact_url,
-            target_id, mark_verified, artifact_url,
-        ],
-    )
-    return updated_records
-
-
 def cmd_sync_prove2me(args: argparse.Namespace) -> int:
     """Syncs public Prove2me formalization missions into open_index.reproductions and target formalizations."""
     api_key = (os.environ.get("PROVE2ME_API_KEY") or "").strip()
@@ -554,8 +489,6 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
 
     import citations as C
     import external_citations as EXT
-    import index as I
-    import sources as S
 
     client = Prove2meClient(api_key)
     limit = int(getattr(args, "limit", 200) or 200)
@@ -627,84 +560,33 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
     # Optional: promote unindexed arXiv target papers that Prove2me verified or disproved.
     indexed_targets = 0
     if index_targets and all_reports:
-        missing_aids = list(dict.fromkeys(
-            rp["target_id"][6:] for rp in all_reports
-            if rp["target_id"].startswith("arxiv/") and rp["target_id"] not in resolver.by_id
-        ))
-        if missing_aids:
-            fetched = S.ArXiv().fetch_many(missing_aids)
-            day = S.today()
-            for aid, raw in fetched.items():
-                entry = {**raw, "added": day, "added_by": "harvest:prove2me-target", "refreshed": day}
-                item = I.to_item(entry)
-                if not item:
-                    continue
-                indexed_targets += 1
-                if not dry_run:
-                    with c.cursor() as cur:
-                        EXT._upsert_promoted_entry(cur, entry, item)
-            if not dry_run and fetched:
-                c.commit()
-                resolver = C.load_resolver()
+        indexed_targets = EXT.promote_missing_arxiv_targets(
+            [rp["target_id"] for rp in all_reports],
+            set(resolver.by_id),
+            added_by="harvest:prove2me-target",
+            conn=c,
+            dry_run=dry_run,
+        )
+        if not dry_run and indexed_targets:
+            resolver = C.load_resolver()
 
-    synced = skipped_unindexed = formal_patched = pruned = 0
-    emitted_keys: set[tuple[str, str]] = set()
-    for rep in all_reports:
-        tid = rep["target_id"]
-        if tid not in resolver.by_id:
-            skipped_unindexed += 1
-            continue
-        synced += 1
-        emitted_keys.add((tid, rep["artifact_url"]))
-        if dry_run:
-            print(f"  [dry-run] Prove2me -> {tid} ({rep['outcome']}, verified={rep['verified']}): {rep['coverage']}")
-            continue
+    valid_reports = [rep for rep in all_reports if rep["target_id"] in resolver.by_id]
+    skipped_unindexed = len(all_reports) - len(valid_reports)
+    synced = len(valid_reports)
+    emitted_keys = {(rep["target_id"], rep["artifact_url"]) for rep in valid_reports}
+    formal_patched = pruned = 0
+    if dry_run:
+        for rep in valid_reports:
+            print(f"  [dry-run] Prove2me -> {rep['target_id']} ({rep['outcome']}, verified={rep['verified']}): {rep['coverage']}")
+    else:
         with c.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO open_index.reproductions
-                  (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
-                   compute, runtime, metrics, source_kind, verified)
-                VALUES (%s, NULL, NULL, %s, %s, %s, %s, '', '', %s, 'manifest', %s)
-                ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
-                DO UPDATE SET coverage = excluded.coverage, outcome = excluded.outcome,
-                  discrepancy = excluded.discrepancy, metrics = excluded.metrics,
-                  verified = excluded.verified, updated_at = now()
-                """,
-                [
-                    tid, rep["artifact_url"], rep["coverage"], rep["outcome"],
-                    rep["discrepancy"], Jsonb(rep["metrics"]), rep["verified"],
-                ],
-            )
-            if rep["mark_formalized"]:
-                if _patch_record_formalization(cur, tid, rep["artifact_url"], bool(rep["mark_verified"])):
-                    formal_patched += 1
-    if not dry_run and missions and not truncated and fetch_errors == 0:
-        existing = [
-            (str(r[0]), str(r[1]))
-            for r in c.execute(
-                """
-                SELECT target_id, artifact_url
-                FROM open_index.reproductions
-                WHERE source_kind = 'manifest' AND metrics->>'platform' = 'prove2me'
-                """
-            ).fetchall()
-        ]
-        stale = stale_prove2me_keys(existing, emitted_keys)
-        if stale:
-            with c.cursor() as cur:
-                for tid, url in stale:
-                    cur.execute(
-                        """
-                        DELETE FROM open_index.reproductions
-                        WHERE source_kind = 'manifest'
-                          AND metrics->>'platform' = 'prove2me'
-                          AND target_id = %s AND artifact_url = %s
-                        """,
-                        [tid, url],
-                    )
-                    pruned += cur.rowcount
-    if not dry_run:
+            CC.upsert_reproductions(valid_reports, cursor=cur)
+            for rep in valid_reports:
+                if rep["mark_formalized"]:
+                    if store.add_record_formalization(cur, rep["target_id"], rep["artifact_url"], mark_verified=bool(rep["mark_verified"])):
+                        formal_patched += 1
+            if missions and not truncated and fetch_errors == 0:
+                pruned = CC.prune_manifest_reproductions(platform="prove2me", keep_keys=emitted_keys, cursor=cur)
         c.commit()
 
     print(

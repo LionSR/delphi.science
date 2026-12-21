@@ -222,6 +222,52 @@ class TestProve2me(unittest.TestCase):
         )
         self.assertEqual(stale, [("arxiv/2001.00001", "https://prove2.me/missions/m-old")])
 
+    def test_shared_reproduction_and_store_persistence_helpers(self) -> None:
+        import citation_common as CC
+        import store
+
+        class _FakeCur:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, list[Any]]] = []
+                self.rowcount = 1
+
+            def execute(self, sql: str, params: list[Any]) -> None:
+                self.calls.append((sql, params))
+
+        cur = _FakeCur()
+        n = CC.upsert_reproductions(
+            [{
+                "target_id": "arxiv/1907.00847",
+                "artifact_url": "https://prove2.me/missions/m-1",
+                "outcome": "reproduced",
+                "coverage": "1/1 goals proved",
+                "metrics": {"kind": "formal", "platform": "prove2me"},
+                "verified": True,
+            }],
+            cursor=cur,
+        )
+        self.assertEqual(n, 1)
+        self.assertEqual(len(cur.calls), 1)
+        self.assertIn("INSERT INTO open_index.reproductions", cur.calls[0][0])
+
+        pruned = CC.prune_manifest_reproductions(
+            platform="prove2me",
+            keep_keys=[("arxiv/1907.00847", "https://prove2.me/missions/m-1")],
+            cursor=cur,
+        )
+        self.assertEqual(pruned, 1)
+        self.assertIn("metrics->>'platform' = %s", cur.calls[1][0])
+
+        with self.assertRaises(ValueError):
+            CC.prune_manifest_reproductions(keep_keys=[], cursor=cur)
+
+        self.assertTrue(store.patch_record_json(cur, "github/LionSR__gaussianx", {"mission": {"kind": "reproduction"}}))
+        self.assertTrue(store.add_record_formalization(cur, "arxiv/1907.00847", "https://prove2.me/missions/m-1", mark_verified=True))
+        # Verify both records and entries are updated by dual-table helpers.
+        sql_blob = "\n".join(sql for sql, _ in cur.calls[2:])
+        self.assertIn("UPDATE open_index.records", sql_blob)
+        self.assertIn("UPDATE open_index.entries", sql_blob)
+
 
 if __name__ == "__main__":
     unittest.main()

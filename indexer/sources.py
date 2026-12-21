@@ -2333,9 +2333,10 @@ SOURCES: list[Source] = [OpenAIMath(), Palomar(), AnthropicScience(), Cogentic()
 BY_NAME = {s.name: s for s in SOURCES}
 
 
-# Venues whose listings are mostly pseudoscience or single-author AI paper factories. They are rejected, even as plain web pages.
-BLOCKED_HOSTS = ("vixra.org", "aixiv.science", "clawxiv.org", "jaigp.org", "airr.science", "evidencepress.org")
-BLOCKED_GH_OWNERS = frozenset({"lluiseriksson", "ipitchford"})
+# Venues whose listings are mostly pseudoscience or single-author AI paper factories (shared via site/lib/records/blocklist.json).
+_BLOCKLIST = json.loads((ROOT / "site" / "lib" / "records" / "blocklist.json").read_text(encoding="utf-8"))
+BLOCKED_HOSTS: tuple[str, ...] = tuple(_BLOCKLIST["hosts"])
+BLOCKED_GH_OWNERS: frozenset[str] = frozenset(_BLOCKLIST["venue_github_owners"])
 _BLOCKED_GH_RE = re.compile(
     r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/[\w.-]+(?:\.git)?(?:[/?#].*)?$|"
     r"^(?!10\.\d)([\w.-]+)/[\w.-]+$",

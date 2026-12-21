@@ -279,16 +279,66 @@ def _upsert_promoted_entry(cur: Any, entry: dict[str, Any], item: dict[str, Any]
     store.upsert_record(cur, item)
 
 
+def fetch_arxiv_batch(aids: list[str]) -> dict[str, dict[str, Any]]:
+    """Batch-fetches arXiv metadata with a per-ID fallback when a batch request fails."""
+    unique = list(dict.fromkeys(a for a in aids if a))
+    if not unique:
+        return {}
+    arxiv = S.ArXiv()
+    try:
+        return arxiv.fetch_many(unique)
+    except S.SourceError as err:
+        print(f"  batch arXiv fetch failed ({err}); falling back per-id", file=sys.stderr)
+        fetched: dict[str, dict[str, Any]] = {}
+        for aid in unique:
+            try:
+                fetched[aid] = arxiv.fetch(aid)
+            except (S.NotFound, S.SourceError):
+                continue
+        return fetched
+
+
+def promote_missing_arxiv_targets(
+    target_ids: list[str],
+    existing_ids: set[str],
+    *,
+    added_by: str,
+    conn: Any,
+    dry_run: bool = False,
+) -> int:
+    """Promotes missing `arxiv/<id>` targets referenced by reproductions or formalizations into entries + records."""
+    import index as I
+
+    missing_aids = list(dict.fromkeys(
+        tid[6:] for tid in target_ids
+        if tid.startswith("arxiv/") and tid not in existing_ids
+    ))
+    if not missing_aids:
+        return 0
+    fetched = fetch_arxiv_batch(missing_aids)
+    day = S.today()
+    promoted = 0
+    for raw in fetched.values():
+        entry = {**raw, "added": day, "added_by": added_by, "refreshed": day}
+        item = I.to_item(entry)
+        if not item:
+            continue
+        promoted += 1
+        if not dry_run:
+            with conn.cursor() as cur:
+                _upsert_promoted_entry(cur, entry, item)
+    if not dry_run and promoted:
+        conn.commit()
+    return promoted
+
+
 def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
     """Promotes unindexed human arXiv papers that cite AI/formal/code works into open_index.entries + open_index.records."""
     import index as I
 
     target_sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     c = store.conn()
-    has_eligible = bool(c.execute(
-        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'open_index' AND table_name = 'citations' AND column_name = 'eligible'"
-    ).fetchone())
-    elig_sql = "AND c.eligible" if has_eligible else ""
+    elig_sql = "AND c.eligible" if store.has_column(c, "citations", "eligible") else ""
     rows = c.execute(
         f"""
         SELECT DISTINCT c.citing_key
@@ -308,7 +358,7 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
     if not keys:
         return 0
 
-    arxiv, day = S.ArXiv(), S.today()
+    day = S.today()
     added = backfilled = failed = 0
     existing = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s)", [keys]).fetchall()}
     to_fetch_keys: list[str] = []
@@ -321,17 +371,7 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
             to_fetch_keys.append(key)
 
     aids = [aid for k in to_fetch_keys if (aid := citing_arxiv_id_from_key(k))]
-    fetched: dict[str, dict[str, Any]] = {}
-    if aids:
-        try:
-            fetched = arxiv.fetch_many(aids)
-        except S.SourceError as err:
-            print(f"  batch arXiv fetch failed ({err}); falling back per-id", file=sys.stderr)
-            for aid in aids:
-                try:
-                    fetched[aid] = arxiv.fetch(aid)
-                except (S.NotFound, S.SourceError):
-                    continue
+    fetched = fetch_arxiv_batch(aids)
 
     for key in to_fetch_keys:
         aid = citing_arxiv_id_from_key(key)

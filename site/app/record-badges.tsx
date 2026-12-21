@@ -13,7 +13,7 @@ function viaLabel(matching: NonNullable<ReproductionSummary['libraries']>): stri
 	return '';
 }
 
-function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text: string; title: string } | null {
+function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text: string; title: string; formal?: boolean } | null {
 	if (!repro) return null;
 	const scoreFor = (outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed') => {
 		const s = repro.outcomeScores?.[outcome];
@@ -33,10 +33,10 @@ function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text
 		const via = viaLabel(matching);
 		const allFormal = matching.length > 0 && matching.every((l) => l.kind === 'formal');
 		if (allFormal && (repro.formalDisproved ?? 0) > 0) {
-			return { cls: 'pill warn', text: `disproved${via}`, title: `Formal Lean disproof reported${via ? ` (${via.slice(3)})` : ''}` };
+			return { cls: 'pill warn', text: `disproved${via}`, title: `Formal Lean disproof reported${via ? ` (${via.slice(3)})` : ''}`, formal: true };
 		}
 		if (allFormal) {
-			return { cls: 'pill warn', text: `formal discrepancy${via}`, title: `Formalization discrepancy reported${via ? ` (${via.slice(3)})` : ''}` };
+			return { cls: 'pill warn', text: `formal discrepancy${via}`, title: `Formalization discrepancy reported${via ? ` (${via.slice(3)})` : ''}`, formal: true };
 		}
 		const { severity, suffix, meaning } = scoreFor('discrepancy');
 		const highSeverity = (severity ?? 0) >= 4;
@@ -59,7 +59,7 @@ function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text
 		const via = viaLabel(matching);
 		const allFormal = matching.length > 0 && matching.every((l) => l.kind === 'formal');
 		if (allFormal) {
-			return { cls: 'pill accent', text: `proved${via}`, title: `Formally proved in Lean${via ? ` (${via.slice(3)})` : ''}` };
+			return { cls: 'pill accent', text: `proved${via}`, title: `Formally proved in Lean${via ? ` (${via.slice(3)})` : ''}`, formal: true };
 		}
 		const { meaning } = scoreFor('reproduced');
 		const titleParts = ['Reproduced', meaning, via ? via.slice(3) : ''].filter(Boolean);
@@ -70,7 +70,7 @@ function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text
 		const via = viaLabel(matching);
 		const allFormal = matching.length > 0 && matching.every((l) => l.kind === 'formal');
 		if (allFormal) {
-			return { cls: 'pill muted', text: `partial proof${via}`, title: `Partial formal verification${via ? ` (${via.slice(3)})` : ''}` };
+			return { cls: 'pill muted', text: `partial proof${via}`, title: `Partial formal verification${via ? ` (${via.slice(3)})` : ''}`, formal: true };
 		}
 		const { severity, suffix, meaning } = scoreFor('partial');
 		const cls = (severity ?? 0) >= 5 ? 'pill warn' : 'pill muted';
@@ -107,7 +107,7 @@ export function RecordBadges({
 			{r.category === 'library' && <span className="pill muted">library</span>}
 			{(isMission || Boolean(r.mission)) && <span className="pill accent">mission</span>}
 			{r.origin === 'ai-generated' && <span className="pill muted">AI-generated</span>}
-			{r.verified ? <span className="pill accent">machine-checked</span> : r.formalized ? <span className="pill accent">Lean</span> : null}
+			{!rep?.formal && (r.verified ? <span className="pill accent">machine-checked</span> : r.formalized ? <span className="pill accent">Lean</span> : null)}
 			{rep ? (
 				reproHref ? <a className={rep.cls} href={reproHref} title={rep.title}>{rep.text}</a>
 					: <span className={rep.cls} title={rep.title}>{rep.text}</span>

@@ -182,7 +182,15 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				</p>
 			) : null}
 
-			<RecordProblem recordSource={String(r.source)} problem={problem} sameAs={sameAs} formalizes={formalizes} formalizedBy={formalizedBy} formalizations={formalizations} />
+			<RecordProblem
+				recordSource={String(r.source)}
+				problem={problem}
+				sameAs={sameAs}
+				formalizes={formalizes}
+				formalizedBy={formalizedBy}
+				formalizations={formalizations}
+				reproductionUrls={reproductions.map((x) => x.artifact_url).filter(Boolean)}
+			/>
 
 			<CitesAiInline recordSource={String(r.source)} cites={cites} />
 

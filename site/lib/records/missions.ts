@@ -82,13 +82,18 @@ export type FormalVerificationInfo = {
 	missionName?: string;
 	missionUrl?: string;
 	missionStatus?: string;
+	audited?: boolean;
+	theorems?: number;
+	contributors?: number;
+	captain?: string;
+	goalTitles?: string[];
 	goals?: { proved: number; disproved: number; open: number; total: number };
 	milestones?: { completed: number; disproved: number; total: number };
 	toolchain?: string;
 	mathlibRev?: string;
 };
 
-/** Extracts structured formal-verification metadata (e.g. Prove2me Lean 4 missions) from a report's metrics JSON. */
+/** Extracts structured formal-verification metadata (e.g. Prove2Me Lean 4 missions) from a report's metrics JSON. */
 export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url'>): FormalVerificationInfo | null {
 	const m = rep.metrics as Record<string, unknown> | null | undefined;
 	if (!m || m.kind !== 'formal') return null;
@@ -111,6 +116,11 @@ export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' |
 		disproved: num(m.milestones, 'disproved'),
 		total: num(m.milestones, 'total'),
 	} : undefined;
+	const goalTitles = Array.isArray(m.goal_titles)
+		? m.goal_titles.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim()).slice(0, 5)
+		: [];
+	const theorems = typeof m.theorems === 'number' && Number.isFinite(m.theorems) && m.theorems > 0 ? Math.floor(m.theorems) : undefined;
+	const contributors = typeof m.contributors === 'number' && Number.isFinite(m.contributors) && m.contributors > 0 ? Math.floor(m.contributors) : undefined;
 	return {
 		platform,
 		platformLabel,
@@ -118,6 +128,11 @@ export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' |
 		...(typeof m.mission_name === 'string' && m.mission_name.trim() ? { missionName: m.mission_name.trim() } : {}),
 		...(rawUrl ? { missionUrl: rawUrl } : {}),
 		...(typeof m.mission_status === 'string' && m.mission_status.trim() ? { missionStatus: m.mission_status.trim() } : {}),
+		...(typeof m.audited === 'boolean' ? { audited: m.audited } : {}),
+		...(theorems !== undefined ? { theorems } : {}),
+		...(contributors !== undefined ? { contributors } : {}),
+		...(typeof m.captain === 'string' && m.captain.trim() ? { captain: m.captain.trim() } : {}),
+		...(goalTitles.length ? { goalTitles } : {}),
 		...(goalsObj && goalsObj.total > 0 ? { goals: goalsObj } : {}),
 		...(msObj && msObj.total > 0 ? { milestones: msObj } : {}),
 		...(typeof m.toolchain === 'string' && m.toolchain.trim() ? { toolchain: m.toolchain.trim() } : {}),
@@ -326,8 +341,24 @@ export function shortLibraryLabel(title: string | null | undefined, id: string |
 /** Human-readable label for a formalization URL stored in `record.formalizations[]`. */
 export function formatFormalizationLink(rawUrl: string): { label: string; platform?: string } {
 	const url = rawUrl.trim();
-	if (/^https?:\/\/(?:www\.)?prove2\.me\/missions\/[^/?#]+/i.test(url)) {
-		return { label: 'Prove2me mission', platform: 'prove2me' };
+	const p2mMission = url.match(/^https?:\/\/(?:www\.)?prove2\.me\/missions\/([^/?#]+)/i);
+	if (p2mMission) {
+		const slug = p2mMission[1];
+		// Opaque IDs (UUIDs or short hyphenated slugs without Prove2Me's title encoding) keep the compact label.
+		if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug) || !/[_%~]/.test(slug)) {
+			return { label: 'Prove2me mission', platform: 'prove2me' };
+		}
+		let decoded = slug;
+		try {
+			decoded = decodeURIComponent(decoded);
+		} catch {
+			// keep raw slug if percent-encoding is malformed
+		}
+		decoded = decoded.replaceAll('_', ' ').replaceAll('~u', '_').replaceAll('~s', '/').replaceAll('~t', '~');
+		return {
+			label: `Prove2Me: ${decoded.length > 64 ? `${decoded.slice(0, 63).trimEnd()}…` : decoded}`,
+			platform: 'prove2me',
+		};
 	}
 	if (/^https?:\/\/(?:www\.)?prove2\.me\/theorems\/[^/?#]+/i.test(url)) {
 		return { label: 'Prove2me theorem', platform: 'prove2me' };

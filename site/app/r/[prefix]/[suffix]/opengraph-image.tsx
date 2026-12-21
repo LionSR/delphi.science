@@ -27,7 +27,9 @@ export default async function RecordOpenGraphImage({
 
 	const badges: { label: string; tone: PillTone }[] = [];
 	if (record?.origin === 'ai-generated') badges.push({ label: 'AI-generated', tone: 'muted' });
-	if (record?.verified) badges.push({ label: 'Machine-checked', tone: 'accent' });
+	const hasProve2Me = Array.isArray(record?.formalizations)
+		&& record.formalizations.some((u) => typeof u === 'string' && /prove2\.me\//i.test(u));
+	if (record?.verified) badges.push({ label: hasProve2Me ? 'Verified on Prove2Me' : 'Machine-checked', tone: 'accent' });
 	else if (record?.formalized) badges.push({ label: 'Lean formalized', tone: 'accent' });
 	if (record?.withdrawn) badges.push({ label: 'Withdrawn', tone: 'warn' });
 	if (record?.disputed) badges.push({ label: 'Debated', tone: 'warn' });

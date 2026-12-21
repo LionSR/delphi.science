@@ -11,6 +11,7 @@ export function RecordProblem({
 	formalizes,
 	formalizedBy,
 	formalizations,
+	reproductionUrls = [],
 }: {
 	recordSource?: string;
 	problem?: Item['problem'];
@@ -18,7 +19,10 @@ export function RecordProblem({
 	formalizes: NonNullable<Item['formalizes']>;
 	formalizedBy: NonNullable<Item['formalized_by']>;
 	formalizations: NonNullable<Item['formalizations']>;
+	reproductionUrls?: string[];
 }) {
+	const reproUrlSet = new Set(reproductionUrls.map((u) => u.trim().replace(/\/+$/, '')));
+	const visibleFormalizations = formalizations.filter((u) => !reproUrlSet.has(u.trim().replace(/\/+$/, '')));
 	return (
 		<>
 			{problem?.posed_by?.length || problem?.source ? (
@@ -98,10 +102,10 @@ export function RecordProblem({
 					</p>
 				);
 			})()}
-			{formalizations.length > 0 && (
+			{visibleFormalizations.length > 0 && (
 				<p className="meta">
 					<span>{problem ? 'Formal proofs of its statements' : 'Lean formalizations'}</span>
-					{formalizations.map((u) => {
+					{visibleFormalizations.map((u) => {
 						const { label } = formatFormalizationLink(u);
 						return <a key={u} className="external" href={u} rel="external" title={u}>{label}</a>;
 					})}

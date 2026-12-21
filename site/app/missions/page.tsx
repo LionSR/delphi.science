@@ -209,6 +209,9 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 					{(counts.formal > 0 || validVerification === 'formal') ? (
 						<a href={hrefFor({ outcome: 'all', verification: 'formal' }, '#reports')} aria-current={validVerification === 'formal' ? 'page' : undefined}>Formal Lean ({counts.formal})</a>
 					) : null}
+					{(counts.reproductions > counts.formal || validVerification === 'numerical') ? (
+						<a href={hrefFor({ outcome: 'all', verification: 'numerical' }, '#reports')} aria-current={validVerification === 'numerical' ? 'page' : undefined}>Numerical ({Math.max(0, counts.reproductions - counts.formal)})</a>
+					) : null}
 					{library ? <a href={hrefFor({ library: '' }, '#reports')}>Clear filter</a> : null}
 				</nav>
 				{shownRepros.length === 0 ? (
@@ -242,6 +245,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 				CLI <code>delphi get missions</code> ·{' '}
 				Search <a href="/?q=is%3Amission"><code>is:mission</code></a>,{' '}
 				<a href="/?q=is%3Areproduced"><code>is:reproduced</code></a>,{' '}
+				<a href="/?q=is%3Aprove2me"><code>is:prove2me</code></a>,{' '}
 				<a href="/?q=is%3Adiscrepancy"><code>is:discrepancy</code></a>,{' '}
 				<a href="/?q=is%3Adisproved"><code>is:disproved</code></a>.
 			</p>

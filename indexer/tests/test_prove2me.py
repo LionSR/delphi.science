@@ -29,6 +29,11 @@ class _FakeResponse:
         return None
 
 
+def _rsc_html(payload: str, extra_html: str = "") -> str:
+    escaped = json.dumps(payload)[1:-1]
+    return f'<html><head><title>Test · Prove2Me</title></head><body>{extra_html}<script>self.__next_f.push([1,"{escaped}"])</script></body></html>'
+
+
 class TestProve2me(unittest.TestCase):
     def test_proved_mission_maps_to_verified_formal_reproduction(self) -> None:
         mission = {
@@ -267,6 +272,137 @@ class TestProve2me(unittest.TestCase):
         sql_blob = "\n".join(sql for sql, _ in cur.calls[2:])
         self.assertIn("UPDATE open_index.records", sql_blob)
         self.assertIn("UPDATE open_index.entries", sql_blob)
+
+    def test_slug_encoding_uuid_mission_url_and_canonical_urls(self) -> None:
+        name = "Gadjev (2026): two-sided estimates for the finite Hardy constant in l_p"
+        slug = P.encode_mission_slug(name)
+        self.assertEqual(slug, "Gadjev_(2026)%3A_two-sided_estimates_for_the_finite_Hardy_constant_in_l~up")
+        self.assertEqual(P.decode_mission_slug(slug), name)
+        self.assertEqual(
+            P._mission_url("0207574b-726e-468d-ab32-e32578652546", name),
+            f"https://prove2.me/missions/{slug}",
+        )
+        self.assertEqual(
+            P.canonical_prove2me_url("https://www.prove2.me/missions/Test_Mission?invite=1#goal"),
+            "https://prove2.me/missions/Test_Mission",
+        )
+        self.assertEqual(P.canonical_prove2me_url("https://example.org/missions/Foo"), "")
+
+    def test_norm_title_handles_latex_backticks_and_greek(self) -> None:
+        self.assertEqual(
+            P.norm_title(r"Sharp even frame potentials\\[2pt]with a prescribed second moment"),
+            "sharp even frame potentials with a prescribed second moment",
+        )
+        self.assertEqual(
+            P.norm_title(r"The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $`\mathrm{Re}(s) > 1/2`$"),
+            P.norm_title(r"The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $\mathrm{Re}(s) > 1/2$"),
+        )
+        self.assertEqual(
+            P.norm_title(r"Exact derandomization of logarithmic space: $\mathsf{L} = \mathsf{RL} = \mathsf{BPL}$"),
+            P.norm_title("Exact derandomization of logarithmic space: L = RL = BPL"),
+        )
+
+    def test_public_catalog_and_detail_parsers(self) -> None:
+        mission = {
+            "id": "0207574b-726e-468d-ab32-e32578652546",
+            "name": "Gadjev (2026): two-sided estimates in l_p",
+            "description": "Formalizes arXiv:2612.13332.",
+            "missionType": "ResearchPaper",
+            "captain": "alice",
+            "completed": True,
+            "theoremCount": 42,
+            "contributorCount": 5,
+            "audited": True,
+        }
+        cat_payload = (
+            '18:["$","$L34","id",{"mission":' + json.dumps(mission, separators=(",", ":")) + '}]\n'
+            '31:["$","span",null,{"children":["Page ",2," of ",10]}]'
+        )
+        extra = '<a href="/missions/Gadjev_(2026)%3A_two-sided_estimates_in_l~up">link</a>'
+        ms, cur, total = P.parse_catalog_page(_rsc_html(cat_payload, extra))
+        self.assertEqual((cur, total, len(ms)), (2, 10, 1))
+        self.assertEqual(ms[0]["url"], "https://prove2.me/missions/Gadjev_(2026)%3A_two-sided_estimates_in_l~up")
+
+        desc = (
+            "## Motivation\n\nFormalizes Theorem 1.2 of https://arxiv.org/abs/2608.06345.\n\n"
+            "## References\n\n- Background https://arxiv.org/abs/1509.07127\n"
+            "- Platform https://arxiv.org/abs/2608.28433\n"
+        )
+        goal_code = "namespace DimFreeShadow\n/-- Theorem 1.2 (arXiv:2608.06345). -/\ntheorem main : True := by sorry\n"
+        det_payload = (
+            f'24:T{len(desc.encode("utf-8")):x},{desc}\n'
+            f'2a:T{len(goal_code.encode("utf-8")):x},{goal_code}\n'
+            '26:["$","section",null,{"children":[["$","div",null,{"children":["Goal"," · ",["$","$L29",null,{"text":"Theorem 1.2 — shadow tomography"}]]}],'
+            '["$","span",null,{"className":"h-mh-status h-mh-status-proved","children":"PROVED"}]]}]'
+        )
+        det = P.parse_mission_detail(_rsc_html(det_payload), "https://prove2.me/missions/Shadow")
+        self.assertEqual(det["outcome"], "proved")
+        self.assertEqual(det["goals"], ["Theorem 1.2 — shadow tomography"])
+        self.assertEqual(det["goal_ids"]["arxivs"], ["2608.06345"])
+        self.assertEqual(det["primary_ids"]["arxivs"], ["2608.06345"])
+        self.assertEqual(det["all_ids"]["arxivs"], ["2608.06345", "1509.07127"])
+
+        thm_payload = '["$","span",null,{"className":"h-pedia-status h-pedia-status-proved","children":"Proved"}]'
+        self.assertEqual(P.parse_theorem_detail(_rsc_html(thm_payload), "https://prove2.me/theorems/t1")["outcome"], "proved")
+
+    def test_verify_match_guards_and_public_report_generation(self) -> None:
+        empty_ids = {"arxivs": [], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
+        # 1. Exact title + author corroboration (e.g. STOC submission without arXiv ID in mission text).
+        ok, reason = P.verify_match(
+            {"id": "m1", "name": "Quantum circuit compilation with constant overhead", "missionType": "ResearchPaper"},
+            {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": empty_ids, "all_ids": empty_ids,
+             "primary_text": "Zhang, Tan, Kothari, Gosset and Gidney (STOC 2027).",
+             "full_text": "Zhang, Tan, Kothari, Gosset and Gidney (STOC 2027)."},
+            {"id": "arxiv/2609.39092", "source": "arxiv", "title": "Quantum circuit compilation with constant overhead",
+             "authors": ["Chenyi Zhang", "Xinyu Tan", "Robin Kothari"]},
+            "exact_title",
+        )
+        self.assertTrue(ok)
+        self.assertTrue(reason.startswith("title+author"))
+
+        # 2. Distinct OpenAI papers (Spherical vs Ising) must NOT cross-match.
+        oai_ids = {**empty_ids, "openai_paths": ["preprints/The-free-energy-of-the-spherical-random-perceptron/paper.pdf"]}
+        ok_ising, _ = P.verify_match(
+            {"id": "m2", "name": "The free energy of the spherical random perceptron", "missionType": "ResearchPaper"},
+            {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": oai_ids, "all_ids": oai_ids,
+             "primary_text": "OpenAI spherical random perceptron.", "full_text": "OpenAI spherical random perceptron."},
+            {"id": "openai-math/The-free-energy-of-the-Ising-random-perceptron", "source": "openai-math",
+             "url": "https://github.com/openai/math/tree/main/preprints/The-free-energy-of-the-Ising-random-perceptron",
+             "title": "The free energy of the Ising random perceptron", "authors": ["OpenAI"]},
+            "token_overlap",
+        )
+        self.assertFalse(ok_ising)
+
+        # 3. OpenAI mission must not match an unrelated non-OpenAI arXiv paper mentioned in References.
+        ok_cat, reason_cat = P.verify_match(
+            {"id": "m3", "name": "Catalan’s constant is irrational — OpenAI Lean", "missionType": "ResearchPaper"},
+            {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": empty_ids,
+             "all_ids": {**empty_ids, "arxivs": ["2609.04176"]}, "primary_text": "OpenAI Lean proof.", "full_text": "Ref: 2609.04176."},
+            {"id": "arxiv/2609.04176", "source": "arxiv", "title": "Catalan's constant is irrational", "authors": ["Jane Doe"]},
+            "qualified_title",
+        )
+        self.assertFalse(ok_cat)
+        self.assertEqual(reason_cat, "openai_mission_non_openai_record")
+
+        # 4. Public proved match produces audited Prove2Me reproduction report and strips ?invite=1 from formalizations.
+        rep = P.public_match_to_reproduction_report(
+            "arxiv/2608.06345",
+            {"id": "u1", "name": "Shadow Tomography", "url": "https://prove2.me/missions/Shadow_Tomography",
+             "audited": True, "theoremCount": 53, "contributorCount": 13, "captain": "Iris Ye"},
+            {"url": "https://prove2.me/missions/Shadow_Tomography", "outcome": "proved",
+             "goal_statuses": ["PROVED"], "goals": ["Theorem 1.2"]},
+        )
+        self.assertEqual(rep["outcome"], "reproduced")
+        self.assertTrue(rep["mark_verified"])
+        self.assertEqual(rep["metrics"]["audited"], True)
+        self.assertEqual(rep["metrics"]["theorems"], 53)
+        self.assertEqual(rep["metrics"]["contributors"], 13)
+        self.assertEqual(rep["metrics"]["captain"], "Iris Ye")
+        self.assertEqual(rep["metrics"]["goal_titles"], ["Theorem 1.2"])
+        self.assertEqual(
+            P.merge_formalizations_list(["https://prove2.me/missions/Shadow_Tomography?invite=1"], "https://prove2.me/missions/Shadow_Tomography"),
+            ["https://prove2.me/missions/Shadow_Tomography"],
+        )
 
 
 if __name__ == "__main__":

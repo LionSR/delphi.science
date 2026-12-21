@@ -46,6 +46,8 @@ jobs:
           python3 indexer/tests/test_repo_citations.py
           python3 indexer/tests/test_arxiv_citations.py
           python3 indexer/tests/test_x_candidates.py
+          python3 indexer/tests/test_missions.py
+          python3 indexer/tests/test_prove2me.py
       - name: Site tests
         working-directory: site
         run: |

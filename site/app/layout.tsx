@@ -54,6 +54,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 							<a href="/submit">Submit</a>
 							<a href="/missions">Missions</a>
 							<a href="/authors">Authors</a>
+							<a href="/activity">Stats</a>
 							<a href="/forum">Forum</a>
 							<a href="/connect">Connect</a>
 							{who ? (
@@ -76,6 +77,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 							<a href="/ai-papers">AI &amp; human–AI papers</a>
 							<a href="/models">AI models</a>
 							<a href="/problems">Open problems</a>
+							<a href="/activity">Citations &amp; submissions</a>
 							<a href="/api/v1">API</a>
 							<a href="/llms.txt">Agent guide</a>
 							<a href="/llms-full.txt">Full agent guide</a>

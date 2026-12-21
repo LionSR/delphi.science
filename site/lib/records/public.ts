@@ -1,5 +1,6 @@
 import { unstable_cache } from 'next/cache';
 import { db } from '#lib/db.ts';
+import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
 	authorCitationSources, authorDirectory, authorProfile, authorProfileWithSources,
 	type AuthorDirectoryOptions, type AuthorWorkScope,
@@ -8,7 +9,7 @@ import { aiPaperSections } from './discovery.ts';
 import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { listMissions } from './missions.ts';
 import { problemsHub } from './problems.ts';
-import { divisionCounts, search, sourceCounts, type SearchOptions } from './query.ts';
+import { divisionCounts, search, type SearchOptions } from './query.ts';
 
 const RECORDS = ['records'];
 const AUTHORS = ['records', 'authors'];
@@ -24,16 +25,24 @@ export async function publicSearch(q: string, options: SearchOptions = {}) {
 	return options.embedding ? search(await db(), q, options) : cachedSearch(q, options);
 }
 
-export const publicRecordFilters = cachedPublic('public-record-filters-v3', 300, RECORDS, async () => {
+const today = () => new Date().toISOString().slice(0, 10);
+// A backfill can change an older period while a reader is viewing it. Stamp each dataset when
+// it is counted, inside the cache, and give the figures the same refresh interval as search.
+const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
+const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
+const publicFacets = cachedPublic('record-facets-v2', 300, RECORDS, async () => {
 	const d = await db();
-	const [sources, divisions, providers, topModels] = await Promise.all([
-		sourceCounts(d), divisionCounts(d), providerCounts(d), topModelCounts(d, 10),
-	]);
-	return { sources, divisions, providers, topModels };
+	const [divisions, providers, topModels] = await Promise.all([divisionCounts(d), providerCounts(d), topModelCounts(d, 10)]);
+	return { divisions, providers, topModels };
 });
 
+export async function publicRecordFilters() {
+	const [history, facets] = await Promise.all([publicHistory(today()), publicFacets()]);
+	return { ...history.value, ...facets };
+}
+
 const cachedModelAnalytics = cachedPublic(
-	'public-model-analytics-v4', 300, RECORDS,
+	'public-model-analytics-v8', 300, [...RECORDS, 'authors'],
 	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
 );
 export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
@@ -48,8 +57,21 @@ export const publicMissions = (limit = 80) => cachedMissions(limit);
 const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
 export const publicProblems = (limit = 12) => cachedProblems(limit);
 
+const publicCitationNetwork = cachedPublic('citation-network-v3', 60, RECORDS, async () => counted(citationNetwork(await db())));
+const publicDirect = cachedPublic('direct-submissions-v2', 60, RECORDS, async (until: string) => counted(directCounts(await db(), until)));
+export async function publicActivity() {
+	const until = today();
+	const [citations, history, direct] = await Promise.all([publicCitationNetwork(), publicHistory(until), publicDirect(until)]);
+	return {
+		network: citations.value,
+		sources: history.value.sources,
+		weekly: submissions(history.value, direct.value),
+		countedAt: [citations.at, history.at, direct.at],
+	};
+}
+
 export const publicAuthorDirectory = cachedPublic(
-	'public-author-directory-v10', 300, AUTHORS,
+	'public-author-directory-v11', 300, AUTHORS,
 	async (options: AuthorDirectoryOptions) => authorDirectory(await db(), options),
 );
 
@@ -60,7 +82,7 @@ const cachedAuthorProfile = cachedPublic(
 export const publicAuthorProfile = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfile(key, source, works);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v11', 300, AUTHORS,
+	'public-author-profile-sources-v13', 300, AUTHORS,
 	async (key: string, source: string, works: AuthorWorkScope) => authorProfileWithSources(await db(), key, source, works),
 );
 export const publicAuthorProfileWithSources = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfileWithSources(key, source, works);

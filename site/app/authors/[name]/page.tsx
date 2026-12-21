@@ -8,6 +8,11 @@ import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageM
 import { recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
+import { CitationChart } from '../citation-chart.tsx';
+import { count } from '../../activity/format.ts';
+import { yearEnding } from '../../activity/months.ts';
+import { hasComparison, MonthBars } from '../../activity/month-bars.tsx';
+import { CitingModels } from '../../models/version-table.tsx';
 
 export const dynamic = 'force-dynamic';
 type Context = {
@@ -42,58 +47,6 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	});
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-
-function CitationChart({ monthly }: { monthly: Record<string, number> }) {
-	const parsed = Object.entries(monthly)
-		.map(([ym, count]) => {
-			const m = /^(\d{4})-(\d{2})$/.exec(ym);
-			if (!m) return null;
-			const year = Number(m[1]), month = Number(m[2]) - 1;
-			if (month < 0 || month > 11) return null;
-			return { ym, idx: year * 12 + month, year, month, count };
-		})
-		.filter((x): x is NonNullable<typeof x> => x !== null)
-		.sort((a, b) => a.idx - b.idx);
-	if (!parsed.length) return null;
-
-	const lastIdx = parsed.at(-1)!.idx;
-	const firstIdx = Math.max(parsed[0].idx, lastIdx - 11);
-	const earlierCount = parsed.filter((item) => item.idx < firstIdx).reduce((sum, item) => sum + item.count, 0);
-	const months = Array.from({ length: lastIdx - firstIdx + 1 }, (_, offset) => {
-		const idx = firstIdx + offset;
-		const year = Math.floor(idx / 12);
-		const month = idx % 12;
-		const ym = `${year}-${String(month + 1).padStart(2, '0')}`;
-		const showYear = offset === 0 || month === 0;
-		return {
-			ym,
-			label: showYear ? `${MONTHS[month]} ’${String(year).slice(-2)}` : MONTHS[month],
-			fullLabel: `${MONTHS[month]} ${year}`,
-			count: monthly[ym] ?? 0,
-		};
-	});
-	const max = Math.max(...months.map((item) => item.count), 1);
-	return (
-		<figure className="citation-chart">
-			<ul className="citation-bars" aria-label="Citations by month">
-				{months.map((item) => (
-					<li key={item.ym} title={`${item.fullLabel}: ${n(item.count)} ${item.count === 1 ? 'citation' : 'citations'}`}>
-						<span className={`citation-bar-value${item.count ? '' : ' is-zero'}`}>{n(item.count)}</span>
-						<span className="citation-bar-track" aria-hidden="true">
-							<span className="citation-bar" style={{ height: `${item.count ? Math.max(8, item.count / max * 100) : 0}%` }} />
-						</span>
-						<span className="citation-bar-label">{item.label}</span>
-					</li>
-				))}
-			</ul>
-			<figcaption>
-				Citations by month{earlierCount > 0 ? ` (${n(earlierCount)} earlier)` : ''}
-			</figcaption>
-		</figure>
-	);
-}
-
 function avatarText(name: string, kind: 'person' | 'organization' | 'software-agent'): string {
 	if (kind !== 'person') return Array.from(name)[0]?.toUpperCase() ?? '?';
 	const initials = name.split(/\s+/).filter((part) => /[\p{L}\p{N}]/u.test(part));
@@ -109,10 +62,20 @@ export default async function Author({ params, searchParams }: Context) {
 	const bundle = await publicAuthorProfileWithSources(key, citingSource, works);
 	if (!bundle) notFound();
 	if (bundle.profile.key !== key) permanentRedirect(authorPath(bundle.profile.key, citingSource, works));
-	const { profile, allCitingSources, scopeCounts } = bundle;
+	const { profile, allCitingSources, monthlyBySource, scopeCounts } = bundle;
 	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, one(query.sort), pageParam(one(query.page)));
 	const activeTag = citingSource ? source(citingSource) : null;
-	const impactSources = Object.entries(allCitingSources).sort((a, b) => b[1] - a[1]);
+	const registries = Object.entries(allCitingSources)
+		.sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+		.map(([key, total]) => ({
+			key,
+			name: source(key).name,
+			href: authorPath(profile.key, key, works),
+			total,
+			months: monthlyBySource[key] ?? {},
+		}));
+	const current = new Date().toISOString().slice(0, 7);
+	const months = yearEnding(current);
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
 	const worksMetricLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works';
@@ -148,7 +111,7 @@ export default async function Author({ params, searchParams }: Context) {
 				<div className="author-section-heading">
 					<h2 id="impact-heading">AI citations</h2>
 				</div>
-				<dl className="author-metrics">
+				<dl className="author-metrics citation-metrics">
 					<div><dt>AI citations</dt><dd>{n(profile.citations)}</dd></div>
 					<div><dt>AI h-index</dt><dd>{n(profile.hIndex)}</dd></div>
 					<div><dt>AI i10-index</dt><dd>{n(profile.i10Index)}</dd></div>
@@ -157,7 +120,15 @@ export default async function Author({ params, searchParams }: Context) {
 						<div><dt>{worksMetricLabel}</dt><dd>{n(profile.aiWorks)}</dd></div>
 					)}
 				</dl>
-				<CitationChart monthly={profile.monthly} />
+				<CitationChart
+					monthly={profile.monthly}
+					total={profile.citations}
+					registries={registries}
+					active={citingSource}
+					allHref={authorPath(profile.key, '', works)}
+					current={current}
+				/>
+				<CitingModels {...bundle.citingModels} total={profile.citations} />
 				{showScopeFilter && (
 					<nav className="author-source-filter" aria-label="Filter by work scope">
 						<a className="pill" href={authorPath(profile.key, citingSource)} aria-current={!works ? 'page' : undefined}>
@@ -173,16 +144,6 @@ export default async function Author({ params, searchParams }: Context) {
 								AI-generated <span className="n">{n(scopeCounts.aiGenerated)}</span>
 							</a>
 						)}
-					</nav>
-				)}
-				{impactSources.length > 0 && (
-					<nav className="author-source-filter" aria-label="Filter by citing source">
-						<a className="pill" href={authorPath(profile.key, '', works)} aria-current={!citingSource ? 'page' : undefined}>All sources</a>
-						{impactSources.map(([src, count]) => (
-							<a className="pill" href={authorPath(profile.key, src, works)} aria-current={citingSource === src ? 'page' : undefined} key={src}>
-								{source(src).name} <span className="n">{n(count)}</span>
-							</a>
-						))}
 					</nav>
 				)}
 			</section>
@@ -246,9 +207,14 @@ export default async function Author({ params, searchParams }: Context) {
 								work={work}
 								impact={work.citations > 0 ? (
 									<p className="author-work-impact">
-										<a className="cite-metric" href={`${recordPath(work.id)}#citations`} aria-label={`${work.citations} AI citations to ${work.title}`}>
+										<a
+											className="cite-metric"
+											href={`${recordPath(work.id)}#citations`}
+											aria-label={`Cited by ${count(work.citations, 'AI research work')} · ${work.title}`}
+										>
 											Cited by <strong>{n(work.citations)}</strong>
 										</a>
+										{hasComparison(months, work.monthly) && <MonthBars months={months} counts={work.monthly} label="AI citations" />}
 										<span className="author-source-line">
 											{Object.entries(work.citingSources).sort((a, b) => b[1] - a[1]).map(([src, count]) => <span key={src}>{source(src).name} <span className="n">{n(count)}</span></span>)}
 										</span>

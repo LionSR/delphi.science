@@ -1,262 +1,377 @@
 'use client';
 
-// Interactive SVG timeline & version-alias quick search for /models.
-import { useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
-import { AI_FAMILIES, AI_MODELS, providerInfo, resolveModelQuery } from '#lib/records/ai-models.ts';
-import { ProviderLogo } from '#app/ai-model-logos.tsx';
+import { useEffect, useRef, useState } from 'react';
+import { count, n, percent } from '../activity/format.ts';
+import { monthLabel } from '../activity/months.ts';
+import { placeLabels } from '../activity/slopes.ts';
+import { adoptionSeries, adoptionWindow, trendEnd, type AdoptionData, type Layer } from './adoption.ts';
+import { familyName } from './model-labels.ts';
+import styles from './adoption.module.css';
 
-/** Version/alias search box backed by the full llm-zoo catalog; resolves aliases like "Opus 5.5" or "Astra 6.3" across all registries. */
-export function ModelQuickSearch({ prefix = '' }: { prefix?: string }) {
-	const router = useRouter();
-	const [value, setValue] = useState('');
+const layers = { versions: 'Versions', providers: 'Providers', tools: 'Tools' };
+const palette = ['google', 'anthropic', 'openai', 'harmonic', 'minimax'];
 
-	const onSubmit = (e: FormEvent) => {
-		e.preventDefault();
-		const raw = value.trim().replace(/^(?:model|ai):/i, '').trim();
-		if (!raw) return;
-		const resolved = resolveModelQuery(raw);
-		const token = resolved.kind === 'substring'
-			? (raw.includes(' ') ? `model:"${raw}"` : `model:${raw}`)
-			: `model:${resolved.id}`;
-		const full = [prefix, token].filter(Boolean).join(' ');
-		router.push(`/?q=${encodeURIComponent(full)}`);
-	};
-
-	return (
-		<form className="models-search-bar" onSubmit={onSubmit} role="search" aria-label="Search papers by AI model version or alias">
-			<input
-				type="search"
-				list="llm-zoo-model-options"
-				value={value}
-				onChange={(e) => setValue(e.target.value)}
-				placeholder='Search a model, version, or tool (e.g. Opus 5.5, GPT-6, Gemini 4 Neon, Codex)'
-				aria-label="Model version, family, or tool"
-			/>
-			<datalist id="llm-zoo-model-options">
-				{AI_FAMILIES.map((f) => (
-					<option key={`fam-${f.id}`} value={f.label} />
-				))}
-				{AI_MODELS.filter((m) => m.version || m.kind === 'harness').map((m) => (
-					<option key={m.id} value={m.label} />
-				))}
-			</datalist>
-			<button type="submit">Search</button>
-		</form>
-	);
+function ceiling(v: number) {
+	const magnitude = 10 ** Math.floor(Math.log10(v));
+	const step = [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].find((s) => v <= s * magnitude) ?? 10;
+	return Math.ceil(step * magnitude);
 }
 
-export type MonthlyPoint = {
-	ym: string;
-	total: number;
-	byProvider: Record<string, number>;
-};
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-
-function shortMonth(ym: string, index: number): string {
-	const [y, m] = ym.split('-').map(Number);
-	const mon = MONTHS[(m ?? 1) - 1] ?? ym;
-	return index === 0 || m === 1 ? `${mon} ’${String(y).slice(-2)}` : mon;
-}
-
-function fullMonth(ym: string): string {
-	const [y, m] = ym.split('-').map(Number);
-	return `${MONTHS[(m ?? 1) - 1] ?? ym} ${y}`;
-}
-
-const fmt = (n: number) => n.toLocaleString('en');
-
-export function MonthlyTrendChart({
-	monthly,
-	series,
-}: {
-	monthly: MonthlyPoint[];
-	series: string[];
-}) {
-	const [mode, setMode] = useState<'count' | 'share'>('count');
-	const [focusLab, setFocusLab] = useState<string | null>(null);
-	const [activeIdx, setActiveIdx] = useState<number>(Math.max(0, monthly.length - 1));
-
-	if (monthly.length < 2 || !series.length) {
-		return <p className="count">Not enough dated papers for a monthly chart.</p>;
+export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionData & { current: string; initialTrend?: string }) {
+	const families = Object.keys(data.versionMonths)
+		.filter(Boolean)
+		.sort((a, b) => familyName(a).localeCompare(familyName(b), 'en'));
+	const available = (Object.keys(layers) as Layer[]).filter((layer) => adoptionSeries(data, layer, '').lines.length > 0);
+	const [selection, setSelection] = useState<Layer>(data.tools.some((t) => t.id === initialTrend) ? 'tools' : available[0]);
+	const layer = available.includes(selection) ? selection : available[0];
+	const [group, setGroup] = useState('');
+	const family = layer === 'versions' && families.includes(group) ? group : '';
+	const [include, setInclude] = useState(initialTrend);
+	const [compare, setCompare] = useState(false);
+	const [end, setEnd] = useState(() => trendEnd(data, initialTrend));
+	const [share, setShare] = useState(false);
+	if (!layer)
+		return (
+			<section className="record-section" id="adoption">
+				<h2>Adoption over time</h2>
+				<p>No dated declarations for this selection.</p>
+			</section>
+		);
+	const dataSet = adoptionSeries(data, layer, family);
+	const plot = adoptionWindow(dataSet, end, include, compare);
+	const { series, dates, last, ranked } = plot;
+	const lookUp = layer === 'versions' ? 'version' : layer === 'providers' ? 'provider' : 'tool';
+	const chosen = series.some((line) => line.id === include) ? include : '';
+	const denominator =
+		layer === 'versions' ? (family ? 'a specific ' + familyName(family) + ' version' : 'a specific model version') : 'AI';
+	function reset() {
+		setInclude('');
+		setCompare(false);
+		setEnd('');
 	}
 
-	const W = 760;
-	const H = 260;
-	const padL = 46;
-	const padR = 18;
-	const padT = 16;
-	const padB = 34;
-	const innerW = W - padL - padR;
-	const innerH = H - padT - padB;
-
-	const valueOf = (pt: MonthlyPoint, lab: string): number => {
-		const c = pt.byProvider[lab] ?? 0;
-		if (mode === 'count') return c;
-		return pt.total > 0 ? (c / pt.total) * 100 : 0;
-	};
-
-	const rawMax = mode === 'share'
-		? 100
-		: Math.max(
-			1,
-			...monthly.flatMap((pt) => series.map((lab) => valueOf(pt, lab))),
-		);
-	// Clean 4-interval ceiling so Y-axis ticks are always crisp round numbers (e.g. 0, 1000, 2000, 3000, 4000).
-	const niceCeiling = (v: number): number => {
-		const rawStep = Math.max(1, v) / 4;
-		const mag = 10 ** Math.floor(Math.log10(rawStep));
-		const norm = rawStep / mag;
-		const step = norm <= 1 ? mag : norm <= 2 ? 2 * mag : norm <= 2.5 ? 2.5 * mag : norm <= 5 ? 5 * mag : 10 * mag;
-		return Math.round(step * 4);
-	};
-	const niceMax = mode === 'share' ? 100 : niceCeiling(rawMax);
-
-	const xOf = (i: number) => padL + (monthly.length === 1 ? innerW / 2 : (i / (monthly.length - 1)) * innerW);
-	const yOf = (v: number) => padT + innerH - (Math.min(v, niceMax) / niceMax) * innerH;
-
-	const ticks = [0, 0.25, 0.5, 0.75, 1].map((frac) => Math.round(niceMax * frac));
-	const clampedIdx = Math.min(Math.max(activeIdx, 0), monthly.length - 1);
-	const activePoint = monthly[clampedIdx];
-
 	return (
-		<div className="trend-panel">
-			<div className="trend-toolbar">
-				<div className="trend-legend" role="group" aria-label="Highlight an AI lab">
-					{series.map((lab) => {
-						const info = providerInfo(lab);
-						const selected = focusLab === lab;
-						const dimmed = focusLab !== null && !selected;
-						return (
-							<button
-								key={lab}
-								type="button"
-								className={`trend-legend-btn${selected ? ' is-selected' : ''}${dimmed ? ' is-dimmed' : ''}`}
-								aria-pressed={selected}
-								onClick={() => setFocusLab(selected ? null : lab)}
-							>
-								<span className={`ai-color-${lab}`}><ProviderLogo provider={lab} size={14} /></span>
-								<span>{info.name}</span>
-							</button>
-						);
-					})}
+		<section className="record-section" id="adoption" aria-labelledby="timeline-heading">
+			<h2 id="timeline-heading">Adoption over time</h2>
+			<p className="count">
+				By publication or creation month. A later revision can acknowledge a newer model.
+				{last === current && <> {monthLabel(current, true)} is in progress.</>}
+			</p>
+			<div className={styles.controls}>
+				<div role="group" aria-label="Compare declarations by">
+					{available.map((key) => (
+						<button
+							type="button"
+							key={key}
+							aria-pressed={key === layer}
+							onClick={() => {
+								setSelection(key);
+								reset();
+							}}
+						>
+							{layers[key]}
+						</button>
+					))}
 				</div>
-				<div className="trend-mode" role="group" aria-label="Chart y-axis scale">
-					<button
-						type="button"
-						className={mode === 'count' ? 'is-active' : undefined}
-						aria-pressed={mode === 'count'}
-						onClick={() => setMode('count')}
+				{layer === 'versions' && families.length > 1 && (
+					<select
+						value={family}
+						aria-label="Model family"
+						onChange={(e) => {
+							setGroup(e.target.value);
+							reset();
+						}}
 					>
-						Papers
+						<option value="">All families</option>
+						{families.map((f) => (
+							<option key={f} value={f}>
+								{familyName(f)}
+							</option>
+						))}
+					</select>
+				)}
+				{ranked.length > 1 && (
+					<select
+						aria-label={'Choose a ' + lookUp}
+						value={chosen}
+						onChange={(e) => {
+							setInclude(e.target.value);
+							setCompare(false);
+						}}
+					>
+						<option value="">{ranked.length > 5 ? 'Top five' : 'All ' + layers[layer].toLowerCase()}</option>
+						{ranked.map((line) => (
+							<option key={line.id} value={line.id}>
+								{line.name}
+							</option>
+						))}
+					</select>
+				)}
+				{chosen && ranked.length > 1 && (
+					<button type="button" aria-pressed={compare} onClick={() => setCompare(!compare)}>
+						{compare ? 'Show alone' : 'Compare'}
 					</button>
-					<button
-						type="button"
-						className={mode === 'share' ? 'is-active' : undefined}
-						aria-pressed={mode === 'share'}
-						onClick={() => setMode('share')}
-					>
+				)}
+				{dates.length > 1 && (
+					<label>
+						To{' '}
+						<select
+							aria-label="Last month"
+							value={last}
+							onChange={(e) => {
+								setEnd(e.target.value);
+								setInclude('');
+							}}
+						>
+							{[...dates].reverse().map((ym) => (
+								<option key={ym} value={ym}>
+									{monthLabel(ym, true)}
+								</option>
+							))}
+						</select>
+					</label>
+				)}
+				<div role="group" aria-label="Chart y-axis scale">
+					<button type="button" aria-pressed={!share} onClick={() => setShare(false)}>
+						Records
+					</button>
+					<button type="button" aria-pressed={share} onClick={() => setShare(true)}>
 						Share %
 					</button>
 				</div>
 			</div>
+			{series.length > 0 ? (
+				<Timeline
+					key={[layer, family, last, chosen].join('/')}
+					plot={plot}
+					totals={dataSet.totals}
+					layer={layer}
+					share={share}
+					initialFocus={chosen}
+				/>
+			) : (
+				<p className="count">No dated {lookUp} declarations in this period.</p>
+			)}
+			<p className={styles.note}>
+				Shares use each month’s records naming {denominator}. A record can name several {layers[layer].toLowerCase()}.
+				{series.length > 1 && <> Select a name to trace its line.</>}
+			</p>
+		</section>
+	);
+}
 
-			<figure className="trend-chart">
-				<svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Monthly AI lab adoption trend">
-					{/* Horizontal gridlines & Y ticks */}
-					{ticks.map((t) => {
-						const y = yOf(t);
+type Plot = ReturnType<typeof adoptionWindow>;
+
+function Timeline({
+	plot,
+	totals,
+	layer,
+	share,
+	initialFocus,
+}: {
+	plot: Plot;
+	totals: Record<string, number>;
+	layer: Layer;
+	share: boolean;
+	initialFocus: string;
+}) {
+	const { series, months } = plot;
+	const [highlight, setHighlight] = useState(initialFocus);
+	const focus = series.some((s) => s.id === highlight) ? highlight : '';
+	// On a direct link start at the latest observed declaration, even for an older or one-off tool.
+	const [active, setActive] = useState(() =>
+		initialFocus ? months.findLastIndex((m) => series.some((s) => s.id === initialFocus && s.months[m])) : months.length - 1,
+	);
+	const svg = useRef<SVGSVGElement>(null);
+	const [width, setWidth] = useState(760);
+	useEffect(() => {
+		if (!svg.current) return;
+		const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+		observer.observe(svg.current);
+		return () => observer.disconnect();
+	}, []);
+	const ym = months[active],
+		total = totals[ym] ?? 0;
+	const color = (i: number) => (layer === 'providers' ? series[i].id : palette[i]);
+	const value = (line: Plot['series'][number], month: string) => {
+		const v = line.months[month] ?? 0;
+		return share && totals[month] ? (100 * v) / totals[month] : v;
+	};
+	const peak = Math.max(0, ...series.flatMap((line) => months.map((m) => value(line, m))));
+	const solo = series.length === 1;
+	const max = share ? (solo ? Math.min(100, 10 ** Math.ceil(Math.log10(peak || 1))) : 100) : ceiling(Math.max(1, peak));
+	const ticks = [...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => (share ? max * f : Math.round(max * f))))];
+	const W = Math.max(240, width),
+		H = solo ? 172 : W < 500 ? 205 : 258;
+	const left = share && max < 1 ? 60 : 47,
+		top = 16,
+		bottom = H - 32;
+	const labelSpace = 32 + Math.max(...series.map((s) => s.name.length)) * 7.5;
+	const labels = !solo && W - labelSpace > 370;
+	const right = W - (labels ? labelSpace : 21);
+	const spacing = (right - left) / Math.max(1, months.length - 1);
+	const x = (i: number) => left + i * spacing;
+	const y = (v: number) => bottom - ((bottom - top) * v) / max;
+	const valid = (month: string) => !share || totals[month] > 0;
+	const last = months.at(-1)!;
+	const ends = series.map((s) => ({ count: value(s, last), label: 0, y: 0 }));
+	placeLabels([...ends], max, (100 * 18) / (bottom - top));
+	const step = Math.ceil(44 / spacing);
+	return (
+		<figure className={styles.plot}>
+			{months.length > 1 ? (
+				<svg
+					ref={svg}
+					viewBox={`0 0 ${W} ${H}`}
+					role="img"
+					aria-label={`Monthly ${share ? 'share' : 'records'} by ${layers[layer].toLowerCase()}, ${monthLabel(months[0], true)} to ${monthLabel(last, true)}`}
+				>
+					{ticks.map((t) => (
+						<g key={t}>
+							<line x1={left} y1={y(t)} x2={right} y2={y(t)} className={styles.grid} />
+							<text x={left - 8} y={y(t) + 4} textAnchor="end">
+								{share ? Number(t.toPrecision(4)) + '%' : n(t)}
+							</text>
+						</g>
+					))}
+					<line x1={x(active)} y1={top} x2={x(active)} y2={bottom} className={styles.guide} />
+					{series.map((line, i) => {
+						const path = months
+							.map((m, j) => {
+								if (!valid(m)) return '';
+								const cmd = !j || !valid(months[j - 1]) ? 'M' : 'L';
+								const point = x(j).toFixed(1) + ',' + y(value(line, m)).toFixed(1);
+								return solo ? 'M' + point + 'V' + bottom : cmd + point;
+							})
+							.join(' ');
+						const labelY = top + (ends[i].label * (bottom - top)) / 100;
 						return (
-							<g key={t}>
-								<line x1={padL} y1={y} x2={W - padR} y2={y} className="trend-grid" />
-								<text x={padL - 8} y={y + 3.5} textAnchor="end" className="trend-axis-label">
-									{mode === 'share' ? `${t}%` : fmt(t)}
-								</text>
+							<g
+								key={line.id}
+								className={`trend-series ai-stroke-${color(i)}`}
+								opacity={focus && focus !== line.id ? 0.17 : 1}
+							>
+								<path
+									d={path}
+									fill="none"
+									stroke="currentColor"
+									strokeWidth={solo ? 1.6 : focus === line.id ? 2.7 : 1.75}
+									strokeLinejoin="round"
+								/>
+								{months.map(
+									(m, j) =>
+										valid(m) && (
+											<circle
+												key={m}
+												fill="currentColor"
+												cx={x(j)}
+												cy={y(value(line, m))}
+												r={j === active ? 3.9 : 2.1}
+											>
+												<title>{`${line.name} · ${monthLabel(m, true)} · ${count(line.months[m] ?? 0, 'record')}`}</title>
+											</circle>
+										),
+								)}
+								{labels && valid(last) && (
+									<>
+										<path
+											d={`M${right + 4} ${y(ends[i].count)} L${right + 21} ${labelY}`}
+											stroke="currentColor"
+											opacity=".8"
+										/>
+										<text x={right + 25} y={labelY + 4} className={styles.endpoint}>
+											{line.name}
+										</text>
+									</>
+								)}
 							</g>
 						);
 					})}
-
-					{/* Active month vertical guide */}
-					<line
-						x1={xOf(clampedIdx)}
-						y1={padT}
-						x2={xOf(clampedIdx)}
-						y2={padT + innerH}
-						className="trend-guide"
-					/>
-
-					{/* Series lines */}
-					{series.map((lab) => {
-						const pts = monthly.map((pt, i) => `${xOf(i).toFixed(1)},${yOf(valueOf(pt, lab)).toFixed(1)}`);
-						const pathD = `M ${pts.join(' L ')}`;
-						const dimmed = focusLab !== null && focusLab !== lab;
-						const highlighted = focusLab === lab;
+					{months.map((m, i) => {
+						const tick = (i % step === 0 && months.length - 1 - i >= step) || i === months.length - 1;
 						return (
-							<g key={lab} className={`trend-series ai-stroke-${lab}${dimmed ? ' is-dimmed' : ''}${highlighted ? ' is-highlighted' : ''}`}>
-								<path d={pathD} fill="none" stroke="currentColor" strokeWidth={highlighted ? 2.75 : 2.1} strokeLinejoin="round" strokeLinecap="round" />
-								{monthly.map((pt, i) => (
-									<circle
-										key={pt.ym}
-										cx={xOf(i)}
-										cy={yOf(valueOf(pt, lab))}
-										r={i === clampedIdx ? 4.2 : 2.4}
-										fill="currentColor"
-										className="trend-dot"
-									/>
-								))}
-							</g>
-						);
-					})}
-
-					{/* X-axis labels & wide hover/click columns */}
-					{monthly.map((pt, i) => {
-						const step = monthly.length > 14 ? 2 : 1;
-						const showLabel = i % step === 0 || i === monthly.length - 1;
-						const colW = innerW / Math.max(1, monthly.length - 1);
-						return (
-							<g key={pt.ym}>
-								{showLabel && (
-									<text x={xOf(i)} y={H - 10} textAnchor="middle" className={`trend-axis-label${i === clampedIdx ? ' is-active' : ''}`}>
-										{shortMonth(pt.ym, i)}
+							<g key={m}>
+								{tick && (
+									<text x={x(i)} y={H - 9} textAnchor="middle" className={i === active ? styles.active : undefined}>
+										{monthLabel(m)}
+										{!i ? ' ’' + m.slice(2, 4) : ''}
 									</text>
 								)}
 								<rect
-									x={Math.max(padL, xOf(i) - colW / 2)}
-									y={padT}
-									width={colW}
-									height={innerH + padB}
+									x={x(i) - (i ? spacing / 2 : 8)}
+									y={top}
+									width={i && i < months.length - 1 ? spacing : spacing / 2 + 8}
+									height={bottom - top + 29}
 									fill="transparent"
 									className="trend-hit"
-									onMouseEnter={() => setActiveIdx(i)}
-									onClick={() => setActiveIdx(i)}
+									onMouseEnter={() => setActive(i)}
+									onClick={() => setActive(i)}
 								/>
 							</g>
 						);
 					})}
 				</svg>
-
-				{/* Live readout bar for the hovered / selected month */}
-				<figcaption className="trend-readout" aria-live="polite">
-					<strong>{fullMonth(activePoint.ym)}</strong>
-					<span className="trend-readout-total">{fmt(activePoint.total)} {activePoint.total === 1 ? 'paper' : 'papers'}</span>
-					<span className="trend-readout-items">
-						{series.map((lab) => {
-							const info = providerInfo(lab);
-							const count = activePoint.byProvider[lab] ?? 0;
-							const pct = activePoint.total > 0 ? Math.round((count / activePoint.total) * 100) : 0;
+			) : (
+				<p className="count">Only one publication month is available.</p>
+			)}
+			<figcaption className="trend-readout" aria-live="polite">
+				<div className="trend-month">
+					<button type="button" aria-label="Previous month" onClick={() => setActive(active - 1)} disabled={!active}>
+						←
+					</button>
+					<strong>{monthLabel(ym, true)}</strong>
+					<button
+						type="button"
+						aria-label="Next month"
+						onClick={() => setActive(active + 1)}
+						disabled={active === months.length - 1}
+					>
+						→
+					</button>
+					<span>
+						{count(total, 'record')} {layer === 'versions' ? 'with a version' : 'naming AI'}
+					</span>
+				</div>
+				{solo ? (
+					<span className={styles.single}>
+						<i className={`trend-swatch ai-bg-${color(0)}`} aria-hidden="true" />
+						{series[0].name} <strong>{count(series[0].months[ym] ?? 0, 'record')}</strong>
+						{total > 0 && (
+							<>
+								{' '}
+								·{' '}
+								{((series[0].months[ym] ?? 0) / total).toLocaleString('en', {
+									style: 'percent',
+									maximumSignificantDigits: 3,
+								})}
+							</>
+						)}
+					</span>
+				) : (
+					<div className={styles.values} role="group" aria-label="Highlight a series">
+						{series.map((s, i) => {
+							const value = s.months[ym] ?? 0;
+							const pct = total ? percent(value / total) : '—';
 							return (
-								<span key={lab} className={`trend-readout-chip${focusLab === lab ? ' is-selected' : ''}`}>
-									<span className={`trend-swatch ai-bg-${lab}`} aria-hidden="true" />
-									<span>{info.short}:</span>
-									<strong>{mode === 'share' ? `${pct}%` : fmt(count)}</strong>
-									{mode === 'count' && count > 0 && <span className="trend-readout-pct">({pct}%)</span>}
-								</span>
+								<button
+									type="button"
+									key={s.id}
+									aria-pressed={focus === s.id}
+									onClick={() => setHighlight(focus === s.id ? '' : s.id)}
+								>
+									<span>
+										<i className={`trend-swatch ai-bg-${color(i)}`} aria-hidden="true" />
+										{s.name}
+									</span>
+									<span>
+										<strong>{share ? pct : n(value)}</strong> {share ? n(value) : pct}
+									</span>
+								</button>
 							);
 						})}
-					</span>
-				</figcaption>
-			</figure>
-		</div>
+					</div>
+				)}
+			</figcaption>
+		</figure>
 	);
 }

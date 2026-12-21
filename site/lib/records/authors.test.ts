@@ -14,7 +14,18 @@ const FIXTURE: Item[] = [
 	{ id: 'arxiv/2001.00002', source: 'arxiv', title: 'Second cited human paper', authors: ['Ada Lovelace', 'Alan Turing'], url: 'https://arxiv.org/abs/2001.00002', published: '2020-02-01', category: 'research' },
 	{ id: 'arxiv/2001.00003', source: 'arxiv', title: 'Uncited human paper', authors: ['Grace Hopper'], url: 'https://arxiv.org/abs/2001.00003', published: '2020-03-01', category: 'research' },
 	{ id: 'arxiv/2612.00099', source: 'arxiv', title: 'Uncited bulk arXiv homonym paper', authors: ['Ada Lovelace'], url: 'https://arxiv.org/abs/2612.00099', published: '2026-12-10', category: 'research' },
-	{ id: 'openai-math/First-Result', source: 'openai-math', title: 'First OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/First-Result', published: '2026-10-01', category: 'research', origin: 'ai-generated' },
+	{
+		id: 'openai-math/First-Result',
+		source: 'openai-math',
+		title: 'First OpenAI result',
+		authors: ['OpenAI'],
+		url: 'https://github.com/openai/math/tree/main/preprints/First-Result',
+		published: '2026-10-01',
+		category: 'research',
+		origin: 'ai-generated',
+		ai_providers: ['anthropic', 'openai'],
+		ai_model_ids: ['claude-opus-5.5', 'gpt-6.3-astra', 'codex'],
+	},
 	{ id: 'openai-math/Second-Result', source: 'openai-math', title: 'Second OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Second-Result', published: '2026-11-01', category: 'research', origin: 'ai-generated' },
 	{ id: 'hexagon/2612.00001', source: 'hexagon', title: 'Hexagon result', authors: ['Hexagon'], url: 'https://hexagonmath.org/abs/2612.00001', published: '2026-12-01', category: 'research', origin: 'ai-generated' },
 	{ id: 'github/turing__lean-notes', source: 'github', title: 'Turing Lean Notes', authors: ['Alan Turing'], url: 'https://github.com/turing/lean-notes', published: '2026-12-05', category: 'research' },
@@ -56,6 +67,23 @@ describe('author citation profiles', () => {
 			   ('hexagon/2612.00001', 'hexagon/2612.00001', 'hexagon', 'arxiv/2001.00001', 'cites', false, true, 'hexagon_api', '2026-12-01'),
 			   ('arxiv/2612.99999', NULL, 'arxiv', 'arxiv/2001.00001', 'cites', false, true, 'arxiv_html', '2026-12-02')`,
 		);
+	});
+
+	test('a citing work naming two versions counts once per distinct citation in version coverage', async () => {
+		const profile = await authorProfileWithSources(db, 'ada-lovelace');
+		assert.ok(profile);
+		assert.equal(profile.citingModels.covered, 2);
+		assert.deepEqual(
+			profile.citingModels.versions,
+			['claude-opus-5.5', 'gpt-6.3-astra'].map((id) => ({
+				id,
+				count: 2,
+				sources: { 'openai-math': 2 },
+				months: { '2026-10': 2 },
+			})),
+		);
+		const hexagon = await authorProfileWithSources(db, 'ada-lovelace', 'hexagon');
+		assert.deepEqual(hexagon?.citingModels, { covered: 0, versions: [] });
 	});
 
 	test('normalizes person names and classifies entities in SQL', async () => {
@@ -146,6 +174,32 @@ describe('author citation profiles', () => {
 		assert.equal((await recordAuthorLinks(db, ['arxiv/2001.00003'])).size, 0);
 	});
 
+	test('registry stacks retain the month of distinct citing works and omit undated citations', async () => {
+		await db.query(`INSERT INTO open_index.citations
+			(citing_key, citing_source, cited_id, relation, eligible, extractor, cited_at) VALUES
+			('github/test__example', 'github', 'arxiv/2001.00001', 'uses', true, 'github_readme', '2026-11-18'),
+			('github/test__undated', 'github', 'arxiv/2001.00001', 'uses', true, 'github_readme', NULL)`);
+		try {
+			const bundle = await authorProfileWithSources(db, 'openai');
+			assert.ok(bundle);
+			for (const [month, total] of Object.entries(bundle.profile.monthly)) {
+				assert.equal(
+					Object.values(bundle.monthlyBySource).reduce((sum, dates) => sum + (dates[month] ?? 0), 0),
+					total,
+				);
+			}
+			assert.deepEqual(bundle.monthlyBySource, {
+				'openai-math': { '2026-10': 1, '2026-11': 2 },
+				github: { '2026-11': 1 },
+				hexagon: { '2026-12': 1 },
+			});
+			assert.equal(bundle.allCitingSources.github, 2);
+			assert.equal(bundle.profile.citations, 6);
+		} finally {
+			await db.query("DELETE FROM open_index.citations WHERE citing_key IN ('github/test__example', 'github/test__undated')");
+		}
+	});
+
 	test('computes h-index from per-work citation counts', () => {
 		assert.equal(hIndex([10, 8, 8, 2, 1]), 3);
 		assert.equal(hIndex([4, 4, 4, 4]), 4);
@@ -229,6 +283,7 @@ describe('author citation profiles', () => {
 		assert.equal(filtered.profile.aiWorks, 2);
 		assert.deepEqual(filtered.profile.works.map((w) => w.id), ['arxiv/2001.00001']);
 		assert.deepEqual(filtered.allCitingSources, { 'openai-math': 3, hexagon: 1 });
+		assert.deepEqual(filtered.monthlyBySource, { hexagon: { '2026-12': 1 } });
 
 		// Uncited organizations still resolve with their authored works and outgoing references.
 		const hexagon = await authorProfile(db, 'hexagon');
@@ -262,6 +317,7 @@ describe('author citation profiles', () => {
 			assert.equal(profile.workCount, summary.workCount);
 			assert.equal(profile.aiWorks, summary.aiWorks);
 			assert.deepEqual(profile.citingSources, summary.citingSources);
+			assert.deepEqual(profile.monthly, summary.monthly);
 			assert.equal(profile.works.reduce((sum, w) => sum + w.citations, 0), profile.citations);
 			assert.equal(Object.values(profile.citingSources).reduce((sum, c) => sum + c, 0), profile.citations);
 			assert.equal(Object.values(profile.monthly).reduce((sum, c) => sum + c, 0), profile.citations);
@@ -304,6 +360,7 @@ describe('author citation profiles', () => {
 		const hexagon = await authorDirectory(db, { source: 'hexagon', kind: 'person' });
 		assert.equal(hexagon.total, 1);
 		assert.deepEqual(hexagon.profiles[0].citingSources, { hexagon: 1 });
+		assert.deepEqual(hexagon.profiles[0].monthly, { '2026-12': 1 });
 		assert.equal((await authorDirectory(db, { source: 'unknown' })).total, 0);
 	});
 
@@ -359,6 +416,7 @@ describe('author citation profiles', () => {
 			assert.deepEqual(openaiAi.profile.works.map((w) => w.id), ['openai-math/First-Result', 'openai-math/Second-Result']);
 			assert.deepEqual(openaiAi.scopeCounts, { all: 4, nonArxiv: 1, aiGenerated: 1 });
 			assert.deepEqual(openaiAi.allCitingSources, { 'openai-math': 1 });
+			assert.deepEqual(openaiAi.monthlyBySource, { 'openai-math': { '2026-11': 1 } });
 		} finally {
 			await db.query("DELETE FROM open_index.citations WHERE cited_id = 'github/turing__lean-notes'");
 		}
@@ -490,9 +548,10 @@ describe('author citation profiles', () => {
 
 			// Profile lookup by canonical key OR alias key resolves identically to canonical key
 			const arthur = await authorProfile(adb, 'arthur-freitas-ramos');
-			const viaAlias = await authorProfile(adb, 'arthur-f-ramos');
+			const viaAlias = await authorProfileWithSources(adb, 'arthur-f-ramos');
 			assert.ok(arthur);
-			assert.deepEqual(viaAlias, arthur);
+			assert.deepEqual(viaAlias?.profile, arthur);
+			assert.deepEqual(viaAlias?.monthlyBySource, { hexagon: { '2026-12': 3 } });
 			assert.equal(arthur.key, 'arthur-freitas-ramos');
 			assert.equal(arthur.name, 'Arthur Freitas Ramos');
 			assert.equal(arthur.citations, 3);

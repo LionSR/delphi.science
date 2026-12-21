@@ -1,6 +1,8 @@
 // Canonical AI provider & llm-zoo model version catalog, alias resolution, and indexed SQL aggregations for /models.
 import taxonomy from './ai-models.json' with { type: 'json' };
 import type { Db } from '#lib/db.ts';
+import { versionUsage, type VersionUsage } from './model-usage.ts';
+import { impactCte, impactSources, modelImpact, type Credit, type ModelImpact } from './model-impact.ts';
 
 export type AiProviderInfo = {
 	readonly id: string;
@@ -27,6 +29,7 @@ export type AiModelInfo = {
 	readonly label: string;
 	readonly shortLabel: string;
 	readonly kind: 'model' | 'harness';
+	readonly homepage?: string;
 	readonly released?: string;
 	readonly retired?: boolean;
 	readonly aliases: readonly string[];
@@ -129,8 +132,9 @@ export function resolveModelQuery(raw: string): ResolvedModelQuery {
 	const nl = normLoose(raw);
 	if (!nk) return { kind: 'substring', raw };
 
-	// 1. Exact provider slug/alias when user explicitly names a lab (e.g. openai, anthropic, google, claude, gemini)
-	//    Wait: check concrete versioned model or harness FIRST so "codex", "chatgpt", "aristotle", "opus 5.5" match specifically!
+	// Provider links use the provider ID, even when it also appears as a model alias (Harmonic).
+	const provider = PROVIDER_BY_ID.get(nk);
+	if (provider) return { kind: 'provider', id: provider.id, label: provider.name };
 	const modId = MODEL_ALIAS.get(nk) ?? MODEL_ALIAS.get(nl);
 	if (modId) {
 		const mod = MODEL_BY_ID.get(modId)!;
@@ -233,6 +237,13 @@ export function inferProvidersFromModels(models: readonly string[] | null | unde
 	return sortProviders(found);
 }
 
+// Earlier catalogues retained the model and quote but dropped TeXRA. Until the cached
+// disclosures are re-extracted, use the same explicit-use test on cards, searches and charts.
+// Only inspect acknowledgements. A title, URL or repository name is not a declaration.
+const texraUse = /(^|[^a-z0-9])(?:agents? using|we used|via|through)\s+texra(?:\.ai)?($|[^a-z0-9_-])/i;
+export const TEXRA_DISCLOSURE = `(cardinality(r.ai_providers) > 0 AND
+	coalesce(r.record->'ai_acknowledgement'->>'quote','') ~* '${texraUse.source}')`;
+
 /** Infers canonical model IDs from a record's `ai_model_ids` or raw `ai_models`. */
 export function inferModelIds(record: Record<string, unknown>): string[] {
 	const out = new Set<string>();
@@ -248,6 +259,8 @@ export function inferModelIds(record: Record<string, unknown>): string[] {
 			if (m) out.add(m.id);
 		}
 	}
+	const ack = record.ai_acknowledgement as AiAcknowledgement | undefined;
+	if (record.ai_disclosure !== 'explicit_none' && record.ai_disclosure !== 'none_found' && texraUse.test(ack?.quote ?? '')) out.add('texra');
 	return [...out];
 }
 
@@ -386,20 +399,26 @@ export function recordModelRows(recordId: string, record: Record<string, unknown
 
 // ---- Indexed SQL aggregations for sidebar & /models visualizations ----
 
-export type ProviderCount = { provider: string; n: number };
+export type ProviderCount = { provider: string; n: number; months: Record<string, number> };
 export type TopModelCount = { id: string; label: string; shortLabel: string; provider: string; version: string; kind: 'model' | 'harness'; n: number };
 
-/** Paper counts per canonical AI provider, most first (for homepage sidebar). */
+/** Undated records count towards a provider's total and stay out of its monthly bars. */
 export async function providerCounts(db: Db): Promise<ProviderCount[]> {
 	try {
-		const rows = (await db.query<{ provider: string; n: number }>(`
-			SELECT p AS provider, count(*)::int AS n
-			FROM open_index.records r, unnest(r.ai_providers) AS p
-			WHERE NOT r.gone AND cardinality(r.ai_providers) > 0
-			GROUP BY p
-			ORDER BY n DESC, p ASC
-		`)).rows;
-		return rows.map((r) => ({ provider: r.provider, n: Number(r.n) }));
+		return (
+			await db.query<ProviderCount>(`
+			SELECT provider, sum(n)::int AS n,
+			       coalesce(jsonb_object_agg(month, n) FILTER (WHERE month IS NOT NULL), '{}') AS months
+			FROM (
+				SELECT p AS provider, to_char(r.published, 'YYYY-MM') AS month, count(*)::int AS n
+				FROM open_index.records r, unnest(r.ai_providers) AS p
+				WHERE NOT r.gone AND cardinality(r.ai_providers) > 0
+				GROUP BY 1, 2
+			) AS by_month
+			GROUP BY provider
+			ORDER BY n DESC, provider ASC
+		`)
+		).rows;
 	} catch {
 		return [];
 	}
@@ -439,6 +458,9 @@ export type ModelAnalyticsOptions = {
 };
 
 export type ModelAnalytics = {
+	impact: ModelImpact;
+	// Unique records naming any version, by month. The empty key means all families.
+	versionMonths: Record<string, Record<string, number>>;
 	totals: {
 		papers: number;
 		arxivPapers: number;
@@ -446,6 +468,7 @@ export type ModelAnalytics = {
 		withQuote: number;
 		distinctLabs: number;
 		distinctVersions: number;
+		versionedRecords: number;
 	};
 	providers: {
 		id: string;
@@ -477,20 +500,13 @@ export type ModelAnalytics = {
 		total: number;
 		byProvider: Record<string, number>;
 	}[];
-	topModels: {
-		id: string;
-		label: string;
-		shortLabel: string;
-		provider: string;
-		version: string;
-		kind: 'model' | 'harness';
-		count: number;
-	}[];
+	topModels: VersionUsage[];
 	topHarnesses: {
 		id: string;
 		label: string;
 		provider: string;
 		count: number;
+		months: Record<string, number>;
 	}[];
 	availableSources: { source: string; n: number }[];
 	availableDivisions: { division: string; n: number }[];
@@ -548,73 +564,88 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 	const where = [...scopeConds, 'cardinality(r.ai_providers) > 0'].join(' AND ');
 
 	try {
-		const [
-			availSrcRows,
-			availDivRows,
-			baseRows,
-			versionRows,
-			recentRows,
-			disclosureRows,
-			explicitNoneRows,
-		] = await Promise.all([
-			db.query<{ source: string; n: number }>(`
-				SELECT source, count(*)::int AS n
+		const [availSrcRows, availDivRows, baseRows, recentRows, disclosureRows, explicitNoneRows] = await Promise.all([
+			db
+				.query<{ source: string; n: number }>(
+					`
+				SELECT source, count(*) FILTER (WHERE $1 = '' OR division = $1)::int AS n
 				FROM open_index.records
 				WHERE NOT gone AND cardinality(ai_providers) > 0
-				GROUP BY source ORDER BY n DESC
-			`).then((r) => r.rows),
-			db.query<{ division: string; n: number }>(`
-				SELECT division, count(*)::int AS n
+				GROUP BY source ORDER BY n DESC, source
+			`,
+					[divFilter],
+				)
+				.then((r) => r.rows),
+			db
+				.query<{ division: string; n: number }>(
+					`
+				SELECT division, count(*) FILTER (WHERE $1 = '' OR source = $1)::int AS n
 				FROM open_index.records
 				WHERE NOT gone AND cardinality(ai_providers) > 0 AND division <> ''
-				GROUP BY division ORDER BY n DESC
-			`).then((r) => r.rows),
-			// Lightweight projection (NO full JSONB record column!) for exact provider, timeline, matrix, subject & registry math
-			db.query<{
-				source: string;
-				published: string | Date | null;
-				division: string;
-				subject: string;
-				formalized: boolean;
-				ai_providers: string[];
-				has_quote: boolean;
-			}>(`
+				GROUP BY division ORDER BY n DESC, division
+			`,
+					[srcFilter],
+				)
+				.then((r) => r.rows),
+			// Filter the declarations, then credit citations to the entire work across all of its registrations.
+			db
+				.query<{
+					work_id: string;
+					citations: number;
+					independent: number;
+					source: string;
+					published: string | Date | null;
+					division: string;
+					subject: string;
+					formalized: boolean;
+					ai_providers: string[];
+					has_quote: boolean;
+					versions: string[];
+					unversioned: string[];
+					tools: string[];
+					texra: boolean;
+				}>(
+					`
+				WITH ${impactCte('$' + (params.length + 1))}, models AS (
+					SELECT record_id,
+					       array_agg(model_id) FILTER (WHERE kind = 'model' AND version <> '') AS versions,
+					       array_agg(model_id) FILTER (WHERE kind = 'model' AND version = '') AS unversioned,
+					       array_agg(model_id) FILTER (WHERE kind = 'harness') AS tools
+					FROM open_index.record_ai_models
+					GROUP BY record_id
+				)
 				SELECT
+					coalesce(wr.work_id, r.id) AS work_id,
+					coalesce(i.citations, 0) AS citations, coalesce(i.independent, 0) AS independent,
 					r.source, r.published, r.division, r.subject, r.formalized, r.ai_providers,
+					coalesce(m.versions, '{}') AS versions, coalesce(m.unversioned, '{}') AS unversioned,
+					coalesce(m.tools, '{}') AS tools, ${TEXRA_DISCLOSURE} AS texra,
 					(coalesce(r.record->'ai_acknowledgement'->>'quote', '') <> '') AS has_quote
 				FROM open_index.records r
+				LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
+				LEFT JOIN impact i ON i.cited_work_id = coalesce(wr.work_id, r.id)
+				LEFT JOIN models m ON m.record_id = r.id
 				WHERE ${where}
-			`, params).then((r) => r.rows),
-			// Indexed SQL GROUP BY over normalized record_ai_models table!
-			db.query<{
-				model_id: string;
-				label: string;
-				provider: string;
-				version: string;
-				kind: 'model' | 'harness';
-				n: number;
-			}>(`
-				SELECT m.model_id, m.label, m.provider, m.version, m.kind, count(*)::int AS n
-				FROM open_index.record_ai_models m
-				JOIN open_index.records r ON r.id = m.record_id
-				WHERE ${where}
-				GROUP BY m.model_id, m.label, m.provider, m.version, m.kind
-				ORDER BY n DESC, m.model_id ASC
-			`, params).then((r) => r.rows).catch(() => []),
+			`,
+					[...params, impactSources],
+				)
+				.then((r) => r.rows),
 			// Only fetch 24 recent records with verbatim quotes
-			db.query<{
-				id: string;
-				source: string;
-				title: string;
-				published: string | Date | null;
-				division: string;
-				subject: string;
-				ai_providers: string[];
-				ai_model_ids: string[] | null;
-				ai_models: string[] | null;
-				ack: AiAcknowledgement;
-				authors: string[] | null;
-			}>(`
+			db
+				.query<{
+					id: string;
+					source: string;
+					title: string;
+					published: string | Date | null;
+					division: string;
+					subject: string;
+					ai_providers: string[];
+					ai_model_ids: string[] | null;
+					ai_models: string[] | null;
+					ack: AiAcknowledgement;
+					authors: string[] | null;
+				}>(
+					`
 				SELECT
 					r.id, r.source, r.title, r.published, r.division, r.subject,
 					r.ai_providers,
@@ -626,9 +657,14 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 				WHERE ${where} AND coalesce(r.record->'ai_acknowledgement'->>'quote', '') <> ''
 				ORDER BY r.published DESC NULLS LAST, r.id ASC
 				LIMIT 24
-			`, params).then((r) => r.rows),
+			`,
+					params,
+				)
+				.then((r) => r.rows),
 			// Indexed 3-state disclosure breakdown (declared / explicit_none / none_found)
-			db.query<{ state: string; n: number }>(`
+			db
+				.query<{ state: string; n: number }>(
+					`
 				SELECT
 					CASE
 						WHEN r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0 THEN 'declared'
@@ -638,18 +674,24 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 				FROM open_index.records r
 				WHERE ${scopeWhere} AND (r.ai_disclosure <> '' OR cardinality(r.ai_providers) > 0)
 				GROUP BY 1
-			`, params).then((r) => r.rows).catch(() => []),
+			`,
+					params,
+				)
+				.then((r) => r.rows)
+				.catch(() => []),
 			// Recent explicit "no AI used" declarations with verbatim author quotes
-			db.query<{
-				id: string;
-				source: string;
-				title: string;
-				published: string | Date | null;
-				division: string;
-				subject: string;
-				ack: AiAcknowledgement;
-				authors: string[] | null;
-			}>(`
+			db
+				.query<{
+					id: string;
+					source: string;
+					title: string;
+					published: string | Date | null;
+					division: string;
+					subject: string;
+					ack: AiAcknowledgement;
+					authors: string[] | null;
+				}>(
+					`
 				SELECT
 					r.id, r.source, r.title, r.published, r.division, r.subject,
 					r.record->'ai_acknowledgement' AS ack,
@@ -660,7 +702,11 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 				  AND coalesce(r.record->'ai_acknowledgement'->>'quote', '') <> ''
 				ORDER BY r.published DESC NULLS LAST, r.id ASC
 				LIMIT 12
-			`, params).then((r) => r.rows).catch(() => []),
+			`,
+					params,
+				)
+				.then((r) => r.rows)
+				.catch(() => []),
 		]);
 
 		let arxivPapers = 0;
@@ -676,10 +722,48 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 		const registryMap = new Map<string, { source: string; total: number; byProvider: Record<string, number> }>();
 		const matrix: Record<string, Record<string, number>> = {};
 		const comboMap = new Map<string, number>();
+		const versionMonths: ModelAnalytics['versionMonths'] = {};
+		const credits: Credit[] = [];
+		const toolCounts = new Map<string, ModelAnalytics['topHarnesses'][number]>();
 
 		for (const r of baseRows) {
 			const providers = sortProviders(r.ai_providers ?? []);
 			if (!providers.length) continue;
+			const families = new Set(r.versions.map((id) => modelInfo(id)?.family || id));
+			const month = toIsoDay(r.published).slice(0, 7);
+			const tools = new Set(r.tools);
+			if (r.texra) tools.add('texra');
+			for (const id of tools) {
+				const info = modelInfo(id);
+				const tool: ModelAnalytics['topHarnesses'][number] = toolCounts.get(id) ?? {
+					id,
+					label: info?.label ?? id,
+					provider: info?.provider ?? 'other',
+					count: 0,
+					months: {},
+				};
+				tool.count++;
+				if (month) tool.months[month] = (tool.months[month] ?? 0) + 1;
+				toolCounts.set(id, tool);
+			}
+			// One record can declare several releases. Count it once in the denominator of each family.
+			if (month && families.size) {
+				for (const family of ['', ...families]) {
+					const totals = (versionMonths[family] ??= {});
+					totals[month] = (totals[month] ?? 0) + 1;
+				}
+			}
+			for (const id of r.unversioned) {
+				const model = modelInfo(id);
+				if (model && model.id !== 'openai-internal') families.add(model.family || id);
+			}
+			credits.push({
+				work: { id: r.work_id, all: r.citations, independent: r.independent },
+				providers: providers.filter((p) => p !== 'other'),
+				families: [...families],
+				versions: r.versions,
+				tools: [...tools],
+			});
 			const isMulti = providers.length >= 2;
 			if (r.source === 'arxiv') arxivPapers++;
 			if (isMulti) multiLabPapers++;
@@ -724,9 +808,8 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 				comboMap.set(comboKey, (comboMap.get(comboKey) ?? 0) + 1);
 			}
 
-			const pub = toIsoDay(r.published);
-			if (pub >= '2025-01-01' && pub <= '2027-01-01') {
-				const ym = pub.slice(0, 7);
+			if (month) {
+				const ym = month;
 				let m = monthlyMap.get(ym);
 				if (!m) {
 					m = { ym, total: 0, byProvider: {} };
@@ -766,35 +849,10 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 			.slice(0, 8)
 			.map(([key, count]) => ({ providers: key.split('+'), count }));
 
-		const GENERIC_STUBS = new Set([
-			'openai', 'openai-internal', 'anthropic', 'claude', 'google', 'gemini', 'deepseek',
-			'xai', 'grok', 'moonshot', 'kimi', 'alibaba', 'qwen', 'glm', 'minimax', 'meta', 'mistral', 'other',
-		]);
-		const topModels = versionRows
-			.filter((v) => v.kind === 'model' && (v.version !== '' || !GENERIC_STUBS.has(v.model_id)))
-			.filter((v) => v.version !== '' || v.model_id === 'aristotle' || v.model_id === 'axiomprover' || v.model_id === 'alphaproof')
-			.slice(0, 24)
-			.map((v) => ({
-				id: v.model_id,
-				label: v.label,
-				shortLabel: MODEL_BY_ID.get(v.model_id)?.shortLabel ?? v.label,
-				provider: v.provider,
-				version: v.version,
-				kind: v.kind,
-				count: Number(v.n),
-			}));
-
-		const topHarnesses = versionRows
-			.filter((v) => v.kind === 'harness')
-			.slice(0, 12)
-			.map((v) => ({
-				id: v.model_id,
-				label: v.label,
-				provider: v.provider,
-				count: Number(v.n),
-			}));
-
-		const distinctVersions = versionRows.filter((v) => v.kind === 'model' && v.version !== '').length;
+		const { covered: versionedRecords, versions: topModels } = versionUsage(
+			baseRows.map((r) => ({ versions: r.versions, source: r.source, month: toIsoDay(r.published).slice(0, 7), n: 1 })),
+		);
+		const topHarnesses = [...toolCounts.values()].sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 
 		const disclosureMap = new Map(disclosureRows.map((d) => [d.state, Number(d.n)]));
 		const declaredCount = Math.max(baseRows.length, disclosureMap.get('declared') ?? 0);
@@ -802,13 +860,16 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 		const noneFoundCount = disclosureMap.get('none_found') ?? 0;
 
 		return {
+			impact: modelImpact(credits),
+			versionMonths,
 			totals: {
 				papers: baseRows.length,
 				arxivPapers,
 				multiLabPapers,
 				withQuote,
 				distinctLabs: providersList.filter((p) => p.id !== 'other').length,
-				distinctVersions,
+				distinctVersions: topModels.length,
+				versionedRecords,
 			},
 			providers: providersList,
 			monthly: [...monthlyMap.values()].sort((a, b) => a.ym.localeCompare(b.ym)),
@@ -849,10 +910,18 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 		};
 	} catch {
 		return {
-			totals: { papers: 0, arxivPapers: 0, multiLabPapers: 0, withQuote: 0, distinctLabs: 0, distinctVersions: 0 },
-			providers: [], monthly: [], coUsage: { labs: [], matrix: {}, topPairs: [], topCombos: [] },
-			subjects: [], registries: [], topModels: [], topHarnesses: [],
-			availableSources: [], availableDivisions: [],
+			impact: modelImpact([]),
+			versionMonths: {},
+			totals: { papers: 0, arxivPapers: 0, multiLabPapers: 0, withQuote: 0, distinctLabs: 0, distinctVersions: 0, versionedRecords: 0 },
+			providers: [],
+			monthly: [],
+			coUsage: { labs: [], matrix: {}, topPairs: [], topCombos: [] },
+			subjects: [],
+			registries: [],
+			topModels: [],
+			topHarnesses: [],
+			availableSources: [],
+			availableDivisions: [],
 			disclosure: { checked: 0, declared: 0, explicitNone: 0, noneFound: 0, recentExplicitNone: [] },
 			recentAcknowledgements: [],
 		};

@@ -1,6 +1,7 @@
 // Renders untrusted forum Markdown: sanitized, then TeX typeset to SVG by MathJax with a fixed package list.
 // Raw HTML is skipped and images become links.
 import { createElement } from 'react';
+import type { Element, Root } from 'hast';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -184,21 +185,52 @@ const sanitize = {
 	},
 };
 
-const mathjax = {
+const mathjax: Parameters<typeof rehypeMathjax>[0] = {
 	tex: {
 		packages: ['base', 'ams', 'newcommand', 'noerrors', 'noundefined'],
-		maxMacros: 1000, maxBuffer: 8192, tags: 'none', useLabelIds: false,
-		processRefs: false, processEnvironments: false,
+		maxMacros: 1000,
+		maxBuffer: 8192,
+		tags: 'none',
+		useLabelIds: false,
+		processRefs: false,
+		processEnvironments: false,
 	},
 	svg: { fontCache: 'none' },
 };
+
+/** MathJax replaces each code or pre node with an SVG container in the same position.
+ * Keep the author's TeX as a text alternative when no speech label is available. */
+function labeledMath() {
+	const render = rehypeMathjax(mathjax);
+	return (...args: Parameters<typeof render>) => {
+		const formulas: { parent: Element | Root; index: number; tex: string }[] = [];
+		function collect(parent: Element | Root) {
+			parent.children.forEach((child, index) => {
+				if (child.type !== 'element') return;
+				const code = child.tagName === 'pre' ? child.children[0] : child;
+				if (code?.type === 'element' && Array.isArray(code.properties.className) && code.properties.className.includes('language-math')) {
+					const tex = code.children.filter((node) => node.type === 'text').map((node) => node.value).join('').trim();
+					if (tex) formulas.push({ parent, index, tex });
+				} else collect(child);
+			});
+		}
+		collect(args[0]);
+		render(...args);
+		for (const { parent, index, tex } of formulas) {
+			const container = parent.children[index];
+			if (container?.type !== 'element' || container.tagName !== 'mjx-container') continue;
+			const svg = container.children.find((node) => node.type === 'element' && node.tagName === 'svg');
+			if (svg?.type === 'element' && !svg.properties.ariaLabelledBy) svg.properties.ariaLabel ??= tex;
+		}
+	};
+}
 
 export function Markdown({ text, postId }: { text: string; postId: number }) {
 	const prepared = prepareMath(text);
 	return createElement('div', { className: 'markdown tex2jax_ignore' }, createElement(ReactMarkdown, {
 		skipHtml: true,
 		remarkPlugins: [remarkGfm, remarkMath, [restoreBackslashMath, prepared]],
-		rehypePlugins: [[rehypeSanitize, sanitize], [rehypeMathjax, mathjax], [namespaceMathIds, String(postId)]],
+		rehypePlugins: [[rehypeSanitize, sanitize], labeledMath, [namespaceMathIds, String(postId)]],
 		components: {
 			// External links in user-generated posts carry rel="ugc nofollow" while internal links pass link equity.
 			a: ({ href, children }) => createElement(

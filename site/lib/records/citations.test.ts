@@ -3,7 +3,17 @@ import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
-import { citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors, visibleCitationContext } from './citations.ts';
+import { citationNetwork } from './activity.ts';
+import {
+	citationsOf,
+	citationsWithHistory,
+	externalCitingLabel,
+	externalCitingUrl,
+	libraryReproductionsOf,
+	recordCitationFields,
+	shortAuthors,
+	visibleCitationContext,
+} from './citations.ts';
 import { evidenceFetchTargets, isDivergedFork, isEvidenceAnchoredToCiting, proposeCitation, reviewProposal, verifyEvidence, type EvidenceFetcher } from './proposals.ts';
 import { parseCitationCff } from './resolve.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
@@ -98,6 +108,12 @@ describe('citations schema and sorting', () => {
 		assert.equal(hexCits.citedBy.length, 3);
 		assert.equal(hexCits.totalCitedBy, 3);
 		assert.equal(hexCits.independentCitedBy, 3);
+		assert.deepEqual((await citationsWithHistory(db, 'hexagon/2612.03822')).independentByDay, {
+			'2026-12-18': 1,
+			'2026-12-19': 1,
+			'2026-12-20': 1,
+		});
+		assert.deepEqual((await citationsWithHistory(db, 'openai-math/Example-Result')).independentByDay, { '2026-12-20': 1 });
 		assert.equal(hexCits.arxivCitedBy, 1);
 		assert.equal(hexCits.citedBy[0].citing_key, 'arxiv/2612.99999');
 		assert.equal(hexCits.totalCites, 0);
@@ -433,6 +449,18 @@ describe('citations schema and sorting', () => {
 			const repoRec = await get(wdb, 'github/QuAIR__Lean-QIT');
 			assert.equal(paperRec?.citations, 2);
 			assert.equal(repoRec?.citations, 2);
+
+			// Both representations share a history. The primary paper supplies the date of the duplicated citation.
+			for (const id of ['arxiv/2607.09632', 'github/QuAIR__Lean-QIT']) {
+				const { independentByDay } = await citationsWithHistory(wdb, id);
+				assert.deepEqual(independentByDay, { '2026-09-10': 1, '2026-12-01': 1 });
+			}
+			const network = await citationNetwork(wdb);
+			assert.deepEqual([network.citations, network.citingWorks, network.citedWorks], [2, 2, 1]);
+			assert.deepEqual(network.pairs.map((p) => [p.citing, p.cited, p.citations]), [
+				['arxiv', 'arxiv', 1],
+				['hexagon', 'github', 1],
+			]);
 
 			// citationsOf on either representation returns the exact same unified deduplicated citing works.
 			const paperCits = await citationsOf(wdb, 'arxiv/2607.09632');

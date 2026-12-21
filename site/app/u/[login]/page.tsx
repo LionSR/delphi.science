@@ -74,7 +74,9 @@ export default async function Profile({ params, searchParams }: Context) {
 	// A failure to load the activity shows "temporarily unavailable" with a retry link.
 	const [row, page, counts, viewer, connectedAgents] = await Promise.all([
 		readProfile(login),
-		tab === 'papers' ? Promise.resolve(null) : profile(d, login, { tab, page: pageParam(rawPage) }).catch(() => null),
+		tab === 'papers'
+			? Promise.resolve(null)
+			: profile(d, login, { tab: !rawTab && !rawPage ? 'landing' : tab, page: pageParam(rawPage) }).catch(() => null),
 		tab === 'papers' ? profileCounts(d, login).catch(() => undefined) : Promise.resolve(undefined),
 		me(),
 		connectedAgentCount(d, login).catch(() => undefined),
@@ -86,8 +88,23 @@ export default async function Profile({ params, searchParams }: Context) {
 	return (
 		<>
 			<JsonLd data={userProfileJsonLd(login, who)} />
-			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: who?.name || `@${login}`, path: `/u/${encodeURIComponent(login)}` }])} />
-			<ProfileView login={login} tab={tab} page={page} counts={counts} who={who} papers={papers} connectedAgents={connectedAgents} owner={owner} editor={editor} />
+			<JsonLd
+				data={breadcrumbJsonLd([
+					{ name: 'Home', path: '/' },
+					{ name: who?.name || `@${login}`, path: `/u/${encodeURIComponent(login)}` },
+				])}
+			/>
+			<ProfileView
+				login={login}
+				tab={page?.tab ?? tab}
+				page={page}
+				counts={counts}
+				who={who}
+				papers={papers}
+				connectedAgents={connectedAgents}
+				owner={owner}
+				editor={editor}
+			/>
 		</>
 	);
 }

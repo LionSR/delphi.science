@@ -13,6 +13,7 @@ import { missionIdsIn, reproductionSummaryByIds } from '#lib/records/missions.ts
 import { recordAuthorLinks } from '#lib/records/authors.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Hero } from './logo.tsx';
+import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
@@ -119,7 +120,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
 	const spanLabel = span ? timeSpanLabel(span) : '';
-	const sidebarProps = { q, subjects, sources, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
+	const sidebarProps = { q, subjects, sources, until: filters.until, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
 
 	return (
 		<>
@@ -171,6 +172,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 									)}
 									{spanLabel && <> · {spanLabel}</>}
 									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam, span })}>Clear</a></>}
+									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>
 								<HomeOrder q={q} sort={sort} span={span} />
 							</div>

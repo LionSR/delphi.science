@@ -120,6 +120,8 @@ describe('reading a link', () => {
 			['arxiv', '1706.03762', 'Attention Is All You Need', ['Ashish Vaswani', 'Noam Shazeer'], 'cs.CL', '2017-06-12']);
 		assert.match(String(e.summary), /recurrent & convolutional/);
 		const it = itemOf(e); // as index.py to_item serves an entry not labelled yet
+		assert.equal(itemOf({ ...e, added: '2026-12-20' }).published, '2017-06-12');
+		assert.equal(itemOf({ ...e, added: '2026-12-20', published: undefined }).published, undefined);
 		assert.deepEqual([it.id, it.subject, it.division, it.category, 'key' in it], ['arxiv/1706.03762', 'cs.CL', 'cs', 'research', false]);
 		const repo = itemOf((await resolve('karpathy/nanoGPT', SOURCES))!);
 		assert.deepEqual([repo.id, repo.title, repo.repo, repo.agent_ready], ['github/karpathy__nanoGPT', 'nanoGPT', REPO.html_url, true]);

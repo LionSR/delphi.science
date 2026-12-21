@@ -17,6 +17,7 @@ export const MAX_URLS = 50_000;
 export const PAGES = [
 	'',
 	'/ai-papers',
+	'/activity',
 	'/models',
 	'/problems',
 	'/authors',

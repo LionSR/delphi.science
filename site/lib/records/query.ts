@@ -6,7 +6,7 @@ import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
 import { truncate } from '#lib/view.ts';
 import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
-import { resolveModelQuery } from './ai-models.ts';
+import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
 
@@ -284,6 +284,7 @@ export class Compiler {
 		if (f === 'model' || f === 'ai') {
 			const resolved = resolveModelQuery(v);
 			if (resolved.kind === 'provider') return `(${this.p(resolved.id)} = ANY(r.ai_providers))`;
+			if (resolved.kind === 'model' && resolved.id === 'texra') return `(${this.p(resolved.id)} = ANY(r.ai_model_ids) OR ${TEXRA_DISCLOSURE})`;
 			if (resolved.kind === 'model' || resolved.kind === 'family') return `(${this.p(resolved.id)} = ANY(r.ai_model_ids))`;
 			const like = `%${resolved.raw.toLowerCase()}%`;
 			return `(EXISTS (SELECT 1 FROM unnest(r.ai_model_ids) mid WHERE mid LIKE ${this.p(like)}) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(r.record->'ai_models', '[]'::jsonb)) m WHERE lower(m) LIKE ${this.p(like)}))`;

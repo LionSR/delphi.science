@@ -16,6 +16,7 @@ describe('sitemap', () => {
 	test('no file holds more than 50,000 URLs, with room for the site pages', () => {
 		assert.ok(RECORDS_PER_FILE + PAGES.length <= MAX_URLS);
 		assert.ok(PAGES.includes('/forum') && PAGES.includes('/ai-papers') && PAGES.includes('/problems') && PAGES.includes('/authors') && PAGES.includes('/missions'));
+		assert.ok(PAGES.includes('/activity'));
 		assert.equal(PAGES.includes('/keys'), false);
 		assert.deepEqual([fileCount(0), fileCount(RECORDS_PER_FILE), fileCount(RECORDS_PER_FILE + 1)], [1, 1, 2]);
 	});

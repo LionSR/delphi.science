@@ -7,20 +7,24 @@ import { publicModelAnalytics } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { date, NAME, recordPath, source, tex } from '#lib/view.ts';
-import { ModelQuickSearch, MonthlyTrendChart } from './model-charts.tsx';
+import { percent } from '../activity/format.ts';
+import { VersionTable } from './version-table.tsx';
+import { Harnesses } from './harnesses.tsx';
+import { ImpactTable } from './impact.tsx';
+import { ModelQuickSearch } from './model-search.tsx';
+import { AdoptionChart } from './model-charts.tsx';
 
 export const dynamic = 'force-dynamic';
 
-type Params = Promise<{ source?: string; division?: string }>;
+type Params = Promise<{ source?: string; division?: string; trend?: string }>;
 
 const fmt = (n: number) => n.toLocaleString('en');
-const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 const DIVISION_NAMES = new Map<string, string>(DIVISIONS.map((d) => [d.key, d.name]));
 
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
-	const { source: src, division: div } = await searchParams;
-	const filtered = Boolean((src && src !== 'all') || (div && div !== 'all'));
+	const { source: src, division: div, trend } = await searchParams;
+	const filtered = Boolean(trend || (src && src !== 'all') || (div && div !== 'all'));
 	return pageMetadata({
 		title: 'AI models in research',
 		description: `AI labs, model versions, and coding tools mentioned in indexed papers and repositories on ${NAME}.`,
@@ -33,28 +37,38 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 	const params = await searchParams;
 	const activeSource = params.source && params.source !== 'all' ? params.source : 'all';
 	const activeDivision = params.division && params.division !== 'all' ? params.division : 'all';
+	const trendParams = new URLSearchParams();
+	if (activeSource !== 'all') trendParams.set('source', activeSource);
+	if (activeDivision !== 'all') trendParams.set('division', activeDivision);
+	trendParams.set('trend', '');
+	const trendBase = '/models?' + trendParams;
 
 	const data = await publicModelAnalytics({ source: activeSource, division: activeDivision });
 	const {
-		totals, providers, monthly, coUsage, subjects, registries,
-		topModels, topHarnesses, availableSources, availableDivisions, disclosure, recentAcknowledgements,
+		totals,
+		disclosure,
+		providers,
+		monthly,
+		coUsage,
+		subjects,
+		registries,
+		topModels,
+		topHarnesses,
+		availableSources,
+		availableDivisions,
+		recentAcknowledgements,
 	} = data;
 
-	const hrefFor = (next: { source?: string; division?: string }) => {
-		const q = new URLSearchParams();
-		const s = next.source ?? activeSource;
-		const d = next.division ?? activeDivision;
-		if (s && s !== 'all') q.set('source', s);
-		if (d && d !== 'all') q.set('division', d);
-		const qs = q.toString();
-		return `/models${qs ? `?${qs}` : ''}`;
-	};
-
+	const states = [
+		{ id: 'declared', label: 'AI declared', query: 'is:ai-declared', n: disclosure.declared },
+		{ id: 'explicit-none', label: 'No AI declared', query: 'is:no-ai-declared', n: disclosure.explicitNone },
+		{ id: 'none-found', label: 'No disclosure found', query: 'is:no-ai-disclosure', n: disclosure.noneFound },
+	];
 	const maxProvider = Math.max(1, ...providers.map((p) => p.total));
-	const maxModel = Math.max(1, ...topModels.map((m) => m.count));
-	const maxHarness = Math.max(1, ...topHarnesses.map((h) => h.count));
-	const trendSeries = providers.filter((p) => p.id !== 'other').slice(0, 5).map((p) => p.id);
-	const stackedLabs = providers.filter((p) => p.id !== 'other').slice(0, 5).map((p) => p.id);
+	const stackedLabs = providers
+		.filter((p) => p.id !== 'other')
+		.slice(0, 5)
+		.map((p) => p.id);
 
 	// Off-diagonal maximum for heatmap shading
 	let maxOffDiag = 1;
@@ -65,155 +79,129 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 		}
 	}
 
-	const filterQueryPrefix = [
-		activeSource !== 'all' ? `source:${activeSource}` : '',
-		activeDivision !== 'all' ? `cat:${activeDivision}` : '',
-	].filter(Boolean).join(' ');
+	const filterQueryPrefix = [activeSource !== 'all' ? `source:${activeSource}` : '', activeDivision !== 'all' ? `cat:${activeDivision}` : '']
+		.filter(Boolean)
+		.join(' ');
 
 	const searchHref = (extra: string) => {
 		const full = [filterQueryPrefix, extra].filter(Boolean).join(' ');
-		return `/?q=${encodeURIComponent(full)}`;
+		return `/?q=${encodeURIComponent(full)}&sort=newest`;
 	};
 
-	const quickFamilies = ['gpt-6', 'claude-opus', 'claude-fable', 'gemini-4', 'deepseek-r1', 'grok-4', 'codex', 'claude-code'];
+	// Pair cells include larger combinations. The adjoining list counts exact sets.
+	const combinationHref = (ids: string[]) => {
+		const terms = ids.map((id) => `model:${id}`).join(' ');
+		const others = providers.filter((p) => !ids.includes(p.id)).map((p) => `model:${p.id}`);
+		return searchHref(others.length ? `${terms} ANDNOT (${others.join(' OR ')})` : terms);
+	};
 
 	return (
 		<article className="models-page">
-			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'AI models', path: '/models' }])} />
+			<JsonLd
+				data={breadcrumbJsonLd([
+					{ name: 'Home', path: '/' },
+					{ name: 'AI models', path: '/models' },
+				])}
+			/>
 
 			<h1>AI models in research</h1>
-			<p className="lead">
-				AI labs, model versions, and coding tools mentioned in indexed papers, repositories, and formalizations.
-			</p>
-
-			<ModelQuickSearch prefix={filterQueryPrefix} />
-			<p className="models-quick-chips" aria-label="Model family filters">
-				<span className="models-quick-label">Filter:</span>
-				{quickFamilies.map((slug) => (
-					<a key={slug} className="pill muted" href={searchHref(`model:${slug}`)}>
-						<code>model:{slug}</code>
-					</a>
-				))}
-			</p>
-
-			<div className="models-filters">
-				<nav className="tabs subtabs" aria-label="Filter by source">
-					<a href={hrefFor({ source: 'all' })} aria-current={activeSource === 'all' ? 'page' : undefined}>
-						All sources
-					</a>
-					{availableSources.slice(0, 10).map((s) => (
-						<a key={s.source} href={hrefFor({ source: s.source })} aria-current={activeSource === s.source ? 'page' : undefined}>
-							{source(s.source).name} <span className="n">{fmt(s.n)}</span>
-						</a>
-					))}
-				</nav>
-				{availableDivisions.length > 1 && (
-					<nav className="tabs subtabs" aria-label="Filter by field">
-						<a href={hrefFor({ division: 'all' })} aria-current={activeDivision === 'all' ? 'page' : undefined}>
-							All fields
-						</a>
-						{availableDivisions.slice(0, 6).map((d) => (
-							<a key={d.division} href={hrefFor({ division: d.division })} aria-current={activeDivision === d.division ? 'page' : undefined}>
-								{DIVISION_NAMES.get(d.division) ?? d.division} <span className="n">{fmt(d.n)}</span>
-							</a>
-						))}
-					</nav>
+			<p className="lead">AI models and tools named in papers, repositories and formalizations.</p>
+			<nav aria-label="Model statistics" className="model-contents">
+				{totals.papers > 0 && (
+					<>
+						<a href="#versions">Versions</a>
+						<a href="#h-index">AI h-index</a>
+						<a href="#adoption">Adoption over time</a>
+						{topHarnesses.length > 0 && <a href="#tools">Agents and harnesses</a>}
+					</>
 				)}
+				<a href="/activity">Citation network →</a>
+			</nav>
+			<div className="models-controls">
+				<form className="models-filters" action="/models" aria-label="Filter AI model statistics">
+					<select name="source" defaultValue={activeSource} aria-label="Registry">
+						<option value="all">All registries</option>
+						{availableSources.map((s) => (
+							<option key={s.source} value={s.source}>
+								{source(s.source).name} · {fmt(s.n)}
+							</option>
+						))}
+					</select>
+					<select name="division" defaultValue={activeDivision} aria-label="Field">
+						<option value="all">All fields</option>
+						{availableDivisions.map((d) => (
+							<option key={d.division} value={d.division}>
+								{DIVISION_NAMES.get(d.division) ?? d.division} · {fmt(d.n)}
+							</option>
+						))}
+					</select>
+					<button type="submit">Apply</button>
+					{filterQueryPrefix && <a href="/models">Clear</a>}
+				</form>
+				<ModelQuickSearch prefix={filterQueryPrefix} />
 			</div>
-
-			<dl className="author-metrics" aria-label="AI model summary">
+			<dl className="author-metrics citation-metrics" aria-label="AI model summary">
 				<div>
-					<dt>Papers</dt>
-					<dd><a href={searchHref('is:ai-acknowledged')}>{fmt(totals.papers)}</a></dd>
+					<dt>AI declared</dt>
+					<dd>
+						<a href={searchHref('is:ai-declared')}>{fmt(disclosure.declared)}</a>
+					</dd>
 				</div>
 				<div>
-					<dt>On arXiv</dt>
-					<dd><a href={searchHref('source:arxiv is:ai-acknowledged')}>{fmt(totals.arxivPapers)}</a></dd>
+					<dt>With a version</dt>
+					<dd>{totals.papers ? <a href="#versions">{fmt(totals.versionedRecords)}</a> : 0}</dd>
 				</div>
 				<div>
-					<dt>Model versions</dt>
+					<dt>Distinct versions</dt>
 					<dd>{fmt(totals.distinctVersions)}</dd>
 				</div>
 				<div>
-					<dt>Multi-lab</dt>
+					<dt>Multiple providers</dt>
 					<dd>
 						<a href={searchHref('is:multi-model')}>{fmt(totals.multiLabPapers)}</a>
-						{totals.papers > 0 && <span className="kpi-sub"> ({pct(totals.multiLabPapers, totals.papers)}%)</span>}
+						{totals.papers > 0 && <span className="kpi-sub"> ({percent(totals.multiLabPapers / totals.papers)})</span>}
 					</dd>
 				</div>
 				<div>
 					<dt>With quotes</dt>
 					<dd>{fmt(totals.withQuote)}</dd>
 				</div>
-				{disclosure.explicitNone > 0 && (
-					<div>
-						<dt>No AI declared</dt>
-						<dd><a href={searchHref('is:no-ai-declared')}>{fmt(disclosure.explicitNone)}</a></dd>
-					</div>
-				)}
 			</dl>
 
 			{disclosure.checked > 0 && (disclosure.explicitNone > 0 || disclosure.noneFound > 0) && (
-				<section className="disclosure-card" aria-label="Full-text AI disclosure coverage">
+				<section className="disclosure-card" aria-label="AI disclosure coverage">
 					<div className="disclosure-card-head">
-						<span className="ai-ack-kicker">Full-text AI disclosure status</span>
-						<a href={searchHref('is:ai-checked')} className="count">{fmt(disclosure.checked)} checked records</a>
+						<span className="ai-ack-kicker">AI disclosures</span>
+						<a href={searchHref('is:ai-checked')} className="count">
+							{fmt(disclosure.checked)} checked records
+						</a>
 					</div>
-					<div
-						className="disclosure-bar"
-						role="img"
-						aria-label={`${fmt(disclosure.declared)} AI declared, ${fmt(disclosure.explicitNone)} no AI declared, ${fmt(disclosure.noneFound)} checked with no disclosure found`}
-					>
-						{disclosure.declared > 0 && (
-							<a
-								href={searchHref('is:ai-declared')}
-								className="disclosure-seg disclosure-seg-declared"
-								style={{ width: `${(disclosure.declared / disclosure.checked) * 100}%` }}
-								title={`AI declared: ${fmt(disclosure.declared)} (${pct(disclosure.declared, disclosure.checked)}%)`}
-							/>
-						)}
-						{disclosure.explicitNone > 0 && (
-							<a
-								href={searchHref('is:no-ai-declared')}
-								className="disclosure-seg disclosure-seg-explicit-none"
-								style={{ width: `${Math.max(0.8, (disclosure.explicitNone / disclosure.checked) * 100)}%` }}
-								title={`No AI declared: ${fmt(disclosure.explicitNone)} (${pct(disclosure.explicitNone, disclosure.checked)}%)`}
-							/>
-						)}
-						{disclosure.noneFound > 0 && (
-							<a
-								href={searchHref('is:no-ai-disclosure')}
-								className="disclosure-seg disclosure-seg-none-found"
-								style={{ width: `${(disclosure.noneFound / disclosure.checked) * 100}%` }}
-								title={`Checked, no AI disclosure found: ${fmt(disclosure.noneFound)} (${pct(disclosure.noneFound, disclosure.checked)}%)`}
-							/>
-						)}
+					<div className="disclosure-bar">
+						{states
+							.filter((state) => state.n > 0)
+							.map((state) => (
+								<a
+									key={state.id}
+									tabIndex={-1}
+									href={searchHref(state.query)}
+									title={state.label + ' · ' + fmt(state.n)}
+									aria-label={state.label}
+									className={'disclosure-seg disclosure-seg-' + state.id}
+									style={{ width: (100 * state.n) / disclosure.checked + '%' }}
+								/>
+							))}
 					</div>
 					<ul className="disclosure-legend">
-						<li>
-							<a href={searchHref('is:ai-declared')}>
-								<span className="trend-swatch disclosure-seg-declared" />
-								<span>AI declared</span>
-								<strong>{fmt(disclosure.declared)}</strong>
-								<span className="n">{pct(disclosure.declared, disclosure.checked)}%</span>
-							</a>
-						</li>
-						<li>
-							<a href={searchHref('is:no-ai-declared')}>
-								<span className="trend-swatch disclosure-seg-explicit-none" />
-								<span>No AI declared</span>
-								<strong>{fmt(disclosure.explicitNone)}</strong>
-								<span className="n">{pct(disclosure.explicitNone, disclosure.checked)}%</span>
-							</a>
-						</li>
-						<li>
-							<a href={searchHref('is:no-ai-disclosure')}>
-								<span className="trend-swatch disclosure-seg-none-found" />
-								<span>Checked, none found</span>
-								<strong>{fmt(disclosure.noneFound)}</strong>
-								<span className="n">{pct(disclosure.noneFound, disclosure.checked)}%</span>
-							</a>
-						</li>
+						{states.map((state) => (
+							<li key={state.id}>
+								<a href={searchHref(state.query)}>
+									<span className={'trend-swatch disclosure-seg-' + state.id} />
+									<span>{state.label}</span>
+									<strong>{fmt(state.n)}</strong>
+									<span className="n">{percent(state.n / disclosure.checked)}</span>
+								</a>
+							</li>
+						))}
 					</ul>
 				</section>
 			)}
@@ -221,19 +209,59 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			{totals.papers === 0 && disclosure.checked === 0 && (
 				<div className="author-empty">
 					<h2>No matching records</h2>
-					<p>Clear the source or field filter above to see all records.</p>
+					<p>Clear the registry or field filter above to see all records.</p>
 				</div>
 			)}
 
 			{totals.papers > 0 && (
 				<>
-					{/* 1. AI Lab Bar Chart */}
+					<section className="record-section" id="versions" aria-labelledby="specific-models-heading">
+						<h2 id="specific-models-heading">Model versions</h2>
+						<p className="count">
+							{totals.versionedRecords === 0 ? (
+								'This selection names only providers, tools or models without a version.'
+							) : totals.papers === 1 ? (
+								'This record names a specific model version.'
+							) : (
+								<>
+									Shares use the{' '}
+									<strong>
+										{fmt(totals.versionedRecords)} of {fmt(totals.papers)}
+									</strong>{' '}
+									records that name a specific model version.
+								</>
+							)}
+						</p>
+						<VersionTable
+							unit="records"
+							covered={totals.versionedRecords}
+							versions={topModels}
+							prefix={filterQueryPrefix}
+							trendBase={trendBase}
+						/>
+					</section>
+
+					<section className="record-section" id="h-index" aria-labelledby="h-heading">
+						<h2 id="h-heading">AI h-index</h2>
+						<p className="count">
+							For this estimate, a declaration gives a model full coauthor credit for a work. An index of <i>h</i> means at least{' '}
+							<i>h</i> works have <i>h</i> or more AI citations each.
+						</p>
+						<ImpactTable impact={data.impact} />
+						<p className="count">
+							As on <a href="/authors?sort=hindex">author profiles</a>, each citing work from an indexed AI research source counts
+							once per cited work. Independent counts exclude same-group citations. Registry and field filters select the credited
+							works.
+						</p>
+					</section>
+
 					<section className="record-section" aria-labelledby="lab-adoption-heading">
 						<div className="author-section-heading">
 							<div>
-								<h2 id="lab-adoption-heading">Papers by AI lab</h2>
+								<h2 id="lab-adoption-heading">Records by provider</h2>
 								<p className="count">
-									Solid bars show papers mentioning one lab; tinted bars show papers mentioning multiple labs.
+									Solid bars count records naming one provider. Lighter segments count records naming several. Each percentage
+									uses all records naming AI in this selection.
 								</p>
 							</div>
 						</div>
@@ -242,7 +270,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 								const info = providerInfo(row.id);
 								const totalPct = (row.total / maxProvider) * 100;
 								const soloShare = row.total > 0 ? (row.solo / row.total) * 100 : 100;
-								const paperShare = pct(row.total, totals.papers);
+								const paperShare = row.total / totals.papers;
 								return (
 									<li key={row.id} className="lab-bar-row">
 										<a className="lab-bar-name" href={searchHref(`model:${row.id}`)}>
@@ -252,7 +280,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 											<span>{info.name}</span>
 										</a>
 										<div className="lab-bar-track" aria-hidden="true">
-											<div className="lab-bar-fill" style={{ width: `${Math.max(1.5, totalPct)}%` }}>
+											<div className="lab-bar-fill" style={{ width: `${totalPct}%` }}>
 												<span className={`lab-bar-solo ai-bg-${row.id}`} style={{ width: `${soloShare}%` }} />
 												{row.multi > 0 && (
 													<span className={`lab-bar-multi ai-bg-${row.id}`} style={{ width: `${100 - soloShare}%` }} />
@@ -261,7 +289,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 										</div>
 										<div className="lab-bar-meta">
 											<strong>{fmt(row.total)}</strong>
-											<span className="lab-bar-pct">{paperShare}%</span>
+											<span className="lab-bar-pct">{percent(paperShare)}</span>
 											<span className="lab-bar-detail">
 												{row.multi > 0 ? `${fmt(row.multi)} multi-lab` : 'solo'}
 												{row.arxiv > 0 && activeSource === 'all' ? ` · ${fmt(row.arxiv)} arXiv` : ''}
@@ -274,95 +302,24 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						</ol>
 					</section>
 
-					{/* 2. Top Model Versions & Tools */}
-					{(topModels.length > 0 || topHarnesses.length > 0) && (
-						<section className="record-section" aria-labelledby="specific-models-heading">
-							<div className="author-section-heading">
-								<div>
-									<h2 id="specific-models-heading">Top model versions</h2>
-									<p className="count">
-										Aliases (such as “Opus 5.5” and “claude-opus-5-5”) are grouped under one version.
-									</p>
-								</div>
-							</div>
-							{topModels.length > 0 && (
-								<ol className="specific-model-grid">
-									{topModels.map((m) => (
-										<li key={m.id} className="specific-model-row">
-											<a href={searchHref(`model:${m.id}`)} title={`${m.label} (model:${m.id})`}>
-												<span className="specific-model-head">
-													<span className="specific-model-name">
-														<span className={`ai-color-${m.provider}`}>
-															<ProviderLogo provider={m.provider} size={14} />
-														</span>
-														<span>{m.label}</span>
-													</span>
-													<span className="n">{fmt(m.count)}</span>
-												</span>
-												<span className="specific-model-track" aria-hidden="true">
-													<span
-														className={`specific-model-fill ai-bg-${m.provider}`}
-														style={{ width: `${Math.max(2, (m.count / maxModel) * 100)}%` }}
-													/>
-												</span>
-											</a>
-										</li>
-									))}
-								</ol>
-							)}
+					<AdoptionChart
+						key={[activeSource, activeDivision, params.trend].join('/')}
+						initialTrend={params.trend}
+						monthly={monthly}
+						versions={topModels}
+						versionMonths={data.versionMonths}
+						tools={topHarnesses}
+						current={new Date().toISOString().slice(0, 7)}
+					/>
 
-							{topHarnesses.length > 0 && (
-								<div className="harnesses-block">
-									<h3>Coding tools &amp; agents</h3>
-									<ol className="specific-model-grid">
-										{topHarnesses.map((h) => (
-											<li key={h.id} className="specific-model-row">
-												<a href={searchHref(`model:${h.id}`)} title={`${h.label} (model:${h.id})`}>
-													<span className="specific-model-head">
-														<span className="specific-model-name">
-															<span className={`ai-color-${h.provider}`}>
-																<ProviderLogo provider={h.provider} size={14} />
-															</span>
-															<span>{h.label}</span>
-														</span>
-														<span className="n">{fmt(h.count)}</span>
-													</span>
-													<span className="specific-model-track" aria-hidden="true">
-														<span
-															className={`specific-model-fill ai-bg-${h.provider}`}
-															style={{ width: `${Math.max(2, (h.count / maxHarness) * 100)}%` }}
-														/>
-													</span>
-												</a>
-											</li>
-										))}
-									</ol>
-								</div>
-							)}
-						</section>
-					)}
-
-					{/* 3. Monthly Timeline */}
-					<section className="record-section" aria-labelledby="timeline-heading">
-						<div className="author-section-heading">
-							<div>
-								<h2 id="timeline-heading">By month</h2>
-								<p className="count">
-									Monthly papers mentioning the top AI labs.
-								</p>
-							</div>
-						</div>
-						<MonthlyTrendChart monthly={monthly} series={trendSeries} />
-					</section>
-
-					{/* 4. Labs Used Together */}
 					{coUsage.labs.length >= 2 && (
 						<section className="record-section" aria-labelledby="cousage-heading">
 							<div className="author-section-heading">
 								<div>
-									<h2 id="cousage-heading">Labs used together</h2>
+									<h2 id="cousage-heading">Providers named together</h2>
 									<p className="count">
-										Papers mentioning two labs together (off-diagonal) vs. one lab alone (diagonal).
+										The diagonal counts records naming only one provider. Other cells count records naming both providers,
+										including records that also name others.
 									</p>
 								</div>
 							</div>
@@ -371,9 +328,11 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 									<table className="co-matrix" aria-label="AI lab co-usage matrix">
 										<thead>
 											<tr>
-												<th scope="col"><span className="sr-only">Lab</span></th>
+												<th scope="col">
+													<span className="sr-only">Lab</span>
+												</th>
 												{coUsage.labs.map((lab) => (
-													<th key={lab} scope="col" title={providerInfo(lab).name}>
+													<th key={lab} scope="col" title={providerInfo(lab).name} aria-label={providerInfo(lab).name}>
 														<span className={`co-head ai-color-${lab}`}>
 															<ProviderLogo provider={lab} size={14} />
 															<span>{providerInfo(lab).short}</span>
@@ -394,20 +353,27 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 													{coUsage.labs.map((colLab) => {
 														const count = coUsage.matrix[rowLab]?.[colLab] ?? 0;
 														const isDiag = rowLab === colLab;
-														const intensity = !isDiag && count > 0 ? Math.min(82, Math.max(12, Math.round((count / maxOffDiag) * 78))) : 0;
+														const intensity = !isDiag && count > 0 ? Math.round((count / maxOffDiag) * 36) : 0;
 														return (
 															<td
 																key={colLab}
 																className={isDiag ? 'is-diag' : count > 0 ? 'is-pair' : 'is-zero'}
-																style={intensity ? { background: `color-mix(in srgb, var(--accent) ${intensity}%, var(--surface))` } : undefined}
+																style={
+																	intensity
+																		? {
+																				background: `color-mix(in srgb, var(--accent) ${intensity}%, var(--surface))`,
+																			}
+																		: undefined
+																}
 															>
 																{isDiag ? (
-																	<span title={`${providerInfo(rowLab).name} solo papers: ${fmt(count)}`}>{fmt(count)}</span>
+																	<span title={`${providerInfo(rowLab).name} alone · ${fmt(count)} records`}>
+																		{fmt(count)}
+																	</span>
 																) : count > 0 ? (
 																	<a
 																		href={searchHref(`model:${rowLab} model:${colLab}`)}
-																		title={`${providerInfo(rowLab).name} + ${providerInfo(colLab).name}: ${fmt(count)} papers`}
-																		className={intensity >= 52 ? 'is-strong' : undefined}
+																		title={`${providerInfo(rowLab).name} + ${providerInfo(colLab).name} · ${fmt(count)} records`}
 																	>
 																		{fmt(count)}
 																	</a>
@@ -425,11 +391,11 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 								{coUsage.topCombos.length > 0 && (
 									<div className="combo-panel">
-										<h3>Most common combinations</h3>
+										<h3>Only these providers</h3>
 										<ol className="combo-list">
 											{coUsage.topCombos.map((combo) => (
 												<li key={combo.providers.join('+')}>
-													<a href={searchHref(combo.providers.map((p) => `model:${p}`).join(' '))}>
+													<a href={combinationHref(combo.providers)}>
 														<span className="combo-logos">
 															{combo.providers.map((p) => (
 																<span key={p} className={`combo-badge ai-color-${p}`}>
@@ -449,142 +415,47 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						</section>
 					)}
 
-					{/* 5. By Source */}
 					{activeSource === 'all' && registries.length > 1 && (
 						<section className="record-section" aria-labelledby="registries-heading">
-							<div className="author-section-heading">
-								<div>
-									<h2 id="registries-heading">By source</h2>
-									<p className="count">
-										Share of AI lab mentions by source.
-									</p>
-								</div>
-							</div>
-							<div className="subject-legend" aria-hidden="true">
-								{stackedLabs.map((lab) => (
-									<span key={lab} className="subject-legend-item">
-										<span className={`trend-swatch ai-bg-${lab}`} />
-										<span>{providerInfo(lab).short}</span>
-									</span>
-								))}
-								<span className="subject-legend-item">
-									<span className="trend-swatch ai-bg-other" />
-									<span>Other</span>
-								</span>
-							</div>
-							<ol className="subject-bars">
-								{registries.map((reg) => {
-									const tag = source(reg.source);
-									const totalMentions = Object.values(reg.byProvider).reduce((a, b) => a + b, 0);
-									const topSum = stackedLabs.reduce((acc, lab) => acc + (reg.byProvider[lab] ?? 0), 0);
-									const otherCount = Math.max(0, totalMentions - topSum);
-									return (
-										<li key={reg.source} className="subject-bar-row">
-											<a className="subject-bar-label" href={searchHref(`source:${reg.source} is:ai-acknowledged`)}>
-												<span className="registry-bar-name">{tag.name}</span>
-												<span className="n">{fmt(reg.total)}</span>
-											</a>
-											<div className="subject-stack" role="img" aria-label={`${tag.name}: ${stackedLabs.map((l) => `${providerInfo(l).short} ${reg.byProvider[l] ?? 0}`).join(', ')}`}>
-												{stackedLabs.map((lab) => {
-													const c = reg.byProvider[lab] ?? 0;
-													if (!c) return null;
-													const w = (c / Math.max(1, totalMentions)) * 100;
-													return (
-														<span
-															key={lab}
-															className={`subject-seg ai-bg-${lab}`}
-															style={{ width: `${w}%` }}
-															title={`${tag.name} · ${providerInfo(lab).name}: ${fmt(c)} (${Math.round(w)}%)`}
-														/>
-													);
-												})}
-												{otherCount > 0 && (
-													<span
-														className="subject-seg ai-bg-other"
-														style={{ width: `${(otherCount / Math.max(1, totalMentions)) * 100}%` }}
-														title={`${tag.name} · Other labs: ${fmt(otherCount)}`}
-													/>
-												)}
-											</div>
-										</li>
-									);
-								})}
-							</ol>
+							<h2 id="registries-heading">Across registries</h2>
+							<p className="count">
+								Numbers count records. Bars divide provider mentions. A record naming two providers contributes once to each.
+							</p>
+							<ProviderBreakdown
+								labs={stackedLabs}
+								rows={registries.map((reg) => ({
+									...reg,
+									key: reg.source,
+									name: source(reg.source).name,
+									href: searchHref(`source:${reg.source} is:ai-acknowledged`),
+								}))}
+							/>
 						</section>
 					)}
 
-					{/* 6. By Research Field */}
 					{subjects.length > 0 && (
 						<section className="record-section" aria-labelledby="subjects-heading">
-							<div className="author-section-heading">
-								<div>
-									<h2 id="subjects-heading">By research field</h2>
-									<p className="count">
-										Share of AI lab mentions in the top subjects.
-									</p>
-								</div>
-							</div>
-							<div className="subject-legend" aria-hidden="true">
-								{stackedLabs.map((lab) => (
-									<span key={lab} className="subject-legend-item">
-										<span className={`trend-swatch ai-bg-${lab}`} />
-										<span>{providerInfo(lab).short}</span>
-									</span>
-								))}
-								<span className="subject-legend-item">
-									<span className="trend-swatch ai-bg-other" />
-									<span>Other</span>
-								</span>
-							</div>
-							<ol className="subject-bars">
-								{subjects.map((sub) => {
-									const totalMentions = Object.values(sub.byProvider).reduce((a, b) => a + b, 0);
-									const topSum = stackedLabs.reduce((acc, lab) => acc + (sub.byProvider[lab] ?? 0), 0);
-									const otherCount = Math.max(0, totalMentions - topSum);
-									return (
-										<li key={sub.key} className="subject-bar-row">
-											<a className="subject-bar-label" href={`/?q=${encodeURIComponent(`cat:${sub.key} is:ai-acknowledged`)}`}>
-												<code>{sub.key}</code>
-												<span className="n">{fmt(sub.total)}</span>
-											</a>
-											<div className="subject-stack" role="img" aria-label={`${sub.key}: ${stackedLabs.map((l) => `${providerInfo(l).short} ${sub.byProvider[l] ?? 0}`).join(', ')}`}>
-												{stackedLabs.map((lab) => {
-													const c = sub.byProvider[lab] ?? 0;
-													if (!c) return null;
-													const w = (c / Math.max(1, totalMentions)) * 100;
-													return (
-														<span
-															key={lab}
-															className={`subject-seg ai-bg-${lab}`}
-															style={{ width: `${w}%` }}
-															title={`${sub.key} · ${providerInfo(lab).name}: ${fmt(c)} (${Math.round(w)}%)`}
-														/>
-													);
-												})}
-												{otherCount > 0 && (
-													<span
-														className="subject-seg ai-bg-other"
-														style={{ width: `${(otherCount / Math.max(1, totalMentions)) * 100}%` }}
-														title={`${sub.key} · Other labs: ${fmt(otherCount)}`}
-													/>
-												)}
-											</div>
-										</li>
-									);
-								})}
-							</ol>
+							<h2 id="subjects-heading">By research field</h2>
+							<p className="count">Each bar shows shares of provider mentions. Numbers count records in the subject.</p>
+							<ProviderBreakdown
+								labs={stackedLabs}
+								rows={subjects.map((sub) => ({
+									...sub,
+									name: sub.key,
+									href: searchHref(`cat:${sub.key} is:ai-acknowledged`),
+								}))}
+							/>
 						</section>
 					)}
 
-					{/* 7. Recent Acknowledgements */}
+					<Harnesses tools={topHarnesses} impact={data.impact.tools} prefix={filterQueryPrefix} trendBase={trendBase} />
+
 					{recentAcknowledgements.length > 0 && (
 						<section className="record-section" aria-labelledby="recent-acks-heading">
 							<div className="author-section-heading">
 								<div>
 									<h2 id="recent-acks-heading">Recent acknowledgements</h2>
-									<p className="count">
-										Excerpts from paper disclosures, source metadata, and repository READMEs.
-									</p>
+									<p className="count">Excerpts from paper disclosures, source metadata, and repository READMEs.</p>
 								</div>
 							</div>
 							<ol className="ack-feed">
@@ -592,7 +463,9 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 									const tag = source(item.source);
 									return (
 										<li key={item.id} className="ack-feed-item">
-											<a className="title" href={recordPath(item.id)}>{tex(item.title)}</a>
+											<a className="title" href={recordPath(item.id)}>
+												{tex(item.title)}
+											</a>
 											<p className="authors">
 												{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
 												<ModelLogoBadges
@@ -606,7 +479,9 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 												/>
 											</p>
 											<p className="meta">
-												<a className="tag" href={tag.href}>{tag.name}</a>
+												<a className="tag" href={tag.href}>
+													{tag.name}
+												</a>
 												{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
 												{item.subject ? <code>{item.subject}</code> : null}
 											</p>
@@ -630,24 +505,28 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					<div className="author-section-heading">
 						<div>
 							<h2 id="recent-no-ai-heading">Recent “no AI” declarations</h2>
-							<p className="count">
-								Papers whose authors state that no AI tools were used.
-							</p>
+							<p className="count">Papers whose authors state that no AI tools were used.</p>
 						</div>
-						<p className="count"><a href={searchHref('is:no-ai-declared')}>Browse all {fmt(disclosure.explicitNone)}</a></p>
+						<p className="count">
+							<a href={searchHref('is:no-ai-declared')}>Browse all {fmt(disclosure.explicitNone)}</a>
+						</p>
 					</div>
 					<ol className="ack-feed">
 						{disclosure.recentExplicitNone.map((item) => {
 							const tag = source(item.source);
 							return (
 								<li key={item.id} className="ack-feed-item">
-									<a className="title" href={recordPath(item.id)}>{tex(item.title)}</a>
+									<a className="title" href={recordPath(item.id)}>
+										{tex(item.title)}
+									</a>
 									<p className="authors">
 										{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
 										<ModelLogoBadges record={{ ai_disclosure: 'explicit_none', ai_acknowledgement: item.ack }} />
 									</p>
 									<p className="meta">
-										<a className="tag" href={tag.href}>{tag.name}</a>
+										<a className="tag" href={tag.href}>
+											{tag.name}
+										</a>
 										{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
 										{item.subject ? <code>{item.subject}</code> : null}
 									</p>
@@ -664,12 +543,67 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			)}
 
 			<p className="count author-method">
-				Extracted from source metadata (Hexagon, Cogentic, OpenAI Math, Anthropic Science, Lean, Yang–Mills) and paper or README text
-				(arXiv HTML/TeX, Palomar, GitHub, Zenodo), excluding bibliographies, funding notes, and non-AI software such as Python, SymPy, or Lean.
-				Checked papers carry one of three states: AI declared (<code>is:ai-declared</code>), no AI declared (<code>is:no-ai-declared</code>),
-				or checked with none found (<code>is:no-ai-disclosure</code>).
-				Search with <code>model:openai</code>, <code>model:gpt-6</code>, <code>model:&quot;Opus 5.5&quot;</code>, <code>model:codex</code>, <code>is:ai-declared</code>, <code>is:no-ai-declared</code>, <code>is:no-ai-disclosure</code>, or <code>is:multi-model</code>.
+				Delphi matches model names in source metadata, disclosure statements and project documentation to the <code>llm-zoo</code>{' '}
+				catalog. Each record counts once per model, even if it mentions the model several times. Separate registrations of the same work
+				count separately. A missing disclosure leaves AI use unknown. Coverage varies across sources.
 			</p>
 		</article>
+	);
+}
+
+type SegmentRow = {
+	key: string;
+	name: string;
+	href: string;
+	total: number;
+	byProvider: Record<string, number>;
+};
+
+/** A record can name multiple providers, so the stack partitions mentions, while the labels count records. */
+function ProviderBreakdown({ labs, rows }: { labs: string[]; rows: SegmentRow[] }) {
+	const labels = labs.map((id) => ({ id, name: providerInfo(id).name }));
+	const other = { id: 'other', name: 'Other' };
+	const stacks = rows.map((row) => {
+		const total = Object.values(row.byProvider).reduce((a, b) => a + b, 0);
+		const main = labels.map((lab) => ({ ...lab, n: row.byProvider[lab.id] ?? 0 }));
+		const rest = total - main.reduce((sum, lab) => sum + lab.n, 0);
+		return { ...row, mentions: total, segments: [...main, { ...other, n: rest }].filter((s) => s.n > 0) };
+	});
+	const legend = [...labels, other].filter((lab) => stacks.some((row) => row.segments.some((s) => s.id === lab.id)));
+	return (
+		<>
+			<div className="subject-legend" aria-hidden="true">
+				{legend.map((lab) => (
+					<span key={lab.id} className="subject-legend-item">
+						<span className={`trend-swatch ai-bg-${lab.id}`} />
+						{lab.name}
+					</span>
+				))}
+			</div>
+			<ol className="subject-bars">
+				{stacks.map((row) => (
+					<li key={row.key} className="subject-bar-row">
+						<a className="subject-bar-label" href={row.href}>
+							<span className="registry-bar-name">{row.name}</span>
+							<span className="n">{fmt(row.total)}</span>
+						</a>
+						<div
+							className="subject-stack"
+							role="img"
+							aria-label={`${row.name} · ${row.segments.map((s) => s.name + ' ' + fmt(s.n)).join(', ')}`}
+						>
+							{row.segments.map(({ id, name, n }) => (
+								<span
+									key={id}
+									className={`subject-seg ai-bg-${id}`}
+									style={{ width: `${(100 * n) / row.mentions}%` }}
+									title={`${row.name} · ${name} ${fmt(n)} (${percent(n / row.mentions)})`}
+								/>
+							))}
+						</div>
+					</li>
+				))}
+			</ol>
+		</>
 	);
 }

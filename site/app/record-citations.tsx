@@ -1,11 +1,18 @@
 // Incoming/outgoing citations, OpenAlex scholarly counts, pending proposals, and proposal form on a record page.
 import { submitCitationProposal } from '#app/actions.ts';
 import {
-	externalCitingLabel, externalCitingUrl, isAiResearchSource, shortAuthors, visibleCitationContext,
-	type CitationSort, type OutgoingCitation, type RecordCitations,
+	externalCitingLabel,
+	externalCitingUrl,
+	isAiResearchSource,
+	shortAuthors,
+	visibleCitationContext,
+	type CitationSort,
+	type OutgoingCitation,
+	type RecordCitationHistory,
 } from '#lib/records/citations.ts';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { date, recordPath, source, tex } from '#lib/view.ts';
+import { CitationDays } from './activity/citation-days.tsx';
 
 export { RecordMissionSection, RecordReproductionsSection } from './record-mission.tsx';
 
@@ -81,7 +88,17 @@ function CitationRow({
 	);
 }
 
-export function RecordCitationsSection({ id, back, citData, sort = 'important' }: { id: string; back: string; citData: RecordCitations; sort?: CitationSort }) {
+export function RecordCitationsSection({
+	id,
+	back,
+	citData,
+	sort = 'important',
+}: {
+	id: string;
+	back: string;
+	citData: RecordCitationHistory;
+	sort?: CitationSort;
+}) {
 	const {
 		citedBy, cites, totalCitedBy, independentCitedBy, arxivCitedBy, scholarlyCitedBy, softwareCitedBy,
 		reproductionCitedBy, totalCites, totalExtractedRefs, externalCitations, proposals,
@@ -111,6 +128,7 @@ export function RecordCitationsSection({ id, back, citData, sort = 'important' }
 							) : null}
 						</p>
 					)}
+					<CitationDays days={citData.independentByDay} total={independentCitedBy} />
 					{(totalCitedBy > citedBy.length || citedBy.length > 1) && (
 						<div className="results-heading cite-bar">
 							<p className="count">

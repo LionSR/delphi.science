@@ -282,6 +282,8 @@ export function ModelLogoBadges({
 				const info = providerInfo(prov);
 				const best = showVersions ? bestVersionByProvider.get(prov) : undefined;
 				const labelText = best ? cardVersionText(best) : (prov === 'other' ? 'AI disclosed' : (showNames ? info.short : ''));
+				const name = best?.label ?? (prov === 'other' ? 'AI disclosed' : info.name);
+				const accessibleName = labelText && !name.includes(labelText) ? `${labelText} (${name})` : name;
 				const queryToken = best ? `model:${best.id}` : (prov === 'other' ? 'is:ai-declared' : `model:${prov}`);
 				const detail = allNames.length ? ` · ${allNames.slice(0, 5).join(', ')}` : '';
 				const hint = ack?.section ? ` (${ack.section})` : '';
@@ -296,7 +298,7 @@ export function ModelLogoBadges({
 						href={`/?q=${encodeURIComponent(queryToken)}`}
 						className={`model-chip model-chip-${prov}${labelText ? (showNames ? ' with-name' : ' has-version') : ''}`}
 						title={title}
-						aria-label={best ? `${best.label} papers` : prov === 'other' ? 'AI disclosed papers' : `${info.name} papers`}
+						aria-label={`${accessibleName} papers`}
 					>
 						<ProviderLogo provider={prov} size={13} />
 						{labelText && <span className="model-chip-label">{labelText}</span>}
@@ -438,15 +440,14 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 
 			{harnesses.length > 0 && (
 				<div className="ai-ack-harnesses">
-					<span className="ai-ack-group-label">Tools &amp; agents</span>
+					<a className="ai-ack-group-label" href="/models#tools">
+						Tools &amp; agents
+					</a>
 					{harnesses.map((h) => (
-						<a
-							key={h.id}
-							href={`/?q=${encodeURIComponent(`model:${h.id}`)}`}
-							className="pill muted ai-harness-pill"
-							title={h.label}
-						>
-							<span className={`ai-color-${h.provider}`}><ProviderLogo provider={h.provider} size={12} /></span>
+						<a key={h.id} href={`/?q=${encodeURIComponent(`model:${h.id}`)}&sort=newest`} className="pill muted ai-harness-pill" title={h.label}>
+							<span className={`ai-color-${h.provider}`}>
+								<ProviderLogo provider={h.provider} size={12} />
+							</span>
 							<span>{h.label}</span>
 						</a>
 					))}

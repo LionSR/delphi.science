@@ -27,18 +27,23 @@ export const postgresOptions = (env = process.env) => ({
 	max_lifetime: 60 * 10,
 });
 
+export function postgresDb(sql: import('postgres').Sql): Db {
+	const queryOn =
+		(conn: typeof sql): Db['query'] =>
+		async (text, params = []) => ({ rows: (await conn.unsafe(text, params as never[])) as never[] });
+	return {
+		query: queryOn(sql),
+		// Wrapped in an object so sql.begin does not unwrap a returned array.
+		transaction: async (run) => (await sql.begin(async (tx) => ({ value: await run({ query: queryOn(tx) }) }))).value,
+	};
+}
+
 async function open(): Promise<Db> {
 	if (process.env.DATABASE_URL) {
 		const { default: postgres } = await import('postgres');
 		// max_pipeline is supported at runtime by postgres.js (src/index.js) even though omitted from its .d.ts.
 		const sql = postgres(process.env.DATABASE_URL, postgresOptions() as Parameters<typeof postgres>[1]);
-		const queryOn = (conn: typeof sql): Db['query'] =>
-			async (text, params = []) => ({ rows: (await conn.unsafe(text, params as never[])) as never[] });
-		return {
-			query: queryOn(sql),
-			// Wrapped in an object so sql.begin does not unwrap a returned array.
-			transaction: async (run) => (await sql.begin(async (tx) => ({ value: await run({ query: queryOn(tx) }) }))).value,
-		};
+		return postgresDb(sql);
 	}
 	if (process.env.NODE_ENV === 'production') {
 		throw new Error('DATABASE_URL must point to the Supabase transaction pooler in production.');

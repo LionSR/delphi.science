@@ -290,7 +290,7 @@ FAST_MODEL_PREFILTER_RE = re.compile(
     r"(?:gpt|chatgpt|claude|sonnet|haiku|fable|mythos|gemini|antigravity|cogentic|"
     r"alphaproof|alphaevolve|deepseek|moonshot|qwen|qwq|zhipu|minimax|llama|"
     r"mistral|mixtral|codestral|aristotle|harmonic|axiomprover|cursor|copilot|perplexity|"
-    r"bolzano|aleph|openai|anthropic|deepmind|doubao|le\s+chat|"
+    r"bolzano|aleph|texra|openai|anthropic|deepmind|doubao|le\s+chat|"
     r"\b(?:codex|opus|grok|kimi|glm|muse|axiom|astra|sol|terra|luna|neon|carbon|hydrogen|argon|poe|"
     r"o[134](?:[- ]?(?:pro|mini|preview|deep))?)\b)",
     re.I,
@@ -2145,7 +2145,7 @@ def persist_updates(
     for start in range(0, len(ids), batch_size):
         batch_ids = ids[start : start + batch_size]
 
-        # 1. Bulk update open_index.entries in one roundtrip
+        # Prepare entry changes without holding write locks.
         entry_rows = c.execute(
             "SELECT id, version, entry FROM open_index.entries WHERE id = ANY(%s)",
             [batch_ids],
@@ -2167,20 +2167,8 @@ def persist_updates(
             e_ids.append(rid)
             e_vers.append(int(ver))
             e_jsons.append(json.dumps(data.obj, ensure_ascii=False))
-        if e_ids:
-            with c.cursor() as cur:
-                cur.execute(
-                    """
-                    UPDATE open_index.entries AS e
-                    SET entry = u.entry::jsonb, version = e.version + 1, updated_at = now()
-                    FROM unnest(%s::text[], %s::int[], %s::text[]) AS u(id, ver, entry)
-                    WHERE e.id = u.id AND e.version = u.ver
-                    """,
-                    [e_ids, e_vers, e_jsons],
-                )
-                entries_written += cur.rowcount
 
-        # 2. Bulk update open_index.records + open_index.record_ai_models in two roundtrips
+        # Prepare the matching public records and normalized model rows.
         sel_mids = "ai_model_ids" if has_model_ids_col else "'{}'::text[]"
         sel_discl = "ai_disclosure" if has_disclosure_col else "''::text"
         rec_rows = c.execute(
@@ -2238,8 +2226,21 @@ def persist_updates(
             r_recs.append(rec_json)
             r_hashes.append(content_hash)
 
-        if r_ids:
-            with c.cursor() as cur:
+        # Keep the source entry, public disclosure and model rows together across retries.
+        with c.transaction(), c.cursor() as cur:
+            if e_ids:
+                cur.execute(
+                    """
+                    UPDATE open_index.entries AS e
+                    SET entry = u.entry::jsonb, version = e.version + 1, updated_at = now()
+                    FROM unnest(%s::text[], %s::int[], %s::text[]) AS u(id, ver, entry)
+                    WHERE e.id = u.id AND e.version = u.ver
+                    """,
+                    [e_ids, e_vers, e_jsons],
+                )
+                entries_written += cur.rowcount
+
+            if r_ids:
                 if has_model_ids_col and has_disclosure_col:
                     cur.execute(
                         """
@@ -2284,9 +2285,11 @@ def persist_updates(
                     )
                 records_written += cur.rowcount
 
-        if has_rel_table and rel_ids_to_sync:
-            with c.cursor() as cur:
-                cur.execute("DELETE FROM open_index.record_ai_models WHERE record_id = ANY(%s)", [rel_ids_to_sync])
+            if has_rel_table and rel_ids_to_sync:
+                cur.execute(
+                    "DELETE FROM open_index.record_ai_models WHERE record_id = ANY(%s)",
+                    [rel_ids_to_sync],
+                )
                 if rel_rids:
                     cur.execute(
                         """

@@ -275,7 +275,6 @@ theorem main : True := by sorry
         self.assertEqual(index.to_item({**e, "discussion": [{**link, "stance": "extends"}]})["problem"], {"status": "open"})
 
 
-
 class Garden(unittest.TestCase):
     PAGE = """<h1 class="title"> 5-flow conjecture </h1><div class="node" id="node-126">
 <table><tr><td><span class="label">Author(s):</span></td><td><a href="/category/tutte">Tutte, William T.</a></td></tr></table>
@@ -699,11 +698,15 @@ class Checks(Stored):
     def entry(self, **kw: object) -> dict:
         return {"key": "o__r", "source": "github", "url": "https://github.com/o/r", "title": "r", "stars": 120, **kw}
 
-
     def test_duplicate_is_rejected(self) -> None:
         index.save(Ref("github/o__r"), self.entry())
         self.assertIn("already listed", index.check(self.entry())[0])
 
+    def test_import_date_is_not_a_publication_date(self) -> None:
+        entry = self.entry(added="2026-12-20")
+        self.assertNotIn("published", index.to_item(entry))
+        entry["published"] = "2021-08-03"
+        self.assertEqual(index.to_item(entry)["published"], "2021-08-03")
 
     def test_harmful_and_merged_are_left_out_of_build(self) -> None:
         index.save(Ref("github/o__r"), self.entry(review={"category": "harmful"}))

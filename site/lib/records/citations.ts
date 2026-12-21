@@ -100,6 +100,8 @@ export type RecordCitations = {
 
 const MAX_SHOWN = 50;
 
+export type RecordCitationHistory = RecordCitations & { independentByDay: Record<string, number> };
+
 export const AI_RESEARCH_SOURCE_LIST = [
 	'openai-math', 'hexagon', 'aixiv-online', 'palomar', 'app', 'cogentic',
 	'yang-mills-group', 'anthropic-science', 'lean', 'github',
@@ -223,9 +225,21 @@ export async function citationsOf(
 	sort: CitationSort = 'important',
 	preloadedExternal?: ExternalCitations | null,
 ): Promise<RecordCitations> {
-	const incomingOrder = sort === 'newest'
-		? 'eligible DESC, same_group ASC, sort_date DESC NULLS LAST, citing_citations DESC, citing_ext_citations DESC, citing_stars DESC, citing_key'
-		: `eligible DESC, same_group ASC,
+	const { independentByDay, ...citations } = await citationsWithHistory(db, id, sort, preloadedExternal);
+	return citations;
+}
+
+/** The record page also plots dated, independent citing works. Count before limiting or sorting the visible list. */
+export async function citationsWithHistory(
+	db: Db,
+	id: string,
+	sort: CitationSort = 'important',
+	preloadedExternal?: ExternalCitations | null,
+): Promise<RecordCitationHistory> {
+	const incomingOrder =
+		sort === 'newest'
+			? 'eligible DESC, same_group ASC, sort_date DESC NULLS LAST, citing_citations DESC, citing_ext_citations DESC, citing_stars DESC, citing_key'
+			: `eligible DESC, same_group ASC,
 		   citing_citations DESC, citing_ext_citations DESC, citing_stars DESC,
 		   (citing_source IN ('arxiv', 'doi')) DESC,
 		   (citing_id IS NOT NULL) DESC,
@@ -310,14 +324,22 @@ export async function citationsOf(
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
-		db.query<{ total: number; indep: number; arxiv: number; scholarly: number; software: number; reproduction: number }>(
+		db.query<{
+			total: number;
+			indep: number;
+			arxiv: number;
+			scholarly: number;
+			software: number;
+			reproduction: number;
+			days: Record<string, number> | null;
+		}>(
 			`WITH target AS (SELECT open_index.canonical_work_id($1) AS wid),
 			 members AS (SELECT open_index.work_member_ids((SELECT wid FROM target)) AS record_id),
 			 raw_edges AS (
 			   SELECT coalesce(cwr.work_id, c.citing_id, c.citing_key) AS citing_work_id,
 			          CASE WHEN cwr.work_id IS NOT NULL THEN cwr.work_id ELSE c.citing_id END AS canon_citing_id,
 			          c.citing_id AS raw_citing_id,
-			          c.citing_source, c.relation, c.same_group
+			          c.citing_source, c.relation, c.same_group, c.cited_at
 			   FROM open_index.citations c
 			   JOIN members m ON m.record_id = c.cited_id
 			   LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
@@ -334,15 +356,21 @@ export async function citationsOf(
 			          e.citing_work_id,
 			          coalesce(r.source, e.citing_source) AS citing_source,
 			          e.relation,
-			          gf.same_group
+			          gf.same_group, coalesce(e.cited_at, r.published) AS cited_at
 			   FROM raw_edges e
 			   JOIN grouped_flags gf ON gf.citing_work_id = e.citing_work_id
 			   LEFT JOIN open_index.records r ON r.id = e.canon_citing_id
 			   ORDER BY e.citing_work_id,
 			            (e.raw_citing_id = e.citing_work_id) DESC NULLS LAST,
-			            (e.relation = 'cites') ASC
+			            (e.relation = 'cites') ASC,
+			            coalesce(e.cited_at, r.published) DESC NULLS LAST
+			 ),
+			 daily AS (
+			   SELECT to_char(cited_at, 'YYYY-MM-DD') AS day, count(*)::int AS n
+			   FROM per_work WHERE NOT same_group AND cited_at IS NOT NULL GROUP BY 1
 			 )
 			 SELECT count(*)::int AS total,
+			        (SELECT jsonb_object_agg(day, n) FROM daily) AS days,
 			        count(*) FILTER (WHERE NOT same_group)::int AS indep,
 			        count(*) FILTER (WHERE NOT same_group AND citing_source IN ('arxiv', 'doi'))::int AS arxiv,
 			        count(*) FILTER (WHERE NOT same_group AND relation <> 'reproduces'
@@ -371,10 +399,7 @@ export async function citationsOf(
 		),
 		preloadedExternal !== undefined
 			? Promise.resolve({ rows: [{ external_citations: preloadedExternal }] })
-			: db.query<{ external_citations: ExternalCitations | null }>(
-				'SELECT external_citations FROM open_index.records WHERE id = $1',
-				[id],
-			),
+			: db.query<{ external_citations: ExternalCitations | null }>('SELECT external_citations FROM open_index.records WHERE id = $1', [id]),
 		db.query<RawProposal>(
 			`SELECT p.id, p.citing_id, r.title AS citing_title, p.cited_id, p.relation, p.evidence_url, p.note,
 			        p.proposed_by, p.agent, p.status, p.verification, p.created_at
@@ -416,6 +441,7 @@ export async function citationsOf(
 		cites: outgoing.rows,
 		totalCitedBy: Number(counts?.total ?? 0),
 		independentCitedBy: Number(counts?.indep ?? 0),
+		independentByDay: counts?.days ?? {},
 		arxivCitedBy: Number(counts?.arxiv ?? 0),
 		scholarlyCitedBy: Number(counts?.scholarly ?? 0),
 		softwareCitedBy: Number(counts?.software ?? 0),

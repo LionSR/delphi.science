@@ -1,0 +1,13 @@
+.figure { margin: 1.1rem 0 1.35rem; font-size: 0.79rem; color: var(--muted); font-variant-numeric: tabular-nums; break-inside: avoid; }
+.figure figcaption { margin-bottom: 0.45rem; }
+.calendar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr)); gap: 0.6rem 1rem; }
+.label { display: flex; align-items: baseline; justify-content: space-between; gap: 0.25rem; }
+.label strong { color: var(--ink); font-weight: 600; }
+.calendar svg { display: block; width: 100%; height: 1.9rem; }
+.current,
+.current strong { color: var(--accent); }
+@media (max-width: 34rem) {
+	.calendar { grid-template-columns: repeat(auto-fit, minmax(min(5.35rem, 100%), 1fr)); gap: 0.6rem; }
+	.calendar > div { align-self: end; }
+	.label { font-size: 0.75rem; }
+}

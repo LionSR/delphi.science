@@ -992,6 +992,7 @@ class TestRound3RecallAndBisection(unittest.TestCase):
             "We used OpenAI and Anthropic to assist with proofreading.",
             "OpenAI and Anthropic models contributed to the mathematical arguments and Lean formalization.",
             "Generative AI tools developed by OpenAI and Anthropic were used for manuscript preparation.",
+            "We acknowledge the use of OpenAI and Anthropic in preparing this manuscript.",
         ):
             res = AA.extract_disclosure_from_sections([("Acknowledgements", usage_text)])
             self.assertEqual(res["ai_disclosure"], "declared", msg=usage_text)

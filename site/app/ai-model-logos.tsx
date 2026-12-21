@@ -195,13 +195,13 @@ export function ProviderLogo({ provider, size = 14 }: { provider: string; size?:
 const ACK_SOURCE_LABELS: Record<string, string> = {
 	arxiv_html: 'arXiv HTML',
 	arxiv_tex: 'arXiv LaTeX source',
-	hexagon_provenance: 'Hexagon provenance',
+	hexagon_provenance: 'Hexagon metadata',
 	hexagon_tools: 'Hexagon tool list',
-	palomar: 'Palomar registry',
+	palomar: 'Palomar',
 	readme: 'Repository README',
-	venue: 'Venue declaration',
-	pdf: 'Manuscript PDF',
-	metadata: 'Deposit metadata',
+	venue: 'Source metadata',
+	pdf: 'PDF',
+	metadata: 'Source metadata',
 };
 
 /** Compact readable version label to sit directly beside the provider logo on paper cards. */
@@ -243,8 +243,8 @@ export function ModelLogoBadges({
 				const detail = allNames.length ? ` · ${allNames.slice(0, 5).join(', ')}` : '';
 				const hint = ack?.section ? ` (${ack.section})` : '';
 				const title = best
-					? `${best.label} (${info.name})${detail}${hint} — click to filter all registries`
-					: `${info.name}${detail}${hint} — click to filter all registries`;
+					? `${best.label} (${info.name})${detail}${hint}`
+					: `${info.name}${detail}${hint}`;
 				return (
 					<a
 						key={prov}
@@ -288,7 +288,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 			<div className="ai-ack-head">
 				<span className="ai-ack-kicker">AI models &amp; acknowledgement</span>
 				<span className="ai-ack-links">
-					<a href="/models">All model charts</a>
+					<a href="/models">All models</a>
 				</span>
 			</div>
 
@@ -303,7 +303,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 								key={m.id}
 								href={`/?q=${encodeURIComponent(queryToken)}`}
 								className={`model-chip model-chip-${m.provider} with-name`}
-								title={`Filter all registries declaring ${m.label} (${info.name})`}
+								title={`${m.label} (${info.name})`}
 							>
 								<ProviderLogo provider={m.provider} size={14} />
 								<span>{m.label}</span>
@@ -317,7 +317,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 								key={prov}
 								href={`/?q=${encodeURIComponent(`model:${prov}`)}`}
 								className={`model-chip model-chip-${prov} with-name`}
-								title={`Filter all ${info.name} papers across registries`}
+								title={info.name}
 							>
 								<ProviderLogo provider={prov} size={14} />
 								<span>{info.name}</span>
@@ -331,7 +331,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 									key={m}
 									href={`/?q=${encodeURIComponent(m.includes(' ') ? `model:"${m}"` : `model:${m}`)}`}
 									className="pill muted"
-									title={`Filter records declaring ${m}`}
+									title={m}
 								>
 									{m}
 								</a>
@@ -343,13 +343,13 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 
 			{harnesses.length > 0 && (
 				<div className="ai-ack-harnesses">
-					<span className="ai-ack-group-label">Harnesses &amp; agents</span>
+					<span className="ai-ack-group-label">Tools &amp; agents</span>
 					{harnesses.map((h) => (
 						<a
 							key={h.id}
 							href={`/?q=${encodeURIComponent(`model:${h.id}`)}`}
 							className="pill muted ai-harness-pill"
-							title={`Filter all records using ${h.label}`}
+							title={h.label}
 						>
 							<span className={`ai-color-${h.provider}`}><ProviderLogo provider={h.provider} size={12} /></span>
 							<span>{h.label}</span>

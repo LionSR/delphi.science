@@ -1209,7 +1209,81 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
     return Resolver(rows, people_surnames=people_surnames, aliases=aliases)
 
 
-def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) -> tuple[int, int]:
+def is_shared_readme_ref(ref: dict[str, Any], shared_repos: set[str] | frozenset[str]) -> bool:
+    """True when a readme_url edge comes from a GitHub repo shared by multiple records (umbrella/index repo)."""
+    if not shared_repos or ref.get("extractor") != "readme_url":
+        return False
+    ev = str(ref.get("evidence_url") or (ref.get("parsed") or {}).get("evidence_url") or "")
+    gh = CC.norm_gh_repo(ev)
+    return bool(gh and gh.lower() in shared_repos)
+
+
+def load_shared_github_repos(dry_run: bool = False) -> set[str]:
+    """Normalized owner/repo strings (lowercase) referenced as the repo/url of 2+ live records."""
+    rows = store.conn().execute(
+        """
+        SELECT coalesce(record->>'repo', '') AS repo, coalesce(url, '') AS url
+        FROM open_index.records
+        WHERE NOT gone
+        """
+    ).fetchall()
+    counts: Counter[str] = Counter()
+    for repo, url in rows:
+        gh = CC.norm_gh_repo(repo or url)
+        if gh:
+            counts[gh.lower()] += 1
+    return {gh for gh, n in counts.items() if n >= 2}
+
+
+def prune_shared_readme_citations(dry_run: bool) -> int:
+    """Removes bogus readme_url citation edges emitted from a single README shared by 2+ citing records."""
+    c = store.conn()
+    if dry_run:
+        return int(
+            c.execute(
+                """
+                WITH shared AS (
+                  SELECT evidence_url
+                  FROM open_index.citations
+                  WHERE extractor = 'readme_url' AND evidence_url <> ''
+                  GROUP BY evidence_url
+                  HAVING count(DISTINCT citing_id) >= 2
+                )
+                SELECT count(*)::int
+                FROM open_index.citations ci
+                JOIN shared s ON s.evidence_url = ci.evidence_url
+                WHERE ci.extractor = 'readme_url'
+                """
+            ).fetchone()[0]
+        )
+    row = c.execute(
+        """
+        WITH shared AS (
+          SELECT evidence_url
+          FROM open_index.citations
+          WHERE extractor = 'readme_url' AND evidence_url <> ''
+          GROUP BY evidence_url
+          HAVING count(DISTINCT citing_id) >= 2
+        ),
+        deleted AS (
+          DELETE FROM open_index.citations ci
+          USING shared s
+          WHERE ci.extractor = 'readme_url' AND ci.evidence_url = s.evidence_url
+          RETURNING 1
+        )
+        SELECT count(*)::int FROM deleted
+        """
+    ).fetchone()
+    return int(row[0] if row else 0)
+
+
+def upsert_batch(
+    refs: list[dict[str, Any]],
+    resolver: Resolver,
+    dry_run: bool,
+    *,
+    shared_repos: set[str] | frozenset[str] = frozenset(),
+) -> tuple[int, int]:
     if not refs:
         return 0, 0
     ref_payload: list[dict[str, Any]] = []
@@ -1238,8 +1312,9 @@ def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) 
         })
         cinfo = resolver.by_id.get(r["citing_id"]) or {}
         pub = cinfo.get("published")
+        skip_shared = is_shared_readme_ref(r, shared_repos)
         for target_rid, _t_method, t_conf in resolved_targets:
-            if target_rid and target_rid != r["citing_id"]:
+            if target_rid and target_rid != r["citing_id"] and not skip_shared:
                 key = (r["citing_id"], target_rid, r["relation"])
                 if key not in seen_cits:
                     seen_cits.add(key)
@@ -1359,6 +1434,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
         print("Loading openai/math GitHub tree...", flush=True)
         openai_math_tree()
 
+    shared_repos = load_shared_github_repos(args.dry_run)
+    if shared_repos:
+        print(f"Guarding {len(shared_repos):,} shared umbrella GitHub repos from readme_url fan-out.", flush=True)
+
     total_refs = total_cits = done = empty = 0
     batch_refs: list[dict[str, Any]] = []
     CHUNK = 100
@@ -1374,7 +1453,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
             else:
                 batch_refs.extend(refs)
             if done % CHUNK == 0 or done == len(targets):
-                nr, nc = upsert_batch(batch_refs, resolver, args.dry_run)
+                nr, nc = upsert_batch(batch_refs, resolver, args.dry_run, shared_repos=shared_repos)
                 total_refs += nr
                 total_cits += nc
                 batch_refs.clear()
@@ -1601,7 +1680,15 @@ def cmd_resolve(args: argparse.Namespace) -> int:
         f"-> {len(cit_rows):,} citation edges ({dict(by_method)})",
         flush=True,
     )
-    if args.dry_run or (not updates and not cit_rows):
+    if args.dry_run:
+        pruned = prune_shared_readme_citations(True)
+        if pruned:
+            print(f"[dry-run] Would prune {pruned:,} shared umbrella readme_url citation edges.", flush=True)
+        return 0
+    if not updates and not cit_rows:
+        pruned = prune_shared_readme_citations(False)
+        if pruned:
+            print(f"Pruned {pruned:,} shared umbrella readme_url citation edges.", flush=True)
         return 0
     for i in range(0, len(updates), 1000):
         chunk = updates[i:i + 1000]
@@ -1627,6 +1714,9 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     for i in range(0, len(cit_rows), 1000):
         CC.upsert_citations(cit_rows[i:i + 1000], mode="ignore")
     print("Applied updates to database.", flush=True)
+    pruned = prune_shared_readme_citations(args.dry_run)
+    if pruned:
+        print(f"Pruned {pruned:,} shared umbrella readme_url citation edges.", flush=True)
     return 0
 
 

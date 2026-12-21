@@ -225,6 +225,7 @@ class Formalization(Source):
         info = S.get_json(f"https://api.github.com/repos/{repo}")
         branch = info.get("default_branch", "main")
         raw = f"https://raw.githubusercontent.com/{repo}/{branch}/" + (f"{folder}/" if folder else "")
+        readme = ""
         try:
             doc = yaml.safe_load(S.get_text(raw + "formalization.yaml")) or {}
         except NotFound:
@@ -240,8 +241,37 @@ class Formalization(Source):
         models = sorted({str(m) for meth in (doc.get("automation") or {}).get("methods", []) or [] for m in meth.get("models", []) or []})
         authors = [str(a) for a in proj.get("authors", []) or []]
         ai = models or [a for a in authors if AI_NAMES.search(a)]
-        papers = [{"title": clean(x.get("title")), "identifier": clean(str(x.get("id", ""))), "relationship": "formalizes"}
-                  for x in doc.get("sources", []) or [] if isinstance(x, dict) and x.get("type") in ("article", None)][:5]
+        import citation_common as CC
+        import repo_parsers as RP
+
+        papers: list[dict[str, Any]] = []
+        role = clean(str((doc.get("repository") or {}).get("role") or "")).lower()
+        if role not in RP.STATEMENT_ONLY_ROLES:
+            for x in doc.get("sources", []) or []:
+                if not isinstance(x, dict) or x.get("type") not in ("article", "paper", None):
+                    continue
+                rel = clean(str(x.get("relationship") or "")).lower()
+                if rel and rel != "formalizes":
+                    continue
+                ident = clean(str(x.get("id") or x.get("url") or ""))
+                tid, _, _ = CC.canonical_target(url=ident if ident.startswith("http") else None, raw_text=ident)
+                if tid and tid in RP.SKIP_FORMALIZE_TARGETS:
+                    continue
+                papers.append({
+                    "title": clean(x.get("title")),
+                    "identifier": ident,
+                    **({"record": tid} if tid else {}),
+                    "relationship": "formalizes",
+                })
+            papers = papers[:8]
+        if not papers and readme:
+            for ref in RP.extract_readme_formalizes(readme, is_lean_repo=True):
+                papers.append({
+                    "title": "",
+                    "identifier": ref["target_url"] or ref["raw_text"],
+                    "record": ref["target_id"],
+                    "relationship": "formalizes",
+                })
         key = f"{repo.replace('/', '__')}__{folder.replace('/', '__')}" if folder else repo.replace("/", "__")
         published = iso_date(proj.get("published") or proj.get("date") or doc.get("date"))
         updated = ""

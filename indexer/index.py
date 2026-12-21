@@ -861,7 +861,10 @@ def crosslink(all_items: list[dict[str, Any]]) -> None:
             if target.get("subject"):
                 link["subject"] = target["subject"]
         for f in it.get("formalizes") or []:
-            target = indexed(f.get("identifier") or "")
+            rel = str(f.get("relationship") or "").strip().lower()
+            if rel and rel != "formalizes":
+                continue
+            target = indexed(f.get("identifier") or "") or (by_id.get(f["record"]) if f.get("record") else None)
             if not target or target is it:
                 continue
             f["record"] = target["id"]

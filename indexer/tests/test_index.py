@@ -686,6 +686,40 @@ class FormalizationDates(unittest.TestCase):
         assert rec is not None
         self.assertEqual((rec["published"], rec["updated"]), ("2026-11-30", "2026-12-02"))
 
+    def test_subfolder_readme_extracts_formalizes_and_yaml_skips_background(self) -> None:
+        repo_info = {"default_branch": "main", "created_at": "2026-08-06T00:00:00Z", "pushed_at": "2026-12-05T00:00:00Z"}
+
+        def fake_json(url: str, **kw):
+            if url.endswith("/repos/org/formal-math"):
+                return repo_info
+            if "/users/" in url:
+                return {"name": "Anthropic"}
+            return []
+
+        def fake_text_readme(url: str, **kw):
+            if url.endswith("README.md"):
+                return "# 3SUM and APSP\n\nThis formalization accompanies Alman & Williams (arXiv:2610.06783v1).\n"
+            raise S.NotFound(url)
+
+        with patch.object(S, "get_json", fake_json), patch.object(S, "get_text", fake_text_readme), patch.object(S, "owner_name", lambda o: "Anthropic"):
+            rec = S.Formalization()._read("org/formal-math", "3sum-apsp")
+        assert rec is not None
+        self.assertEqual([f["record"] for f in rec["formalizes"]], ["arxiv/2610.06783"])
+
+        def fake_text_yaml(url: str, **kw):
+            if url.endswith("formalization.yaml"):
+                return (
+                    "project:\n  name: Demo\nsources:\n"
+                    "  - title: Main\n    id: https://arxiv.org/abs/2611.13479\n    relationship: formalizes\n"
+                    "  - title: Background\n    id: https://arxiv.org/abs/2501.00001\n    relationship: background\n"
+                )
+            raise S.NotFound(url)
+
+        with patch.object(S, "get_json", fake_json), patch.object(S, "get_text", fake_text_yaml), patch.object(S, "owner_name", lambda o: "AxiomMath"):
+            rec2 = S.Formalization()._read("org/formal-math", "")
+        assert rec2 is not None
+        self.assertEqual([f["identifier"] for f in rec2["formalizes"]], ["https://arxiv.org/abs/2611.13479"])
+
 
 class FetchResilience(unittest.TestCase):
     def test_youtube_boilerplate_is_stripped_and_short_description_used(self) -> None:

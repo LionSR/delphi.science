@@ -88,7 +88,7 @@ def _discover_repo_blobs(owner_repo: str, subdir: str) -> tuple[list[str], list[
         root_files, _ = list_dir("")
         blobs = list(dict.fromkeys([*blobs, *root_files]))
     top_dir_map = {d.rsplit("/", 1)[-1].lower(): (d, sha) for d, sha in top_dirs}
-    for interesting in ("blueprint", "paper", "papers", "docs", "tex"):
+    for interesting in ("blueprint", "paper", "papers", "docs", "tex", "lean"):
         if entry := top_dir_map.get(interesting):
             dpath, _ = entry
             sub_files, sub_dirs = list_dir(dpath)
@@ -195,13 +195,17 @@ def _extract_readme_refs(
     bench_blobs: list[str],
     fetch_blob: Callable[[str], str],
     blob_url: Callable[[str], str],
+    *,
+    subdir: str = "",
+    is_lean_repo: bool = False,
+    has_formalization_yaml: bool = False,
 ) -> list[dict[str, Any]]:
-    """Extracts URL and inline arXiv references from root and benchmark/reproduction READMEs."""
+    """Extracts URL, inline arXiv/Hexagon, and single-paper Lean formalization references from READMEs."""
     out: list[dict[str, Any]] = []
     bench_set = set(bench_blobs)
     root_readmes = sorted(
         dict.fromkeys(p for p in blobs if p not in bench_set and p.rsplit("/", 1)[-1].lower() == "readme.md"),
-        key=lambda x: x.count("/"),
+        key=lambda x: (0 if subdir and x.startswith(f"{subdir}/") else 1, x.count("/")),
     )[:1]
     bench_readmes = sorted(
         dict.fromkeys(p for p in bench_blobs if p.rsplit("/", 1)[-1].lower() == "readme.md"),
@@ -212,9 +216,12 @@ def _extract_readme_refs(
             continue
         is_bench = rp in bench_set
         ev = blob_url(rp)
+        if not is_bench and is_lean_repo and not has_formalization_yaml:
+            out.extend(RP.extract_readme_formalizes(text, is_lean_repo=True, evidence_url=ev))
         urls = [C.clean_url(u) for u in C.URL_RE.findall(text)]
-        inline_arxiv = [f"https://arxiv.org/abs/{C.strip_ver(am[1])}" for am in C.ARXIV_RE.finditer(text)] if is_bench else []
-        for u in dict.fromkeys(u for u in (*urls, *inline_arxiv) if u):
+        inline_arxiv = [f"https://arxiv.org/abs/{C.strip_ver(am[1])}" for am in C.ARXIV_RE.finditer(text)]
+        inline_hex = [f"https://hexagonmath.org/abs/{hm[1]}" for hm in RP._INLINE_HEXAGON_RE.finditer(text)]
+        for u in dict.fromkeys(u for u in (*urls, *inline_arxiv, *inline_hex) if u):
             if any(h in u.lower() for h in CC.SKIP_README_HOSTS):
                 continue
             gh = CC.norm_gh_repo(u)
@@ -350,7 +357,18 @@ def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
     # 8. BibTeX & TeX bibliographies
     collected.extend(_extract_bib_and_tex_refs(blobs, fetch_blob, blob_url))
 
-    # 9. Root README + benchmark/reproduction READMEs
-    collected.extend(_extract_readme_refs(rec["id"], owner_repo, blobs, bench_blobs, fetch_blob, blob_url))
+    # 9. Root/subproject README + benchmark/reproduction READMEs
+    is_lean_repo = bool(lakefiles or manifests) or rec["source"] == "lean" or bool((rec.get("record") or {}).get("formalized"))
+    collected.extend(_extract_readme_refs(
+        rec["id"],
+        owner_repo,
+        blobs,
+        bench_blobs,
+        fetch_blob,
+        blob_url,
+        subdir=subdir,
+        is_lean_repo=is_lean_repo,
+        has_formalization_yaml=bool(fyamls),
+    ))
 
     return _dedupe_repo_refs(rec["id"], owner_repo, collected, repo_eligible)

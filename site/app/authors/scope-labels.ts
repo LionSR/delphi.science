@@ -6,4 +6,4 @@ export const AUTHOR_WORK_SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, stri
 };
 
 export const aiWorksLabel = (works: AuthorWorkScope = '') =>
-	works === 'ai-generated' ? 'AI-generated works' : 'AI and formal sources';
+	works === 'ai-generated' ? 'AI-generated works' : 'AI works';

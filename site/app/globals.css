@@ -883,6 +883,8 @@ table.co-matrix td.is-pair a:hover { outline: 2px solid var(--accent); outline-o
 .record-aside .names a + a { margin-top: 0.25rem; }
 
 /* A term's link to its definition, and the page of definitions. */
+:is(h1, h2, h3, p) .define { text-decoration: none; }
+:is(h1, h2, h3, p) .define:hover { text-decoration: underline; }
 .define { font: 400 var(--small)/var(--lead) var(--sans); }
 h2 > .define { margin-inline-start: 0.25rem; color: var(--muted); text-decoration: none; }
 h2 > .define:hover { color: var(--accent); text-decoration: underline; }

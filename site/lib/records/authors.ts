@@ -374,13 +374,13 @@ export async function authorProfileWithSources(
 			   JOIN open_index.work_records wr ON wr.work_id = aw.work_id
 			 ),
 			 work_meta AS (
-			   SELECT wm.work_id,
+			   SELECT wm.work_id, array_agg(wm.record_id) AS member_ids,
 			          bool_or(mr.source = ANY($2) OR mr.origin = 'ai-generated') AS is_ai_work,
 			          bool_or(mr.origin = 'ai-generated') AS is_ai_generated,
-			          array_agg(DISTINCT mr.source) AS member_sources,
+			          array_agg(DISTINCT mr.source) FILTER (WHERE mr.id IS NOT NULL) AS member_sources,
 			          coalesce(array_agg(DISTINCT mr.id ORDER BY mr.id) FILTER (WHERE mr.id <> wm.work_id), ARRAY[]::text[]) AS companion_ids
 			   FROM work_members wm
-			   JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
+			   LEFT JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
 			   GROUP BY wm.work_id
 			 ),
 			 primary_rec AS (
@@ -397,11 +397,7 @@ export async function authorProfileWithSources(
 			        to_char(p.published, 'YYYY-MM-DD') AS published,
 			        p.family,
 			        p.family_title,
-			        (SELECT count(*)::int FROM open_index.record_references rr
-			         WHERE rr.citing_id IN (SELECT m_ref.record_id FROM work_members m_ref WHERE m_ref.work_id = aw.work_id)) AS reference_count,
-			        (SELECT count(*)::int FROM open_index.record_references rr
-			         WHERE rr.citing_id IN (SELECT m_ref.record_id FROM work_members m_ref WHERE m_ref.work_id = aw.work_id)
-			           AND rr.resolved_id IS NOT NULL) AS resolved_reference_count,
+			        refs.reference_count, refs.resolved_reference_count,
 			        p.same_as,
 			        p.ai_providers,
 			        p.ai_model_ids,
@@ -424,30 +420,34 @@ export async function authorProfileWithSources(
 			                  coalesce(wca.kind, wa.kind) AS kind,
 			                  bool_or(wra.record_id = p.id) AS is_primary,
 			                  min(wra.position) AS min_pos
-			           FROM work_members m2
-			           JOIN open_index.records mr2 ON mr2.id = m2.record_id AND NOT mr2.gone
+			           FROM open_index.records mr2
 			           JOIN open_index.record_authors wra ON wra.record_id = mr2.id
 			           JOIN open_index.authors wa ON wa.id = wra.author_id
 			           LEFT JOIN open_index.authors wca ON wca.id = wa.canonical_id
-			           WHERE m2.work_id = aw.work_id
+			           WHERE mr2.id = ANY(wm.member_ids) AND NOT mr2.gone
 			           GROUP BY coalesce(wca.id, wa.id), coalesce(wca.key, wa.key), coalesce(wca.kind, wa.kind)
 			         ) dedup_authors) AS work_authors
 			 FROM authored_raw aw
 			 JOIN primary_rec p ON p.work_id = aw.work_id
 			 JOIN work_meta wm ON wm.work_id = aw.work_id
+			 -- Look up just this work's records. Re-scanning the full list for each
+			 -- work and each count makes large organization profiles quadratic.
+			 CROSS JOIN LATERAL (
+			   SELECT count(*)::int AS reference_count, count(rr.resolved_id)::int AS resolved_reference_count
+			   FROM open_index.record_references rr WHERE rr.citing_id = ANY(wm.member_ids)
+			 ) refs
 			 WHERE wm.is_ai_work
 			    OR EXISTS (
 			      SELECT 1
-			      FROM work_members m3
-			      JOIN open_index.citations c ON c.cited_id = m3.record_id
+			      FROM open_index.citations c
 			      LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
-			      WHERE m3.work_id = aw.work_id
+			      WHERE c.cited_id = ANY(wm.member_ids)
 			        AND c.eligible
 			        AND c.citing_source = ANY($2)
 			        AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> aw.work_id
 			    )
 			 ORDER BY p.published DESC NULLS LAST, p.id`,
-			[entity.id, AI_CITATIONS_SOURCES, entity.name],
+				[entity.id, AI_CITATIONS_SOURCES, entity.name],
 		).then((r) => r.rows),
 		d.query<WorkCitationRow>(
 			`WITH entity_authors AS (

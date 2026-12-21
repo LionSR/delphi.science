@@ -18,6 +18,12 @@ export const date = (when: unknown) => {
 	const iso = when instanceof Date ? when.toISOString() : when;
 	return typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? DAY.format(new Date(iso.slice(0, 10))) : '';
 };
+const TIME = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+/** "Dec 21, 2026, 00:08 UTC" when the source gives the time, else the date alone. */
+export const publishedWhen = (r: Record<string, unknown>) => {
+	const at = typeof r.published_at === 'string' ? new Date(r.published_at) : null;
+	return at && !Number.isNaN(at.getTime()) ? `${date(at)}, ${TIME.format(at)} UTC` : date(r.published);
+};
 /** ▲ for an upvote, ▼ for a downvote, nothing for an emoji-only reaction. */
 export const voteMark = (value: number | null | undefined) => value === 1 ? '▲' : value === -1 ? '▼' : '';
 export const tally = (r: Record<string, unknown>) => {

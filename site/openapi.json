@@ -4533,6 +4533,11 @@
 						"type": "string",
 						"format": "date"
 					},
+					"published_at": {
+						"type": "string",
+						"format": "date-time",
+						"description": "When the source published the work (for arXiv, when version 1 was submitted), in UTC. Omitted when the source gives only a date."
+					},
 					"updated": {
 						"type": "string",
 						"format": "date",
@@ -5000,6 +5005,11 @@
 					"journal_ref": {
 						"type": "string",
 						"description": "Journal reference when declared by the source."
+					},
+					"published_at": {
+						"type": "string",
+						"format": "date-time",
+						"description": "When the source published the work (for arXiv, when version 1 was submitted), in UTC. Omitted when the source gives only a date."
 					},
 					"fork_of": {
 						"type": "string",
@@ -6630,6 +6640,11 @@
 									"type": "string",
 									"description": "Journal reference when declared by the source."
 								},
+								"published_at": {
+									"type": "string",
+									"format": "date-time",
+									"description": "When the source published the work (for arXiv, when version 1 was submitted), in UTC. Omitted when the source gives only a date."
+								},
 								"fork_of": {
 									"type": "string",
 									"description": "Upstream GitHub owner/repo when the repository is a fork or template derivative."
@@ -7174,6 +7189,11 @@
 					"journal_ref": {
 						"type": "string",
 						"description": "Journal reference when declared by the source."
+					},
+					"published_at": {
+						"type": "string",
+						"format": "date-time",
+						"description": "When the source published the work (for arXiv, when version 1 was submitted), in UTC. Omitted when the source gives only a date."
 					},
 					"fork_of": {
 						"type": "string",

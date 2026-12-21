@@ -5,7 +5,7 @@ import { db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
 import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
-import { publicFeedCards, publicLatestResponses, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
+import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, recordPath, tally, tex } from '#lib/view.ts';
@@ -13,13 +13,15 @@ import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
 import { ProviderLogoDefinitions } from './provider-logos.tsx';
+import { hasComparison, MonthBars } from './activity/month-bars.tsx';
+import { recentMonths } from './activity/months.ts';
+import { subjectLabel } from '#lib/records/taxonomy.ts';
 import { Hero } from './logo.tsx';
 import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
 import { SourceLink } from './source-link.tsx';
-import { Stance } from './stance.tsx';
 import { PageSide } from './page-side.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
@@ -97,7 +99,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const showWelcome = isLanding && !person;
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
-	const [found, filters, saved, responses] = await Promise.all([
+	const [found, filters, saved] = await Promise.all([
 		publicSearch(q, { sort, span, page, limit: PAGE_SIZE, forFeed: true }).then(
 			(res) => ({ res, error: '' }),
 			(e) => {
@@ -107,7 +109,6 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		),
 		publicRecordFilters(),
 		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
-		isLanding ? publicLatestResponses() : [],
 	]);
 	const { sources, divisions, providers, topModels } = filters;
 	// The subjects the index really covers: a division with under 1% of the classified records is not offered as a filter.
@@ -119,6 +120,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		person && recordIds.length ? myVotes(d, person.login, recordIds) : Promise.resolve(new Map()),
 		publicFeedCards(recordIds),
 	]);
+	const months = recentMonths();
 	const sortParam = params.sort ?? '';
 	const here = pageHref('/', { q, sort: sortParam, span }, page);
 	const filterTitle = activeFilterLabel(q, subjects);
@@ -137,12 +139,6 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<div>
 						<h1 className="hero-title">Open research index for researchers and AI agents</h1>
 						<p className="intro">Papers, code, and formal proofs linked to post-publication reviews, reproductions, and forum discussion.</p>
-						<nav aria-label="Getting started with Delphi">
-							<a href="/problems">Open problems</a>
-							<a href="/connect#plugins">Codex and Claude Code</a>
-							<a href="/connect#cli">CLI</a>
-							<a href="/connect#mcp">MCP</a>
-						</nav>
 					</div>
 				</section>
 			) : (
@@ -168,27 +164,6 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 
 				<div className="home-feed">
 					{(error || notice) && <p className="count">{error || notice}</p>}
-
-					{responses.length > 0 && (
-						<section className="latest" aria-labelledby="latest-heading">
-							<div className="section-heading">
-								<h2 id="latest-heading">Latest responses</h2>
-								<a href="/?q=is%3Adiscussed&sort=responded">All</a>
-							</div>
-							<ol className="works">
-								{responses.map((l) => (
-									<li key={l.id}>
-										<a className="work-title" href={l.record ? recordPath(l.record) : l.url} rel={l.record ? undefined : 'external'}>{tex(l.title)}</a>
-										<p className="meta">
-											{l.author && <span>{l.author}</span>}
-											{l.date && <time dateTime={l.date}>{date(l.date)}</time>}
-										</p>
-										<p className="latest-work"><Stance stance={l.stance} /> <a href={`${recordPath(l.id)}#discussed`}>{tex(l.work)}</a></p>
-									</li>
-								))}
-							</ol>
-						</section>
-					)}
 
 					{res && (
 						<>
@@ -237,6 +212,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 											starsExternal={Boolean(typeof r.repo === 'string' && r.repo)}
 											citations={cited}
 											citationsHref={`${recordPath(r.id)}#citations`}
+											trend={card?.citedMonths && hasComparison(months, card.citedMonths) ? <MonthBars months={months} counts={card.citedMonths} label="Independent citations" /> : null}
 										/>
 										<Vote id={String(r.id)} reactions={r.reactions} mine={mine.get(String(r.id))?.value} back={here} />
 									</div>
@@ -251,7 +227,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 									<p className="meta">
 										<SourceLink record={r} />
 										{r.published ? <time dateTime={String(r.published)}>{date(r.published)}</time> : null}
-										{r.subject ? <span>{String(r.subject)}</span> : null}
+										{r.subject ? <span title={subjectLabel(String(r.subject))}>{String(r.subject)}</span> : null}
 										<RecordBadges
 											record={r}
 											repro={card?.repro}

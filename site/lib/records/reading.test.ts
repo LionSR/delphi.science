@@ -1,40 +1,19 @@
-// What a reader sees first: the latest responses, the response timeline and printed references.
+// The response timeline and printed references.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { migratedDb } from '#lib/testing.ts';
 import { parseBibtex } from './bibtex.ts';
-import { load, type Item } from './load.ts';
-import { latestResponses } from './responses.ts';
-import { placeOnTimeline } from './timeline.ts';
+import { monthTicks, placeOnTimeline, timelineStart } from './timeline.ts';
 
-const item = (n: number, title: string, more: Partial<Item> = {}): Item => ({
-	id: `arxiv/2601.0000${n}`, source: 'arxiv', category: 'research', url: `https://arxiv.org/abs/2601.0000${n}`, title, published: '2026-01-02', ...more,
-});
-
-test('latest responses: technical claims only, each response and each work once, newest first', async () => {
-	const db = await migratedDb();
-	try {
-		const link = (url: string, stance: string | undefined, date: string) => ({ kind: 'web', url: `https://example.org/${url}`, title: url, date, ...(stance ? { stance } : {}) });
-		await load(db, [
-			item(1, 'First', { discussion: [link('old', 'confirms', '2026-01-03'), link('new', 'questions', '2026-01-09'), link('chat', 'reacts', '2026-01-20')] } as Partial<Item>),
-			item(2, 'Second', { discussion: [link('both', 'extends', '2026-01-10'), link('plain', undefined, '2026-01-21')] } as Partial<Item>),
-			item(3, 'Third', { discussion: [link('both', 'extends', '2026-01-10')] } as Partial<Item>),
-		]);
-		await db.query('UPDATE open_index.records SET citations_count = 5 WHERE id = $1', ['arxiv/2601.00003']);
-		assert.deepEqual((await latestResponses(db)).map((r) => [r.title, r.work, r.stance]), [['both', 'Third', 'extends'], ['new', 'First', 'questions']]);
-	} finally {
-		await db.close();
-	}
-});
-
-test('timeline: events fall in equal spans, stack in order, and undated or future ones are left out', () => {
-	const events = ['2026-01-01', '2026-01-01', '2026-01-11', '2026', undefined, '2026-02-01'].map((date, i) => ({ date, i }));
-	const { start, placed, rows } = placeOnTimeline(events, '2026-01-01', '2026-01-11', 10);
-	assert.equal(start, '2026-01-01');
+test('timeline: events fall in equal spans and stack in order; early ones sit at the start, undated or future ones are left out', () => {
+	const events = ['2026-01-01', '2025-03-01', '2026-01-11', '2026', undefined, '2026-02-01'].map((date, i) => ({ date, i }));
+	const { placed, rows } = placeOnTimeline(events, '2026-01-01', '2026-01-11', 10);
 	assert.deepEqual(placed.map((p) => [p.event.i, p.column, p.row]), [[0, 0, 0], [1, 0, 1], [2, 9, 0]]);
 	assert.equal(rows, 2);
-	assert.equal(placeOnTimeline(events, '2026-01-05', '2026-01-11', 10).start, '2026-01-01', 'a response before publication starts the axis');
-	assert.deepEqual(placeOnTimeline([], null, '2026-01-11', 10), { start: '2026-01-11', placed: [], rows: 0 });
+	assert.equal(timelineStart('2026-01-05', [{ date: '2026-01-03' }, { date: '2026' }], '2026-01-11'), '2026-01-03', 'a response before publication starts the axis');
+	assert.equal(timelineStart(null, [], '2026-01-11'), null);
+	assert.deepEqual(monthTicks('2026-09-08', '2026-12-21').map((t) => t.month), ['2026-10', '2026-11'], 'December is too close to the end');
+	assert.ok(monthTicks('2020-01-15', '2026-12-21').length <= 6);
+	assert.deepEqual(monthTicks('2026-12-20', '2026-12-21'), []);
 });
 
 test('references: a BibTeX entry prints as title, authors, venue and year', () => {

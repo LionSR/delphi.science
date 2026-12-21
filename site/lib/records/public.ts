@@ -15,7 +15,6 @@ import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOpti
 import { feedCards } from './cards.ts';
 import { listMissions } from './missions.ts';
 import { problemsHub } from './problems.ts';
-import { latestResponses } from './responses.ts';
 import { divisionCounts, search, topMatches, type SearchOptions } from './query.ts';
 
 const RECORDS = ['records'];
@@ -39,13 +38,11 @@ export async function publicSearch(q: string, options: SearchOptions = {}) {
 
 // Different filters can produce the same page. Cache by record IDs and store plain entries
 // because the Next.js data cache serializes results as JSON. Votes stay request-local.
-const cachedCards = cachedPublic('feed-cards-v2', 60, AUTHORS, async (ids: string[]) => feedCards(await db(), ids));
+const cachedCards = cachedPublic('feed-cards-v3', 60, AUTHORS, async (ids: string[]) => feedCards(await db(), ids));
 
 export async function publicFeedCards(ids: string[]) {
 	return new Map(ids.length ? await cachedCards(ids) : []);
 }
-
-export const publicLatestResponses = cachedPublic('latest-responses-v1', 300, RECORDS, async () => latestResponses(await db()));
 
 const today = () => new Date().toISOString().slice(0, 10);
 // A backfill can change an older period while a reader is viewing it. Stamp each dataset when

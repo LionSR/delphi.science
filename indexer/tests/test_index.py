@@ -95,13 +95,20 @@ class Detect(unittest.TestCase):
     def test_arxiv_entry_includes_publication_metadata(self) -> None:
         feed = S.ET.fromstring("""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
           <entry><id>https://arxiv.org/abs/1706.03762v7</id><title>Attention Is All You Need</title>
-            <published>2017-06-12T00:00:00Z</published><updated>2023-08-02T00:00:00Z</updated>
+            <published>2017-06-12T17:57:34Z</published><updated>2023-08-02T00:00:00Z</updated>
             <arxiv:doi>10.48550/arXiv.1706.03762</arxiv:doi>
             <arxiv:journal_ref>Advances in Neural Information Processing Systems 30 (2017)</arxiv:journal_ref>
           </entry></feed>""")
         entry = S.ArXiv()._entry(feed.find("a:entry", S.ArXiv.NS))
         self.assertEqual(entry["doi"], "10.48550/arXiv.1706.03762")
         self.assertEqual(entry["journal_ref"], "Advances in Neural Information Processing Systems 30 (2017)")
+        self.assertEqual((entry["published"], entry["published_at"]), ("2017-06-12", "2017-06-12T17:57:34Z"))
+
+    def test_iso_time_keeps_only_times_with_a_zone(self) -> None:
+        self.assertEqual(S.iso_time("2026-12-21T00:08:45.294Z"), "2026-12-21T00:08:45Z")
+        self.assertEqual(S.iso_time("2026-12-21T01:08:45+02:00"), "2026-12-20T23:08:45Z")
+        for text in ("2026-12-21 00:00:53", "2026-12-21", "", None):
+            self.assertIsNone(S.iso_time(text))
 
     def test_blocked_venues_are_rejected(self) -> None:
         for url in [

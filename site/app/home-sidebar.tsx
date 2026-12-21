@@ -16,14 +16,14 @@ const PRIMARY_SOURCES = new Set([
 ]);
 
 const VIEWS: { label: string; href: string; match?: string[] }[] = [
-	{ label: 'AI declarations', href: '/?q=is%3Aai-declared', match: ['is:ai-declared', 'is:ai-acknowledged'] },
-	{ label: 'No AI declared', href: '/?q=is%3Ano-ai-declared', match: ['is:no-ai-declared'] },
-	{ label: 'Multi-lab AI papers', href: '/?q=is%3Amulti-model', match: ['is:multi-model'] },
-	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
-	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
-	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
-	{ label: 'Experimental realizations', href: '/?q=is%3Aexperimental', match: ['is:experimental'] },
 	{ label: 'Debated', href: '/?q=is%3Adebated', match: ['is:debated', 'is:challenged', 'is:disputed'] },
+	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
+	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
+	{ label: 'Experimental realizations', href: '/?q=is%3Aexperimental', match: ['is:experimental'] },
+	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
+	{ label: 'Multi-lab AI papers', href: '/?q=is%3Amulti-model', match: ['is:multi-model'] },
+	{ label: 'No AI declared', href: '/?q=is%3Ano-ai-declared', match: ['is:no-ai-declared'] },
+	{ label: 'AI declarations', href: '/?q=is%3Aai-declared', match: ['is:ai-declared', 'is:ai-acknowledged'] },
 ];
 
 /** Human-readable label for a single active sidebar filter, or empty string for bare/complex queries. */
@@ -135,6 +135,19 @@ export function HomeSidebarContent({
 				</ul>
 			</section>
 
+			<section className="sidebar-section" aria-label="Views">
+				<h2 className="sidebar-heading">Views</h2>
+				<ul className="sidebar-list">
+					{VIEWS.map((v) => (
+						<li key={v.label}>
+							<a href={v.href} aria-current={v.match?.includes(active) ? 'page' : undefined}>
+								<span>{v.label}</span>
+							</a>
+						</li>
+					))}
+				</ul>
+			</section>
+
 			<section className="sidebar-section" aria-label="Sources">
 				<div className="sidebar-heading-row">
 					<h2 className="sidebar-heading">Sources</h2>
@@ -204,22 +217,6 @@ export function HomeSidebarContent({
 					)}
 				</section>
 			)}
-
-			<section className="sidebar-section" aria-label="Views">
-				<div className="sidebar-heading-row">
-					<h2 className="sidebar-heading">Views</h2>
-					<a className="sidebar-edit" href="/problems">Open problems</a>
-				</div>
-				<ul className="sidebar-list">
-					{VIEWS.map((v) => (
-						<li key={v.label}>
-							<a href={v.href} aria-current={v.match?.includes(active) ? 'page' : undefined}>
-								<span>{v.label}</span>
-							</a>
-						</li>
-					))}
-				</ul>
-			</section>
 
 			{signedIn && (
 				<section className="sidebar-section" aria-label="Saved queries">

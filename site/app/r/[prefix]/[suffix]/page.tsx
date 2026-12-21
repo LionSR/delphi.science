@@ -14,12 +14,13 @@ import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
+import { date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
+import { subjectLabel } from '#lib/records/taxonomy.ts';
 import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
 import { MonthBars } from '#app/activity/month-bars.tsx';
-import { yearEnding } from '#app/activity/months.ts';
+import { recentMonths } from '#app/activity/months.ts';
 import { Icon } from '#app/glyph.tsx';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { SharedFiles } from '#app/shared-files.tsx';
@@ -27,8 +28,9 @@ import { RecordAiModels } from '#app/ai-model-logos.tsx';
 import { RecordRepositories } from '#app/record-repositories.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
-import { RecordCitationsSection, RecordProposals } from '#app/record-citations.tsx';
-import { disputes, RecordDiscussion, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
+import { citingAnchor, isRepository, RecordCitationsSection, RecordProposals, sourceOf } from '#app/record-citations.tsx';
+import { RecordTimeline } from '#app/record-timeline.tsx';
+import { disputes, RecordComments, RecordResponses, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
 import { RecordImplementedSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
@@ -108,19 +110,24 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const tag = source(r.source);
 	const summary = problem?.statement || r.summary;
 	const stars = Number(r.stars ?? 0);
-	// The year's citations, drawn beside the count.
-	const months = yearEnding(new Date().toISOString().slice(0, 7));
+	// Recent citations, drawn beside the count.
+	const months = recentMonths();
 	const monthly: Record<string, number> = {};
 	for (const [day, n] of Object.entries(citData.independentByDay)) monthly[day.slice(0, 7)] = (monthly[day.slice(0, 7)] ?? 0) + n;
 	const anchors = responseAnchors(links);
 	const questioned = links.filter(disputes);
+	// A response that is also a citing work shows once, as a response. A work can cite in several ways; it is one event.
+	const answered = new Set(links.flatMap((l) => (l.record ? [l.record] : [])));
+	const citing = [...new Map(citData.citedBy.filter((c) => c.eligible && !(c.citing_id && answered.has(c.citing_id))).map((c) => [c.citing_key, c])).values()];
+	const citingEvents = (code: boolean) => citing.filter((c) => isRepository(sourceOf(c)) === code)
+		.map((c) => ({ date: c.cited_at ? String(c.cited_at) : null, title: c.title || c.citing_key, anchor: citingAnchor(c) }));
 	const silentVoters = voters.filter((v) => !v.note);
 	const contents = ([
 		['#reproductions', 'Verification', reproductions.length],
 		['#discussed', 'Responses', links.length],
-		['#comments', 'Comments and reviews', thread.length],
 		['#citations', 'Cited by', citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0)],
 		['#references', 'References', Math.max(citData.totalExtractedRefs, citData.totalCites)],
+		['#comments', 'Comments and reviews', thread.length],
 	] as [string, string, number][]).filter(([, , n]) => n > 0);
 	return (
 		<article className="record-page">
@@ -132,9 +139,9 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				<header className="record-head">
 					<h1>{tex(r.title)}</h1>
 					<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={byline} record={r} />
-					{r.journal_ref ? <p className="dateline">{tex(r.journal_ref)}</p> : null}
+					{r.published || r.journal_ref ? <p className="dateline">{r.published ? <time dateTime={String(r.published_at ?? r.published)}>{r.source === 'arxiv' ? 'Submitted' : 'Published'} {publishedWhen(r)}</time> : null}{r.published && r.journal_ref ? ', ' : ''}{r.journal_ref ? tex(r.journal_ref) : null}</p> : null}
 				</header>
-				{summary ? <p className="abstract">{tex(summary)}</p> : null}
+				{summary ? <p className="abstract">{!problem && <strong>Abstract: </strong>}{tex(summary)}</p> : null}
 				<p className="read-links">
 					{from && <a href={from.href} rel="external" title={from.href}>Read at {from.host}<Icon name="out" /></a>}
 					{r.pdf && r.pdf !== from?.href ? <a href={String(r.pdf)}>PDF</a> : null}
@@ -155,7 +162,6 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 
 			<aside className="record-aside" aria-label="About this work">
 				<dl>
-					{r.published ? <div><dt>Published</dt><dd><time dateTime={String(r.published)}>{date(r.published)}</time></dd></div> : null}
 					{/* A row whose badges are all absent is hidden in CSS. */}
 					<div>
 						<dt>{r.category === 'library' || r.category === 'dataset' ? 'Type and status' : 'Status'}</dt>
@@ -168,7 +174,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						/></dd>
 					</div>
 					{questioned.length > 0 && <div><dt>Questioned by</dt><dd className="names">{questioned.slice(0, 3).map((l) => <a key={l.url} href={`#${anchors.get(l)}`}>{l.author || l.site || 'a response'}</a>)}{questioned.length > 3 && <a href="#discussed">{questioned.length - 3} more</a>}</dd></div>}
-					{r.subject ? <div><dt>Subject</dt><dd><a href={`/?q=${encodeURIComponent(`cat:${String(r.subject)}`)}`}>{String(r.subject)}</a></dd></div> : null}
+					{r.subject ? <div><dt>Subject</dt><dd><a href={`/?q=${encodeURIComponent(`cat:${String(r.subject)}`)}`}>{subjectLabel(String(r.subject))}</a></dd></div> : null}
 					{/* The source filters the index; it is not a link to the paper. */}
 					<div><dt>Source</dt><dd><a href={tag.href} title={tag.title}>{tag.name}</a></dd></div>
 					{r.doi ? <div><dt>DOI</dt><dd><a href={identifierUrl(String(r.doi))} rel="external">{String(r.doi)}</a></dd></div> : null}
@@ -188,6 +194,14 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			</aside>
 
 			<div className="record-body">
+				<RecordTimeline
+					responses={links.map((l) => ({ date: l.date, stance: l.stance, title: l.title, who: l.author || l.site, anchor: anchors.get(l)! }))}
+					papers={citingEvents(false)}
+					code={citingEvents(true)}
+					published={r.published ? String(r.published) : null}
+					until={new Date().toISOString().slice(0, 10)}
+					note={citData.totalCitedBy > citData.citedBy.length ? `Shows ${citData.citedBy.length} of ${citData.totalCitedBy.toLocaleString('en')} citing works.` : undefined}
+				/>
 				<RecordProblem
 					recordSource={String(r.source)}
 					problem={problem}
@@ -212,10 +226,11 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				<RecordMissionSection id={id} record={r} libRepros={missionLibRepros} missionTopics={missionTopics} />
 				<RecordImplementedSection implementations={implementedTargets} />
 				<RecordReproductionsSection reproductions={reproductions} openTasks={paperTasks} />
-				<RecordAiModels record={r} />
+				{/* In order of what a reader needs: outside responses, then works that build on it, then the thread here. */}
+				<RecordResponses links={links} />
 
-				{/* What people wrote about the work comes before the lists of works that link to it. */}
-				<RecordDiscussion id={id} back={back} owner={owner} thread={thread} fresh={fresh} names={names} links={links} published={r.published ? String(r.published) : null}>
+				<RecordCitationsSection id={id} back={back} citData={citData} sort={csort} quoted={new Set(links.flatMap((l) => (l.record && l.text ? [l.record] : [])))} />
+				<RecordComments id={id} back={back} owner={owner} thread={thread} fresh={fresh} names={names}>
 					{voters.some((v) => v.note) && (
 						<ul className="voters">
 							{voters.filter((v) => v.note).map((v) => (
@@ -229,9 +244,8 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 							))}
 						</ul>
 					)}
-				</RecordDiscussion>
-
-				<RecordCitationsSection id={id} back={back} citData={citData} sort={csort} quoted={new Set(links.flatMap((l) => (l.record && l.text ? [l.record] : [])))} />
+				</RecordComments>
+				<RecordAiModels record={r} />
 				<RecordRepositories repositories={repositories} />
 				<SharedFiles artifacts={shared} />
 

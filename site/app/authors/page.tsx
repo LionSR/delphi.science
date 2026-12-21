@@ -8,7 +8,7 @@ import { source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorControls } from './author-controls.tsx';
 import { n, one } from './profile-parts.tsx';
-import { monthLabel, yearEnding } from '../activity/months.ts';
+import { monthLabel, recentMonths } from '../activity/months.ts';
 import { hasComparison, MonthBars } from '../activity/month-bars.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from './scope-labels.ts';
 import styles from './directory.module.css';
@@ -70,7 +70,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 		limit: PAGE_SIZE,
 	});
 	const activeTag = activeSource ? source(activeSource) : null;
-	const months = yearEnding(new Date().toISOString().slice(0, 7));
+	const months = recentMonths();
 	const history = shown.some((person) => hasComparison(months, person.monthly));
 
 	return (
@@ -107,7 +107,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 							</>
 						)}
 					</p>
-					{history && <span title="Monthly AI citations on each author’s own scale, ending this month">12 months</span>}
+					{history && <span title="Monthly AI citations on each author’s own scale, ending this month">6 months</span>}
 					{shown.length > 0 &&
 						metrics.map(([key, label]) => (
 							<span className={styles.column} key={key} aria-hidden="true">

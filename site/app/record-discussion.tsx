@@ -5,13 +5,12 @@ import { FoldList } from '#app/fold-list.tsx';
 import { OwnerEdit } from '#app/owner-edit.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { PostText } from '#app/post-text.tsx';
-import { RecordTimeline } from '#app/record-timeline.tsx';
 import { claims, Stance } from '#app/stance.tsx';
 import type { PublicName } from '#lib/accounts/people.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { NewInThread, NewMark } from '#lib/feed-view.ts';
 import type { Post } from '#lib/posts/comments.ts';
-import { date, excerpt, recordPath, tex } from '#lib/view.ts';
+import { date, excerpt, recordPath, STANCES, tex } from '#lib/view.ts';
 
 export type DiscussionLink = {
 	kind: string;
@@ -37,100 +36,93 @@ const bySubstance = (links: DiscussionLink[]) => {
 /** The page anchor of each response, by its place in the record. */
 export const responseAnchors = (links: DiscussionLink[]) => new Map(links.map((l, i) => [l, `response-${i + 1}`]));
 
-export async function RecordDiscussion({
-	id,
-	back,
-	owner,
-	thread,
-	fresh,
-	names,
-	links,
-	published,
-	children,
-}: {
+/** How many responses make each kind of claim. */
+function StanceCounts({ links }: { links: DiscussionLink[] }) {
+	const counts = Object.keys(STANCES).filter(claims).map((s) => [s, links.filter((l) => l.stance === s).length] as const).filter(([, n]) => n > 0);
+	return counts.length > 0 ? <p className="meta stance-counts">{counts.map(([s, n]) => <Stance key={s} stance={s} n={n} />)}</p> : null;
+}
+
+/** What others wrote about the work elsewhere. */
+export function RecordResponses({ links }: { links: DiscussionLink[] }) {
+	if (!links.length) return null;
+	const articles = bySubstance(links.filter((l) => l.kind !== 'x'));
+	const posts = bySubstance(links.filter((l) => l.kind === 'x'));
+	const anchor = responseAnchors(links);
+	return (
+		<section id="discussed" className="record-section">
+			<h2>Responses</h2>
+			<StanceCounts links={links} />
+			<FoldList
+				className="works"
+				first={8}
+				more={(n) => `Show ${n} more responses`}
+				items={articles.map((l) => (
+					<li key={l.url} id={anchor.get(l)}>
+						<a className="work-title" href={l.record ? recordPath(l.record) : l.url} rel={l.record ? undefined : 'external'}>{tex(l.title || l.url)}</a>
+						<p className="meta">
+							<Stance stance={l.stance} />
+							{l.author ? <span>{l.author}</span> : null}
+							<span>{l.site ? <a href={l.url} rel="external">{l.site}</a> : null}{l.site && l.date ? ', ' : ''}{date(l.date)}</span>
+						</p>
+						{l.text ? <p className="excerpt">{excerpt(l.text)}</p> : null}
+					</li>
+				))}
+			/>
+			{posts.length > 0 && (
+				<>
+					{articles.length > 0 && <h3>Posts on X</h3>}
+					{posts.map((l) => (
+						<div key={l.url} id={anchor.get(l)}>
+							{claims(l.stance) ? <p className="meta"><Stance stance={l.stance} /></p> : null}
+							{/* widgets.js turns this into an embedded post; without it only author and date show. */}
+							<blockquote className="twitter-tweet" data-dnt="true">
+								{l.author} (@{l.handle}), <a href={l.url}>{date(l.date) || 'Post on X'}</a>
+							</blockquote>
+						</div>
+					))}
+					<Script src="https://platform.twitter.com/widgets.js" strategy="lazyOnload" />
+				</>
+			)}
+		</section>
+	);
+}
+
+/** Comments and reviews written here. */
+export async function RecordComments({ id, back, owner, thread, fresh, names, children }: {
 	id: string;
 	back: string;
 	owner: string;
 	thread: Post[];
 	fresh: Set<number>;
 	names: Map<string, PublicName>;
-	links: DiscussionLink[];
-	published?: string | null;
 	/** Shown above the comments: the notes people left with their votes. */
 	children?: ReactNode;
 }) {
 	// Most records have no posts. Load the server-side Markdown and SVG renderer only for a thread.
 	const Markdown = thread.length ? (await import('#lib/posts/markdown.ts')).Markdown : null;
-	const articles = bySubstance(links.filter((l) => l.kind !== 'x'));
-	const posts = bySubstance(links.filter((l) => l.kind === 'x'));
-	const anchor = responseAnchors(links);
 	return (
-		<>
-			{links.length > 0 && (
-				<section id="discussed" className="record-section">
-					<h2>Responses</h2>
-					<RecordTimeline
-						responses={links.map((l) => ({ ...l, anchor: anchor.get(l)! }))}
-						published={published}
-						until={new Date().toISOString().slice(0, 10)}
-					/>
-					<FoldList
-						className="works"
-						first={8}
-						more={(n) => `Show ${n} more responses`}
-						items={articles.map((l) => (
-							<li key={l.url} id={anchor.get(l)}>
-								<a className="work-title" href={l.record ? recordPath(l.record) : l.url} rel={l.record ? undefined : 'external'}>{tex(l.title || l.url)}</a>
-								<p className="meta">
-									<Stance stance={l.stance} />
-									{l.author ? <span>{l.author}</span> : null}
-									<span>{l.site ? <a href={l.url} rel="external">{l.site}</a> : null}{l.site && l.date ? ', ' : ''}{date(l.date)}</span>
-								</p>
-								{l.text ? <p className="excerpt">{excerpt(l.text)}</p> : null}
-							</li>
-						))}
-					/>
-					{posts.length > 0 && (
-						<>
-							{articles.length > 0 && <h3>Posts on X</h3>}
-							{posts.map((l) => (
-								<div key={l.url} id={anchor.get(l)}>
-									{claims(l.stance) ? <p className="meta"><Stance stance={l.stance} /></p> : null}
-									{/* widgets.js turns this into an embedded post; without it only author and date show. */}
-									<blockquote className="twitter-tweet" data-dnt="true">
-										{l.author} (@{l.handle}), <a href={l.url}>{date(l.date) || 'Post on X'}</a>
-									</blockquote>
-								</div>
-							))}
-							<Script src="https://platform.twitter.com/widgets.js" strategy="lazyOnload" />
-						</>
-					)}
-				</section>
-			)}
+		<section id="comments" className="record-section">
+			<h2>Comments and reviews</h2>
+			{children}
+			{thread.length === 0 && !children && <p className="count">No comments yet.</p>}
+			<NewInThread ids={fresh} order={thread.map((c) => c.id)} />
+			{Markdown && thread.map((c) => (
+				<div key={c.id} id={`p${c.id}`} className={c.parent ? 'comment reply' : 'comment'}>
+					<p className="meta">
+						<span><PublicAuthor voter={c.voter} agent={c.agent} who={names.get(c.voter)} /></span>
+						<time dateTime={c.at}>{date(c.at)}</time>
+						<NewMark show={fresh.has(c.id)} />
+						{c.review && <span className="pill accent">review</span>}
+						{c.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
+						<PostText thread={back} id={c.id} />
+					</p>
+					<Markdown text={c.body} postId={c.id} />
+					<OwnerEdit post={c} owner={owner} />
+				</div>
+			))}
 
-			<section id="comments" className="record-section">
-				<h2>Comments and reviews</h2>
-				{children}
-				{thread.length === 0 && !children && <p className="count">No comments yet.</p>}
-				<NewInThread ids={fresh} order={thread.map((c) => c.id)} />
-				{Markdown && thread.map((c) => (
-					<div key={c.id} id={`p${c.id}`} className={c.parent ? 'comment reply' : 'comment'}>
-						<p className="meta">
-							<span><PublicAuthor voter={c.voter} agent={c.agent} who={names.get(c.voter)} /></span>
-							<time dateTime={c.at}>{date(c.at)}</time>
-							<NewMark show={fresh.has(c.id)} />
-							{c.review && <span className="pill accent">review</span>}
-							{c.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
-							<PostText thread={back} id={c.id} />
-						</p>
-						<Markdown text={c.body} postId={c.id} />
-						<OwnerEdit post={c} owner={owner} />
-					</div>
-				))}
-
-				<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
-					placeholder="Comment or review this work. Mention other papers or repos by ID (e.g. arxiv/2406.01234)." />
-			</section>
-		</>
+			<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
+				placeholder="Comment or review this work. Mention other papers or repos by ID (e.g. arxiv/2406.01234)." />
+		</section>
 	);
 }

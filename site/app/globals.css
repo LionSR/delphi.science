@@ -144,12 +144,9 @@ main > header a.nav-cta:hover { color: var(--accent); text-decoration: underline
 
 .welcome { display: flex; align-items: center; gap: 1.5rem; margin: 1rem 0 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--rule); }
 .welcome > div { min-width: 0; }
-.hero { width: 175px; max-width: 100%; height: auto; flex: none; }
+.hero { width: 120px; max-width: 100%; height: auto; flex: none; }
 .hero-title { margin: 0 0 0.25rem; font-size: var(--h2); line-height: 1.25; color: var(--ink); }
 .intro { margin: 0; font-size: var(--small); color: var(--muted); line-height: 1.48; }
-.welcome nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-top: 0.5rem; font-size: var(--small); }
-.welcome nav a { text-decoration: none; }
-.welcome nav a:hover { text-decoration: underline; }
 
 footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 1.5rem; margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: var(--small); color: var(--muted); }
 footer .footer-group { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
@@ -275,6 +272,7 @@ li.item :is(.authors, .meta) a:hover { color: var(--accent); text-decoration: un
 /* Votes & citation metrics */
 .vote { display: inline-flex; gap: 0.75rem; margin: 0; }
 .item-metrics { float: right; display: inline-flex; align-items: baseline; gap: 1rem; margin: 0.15rem 0 0.25rem 1rem; }
+.item-metrics .month-bars { align-self: center; margin-inline-end: -0.5rem; }
 .item-metrics .vote { float: none; margin: 0; }
 li.item .vote { float: right; margin: 0 0 0.25rem 0.75rem; }
 .vote button, .cite-metric, .star-metric { font-size: var(--small); line-height: 1.45; font-variant-numeric: tabular-nums; }
@@ -316,7 +314,9 @@ li.item .vote { float: right; margin: 0 0 0.25rem 0.75rem; }
 .record-contents { margin: 0.25rem 0 1rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
 .record-contents ul { list-style: none; margin: 0.25rem 0 0; padding: 0; }
 .record-contents li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.12rem 0; }
-.record-contents .month-bars { width: 3rem; margin-inline-start: auto; align-self: center; }
+.month-bars.short { width: 1.5rem; }
+.welcome .intro { max-width: none; }
+.record-contents .month-bars { width: 1.5rem; margin-inline-start: auto; align-self: center; }
 .record-contents li span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .record-body > .meta:first-child { margin-top: 1.5rem; }
 .record-section { margin-top: 3rem; }
@@ -582,11 +582,14 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 }
 @media (max-width: 640px) {
 	.feature-grid, .profile-edit-grid { grid-template-columns: 1fr; }
-	.item-metrics { float: none; display: flex; flex-wrap: wrap; margin: 0 0 0.5rem; }
+	li.item:has(> .item-metrics) { display: flex; flex-direction: column; align-items: flex-start; }
+	.item-metrics { float: none; display: flex; flex-wrap: wrap; order: 1; margin: 0.5rem 0 0; }
+	.timeline-lane { grid-template-columns: 6rem minmax(0, 1fr); }
+	.timeline-axis { margin-inline-start: 6rem; }
 	main > header .nav-actions, main > header .nav-account { border-inline-start: 0; padding-inline-start: 0; }
 	footer { grid-template-columns: 1fr; gap: 1rem; }
 	.welcome { flex-direction: column; align-items: flex-start; gap: 0.75rem; margin: 1rem 0 1rem; padding-bottom: 1rem; }
-	.hero { width: 150px; }
+	.hero { display: none; }
 	.versions summary { grid-template-columns: 1fr 1fr; }
 	.versions summary > :first-child { grid-column: 1 / -1; }
 	.author-controls { grid-template-columns: 1fr; }
@@ -811,18 +814,25 @@ table.co-matrix td.is-pair a:hover { outline: 2px solid var(--accent); outline-o
 
 /* Responses over time: a dot for each, on the day it appeared. */
 .stance-counts { margin: 0.25rem 0 0; }
-.timeline { margin: 1rem 0 1.5rem; }
+.timeline { margin: 2rem 0 0; }
+.timeline-lane { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: end; padding-top: 0.75rem; }
+.timeline-lane > a { font-size: var(--small); line-height: 1; color: var(--ink); text-decoration: none; }
+.timeline-lane > a:hover { text-decoration: underline; }
+.timeline-lane > a span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .timeline-plot { position: relative; border-bottom: 1px solid var(--rule); }
 .timeline-plot a { position: absolute; width: 0.55rem; height: 0.55rem; margin-inline-start: -0.275rem; border-radius: 50%; background: var(--subtle); opacity: 0.5; }
 .timeline-plot a:is(.supports, .disputes, :hover, :focus-visible) { opacity: 1; }
 .timeline-plot .supports { background: var(--accent); }
 .timeline-plot .disputes { background: var(--warn); }
-.timeline-axis { display: flex; justify-content: space-between; margin: 0.25rem 0 0; font-size: var(--tiny); color: var(--muted); }
+.timeline-lane:has(.timeline-note) { padding-top: 2rem; }
+.timeline-note { position: absolute; bottom: 0; top: -1.4rem; padding-inline-start: 0.35rem; border-inline-start: 1px solid; background: none; font-size: var(--tiny); line-height: 1; white-space: nowrap; pointer-events: none; }
+.timeline-note[data-end] { padding-inline: 0 0.35rem; border-inline: 0 solid; border-inline-end-width: 1px; }
+.timeline-plot .timeline-note { background: none; color: var(--accent); }
+.timeline-plot .timeline-note.disputes { color: var(--warn); }
+.timeline-axis .tick { position: absolute; transform: translateX(-50%); }
+.timeline-axis .tick::before { content: ''; position: absolute; left: 50%; top: -0.25rem; height: 0.25rem; border-left: 1px solid var(--subtle); }
+.timeline-axis { position: relative; display: flex; justify-content: space-between; margin: 0.25rem 0 0 7rem; font-size: var(--tiny); color: var(--muted); }
 .works li:target { background: var(--surface); }
 
-.latest { margin: 1.5rem 0 2rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--rule); }
-.latest h2 { margin: 0; }
-.latest-work { margin: 0; font-size: var(--small); }
-.latest-work a { color: var(--ink); text-decoration-color: var(--rule); }
 .record-aside .names a { display: block; }
 .record-aside .names a + a { margin-top: 0.25rem; }

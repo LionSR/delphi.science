@@ -180,6 +180,15 @@ def iso_date(text: str | None) -> str:
     return f"{m[1]}-{m[2]}-{m[3]}" if m else ""
 
 
+def iso_time(text: str | None) -> str | None:
+    """A timestamp with an explicit zone as YYYY-MM-DDTHH:MM:SSZ in UTC, else None: a time in an unknown zone is not kept."""
+    try:
+        at = dt.datetime.fromisoformat((text or "").strip())
+    except ValueError:
+        return None
+    return at.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if at.tzinfo else None
+
+
 class MetaParser(HTMLParser):
     """Collects <meta name|property=… content=…> (repeated names become lists), <title>, and the first
     <h1> and <p>, for pages that carry no metadata at all."""

@@ -16,7 +16,7 @@ import { FoldList } from './fold-list.tsx';
 type Citing = IncomingCitation | OutgoingCitation;
 
 /** Repositories are listed apart from papers: a reader looking for literature should not have to sort through them. */
-const isRepository = (sourceKey: string) => sourceKey === 'github' || sourceKey === 'lean';
+export const isRepository = (sourceKey: string) => sourceKey === 'github' || sourceKey === 'lean';
 
 /** One work as a bibliography entry: title, then authors, source, date and what it does with the cited work. */
 function CitationRow({ c, quoted }: { c: Citing; quoted?: Set<string> }) {
@@ -34,7 +34,7 @@ function CitationRow({ c, quoted }: { c: Citing; quoted?: Set<string> }) {
 	const stars = incoming ? c.citing_stars : c.stars;
 	const when = incoming ? c.cited_at : c.published;
 	return (
-		<li>
+		<li id={incoming ? citingAnchor(c) : undefined}>
 			<a className="work-title" href={href} rel={id ? undefined : 'external'} title={provenance}>{tex(title)}</a>
 			<p className="meta">
 				{by ? <span>{by}</span> : null}
@@ -52,7 +52,10 @@ function CitationRow({ c, quoted }: { c: Citing; quoted?: Set<string> }) {
 	);
 }
 
-const sourceOf = (c: IncomingCitation) => c.citing_source || c.citing_key.split('/')[0];
+export const sourceOf = (c: IncomingCitation) => c.citing_source || c.citing_key.split('/')[0];
+
+/** The page anchor of a citing work. */
+export const citingAnchor = (c: IncomingCitation) => `cite-${encodeURIComponent(c.citing_key).replaceAll('%', '_')}`;
 
 /** What a citing work does with this one, where it does more than cite it. */
 const RELATION_TEXT: Record<string, string> = {

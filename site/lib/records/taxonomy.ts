@@ -10,6 +10,12 @@ export const divisionOf = (c: string) =>
 /** Whether a code is one the taxonomy names. */
 export const isNamedSubject = (c: string) => c in taxonomy.names;
 
+/** A subject as arXiv writes it: "Number Theory (math.NT)". */
+export const subjectLabel = (c: string) => {
+	const name = (taxonomy.names as Record<string, string>)[c];
+	return name ? `${name} (${c})` : c;
+};
+
 /** Whether a string looks like a subject code and is one the taxonomy knows, by name or by division. */
 export const isSubjectCode = (c: string) => /^[a-z]+(?:-[a-z]+)?(?:\.[A-Za-z-]+)?$/.test(c) && (isNamedSubject(c) || divisionOf(c) !== 'other');
 

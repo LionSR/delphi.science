@@ -45,14 +45,13 @@ function Threshold({ score, scope, name }: { score: ImpactCounts; scope: Scope; 
 			<ol aria-label="Ranked works and their AI citations">
 				{works.map(({ id, n: citations }, i) => (
 					<li key={id}>
-						<a
-							href={recordPath(id) + (citations ? '#citations' : '')}
-							data-next={i === h || undefined}
-							title={id}
-							aria-label={`Rank ${i + 1}, ${id}, ${count(citations, 'AI citation')}`}
-						>
+						<a href={recordPath(id) + (citations ? '#citations' : '')} data-next={i === h || undefined} title={id}>
+							<span className="sr-only">Rank </span>
 							<span>{i + 1}</span>
 							<strong>{n(citations)}</strong>
+							<span className="sr-only">
+								{citations === 1 ? 'AI citation' : 'AI citations'} · {id}
+							</span>
 						</a>
 					</li>
 				))}

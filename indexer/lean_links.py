@@ -420,7 +420,7 @@ def db_evidence(c: Any, since: dt.date | None = None, *, check_yaml: bool = True
           CASE WHEN jsonb_typeof(p.record->'formalized_by') = 'array' THEN p.record->'formalized_by' ELSE '[]'::jsonb END
         ) b
         JOIN open_index.records comp ON comp.id = b->>'id'
-        WHERE p.source = ANY(%s) AND NOT p.gone AND p.id <> ALL(%s)
+        WHERE p.source = ANY(%s) AND NOT p.gone AND p.id <> ALL(%s) AND p.record ? 'formalized_by'
           AND NOT comp.gone AND comp.source IN ('palomar', 'github', 'lean')
         """,
         [list(PAPER_SOURCES), list(SKIP_TARGET_IDS)],

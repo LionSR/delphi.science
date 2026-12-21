@@ -402,7 +402,7 @@ def promote_arxiv_targets(
                    CASE WHEN jsonb_typeof(r.record->'same_as') = 'array'
                      THEN r.record->'same_as' ELSE '[]'::jsonb END
                  ) AS elem
-            WHERE NOT r.gone AND elem = ANY(%s)
+            WHERE NOT r.gone AND r.record ? 'same_as' AND elem = ANY(%s)
             """,
             [candidate_rids],
         ).fetchall()
@@ -525,7 +525,7 @@ def _resolve_arxiv_targets(
                    CASE WHEN jsonb_typeof(r.record->'same_as') = 'array'
                      THEN r.record->'same_as' ELSE '[]'::jsonb END
                  ) AS elem
-            WHERE NOT r.gone AND elem = ANY(%s)
+            WHERE NOT r.gone AND r.record ? 'same_as' AND elem = ANY(%s)
             """,
             [target_rids],
         ).fetchall():
@@ -840,7 +840,7 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
                    CASE WHEN jsonb_typeof(r.record->'same_as') = 'array'
                      THEN r.record->'same_as' ELSE '[]'::jsonb END
                  ) AS elem
-            WHERE NOT r.gone
+            WHERE NOT r.gone AND r.record ? 'same_as'
             """
         ).fetchall()
     }

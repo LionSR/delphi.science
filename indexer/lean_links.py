@@ -51,7 +51,8 @@ ARXIV_PAGE = 500
 # A Lean mention strong enough to stand on its own (bare "lean" is also an ordinary English word).
 STRONG_LEAN_RE = re.compile(
     r"\blean\s?4\b|\bmathlib4?\b|\blean\s+(?:formali[sz]ation|formali[sz]ed|proof|proofs|code|project|"
-    r"repository|development|verification|verified|files?|sources?|library|certificates?|encodings?)\b|"
+    r"repository|development|verification|verified|files?|sources?|library|certificates?|encodings?|checks?|"
+    r"companion|illustration|ancillary)\b|\blean\s*/\s*coq\s+formal\s+checks\b|"
     r"\b(?:formali[sz]ed|formali[sz]ation|verified|checked|proved|proven)\s+(?:\w+\s+){0,3}in\s+lean\b|"
     r"\blean\s+(?:theorem\s+)?prover\b",
     re.I,
@@ -60,10 +61,12 @@ DECLARED_LEAN_RE = re.compile(
     r"\blean\s?4?\s+(?:formali[sz]ation|verification|proofs?|sources?|files?|certificates?|encodings?|checks)\b|"
     r"\b(?:formali[sz]ed|formali[sz]ation|verified|checked|proved|proven)\s+(?:\w+\s+){0,3}in\s+lean\b|"
     r"\bwe\s+(?:\w+\s+){0,3}formali[sz]\w*\s+(?:\w+\s+){0,3}in\s+lean\b|"
-    r"\bmachine[- ]checked\s+(?:\w+\s+){0,3}in\s+lean\b",
+    r"\bmachine[- ]check(?:ed|s|ing)?\s+(?:\w+\s+){0,3}in\s+lean\b|"
+    r"\b(?:full\s+)?generated\s+lean\s+code\b",
     re.I,
 )
 ANY_LEAN_RE = re.compile(r"\blean\b|\bmathlib\b", re.I)
+FORMALIZATION_CONTEXT_RE = re.compile(r"\bformali[sz](?:ation|ed)\b", re.I)
 REPO_URL_RE = re.compile(
     r"(?:https?://)?(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)/"
     r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)((?:/(?:-/)?(?:tree|blob|pull|commit|commits)/[^\s,;)\]}>\"']+)?)",
@@ -105,7 +108,7 @@ def extract_artifacts(text: str, arxiv_id: str = "", *, context: str = "") -> li
     """
     text = str(text or "")
     context = str(context or text)
-    if not ANY_LEAN_RE.search(context):
+    if not ANY_LEAN_RE.search(context) and not FORMALIZATION_CONTEXT_RE.search(context):
         return []
     strong = bool(STRONG_LEAN_RE.search(context))
     declared = bool(DECLARED_LEAN_RE.search(context))
@@ -147,8 +150,8 @@ def extract_artifacts(text: str, arxiv_id: str = "", *, context: str = "") -> li
 
 
 def arxiv_query(since: dt.date, until: dt.date) -> str:
-    """arXiv API search query for papers whose comment, title, or abstract mentions Lean or Mathlib."""
-    fields = "co:lean OR co:mathlib OR ti:lean OR abs:lean OR abs:mathlib"
+    """arXiv API search query for Lean mentions and formalization links whose repositories confirm Lean."""
+    fields = "co:lean OR co:mathlib OR co:formalization OR co:formalisation OR co:formalized OR co:formalised OR ti:lean OR ti:mathlib OR abs:lean OR abs:mathlib"
     return f"({fields}) AND submittedDate:[{since:%Y%m%d}0000 TO {until:%Y%m%d}2359]"
 
 

@@ -79,6 +79,11 @@ class ExtractArtifactsTest(unittest.TestCase):
         for text in (
             "Computational certificates and Lean certificate sources included as ancillary files",
             "Ancillary files include tiered JSONL benchmarks and Lean encodings",
+            "Rust and Lean ancillary files",
+            "Exact enumeration code, outputs and Lean companion in ancillary files",
+            "Finite-check code and a Lean illustration included as ancillary files",
+            "Ancillary files include reproducibility code and Lean/Coq formal checks",
+            "Finite frame core code, tables, manifests, and Lean checks are ancillary material",
         ):
             with self.subTest(text=text):
                 arts = L.extract_artifacts(text, "2610.24022")
@@ -87,6 +92,12 @@ class ExtractArtifactsTest(unittest.TestCase):
 
 
 class FeedAndEvidenceTest(unittest.TestCase):
+    def test_arxiv_query_covers_mathlib_titles_and_formalization_comments(self) -> None:
+        import datetime as dt
+
+        query = L.arxiv_query(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
+        for field in ("co:formalization", "co:formalisation", "co:formalized", "co:formalised", "ti:mathlib"):
+            self.assertIn(field, query)
     def test_parse_feed(self) -> None:
         total, rows = L.parse_arxiv_feed(FEED)
         self.assertEqual(total, 2)
@@ -127,16 +138,26 @@ class FeedAndEvidenceTest(unittest.TestCase):
         self.assertTrue(all(e["evidence"] == "arxiv-comment" for e in ev))
 
     def test_ancillary_link_can_be_in_abstract_with_lean_context_in_comment(self) -> None:
-        entries = [{
-            "id": "2612.09573",
-            "title": "Finite Bases",
-            "comment": "Additional Lean 4 files accompany this preprint",
-            "summary": "Source files are included as ancillary material.",
-        }]
+        entries = [
+            {
+                "id": "2612.09573",
+                "title": "Finite Bases",
+                "comment": "Additional Lean 4 files accompany this preprint",
+                "summary": "Source files are included as ancillary material.",
+            },
+            {
+                "id": "2601.06363",
+                "title": "The Replicator-Optimization Mechanism",
+                "comment": "Included in the source package is anc/technical-supplement_ROM.pdf",
+                "summary": "Lean checks mapped algebraic identities and scalar monotonicities.",
+            },
+        ]
         ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
-        self.assertEqual(len(ev), 1)
-        self.assertEqual(ev[0]["key"], "arxiv-anc:2612.09573")
-        self.assertEqual(ev[0]["evidence"], "arxiv-summary")
+        self.assertEqual({e["key"] for e in ev}, {"arxiv-anc:2612.09573", "arxiv-anc:2601.06363"})
+        self.assertEqual(
+            {e["target_id"]: e["evidence"] for e in ev},
+            {"arxiv/2612.09573": "arxiv-summary", "arxiv/2601.06363": "arxiv-comment"},
+        )
 
     def test_generic_lean_software_and_unrelated_ancillary_files_stay_filtered(self) -> None:
         entries = [
@@ -155,6 +176,57 @@ class FeedAndEvidenceTest(unittest.TestCase):
         ]
         ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
         self.assertEqual(ev, [])
+
+    def test_formalization_comment_can_be_confirmed_by_repository_language(self) -> None:
+        entries = [
+            {
+                "id": "2612.18084",
+                "comment": "For the accompanying formalization code, see https://github.com/FrontierX-Lab/brownian-winding-formalization",
+                "summary": "We prove almost sure convergence.",
+            },
+            {
+                "id": "2611.00485",
+                "comment": "A formalization is here: https://github.com/HamedMousaviMath/lean4-paper-On-Distribution-of-Prime-Squares-formalization/tree/main",
+                "summary": "We prove a result about prime squares.",
+            },
+            {
+                "id": "2604.01555",
+                "comment": "Fixed issues in https://github.com/google-deepmind/formal-papers-2026/blob/main/arxiv/2604.01555/README.md#formalization-notes",
+                "summary": "We certify quantum ground states.",
+            },
+            {
+                "id": "2605.20531",
+                "comment": "Code available at https://github.com/Slim205/pseudo-formalization",
+                "summary": "Pseudo-formal proofs are written in natural language.",
+            },
+        ]
+        langs = {
+            "FrontierX-Lab/brownian-winding-formalization": True,
+            "HamedMousaviMath/lean4-paper-On-Distribution-of-Prime-Squares-formalization": True,
+            "google-deepmind/formal-papers-2026": True,
+            "Slim205/pseudo-formalization": False,
+        }
+        ev = L.comment_evidence(entries, lean_check=lambda repo: langs[repo], workers=1)
+        self.assertEqual(
+            {e["target_id"] for e in ev},
+            {"arxiv/2612.18084", "arxiv/2611.00485", "arxiv/2604.01555"},
+        )
+
+    def test_machine_check_and_generated_code_declarations_survive_empty_language_stats(self) -> None:
+        entries = [
+            {
+                "id": "2604.25962",
+                "comment": "Code and proofs: https://github.com/BinRoot/b01t/tree/main/demos/rollout",
+                "summary": "We machine-check the main results in Lean 4.",
+            },
+            {
+                "id": "2602.17016",
+                "comment": "",
+                "summary": "The full generated Lean code is available at https://github.com/optsuite/ReasBook.git.",
+            },
+        ]
+        ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        self.assertEqual({e["target_id"] for e in ev}, {"arxiv/2604.25962", "arxiv/2602.17016"})
 
     def test_companion_relation_filter(self) -> None:
         tid = "arxiv/2612.00001"

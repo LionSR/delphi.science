@@ -513,6 +513,12 @@ def extract_urls(text: str | None) -> list[str]:
     return out
 
 
+NON_REPO_GH_OWNERS = frozenset({
+    "topics", "orgs", "users", "settings", "features", "marketplace", "sponsors", "apps",
+    "codespaces", "user-attachments", "notifications", "pulls", "issues", "explore", "login", "signup",
+})
+
+
 def norm_gh_repo(url_or_slug: str | None) -> str | None:
     """Extracts case-preserved 'owner/repo' from a GitHub URL or bare slug, filtering non-repo GitHub paths."""
     if not url_or_slug:
@@ -527,7 +533,7 @@ def norm_gh_repo(url_or_slug: str | None) -> str | None:
     if slug.lower().endswith(".git"):
         slug = slug[:-4]
     owner, name = slug.split("/", 1)
-    if owner.lower() in ("topics", "orgs", "users", "settings", "features", "marketplace", "sponsors", "apps"):
+    if owner.lower() in NON_REPO_GH_OWNERS:
         return None
     return f"{owner}/{name}"
 
@@ -537,7 +543,11 @@ def github_repo(url: str | None) -> str | None:
     if not url:
         return None
     m = GH_REPO_RE.search(url)
-    return m[1].lower() if m else None
+    if not m:
+        return None
+    slug = m[1].lower()
+    owner = slug.split("/", 1)[0]
+    return None if owner in NON_REPO_GH_OWNERS else slug
 
 
 def is_lean_infra(owner_repo: str) -> bool:

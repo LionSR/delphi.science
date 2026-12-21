@@ -554,6 +554,76 @@ class TestCitations(unittest.TestCase):
             })[0],
         )
 
+    def test_openai_math_lean_paths_and_non_repo_github_filters(self) -> None:
+        # Non-repo GitHub asset/system paths must never parse as github/ repositories
+        self.assertIsNone(C.CC.norm_gh_repo("https://github.com/codespaces/badge.svg"))
+        self.assertIsNone(C.CC.github_repo("https://github.com/user-attachments/assets/abc-123"))
+        self.assertIsNone(C.promotable_ai_target("github/codespaces__badge.svg"))
+        self.assertIsNone(C.promotable_ai_target("github/user-attachments__assets"))
+        self.assertIsNone(C.promotable_ai_target("github/leanprover__elan"))
+        self.assertEqual(C.canonical_target(url="https://github.com/codespaces/badge.svg")[0], None)
+
+        oai_res = C.Resolver([
+            ("openai-math/The-extended-Riemann-hypothesis-for-Dedekind-zeta-functions", "openai-math",
+             "https://github.com/openai/math/tree/main/preprints/ERH", "The extended Riemann hypothesis for Dedekind zeta functions",
+             "OpenAI", "384", "2026-12-12", "", ""),
+            ("openai-math/Vojtas-conjecture-and-strong-Bombieri-Lang", "openai-math",
+             "https://github.com/openai/math/tree/main/preprints/Vojta", "Vojta's conjecture and strong Bombieri-Lang",
+             "OpenAI", "383", "2026-12-11", "", ""),
+            ("openai-math/The-abc-conjecture", "openai-math",
+             "https://github.com/openai/math/tree/main/preprints/ABC", "The abc conjecture",
+             "OpenAI", "383", "2026-12-11", "", ""),
+            ("openai-math/Schanuels-conjecture", "openai-math",
+             "https://github.com/openai/math/tree/main/preprints/Schanuel", "Schanuel's conjecture",
+             "OpenAI", "382", "2026-12-10", "", ""),
+            ("openai-math/The-p-adic-Schanuel-conjecture", "openai-math",
+             "https://github.com/openai/math/tree/main/preprints/p-adic-Schanuel", "The p-adic Schanuel conjecture",
+             "OpenAI", "382", "2026-12-10", "", ""),
+            ("openai-math/Beals-conjecture-and-primes-of-order-three", "openai-math",
+             "https://github.com/openai/math/tree/main/preprints/Beal", "Beal's conjecture and primes of order three",
+             "OpenAI", "385", "2026-12-14", "", ""),
+        ])
+        self.assertEqual(
+            oai_res.resolve_one({
+                "citing_id": "palomar/PALOMAR-2026-12-18-000189",
+                "target_id": "github/openai__math",
+                "target_url": "https://github.com/openai/math/blob/0a7d702/lean/OAI/NumberTheory/ExtendedRiemannHypothesis/Main.lean",
+                "raw_text": "Critical-line result for Dedekind zeta functions",
+                "parsed": {},
+            })[:2],
+            ("openai-math/The-extended-Riemann-hypothesis-for-Dedekind-zeta-functions", "url"),
+        )
+        self.assertEqual(
+            oai_res.resolve_one({
+                "citing_id": "palomar/PALOMAR-2026-12-19-000026",
+                "target_id": "github/openai__math",
+                "target_url": "https://github.com/openai/math/blob/0a7d702/lean/OAI/NumberTheory/Vojta/Unbounded/LinearForms/Bounds.lean",
+                "raw_text": "openai/math, family 383",
+                "parsed": {},
+            })[:2],
+            ("openai-math/Vojtas-conjecture-and-strong-Bombieri-Lang", "url"),
+        )
+        self.assertEqual(
+            oai_res.resolve_one({
+                "citing_id": "palomar/PALOMAR-2026-12-19-000024",
+                "target_id": "github/openai__math",
+                "target_url": "https://github.com/openai/math/tree/0a7d702/lean",
+                "raw_text": "OpenAI's complex Schanuel theorem OAI.NumberTheory.Transcendence.schanuel",
+                "parsed": {},
+            })[:2],
+            ("openai-math/Schanuels-conjecture", "url"),
+        )
+        self.assertEqual(
+            oai_res.resolve_one({
+                "citing_id": "palomar/PALOMAR-2026-12-18-000163",
+                "target_id": "github/openai__math",
+                "target_url": "https://github.com/openai/math/tree/d8a83e9/lean/OAI/NumberTheory/Beal",
+                "raw_text": "OpenAI, 2026-12-14",
+                "parsed": {},
+            })[:2],
+            ("openai-math/Beals-conjecture-and-primes-of-order-three", "url"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

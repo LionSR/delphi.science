@@ -30,8 +30,8 @@ export function ModelQuickSearch({ prefix = '' }: { prefix?: string }) {
 				list="llm-zoo-model-options"
 				value={value}
 				onChange={(e) => setValue(e.target.value)}
-				placeholder='Jump to any model, version, or alias across all registries (e.g. Opus 5.5, Astra 6.3, GPT-6, Gemini 4 Neon, GLM-5.4, Codex)'
-				aria-label="Model version, family, or alias"
+				placeholder='Search a model, version, or tool (e.g. Opus 5.5, GPT-6, Gemini 4 Neon, Codex)'
+				aria-label="Model version, family, or tool"
 			/>
 			<datalist id="llm-zoo-model-options">
 				{AI_FAMILIES.map((f) => (
@@ -41,7 +41,7 @@ export function ModelQuickSearch({ prefix = '' }: { prefix?: string }) {
 					<option key={m.id} value={m.label} />
 				))}
 			</datalist>
-			<button type="submit">Search model</button>
+			<button type="submit">Search</button>
 		</form>
 	);
 }
@@ -79,7 +79,7 @@ export function MonthlyTrendChart({
 	const [activeIdx, setActiveIdx] = useState<number>(Math.max(0, monthly.length - 1));
 
 	if (monthly.length < 2 || !series.length) {
-		return <p className="count">Not enough dated monthly data for a timeline under this filter.</p>;
+		return <p className="count">Not enough dated papers for a monthly chart.</p>;
 	}
 
 	const W = 760;

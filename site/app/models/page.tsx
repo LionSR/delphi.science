@@ -1,4 +1,4 @@
-// /models: AI model & version usage visualizations and verified acknowledgement explorer across all Delphi.science registries.
+// /models: AI lab, model version, and tool usage across indexed sources.
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
 import { ModelLogoBadges, ProviderLogo } from '#app/ai-model-logos.tsx';
@@ -23,7 +23,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
 	const filtered = Boolean((src && src !== 'all') || (div && div !== 'all'));
 	return pageMetadata({
 		title: 'AI models in research',
-		description: `Which AI labs, exact model versions, and coding harnesses research papers acknowledge across arXiv, Hexagon, Palomar, OpenAI Math, Anthropic Science, Cogentic, GitHub, Lean, and Zenodo on ${NAME}.`,
+		description: `AI labs, model versions, and coding tools mentioned in indexed papers and repositories on ${NAME}.`,
 		path: '/models',
 		noIndex: filtered,
 	});
@@ -83,14 +83,12 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 			<h1>AI models in research</h1>
 			<p className="lead">
-				AI labs, exact model versions, and coding harnesses extracted from paper AI acknowledgements, arXiv disclosures,
-				Hexagon provenance, Palomar formalizations, GitHub READMEs, and lab releases across all registries.
+				AI labs, model versions, and coding tools mentioned in indexed papers, repositories, and formalizations.
 			</p>
 
-			{/* Search by any model version, family, or alias across all registries */}
 			<ModelQuickSearch prefix={filterQueryPrefix} />
-			<p className="models-quick-chips" aria-label="Popular model family filters">
-				<span className="models-quick-label">Quick filter:</span>
+			<p className="models-quick-chips" aria-label="Model family filters">
+				<span className="models-quick-label">Filter:</span>
 				{quickFamilies.map((slug) => (
 					<a key={slug} className="pill muted" href={searchHref(`model:${slug}`)}>
 						<code>model:{slug}</code>
@@ -98,11 +96,10 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				))}
 			</p>
 
-			{/* Source & field filters */}
 			<div className="models-filters">
-				<nav className="tabs subtabs" aria-label="Filter by registry">
+				<nav className="tabs subtabs" aria-label="Filter by source">
 					<a href={hrefFor({ source: 'all' })} aria-current={activeSource === 'all' ? 'page' : undefined}>
-						All registries
+						All sources
 					</a>
 					{availableSources.slice(0, 10).map((s) => (
 						<a key={s.source} href={hrefFor({ source: s.source })} aria-current={activeSource === s.source ? 'page' : undefined}>
@@ -124,47 +121,46 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				)}
 			</div>
 
-			{/* Hero KPI strip */}
-			<dl className="author-metrics" aria-label="AI model summary metrics">
+			<dl className="author-metrics" aria-label="AI model summary">
 				<div>
-					<dt>Papers with AI models</dt>
+					<dt>Papers</dt>
 					<dd><a href={searchHref('is:ai-acknowledged')}>{fmt(totals.papers)}</a></dd>
 				</div>
 				<div>
-					<dt>arXiv acknowledgements</dt>
+					<dt>On arXiv</dt>
 					<dd><a href={searchHref('source:arxiv is:ai-acknowledged')}>{fmt(totals.arxivPapers)}</a></dd>
 				</div>
 				<div>
-					<dt>Distinct versions</dt>
+					<dt>Model versions</dt>
 					<dd>{fmt(totals.distinctVersions)}</dd>
 				</div>
 				<div>
-					<dt>Multi-lab papers</dt>
+					<dt>Multi-lab</dt>
 					<dd>
 						<a href={searchHref('is:multi-model')}>{fmt(totals.multiLabPapers)}</a>
 						{totals.papers > 0 && <span className="kpi-sub"> ({pct(totals.multiLabPapers, totals.papers)}%)</span>}
 					</dd>
 				</div>
 				<div>
-					<dt>Verbatim quotes</dt>
+					<dt>With quotes</dt>
 					<dd>{fmt(totals.withQuote)}</dd>
 				</div>
 			</dl>
 
 			{totals.papers === 0 ? (
 				<div className="author-empty">
-					<h2>No AI-acknowledged records match this filter</h2>
-					<p>Try clearing the registry or field filter above.</p>
+					<h2>No matching records</h2>
+					<p>Clear the source or field filter above to see all records.</p>
 				</div>
 			) : (
 				<>
-					{/* 1. AI Lab Adoption Bar Chart */}
+					{/* 1. AI Lab Bar Chart */}
 					<section className="record-section" aria-labelledby="lab-adoption-heading">
 						<div className="author-section-heading">
 							<div>
 								<h2 id="lab-adoption-heading">Papers by AI lab</h2>
 								<p className="count">
-									Each bar splits solo-lab papers (solid) and papers co-using multiple AI labs (tinted). Click any lab to search across all registries.
+									Solid bars show papers mentioning one lab; tinted bars show papers mentioning multiple labs.
 								</p>
 							</div>
 						</div>
@@ -205,14 +201,14 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						</ol>
 					</section>
 
-					{/* 2. Top Specific Model Versions & Harnesses */}
+					{/* 2. Top Model Versions & Tools */}
 					{(topModels.length > 0 || topHarnesses.length > 0) && (
 						<section className="record-section" aria-labelledby="specific-models-heading">
 							<div className="author-section-heading">
 								<div>
 									<h2 id="specific-models-heading">Top model versions</h2>
 									<p className="count">
-										Canonical model versions normalized against the <code>llm-zoo</code> catalog (aliases like “Opus 5.5”, “claude-opus-5-5”, and “Astra 6.3” resolve to one version ID). Click any version to browse all matching papers.
+										Aliases (such as “Opus 5.5” and “claude-opus-5-5”) are grouped under one version.
 									</p>
 								</div>
 							</div>
@@ -220,7 +216,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 								<ol className="specific-model-grid">
 									{topModels.map((m) => (
 										<li key={m.id} className="specific-model-row">
-											<a href={searchHref(`model:${m.id}`)} title={`Search all registries for ${m.label} (model:${m.id})`}>
+											<a href={searchHref(`model:${m.id}`)} title={`${m.label} (model:${m.id})`}>
 												<span className="specific-model-head">
 													<span className="specific-model-name">
 														<span className={`ai-color-${m.provider}`}>
@@ -244,11 +240,11 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 							{topHarnesses.length > 0 && (
 								<div className="harnesses-block">
-									<h3>Coding agents &amp; research harnesses</h3>
+									<h3>Coding tools &amp; agents</h3>
 									<ol className="specific-model-grid">
 										{topHarnesses.map((h) => (
 											<li key={h.id} className="specific-model-row">
-												<a href={searchHref(`model:${h.id}`)} title={`Search all registries using ${h.label} (model:${h.id})`}>
+												<a href={searchHref(`model:${h.id}`)} title={`${h.label} (model:${h.id})`}>
 													<span className="specific-model-head">
 														<span className="specific-model-name">
 															<span className={`ai-color-${h.provider}`}>
@@ -277,23 +273,23 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					<section className="record-section" aria-labelledby="timeline-heading">
 						<div className="author-section-heading">
 							<div>
-								<h2 id="timeline-heading">Adoption over time</h2>
+								<h2 id="timeline-heading">By month</h2>
 								<p className="count">
-									Monthly papers declaring or acknowledging the top AI labs. Hover or tap a month to inspect counts; click a lab in the legend to isolate it.
+									Monthly papers mentioning the top AI labs.
 								</p>
 							</div>
 						</div>
 						<MonthlyTrendChart monthly={monthly} series={trendSeries} />
 					</section>
 
-					{/* 4. Multi-Lab Co-Usage Matrix */}
+					{/* 4. Labs Used Together */}
 					{coUsage.labs.length >= 2 && (
 						<section className="record-section" aria-labelledby="cousage-heading">
 							<div className="author-section-heading">
 								<div>
-									<h2 id="cousage-heading">Multi-lab co-usage</h2>
+									<h2 id="cousage-heading">Labs used together</h2>
 									<p className="count">
-										How often two AI labs are acknowledged together in the same paper (off-diagonal) vs used alone (diagonal). Click any pair to search those papers.
+										Papers mentioning two labs together (off-diagonal) vs. one lab alone (diagonal).
 									</p>
 								</div>
 							</div>
@@ -356,7 +352,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 								{coUsage.topCombos.length > 0 && (
 									<div className="combo-panel">
-										<h3>Most common multi-lab stacks</h3>
+										<h3>Most common combinations</h3>
 										<ol className="combo-list">
 											{coUsage.topCombos.map((combo) => (
 												<li key={combo.providers.join('+')}>
@@ -380,14 +376,14 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						</section>
 					)}
 
-					{/* 5. Across All Registries */}
+					{/* 5. By Source */}
 					{activeSource === 'all' && registries.length > 1 && (
 						<section className="record-section" aria-labelledby="registries-heading">
 							<div className="author-section-heading">
 								<div>
-									<h2 id="registries-heading">Across all registries</h2>
+									<h2 id="registries-heading">By source</h2>
 									<p className="count">
-										AI lab distribution across every indexed repository, preprint server, and formalization registry. Click a registry to filter its AI-acknowledged records.
+										Share of AI lab mentions by source.
 									</p>
 								</div>
 							</div>
@@ -444,14 +440,14 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						</section>
 					)}
 
-					{/* 6. Field / Subject Specialization */}
+					{/* 6. By Research Field */}
 					{subjects.length > 0 && (
 						<section className="record-section" aria-labelledby="subjects-heading">
 							<div className="author-section-heading">
 								<div>
 									<h2 id="subjects-heading">By research field</h2>
 									<p className="count">
-										Relative share of AI lab mentions across the top subject categories.
+										Share of AI lab mentions in the top subjects.
 									</p>
 								</div>
 							</div>
@@ -507,14 +503,14 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						</section>
 					)}
 
-					{/* 7. Recent Verified AI Acknowledgements */}
+					{/* 7. Recent Acknowledgements */}
 					{recentAcknowledgements.length > 0 && (
 						<section className="record-section" aria-labelledby="recent-acks-heading">
 							<div className="author-section-heading">
 								<div>
-									<h2 id="recent-acks-heading">Recent extracted AI acknowledgements</h2>
+									<h2 id="recent-acks-heading">Recent acknowledgements</h2>
 									<p className="count">
-										Verbatim excerpts from paper disclosure sections, deposit provenance, and repository documentation.
+										Excerpts from paper disclosures, source metadata, and repository READMEs.
 									</p>
 								</div>
 							</div>
@@ -554,11 +550,10 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			)}
 
 			<p className="count author-method">
-				Methodology: AI labs, model versions, and coding harnesses are normalized against the <code>llm-zoo</code> catalog and extracted across all registries —
-				structured declarations (Hexagon, Cogentic, OpenAI Math, Anthropic Science, Lean, Yang–Mills) and verified full-text acknowledgements
-				(arXiv LaTeXML HTML/TeX, Palomar &amp; GitHub READMEs, Zenodo deposits).
-				Bibliographies, funding-only grants, explicit “no AI used” statements, non-AI software (Python, SymPy, Lean), and person/observatory name collisions are excluded.
-				Search across all registries with any provider, family, version, or alias: <code>model:openai</code>, <code>model:gpt-6</code>, <code>model:"Opus 5.5"</code>, <code>model:claude-opus-5.5</code>, <code>model:gemini-4-neon</code>, <code>model:codex</code>, <code>is:ai-acknowledged</code>, or <code>is:multi-model</code>.
+				Extracted from source metadata (Hexagon, Cogentic, OpenAI Math, Anthropic Science, Lean, Yang–Mills) and paper or README text
+				(arXiv HTML/TeX, Palomar, GitHub, Zenodo), excluding bibliographies, funding notes, “no AI” statements, and non-AI software
+				such as Python, SymPy, or Lean.
+				Search with <code>model:openai</code>, <code>model:gpt-6</code>, <code>model:&quot;Opus 5.5&quot;</code>, <code>model:codex</code>, <code>is:ai-acknowledged</code>, or <code>is:multi-model</code>.
 			</p>
 		</article>
 	);

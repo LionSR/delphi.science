@@ -1,4 +1,5 @@
 import { ImageResponse } from 'next/og';
+import { ogOptions } from '#lib/og-options.ts';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
 import { authorKey } from '#lib/records/authors.ts';
 import { publicAuthorProfile } from '#lib/records/public.ts';
@@ -97,6 +98,6 @@ export default async function AuthorOpenGraphImage({ params }: { params: Promise
 				</div>
 			</OgCard>
 		),
-		{ ...size },
+		{ ...size, ...(await ogOptions(profile ? 'records' : null, name, ...chips)) },
 	);
 }

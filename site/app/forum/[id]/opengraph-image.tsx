@@ -1,9 +1,9 @@
 import { ImageResponse } from 'next/og';
 import { db } from '#lib/db.ts';
+import { forumPreview } from '#lib/og-data.ts';
+import { ogOptions } from '#lib/og-options.ts';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
-import { topicWithPosts } from '#lib/posts/forum.ts';
 import { SECTIONS } from '#lib/posts/sections.ts';
-import { FORUM } from '#lib/posts/visibility.ts';
 import { cleanSnippet } from '#lib/records/seo.ts';
 import { date, NAME, truncate } from '#lib/view.ts';
 
@@ -14,13 +14,13 @@ export const contentType = OG_CONTENT_TYPE;
 
 export default async function ForumTopicOpenGraphImage({ params }: { params: Promise<{ id: string }> }) {
 	const id = Number((await params).id);
-	const topic = Number.isSafeInteger(id) ? await topicWithPosts(await db(), id, null, FORUM).catch(() => null) : null;
+	const topic = Number.isSafeInteger(id) ? await forumPreview(await db(), id).catch(() => null) : null;
 
 	const title = topic ? truncate(topic.title, 130) : `Forum #${id}`;
-	const excerpt = topic ? cleanSnippet(topic.question.body, 180) : '';
+	const excerpt = topic ? cleanSnippet(topic.body, 180) : '';
 	const section = topic ? SECTIONS[topic.section] : 'Forum';
 	const answered = Boolean(topic?.accepted_id);
-	const replies = topic?.answers.length ?? 0;
+	const replies = topic?.answers ?? 0;
 	const score = topic?.score ?? 0;
 	const titleSize = title.length > 90 ? 40 : title.length > 55 ? 46 : 52;
 
@@ -59,6 +59,6 @@ export default async function ForumTopicOpenGraphImage({ params }: { params: Pro
 				</div>
 			</OgCard>
 		),
-		{ ...size },
+		{ ...size, ...(await ogOptions(topic ? 'forum' : null, title, excerpt)) },
 	);
 }

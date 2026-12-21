@@ -425,6 +425,135 @@ class TestCitations(unittest.TestCase):
         self.assertTrue(v_mirror["verified"])
         self.assertFalse(v_mirror["eligible"])
 
+    def test_latex_urls_diacritics_multi_url_and_plain_text_resolution(self) -> None:
+        # Colon-less \arXiv macro, LaTeX URL tails (\\ and \newline), and glued URL ranges
+        self.assertEqual(
+            C.canonical_target(raw_text=r"Alpöge, Buckmaster, Coiculescu. Preprint, \arXiv2611.26772")[:1],
+            ("arxiv/2611.26772",),
+        )
+        self.assertEqual(
+            C.clean_url(r"https://x.com/__alpoge__/status/2130080183470411888\newline"),
+            "https://x.com/__alpoge__/status/2130080183470411888",
+        )
+        self.assertEqual(
+            C.clean_url(r"https://twitter.com/__alpoge__/status/2130080183470411888\\"),
+            "https://twitter.com/__alpoge__/status/2130080183470411888",
+        )
+        self.assertEqual(
+            C.extract_urls("Archive: https://alpo.ge/lean.tar.gz.part01--https://alpo.ge/lean.tar.gz.part14."),
+            ["https://alpo.ge/lean.tar.gz.part01", "https://alpo.ge/lean.tar.gz.part14"],
+        )
+
+        # LaTeX diacritics and PDF-spaced accents fold cleanly without merging standalone words or dashes
+        self.assertIn("alpoge", C.fold_latex_text(r'L.~Alp\"oge and P.~Erd\H{o}s').lower())
+        self.assertIn("erdos", C.fold_latex_text(r'L.~Alp\"oge and P.~Erd\H{o}s').lower())
+        self.assertIn("alpoge", C.fold_latex_text("Levent Alp ö ge, Remark").lower())
+        self.assertIn("slijepcevic", C.fold_latex_text("Sini š a Slijep č evi ć").lower())
+        self.assertIn("de a la", C.fold_latex_text("de à la maison").lower())
+        self.assertIn("foo — bar", C.fold_latex_text("foo — bar"))
+
+        rows = [
+            ("web/alpoge-riemann-hypothesis", "web", "https://alpo.ge/remark.pdf",
+             "Proof of the Riemann Hypothesis and Dirichlet GRH (Lean formalization)",
+             "Levent Alpöge", "", "2026-11-20", "", "", "", "", "https://alpo.ge/remark.pdf"),
+            ("web/alpoge-abc-41-statements", "web", "https://alpo.ge/statements_only.tar.gz",
+             "Lean 4 proofs of 41 statements in arithmetic geometry and number theory",
+             "Levent Alpöge", "", "2026-12-07", "", "", "", "", ""),
+            ("web/alpoge-s6-complex-structure", "web", "https://alpo.ge/s6.pdf",
+             "The (3,4,∞) modular family of 2-tori, completed at its three special points, is a complex structure on S^6",
+             "Levent Alpöge; Claude", "", "2026-11-28", "", "", "", "", "https://alpo.ge/s6.pdf"),
+            ("arxiv/2609.38442", "arxiv", "https://arxiv.org/abs/2609.38442",
+             "Complex structures on S^6", "Philip Engel", "", "2026-09-25", "", "", "", "", ""),
+            ("arxiv/2501.18774", "arxiv", "https://arxiv.org/abs/2501.18774",
+             "Rank stability in quadratic extensions and Hilbert's tenth problem for the ring of integers of a number field",
+             "Levent Alpöge; Manjul Bhargava; Wei Ho; Ari Shnidman", "", "2025-01-31", "", "", "", "", ""),
+            ("web/alpoge-hadamard-668", "web", "https://x.com/__alpoge__/status/2087504785952182273",
+             "Hadamard matrix of order 668", "Levent Alpöge", "", "2026-08-12", "", "", "", "", ""),
+        ]
+        res = C.Resolver(rows)
+
+        # Dirty LaTeX-tailed twitter URL still matches x.com canonical URL
+        self.assertEqual(
+            res.resolve_one({
+                "citing_id": "hexagon/2612.00001",
+                "target_url": r"https://twitter.com/__alpoge__/status/2087504785952182273\\",
+                "raw_text": r"L. Alpöge, https://twitter.com/__alpoge__/status/2087504785952182273\\",
+                "parsed": {},
+            })[:2],
+            ("web/alpoge-hadamard-668", "url"),
+        )
+
+        # www. prefix and scheme-less bare web URL both resolve cleanly
+        self.assertEqual(
+            res.resolve_one({
+                "citing_id": "hexagon/2612.00001",
+                "target_url": "https://www.alpo.ge/remark.pdf#page=4",
+                "raw_text": "L. Alpöge, https://www.alpo.ge/remark.pdf#page=4",
+                "parsed": {},
+            })[:2],
+            ("web/alpoge-riemann-hypothesis", "url"),
+        )
+        self.assertEqual(
+            res.resolve_one({
+                "citing_id": "github/QuantQJ__weil-gaussian-lean",
+                "target_url": None,
+                "raw_text": r"L.~Alp\"oge, Lean formalization of RH, \texttt{alpo.ge/remark.pdf}.",
+                "parsed": {},
+            })[:2],
+            ("web/alpoge-riemann-hypothesis", "url"),
+        )
+
+        # Secondary URL in raw_text resolves when primary turl is an unindexed announcement link
+        self.assertEqual(
+            res.resolve_one({
+                "citing_id": "hexagon/2612.01194",
+                "target_url": r"https://twitter.com/__alpoge__/status/2130080183470411888\\",
+                "raw_text": r"Announcement: https://twitter.com/__alpoge__/status/2130080183470411888\\ Archive: https://alpo.ge/statements_only.tar.gz",
+                "parsed": {},
+            })[:2],
+            ("web/alpoge-abc-41-statements", "url"),
+        )
+
+        # Combined multi-paper bib item resolves BOTH arxiv/2609.38442 and web/alpoge-s6-complex-structure
+        multi = res.resolve_all({
+            "citing_id": "hexagon/2611.00742",
+            "target_id": "arxiv/2609.38442",
+            "target_url": "https://arxiv.org/abs/2609.38442",
+            "raw_text": "The (3,4,\\infty) modular family of 2-tori... URL https://alpo.ge/s6.pdf. Philip Engel, Complex structures on S^6, https://arxiv.org/abs/2609.38442.",
+            "parsed": {},
+        })
+        self.assertEqual([rid for rid, _, _ in multi], ["arxiv/2609.38442", "web/alpoge-s6-complex-structure"])
+
+        # Plain-text URL-less bibliography with LaTeX diacritics resolves via exact distinctive title + author surname
+        self.assertEqual(
+            res.resolve_one({
+                "citing_id": "hexagon/2611.01445",
+                "target_url": None,
+                "raw_text": r"L.~Alp\"oge, M.~Bhargava, W.~Ho, and A.~Shnidman, Rank stability in quadratic extensions and Hilbert's tenth problem for the ring of integers of a number field, Invent. Math. (2026).",
+                "parsed": {},
+            })[:2],
+            ("arxiv/2501.18774", "title_exact"),
+        )
+        # Missing author surname must NOT match plain-text title phrase
+        self.assertIsNone(
+            res.resolve_one({
+                "citing_id": "hexagon/2611.01445",
+                "target_url": None,
+                "raw_text": "Rank stability in quadratic extensions and Hilbert's tenth problem for the ring of integers of a number field, survey (2026).",
+                "parsed": {},
+            })[0],
+        )
+        # Trailing full-line BibTeX comments after an entry must not hijack resolution
+        self.assertIsNone(
+            res.resolve_one({
+                "citing_id": "app/APP-260807-0000",
+                "target_id": "doi/10.1038__other",
+                "target_url": "https://doi.org/10.1038/other",
+                "raw_text": "@article{bravyi2022, title={Unrelated}, year={2022}}\n% NOTE: distinct from arXiv:2609.38442",
+                "parsed": {"title": "Unrelated"},
+            })[0],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

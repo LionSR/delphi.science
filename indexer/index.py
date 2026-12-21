@@ -460,6 +460,24 @@ def label(relabel_all: bool, labeler: str, limit: int | None = None, missing_sub
 # ---- refresh ----
 
 
+def _refresh_keep_fields(existing: dict[str, Any], fresh: dict[str, Any]) -> list[str]:
+    """Fields preserved when refreshing an existing entry so curated titles and multi-author credits are not clobbered."""
+    keep_fields = ["added", "added_by", "review"]
+    if existing.get("source") == "github":
+        if existing.get("title") and fresh.get("title") and existing["title"].lower() != fresh["title"].lower():
+            keep_fields.extend(["title", "authors"])
+        elif not fresh.get("citation_cff"):
+            old_authors = [str(a).strip() for a in (existing.get("authors") or []) if str(a).strip()]
+            new_authors = [str(a).strip() for a in (fresh.get("authors") or []) if str(a).strip()]
+            # Preserve richer curated/co-authored credits over GitHub's single-owner fallback.
+            if old_authors and (
+                len(old_authors) > len(new_authors)
+                or (len(new_authors) == 1 and " " not in new_authors[0] and any(" " in a for a in old_authors))
+            ):
+                keep_fields.append("authors")
+    return keep_fields
+
+
 def refresh(older_than: int, limit: int, dry_run: bool) -> int:
     cutoff = (dt.date.today() - dt.timedelta(days=older_than)).isoformat()
     # Stalest first, so an entry whose source keeps failing does not hold back the rest.
@@ -478,10 +496,7 @@ def refresh(older_than: int, limit: int, dry_run: bool) -> int:
         except S.SourceError as err:
             print(f"skipped  {rid(e)}: {err}", file=sys.stderr)
             continue
-        keep_fields = ["added", "added_by", "review"]
-        if e.get("source") == "github" and e.get("title") and fresh.get("title") and e["title"].lower() != fresh["title"].lower():
-            keep_fields.extend(["title", "authors"])
-        keep = pick(e, keep_fields)
+        keep = pick(e, _refresh_keep_fields(e, fresh))
         updated = {**e, **_drop_empty(fresh), **keep, "refreshed": S.today()}
         updated.pop("gone", None)
         if e.get("discussion"):

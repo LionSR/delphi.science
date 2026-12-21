@@ -63,6 +63,8 @@ from citation_common import (
     YEAR_RE,
     canonical_target,
     clean_url,
+    extract_urls,
+    fold_latex_text,
     full_names,
     github_repo,
     github_token,
@@ -541,6 +543,44 @@ EXTRACTORS = {
 # ---- Resolution index ----
 
 
+_BARE_URL_SKIP_HOSTS = frozenset({
+    "github.com", "arxiv.org", "doi.org", "dx.doi.org", "x.com", "twitter.com",
+    "zenodo.org", "hexagonmath.org", "aixiv.online", "youtube.com", "youtu.be",
+    "data.palomar-registry.org", "agenticpapers.app",
+})
+
+
+def _url_lookup_keys(url: str | None) -> list[str]:
+    """Canonical identity keys for URL lookup, cleaning LaTeX tails and tolerating www. prefixes."""
+    cleaned = clean_url(url)
+    if not cleaned:
+        return []
+    try:
+        ident = S.identity(cleaned)
+    except ValueError:
+        return []
+    keys = [ident]
+    if ident.startswith("https://www."):
+        keys.append("https://" + ident[len("https://www."):])
+    return keys
+
+
+def _bare_host_path(url: str | None) -> str | None:
+    """Lowercased 'host/path' for direct non-aggregator web/PDF URLs, for scheme-less text matching."""
+    cleaned = clean_url(url)
+    if not cleaned:
+        return None
+    try:
+        parts = urllib.parse.urlsplit(cleaned)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    path = parts.path.rstrip("/")
+    if not host or host in _BARE_URL_SKIP_HOSTS or not path or path == "/":
+        return None
+    return f"{host}{path}"
+
+
 class Resolver:
     """Resolves extracted references against all live open_index.records."""
 
@@ -553,6 +593,7 @@ class Resolver:
         self.by_id: dict[str, dict[str, Any]] = {}
         self.aliases: dict[str, str] = {}
         self.by_url: dict[str, str] = {}
+        self.by_bare_url: dict[str, str] = {}
         self.by_gh_subpath: dict[tuple[str, str, str], str] = {}
         self.by_doi: dict[str, str] = {}
         self.by_package: dict[str, str] = {}
@@ -565,15 +606,24 @@ class Resolver:
 
         url_counts: Counter[str] = Counter()
         repo_counts: Counter[str] = Counter()
+        pdf_counts: Counter[str] = Counter()
+        bare_candidates: dict[str, set[str]] = defaultdict(set)
         gh_repo_members: dict[str, list[tuple[str, str, Any]]] = defaultdict(list)
         pkg_candidates: dict[str, list[str]] = defaultdict(list)
         for row in rows:
             rid, source, url = row[0], row[1], row[2]
             published, repo = row[6], row[8]
-            if url:
-                url_counts[S.identity(url)] += 1
-            if repo:
-                repo_counts[S.identity(repo)] += 1
+            pdf = (row[11] if len(row) > 11 else "") or ""
+            for k in _url_lookup_keys(url):
+                url_counts[k] += 1
+            for k in _url_lookup_keys(repo):
+                repo_counts[k] += 1
+            for k in _url_lookup_keys(pdf):
+                pdf_counts[k] += 1
+            if source == "web":
+                for u in (url, pdf):
+                    if bp := _bare_host_path(u):
+                        bare_candidates[bp].add(rid)
             # Count distinct records pointing anywhere inside the same GitHub owner/repo.
             seen_gh = {g for g in (github_repo(url), github_repo(repo)) if g}
             for g in seen_gh:
@@ -582,6 +632,18 @@ class Resolver:
                 rname = gh.split("/", 1)[1].lower().replace("_", "-")
                 if len(rname) >= 4 and rname not in GENERIC_REPO_NAMES:
                     pkg_candidates[rname].append(rid)
+
+        for bp, rids in bare_candidates.items():
+            if len(rids) == 1:
+                self.by_bare_url[bp] = next(iter(rids))
+        if self.by_bare_url:
+            ordered_bare = sorted(self.by_bare_url, key=len, reverse=True)
+            self._bare_url_re: re.Pattern[str] | None = re.compile(
+                r"(?<![A-Za-z0-9_.-])(?:" + "|".join(re.escape(k) for k in ordered_bare) + r")(?![A-Za-z0-9_./-])",
+                re.I,
+            )
+        else:
+            self._bare_url_re = None
 
         # Single-project repos with in-place APP releases (only github/app records sharing the repo root)
         # are NOT shared monorepos: pick a canonical target (github/ if present, else newest app/ release).
@@ -609,6 +671,7 @@ class Resolver:
             rid, source, url, title, authors, family, published, doi, repo = row[:9]
             abstract = row[9] if len(row) > 9 else ""
             explicit_owner = (row[10] if len(row) > 10 else "") or ""
+            pdf = (row[11] if len(row) > 11 else "") or ""
             gh = github_repo(repo) or github_repo(url)
             repo_owner = explicit_owner.strip().lower() or (gh.split("/", 1)[0] if gh else "")
             # Records whose title is literally a shared monorepo slug (e.g. "google-deepmind/formal-conjectures")
@@ -634,11 +697,16 @@ class Resolver:
                 "repo_owner": repo_owner,
             }
             self.by_id[rid] = info
-            # Only index a canonical URL / repo when it uniquely identifies one record (or a single-project in-place APP family).
-            if url and url_counts[S.identity(url)] == 1 and repo_counts[S.identity(url)] <= 1:
-                self.by_url[S.identity(url)] = rid
-            if repo and repo_counts[S.identity(repo)] == 1 and url_counts[S.identity(repo)] <= 1:
-                self.by_url.setdefault(S.identity(repo), rid)
+            # Only index a canonical URL / repo / pdf when it uniquely identifies one record (or a single-project in-place APP family).
+            for k in _url_lookup_keys(url):
+                if url_counts[k] == 1 and repo_counts[k] <= 1:
+                    self.by_url[k] = rid
+            for k in _url_lookup_keys(repo):
+                if repo_counts[k] == 1 and url_counts[k] <= 1:
+                    self.by_url.setdefault(k, rid)
+            for k in _url_lookup_keys(pdf):
+                if pdf_counts[k] == 1 and url_counts[k] <= 1 and repo_counts[k] <= 1:
+                    self.by_url.setdefault(k, rid)
             # Index branch/commit-agnostic GitHub subpaths (e.g. lean/anthropics__formal-math__lattices)
             if url and (sm := GH_SUBPATH_RE.search(url)) and source in ("lean", "github"):
                 self.by_gh_subpath.setdefault((sm[1].lower(), sm[2].lower(), sm[3].lower()), rid)
@@ -684,6 +752,27 @@ class Resolver:
             for w in ws:
                 self.word_postings[w].append(i)
 
+        # Single-rarest-token posting index for verbatim distinctive title matches inside plain-text bibliographies.
+        title_tok_sets: list[tuple[str, list[str], set[str]]] = []
+        title_df: Counter[str] = Counter()
+        for nt, rids in self.by_norm_title.items():
+            if len(nt) < 28:
+                continue
+            ws = {
+                (w[:-1] if w.endswith("s") and not w.endswith("ss") else w)
+                for w in nt.split()
+                if len(w) > 2 and w[0].isalpha() and w not in STOP
+            }
+            if len(ws) < 4:
+                continue
+            title_tok_sets.append((nt, rids, ws))
+            for w in ws:
+                title_df[w] += 1
+        self.title_phrase_postings: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)
+        for nt, rids, ws in title_tok_sets:
+            anchor = min(ws, key=lambda w: (title_df[w], -len(w), w))
+            self.title_phrase_postings[anchor].append((nt, rids))
+
     def canonical_id(self, rid: str | None) -> str | None:
         if not rid:
             return None
@@ -691,12 +780,67 @@ class Resolver:
             return rid
         return self.aliases.get(rid)
 
+    def _resolve_url(self, url: str | None, citing: str) -> str | None:
+        cleaned = clean_url(url)
+        if not cleaned:
+            return None
+        for k in _url_lookup_keys(cleaned):
+            hit = self.by_url.get(k)
+            if hit and hit != citing:
+                return hit
+        if sm := GH_SUBPATH_RE.search(cleaned):
+            hit = self.by_gh_subpath.get((sm[1].lower(), sm[2].lower(), sm[3].lower()))
+            if hit and hit != citing:
+                return hit
+        if not GH_SUBPATH_RE.search(cleaned) and (gh := github_repo(cleaned)):
+            hit = self.by_gh_repo.get(gh)
+            if hit and hit != citing:
+                return hit
+        try:
+            src, key = S.detect(cleaned)
+            if src.name != "web":
+                hit = self.canonical_id(f"{src.name}/{key}")
+                if hit and hit != citing:
+                    return hit
+        except ValueError:
+            pass
+        return None
+
+    def _match_raw_title_phrase(self, raw_folded_low: str, raw_nt: str, latest_raw_year: int | None, citing: str) -> str | None:
+        raw_ws = set(title_words(raw_folded_low))
+        if len(raw_ws) < 4:
+            return None
+        padded = f" {raw_nt} "
+        hits: set[str] = set()
+        for w in raw_ws:
+            for nt, rids in self.title_phrase_postings.get(w, ()):
+                if f" {nt} " not in padded:
+                    continue
+                for h in rids:
+                    if h == citing or not self._year_compatible(latest_raw_year, h):
+                        continue
+                    info = self.by_id[h]
+                    if info["source"] in ("palomar", "lean") and "palomar" not in raw_folded_low and "lean" not in raw_folded_low:
+                        continue
+                    # Require at least one author surname match (whole-word) so verbatim generic phrases cannot false-match.
+                    if not info["surnames"] or not any(re.search(rf"\b{re.escape(s)}\b", raw_folded_low) for s in info["surnames"]):
+                        continue
+                    hits.add(h)
+        return next(iter(hits)) if len(hits) == 1 else None
+
+    @staticmethod
+    def _clean_raw_for_match(raw: str) -> str:
+        # Strip full-line BibTeX comments (e.g. trailing `% NOTE: ...` attached after a BibTeX entry's closing brace).
+        if raw.lstrip().startswith("@") and "%" in raw:
+            return re.sub(r"(?m)^\s*%.*$", "", raw)
+        return raw
+
     def resolve_one(self, ref: dict[str, Any]) -> tuple[str | None, str | None, float]:
         citing = ref["citing_id"]
         tid = ref.get("target_id")
         turl = ref.get("target_url")
         parsed = ref.get("parsed") or {}
-        raw = ref.get("raw_text") or ""
+        raw = self._clean_raw_for_match(ref.get("raw_text") or "")
 
         # 1. Exact record ID (or merged_into / same_as alias) match
         if (hit := self.canonical_id(tid)) and hit != citing:
@@ -708,21 +852,26 @@ class Resolver:
             if redetected_doi and (hit := self.by_doi.get(redetected_doi.lower())) and hit != citing:
                 return hit, "doi", 1.0
 
-        # 2. Canonical URL & branch/commit-agnostic GitHub subpath match (e.g. anthropics/formal-math/blob/<sha>/lattices)
-        if turl:
-            hit = self.by_url.get(S.identity(turl))
-            if hit and hit != citing:
+        # 2. Canonical URL & branch/commit-agnostic GitHub subpath match (turl, any secondary URL in raw_text, or bare web host/path)
+        all_urls: list[str] = []
+        if cu := clean_url(turl):
+            all_urls.append(cu)
+        for u in extract_urls(raw):
+            if u not in all_urls:
+                all_urls.append(u)
+        for u in all_urls:
+            if hit := self._resolve_url(u, citing):
                 return hit, "url", 1.0
-            # Case-insensitive GitHub repo-root lookup (handles LionSR/CertifiedGaps vs lionsr/certifiedgaps and in-place APP releases).
-            if not GH_SUBPATH_RE.search(turl) and (gh := github_repo(turl)):
-                hit = self.by_gh_repo.get(gh)
-                if hit and hit != citing:
-                    return hit, "url", 1.0
         for text_chunk in (turl or "", raw):
             if text_chunk and (sm := GH_SUBPATH_RE.search(text_chunk)):
                 hit = self.by_gh_subpath.get((sm[1].lower(), sm[2].lower(), sm[3].lower()))
                 if hit and hit != citing:
                     return hit, "url", 1.0
+        if raw and self._bare_url_re:
+            if bm := self._bare_url_re.search(raw):
+                hit = self.by_bare_url.get(bm[0].lower())
+                if hit and hit != citing:
+                    return hit, "url", 0.98
 
         # 3. DOI match (catches arXiv / Hexagon / Zenodo records indexed with a DOI field)
         doi = (parsed.get("doi") or "").lower().strip()
@@ -735,6 +884,7 @@ class Resolver:
             return hit, "package", 0.92
 
         # 4. Exact normalized title match (for structured titles; never auto-match an old paper to a Palomar formalization)
+        raw_folded_low = fold_latex_text(raw).lower()
         raw_years = [int(y) for y in YEAR_RE.findall(raw)]
         latest_raw_year = max(raw_years) if raw_years else None
         cand_title = parsed.get("title") or ""
@@ -743,13 +893,13 @@ class Resolver:
             hits = [
                 h for h in self.by_norm_title.get(nt, [])
                 if h != citing and self._year_compatible(latest_raw_year, h)
-                and not (self.by_id[h]["source"] in ("palomar", "lean") and "palomar" not in raw.lower() and "lean" not in raw.lower())
+                and not (self.by_id[h]["source"] in ("palomar", "lean") and "palomar" not in raw_folded_low and "lean" not in raw_folded_low)
             ]
             if len(hits) == 1:
                 return hits[0], "title_exact", 0.95
 
         # 5. Repo-root / AI-source high-confidence match (OpenAI Math slug/family/title, Hexagon, Palomar, Cogentic)
-        raw_low = raw.lower()
+        raw_low = raw_folded_low
         if tid == "github/openai__math" or "openai" in raw_low:
             # Direct hyphenated slug match (e.g. "OpenAI, The-Mumford-Tate-conjecture-for-abelian-varieties")
             for tok in re.findall(r"\b[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}\b", raw):
@@ -812,7 +962,57 @@ class Resolver:
                 if best_id != citing:
                     return best_id, "title_fuzzy", round(min(0.95, best_score), 3)
 
+        # 6. Plain-text URL-less bibliography fallback: verbatim distinctive title (>=28 chars) + author surname match
+        if not cand_title and raw:
+            raw_nt = norm_title(raw_folded_low)
+            if hit := self._match_raw_title_phrase(raw_folded_low, raw_nt, latest_raw_year, citing):
+                return hit, "title_exact", 0.95
+
         return None, None, 1.0
+
+    def resolve_all(self, ref: dict[str, Any]) -> list[tuple[str, str, float]]:
+        """Returns all distinct indexed targets cited by a single reference (primary match first, plus secondary URLs/IDs)."""
+        citing = ref["citing_id"]
+        raw = self._clean_raw_for_match(ref.get("raw_text") or "")
+        turl = ref.get("target_url")
+        out: list[tuple[str, str, float]] = []
+        seen: set[str] = set()
+
+        def _push(rid: str | None, method: str | None, conf: float) -> None:
+            if rid and rid != citing and rid not in seen:
+                seen.add(rid)
+                out.append((rid, method or "url", conf))
+
+        primary, method, conf = self.resolve_one(ref)
+        _push(primary, method, conf)
+
+        # Scan secondary URLs, bare web URLs, and explicit IDs in combined bibliography items
+        # (e.g. an entry citing both alpo.ge/s6.pdf and arxiv.org/abs/2609.38442, or remark.pdf and lsernau/grh-lean).
+        urls: list[str] = []
+        if cu := clean_url(turl):
+            urls.append(cu)
+        for u in extract_urls(raw):
+            if u not in urls:
+                urls.append(u)
+        for u in urls:
+            _push(self._resolve_url(u, citing), "url", 1.0)
+        if raw and self._bare_url_re:
+            for bm in self._bare_url_re.finditer(raw):
+                _push(self.by_bare_url.get(bm[0].lower()), "url", 0.98)
+        if raw:
+            for hm in HEX_RE.finditer(raw):
+                _push(self.canonical_id(f"hexagon/{strip_ver(hm[1])}"), "id", 1.0)
+            for am in ARXIV_RE.finditer(raw):
+                _push(self.canonical_id(f"arxiv/{strip_ver(am[1])}"), "id", 1.0)
+            for pm in PALOMAR_RE.finditer(raw):
+                _push(self.canonical_id(f"palomar/{pm[1]}"), "id", 1.0)
+            for dm in DOI_RE.finditer(raw):
+                d = dm[1].rstrip(".,;)").lower()
+                if d.startswith("10.48550/arxiv."):
+                    _push(self.canonical_id(f"arxiv/{strip_ver(d.split('arxiv.', 1)[1])}"), "doi", 1.0)
+                else:
+                    _push(self.by_doi.get(d), "doi", 1.0)
+        return out
 
     def _year_compatible(self, raw_year: int | None, rid: str) -> bool:
         if raw_year is None:
@@ -915,7 +1115,8 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
                                coalesce(record->>'doi', ''), coalesce(record->>'repo', ''),
                                CASE WHEN source IN ('github', 'lean', 'app', 'openai-math', 'web')
                                     THEN coalesce(left(abstract, 240), '') ELSE '' END,
-                               coalesce(record->>'repo_owner', '')
+                               coalesce(record->>'repo_owner', ''),
+                               coalesce(record->>'pdf', '')
                         FROM open_index.records
                         WHERE source = %s
                         """,
@@ -925,7 +1126,7 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
                     batch = c.execute(
                         """
                         SELECT id, source, url, title, authors, family, published,
-                               '', '', '', ''
+                               '', '', '', '', ''
                         FROM open_index.records
                         WHERE source = %s
                         """,
@@ -974,7 +1175,8 @@ def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) 
         if rk in seen_refs:
             continue
         seen_refs.add(rk)
-        resolved_id, match_method, conf = resolver.resolve_one(r)
+        resolved_targets = resolver.resolve_all(r)
+        resolved_id, match_method, conf = resolved_targets[0] if resolved_targets else (None, None, 1.0)
         ref_payload.append({
             "citing_id": r["citing_id"],
             "ref_index": r["ref_index"],
@@ -988,26 +1190,27 @@ def upsert_batch(refs: list[dict[str, Any]], resolver: Resolver, dry_run: bool) 
             "match_method": match_method,
             "confidence": conf,
         })
-        if resolved_id and resolved_id != r["citing_id"]:
-            key = (r["citing_id"], resolved_id, r["relation"])
-            if key not in seen_cits:
-                seen_cits.add(key)
-                cinfo = resolver.by_id.get(r["citing_id"]) or {}
-                pub = cinfo.get("published")
-                cit_payload.append({
-                    "citing_key": r["citing_id"],
-                    "citing_id": r["citing_id"],
-                    "citing_source": cinfo.get("source") or r["citing_id"].split("/", 1)[0],
-                    "cited_id": resolved_id,
-                    "relation": r["relation"],
-                    "same_group": resolver.same_group(r["citing_id"], resolved_id),
-                    "eligible": bool(r.get("eligible", True)),
-                    "evidence_url": str(r.get("evidence_url") or (r.get("parsed") or {}).get("evidence_url") or ""),
-                    "extractor": r["extractor"],
-                    "confidence": conf,
-                    "context": "",
-                    "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
-                })
+        cinfo = resolver.by_id.get(r["citing_id"]) or {}
+        pub = cinfo.get("published")
+        for target_rid, _t_method, t_conf in resolved_targets:
+            if target_rid and target_rid != r["citing_id"]:
+                key = (r["citing_id"], target_rid, r["relation"])
+                if key not in seen_cits:
+                    seen_cits.add(key)
+                    cit_payload.append({
+                        "citing_key": r["citing_id"],
+                        "citing_id": r["citing_id"],
+                        "citing_source": cinfo.get("source") or r["citing_id"].split("/", 1)[0],
+                        "cited_id": target_rid,
+                        "relation": r["relation"],
+                        "same_group": resolver.same_group(r["citing_id"], target_rid),
+                        "eligible": bool(r.get("eligible", True)),
+                        "evidence_url": str(r.get("evidence_url") or (r.get("parsed") or {}).get("evidence_url") or ""),
+                        "extractor": r["extractor"],
+                        "confidence": t_conf,
+                        "context": "",
+                        "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                    })
     if dry_run:
         return len(ref_payload), len(cit_payload)
 
@@ -1276,30 +1479,83 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     for citing_id, ref_index, raw_text, p_title, p_doi, target_id, target_url, relation, extractor in rows:
         parsed = {k: v for k, v in (("title", p_title), ("doi", p_doi)) if v}
         ref = {"citing_id": citing_id, "raw_text": raw_text, "parsed": parsed, "target_id": target_id, "target_url": target_url}
-        resolved_id, method, conf = resolver.resolve_one(ref)
-        if not resolved_id or resolved_id == citing_id:
+        targets = resolver.resolve_all(ref)
+        if not targets:
             continue
+        resolved_id, method, conf = targets[0]
         by_method[method or "unknown"] += 1
         updates.append({"resolved_id": resolved_id, "match_method": method, "confidence": conf, "citing_id": citing_id, "ref_index": ref_index})
-        key = (citing_id, resolved_id, relation)
-        if key not in seen:
-            seen.add(key)
-            cinfo = resolver.by_id.get(citing_id) or {}
-            pub = cinfo.get("published")
-            cit_rows.append({
-                "citing_key": citing_id,
-                "citing_id": citing_id,
-                "citing_source": cinfo.get("source") or citing_id.split("/", 1)[0],
-                "cited_id": resolved_id,
-                "relation": relation,
-                "same_group": resolver.same_group(citing_id, resolved_id),
-                "extractor": extractor,
-                "confidence": conf,
-                "context": "",
-                "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
-            })
-    print(f"Newly resolved: {len(updates):,} refs -> {len(cit_rows):,} citation edges ({dict(by_method)})", flush=True)
-    if args.dry_run or not updates:
+        cinfo = resolver.by_id.get(citing_id) or {}
+        pub = cinfo.get("published")
+        for target_rid, _t_method, t_conf in targets:
+            key = (citing_id, target_rid, relation)
+            if key not in seen:
+                seen.add(key)
+                cit_rows.append({
+                    "citing_key": citing_id,
+                    "citing_id": citing_id,
+                    "citing_source": cinfo.get("source") or citing_id.split("/", 1)[0],
+                    "cited_id": target_rid,
+                    "relation": relation,
+                    "same_group": resolver.same_group(citing_id, target_rid),
+                    "extractor": extractor,
+                    "confidence": t_conf,
+                    "context": "",
+                    "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                })
+    # Also scan already-resolved multi-URL bibliography entries so combined items (e.g. a preprint URL
+    # alongside a companion arXiv/GitHub link) emit edges for every indexed target they cite.
+    multi_url_rows: list[tuple[Any, ...]] = []
+    for attempt in range(3):
+        try:
+            multi_url_rows = store.conn().execute(
+                """
+                SELECT citing_id, raw_text, target_url, resolved_id, relation, extractor
+                FROM open_index.record_references
+                WHERE resolved_id IS NOT NULL
+                  AND raw_text LIKE '%http%http%'
+                """
+            ).fetchall()
+            break
+        except Exception:
+            store.reset()
+            if attempt == 2:
+                raise
+    extra_multi = 0
+    for citing_id, raw_text, target_url, primary_resolved, relation, extractor in multi_url_rows:
+        cinfo = resolver.by_id.get(citing_id) or {}
+        pub = cinfo.get("published")
+        for target_rid, _t_method, t_conf in resolver.resolve_all({
+            "citing_id": citing_id,
+            "raw_text": raw_text,
+            "target_url": target_url,
+            "target_id": primary_resolved,
+            "parsed": {},
+        }):
+            if target_rid == primary_resolved:
+                continue
+            key = (citing_id, target_rid, relation)
+            if key not in seen:
+                seen.add(key)
+                extra_multi += 1
+                cit_rows.append({
+                    "citing_key": citing_id,
+                    "citing_id": citing_id,
+                    "citing_source": cinfo.get("source") or citing_id.split("/", 1)[0],
+                    "cited_id": target_rid,
+                    "relation": relation,
+                    "same_group": resolver.same_group(citing_id, target_rid),
+                    "extractor": extractor,
+                    "confidence": t_conf,
+                    "context": "",
+                    "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                })
+    print(
+        f"Newly resolved: {len(updates):,} refs (+{extra_multi:,} secondary multi-URL targets) "
+        f"-> {len(cit_rows):,} citation edges ({dict(by_method)})",
+        flush=True,
+    )
+    if args.dry_run or (not updates and not cit_rows):
         return 0
     for i in range(0, len(updates), 1000):
         chunk = updates[i:i + 1000]

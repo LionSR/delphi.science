@@ -24,6 +24,28 @@ const noDb: Db = { query: async () => { throw new Error('no database in this tes
 const listTools = async (db = noDb) => Object.fromEntries(((await rpc(db, 'tools/list')).tools as Tool[]).map((t) => [t.name, t]));
 const without = (o: Json, ...keys: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
+test('batched discovery keeps both security declarations and does not change other replies', async () => {
+	const req = new Request('http://localhost/mcp', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+		body: JSON.stringify([
+			{ jsonrpc: '2.0', id: 1, method: 'tools/list' },
+			{ jsonrpc: '2.0', id: 2, method: 'ping' },
+		]),
+	});
+	const replies = (await (await handle(req, async () => noDb)).json()) as Json[];
+	const listed = replies.find((r) => r.id === 1)?.result.tools as Json[];
+	assert.deepEqual(replies.find((r) => r.id === 2)?.result, {});
+	const schemes = (name: string) => {
+		const tool = listed.find((t) => t.name === name)!;
+		assert.deepEqual(tool.securitySchemes, tool._meta.securitySchemes);
+		return tool.securitySchemes.map((s: Json) => s.type);
+	};
+	assert.deepEqual(schemes('search'), ['noauth']);
+	assert.deepEqual(schemes('get'), ['noauth', 'oauth2']);
+	assert.deepEqual(schemes('post'), ['oauth2']);
+});
+
 const ajv = addFormats(new Ajv2020({ strict: false, allErrors: true }));
 /** The parts of data that the tool's output schema, closed, does not allow. */
 const problems = (schema: Json, data: unknown) => {

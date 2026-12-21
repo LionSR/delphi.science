@@ -23,7 +23,7 @@ PROBLEM_LIST_SOURCES = frozenset({
     "qiqc", "iqoqi-oqp", "physics-commons", "physics-open-problems",
     "open-quantum-problems", "tnlean", "iamp",
 })
-VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "reproduces", "background")
+VALID_RELATIONS = ("cites", "formalizes", "implements", "adapts", "extends", "uses", "reproduces", "background")
 VALID_OUTCOMES = frozenset({"reproduced", "partial", "discrepancy", "failed"})
 
 AI_CITED_SOURCES = (

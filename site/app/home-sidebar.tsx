@@ -25,6 +25,7 @@ const VIEWS: { label: string; href: string; match?: string[] }[] = [
 	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
 	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
 	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
+	{ label: 'Experimental realizations', href: '/?q=is%3Aexperimental', match: ['is:experimental'] },
 	{ label: 'Debated', href: '/?q=is%3Adebated', match: ['is:debated', 'is:challenged', 'is:disputed'] },
 	{ label: 'Open problems', href: '/problems' },
 ];

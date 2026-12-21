@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import time
 from collections.abc import Iterable
@@ -100,6 +101,11 @@ def _normalize_citation_row(row: dict[str, Any]) -> dict[str, Any]:
     citing_key = str(row["citing_key"] or "").strip()
     if re.match(r"^https?://openalex\.org/W\d+", citing_key, re.I):
         citing_key = f"openalex/{oa_short(citing_key)}"
+    cited_at = row.get("cited_at")
+    if isinstance(cited_at, dt.datetime):
+        cited_at = cited_at.date().isoformat()
+    elif isinstance(cited_at, dt.date):
+        cited_at = cited_at.isoformat()
     return {
         "citing_key": citing_key,
         "citing_id": row.get("citing_id"),
@@ -115,7 +121,7 @@ def _normalize_citation_row(row: dict[str, Any]) -> dict[str, Any]:
         "extractor": str(row.get("extractor") or ""),
         "confidence": float(row.get("confidence", 1.0)),
         "context": str(row.get("context") or ""),
-        "cited_at": row.get("cited_at"),
+        "cited_at": cited_at,
     }
 
 

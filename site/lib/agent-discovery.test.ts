@@ -99,7 +99,7 @@ test('plain-text collection and mission mirrors include rich metadata for agents
 			},
 			updated_at: '2026-12-11T00:00:00Z',
 		} as never],
-		counts: { missions: 1, open_tasks: 1, reproductions: 2, discrepancies: 2, formal: 1, disproved: 1 },
+		counts: { missions: 1, open_tasks: 1, reproductions: 2, discrepancies: 2, formal: 1, experimental: 0, disproved: 1 },
 	});
 	assert.match(missionsMd, /### Spectral Gap Mission \(github\/org__repo\)/);
 	assert.match(missionsMd, /`task-1`: Model A \[target: arxiv\/2501\.00001\] \(claimed\/discussed in forum\/9\)/);

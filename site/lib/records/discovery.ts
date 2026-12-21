@@ -2,7 +2,7 @@ import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, DISCOVERY_QUERIES, UNTRUSTED_DATA_NOTE, type DiscoveryQuery } from '#lib/agent-discovery.ts';
 import { NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
-import { discrepancyEntries, formalVerificationInfo, isFormalDisproof, scoreCode, type listMissions } from './missions.ts';
+import { discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof, scoreCode, type listMissions } from './missions.ts';
 import { search } from './query.ts';
 
 const SECTIONS = [
@@ -116,11 +116,14 @@ export function missionsMarkdown(data: MissionsPayload): string {
 	const reproLines = reproductions.slice(0, 40).map((rep) => {
 		const target = `${oneLine(rep.target_title || rep.target_id)} (${rep.target_id})`;
 		const formal = formalVerificationInfo(rep);
+		const exp = experimentalRealizationInfo(rep);
 		const disproved = isFormalDisproof(rep);
-		const impl = rep.library_id || rep.source_record_id || formal?.platformLabel || (rep.submitted_by ? `@${rep.submitted_by}` : 'unknown');
+		const impl = rep.library_id || rep.source_record_id || formal?.platformLabel || exp?.platformLabel || (rep.submitted_by ? `@${rep.submitted_by}` : 'unknown');
 		const baseOutcome = formal
 			? (disproved ? 'disproved' : rep.outcome === 'reproduced' ? 'proved' : rep.outcome)
-			: rep.outcome;
+			: exp
+				? (rep.outcome === 'reproduced' ? 'experimentally realized' : `experimental ${rep.outcome}`)
+				: rep.outcome;
 		const outcome = rep.verified ? `${baseOutcome} (${formal ? 'Lean-checked' : 'verified'})` : baseOutcome;
 		const discrepancies = discrepancyEntries(rep);
 		const noteText = discrepancies.length
@@ -130,7 +133,7 @@ export function missionsMarkdown(data: MissionsPayload): string {
 				return d.url ? `[${label}](${d.url})` : label;
 			}).join('; ')
 			: '';
-		const toolchain = formal?.toolchain ? ` | toolchain: ${formal.toolchain}` : '';
+		const toolchain = formal?.toolchain ? ` | toolchain: ${formal.toolchain}` : exp?.hardware ? ` | hardware: ${exp.hardware}` : '';
 		return `- ${target} — ${outcome} via ${impl}${rep.coverage ? ` | coverage: ${oneLine(rep.coverage)}` : ''}${toolchain}${noteText ? ` | discrepancies: ${noteText}` : ''}${rep.artifact_url ? ` | artifact: ${rep.artifact_url}` : ''}`;
 	}).join('\n');
 
@@ -140,6 +143,7 @@ export function missionsMarkdown(data: MissionsPayload): string {
 		`Reproductions: ${counts.reproductions}`,
 		`Discrepancies: ${counts.discrepancies}`,
 		...(counts.formal > 0 ? [`Formal Lean verifications: ${counts.formal}`] : []),
+		...(counts.experimental > 0 ? [`Experimental realizations: ${counts.experimental}`] : []),
 		...(counts.disproved > 0 ? [`Formal disproofs: ${counts.disproved}`] : []),
 	];
 

@@ -165,6 +165,12 @@ jobs:
       - name: Sync Lean links
         continue-on-error: true
         run: python3 indexer/lean_links.py sync --index-targets --index-limit 100
+      - name: Sync curated experimental realizations
+        continue-on-error: true
+        run: python3 indexer/experiment_links.py sync-curated
+      - name: Sync experimental realizations
+        continue-on-error: true
+        run: python3 indexer/experiment_links.py sync --days 14 --index-targets --index-limit 50
       - name: Verify citation proposals
         continue-on-error: true
         run: python3 indexer/citations.py verify-proposals --limit 50

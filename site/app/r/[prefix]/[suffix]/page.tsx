@@ -12,7 +12,7 @@ import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
-import { forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
+import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
@@ -27,7 +27,7 @@ import { RecordAuthors } from '#app/record-authors.tsx';
 import { RecordMetrics } from '#app/record-metrics.tsx';
 import { CitesAiInline, RecordCitationsSection } from '#app/record-citations.tsx';
 import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
-import { RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
+import { RecordImplementedSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
@@ -61,10 +61,14 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		page.has_files ? artifacts(d, id) : [],
 		r.mentions === 0 ? [] : topicsNaming(d, id),
 		page.has_history ? citationsWithHistory(d, id, csort, external) : emptyCitationHistory(external),
-		r.source === 'github' || r.source === 'app' ? libraryReproductionsOf(d, id) : Promise.resolve([]),
+		r.source === 'github' || r.source === 'app' || page.has_implementations ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		page.has_tasks ? missionTasksForRecord(d, id) : [],
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
+	const implementedTargets = libRepros.filter((x) => Boolean(experimentalRealizationInfo(x)));
+	const missionLibRepros = r.source === 'github' || r.source === 'app'
+		? libRepros.filter((x) => !experimentalRealizationInfo(x))
+		: [];
 	const mission = r.mission as MissionData | undefined;
 	// Forum threads (with opening bodies) naming this mission for task claim matching.
 	const missionClaimsMap = mission?.tasks?.length ? await forumClaimsByRecordIds(d, [id]) : new Map();
@@ -207,7 +211,8 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					{asked.map((t) => <a key={t.id} href={`/forum/${t.id}`}>{tex(t.title)} ({t.open ? 'open' : 'answered'})</a>)}
 				</p>
 			)}
-			<RecordMissionSection id={id} record={r} libRepros={libRepros} missionTopics={missionTopics} />
+			<RecordMissionSection id={id} record={r} libRepros={missionLibRepros} missionTopics={missionTopics} />
+			<RecordImplementedSection implementations={implementedTargets} />
 			<RecordReproductionsSection reproductions={reproductions} openTasks={paperTasks} />
 			<RecordCitationsSection id={id} back={back} citData={citData} sort={csort} />
 

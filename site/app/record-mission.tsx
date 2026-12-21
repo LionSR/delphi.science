@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import {
-	claimTaskHref, CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, formalVerificationInfo, isFormalDisproof,
+	claimTaskHref, CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof,
 	matchTaskClaims, reproductionPaperStatus, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskPaperLink,
 	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask,
 } from '#lib/records/missions.ts';
@@ -47,6 +47,12 @@ function outcomeLabel(rep: ReproductionReport): string {
 		if (isLinkedFormalization(rep)) return 'linked';
 		if (rep.outcome === 'reproduced') return 'proved';
 		if (rep.outcome === 'partial' && !rep.verified) return 'Lean linked';
+		return rep.outcome;
+	}
+	const exp = experimentalRealizationInfo(rep);
+	if (exp) {
+		if (exp.status === 'linked') return 'linked';
+		if (rep.outcome === 'reproduced') return 'realized';
 		return rep.outcome;
 	}
 	if (rep.outcome === 'reproduced') return 'full match';
@@ -192,14 +198,20 @@ export function ReproductionList({
 		<ol className="repro-list">
 			{rows.map((rep) => {
 				const formal = formalVerificationInfo(rep);
+				const exp = experimentalRealizationInfo(rep);
+				const modeLabel = formal ? 'Lean 4' : exp ? 'Experiment' : 'Numerical';
 				const isTheoremUrl = Boolean(rep.artifact_url && /\/theorems\//i.test(rep.artifact_url));
-				const scope = (isTheoremUrl && formal?.missionName) ? formal.missionName : compactScope(rep.coverage);
+				const scope = (isTheoremUrl && formal?.missionName) ? formal.missionName : exp ? '' : compactScope(rep.coverage);
 				const artifactLinkText = formal
 					? (formal.artifactLabel || `${formal.platformLabel} ${isTheoremUrl ? 'theorem' : 'mission'}`)
-					: 'Benchmark report';
+					: exp
+						? (exp.artifactLabel || exp.venue || 'Experiment paper')
+						: 'Benchmark report';
 				const toolchain = formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` · Mathlib ${formal.mathlibRev.slice(0, 7)}` : ''}` : '';
 				const compute = [
 					compactCompute(rep.compute, rep.runtime),
+					exp?.hardware && !rep.compute.includes(exp.hardware) ? exp.hardware : '',
+					exp?.section ? exp.section : '',
 					formal?.theorems ? `${formal.theorems.toLocaleString('en')} Lean ${formal.theorems === 1 ? 'theorem' : 'theorems'}` : '',
 					formal?.contributors ? `${formal.contributors.toLocaleString('en')} ${formal.contributors === 1 ? 'contributor' : 'contributors'}` : '',
 					formal?.captain ? `captain: ${formal.captain}` : '',
@@ -223,9 +235,9 @@ export function ReproductionList({
 								{scope ? <span className="repro-scope">{tex(scope)}</span> : null}
 							</span>
 							<span className="repro-badges">
-								{!compact && showMode ? <span className="pill muted">{formal ? 'Lean 4' : 'Numerical'}</span> : null}
+								{!compact && showMode ? <span className="pill muted">{modeLabel}</span> : null}
 								<span className={outcomePillClass(rep)}>
-									{compact && showMode ? `${formal ? 'Lean 4' : 'Numerical'} · ${outcomeLabel(rep)}` : outcomeLabel(rep)}
+									{compact && showMode ? `${modeLabel} · ${outcomeLabel(rep)}` : outcomeLabel(rep)}
 								</span>
 								{compact ? (
 									verificationLabel ? <span className="repro-verification" title={verificationTitle}>{verificationLabel}</span> : null
@@ -252,6 +264,7 @@ export function ReproductionList({
 								{compute ? <span>{compute}</span> : null}
 							</p>
 						)}
+						{exp && rep.coverage ? <p className="repro-compute">{tex(rep.coverage)}</p> : null}
 						{formal?.goalTitles && formal.goalTitles.length > 0 ? (
 							<p className="repro-compute">
 								{formal.goalTitles.length === 1 ? 'Goal: ' : 'Goals: '}
@@ -268,6 +281,14 @@ export function ReproductionList({
 }
 
 export function shortLibraryLink(rep: ReproductionReport): ReactNode {
+	const exp = experimentalRealizationInfo(rep);
+	if (exp) {
+		if (rep.source_record_id) {
+			const label = rep.source_title || exp.experimentLabel || exp.platformLabel || rep.source_record_id;
+			return <a href={recordPath(rep.source_record_id)} title={rep.source_title || rep.source_record_id}>{tex(label)}</a>;
+		}
+		return exp.experimentLabel || exp.platformLabel ? <span>{exp.experimentLabel || exp.platformLabel}</span> : null;
+	}
 	if (rep.library_id) return <a href={recordPath(rep.library_id)} title={rep.library_title || rep.library_id}>{shortLibraryName(rep.library_title, rep.library_id)}</a>;
 	if (rep.source_record_id) return <a href={recordPath(rep.source_record_id)} title={rep.source_title || rep.source_record_id}>{shortLibraryName(rep.source_title, rep.source_record_id)}</a>;
 	const formal = formalVerificationInfo(rep);
@@ -277,6 +298,16 @@ export function shortLibraryLink(rep: ReproductionReport): ReactNode {
 			: <span>{formal.platformLabel}</span>;
 	}
 	return rep.submitted_by ? <span>@{rep.submitted_by}</span> : null;
+}
+
+/** Compact source label for `/missions` ledger rows (uses short experiment/hardware label instead of full paper title). */
+export function compactReportSourceLink(rep: ReproductionReport): ReactNode {
+	const exp = experimentalRealizationInfo(rep);
+	if (exp && rep.source_record_id) {
+		const label = exp.experimentLabel || exp.platformLabel || shortLibraryName(rep.source_title, rep.source_record_id);
+		return <a href={recordPath(rep.source_record_id)} title={rep.source_title || rep.source_record_id}>{label}</a>;
+	}
+	return shortLibraryLink(rep);
 }
 
 /** Library/repository runner prompt, open task queue with forum claims, and papers reproduced using this codebase. */
@@ -421,19 +452,32 @@ export function RecordReproductionsSection({
 	}
 
 	const formalCount = reproductions.filter((r) => Boolean(formalVerificationInfo(r))).length;
+	const expCount = reproductions.filter((r) => Boolean(experimentalRealizationInfo(r))).length;
+	const numCount = reproductions.length - formalCount - expCount;
+	const modeCount = [formalCount, expCount, numCount].filter((n) => n > 0).length;
 	const allFormal = reproductions.length > 0 && formalCount === reproductions.length;
-	const linkedOnly = reproductions.length > 0 && reproductions.every(isLinkedFormalization);
+	const allExperimental = reproductions.length > 0 && expCount === reproductions.length;
+	const linkedOnly = allFormal && reproductions.every(isLinkedFormalization);
 	const hasProve2Me = reproductions.some((r) => formalVerificationInfo(r)?.platform === 'prove2me');
 	const reproHeading = linkedOnly
 		? (reproductions.length === 1 ? 'Lean formalization' : `Lean formalizations (${reproductions.length})`)
 		: allFormal
-		? (reproductions.length === 1 ? 'Formal verification' : `Formal verifications (${reproductions.length})`)
-		: formalCount > 0
-			? `Verifications and reproductions (${reproductions.length})`
-			: (reproductions.length === 1 ? 'Reproduction' : `Reproductions (${reproductions.length})`);
+			? (reproductions.length === 1 ? 'Formal verification' : `Formal verifications (${reproductions.length})`)
+			: allExperimental
+				? (reproductions.length === 1 ? 'Experimental realization' : `Experimental realizations (${reproductions.length})`)
+				: modeCount > 1
+					? `Verifications and realizations (${reproductions.length})`
+					: (reproductions.length === 1 ? 'Reproduction' : `Reproductions (${reproductions.length})`);
+
+	const allReportsHref = allFormal
+		? '/missions?verification=formal#reports'
+		: allExperimental
+			? '/missions?verification=experimental#reports'
+			: '/missions#reports';
+	const allReportsLabel = allExperimental ? 'All experiments' : 'All reports';
 
 	return (
-		<section id="reproductions" className="record-section" aria-label={allFormal ? 'Formal verification' : 'Reproductions and open follow-up tasks'}>
+		<section id="reproductions" className="record-section" aria-label={allFormal ? 'Formal verification' : allExperimental ? 'Experimental realizations' : 'Reproductions and open follow-up tasks'}>
 			{reproductions.length > 0 && (
 				<>
 					<div className="author-section-heading">
@@ -445,12 +489,12 @@ export function RecordReproductionsSection({
 									{' · '}
 								</>
 							)}
-							<a href={allFormal ? '/missions?verification=formal#reports' : '/missions#reports'}>All reports</a>
+							<a href={allReportsHref}>{allReportsLabel}</a>
 						</p>
 					</div>
 					<ReproductionList
 						rows={reproductions}
-						showMode={formalCount > 0 && formalCount < reproductions.length}
+						showMode={modeCount > 1}
 						renderTitle={(rep) => shortLibraryLink(rep) ?? 'Community report'}
 					/>
 				</>
@@ -476,6 +520,25 @@ export function RecordReproductionsSection({
 					))}
 				</div>
 			)}
+		</section>
+	);
+}
+
+/** Theory proposals experimentally implemented by this paper (rendered on experimental paper record pages). */
+export function RecordImplementedSection({ implementations }: { implementations: ReproductionReport[] }) {
+	if (implementations.length === 0) return null;
+	return (
+		<section id="implements" className="record-section" aria-label="Implemented theory proposals">
+			<div className="author-section-heading">
+				<h2>{implementations.length === 1 ? 'Implements theory proposal' : `Implements theory proposals (${implementations.length})`}</h2>
+				<p className="count">
+					<a href="/missions?verification=experimental#reports">All experiments</a>
+				</p>
+			</div>
+			<ReproductionList
+				rows={implementations}
+				renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
+			/>
 		</section>
 	);
 }

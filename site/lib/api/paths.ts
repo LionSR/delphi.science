@@ -19,7 +19,7 @@ import { MISSION_KINDS, type MissionKind } from '#lib/records/missions.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
 export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'source'; source: string }
-	| { kind: 'missions'; view?: 'discrepancies' | 'reproductions' | 'formal'; missionKind?: MissionKind }
+	| { kind: 'missions'; view?: 'discrepancies' | 'reproductions' | 'formal' | 'experimental'; missionKind?: MissionKind }
 	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
 	| { kind: 'spaces' } | { kind: 'space'; space: string } | { kind: 'members'; space: string } | { kind: 'member'; space: string; login: string };
@@ -63,9 +63,9 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 	}
 	if (parts[0] === 'missions') {
 		if (parts.length === 1) return { kind: 'missions' };
-		if (parts.length === 2 && (parts[1] === 'discrepancies' || parts[1] === 'reproductions' || parts[1] === 'formal')) return { kind: 'missions', view: parts[1] };
+		if (parts.length === 2 && (parts[1] === 'discrepancies' || parts[1] === 'reproductions' || parts[1] === 'formal' || parts[1] === 'experimental')) return { kind: 'missions', view: parts[1] };
 		if (parts.length === 2 && (MISSION_KINDS as readonly string[]).includes(parts[1])) return { kind: 'missions', missionKind: parts[1] as MissionKind };
-		throw new NotFoundError(`no ${path}`, `Use missions, missions/discrepancies, missions/formal, missions/reproductions, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
+		throw new NotFoundError(`no ${path}`, `Use missions, missions/discrepancies, missions/formal, missions/experimental, missions/reproductions, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
 	}
 	if (parts[0] === 'forum') {
 		if (parts.length === 2 && isSection(parts[1])) return { kind: 'forum', section: parts[1] };

@@ -76,6 +76,9 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 				{counts.formal > 0 ? (
 					<div><dt>Formal Lean</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'formal', library: '' }, '#reports')}>{counts.formal.toLocaleString('en')}</a></dd></div>
 				) : null}
+				{counts.experimental > 0 ? (
+					<div><dt>Experimental</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'experimental', library: '' }, '#reports')}>{counts.experimental.toLocaleString('en')}</a></dd></div>
+				) : null}
 				<div><dt>Discrepancies</dt><dd><a href={hrefFor({ outcome: 'discrepancy', verification: 'all', library: '' }, '#reports')}>{counts.discrepancies.toLocaleString('en')}</a></dd></div>
 			</dl>
 
@@ -126,6 +129,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 				CLI <code>delphi get missions</code> ·{' '}
 				Search <a href="/?q=is%3Amission"><code>is:mission</code></a>,{' '}
 				<a href="/?q=is%3Areproduced"><code>is:reproduced</code></a>,{' '}
+				<a href="/?q=is%3Aexperimental"><code>is:experimental</code></a>,{' '}
 				<a href="/?q=is%3Aprove2me"><code>is:prove2me</code></a>,{' '}
 				<a href="/?q=is%3Adiscrepancy"><code>is:discrepancy</code></a>,{' '}
 				<a href="/?q=is%3Adisproved"><code>is:disproved</code></a>.

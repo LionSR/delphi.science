@@ -52,6 +52,10 @@ PAPER_SOURCES = frozenset({
     "web", "arxiv", "cogentic", "hexagon", "aixiv-online", "zenodo",
 })
 
+SAME_SOURCE_DUP_SOURCES = frozenset({
+    "hexagon", "openai-math", "palomar", "app", "anthropic-science", "cogentic",
+})
+
 _GREEK_MAP = {
     "α": " alpha ", "β": " beta ", "γ": " gamma ", "δ": " delta ", "ε": " epsilon ",
     "ζ": " zeta ", "η": " eta ", "θ": " theta ", "λ": " lambda ", "μ": " mu ",
@@ -496,6 +500,44 @@ def build_work_groups(
                 elif ra["sum80"] and ra["sum80"] == rb["sum80"]:
                     add_edge(a, b, "exact_title", "summary match")
 
+    # --- Rule 1b: Same-source duplicate submissions (re-uploads / date-stamped revisions) ---
+    by_src_nt: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for rid, rec in by_id.items():
+        if rec["source"] in SAME_SOURCE_DUP_SOURCES and len(rec["nt"]) >= 15 and len(rec["nt"].split()) >= 2:
+            by_src_nt[(rec["source"], rec["nt"])].append(rid)
+
+    def _same_author_same_source(ra: dict[str, Any], rb: dict[str, Any]) -> bool:
+        if person_author_match(ra["authors"], rb["authors"], ra["gh_owner"], rb["gh_owner"]):
+            return True
+        na = re.sub(r"\s+", " ", _ascii_lower(ra["authors"])).strip()
+        nb = re.sub(r"\s+", " ", _ascii_lower(rb["authors"])).strip()
+        return bool(na and na == nb)
+
+    for (src, nt), rids in sorted(by_src_nt.items()):
+        if len(rids) < 2:
+            continue
+        if src == "palomar":
+            # Early Palomar entries often share an owner/repo placeholder title for distinct theorems:
+            # require identical 80-char normalized summary prefix AND matching author.
+            by_sum: dict[str, list[str]] = defaultdict(list)
+            for rid in rids:
+                if by_id[rid]["sum80"]:
+                    by_sum[by_id[rid]["sum80"]].append(rid)
+            for sum80, group_ids in sorted(by_sum.items()):
+                if len(group_ids) < 2 or len(group_ids) > 8:
+                    continue
+                for i, a in enumerate(group_ids):
+                    for b in group_ids[i + 1 :]:
+                        if _same_author_same_source(by_id[a], by_id[b]):
+                            add_edge(a, b, "same_source_duplicate", f"{src} title+summary+author")
+        else:
+            if len(nt) < 20 or len(nt.split()) < 3 or len(rids) > 6:
+                continue
+            for i, a in enumerate(rids):
+                for b in rids[i + 1 :]:
+                    if _same_author_same_source(by_id[a], by_id[b]):
+                        add_edge(a, b, "same_source_duplicate", f"{src} title+author")
+
     # --- Rule 2: Explicit 1-to-1 CITATION.cff companion paper declaration ---
     # Only group when a single non-umbrella repository uniquely points to a single paper
     # (when multiple distinct libraries share one paper in CITATION.cff, e.g. TNLean + QICLean, keep them separate).
@@ -668,6 +710,7 @@ def build_work_groups(
     # Deduplicate raw edges preserving rule priority (exact_title first!)
     rule_order = {
         "exact_title": 0,
+        "same_source_duplicate": 0,
         "citation_cff": 1,
         "repo_1to1": 2,
         "lab_announcement_pair": 3,

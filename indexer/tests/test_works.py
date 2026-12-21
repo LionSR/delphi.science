@@ -132,6 +132,33 @@ class WorkGroupingTests(unittest.TestCase):
              "authors": "Zhengfeng Ji; Anand Natarajan; Thomas Vidick; John Wright; Henry Yuen", "published": "2020-09-28"},
             {"id": "github/LionSR__LDT-comparator", "source": "github", "title": "LDT-comparator: Comparator Challenge for the Quantum Low Individual-Degree Test",
              "authors": "Sirui Lu; Ruixuan Deng; Zhengfeng Ji", "published": "2026-08-18", "repo": "https://github.com/LionSR/LDT-comparator"},
+            # 16. Same-source duplicates: Hexagon re-upload, OpenAI Math date-stamped revision, Palomar identical summary
+            {"id": "hexagon/2612.01363", "source": "hexagon", "title": "A solution to the Motzkin-Schmidt strip problem",
+             "authors": "Romain Speciel", "published": "2026-12-08"},
+            {"id": "hexagon/2612.01543", "source": "hexagon", "title": "A solution to the Motzkin-Schmidt strip problem",
+             "authors": "Romain Speciel", "published": "2026-12-09"},
+            {"id": "openai-math/Finite-ordinary-mmp", "source": "openai-math", "title": "Finite ordinary minimal model programs on compact Kähler fourfolds",
+             "authors": "OpenAI", "published": "2026-09-24"},
+            {"id": "openai-math/Finite-ordinary-mmp-September-24-2026", "source": "openai-math", "title": "Finite ordinary minimal model programs on compact Kähler fourfolds",
+             "authors": "OpenAI", "published": "2026-09-24"},
+            {"id": "palomar/PALOMAR-2026-08-31-000007", "source": "palomar", "title": "MaxWellApexLab/BicausalOT-palomar",
+             "authors": "KT. Wu", "published": "2026-08-31",
+             "summary": "A Lean 4 formalization of the Bellman value representation for bicausal optimal transport over finite horizon discrete probability spaces."},
+            {"id": "palomar/PALOMAR-2026-08-31-000009", "source": "palomar", "title": "MaxWellApexLab/BicausalOT-palomar",
+             "authors": "KT. Wu", "published": "2026-08-31",
+             "summary": "A Lean 4 formalization of the Bellman value representation for bicausal optimal transport over finite horizon discrete probability spaces."},
+            # 17. NEGATIVE same-source: different authors with same Hexagon title MUST NOT merge
+            {"id": "hexagon/2612.02146", "source": "hexagon", "title": "The sphere packing problem in dimension 4",
+             "authors": "Kevin Li", "published": "2026-12-10"},
+            {"id": "hexagon/2612.02584", "source": "hexagon", "title": "The sphere packing problem in dimension 4",
+             "authors": "Manvir Jaswal", "published": "2026-12-11"},
+            # 18. NEGATIVE same-source: Palomar owner/repo entries with DIFFERENT summaries MUST NOT merge
+            {"id": "palomar/PALOMAR-2026-08-19-000005", "source": "palomar", "title": "dcposch/jc2-lean",
+             "authors": "Dan Clemens Posch", "published": "2026-08-19",
+             "summary": "Lean 4 / Mathlib formalization of Theorem A (ODE rigidity, all weights positive on finite interval)."},
+            {"id": "palomar/PALOMAR-2026-08-20-000001", "source": "palomar", "title": "dcposch/jc2-lean",
+             "authors": "Dan Clemens Posch", "published": "2026-08-20",
+             "summary": "Lean 4 / Mathlib formalization of the vertex-gap obstruction at (k, d2) for planar degree bounds."},
         ]
         citations = [
             {"citing_id": "github/QuAIR__Lean-QIT", "cited_id": "arxiv/2607.09632", "relation": "cites", "same_group": True, "context": ""},
@@ -179,6 +206,18 @@ class WorkGroupingTests(unittest.TestCase):
             "hexagon/2611.00171": "primary",
             "github/telaviv__four-exponentials-cm-periods": "code",
         })
+        self.assertEqual(by_wid.get("hexagon/2612.01363"), {
+            "hexagon/2612.01363": "primary",
+            "hexagon/2612.01543": "version",
+        })
+        self.assertEqual(by_wid.get("openai-math/Finite-ordinary-mmp"), {
+            "openai-math/Finite-ordinary-mmp": "primary",
+            "openai-math/Finite-ordinary-mmp-September-24-2026": "version",
+        })
+        self.assertEqual(by_wid.get("palomar/PALOMAR-2026-08-31-000007"), {
+            "palomar/PALOMAR-2026-08-31-000007": "primary",
+            "palomar/PALOMAR-2026-08-31-000009": "formalization",
+        })
 
         # Negative assertions: multi-repo CITATION.cff (2607.07857/TNLean/QICLean), TeXRA, Catalan, Ripà/Pessolano, Roos umbrella, Buckmaster, Kortchemski library, Ullrich multi-formalize MUST NOT merge
         all_grouped = {rid for g in groups for rid, _ in g.members}
@@ -203,6 +242,10 @@ class WorkGroupingTests(unittest.TestCase):
             "hexagon/2611.00170",
             "arxiv/2009.12982",
             "github/LionSR__LDT-comparator",
+            "hexagon/2612.02146",
+            "hexagon/2612.02584",
+            "palomar/PALOMAR-2026-08-19-000005",
+            "palomar/PALOMAR-2026-08-20-000001",
         ):
             self.assertNotIn(singleton, all_grouped, f"{singleton} must remain a distinct work")
 

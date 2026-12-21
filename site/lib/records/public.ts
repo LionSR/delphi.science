@@ -39,18 +39,18 @@ const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (li
 export const publicProblems = (limit = 12) => cachedProblems(limit);
 
 export const publicAuthorDirectory = cachedPublic(
-	'public-author-directory-v9', 300, AUTHORS,
+	'public-author-directory-v10', 300, AUTHORS,
 	async (options: AuthorDirectoryOptions) => authorDirectory(await db(), options),
 );
 
 const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v9', 300, AUTHORS,
+	'public-author-profile-v10', 300, AUTHORS,
 	async (key: string, source: string, works: AuthorWorkScope) => authorProfile(await db(), key, source, works),
 );
 export const publicAuthorProfile = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfile(key, source, works);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v9', 300, AUTHORS,
+	'public-author-profile-sources-v10', 300, AUTHORS,
 	async (key: string, source: string, works: AuthorWorkScope) => authorProfileWithSources(await db(), key, source, works),
 );
 export const publicAuthorProfileWithSources = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfileWithSources(key, source, works);

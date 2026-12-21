@@ -67,10 +67,11 @@ export async function sitemapAuthors(db: Db, site: string): Promise<Url[]> {
 	const { rows } = await db.query<{ key: string; updated_at: string | Date | null }>(
 		`SELECT key, max(updated_at) AS updated_at FROM (
 		   SELECT a.key, max(r.updated_at) AS updated_at
-		   FROM open_index.authors a
-		   LEFT JOIN open_index.record_authors ra ON ra.author_id = a.id
+		   FROM open_index.authors raw_a
+		   JOIN open_index.authors a ON a.id = coalesce(raw_a.canonical_id, raw_a.id)
+		   LEFT JOIN open_index.record_authors ra ON ra.author_id = raw_a.id
 		   LEFT JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
-		   WHERE a.kind IN ('organization', 'software-agent')
+		   WHERE a.canonical_id IS NULL AND a.kind IN ('organization', 'software-agent')
 		   GROUP BY a.key
 		   UNION ALL
 		   SELECT a.key, max(r.updated_at) AS updated_at ${CITED_PERSON_FROM} GROUP BY a.key
@@ -108,7 +109,7 @@ export async function sitemapIndexEntries(db: Db, site: string): Promise<Url[]> 
 			.then((r) => r.rows[0]),
 		db.query<{ has_any: boolean; lastmod: string | Date | null }>(
 			`SELECT EXISTS (
-			   SELECT 1 FROM open_index.authors WHERE kind IN ('organization', 'software-agent')
+			   SELECT 1 FROM open_index.authors WHERE canonical_id IS NULL AND kind IN ('organization', 'software-agent')
 			   UNION ALL
 			   SELECT 1 ${CITED_PERSON_FROM}
 			 ) AS has_any,

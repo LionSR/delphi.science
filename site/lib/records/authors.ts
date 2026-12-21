@@ -56,7 +56,8 @@ export const CITED_PERSON_FROM = `
 	LEFT JOIN open_index.work_records wr ON wr.work_id = wc.cited_work_id
 	JOIN open_index.records r ON r.id = coalesce(wr.record_id, wc.cited_work_id) AND NOT r.gone
 	JOIN open_index.record_authors ra ON ra.record_id = r.id
-	JOIN open_index.authors a ON a.id = ra.author_id AND a.kind = 'person'
+	JOIN open_index.authors raw_a ON raw_a.id = ra.author_id
+	JOIN open_index.authors a ON a.id = coalesce(raw_a.canonical_id, raw_a.id) AND a.kind = 'person'
 	WHERE wc.eligible AND wc.citing_source = ANY($1)
 `;
 
@@ -134,9 +135,24 @@ export function parseAuthorWorkScope(value: string | undefined): AuthorWorkScope
 /** Splits the legacy semicolon-delimited byline and puts "Family, Given" names into reading order. */
 export function parseAuthorNames(byline: string | null | undefined): string[] {
 	return (byline ?? '').split(';').map((part) => {
-		const name = part.trim().replace(/\s+/g, ' ');
+		let name = part.trim().replace(/\s+/g, ' ');
+		name = name.replace(/\$\^\{?[0-9*†‡,]+\}?\$/g, '').replace(/\{([^{}\\]+)\}/g, '$1');
+		name = name.replace(/^with\s+ai\s+assistance\s+/i, '').replace(/^with\s+(?:an?\s+)?(?:appendix|appendices|contributions?)\s+by\s+/i, '');
+		if (!/^(?:codex|claude|gemini|aristotle|gpt|grok|opus|sonnet)\b/i.test(name)) {
+			name = name.replace(/\s*\([^()]{2,}\)\s*/g, ' ');
+		}
+		name = name
+			.replace(/\s+with\s+(?:claude|codex|gpt(?:-[0-9a-z.]+)?|gemini|aristotle|ai(?:\s+assistance)?)\s*$/i, '')
+			.replace(/(?:,\s*|\s+)(?:ph\.?\s*d\.?|m\.?\s*d\.?|sc\.?\s*d\.?|d\.?\s*phil\.?)\s*$/i, '')
+			.replace(/^(?:(?:prof|dr)\.?\s+)+(?=\S+\s+\S)/i, '')
+			.replace(/[,;:]+\s*$/, '')
+			.replace(/\s+/g, ' ')
+			.trim();
 		const halves = name.split(',').map((s) => s.trim());
-		return halves.length === 2 && halves.every(Boolean) ? `${halves[1]} ${halves[0]}` : name;
+		if (halves.length === 2 && halves.every(Boolean)) {
+			return /^(?:jr\.?|sr\.?|ii|iii|iv|v)$/i.test(halves[1]) ? `${halves[0]} ${halves[1]}` : `${halves[1]} ${halves[0]}`;
+		}
+		return name;
 	}).filter(Boolean);
 }
 
@@ -221,14 +237,16 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			   GROUP BY cwm.work_id
 			 ),
 			 cited_work_authors AS (
-			   SELECT DISTINCT ON (ra.author_id, cwm.work_id)
-			          cwm.work_id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name
+			   SELECT DISTINCT ON (a.id, cwm.work_id)
+			          cwm.work_id, a.id AS author_id, a.key, a.kind,
+			          CASE WHEN raw_a.canonical_id IS NULL THEN ra.byline ELSE a.name END AS author_name
 			   FROM cited_work_members cwm
 			   JOIN open_index.records r ON r.id = cwm.record_id AND NOT r.gone
 			   JOIN open_index.record_authors ra ON ra.record_id = r.id
-			   JOIN open_index.authors a ON a.id = ra.author_id
+			   JOIN open_index.authors raw_a ON raw_a.id = ra.author_id
+			   JOIN open_index.authors a ON a.id = coalesce(raw_a.canonical_id, raw_a.id)
 			   WHERE a.kind <> 'unknown'
-			   ORDER BY ra.author_id, cwm.work_id, (r.id = cwm.work_id) DESC, ra.position
+			   ORDER BY a.id, cwm.work_id, (raw_a.canonical_id IS NULL) DESC, (r.id = cwm.work_id) DESC, ra.position
 			 ),
 			 filtered AS (
 			   SELECT cwa.work_id AS id, cwa.author_id, cwa.key, cwa.kind, cwa.author_name, ai.citing_source, count(*)::int AS n
@@ -257,12 +275,24 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			   FROM ranked_works GROUP BY author_id, key, kind
 			 ),
 			 filtered_stats AS (
-			   SELECT * FROM stats WHERE ($3 = '' OR strpos(key, $3) > 0)
+			   SELECT * FROM stats
+			   WHERE ($3 = '' OR strpos(key, $3) > 0
+			          OR EXISTS (
+			            SELECT 1 FROM open_index.authors alias
+			            WHERE alias.canonical_id = stats.author_id AND strpos(alias.key, $3) > 0
+			          ))
+			 ),
+			 filtered_author_members AS (
+			   SELECT fs.author_id AS canon_id, fs.author_id AS member_id FROM filtered_stats fs
+			   UNION ALL
+			   SELECT fs.author_id AS canon_id, a.id AS member_id
+			   FROM filtered_stats fs
+			   JOIN open_index.authors a ON a.canonical_id = fs.author_id
 			 ),
 			 authored_counts AS (
-			   SELECT fs.author_id, count(DISTINCT coalesce(wr.work_id, r.id))::int AS ai_works
-			   FROM filtered_stats fs
-			   JOIN open_index.record_authors ra ON ra.author_id = fs.author_id
+			   SELECT fam.canon_id AS author_id, count(DISTINCT coalesce(wr.work_id, r.id))::int AS ai_works
+			   FROM filtered_author_members fam
+			   JOIN open_index.record_authors ra ON ra.author_id = fam.member_id
 			   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
 			   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
 			   WHERE ($8 = 'ai-generated' AND (
@@ -282,7 +312,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			            WHERE mwr.work_id = coalesce(wr.work_id, r.id)
 			              AND (mr.source = ANY($1) OR mr.origin = 'ai-generated')
 			          )))
-			   GROUP BY fs.author_id
+			   GROUP BY fam.canon_id
 			 ),
 			 name_counts AS (SELECT author_id, author_name, sum(n) AS n FROM filtered GROUP BY author_id, author_name),
 			 names AS (
@@ -374,7 +404,13 @@ export async function authorProfileWithSources(
 ): Promise<{ profile: AuthorProfile; allCitingSources: Record<string, number>; scopeCounts: AuthorScopeCounts } | null> {
 	const scope = parseAuthorWorkScope(works);
 	const entity = (await d.query<EntityRow>(
-		"SELECT id, key, name, kind FROM open_index.authors WHERE key = $1 AND kind <> 'unknown'",
+		`SELECT coalesce(ca.id, a.id) AS id,
+		        coalesce(ca.key, a.key) AS key,
+		        coalesce(ca.name, a.name) AS name,
+		        coalesce(ca.kind, a.kind) AS kind
+		 FROM open_index.authors a
+		 LEFT JOIN open_index.authors ca ON ca.id = a.canonical_id
+		 WHERE a.key = $1 AND coalesce(ca.kind, a.kind) <> 'unknown'`,
 		[key],
 	)).rows[0];
 	if (!entity) return null;
@@ -382,15 +418,20 @@ export async function authorProfileWithSources(
 	const isOrg = entity.kind !== 'person';
 	const [workRows, citationRows, outgoing] = await Promise.all([
 		d.query<AuthoredWorkRow>(
-			`WITH authored_raw AS (
+			`WITH entity_authors AS (
+			   SELECT id, canonical_id FROM open_index.authors WHERE id = $1
+			   UNION ALL
+			   SELECT id, canonical_id FROM open_index.authors WHERE canonical_id = $1
+			 ),
+			 authored_raw AS (
 			   SELECT DISTINCT ON (coalesce(wr.work_id, r.id))
 			          coalesce(wr.work_id, r.id) AS work_id,
-			          ra.byline AS author_name
-			   FROM open_index.record_authors ra
+			          CASE WHEN ea.canonical_id IS NULL THEN ra.byline ELSE $3 END AS author_name
+			   FROM entity_authors ea
+			   JOIN open_index.record_authors ra ON ra.author_id = ea.id
 			   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
 			   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
-			   WHERE ra.author_id = $1
-			   ORDER BY coalesce(wr.work_id, r.id), (r.id = coalesce(wr.work_id, r.id)) DESC, ra.position
+			   ORDER BY coalesce(wr.work_id, r.id), (ea.canonical_id IS NULL) DESC, (r.id = coalesce(wr.work_id, r.id)) DESC, ra.position
 			 ),
 			 work_members AS (
 			   SELECT aw.work_id, aw.work_id AS record_id FROM authored_raw aw
@@ -425,23 +466,26 @@ export async function authorProfileWithSources(
 			        wm.is_ai_generated,
 			        wm.member_sources,
 			        aw.author_name,
-			        (SELECT jsonb_agg(jsonb_build_object('key', wa.key, 'name', wra.byline, 'kind', wa.kind) ORDER BY wra.position)
+			        (SELECT jsonb_agg(jsonb_build_object('key', coalesce(wca.key, wa.key), 'name', wra.byline, 'kind', coalesce(wca.kind, wa.kind)) ORDER BY wra.position)
 			         FROM open_index.record_authors wra
 			         JOIN open_index.authors wa ON wa.id = wra.author_id
+			         LEFT JOIN open_index.authors wca ON wca.id = wa.canonical_id
 			         WHERE wra.record_id = p.id) AS primary_authors,
 			        (SELECT jsonb_agg(jsonb_build_object('key', key, 'name', name, 'kind', kind) ORDER BY is_primary DESC, min_pos)
 			         FROM (
-			           SELECT wa.key,
-			                  (array_agg(wra.byline ORDER BY (wra.record_id = p.id) DESC, wra.position))[1] AS name,
-			                  wa.kind,
+			           SELECT coalesce(wca.key, wa.key) AS key,
+			                  (array_agg(CASE WHEN wa.canonical_id IS NULL THEN wra.byline ELSE wca.name END
+			                             ORDER BY (wa.canonical_id IS NULL) DESC, (wra.record_id = p.id) DESC, wra.position))[1] AS name,
+			                  coalesce(wca.kind, wa.kind) AS kind,
 			                  bool_or(wra.record_id = p.id) AS is_primary,
 			                  min(wra.position) AS min_pos
 			           FROM work_members m2
 			           JOIN open_index.records mr2 ON mr2.id = m2.record_id AND NOT mr2.gone
 			           JOIN open_index.record_authors wra ON wra.record_id = mr2.id
 			           JOIN open_index.authors wa ON wa.id = wra.author_id
+			           LEFT JOIN open_index.authors wca ON wca.id = wa.canonical_id
 			           WHERE m2.work_id = aw.work_id
-			           GROUP BY wa.id, wa.key, wa.kind
+			           GROUP BY coalesce(wca.id, wa.id), coalesce(wca.key, wa.key), coalesce(wca.kind, wa.kind)
 			         ) dedup_authors) AS work_authors
 			 FROM authored_raw aw
 			 JOIN primary_rec p ON p.work_id = aw.work_id
@@ -458,15 +502,20 @@ export async function authorProfileWithSources(
 			        AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> aw.work_id
 			    )
 			 ORDER BY p.published DESC NULLS LAST, p.id`,
-			[entity.id, AI_CITATIONS_SOURCES],
+			[entity.id, AI_CITATIONS_SOURCES, entity.name],
 		).then((r) => r.rows),
 		d.query<WorkCitationRow>(
-			`WITH author_work_ids AS (
+			`WITH entity_authors AS (
+			   SELECT id FROM open_index.authors WHERE id = $2
+			   UNION ALL
+			   SELECT id FROM open_index.authors WHERE canonical_id = $2
+			 ),
+			 author_work_ids AS (
 			   SELECT DISTINCT coalesce(wr.work_id, r.id) AS work_id
-			   FROM open_index.record_authors ra
+			   FROM entity_authors ea
+			   JOIN open_index.record_authors ra ON ra.author_id = ea.id
 			   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
 			   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
-			   WHERE ra.author_id = $2
 			 ),
 			 author_work_members AS (
 			   SELECT w.work_id, w.work_id AS record_id FROM author_work_ids w
@@ -500,12 +549,17 @@ export async function authorProfileWithSources(
 		).then((r) => r.rows),
 		isOrg
 			? d.query<OutgoingSummaryRow>(
-				`WITH author_work_ids AS (
+				`WITH entity_authors AS (
+				   SELECT id FROM open_index.authors WHERE id = $1
+				   UNION ALL
+				   SELECT id FROM open_index.authors WHERE canonical_id = $1
+				 ),
+				 author_work_ids AS (
 				   SELECT DISTINCT coalesce(wr.work_id, r.id) AS work_id
-				   FROM open_index.record_authors ra
+				   FROM entity_authors ea
+				   JOIN open_index.record_authors ra ON ra.author_id = ea.id
 				   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
 				   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
-				   WHERE ra.author_id = $1
 				 ),
 				 author_work_members AS (
 				   SELECT w.work_id, w.work_id AS record_id FROM author_work_ids w
@@ -534,14 +588,15 @@ export async function authorProfileWithSources(
 				   JOIN open_index.work_records wr ON wr.work_id = cw.work_id
 				 ),
 				 cited_work_authors AS (
-				   SELECT DISTINCT ON (ra.author_id, cwm.work_id)
+				   SELECT DISTINCT ON (a.id, cwm.work_id)
 				          cwm.work_id, a.id AS author_id, a.key, a.kind, a.name
 				   FROM cited_work_members cwm
 				   JOIN open_index.records r ON r.id = cwm.record_id AND NOT r.gone
 				   JOIN open_index.record_authors ra ON ra.record_id = r.id
-				   JOIN open_index.authors a ON a.id = ra.author_id
+				   JOIN open_index.authors raw_a ON raw_a.id = ra.author_id
+				   JOIN open_index.authors a ON a.id = coalesce(raw_a.canonical_id, raw_a.id)
 				   WHERE a.kind <> 'unknown'
-				   ORDER BY ra.author_id, cwm.work_id, (r.id = cwm.work_id) DESC, ra.position
+				   ORDER BY a.id, cwm.work_id, (raw_a.canonical_id IS NULL) DESC, (r.id = cwm.work_id) DESC, ra.position
 				 ),
 				 per_author AS (
 				   SELECT cwa.key, cwa.kind, cwa.name,
@@ -718,9 +773,14 @@ export async function recordAuthorLinks(d: Db, recordIds: string[]): Promise<Map
 	const out = new Map<string, RecordAuthorLink[]>();
 	if (!recordIds.length) return out;
 	const rows = (await d.query<RecordAuthorLink>(
-		`SELECT ra.record_id, a.key, ra.byline AS name, a.kind, ra.position
+		`SELECT ra.record_id,
+		        coalesce(ca.key, a.key) AS key,
+		        ra.byline AS name,
+		        coalesce(ca.kind, a.kind) AS kind,
+		        ra.position
 		 FROM open_index.record_authors ra
 		 JOIN open_index.authors a ON a.id = ra.author_id
+		 LEFT JOIN open_index.authors ca ON ca.id = a.canonical_id
 		 WHERE ra.record_id = ANY($1)
 		 ORDER BY ra.record_id, ra.position`,
 		[recordIds],

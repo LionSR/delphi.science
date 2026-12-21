@@ -10,7 +10,13 @@ import { Pager, pageHref } from '#lib/pager.ts';
 
 export type ProfileTab = Tab | 'papers';
 const TAB_NAMES: Record<ProfileTab, string> = {
-	all: 'All', topics: 'Topics', replies: 'Replies', comments: 'Comments', submissions: 'Submissions', votes: 'Votes', papers: 'Papers',
+	all: 'All posts',
+	topics: 'Topics',
+	replies: 'Replies',
+	comments: 'Comments',
+	submissions: 'Submissions',
+	votes: 'Votes',
+	papers: 'Papers',
 };
 const KIND_NAMES: Record<PostKind, string> = { question: 'Topic', answer: 'Reply', comment: 'Comment', review: 'Review' };
 
@@ -22,9 +28,14 @@ function Tabs({ login, tab, counts, showPapers, papersCount }: {
 }) {
 	const tabs: readonly ProfileTab[] = showPapers ? [...TABS, 'papers'] : TABS;
 	return h('nav', { className: 'tabs', 'aria-label': 'Profile sections' }, ...tabs.map((t) => {
-		const count = t === 'papers' ? papersCount : (counts && t !== 'all' ? counts[t] : undefined);
-		return h('a', { key: t, href: tabPath(login, t), 'aria-current': t === tab ? 'page' : undefined },
-			TAB_NAMES[t], typeof count === 'number' ? h('span', { className: 'n' }, ` ${count}`) : null);
+		const count = t === 'papers' ? papersCount : !counts ? undefined : t === 'all' ? counts.topics + counts.replies + counts.comments : counts[t];
+		if (t !== tab && t !== 'papers' && count === 0) return null;
+		return h(
+			'a',
+			{ key: t, href: tabPath(login, t), 'aria-current': t === tab ? 'page' : undefined },
+			TAB_NAMES[t],
+			t !== 'all' && typeof count === 'number' ? h('span', { className: 'n' }, ` ${count}`) : null,
+		);
 	}));
 }
 
@@ -135,16 +146,30 @@ export function ProfileView({ login, tab = 'all', page, counts, who, papers, con
 		arxivId && isOrcid(arxivId) && h('a', { key: 'orcid', className: 'external', href: orcidUrl(arxivId), rel: 'noopener noreferrer' }, `ORCID ${arxivId}`),
 	].filter(Boolean);
 
-	return h('article', null,
+	return h(
+		'article',
+		{ className: 'member-profile' },
 		h('h1', who?.name ? null : { className: 'tex2jax_ignore' }, who?.name || `@${login}`),
-		who?.name || who?.affiliation || agentsBadge ? h('p', { className: 'meta' },
-			who?.name ? h('span', { className: 'tex2jax_ignore' }, `@${login}`) : null,
-			who?.affiliation ? h('span', null, who.affiliation) : null,
-			agentsBadge || null) : null,
+		who?.name || who?.affiliation || agentsBadge
+			? h(
+					'p',
+					{ className: 'meta' },
+					who?.name ? h('span', { className: 'tex2jax_ignore' }, `@${login}`) : null,
+					who?.affiliation ? h('span', null, who.affiliation) : null,
+					agentsBadge || null,
+				)
+			: null,
 		links.length ? h('p', { className: 'profile-links' }, ...links) : null,
 		who?.bio ? h('p', { className: 'profile-bio' }, who.bio) : null,
 		editor ?? null,
-		h(Tabs, { login, tab, counts: counts ?? page?.counts, showPapers: Boolean(arxivId || owner || tab === 'papers'), papersCount: papers?.status === 'ok' ? papers.papers.length : undefined }),
+		h(Tabs, {
+			login,
+			tab,
+			counts: counts ?? page?.counts,
+			showPapers: Boolean(arxivId || owner || tab === 'papers'),
+			papersCount: papers?.status === 'ok' ? papers.papers.length : undefined,
+		}),
 		tab === 'papers' ? h(PapersTab, { arxivId, owner, result: papers }) : h(ActivityBody, { login, tab, page, who }),
-		tab !== 'papers' && page ? h(Pager, { page: page.page, pages: page.pages, path: profilePath(login), params: tabParams(tab) }) : null);
+		tab !== 'papers' && page ? h(Pager, { page: page.page, pages: page.pages, path: profilePath(login), params: tabParams(tab) }) : null,
+	);
 }

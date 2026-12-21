@@ -69,6 +69,20 @@ function CitationChart({ monthly, total }: { monthly: Record<string, number>; to
 			count: monthly[ym] ?? 0,
 		};
 	});
+	const network = <a href="/activity#citations">Delphi citation network</a>;
+	if (months.length === 1) {
+		const item = months[0];
+		return (
+			<p className="citation-chart citation-summary">
+				<span>
+					{n(item.count)} {item.count === 1 ? 'citation' : 'citations'} in <time dateTime={item.ym}>{item.fullLabel}</time>
+					{item.ym === current && ' so far'}
+					{undated > 0 && ` · ${n(undated)} undated`}
+				</span>
+				{network}
+			</p>
+		);
+	}
 	const max = Math.max(...months.map((item) => item.count), 1);
 	return (
 		<figure className="citation-chart">
@@ -96,7 +110,7 @@ function CitationChart({ monthly, total }: { monthly: Record<string, number>; to
 					{undated > 0 && ` · ${n(undated)} undated`}
 					{months.some((item) => item.ym === current) && ` · ${MONTHS[Number(current.slice(-2)) - 1]} in progress`}
 				</span>
-				<a href="/activity#citations">Delphi citation network</a>
+				{network}
 			</figcaption>
 		</figure>
 	);

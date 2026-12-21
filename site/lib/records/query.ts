@@ -46,6 +46,35 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	disproved: [`EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND ${FORMAL_DISPROOF_SQL})`, 'has a machine-checked Lean disproof'],
 };
 export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
+export const TIME_SPANS = [
+	{ key: '', days: 0, label: 'All time', short: 'All time' },
+	{ key: '1d', days: 1, label: 'Past 24h', short: '24h' },
+	{ key: '7d', days: 7, label: 'Past 7 days', short: '7 days' },
+	{ key: '30d', days: 30, label: 'Past 30 days', short: '30 days' },
+	{ key: '90d', days: 90, label: 'Past 90 days', short: '90 days' },
+	{ key: '1y', days: 365, label: 'Past year', short: '1 year' },
+] as const;
+export type TimeSpan = (typeof TIME_SPANS)[number]['key'];
+const TIME_SPAN_BY_KEY = new Map<string, (typeof TIME_SPANS)[number]>(TIME_SPANS.map((s) => [s.key, s]));
+
+/** Normalizes a ?span= parameter into a known publication time span, defaulting to all time (''). */
+export function parseTimeSpan(value: string | string[] | undefined): TimeSpan {
+	const raw = (Array.isArray(value) ? value[0] : value ?? '').trim().toLowerCase();
+	if (!raw || raw === 'all') return '';
+	return TIME_SPAN_BY_KEY.has(raw) ? raw as TimeSpan : '';
+}
+
+export function timeSpanLabel(span: TimeSpan): string {
+	return TIME_SPAN_BY_KEY.get(span)?.label ?? 'All time';
+}
+
+/** Inclusive UTC YYYY-MM-DD lower bound for r.published, or null for all time. */
+export function spanCutoffDate(span: TimeSpan, now = new Date()): string | null {
+	const meta = TIME_SPAN_BY_KEY.get(span);
+	if (!meta || meta.days <= 0) return null;
+	const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - meta.days));
+	return cutoff.toISOString().slice(0, 10);
+}
 /** Search's page size (lib/paging.ts). */
 export const SEARCH_PAGE = pageSize('Results', 100, 20);
 
@@ -205,13 +234,19 @@ export class Compiler {
 		const val = rawValue.trim();
 		const low = val.toLowerCase();
 		if (field === 'cites') {
-			if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id = r.id AND c.cited_id = ${this.p(val)} AND c.eligible)`;
+			if (val.includes('/')) {
+				const p = this.p(val);
+				return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id IN (SELECT open_index.work_member_ids(r.id)) AND c.cited_id IN (SELECT open_index.work_member_ids(${p})) AND open_index.canonical_work_id(r.id) <> open_index.canonical_work_id(${p}) AND c.eligible)`;
+			}
 			if (low === 'ai') {
 				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND (t.source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}) OR t.origin = 'ai-generated'))`;
 			}
 			return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND t.source = ${this.p(low)})`;
 		}
-		if (val.includes('/')) return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.citing_key = ${this.p(val)} AND c.eligible)`;
+		if (val.includes('/')) {
+			const p = this.p(val);
+			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id IN (SELECT open_index.work_member_ids(r.id)) AND coalesce(c.citing_id, c.citing_key) IN (SELECT open_index.work_member_ids(${p})) AND open_index.canonical_work_id(r.id) <> open_index.canonical_work_id(${p}) AND c.eligible)`;
+		}
 		if (low === 'ai') {
 			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}))`;
 		}
@@ -269,6 +304,7 @@ export function compact(rec: Record<string, unknown>) {
 
 export interface SearchOptions extends PageRequest {
 	sort?: string;
+	span?: string;
 	fields?: 'compact' | 'full';
 	embedding?: number[]; // the query's embedding, for hybrid ranking
 }
@@ -333,12 +369,29 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	const t0 = performance.now();
 	const sort = opts.sort ?? (q.trim() ? 'relevance' : 'newest');
 	if (!(SORTS as readonly string[]).includes(sort)) throw new QueryError(`unknown sort ${JSON.stringify(sort)}`, `Use sort=${SORTS.join(', sort=')}.`);
+	const rawSpan = String(opts.span ?? '').trim().toLowerCase();
+	if (rawSpan && rawSpan !== 'all' && !TIME_SPAN_BY_KEY.has(rawSpan)) {
+		const valid = TIME_SPANS.map((s) => s.key).filter(Boolean).join(', span=');
+		throw new QueryError(`unknown span ${JSON.stringify(rawSpan)}`, `Use span=${valid}.`);
+	}
+	const span = parseTimeSpan(rawSpan);
 	const fields = opts.fields ?? 'compact';
 	if (fields !== 'compact' && fields !== 'full') throw new QueryError(`unknown fields ${JSON.stringify(fields)}`, 'Use fields=compact (default) or fields=full.');
 	const served = fields === 'full' ? SERVED : COMPACT_SERVED;
 	const start = pageStart(opts, SEARCH_PAGE);
-	// An empty query lists everything.
-	const { where, params, ranks } = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[] };
+	// An empty query lists everything. When ranking by citations without an explicit source/category/id filter,
+	// collapse secondary work representations so the same underlying work never appears twice in the feed.
+	const compiled = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[] };
+	const dedupCited = sort === 'cited' && !/(?:^|[\s(])(?:source|src|category|id):/i.test(q);
+	let where = dedupCited
+		? `(${compiled.where}) AND NOT EXISTS (SELECT 1 FROM open_index.work_records wr WHERE wr.record_id = r.id AND wr.work_id <> r.id)`
+		: compiled.where;
+	const { params, ranks } = compiled;
+	const cutoff = spanCutoffDate(span);
+	if (cutoff) {
+		params.push(cutoff);
+		where = where === 'true' ? `r.published >= $${params.length}::date` : `(${where}) AND r.published >= $${params.length}::date`;
+	}
 	const n = params.length;
 	let sql: string;
 	const all = [...params];

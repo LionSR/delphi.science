@@ -3,6 +3,7 @@
 // The saved-query unread activity log remains directly reachable at /?feed=mine.
 import { db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
+import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
 import { publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
@@ -17,7 +18,7 @@ import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
 import { Vote } from './vote.tsx';
-import { HomeOrder } from './home-order.ts';
+import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent, isPureFilterQuery } from './home-sidebar.tsx';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
@@ -28,7 +29,7 @@ import type { Person } from '#lib/accounts/keys.ts';
 
 export const dynamic = 'force-dynamic';
 
-type Params = Promise<{ q?: string; sort?: string; page?: string; notice?: string; feed?: string; before?: string; line?: string }>;
+type Params = Promise<{ q?: string; sort?: string; span?: string; page?: string; notice?: string; feed?: string; before?: string; line?: string }>;
 
 // Every query has a feed: the new records that match it and the discussion about them (lib/posts/atom.ts).
 export async function generateMetadata({ searchParams }: { searchParams: Params }) {
@@ -67,6 +68,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const q = params.q ?? '';
 	const defaultSort = isPureFilterQuery(q) ? 'cited' : 'relevance';
 	const sort = params.sort || defaultSort;
+	const span = parseTimeSpan(params.span);
 	const page = pageParam(params.page);
 	const notice = params.notice;
 	const d = await db();
@@ -90,11 +92,11 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		);
 	}
 
-	const isLanding = !q.trim() && !params.sort && page === 1 && !params.feed;
+	const isLanding = !q.trim() && !params.sort && !span && page === 1 && !params.feed;
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
 	const [found, filters, saved] = await Promise.all([
-		publicSearch(q, { sort, page, limit: PAGE_SIZE }).then((res) => ({ res, error: '' }), (e) => {
+		publicSearch(q, { sort, span, page, limit: PAGE_SIZE }).then((res) => ({ res, error: '' }), (e) => {
 			if (!(e instanceof QueryError)) throw e;
 			return { res: null, error: `${e.message}. ${e.fix}` };
 		}),
@@ -114,9 +116,10 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		missionIdsIn(d, recordIds),
 	]);
 	const sortParam = params.sort ?? '';
-	const here = pageHref('/', { q, sort: sortParam }, page);
+	const here = pageHref('/', { q, sort: sortParam, span }, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
+	const spanLabel = span ? timeSpanLabel(span) : '';
 	const sidebarProps = { q, subjects, sources, until: filters.until, signedIn: Boolean(person), savedQueryLines: saved };
 
 	return (
@@ -144,6 +147,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			<div className="home-layout">
 				<div className="home-feed">
 					<form action="/" className="search-bar">
+						{span && <input type="hidden" name="span" value={span} />}
 						<input name="q" defaultValue={q} placeholder="Search papers, authors, or filters: spin glass, cat:math.NT, is:debated" aria-label="Search" />
 						<button>Search</button>
 					</form>
@@ -156,20 +160,26 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					{(error || notice) && <p className="count">{error || notice}</p>}
 
 					{res && (
-						<div className="results-heading">
-							<p className="count results-title">
-								{filterTitle ? (
-									<><strong>{filterTitle}</strong> · {res.total.toLocaleString('en')} {res.total === 1 ? 'record' : 'records'}</>
-								) : trimmedQ ? (
-									<>{res.total.toLocaleString('en')} {res.total === 1 ? 'record' : 'records'} for <span className="tex2jax_ignore">“{trimmedQ}”</span></>
-								) : (
-									<>{res.total.toLocaleString('en')} records</>
-								)}
-								{trimmedQ && <> <a className="clear-filter" href="/">Clear</a></>}
-								{page === 1 && <FeedTrend q={q} />}
-							</p>
-							<HomeOrder q={q} sort={sort} />
-						</div>
+						<>
+							<div className="results-heading">
+								<p className="count results-title">
+									{filterTitle ? (
+										<><strong>{filterTitle}</strong> · {res.total.toLocaleString('en')} {res.total === 1 ? 'record' : 'records'}</>
+									) : trimmedQ ? (
+										<>{res.total.toLocaleString('en')} {res.total === 1 ? 'record' : 'records'} for <span className="tex2jax_ignore">“{trimmedQ}”</span></>
+									) : (
+										<>{res.total.toLocaleString('en')} records</>
+									)}
+									{spanLabel && <> · {spanLabel}</>}
+									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam, span })}>Clear</a></>}
+									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} />}
+								</p>
+								<HomeOrder q={q} sort={sort} span={span} />
+							</div>
+							{isTopSort(sort)
+								? <HomeTopWindow q={q} sort={sort} />
+								: <HomeTimeSpan q={q} sort={sort} sortParam={sortParam} span={span} />}
+						</>
 					)}
 
 					<ol>
@@ -209,7 +219,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 						})}
 					</ol>
 
-					{res && <Pager page={res.page} pages={res.pages} path="/" params={{ q, sort: sortParam }} />}
+					{res && <Pager page={res.page} pages={res.pages} path="/" params={{ q, sort: sortParam, span }} />}
 				</div>
 
 				<aside className="home-sidebar" aria-label="Browse subjects and sources">

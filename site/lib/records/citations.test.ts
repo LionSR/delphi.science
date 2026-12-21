@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
+import { citationNetwork } from './activity.ts';
 import {
 	citationsOf,
 	citationsWithHistory,
@@ -409,5 +410,86 @@ describe('citations schema and sorting', () => {
 		const enriched = await recordCitationFields(db, 'arxiv/2612.77777');
 		assert.equal(enriched.cites_ai?.length, 1);
 		assert.equal(enriched.cites_ai?.[0].id, 'openai-math/Example-Result');
+	});
+
+	test('unifies citation counts, citationsOf, and sort=cited across multi-representation works', async () => {
+		const wdb = await migratedDb();
+		try {
+			await load(wdb, [
+				{ id: 'arxiv/2607.09632', source: 'arxiv', title: 'Lean-QIT Paper', authors: ['Xin Wang'], url: 'https://arxiv.org/abs/2607.09632', published: '2026-07-10', category: 'research' },
+				{ id: 'github/QuAIR__Lean-QIT', source: 'github', title: 'Lean-QIT Repo', authors: ['Xin Wang'], url: 'https://github.com/QuAIR/Lean-QIT', published: '2026-07-01', category: 'library', stars: 40 },
+				{ id: 'arxiv/2609.19814', source: 'arxiv', title: 'Citing Work Paper', authors: ['A. Citer'], url: 'https://arxiv.org/abs/2609.19814', published: '2026-09-10', category: 'research' },
+				{ id: 'github/Citer__Repo', source: 'github', title: 'Citing Work Repo', authors: ['A. Citer'], url: 'https://github.com/Citer/Repo', published: '2026-09-09', category: 'library' },
+				{ id: 'hexagon/2612.01016', source: 'hexagon', title: 'Hexagon Follow-up', authors: ['B. Citer'], url: 'https://hexagonmath.org/abs/2612.01016', published: '2026-12-01', category: 'research' },
+			]);
+			await wdb.query(
+				`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, extractor, cited_at) VALUES
+				   -- Intra-work self-edge between repo and paper
+				   ('github/QuAIR__Lean-QIT', 'github/QuAIR__Lean-QIT', 'github', 'arxiv/2607.09632', 'cites', false, true, 'readme_url', '2026-07-10'),
+				   -- Two representations of the SAME citing work citing BOTH representations of Lean-QIT (must collapse to 1!)
+				   ('arxiv/2609.19814', 'arxiv/2609.19814', 'arxiv', 'arxiv/2607.09632', 'cites', false, true, 'bibtex', '2026-09-10'),
+				   ('github/Citer__Repo', 'github/Citer__Repo', 'github', 'github/QuAIR__Lean-QIT', 'uses', false, true, 'gh_lake_manifest', '2026-09-09'),
+				   -- Independent hexagon paper citing only the repo
+				   ('hexagon/2612.01016', 'hexagon/2612.01016', 'hexagon', 'github/QuAIR__Lean-QIT', 'cites', false, true, 'hexagon_api', '2026-12-01')`,
+			);
+			// Link both works into open_index.works/work_records; trigger refreshes counts automatically.
+			await wdb.query(
+				`INSERT INTO open_index.works (id, title) VALUES
+				   ('arxiv/2607.09632', 'Lean-QIT Paper'),
+				   ('arxiv/2609.19814', 'Citing Work Paper')`,
+			);
+			await wdb.query(
+				`INSERT INTO open_index.work_records (work_id, record_id, relation) VALUES
+				   ('arxiv/2607.09632', 'github/QuAIR__Lean-QIT', 'code'),
+				   ('arxiv/2609.19814', 'github/Citer__Repo', 'code')`,
+			);
+
+			// Trigger auto-ensured primary rows and synced identical unified counts (2) on both representations.
+			const paperRec = await get(wdb, 'arxiv/2607.09632');
+			const repoRec = await get(wdb, 'github/QuAIR__Lean-QIT');
+			assert.equal(paperRec?.citations, 2);
+			assert.equal(repoRec?.citations, 2);
+
+			// Both representations share a history. The primary paper supplies the date of the duplicated citation.
+			for (const id of ['arxiv/2607.09632', 'github/QuAIR__Lean-QIT']) {
+				const { independentByDay } = await citationsWithHistory(wdb, id);
+				assert.deepEqual(independentByDay, { '2026-09-10': 1, '2026-12-01': 1 });
+			}
+			const network = await citationNetwork(wdb);
+			assert.deepEqual([network.citations, network.citingWorks, network.citedWorks], [2, 2, 1]);
+			assert.deepEqual(network.pairs.map((p) => [p.citing, p.cited, p.citations]), [
+				['arxiv', 'arxiv', 1],
+				['hexagon', 'github', 1],
+			]);
+
+			// citationsOf on either representation returns the exact same unified deduplicated citing works.
+			const paperCits = await citationsOf(wdb, 'arxiv/2607.09632');
+			const repoCits = await citationsOf(wdb, 'github/QuAIR__Lean-QIT');
+			assert.equal(paperCits.independentCitedBy, 2);
+			assert.equal(paperCits.totalCitedBy, 2);
+			assert.equal(repoCits.independentCitedBy, 2);
+			assert.equal(repoCits.totalCitedBy, 2);
+			assert.deepEqual(
+				paperCits.citedBy.map((c) => c.citing_id).sort(),
+				['arxiv/2609.19814', 'hexagon/2612.01016'],
+			);
+			// Outgoing citations from citing work collapse to canonical primary target and drop intra-work edges.
+			const citerOut = await citationsOf(wdb, 'arxiv/2609.19814');
+			assert.equal(citerOut.totalCites, 1);
+			assert.deepEqual(citerOut.cites.map((c) => c.cited_id), ['arxiv/2607.09632']);
+
+			// Global sort=cited lists the canonical work ONCE (no duplicate secondary card).
+			const globalCited = await search(wdb, 'is:cited', { sort: 'cited' });
+			assert.deepEqual(globalCited.results.map((r) => r.id), ['arxiv/2607.09632']);
+			// Explicit category:library filter still surfaces the companion repo with its unified citation count.
+			const libCited = await search(wdb, 'category:library', { sort: 'cited' });
+			assert.equal(libCited.results[0].id, 'github/QuAIR__Lean-QIT');
+			assert.equal(libCited.results[0].citations, 2);
+			// cites:<id> finds works citing any representation and excludes intra-work companion.
+			const citingLeanQit = await search(wdb, 'cites:arxiv/2607.09632', { sort: 'cited' });
+			assert.deepEqual(citingLeanQit.results.map((r) => r.id).sort(), ['arxiv/2609.19814', 'hexagon/2612.01016']);
+		} finally {
+			await wdb.close();
+		}
 	});
 });

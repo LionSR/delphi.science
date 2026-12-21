@@ -5,7 +5,7 @@ import { screen, type Moderator } from '#lib/moderation/moderate.ts';
 import { publicWebTarget, webKey, type SourceTransport } from '#lib/moderation/source-fetch.ts';
 import { QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
-import { blocked, detect, itemOf, looksLikeLink, NotFound, resolve } from './resolve.ts';
+import { blocked, blockedMetadata, detect, itemOf, looksLikeLink, NotFound, resolve } from './resolve.ts';
 import { check } from '#lib/api/schema.ts';
 import { refuseKeys, type Voter } from '#lib/accounts/keys.ts';
 
@@ -71,6 +71,7 @@ export async function submit(db: Db, link: string, voter: Voter, fetcher: typeof
 		throw new QueryError(`${hit.source.name} could not be read just now (${e instanceof Error ? e.message : e})`, 'Try again in a few minutes.');
 	}
 	if (!found) throw new QueryError('the site cannot read this link', SEND);
+	if (blockedMetadata(found)) throw new QueryError('this venue is not listed', 'Most of what it holds is not research. Submit the work from arXiv, a journal (DOI) or Zenodo instead.');
 	await refuseKeys(db, JSON.stringify(found));
 	const again = await listed(db, `${found.source}/${found.key}`, found.url); // the same record by another link
 	if (again) return alreadyListed(again);

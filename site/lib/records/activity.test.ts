@@ -79,7 +79,7 @@ describe('public activity figures', () => {
 			('github/qa__fork',NULL,'github','arxiv/2612.00002','uses',false,false,'test'),
 			('github/qa__external',NULL,'github','arxiv/2612.00001','reproduces',true,false,'test')`);
 		const { pairs, ...totals } = await citationNetwork(db);
-		assert.deepEqual(totals, { citations: 5, citingWorks: 3, citedWorks: 4, sameGroup: 1, external: 1 });
+		assert.deepEqual(totals, { citations: 5, citingWorks: 3, citedWorks: 4, sameGroup: 2, external: 1 });
 		assert.equal(pairs.length, 4);
 		assert.deepEqual(pairs[0], {
 			citing: 'openai-math',
@@ -87,12 +87,13 @@ describe('public activity figures', () => {
 			citations: 2,
 			citingWorks: 1,
 			citedWorks: 2,
-			sameGroup: 0,
+			records: 2,
+			sameGroup: 1,
 			external: 0,
 		});
 		for (const pair of pairs) {
 			const results = await search(db, `source:${pair.cited} cited_by:${pair.citing}`);
-			assert.equal(results.total, pair.citedWorks);
+			assert.equal(results.total, pair.records);
 		}
 	});
 

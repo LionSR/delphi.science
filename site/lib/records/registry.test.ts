@@ -49,6 +49,26 @@ const SOURCES = fake({
 	'https://api.github.com/repos/someone/tiny/contents/': [{ name: 'README.md' }],
 	'https://api.github.com/repos/someone/cited': { ...REPO, full_name: 'someone/cited', html_url: 'https://github.com/someone/cited', name: 'cited', stargazers_count: 3 },
 	'https://api.github.com/repos/someone/cited/contents/': [{ name: 'CITATION.cff' }],
+	'https://zenodo.org/api/records/24642288': {
+		id: 24642288,
+		links: { self_html: 'https://zenodo.org/records/24642288' },
+		metadata: {
+			title: 'Machine-Checked Bounds',
+			creators: [{ name: 'Eriksson, Lluis' }],
+			description: 'Deposited from airr.science.',
+			publication_date: '2026-12-19',
+		},
+	},
+	'https://zenodo.org/api/records/99900001': {
+		id: 99900001,
+		links: { self_html: 'https://zenodo.org/records/99900001' },
+		metadata: {
+			title: 'Douglas-Rachford Thresholds',
+			creators: [{ name: 'Aphonic Drift' }],
+			description: 'Replayable evidence package from evidencepress.org.',
+			publication_date: '2026-12-19',
+		},
+	},
 	'https://api.github.com/repos/leanprover-community/riemann-hypothesis': {
 		...REPO, full_name: 'leanprover-community/riemann-hypothesis', html_url: 'https://github.com/leanprover-community/riemann-hypothesis',
 		name: 'riemann-hypothesis', owner: { login: 'leanprover-community' }, stargazers_count: 500,
@@ -140,6 +160,12 @@ describe('submitting and the forum, on Postgres', () => {
 	test('links the site cannot read, blocked venues and missing records are refused; 20 a day', async () => {
 		await assert.rejects(submit(db, 'https://github.com/owner', bo, SOURCES), /cannot read this link/);
 		await assert.rejects(submit(db, 'https://jaigp.org/paper/105', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://airr.science/papers/ARR-2026-064D191JWT9D8TS1/', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://evidencepress.org/releases/douglas-rachford-exact-parameter-thresholds/', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://github.com/lluiseriksson/airr-science-index', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://github.com/ipitchford/evidence-press-site', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://zenodo.org/records/24642288', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://zenodo.org/records/99900001', bo, SOURCES), /venue is not listed/);
 		await assert.rejects(submit(db, 'https://github.com/astral-sh/uv', bo, SOURCES), /venue is not listed/);
 		await assert.rejects(submit(db, 'https://github.com/casey/just', bo, SOURCES), /venue is not listed/);
 		await assert.rejects(submit(db, 'https://github.com/containers/bubblewrap', bo, SOURCES), /venue is not listed/);

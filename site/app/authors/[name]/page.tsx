@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { JsonLd } from '#app/json-ld.tsx';
-import { authorKey, authorPath } from '#lib/records/authors.ts';
+import { authorKey, authorPath, parseAuthorWorkScope, type AuthorWorkScope } from '#lib/records/authors.ts';
 import { isAiResearchSource } from '#lib/records/citations.ts';
 import { publicAuthorProfile, publicAuthorProfileWithSources } from '#lib/records/public.ts';
 import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageMetadata } from '#lib/records/seo.ts';
@@ -14,26 +14,33 @@ import { hasComparison, MonthBars } from '../../activity/month-bars.tsx';
 export const dynamic = 'force-dynamic';
 type Context = {
 	params: Promise<{ name: string }>;
-	searchParams: Promise<{ source?: string | string[]; sort?: string | string[]; page?: string | string[] }>;
+	searchParams: Promise<{ source?: string | string[]; works?: string | string[]; sort?: string | string[]; page?: string | string[] }>;
+};
+
+const SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, string> = {
+	'non-arxiv': 'Non-arXiv (AI & formal) works',
+	'ai-generated': 'AI-generated works',
 };
 
 export async function generateMetadata({ params, searchParams }: Context): Promise<Metadata> {
 	const [{ name }, query] = await Promise.all([params, searchParams]);
 	const citingSource = one(query.source);
+	const works = parseAuthorWorkScope(one(query.works));
 	const sort = one(query.sort);
 	const page = pageParam(one(query.page));
-	const profile = await publicAuthorProfile(authorKey(name), citingSource);
+	const profile = await publicAuthorProfile(authorKey(name), citingSource, works);
 	if (!profile) return {};
 	const sourceLabel = citingSource ? source(citingSource).name : 'indexed AI research';
+	const worksLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works';
 	const description = profile.citations > 0 || profile.kind === 'person'
 		? `${profile.name}: ${n(profile.citations)} AI citations from ${sourceLabel}, AI h-index ${profile.hIndex}, across ${n(profile.workCount)} cited works.`
-		: `${profile.name}: ${n(profile.aiWorks)} AI & formal works, ${n(profile.references)} references, ${n(profile.citedAuthorCount)} cited authors.`;
+		: `${profile.name}: ${n(profile.aiWorks)} ${worksLabel}, ${n(profile.references)} references, ${n(profile.citedAuthorCount)} cited authors.`;
 	return pageMetadata({
 		title: profile.name,
 		description,
 		path: authorPath(profile.key),
 		type: 'profile',
-		noIndex: Boolean(citingSource || (sort && sort !== 'cited') || page > 1),
+		noIndex: Boolean(citingSource || works || (sort && sort !== 'cited') || page > 1),
 	});
 }
 
@@ -129,27 +136,34 @@ export default async function Author({ params, searchParams }: Context) {
 	const [{ name: rawName }, query] = await Promise.all([params, searchParams]);
 	const key = authorKey(rawName);
 	const citingSource = one(query.source);
-	const bundle = await publicAuthorProfileWithSources(key, citingSource);
+	const works = parseAuthorWorkScope(one(query.works));
+	const bundle = await publicAuthorProfileWithSources(key, citingSource, works);
 	if (!bundle) notFound();
-	const { profile, allCitingSources } = bundle;
+	const { profile, allCitingSources, scopeCounts } = bundle;
 	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, one(query.sort), pageParam(one(query.page)));
 	const activeTag = citingSource ? source(citingSource) : null;
 	const impactSources = Object.entries(allCitingSources).sort((a, b) => b[1] - a[1]);
 	const months = yearEnding(new Date().toISOString().slice(0, 7));
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
+	const worksMetricLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works';
+	const showScopeFilter = works !== '' || scopeCounts.nonArxiv > 0 || scopeCounts.aiGenerated > 0;
+	const leadParts = [
+		works ? SCOPE_LABELS[works] : '',
+		activeTag ? `Cited by ${activeTag.name}` : '',
+	].filter(Boolean);
 
 	return (
 		<article className="author-profile">
 			<JsonLd data={profile.kind === 'person' ? authorProfileJsonLd(profile) : organizationProfileJsonLd(profile)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }, { name: profile.name, path: authorPath(profile.key) }])} />
-			<AuthorBreadcrumbs name={profile.name} citingSource={citingSource} />
+			<AuthorBreadcrumbs name={profile.name} citingSource={citingSource} works={works} />
 			<header className="author-header">
 				<div className="author-avatar" aria-hidden="true">{avatarText(profile.name, profile.kind)}</div>
 				<div>
 					{kicker && <p className="author-kicker">{kicker}</p>}
 					<h1>{profile.name}</h1>
-					{activeTag && <p className="lead">Cited by {activeTag.name}</p>}
+					{leadParts.length > 0 && <p className="lead">{leadParts.join(' · ')}</p>}
 				</div>
 			</header>
 			{profile.sources.length > 0 && (
@@ -171,15 +185,32 @@ export default async function Author({ params, searchParams }: Context) {
 					<div><dt>AI i10-index</dt><dd>{n(profile.i10Index)}</dd></div>
 					<div><dt>Cited works</dt><dd>{n(profile.workCount)}</dd></div>
 					{profile.aiWorks > 0 && (
-						<div><dt>AI &amp; formal works</dt><dd>{n(profile.aiWorks)}</dd></div>
+						<div><dt>{worksMetricLabel}</dt><dd>{n(profile.aiWorks)}</dd></div>
 					)}
 				</dl>
 				<CitationChart monthly={profile.monthly} total={profile.citations} />
+				{showScopeFilter && (
+					<nav className="author-source-filter" aria-label="Filter by work scope">
+						<a className="pill" href={authorPath(profile.key, citingSource)} aria-current={!works ? 'page' : undefined}>
+							All works <span className="n">{n(scopeCounts.all)}</span>
+						</a>
+						{(scopeCounts.nonArxiv > 0 || works === 'non-arxiv') && (
+							<a className="pill" href={authorPath(profile.key, citingSource, 'non-arxiv')} aria-current={works === 'non-arxiv' ? 'page' : undefined}>
+								Non-arXiv (AI &amp; formal) <span className="n">{n(scopeCounts.nonArxiv)}</span>
+							</a>
+						)}
+						{(scopeCounts.aiGenerated > 0 || works === 'ai-generated') && (
+							<a className="pill" href={authorPath(profile.key, citingSource, 'ai-generated')} aria-current={works === 'ai-generated' ? 'page' : undefined}>
+								AI-generated <span className="n">{n(scopeCounts.aiGenerated)}</span>
+							</a>
+						)}
+					</nav>
+				)}
 				{impactSources.length > 0 && (
 					<nav className="author-source-filter" aria-label="Filter by citing source">
-						<a className="pill" href={authorPath(profile.key)} aria-current={!citingSource ? 'page' : undefined}>All sources</a>
+						<a className="pill" href={authorPath(profile.key, '', works)} aria-current={!citingSource ? 'page' : undefined}>All sources</a>
 						{impactSources.map(([src, count]) => (
-							<a className="pill" href={authorPath(profile.key, src)} aria-current={citingSource === src ? 'page' : undefined} key={src}>
+							<a className="pill" href={authorPath(profile.key, src, works)} aria-current={citingSource === src ? 'page' : undefined} key={src}>
 								{source(src).name} <span className="n">{n(count)}</span>
 							</a>
 						))}
@@ -193,7 +224,7 @@ export default async function Author({ params, searchParams }: Context) {
 					<ul>
 						{profile.coauthors.slice(0, 12).map((coauthor) => (
 							<li key={coauthor.key}>
-								<a href={authorPath(coauthor.key, citingSource)}>{coauthor.name}</a>
+								<a href={authorPath(coauthor.key, citingSource, works)}>{coauthor.name}</a>
 								<span className="n"> ({n(coauthor.works)})</span>
 							</li>
 						))}
@@ -236,7 +267,7 @@ export default async function Author({ params, searchParams }: Context) {
 			<section aria-labelledby="publications-heading">
 				<div className="author-section-heading publications-heading">
 					<h2 id="publications-heading">Publications</h2>
-					<PublicationSortForm action={authorPath(profile.key)} id="publication-sort" sort={sort} citingSource={citingSource} />
+					<PublicationSortForm action={authorPath(profile.key)} id="publication-sort" sort={sort} citingSource={citingSource} works={works} />
 				</div>
 				{shown.length ? (
 					<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1}>
@@ -259,7 +290,7 @@ export default async function Author({ params, searchParams }: Context) {
 						))}
 					</ol>
 				) : <p className="count">No indexed works yet.</p>}
-				<Pager page={page} pages={pages} path={authorPath(profile.key)} params={{ source: citingSource, sort }} />
+				<Pager page={page} pages={pages} path={authorPath(profile.key)} params={{ source: citingSource, works, sort }} />
 			</section>
 		</article>
 	);

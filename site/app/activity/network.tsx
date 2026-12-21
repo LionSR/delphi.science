@@ -28,7 +28,7 @@ function Connections({ pairs }: { pairs: CitationPair[] }) {
 	return (
 		<details className={styles.pairs}>
 			<summary>Explore {count(pairs.length, 'source pair')}</summary>
-			<p>Follow a record count to see the works cited by that source.</p>
+			<p>Links show matching source records. A single work can have several records.</p>
 			<table>
 				<thead>
 					<tr>
@@ -48,12 +48,12 @@ function Connections({ pairs }: { pairs: CitationPair[] }) {
 								{p.citing ? (
 									<a
 										href={targets(p)}
-										aria-label={`View ${count(p.citedWorks, 'record')} from ${label(p.cited)} cited by ${label(p.citing)}`}
+										aria-label={`View ${count(p.records, 'record')} from ${label(p.cited)} cited by ${label(p.citing)}`}
 									>
-										{n(p.citedWorks)}
+										{n(p.records)}
 									</a>
 								) : (
-									n(p.citedWorks)
+									n(p.records)
 								)}
 							</td>
 						</tr>
@@ -118,7 +118,7 @@ export function Network({ network }: { network: CitationNetwork }) {
 		<>
 			<p className={styles.lead}>
 				<strong>{count(network.citations, 'citation')}</strong> {network.citations === 1 ? 'connects' : 'connect'}{' '}
-				{count(network.citingWorks, 'work')} to {count(network.citedWorks, 'indexed record')}.{' '}
+				{count(network.citingWorks, 'work')} to {count(network.citedWorks, 'cited work')}.{' '}
 				{network.citations > 1 && `${percent(across / network.citations)} link different sources.`}
 			</p>
 			<figure className={styles.network}>
@@ -177,7 +177,7 @@ export function Network({ network }: { network: CitationNetwork }) {
 									</strong>{' '}
 									· {count(first.citations, 'citation')} ({percent(first.citations / network.citations)})
 								</span>
-								{first.citing && <a href={targets(first)}>View {count(first.citedWorks, 'cited record')}</a>}
+								{first.citing && <a href={targets(first)}>View {count(first.records, 'cited record')}</a>}
 							</>
 						)}
 					</div>

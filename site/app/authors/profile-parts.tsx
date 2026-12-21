@@ -33,10 +33,14 @@ export function sortAndPageWorks<T extends SortableWork>(works: T[], requestedSo
 	return { sort, page, pages, shown };
 }
 
-export function AuthorBreadcrumbs({ name, citingSource = '' }: { name: string; citingSource?: string }) {
+export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { name: string; citingSource?: string; works?: string }) {
+	const params = new URLSearchParams();
+	if (citingSource) params.set('source', citingSource);
+	if (works) params.set('works', works);
+	const qs = params.toString();
 	return (
 		<nav className="breadcrumbs" aria-label="Breadcrumb">
-			<a href={`/authors${citingSource ? `?source=${encodeURIComponent(citingSource)}` : ''}`}>Authors</a>
+			<a href={`/authors${qs ? `?${qs}` : ''}`}>Authors</a>
 			<span aria-hidden="true">/</span>
 			<span aria-current="page">{name}</span>
 		</nav>
@@ -50,15 +54,18 @@ export function PublicationSortForm({
 	id,
 	sort,
 	citingSource,
+	works,
 }: {
 	action: string;
 	id: string;
 	sort: string;
 	citingSource?: string;
+	works?: string;
 }) {
 	return (
 		<form action={action} method="get" className="author-publication-sort">
 			{citingSource && <input type="hidden" name="source" value={citingSource} />}
+			{works && <input type="hidden" name="works" value={works} />}
 			<label htmlFor={id}>Sort</label>
 			<select id={id} name="sort" defaultValue={sort}>
 				{SORT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -73,6 +80,8 @@ function shortSameAs(sid: string): string {
 	if (sid.startsWith('hexagon/')) return `Hexagon ${sid.slice(8)}`;
 	if (sid.startsWith('palomar/')) return 'Palomar';
 	if (sid.startsWith('zenodo/')) return `Zenodo ${sid.slice(7)}`;
+	if (sid.startsWith('github/')) return `GitHub: ${sid.slice(7).replace('__', '/')}`;
+	if (sid.startsWith('lean/')) return `Lean: ${sid.slice(5).replaceAll('__', '/')}`;
 	return sid;
 }
 

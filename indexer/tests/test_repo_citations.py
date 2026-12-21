@@ -158,6 +158,8 @@ preferred-citation:
             ("jcreinhold/lean-fmt", "Code formatter and linter for Lean 4", ["lean4"]),
             ("anurudhp/aoc2022", "Advent of Code 2022 solutions: Lean4", ["lean4"]),
             ("LucaBlanchi/lucablanchi.it", "Static Astro site. Use Node.js 22.12.0 or newer.", []),
+            ("lluiseriksson/additive-bases-laplace-fourier", "Machine-verified bounds in Lean 4", ["lean4", "math"]),
+            ("ipitchford/airy-edge-replica-moments", "Evidence package for Airy edge replica moments", ["mathematics"]),
         ]
         for repo, desc, topics in blocked_cases:
             self.assertTrue(
@@ -188,6 +190,10 @@ preferred-citation:
             dict(title="English Title", authors=["Иванов, Иван"]),
             dict(title="PSIXOMOTOR RIVOJLANTIRIŞ JARAYONIDA TARBIYAÇINING PEDAGOGIK FAOLIYATI", authors=["Author"]),
             dict(title="Prime Harmonics and the Riemann Hypothesis", authors=["Ursachi, Andrei"]),
+            dict(title="Exact Spectral Bounds", authors=["Eriksson, Lluis"]),
+            dict(title="Douglas-Rachford Exact Thresholds", authors=["Aphonic Drift"]),
+            dict(title="Some Deposit", authors=["Someone"], summary="Published on airr.science and archived here."),
+            dict(title="Another Deposit", authors=["Someone"], summary="Replay package from evidencepress.org/releases/x"),
             dict(title="P = NP", authors=["Someone"]),
             dict(title="Post Einstein's General Relativity-Quantum Mechanics Unification 100 Conjectures Across All Fields", authors=["Someone"]),
             dict(title="Future-dated upload", authors=["Someone"], published="2026-12-30", today="2026-12-20"),
@@ -317,8 +323,30 @@ preferred-citation:
         # Self-archive, crank hit, pre-repo-creation hit, and loose BM25 hit must all be filtered out.
         self.assertEqual(set(oa_by_key), {"arxiv/2609.31903", "arxiv/2612.88888", "zenodo/23579771"})
         self.assertEqual(oa_by_key["arxiv/2609.31903"]["extractor"], "openalex_cites")
+        self.assertEqual(oa_by_key["arxiv/2609.31903"]["cited_id"], "github/LionSR__QICLean")
         self.assertFalse(oa_by_key["arxiv/2612.88888"]["same_group"])
         self.assertFalse(oa_by_key["zenodo/23579771"]["same_group"])
+
+        # When the companion arXiv paper IS indexed separately, OpenAlex citations of the paper route
+        # onto the paper record rather than duplicating onto every repo whose CITATION.cff points to it.
+        res_with_paper = C.Resolver([
+            ("github/LionSR__QICLean", "github", "https://github.com/LionSR/QICLean",
+             "QICLean: Quantum Information and Channels in Lean 4", "Sirui Lu; Erickson Tjoa", "", "2026-08-01", "", "https://github.com/LionSR/QICLean"),
+            ("arxiv/2607.07857", "arxiv", "https://arxiv.org/abs/2607.07857",
+             "Multi-agent Autoformalization of Tensor Network Theory", "Sirui Lu; Erickson Tjoa", "", "2026-07-05", "", ""),
+        ])
+        with mock.patch.object(C, "cached_json", side_effect=fake_cached_json), \
+             mock.patch.object(C, "cached_bytes", side_effect=fake_cached_bytes):
+            routed_edges = RC.discover_openalex_and_zenodo(
+                "github/LionSR__QICLean", "LionSR/QICLean", res_with_paper,
+                companion={"paper_arxiv": "2607.07857"},
+                repo_created="2026-08-01",
+            )
+        routed_by_key = {e["citing_key"]: e for e in routed_edges}
+        self.assertEqual(routed_by_key["arxiv/2609.31903"]["cited_id"], "arxiv/2607.07857")
+        self.assertEqual(routed_by_key["arxiv/2609.31903"]["context"], "Cites arXiv:2607.07857 (OpenAlex)")
+        self.assertEqual(routed_by_key["arxiv/2612.88888"]["cited_id"], "github/LionSR__QICLean")
+        self.assertEqual(routed_by_key["zenodo/23579771"]["cited_id"], "github/LionSR__QICLean")
 
     def test_reservoir_harvester_filters_infra_devtools_and_case_duplicates(self) -> None:
         import io

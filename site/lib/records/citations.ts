@@ -246,41 +246,78 @@ export async function citationsWithHistory(
 		   sort_date DESC NULLS LAST, citing_key`;
 	const [incoming, outgoing, inCounts, outCount, extractedCount, extRow, proposals, repros] = await Promise.all([
 		db.query<RawIncoming>(
-			`SELECT citing_key, citing_id, citing_source, title, authors, citing_url, relation, same_group, eligible, evidence_url, cited_at, context,
+			`WITH target AS (SELECT open_index.canonical_work_id($1) AS wid),
+			 members AS (SELECT open_index.work_member_ids((SELECT wid FROM target)) AS record_id),
+			 raw_edges AS (
+			   SELECT coalesce(cwr.work_id, c.citing_id, c.citing_key) AS citing_work_id,
+			          CASE WHEN cwr.work_id IS NOT NULL THEN cwr.work_id ELSE c.citing_id END AS canon_citing_id,
+			          c.citing_id AS raw_citing_id,
+			          c.citing_source, c.citing_title, c.citing_authors, c.citing_url,
+			          c.relation, c.same_group, c.eligible, c.evidence_url, c.cited_at, c.context
+			   FROM open_index.citations c
+			   JOIN members m ON m.record_id = c.cited_id
+			   LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
+			   WHERE coalesce(cwr.work_id, c.citing_id, c.citing_key) <> (SELECT wid FROM target)
+			 ),
+			 grouped_flags AS (
+			   SELECT citing_work_id,
+			          bool_or(eligible) AS any_eligible,
+			          bool_or(same_group) FILTER (WHERE eligible) AS eff_same_group
+			   FROM raw_edges
+			   GROUP BY citing_work_id
+			 )
+			 SELECT citing_key, citing_id, citing_source, title, authors, citing_url, relation, same_group, eligible, evidence_url, cited_at, context,
 			        citing_citations, citing_ext_citations, citing_stars
 			 FROM (
-			   SELECT DISTINCT ON (c.citing_key)
-			          c.citing_key, c.citing_id, c.citing_source,
-			          coalesce(nullif(r.title, ''), nullif(c.citing_title, '')) AS title,
-			          coalesce(nullif(r.authors, ''), c.citing_authors, '') AS authors,
-			          c.citing_url, c.relation, c.same_group, c.eligible, c.evidence_url,
-			          coalesce(c.cited_at, r.published) AS sort_date,
-			          to_char(coalesce(c.cited_at, r.published), 'YYYY-MM-DD') AS cited_at, c.context,
+			   SELECT DISTINCT ON (e.citing_work_id)
+			          e.citing_work_id AS citing_key,
+			          e.canon_citing_id AS citing_id,
+			          coalesce(r.source, e.citing_source) AS citing_source,
+			          coalesce(nullif(r.title, ''), nullif(e.citing_title, '')) AS title,
+			          coalesce(nullif(r.authors, ''), e.citing_authors, '') AS authors,
+			          e.citing_url, e.relation,
+			          coalesce(gf.eff_same_group, e.same_group) AS same_group,
+			          gf.any_eligible AS eligible,
+			          e.evidence_url,
+			          coalesce(e.cited_at, r.published) AS sort_date,
+			          to_char(coalesce(e.cited_at, r.published), 'YYYY-MM-DD') AS cited_at, e.context,
 			          coalesce(r.citations_count, 0)::int AS citing_citations,
 			          coalesce((r.external_citations->>'count')::int, 0)::int AS citing_ext_citations,
 			          coalesce(r.stars, 0)::int AS citing_stars
-			   FROM open_index.citations c
-			   LEFT JOIN open_index.records r ON r.id = c.citing_id
-			   WHERE c.cited_id = $1
-			   ORDER BY c.citing_key, c.eligible DESC, c.same_group ASC, (c.relation = 'cites') ASC, coalesce(c.cited_at, r.published) DESC NULLS LAST
+			   FROM raw_edges e
+			   JOIN grouped_flags gf ON gf.citing_work_id = e.citing_work_id
+			   LEFT JOIN open_index.records r ON r.id = e.canon_citing_id
+			   ORDER BY e.citing_work_id, e.eligible DESC,
+			            (e.raw_citing_id = e.citing_work_id) DESC NULLS LAST,
+			            (e.relation = 'cites') ASC,
+			            coalesce(e.cited_at, r.published) DESC NULLS LAST
 			 ) dedup
 			 ORDER BY ${incomingOrder}
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
 		db.query<OutgoingCitation>(
-			`SELECT cited_id, source, title, authors, relation, same_group, evidence_url, published, citations, stars
+			`WITH target AS (SELECT open_index.canonical_work_id($1) AS wid),
+			 members AS (SELECT open_index.work_member_ids((SELECT wid FROM target)) AS record_id),
+			 raw_out AS (
+			   SELECT coalesce(twr.work_id, c.cited_id) AS cited_work_id,
+			          c.relation, c.same_group, c.evidence_url
+			   FROM open_index.citations c
+			   JOIN members m ON m.record_id = c.citing_id
+			   LEFT JOIN open_index.work_records twr ON twr.record_id = c.cited_id
+			   WHERE coalesce(twr.work_id, c.cited_id) <> (SELECT wid FROM target)
+			 )
+			 SELECT cited_id, source, title, authors, relation, same_group, evidence_url, published, citations, stars
 			 FROM (
-			   SELECT DISTINCT ON (c.cited_id)
-			          c.cited_id, r.source, r.title, coalesce(r.authors, '') AS authors,
-			          c.relation, c.same_group, c.evidence_url, r.published AS sort_date,
+			   SELECT DISTINCT ON (o.cited_work_id)
+			          r.id AS cited_id, r.source, r.title, coalesce(r.authors, '') AS authors,
+			          o.relation, o.same_group, o.evidence_url, r.published AS sort_date,
 			          to_char(r.published, 'YYYY-MM-DD') AS published,
 			          coalesce(r.citations_count, 0)::int AS citations,
 			          coalesce(r.stars, 0)::int AS stars
-			   FROM open_index.citations c
-			   JOIN open_index.records r ON r.id = c.cited_id
-			   WHERE c.citing_id = $1
-			   ORDER BY c.cited_id, (c.relation = 'cites') ASC
+			   FROM raw_out o
+			   JOIN open_index.records r ON r.id = o.cited_work_id AND NOT r.gone
+			   ORDER BY o.cited_work_id, (o.relation = 'cites') ASC
 			 ) dedup
 			 ORDER BY (source IN ('arxiv', 'doi')) ASC, citations DESC, stars DESC, sort_date DESC NULLS LAST, cited_id
 			 LIMIT $2`,
@@ -295,15 +332,39 @@ export async function citationsWithHistory(
 			reproduction: number;
 			days: Record<string, number> | null;
 		}>(
-			`WITH per_work AS (
-			   SELECT DISTINCT ON (c.citing_key)
-			          c.citing_key, c.citing_source, c.relation, c.same_group,
-			          coalesce(c.cited_at, r.published) AS cited_at
+			`WITH target AS (SELECT open_index.canonical_work_id($1) AS wid),
+			 members AS (SELECT open_index.work_member_ids((SELECT wid FROM target)) AS record_id),
+			 raw_edges AS (
+			   SELECT coalesce(cwr.work_id, c.citing_id, c.citing_key) AS citing_work_id,
+			          CASE WHEN cwr.work_id IS NOT NULL THEN cwr.work_id ELSE c.citing_id END AS canon_citing_id,
+			          c.citing_id AS raw_citing_id,
+			          c.citing_source, c.relation, c.same_group, c.cited_at
 			   FROM open_index.citations c
-			   LEFT JOIN open_index.records r ON r.id = c.citing_id
-			   WHERE c.cited_id = $1 AND c.eligible
-			   ORDER BY c.citing_key, c.same_group ASC, (c.relation = 'cites') ASC, coalesce(c.cited_at, r.published) DESC NULLS LAST
-			 ), daily AS (
+			   JOIN members m ON m.record_id = c.cited_id
+			   LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
+			   WHERE c.eligible
+			     AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> (SELECT wid FROM target)
+			 ),
+			 grouped_flags AS (
+			   SELECT citing_work_id, bool_or(same_group) AS same_group
+			   FROM raw_edges
+			   GROUP BY citing_work_id
+			 ),
+			 per_work AS (
+			   SELECT DISTINCT ON (e.citing_work_id)
+			          e.citing_work_id,
+			          coalesce(r.source, e.citing_source) AS citing_source,
+			          e.relation,
+			          gf.same_group, coalesce(e.cited_at, r.published) AS cited_at
+			   FROM raw_edges e
+			   JOIN grouped_flags gf ON gf.citing_work_id = e.citing_work_id
+			   LEFT JOIN open_index.records r ON r.id = e.canon_citing_id
+			   ORDER BY e.citing_work_id,
+			            (e.raw_citing_id = e.citing_work_id) DESC NULLS LAST,
+			            (e.relation = 'cites') ASC,
+			            coalesce(e.cited_at, r.published) DESC NULLS LAST
+			 ),
+			 daily AS (
 			   SELECT to_char(cited_at, 'YYYY-MM-DD') AS day, count(*)::int AS n
 			   FROM per_work WHERE NOT same_group AND cited_at IS NOT NULL GROUP BY 1
 			 )
@@ -321,20 +382,23 @@ export async function citationsWithHistory(
 			[id],
 		),
 		db.query<{ total: number }>(
-			`SELECT count(DISTINCT c.cited_id)::int AS total FROM open_index.citations c
-			 JOIN open_index.records r ON r.id = c.cited_id WHERE c.citing_id = $1`,
+			`WITH target AS (SELECT open_index.canonical_work_id($1) AS wid),
+			 members AS (SELECT open_index.work_member_ids((SELECT wid FROM target)) AS record_id)
+			 SELECT count(DISTINCT coalesce(twr.work_id, c.cited_id))::int AS total
+			 FROM open_index.citations c
+			 JOIN members m ON m.record_id = c.citing_id
+			 LEFT JOIN open_index.work_records twr ON twr.record_id = c.cited_id
+			 JOIN open_index.records r ON r.id = coalesce(twr.work_id, c.cited_id) AND NOT r.gone
+			 WHERE coalesce(twr.work_id, c.cited_id) <> (SELECT wid FROM target)`,
 			[id],
 		),
 		db.query<{ total: number }>(
-			'SELECT count(*)::int AS total FROM open_index.record_references WHERE citing_id = $1',
+			'SELECT count(*)::int AS total FROM open_index.record_references WHERE citing_id IN (SELECT open_index.work_member_ids($1))',
 			[id],
 		),
 		preloadedExternal !== undefined
 			? Promise.resolve({ rows: [{ external_citations: preloadedExternal }] })
-			: db.query<{ external_citations: ExternalCitations | null }>(
-				'SELECT external_citations FROM open_index.records WHERE id = $1',
-				[id],
-			),
+			: db.query<{ external_citations: ExternalCitations | null }>('SELECT external_citations FROM open_index.records WHERE id = $1', [id]),
 		db.query<RawProposal>(
 			`SELECT p.id, p.citing_id, r.title AS citing_title, p.cited_id, p.relation, p.evidence_url, p.note,
 			        p.proposed_by, p.agent, p.status, p.verification, p.created_at

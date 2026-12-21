@@ -8,31 +8,40 @@ export type CitationCounts = {
 	citingWorks: number;
 	citedWorks: number;
 };
-export type CitationPair = CitationCounts & { citing: string; cited: string };
+export type CitationPair = CitationCounts & { citing: string; cited: string; records: number };
 export type CitationNetwork = CitationCounts & { pairs: CitationPair[] };
 
-/** A directed pair counts once even if two relations describe it. A citing work can be outside the index.
- *  Work counts must be distinct across the whole graph, so compute the grand total in the same query. */
+/** Use one observed source pair per directed work pair, preferring the primary records when available.
+ *  Source-filtered searches return individual records, so count those independently for the links. */
 export async function citationNetwork(db: Db): Promise<CitationNetwork> {
-	const { rows } = await db.query<CitationCounts & { citing: string | null; cited: string | null }>(
+	const { rows } = await db.query<CitationCounts & { citing: string | null; cited: string | null; records: number | null }>(
 		`WITH edges AS (
-		   SELECT DISTINCT ON (citing_key, cited_id)
-		          citing_key, cited_id, citing_source AS citing, split_part(cited_id, '/', 1) AS cited,
-		          same_group, citing_id IS NULL AS external
-		   FROM open_index.citations
+		   SELECT DISTINCT ON (cited_work_id, citing_work_id)
+		          citing_work_id, cited_work_id, citing_source AS citing, split_part(cited_id, '/', 1) AS cited,
+		          bool_or(same_group) OVER pair AS same_group, bool_and(citing_id IS NULL) OVER pair AS external
+		   FROM open_index.work_citations
 		   WHERE eligible
-		   ORDER BY citing_key, cited_id, same_group, citing_id IS NULL, citing_source
+		   WINDOW pair AS (PARTITION BY cited_work_id, citing_work_id)
+		   ORDER BY cited_work_id, citing_work_id, (citing_id = citing_work_id) DESC NULLS LAST,
+		            (cited_id = cited_work_id) DESC, citing_source, cited_id
+		 ), totals AS (
+		   SELECT citing, cited, count(*)::int AS citations,
+		          count(*) FILTER (WHERE same_group)::int AS "sameGroup",
+		          count(*) FILTER (WHERE external)::int AS external,
+		          count(DISTINCT citing_work_id)::int AS "citingWorks",
+		          count(DISTINCT cited_work_id)::int AS "citedWorks"
+		   FROM edges
+		   GROUP BY GROUPING SETS ((citing, cited), ())
+		 ), matches AS (
+		   SELECT citing_source AS citing, split_part(cited_id, '/', 1) AS cited,
+		          count(DISTINCT cited_id)::int AS records
+		   FROM open_index.citations WHERE eligible GROUP BY 1, 2
 		 )
-		 SELECT citing, cited, count(*)::int AS citations,
-		        count(*) FILTER (WHERE same_group)::int AS "sameGroup",
-		        count(*) FILTER (WHERE external)::int AS external,
-		        count(DISTINCT citing_key)::int AS "citingWorks",
-		        count(DISTINCT cited_id)::int AS "citedWorks"
-		 FROM edges
-		 GROUP BY GROUPING SETS ((citing, cited), ())
+		 SELECT totals.*, matches.records
+		 FROM totals LEFT JOIN matches USING (citing, cited)
 		 ORDER BY citations DESC, citing, cited`,
 	);
-	const { citing, cited, ...counts } = rows.find((row) => row.citing === null)!;
+	const { citing, cited, records, ...counts } = rows.find((row) => row.citing === null)!;
 	return { ...counts, pairs: rows.filter((row): row is CitationPair => row.citing !== null) };
 }
 

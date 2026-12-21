@@ -673,17 +673,17 @@ def discover_openalex_and_zenodo(
         pub = target_info["published"]
         repo_created = pub.isoformat() if hasattr(pub, "isoformat") else str(pub)
     comp = companion or {}
-    edges: dict[str, dict[str, Any]] = {}
-    seen_norm_titles: set[str] = set()
+    edges: dict[tuple[str, str], dict[str, Any]] = {}
+    seen_norm_titles: set[tuple[str, str]] = set()
 
-    def _is_self_archive(title: str, authors: str, ckey: str) -> bool:
-        if ckey == target_id:
+    def _is_self_archive(title: str, authors: str, ckey: str, dest_id: str) -> bool:
+        if ckey == target_id or ckey == dest_id:
             return True
         tl = title.lower().strip()
         rl = repo_name.lower()
-        if tl.startswith(f"{rl}:") or tl.startswith(f"{rl} —") or tl == rl:
+        if dest_id == target_id and (tl.startswith(f"{rl}:") or tl.startswith(f"{rl} —") or tl == rl):
             return True
-        if comp.get("paper_arxiv") and ckey == f"arxiv/{comp['paper_arxiv']}":
+        if dest_id == target_id and comp.get("paper_arxiv") and ckey == f"arxiv/{comp['paper_arxiv']}":
             return True
         if comp.get("doi") and ckey == f"doi/{comp['doi'].replace('/', '__')}":
             return True
@@ -704,18 +704,20 @@ def discover_openalex_and_zenodo(
         context: str,
         confidence: float = 0.92,
         check_date: bool = True,
+        cited_id: str | None = None,
     ) -> None:
-        if not ckey or _is_self_archive(title, authors, ckey) or SPAM_TITLE_RE.search(title):
+        dest_id = cited_id or target_id
+        if not ckey or _is_self_archive(title, authors, ckey, dest_id) or SPAM_TITLE_RE.search(title):
             return
         if check_date and _date_before_repo(pub_date, repo_created):
             return
-        if ckey in edges:
+        if (dest_id, ckey) in edges:
             return
         nt = C.norm_title(title)
-        if len(nt) >= 18 and nt in seen_norm_titles:
+        if len(nt) >= 18 and (dest_id, nt) in seen_norm_titles:
             return
         if len(nt) >= 18:
-            seen_norm_titles.add(nt)
+            seen_norm_titles.add((dest_id, nt))
         in_index = ckey in resolver.by_id
         cid = ckey if in_index else None
         if in_index:
@@ -725,14 +727,17 @@ def discover_openalex_and_zenodo(
             authors = info["authors"]
             pub = info.get("published")
             pub_date = pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else pub_date)
-        same = CC.authors_overlap(authors, b_surnames=target_surnames, b_full=target_full_names)
-        if cid and resolver.same_group(cid, target_id):
+        dest_info = resolver.by_id.get(dest_id) or target_info
+        dest_surnames = dest_info.get("surnames") or target_surnames
+        dest_full_names = dest_info.get("full_names") or target_full_names
+        same = CC.authors_overlap(authors, b_surnames=dest_surnames, b_full=dest_full_names)
+        if cid and resolver.same_group(cid, dest_id):
             same = True
-        edges[ckey] = {
+        edges[(dest_id, ckey)] = {
             "citing_key": ckey,
             "citing_id": cid,
             "citing_source": csrc,
-            "cited_id": target_id,
+            "cited_id": dest_id,
             "relation": "cites",
             "same_group": same,
             "extractor": extractor,
@@ -744,16 +749,21 @@ def discover_openalex_and_zenodo(
             "cited_at": S.iso_date(pub_date) or None,
         }
 
-    # 1a. OpenAlex structured citation graph (`filter=cites:<openalex_id>`) via companion paper/DOI from CITATION.cff
+    # 1a. OpenAlex structured citation graph (`filter=cites:<openalex_id>`) via companion paper/DOI from CITATION.cff.
+    # When the companion arXiv paper is already indexed as its own separate record, route its OpenAlex citations
+    # directly onto that paper record so multiple repos sharing one CITATION.cff never duplicate paper citations.
     if use_openalex:
-        comp_dois: list[tuple[str, str]] = []
+        comp_dois: list[tuple[str, str, str]] = []
         if comp.get("paper_arxiv"):
-            comp_dois.append((f"10.48550/arxiv.{comp['paper_arxiv']}", f"arXiv:{comp['paper_arxiv']}"))
+            raw_pid = f"arxiv/{comp['paper_arxiv']}"
+            canon_pid = resolver.canonical_id(raw_pid)
+            dest_id = canon_pid if (canon_pid and canon_pid in resolver.by_id) else target_id
+            comp_dois.append((f"10.48550/arxiv.{comp['paper_arxiv']}", f"arXiv:{comp['paper_arxiv']}", dest_id))
         if comp.get("paper_doi"):
-            comp_dois.append((comp["paper_doi"], f"DOI {comp['paper_doi']}"))
+            comp_dois.append((comp["paper_doi"], f"DOI {comp['paper_doi']}", target_id))
         if comp.get("doi"):
-            comp_dois.append((comp["doi"], f"DOI {comp['doi']}"))
-        for doi, label in comp_dois:
+            comp_dois.append((comp["doi"], f"DOI {comp['doi']}", target_id))
+        for doi, label, dest_id in comp_dois:
             meta = C.cached_json(CC.openalex_work_url(doi), "openalex-work", timeout=12)
             if not isinstance(meta, dict) or not meta.get("id"):
                 continue
@@ -761,6 +771,7 @@ def discover_openalex_and_zenodo(
             if not meta.get("cited_by_count"):
                 continue
             cdata = C.cached_json(CC.openalex_works_url({"filter": f"cites:{wid}", "per-page": 50}), "openalex-cites", timeout=15) or {}
+            ctx_label = f"Cites {label} (OpenAlex)" if dest_id != target_id else f"Cites companion paper {label} (OpenAlex)"
             for w in cdata.get("results") or []:
                 ckey, csrc, curl = _openalex_citing_key(w)
                 title = str(w.get("title") or "")
@@ -769,8 +780,8 @@ def discover_openalex_and_zenodo(
                     continue
                 _add_work(
                     ckey, csrc, curl, title, authors, w.get("publication_date"),
-                    "openalex_cites", f"Cites companion paper {label} (OpenAlex)",
-                    confidence=0.98, check_date=False,
+                    "openalex_cites", ctx_label,
+                    confidence=0.98, check_date=False, cited_id=dest_id,
                 )
 
         # 1b. OpenAlex search by GitHub repo slug or distinctive library name (strict title/abstract token verification)
@@ -1721,13 +1732,16 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
         """
     ).fetchall():
         comp_pairs.add((gh_id, paper_id))
-    # (b) Companion paper arXiv IDs declared in CITATION.cff (recorded as OpenAlex companion citations)
+    # (b) Companion paper arXiv IDs declared in CITATION.cff (recorded as OpenAlex companion citations).
+    # Also relocate copied OpenAlex companion-paper citations from github/* onto the separate live paper record
+    # so multiple repos sharing one CITATION.cff never duplicate the paper's citations.
     alias_map: dict[str, str] = {}
     for old_id, tgt_id in c.execute(
         "SELECT id, entry->>'merged_into' FROM open_index.entries WHERE entry ? 'merged_into'"
     ).fetchall():
         if tgt_id:
             alias_map[old_id] = tgt_id
+    relocated_comp_cites: list[tuple[str, str, str]] = []
     for gh_id, ctx in c.execute(
         """
         SELECT DISTINCT c.cited_id, c.context
@@ -1741,6 +1755,35 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             raw_pid = f"arxiv/{m.group(1)}"
             pid = alias_map.get(raw_pid, raw_pid)
             comp_pairs.add((gh_id, pid))
+            if pid != gh_id:
+                relocated_comp_cites.append((gh_id, pid, f"arXiv:{m.group(1)}"))
+    if relocated_comp_cites and not args.dry_run:
+        live_targets = {
+            r[0]
+            for r in c.execute(
+                "SELECT id FROM open_index.records WHERE id = ANY(%s) AND NOT gone",
+                [sorted({pid for _, pid, _ in relocated_comp_cites})],
+            ).fetchall()
+        }
+        for gh_id, pid, label in relocated_comp_cites:
+            if pid not in live_targets:
+                continue
+            src_ctx = f"Cites companion paper {label} (OpenAlex)"
+            dst_ctx = f"Cites {label} (OpenAlex)"
+            c.execute(
+                """
+                INSERT INTO open_index.citations
+                  (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, evidence_url,
+                   extractor, confidence, context, citing_title, citing_authors, citing_url, cited_at)
+                SELECT citing_key, citing_id, citing_source, %s, relation, same_group, eligible, evidence_url,
+                       extractor, confidence, %s, citing_title, citing_authors, citing_url, cited_at
+                FROM open_index.citations
+                WHERE cited_id = %s AND context = %s AND citing_key <> %s
+                ON CONFLICT (citing_key, cited_id, relation) DO NOTHING
+                """,
+                [pid, dst_ctx, gh_id, src_ctx, pid],
+            )
+            c.execute("DELETE FROM open_index.citations WHERE cited_id = %s AND context = %s", [gh_id, src_ctx])
     # (c) Bidirectional same_group citation between a GitHub repo and an indexed paper
     for gh_id, paper_id in c.execute(
         """

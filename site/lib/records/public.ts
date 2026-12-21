@@ -3,7 +3,7 @@ import { db } from '#lib/db.ts';
 import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
 	authorCitationSources, authorDirectory, authorProfile, authorProfileWithSources,
-	type AuthorDirectoryOptions,
+	type AuthorDirectoryOptions, type AuthorWorkScope,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
 import { listMissions } from './missions.ts';
@@ -42,7 +42,7 @@ export const publicMissions = (limit = 80) => cachedMissions(limit);
 const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
 export const publicProblems = (limit = 12) => cachedProblems(limit);
 
-export const publicCitationNetwork = cachedPublic('citation-network-v1', 300, RECORDS, async () => citationNetwork(await db()));
+export const publicCitationNetwork = cachedPublic('citation-network-v2', 300, RECORDS, async () => citationNetwork(await db()));
 const publicDirect = cachedPublic('direct-submissions-v1', 300, RECORDS, async (until: string) => directCounts(await db(), until));
 export const publicPublicationWeeks = async () => (await publicHistory(today())).published;
 export async function publicSubmissions() {
@@ -51,20 +51,20 @@ export async function publicSubmissions() {
 	return { sources: history.sources, weekly: submissions(history, direct) };
 }
 
-export const publicAuthorDirectory = cachedPublic('public-author-directory-v8', 300, AUTHORS, async (options: AuthorDirectoryOptions) =>
+export const publicAuthorDirectory = cachedPublic('public-author-directory-v10', 300, AUTHORS, async (options: AuthorDirectoryOptions) =>
 	authorDirectory(await db(), options),
 );
 
 const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v7', 300, AUTHORS,
-	async (key: string, source: string) => authorProfile(await db(), key, source),
+	'public-author-profile-v9', 300, AUTHORS,
+	async (key: string, source: string, works: AuthorWorkScope) => authorProfile(await db(), key, source, works),
 );
-export const publicAuthorProfile = (key: string, source = '') => cachedAuthorProfile(key, source);
+export const publicAuthorProfile = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfile(key, source, works);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v7', 300, AUTHORS,
-	async (key: string, source: string) => authorProfileWithSources(await db(), key, source),
+	'public-author-profile-sources-v9', 300, AUTHORS,
+	async (key: string, source: string, works: AuthorWorkScope) => authorProfileWithSources(await db(), key, source, works),
 );
-export const publicAuthorProfileWithSources = (key: string, source = '') => cachedAuthorProfileWithSources(key, source);
+export const publicAuthorProfileWithSources = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfileWithSources(key, source, works);
 
 export const publicAuthorSources = cachedPublic('public-author-sources-v2', 300, AUTHORS, async () => authorCitationSources(await db()));

@@ -124,6 +124,8 @@ DEV_INFRA_OWNERS: frozenset[str] = frozenset({
     "docker", "moby", "nixos", "homebrew", "bazelbuild", "rust-lang", "nodejs",
     "withastro", "vercel", "oven-sh", "denoland", "prefix-dev", "conda", "mamba-org",
     "python-poetry", "jqlang", "ninja-build", "mesonbuild",
+    # Single-author AI paper factories (AIRR.SCIENCE & Evidence Press).
+    "lluiseriksson", "ipitchford",
 })
 DEV_INFRA_REPOS: frozenset[str] = frozenset({
     "casey/just",
@@ -263,6 +265,10 @@ ZENODO_SUSPICIOUS_RE = re.compile(
     r"metric\s+limit\s+mechanics|"
     r"post[- ]darwinian\b|"
     r"100\s+(?:new\s+)?conjectures\s+across)\b",
+    re.I,
+)
+ZENODO_BLOCKED_VENUE_RE = re.compile(
+    r"\b(?:airr\.science|evidencepress\.org|lluis\s+eriksson|eriksson,\s*lluis|aphonic\s+drift)\b",
     re.I,
 )
 SKIP_README_HOSTS = (
@@ -562,6 +568,12 @@ def is_suspicious_zenodo_record(
     if len(alpha) >= 20 and sum(ch.isupper() for ch in alpha) / len(alpha) >= 0.75:
         return True
     if SPAM_TITLE_RE.search(t) or ZENODO_SUSPICIOUS_RE.search(t):
+        return True
+    if (
+        ZENODO_BLOCKED_VENUE_RE.search(author_text)
+        or ZENODO_BLOCKED_VENUE_RE.search(summary or "")
+        or ZENODO_BLOCKED_VENUE_RE.search(t)
+    ):
         return True
     pub = (published or "").strip()[:10]
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", pub):

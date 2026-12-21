@@ -100,7 +100,17 @@ class Detect(unittest.TestCase):
         self.assertEqual(entry["journal_ref"], "Advances in Neural Information Processing Systems 30 (2017)")
 
     def test_blocked_venues_are_rejected(self) -> None:
-        for url in ["https://ai.vixra.org/abs/2610.0054", "https://vixra.org/abs/2401.0001"]:
+        for url in [
+            "https://ai.vixra.org/abs/2610.0054",
+            "https://vixra.org/abs/2401.0001",
+            "https://airr.science/papers/ARR-2026-064D191JWT9D8TS1/",
+            "https://submit.airr.science/api/v1/independent-agents/policy",
+            "https://evidencepress.org/releases/douglas-rachford-exact-parameter-thresholds/",
+            "https://github.com/lluiseriksson/airr-science-index",
+            "https://github.com/ipitchford/evidence-press-site",
+            "lluiseriksson/additive-bases-laplace-fourier",
+            "ipitchford/airy-edge-replica-moments",
+        ]:
             with self.subTest(url=url), self.assertRaises(ValueError):
                 S.detect(url)
 

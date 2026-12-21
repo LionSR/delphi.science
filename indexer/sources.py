@@ -2333,12 +2333,23 @@ SOURCES: list[Source] = [OpenAIMath(), Palomar(), AnthropicScience(), Cogentic()
 BY_NAME = {s.name: s for s in SOURCES}
 
 
-# Venues whose listings are mostly pseudoscience. They are rejected, even as plain web pages.
-BLOCKED_HOSTS = ("vixra.org", "aixiv.science", "clawxiv.org", "jaigp.org")
+# Venues whose listings are mostly pseudoscience or single-author AI paper factories. They are rejected, even as plain web pages.
+BLOCKED_HOSTS = ("vixra.org", "aixiv.science", "clawxiv.org", "jaigp.org", "airr.science", "evidencepress.org")
+BLOCKED_GH_OWNERS = frozenset({"lluiseriksson", "ipitchford"})
+_BLOCKED_GH_RE = re.compile(
+    r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/[\w.-]+(?:\.git)?(?:[/?#].*)?$|"
+    r"^(?!10\.\d)([\w.-]+)/[\w.-]+$",
+    re.I,
+)
 
 
 def blocked(url: str) -> bool:
-    host = (urllib.parse.urlsplit(url.strip() if "://" in url else f"https://{url.strip()}").hostname or "").lower()
+    s = url.strip()
+    if m := _BLOCKED_GH_RE.match(s):
+        owner = (m[1] or m[2] or "").lower()
+        if owner in BLOCKED_GH_OWNERS:
+            return True
+    host = (urllib.parse.urlsplit(s if "://" in s else f"https://{s}").hostname or "").lower()
     return any(host == h or host.endswith("." + h) for h in BLOCKED_HOSTS)
 
 

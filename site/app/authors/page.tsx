@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
-import { authorPath, type AuthorDirectoryKind } from '#lib/records/authors.ts';
+import { authorPath, parseAuthorWorkScope, type AuthorDirectoryKind, type AuthorWorkScope } from '#lib/records/authors.ts';
 import { publicAuthorDirectory, publicAuthorSources } from '#lib/records/public.ts';
 import { authorDirectoryJsonLd, breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { source } from '#lib/view.ts';
@@ -12,30 +12,39 @@ import { hasComparison, MonthBars } from '../activity/month-bars.tsx';
 import styles from './directory.module.css';
 
 export const dynamic = 'force-dynamic';
-const metrics = [
-	['citations', 'AI citations'],
-	['hIndex', 'AI h-index'],
-	['i10Index', 'AI i10-index'],
-	['workCount', 'Cited works'],
-	['aiWorks', 'AI & formal works'],
-] as const;
+function authorMetrics(works: AuthorWorkScope) {
+	return [
+		['citations', 'AI citations'],
+		['hIndex', 'AI h-index'],
+		['i10Index', 'AI i10-index'],
+		['workCount', 'Cited works'],
+		['aiWorks', works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works'],
+	] as const;
+}
 
 type Params = Promise<{
 	q?: string | string[];
 	source?: string | string[];
 	kind?: string | string[];
+	works?: string | string[];
 	sort?: string | string[];
 	page?: string | string[];
 }>;
+
+const WORK_SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, string> = {
+	'non-arxiv': 'non-arXiv (AI & formal) works',
+	'ai-generated': 'AI-generated works',
+};
 
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
 	const params = await searchParams;
 	const q = one(params.q).trim();
 	const src = one(params.source);
 	const kind = one(params.kind);
+	const works = parseAuthorWorkScope(one(params.works));
 	const sort = one(params.sort);
 	const page = pageParam(one(params.page));
-	const filtered = Boolean(q || src || kind || (sort && sort !== 'citations') || page > 1);
+	const filtered = Boolean(q || src || kind || works || (sort && sort !== 'citations') || page > 1);
 	return pageMetadata({
 		title: 'Authors',
 		description: 'People and organizations cited by indexed AI research, with AI citation counts, AI h-index, and AI i10-index.',
@@ -53,6 +62,8 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 	const availableSources = await publicAuthorSources();
 	const activeSource = availableSources.includes(requestedSource) ? requestedSource : '';
 	const requestedKind = one(params.kind);
+	const works = parseAuthorWorkScope(one(params.works));
+	const metrics = authorMetrics(works);
 	const kind: AuthorDirectoryKind =
 		requestedKind === 'ai' || requestedKind === 'person' || requestedKind === 'organization' ? requestedKind : '';
 	const requestedSort = one(params.sort);
@@ -66,6 +77,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 		q,
 		source: activeSource,
 		kind,
+		works,
 		sort,
 		page: pageParam(one(params.page)),
 		limit: PAGE_SIZE,
@@ -90,14 +102,16 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 				activeSource={activeSource}
 				sources={availableSources.map((src) => ({ value: src, label: source(src).name }))}
 				kind={kind}
+				works={works}
 				sort={sort}
 			/>
 			<div className={styles.directory}>
 				<div className={`results-heading ${styles.heading}`}>
 					<p className="count" role="status">
 						{n(total)} {total === 1 ? 'author' : 'authors'}
-						{activeTag ? ` cited by ${activeTag.name}` : ''}
-						{(q || activeSource || kind) && (
+						{works ? ` · ${WORK_SCOPE_LABELS[works]}` : ''}
+						{activeTag ? ` · cited by ${activeTag.name}` : ''}
+						{(q || activeSource || kind || works) && (
 							<>
 								{' '}
 								· <a href="/authors">Clear filters</a>
@@ -116,7 +130,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 					<ol className="author-rankings" start={(page - 1) * PAGE_SIZE + 1}>
 						{shown.map((person) => {
 							const sources = Object.entries(person.citingSources).sort((a, b) => b[1] - a[1]);
-							const href = authorPath(person.key, activeSource);
+							const href = authorPath(person.key, activeSource, works);
 							const activeMonths = months.filter((month) => person.monthly[month]);
 							return (
 								<li key={person.key} className="author-ranking">
@@ -176,7 +190,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 					</div>
 				)}
 			</div>
-			<Pager page={page} pages={pages} path="/authors" params={{ q, source: activeSource, kind, sort }} />
+			<Pager page={page} pages={pages} path="/authors" params={{ q, source: activeSource, kind, works, sort }} />
 		</article>
 	);
 }

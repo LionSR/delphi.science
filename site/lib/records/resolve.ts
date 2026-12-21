@@ -7,12 +7,14 @@ import { divisionOf, isNamedSubject } from './taxonomy.ts';
 
 export class NotFound extends Error {}
 
-// General developer tooling, packaging, sandbox, and build-system GitHub owners/repos (synced with indexer/citation_common.py).
+// General developer tooling, packaging, sandbox, build-system, and single-author AI paper-mill GitHub owners/repos (synced with indexer/citation_common.py).
 const BLOCKED_GH_OWNERS = new Set([
 	'astral-sh', 'containers', 'pypa', 'pytest-dev', 'pre-commit', 'actions',
 	'docker', 'moby', 'nixos', 'homebrew', 'bazelbuild', 'rust-lang', 'nodejs',
 	'withastro', 'vercel', 'oven-sh', 'denoland', 'prefix-dev', 'conda', 'mamba-org',
 	'python-poetry', 'jqlang', 'ninja-build', 'mesonbuild',
+	// Single-author AI paper factories (AIRR.SCIENCE & Evidence Press).
+	'lluiseriksson', 'ipitchford',
 ]);
 const BLOCKED_GH_REPOS = new Set([
 	'casey/just', 'zouuup/landrun', 'ulfjack/ryu', 'kitware/cmake',
@@ -32,13 +34,24 @@ function isBlockedGithubRepo(link: string): boolean {
 	return BLOCKED_GH_OWNERS.has(owner) || BLOCKED_GH_REPOS.has(repo);
 }
 
-// Mostly-pseudoscience venues (sources.py BLOCKED_HOSTS) and general developer-tool repositories.
+// Mostly-pseudoscience or single-author AI paper-mill venues (sources.py BLOCKED_HOSTS) and blocked GitHub accounts/repos.
+const BLOCKED_VENUE_META_RE = /\b(?:airr\.science|evidencepress\.org|lluis\s+eriksson|eriksson,\s*lluis|aphonic\s+drift)\b/i;
+
 export function blocked(link: string) {
 	const url = link.trim();
 	if (isBlockedGithubRepo(url)) return true;
 	let host = '';
 	try { host = new URL(url.includes('://') ? url : `https://${url}`).hostname.toLowerCase(); } catch { return false; }
 	return isBlockedHost(host);
+}
+
+/** Rejects cross-deposits (e.g. Zenodo records or DOIs) minted by blocked single-author AI paper factories. */
+export function blockedMetadata(entry: { url?: string; title?: string; authors?: unknown; summary?: string }): boolean {
+	if (entry.url && blocked(entry.url)) return true;
+	const authors = Array.isArray(entry.authors) ? entry.authors.join(' ; ') : String(entry.authors ?? '');
+	return BLOCKED_VENUE_META_RE.test(authors)
+		|| BLOCKED_VENUE_META_RE.test(entry.summary ?? '')
+		|| BLOCKED_VENUE_META_RE.test(entry.title ?? '');
 }
 
 const USER_AGENT = 'delphi/0.1 (+https://github.com/LionSR/delphi.science; metadata only)';

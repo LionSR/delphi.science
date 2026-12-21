@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { db } from '#lib/db.ts';
 import { referencePage, referenceStatus, type ReferenceStatus } from '#lib/records/references.ts';
-import { idPath, recordId, recordPath, source, tex, type IdParams } from '#lib/view.ts';
+import { recordId, recordPath, source, tex, type IdParams } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 
 export const dynamic = 'force-dynamic';
@@ -85,7 +85,11 @@ export default async function References(ctx: Context) {
 				</ol>
 			) : <p className="count">No bibliography entries match this filter.</p>}
 			<Pager page={page} pages={pages} path={`${back}/references`} params={{ status }} />
-			<p className="count"><a href={`/txt/${idPath(id)}`}>Plain-text record</a></p>
+			<p className="count">
+				<a href={`${back}.txt`} type="text/plain">
+					Plain-text record
+				</a>
+			</p>
 		</article>
 	);
 }

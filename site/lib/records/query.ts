@@ -128,10 +128,14 @@ const LIVE_FIELDS = `jsonb_build_object('score', r.score, 'reactions', r.reactio
 	        WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_disclosure', to_jsonb('declared'::text))
 	        ELSE '{}'::jsonb END`;
 
-// The stored record plus its live counts, forum-solved problem status, and optional external scholarly citation summary.
-export const SERVED = `(r.record - 'stars') || ${LIVE_FIELDS}
-	|| CASE WHEN r.record ? 'problem' AND ${SOLVED_IN_FORUM} THEN jsonb_build_object('problem', r.record->'problem' || jsonb_build_object('status', 'solved')) ELSE '{}'::jsonb END
-	|| CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
+// Merge the small live fields before copying the full document. A positive
+// star count overwrites the stored value. Only a public solution needs to
+// read the problem field again.
+export const SERVED = `(CASE WHEN r.stars > 0 THEN r.record ELSE r.record - 'stars' END) || (
+	${LIVE_FIELDS}
+	|| CASE WHEN ${SOLVED_IN_FORUM} AND r.record ? 'problem' THEN jsonb_build_object('problem', r.record->'problem' || jsonb_build_object('status', 'solved')) ELSE '{}'::jsonb END
+	|| CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END
+)`;
 
 const SUMMARY_LIMIT = 240;
 
@@ -655,7 +659,8 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 }
 
 /** SQL for the id of the record that $1 names: the record its entry was merged into (entry.merged_into), else $1. */
-export const NAMED = `coalesce((SELECT e.entry->>'merged_into' FROM open_index.entries e WHERE e.id = $1), $1)`;
+export const NAMED = `coalesce((SELECT e.entry->>'merged_into' FROM open_index.entries e
+	WHERE e.id = $1 AND e.entry->>'merged_into' IS NOT NULL), $1)`;
 
 /** One record, by its id or by the id of an entry merged into it. */
 export async function get(db: Db, id: string) {

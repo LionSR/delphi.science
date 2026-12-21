@@ -1,6 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { describe, test } from 'node:test';
 import { negotiateFormat, resolvePublicRoute } from './content-negotiation.ts';
+import { authorKey, authorPath } from './records/authors.ts';
+import { decodeSegment, joinId, recordPath } from './view.ts';
 
 describe('Accept header content negotiation', () => {
 	test('keeps browsers, curl wildcards, and Next.js RSC requests on HTML', () => {
@@ -28,6 +30,18 @@ describe('Accept header content negotiation', () => {
 });
 
 describe('public route alternate resolution & Link headers', () => {
+	test('a legacy arXiv suffix and a Unicode author key round-trip through their public URLs', () => {
+		const id = 'arxiv/math/0503014';
+		const path = recordPath(id);
+		const [, , prefix, suffix] = path.split('/');
+		assert.equal(joinId({ prefix, suffix }), id);
+		const alternate = resolvePublicRoute(path);
+		assert.equal(alternate.text, '/txt/arxiv/math%2F0503014');
+		assert.equal(alternate.json, '/api/v1/records/arxiv/math%2F0503014');
+		const key = authorKey('Møller 王');
+		assert.equal(authorKey(decodeSegment(authorPath(key).split('/')[2])), key);
+	});
+
 	test('resolves homepage, collections, records, and forum topics', () => {
 		const home = resolvePublicRoute('/');
 		assert.equal(home.text, '/llms.txt');

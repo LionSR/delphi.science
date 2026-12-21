@@ -2,7 +2,7 @@ import { ImageResponse } from 'next/og';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
 import { authorKey } from '#lib/records/authors.ts';
 import { publicAuthorProfile } from '#lib/records/public.ts';
-import { NAME, source, truncate } from '#lib/view.ts';
+import { decodeSegment, NAME, source, truncate } from '#lib/view.ts';
 import { aiWorksLabel } from '../scope-labels.ts';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +33,7 @@ function MetricBox({ label, value }: { label: string; value: string }) {
 }
 
 export default async function AuthorOpenGraphImage({ params }: { params: Promise<{ name: string }> }) {
-	const key = authorKey((await params).name);
+	const key = authorKey(decodeSegment((await params).name));
 	const profile = await publicAuthorProfile(key).catch(() => null);
 
 	const name = profile?.name ?? key;

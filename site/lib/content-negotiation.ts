@@ -4,6 +4,7 @@
 import { apiSearchPath, DISCOVERY_QUERIES, feedPath } from './agent-discovery.ts';
 import { PAGE_SIZE, pageParam } from './pager.ts';
 import { homeSort } from './records/home-sort.ts';
+import { decodeSegment } from './view.ts';
 
 export type Format = 'html' | 'text' | 'json';
 
@@ -77,10 +78,6 @@ export type NegotiatedRoute = {
 
 const RECORD_RE = /^\/r\/([^/]+)\/([^/]+)$/;
 const FORUM_TOPIC_RE = /^\/forum\/(\d+)$/;
-
-function safeDecode(segment: string): string {
-	try { return decodeURIComponent(segment); } catch { return segment; }
-}
 
 /** Resolves machine-readable alternates and RFC 8288 Link headers for a public page URL. */
 export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRoute {
@@ -158,8 +155,8 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 	const rec = pathname.match(RECORD_RE);
 	if (rec && !rec[2].endsWith('.txt')) {
 		const [, rawPrefix, rawSuffix] = rec;
-		const decPrefix = safeDecode(rawPrefix);
-		const decSuffix = safeDecode(rawSuffix);
+		const decPrefix = decodeSegment(rawPrefix);
+		const decSuffix = decodeSegment(rawSuffix);
 		const prefix = encodeURIComponent(decPrefix);
 		const suffix = encodeURIComponent(decSuffix);
 		const id = `${decPrefix}/${decSuffix}`;

@@ -5,6 +5,14 @@ const config: NextConfig = {
 	htmlLimitedBots: /.*/,
 	// Local development runs Postgres in-process (lib/db.ts); its WebAssembly must not be bundled.
 	serverExternalPackages: ['@electric-sql/pglite', 'mathjax-full', 'rehype-mathjax'],
+	// Older links split the archive and number across two segments. Keep them working.
+	async redirects() {
+		return ['/r', '/api/v1/records'].map((base) => ({
+			source: `${base}/arxiv/:archive([A-Za-z.-]+)/:number(\\d{7})`,
+			destination: `${base}/arxiv/:archive%2F:number`,
+			permanent: true,
+		}));
+	},
 	// The text form of a page is its address with .txt added. Before the pages, so /r/<prefix>/<suffix>.txt is not read as a record whose id ends in .txt.
 	async rewrites() {
 		return {

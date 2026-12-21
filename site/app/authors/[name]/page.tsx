@@ -5,7 +5,7 @@ import { authorKey, authorPath, parseAuthorWorkScope, type AuthorWorkScope } fro
 import { isAiResearchSource } from '#lib/records/citations.ts';
 import { publicAuthorProfile, publicAuthorProfileWithSources } from '#lib/records/public.ts';
 import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageMetadata } from '#lib/records/seo.ts';
-import { recordPath, source } from '#lib/view.ts';
+import { decodeSegment, recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from '../scope-labels.ts';
@@ -28,7 +28,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const release = one(query.release), family = one(query.family), field = one(query.field);
 	const sort = one(query.sort);
 	const page = pageParam(one(query.page));
-	const profile = await publicAuthorProfile(authorKey(name), citingSource, works, release, family, field);
+	const profile = await publicAuthorProfile(authorKey(decodeSegment(name)), citingSource, works, release, family, field);
 	if (!profile) return {};
 	const sourceLabel = citingSource ? source(citingSource).name : 'AI research';
 	const worksLabel = aiWorksLabel(works);
@@ -53,7 +53,7 @@ function avatarText(name: string, kind: 'person' | 'organization' | 'software-ag
 
 export default async function Author({ params, searchParams }: Context) {
 	const [{ name: rawName }, query] = await Promise.all([params, searchParams]);
-	const key = authorKey(rawName);
+	const key = authorKey(decodeSegment(rawName));
 	const citingSource = one(query.source);
 	const works = parseAuthorWorkScope(one(query.works));
 	const release = one(query.release), family = one(query.family), field = one(query.field);

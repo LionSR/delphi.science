@@ -1,33 +1,34 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { cache } from 'react';
 import { db } from '#lib/db.ts';
-import { referencesOf } from '#lib/records/citations.ts';
-import { get } from '#lib/records/query.ts';
+import { referencePage, referenceStatus, type ReferenceStatus } from '#lib/records/references.ts';
 import { idPath, recordId, recordPath, source, tex, type IdParams } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 
 export const dynamic = 'force-dynamic';
 type Context = IdParams & { searchParams: Promise<{ status?: string | string[]; page?: string | string[] }> };
-const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : '';
+const one = (value: string | string[] | undefined) => (typeof value === 'string' ? value : '');
 
-export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
-	const id = await recordId(ctx);
-	const record = await get(await db(), id);
+const load = cache(async (id: string, status: ReferenceStatus, page: number) => referencePage(await db(), id, status, page, PAGE_SIZE));
+
+async function bibliography(ctx: Context) {
+	const [id, query] = await Promise.all([recordId(ctx), ctx.searchParams]);
+	const status = referenceStatus(one(query.status));
+	const record = await load(id, status, pageParam(one(query.page)));
+	return { id, status, record };
+}
+
+export async function generateMetadata(ctx: Context): Promise<Metadata> {
+	const { record } = await bibliography(ctx);
 	if (!record) return {};
 	return { title: `References — ${record.title}`, robots: { index: false, follow: true } };
 }
 
 export default async function References(ctx: Context) {
-	const [id, query] = await Promise.all([recordId(ctx), ctx.searchParams]);
-	const d = await db();
-	const [record, entries] = await Promise.all([get(d, id), referencesOf(d, id)]);
+	const { id, status, record } = await bibliography(ctx);
 	if (!record) notFound();
-	const status = ['resolved', 'unresolved'].includes(one(query.status)) ? one(query.status) : '';
-	const filtered = entries.filter((entry) => status === 'resolved' ? entry.resolved_id : status === 'unresolved' ? !entry.resolved_id : true);
-	const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-	const page = Math.min(pageParam(one(query.page)), pages);
-	const shown = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-	const resolvedCount = entries.filter((entry) => entry.resolved_id).length;
+	const { entries: shown, page, pages, total, resolved, matching } = record;
 	const tag = source(record.source);
 	const back = recordPath(id);
 
@@ -42,7 +43,7 @@ export default async function References(ctx: Context) {
 			</nav>
 			<h1>References</h1>
 			<p className="lead">Bibliography extracted from <a href={back}>{tex(record.title)}</a>, including entries that have not resolved into Delphi’s citation graph.</p>
-			<p className="meta"><a className="tag" href={tag.href}>{tag.name}</a><code>{id}</code><span>{entries.length.toLocaleString('en')} entries</span><span>{resolvedCount.toLocaleString('en')} resolved</span></p>
+			<p className="meta"><a className="tag" href={tag.href}>{tag.name}</a><code>{id}</code><span>{total.toLocaleString('en')} entries</span><span>{resolved.toLocaleString('en')} resolved</span></p>
 			<form method="get" className="author-publication-sort">
 				<label htmlFor="reference-status">Resolution</label>
 				<select id="reference-status" name="status" defaultValue={status}>
@@ -53,14 +54,13 @@ export default async function References(ctx: Context) {
 				<button>Apply</button>
 			</form>
 			<div className="results-heading">
-				<p className="count" role="status">Showing {filtered.length.toLocaleString('en')} {filtered.length === 1 ? 'entry' : 'entries'}</p>
+				<p className="count" role="status">Showing {matching.toLocaleString('en')} {matching === 1 ? 'entry' : 'entries'}</p>
 				<a href={`${back}#citations`}>Resolved citation graph</a>
 			</div>
 			{shown.length ? (
 				<ol className="reference-list" start={(page - 1) * PAGE_SIZE + 1}>
 					{shown.map((entry, index) => {
-						const parsedTitle = typeof entry.parsed.title === 'string' ? entry.parsed.title : '';
-						const resolvedTitle = entry.resolved_title || parsedTitle || entry.target_id || 'Unresolved reference';
+						const resolvedTitle = entry.resolved_title || entry.parsed_title || entry.target_id || 'Unresolved reference';
 						const href = entry.resolved_id ? recordPath(entry.resolved_id) : entry.target_url;
 						return (
 							<li key={`${entry.citing_id}:${entry.ref_index}`} id={`reference-${entry.ref_index}`}>

@@ -761,21 +761,36 @@ export async function authorCitationSources(d: Db): Promise<string[]> {
 	)).rows.map((row) => row.source);
 }
 
+const BYLINES = `SELECT ra.record_id,
+	       coalesce(ca.id, a.id) AS entity_id,
+	       coalesce(ca.key, a.key) AS key,
+	       ra.byline AS name,
+	       coalesce(ca.kind, a.kind) AS kind,
+	       ra.position
+	FROM open_index.record_authors ra
+	JOIN open_index.authors a ON a.id = ra.author_id
+	LEFT JOIN open_index.authors ca ON ca.id = a.canonical_id`;
+
+// A null answer asks the page to use recordAuthorLinks. Keep the full graph join out of
+// the common request plan, but never trust a directory with pending graph changes.
+export const CURRENT_BYLINE = `CASE WHEN EXISTS (SELECT FROM open_index.author_directory_state WHERE sources = $2)
+	AND NOT EXISTS (SELECT FROM open_index.author_directory_changes)
+	THEN (SELECT coalesce(json_agg(links ORDER BY links.position), '[]'::json) FROM (
+		SELECT b.record_id, b.key, b.name, b.kind, b.position,
+		       (b.kind IN ('organization', 'software-agent') OR (b.kind = 'person' AND EXISTS (
+		         SELECT FROM open_index.author_directory_stats d
+		         WHERE d.scope = '' AND d.source = '' AND d.author_id = b.entity_id
+		       ))) AS has_profile
+		FROM (${BYLINES} WHERE ra.record_id = $1) b
+	) links) END`;
+
 /** Structured bylines for a batch of record ids, ordered as they appear on each work, with live-profile availability. */
 export async function recordAuthorLinks(d: Db, recordIds: string[]): Promise<Map<string, RecordAuthorLink[]>> {
 	const out = new Map<string, RecordAuthorLink[]>();
 	if (!recordIds.length) return out;
 	const rows = (await d.query<RecordAuthorLink>(
 		`WITH bylines AS (
-		   SELECT ra.record_id,
-		          coalesce(ca.id, a.id) AS entity_id,
-		          coalesce(ca.key, a.key) AS key,
-		          ra.byline AS name,
-		          coalesce(ca.kind, a.kind) AS kind,
-		          ra.position
-		   FROM open_index.record_authors ra
-		   JOIN open_index.authors a ON a.id = ra.author_id
-		   LEFT JOIN open_index.authors ca ON ca.id = a.canonical_id
+		   ${BYLINES}
 		   WHERE ra.record_id = ANY($1)
 		 ),
 		 person_entities AS (

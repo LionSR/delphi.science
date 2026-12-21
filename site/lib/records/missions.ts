@@ -685,21 +685,25 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 	return map;
 }
 
-/** Finds open mission tasks targeting a specific Delphi record ID (attached to the paper's record page). */
-export async function missionTasksForRecord(db: Db, recordId: string): Promise<PaperMissionTask[]> {
-	const needle = recordId.trim().toLowerCase();
-	if (!needle) return [];
-	const { rows } = await db.query<{ id: string; title: string; mission: MissionData }>(
-		`SELECT r.id, r.title, r.record->'mission' AS mission
-		 FROM open_index.records r
+export function paperMissionSql(needle: '$1' | '$3') {
+	return `FROM open_index.records r
 		 WHERE NOT r.gone AND r.record ? 'mission'
 		   AND EXISTS (
 		     SELECT 1
 		     FROM jsonb_array_elements(
 		       CASE WHEN jsonb_typeof(r.record->'mission'->'tasks') = 'array' THEN r.record->'mission'->'tasks' ELSE '[]'::jsonb END
 		     ) elem
-		     WHERE lower(trim(coalesce(elem->>'paper', ''))) = $1
-		   )
+		     WHERE lower(trim(coalesce(elem->>'paper', ''))) = ${needle}
+		   )`;
+}
+
+/** Finds open mission tasks targeting a specific Delphi record ID (attached to the paper's record page). */
+export async function missionTasksForRecord(db: Db, recordId: string): Promise<PaperMissionTask[]> {
+	const needle = recordId.trim().toLowerCase();
+	if (!needle) return [];
+	const { rows } = await db.query<{ id: string; title: string; mission: MissionData }>(
+		`SELECT r.id, r.title, r.record->'mission' AS mission
+		 ${paperMissionSql('$1')}
 		 ORDER BY r.citations_count DESC, r.published DESC NULLS LAST, r.id
 		 LIMIT 50`,
 		[needle],

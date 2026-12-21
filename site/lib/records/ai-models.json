@@ -1548,6 +1548,7 @@
       "label": "ChatGPT",
       "shortLabel": "ChatGPT",
       "kind": "harness",
+      "homepage": "https://chatgpt.com/",
       "aliases": [
         "chatgpt",
         "chatgpt pro",
@@ -1562,6 +1563,7 @@
       "label": "Codex",
       "shortLabel": "Codex",
       "kind": "harness",
+      "homepage": "https://openai.com/codex/",
       "aliases": [
         "codex",
         "openai codex",
@@ -2264,6 +2266,7 @@
       "label": "Claude Code",
       "shortLabel": "Claude Code",
       "kind": "harness",
+      "homepage": "https://claude.com/product/claude-code",
       "aliases": [
         "claude code",
         "claude-code"
@@ -2277,6 +2280,7 @@
       "label": "Claude Science",
       "shortLabel": "Claude Science",
       "kind": "harness",
+      "homepage": "https://www.anthropic.com/news/claude-science-ai-workbench",
       "aliases": [
         "claude science",
         "claude-science"
@@ -2655,6 +2659,7 @@
       "label": "AlphaEvolve",
       "shortLabel": "AlphaEvolve",
       "kind": "harness",
+      "homepage": "https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/",
       "aliases": [
         "alphaevolve"
       ]
@@ -2667,6 +2672,7 @@
       "label": "Antigravity",
       "shortLabel": "Antigravity",
       "kind": "harness",
+      "homepage": "https://antigravity.google/",
       "aliases": [
         "antigravity",
         "google antigravity",
@@ -2681,6 +2687,7 @@
       "label": "Cogentic",
       "shortLabel": "Cogentic",
       "kind": "harness",
+      "homepage": "https://research.google/blog/mathematical-proof-discovery-with-gemini/",
       "aliases": [
         "cogentic"
       ]
@@ -4342,6 +4349,7 @@
       "label": "AutoResearch",
       "shortLabel": "AutoResearch",
       "kind": "harness",
+      "homepage": "https://nonoking123456.github.io/autoresearch-math/",
       "aliases": [
         "autoresearch",
         "autoresearch 2.0"
@@ -4355,6 +4363,7 @@
       "label": "Bolzano",
       "shortLabel": "Bolzano",
       "kind": "harness",
+      "homepage": "https://bolzano.app/",
       "aliases": [
         "bolzano"
       ]
@@ -4367,6 +4376,7 @@
       "label": "Cursor",
       "shortLabel": "Cursor",
       "kind": "harness",
+      "homepage": "https://cursor.com/",
       "aliases": [
         "cursor",
         "cursor ide",
@@ -4381,6 +4391,7 @@
       "label": "GitHub Copilot",
       "shortLabel": "Copilot",
       "kind": "harness",
+      "homepage": "https://github.com/features/copilot",
       "aliases": [
         "github copilot",
         "copilot"
@@ -4394,6 +4405,7 @@
       "label": "Hermes Agent",
       "shortLabel": "Hermes",
       "kind": "harness",
+      "homepage": "https://hermesagent.com/",
       "aliases": [
         "hermes agent",
         "hermes-proof-finder"
@@ -4407,6 +4419,7 @@
       "label": "Perplexity",
       "shortLabel": "Perplexity",
       "kind": "harness",
+      "homepage": "https://www.perplexity.ai/",
       "aliases": [
         "perplexity",
         "perplexity ai"
@@ -4420,8 +4433,23 @@
       "label": "Poe",
       "shortLabel": "Poe",
       "kind": "harness",
+      "homepage": "https://poe.com/",
       "aliases": [
         "poe"
+      ]
+    },
+    {
+      "id": "texra",
+      "provider": "other",
+      "family": "texra",
+      "version": "",
+      "label": "TeXRA",
+      "shortLabel": "TeXRA",
+      "kind": "harness",
+      "homepage": "https://texra.ai/",
+      "aliases": [
+        "texra",
+        "texra.ai"
       ]
     }
   ]

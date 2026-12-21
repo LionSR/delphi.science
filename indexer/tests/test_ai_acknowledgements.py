@@ -96,6 +96,25 @@ class TestDeclaredModelNormalization(unittest.TestCase):
 
 
 class TestFreeTextExtraction(unittest.TestCase):
+    def test_texra_is_a_harness_even_when_a_model_is_also_named(self) -> None:
+        providers, ids, _ = AA.normalize_declared_models(
+            ["TeXRA", "texra.ai", "GPT-5.6 Sol"]
+        )
+        self.assertEqual(providers, ["openai"])
+        self.assertEqual(ids, ["gpt-5.6-sol", "texra"])
+        for suffix in ("", " with GPT-5.6"):
+            hit = AA.extract_from_sections(
+                [
+                    (
+                        "Use of AI",
+                        f"The proofs were produced by AI agents using TeXRA{suffix}.",
+                    )
+                ]
+            )
+            self.assertIsNotNone(hit)
+            assert hit is not None
+            self.assertIn("texra", hit["ai_model_ids"])
+
     def test_arxiv_html_use_of_ai_section(self) -> None:
         page = """
         <!DOCTYPE html><html><body>

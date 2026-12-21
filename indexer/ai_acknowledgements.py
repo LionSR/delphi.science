@@ -259,7 +259,7 @@ FAST_MODEL_PREFILTER_RE = re.compile(
     r"(?:gpt|chatgpt|codex|claude|opus|sonnet|haiku|fable|mythos|gemini|antigravity|cogentic|"
     r"alphaproof|alphaevolve|deepseek|grok|kimi|moonshot|qwen|qwq|glm|zhipu|minimax|llama|"
     r"muse|mistral|mixtral|codestral|aristotle|harmonic|axiom|cursor|copilot|perplexity|"
-    r"bolzano|aleph|openai|anthropic|deepmind|astra|sol|terra|luna|neon|carbon|hydrogen|argon|"
+    r"bolzano|aleph|texra|openai|anthropic|deepmind|astra|sol|terra|luna|neon|carbon|hydrogen|argon|"
     r"doubao|poe|le\s+chat|\bo[134](?:[- ]?(?:pro|mini|preview|deep))?\b)",
     re.I,
 )

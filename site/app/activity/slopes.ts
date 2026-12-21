@@ -4,9 +4,8 @@ type Point = { count: number; y: number; label: number };
 type Line = { source: string; prior: Point; latest: Point; change: number };
 
 // Keep the points on the same zero-based scale. Move only the labels when two counts are close.
-function place(points: Point[], max: number) {
+export function placeLabels(points: Point[], max: number, gap = 22) {
 	points.sort((a, b) => b.count - a.count);
-	const gap = 22;
 	let bottom = 100;
 	for (const point of [...points].reverse()) {
 		point.y = (1 - point.count / max) * 100;
@@ -40,11 +39,11 @@ export function weeklySlopes(rows: ActivitySeries[]): Line[] {
 	if (!lines.some((item) => item.change) || new Set(lines.map((item) => `${item.prior.count}/${item.latest.count}`)).size < 2)
 		return [];
 	const max = Math.max(...lines.map(peak));
-	place(
+	placeLabels(
 		lines.map((item) => item.prior),
 		max,
 	);
-	place(
+	placeLabels(
 		lines.map((item) => item.latest),
 		max,
 	);

@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import { source } from '#lib/view.ts';
 import type { VersionUsage } from '#lib/records/model-usage.ts';
 import { count, n, percent } from '../activity/format.ts';
-import { MonthBars } from '../activity/month-bars.tsx';
+import { UsageBars } from './usage-bars.tsx';
 import { monthLabel } from '../activity/months.ts';
 import styles from './version-table.module.css';
 
@@ -61,12 +61,14 @@ export function VersionRows({
 	unit,
 	registries,
 	months,
+	trendBase,
 }: {
 	rows: Row[];
 	covered: number;
 	unit: 'citations' | 'records';
 	registries: string[];
 	months: string[];
+	trendBase?: string;
 }) {
 	const [expanded, setExpanded] = useState('');
 	const [all, setAll] = useState(false);
@@ -127,10 +129,12 @@ export function VersionRows({
 									</th>
 									{showMonths && (
 										<td className={styles.trend}>
-											<MonthBars
+											<UsageBars
 												months={months}
 												counts={row.months}
-												label={unit === 'records' ? 'Records' : 'Citations'}
+												name={row.name}
+												id={row.id}
+												trendBase={trendBase}
 											/>
 										</td>
 									)}

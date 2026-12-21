@@ -413,14 +413,14 @@ for (const cfg of Object.values(zoo.MODEL_CONFIGS)) {
 // 2. Curated research-specific models, generic family targets, and coding/agent harnesses
 const EXTRAS = [
 	// OpenAI harnesses & generic targets
-	{ id: 'chatgpt', provider: 'openai', family: 'chatgpt', version: '', label: 'ChatGPT', shortLabel: 'ChatGPT', kind: 'harness', aliases: ['chatgpt', 'chatgpt pro', 'chatgpt plus'] },
-	{ id: 'codex', provider: 'openai', family: 'codex', version: '', label: 'Codex', shortLabel: 'Codex', kind: 'harness', aliases: ['codex', 'openai codex', 'codex cli'] },
+	{ id: 'chatgpt', provider: 'openai', family: 'chatgpt', version: '', label: 'ChatGPT', shortLabel: 'ChatGPT', kind: 'harness', homepage: 'https://chatgpt.com/', aliases: ['chatgpt', 'chatgpt pro', 'chatgpt plus'] },
+	{ id: 'codex', provider: 'openai', family: 'codex', version: '', label: 'Codex', shortLabel: 'Codex', kind: 'harness', homepage: 'https://openai.com/codex/', aliases: ['codex', 'openai codex', 'codex cli'] },
 	{ id: 'gpt-4', provider: 'openai', family: 'gpt-4', version: '4', label: 'GPT-4', shortLabel: 'GPT-4', kind: 'model', aliases: ['gpt-4', 'gpt 4'] },
 	{ id: 'openai-internal', provider: 'openai', family: 'openai', version: '', label: 'OpenAI (unnamed)', shortLabel: 'OpenAI', kind: 'model', aliases: ['openai', 'openai math', 'openai model', 'openai lyra', 'lyra'] },
 
 	// Anthropic harnesses & generic tier targets
-	{ id: 'claude-code', provider: 'anthropic', family: 'claude-code', version: '', label: 'Claude Code', shortLabel: 'Claude Code', kind: 'harness', aliases: ['claude code', 'claude-code'] },
-	{ id: 'claude-science', provider: 'anthropic', family: 'claude-science', version: '', label: 'Claude Science', shortLabel: 'Claude Science', kind: 'harness', aliases: ['claude science', 'claude-science'] },
+	{ id: 'claude-code', provider: 'anthropic', family: 'claude-code', version: '', label: 'Claude Code', shortLabel: 'Claude Code', kind: 'harness', homepage: 'https://claude.com/product/claude-code', aliases: ['claude code', 'claude-code'] },
+	{ id: 'claude-science', provider: 'anthropic', family: 'claude-science', version: '', label: 'Claude Science', shortLabel: 'Claude Science', kind: 'harness', homepage: 'https://www.anthropic.com/news/claude-science-ai-workbench', aliases: ['claude science', 'claude-science'] },
 	{ id: 'claude-opus', provider: 'anthropic', family: 'claude-opus', version: '', label: 'Claude Opus', shortLabel: 'Opus', kind: 'model', aliases: ['claude opus', 'claude-opus'] },
 	{ id: 'claude-fable', provider: 'anthropic', family: 'claude-fable', version: '', label: 'Claude Fable', shortLabel: 'Fable', kind: 'model', aliases: ['claude fable', 'claude-fable'] },
 	{ id: 'claude-mythos', provider: 'anthropic', family: 'claude-mythos', version: '', label: 'Claude Mythos', shortLabel: 'Mythos', kind: 'model', aliases: ['claude mythos', 'claude-mythos'] },
@@ -432,10 +432,10 @@ const EXTRAS = [
 	{ id: 'gemini-4', provider: 'google', family: 'gemini-4', version: '4', label: 'Gemini 4', shortLabel: '4', kind: 'model', aliases: ['gemini 4', 'gemini-4'] },
 	{ id: 'gemini-2.5-deep-think', provider: 'google', family: 'gemini-2.5', version: '2.5-deep-think', label: 'Gemini 2.5 Deep Think', shortLabel: '2.5 Deep Think', kind: 'model', aliases: ['gemini 2.5 deep think', 'gemini deep think', 'gemini-2.5-deep-think'] },
 	{ id: 'gemini', provider: 'google', family: 'gemini', version: '', label: 'Gemini', shortLabel: 'Gemini', kind: 'model', aliases: ['gemini', 'google gemini', 'google ai studio'] },
-	{ id: 'antigravity', provider: 'google', family: 'antigravity', version: '', label: 'Antigravity', shortLabel: 'Antigravity', kind: 'harness', aliases: ['antigravity', 'google antigravity', 'antigravity cli'] },
-	{ id: 'cogentic', provider: 'google', family: 'cogentic', version: '', label: 'Cogentic', shortLabel: 'Cogentic', kind: 'harness', aliases: ['cogentic'] },
+	{ id: 'antigravity', provider: 'google', family: 'antigravity', version: '', label: 'Antigravity', shortLabel: 'Antigravity', kind: 'harness', homepage: 'https://antigravity.google/', aliases: ['antigravity', 'google antigravity', 'antigravity cli'] },
+	{ id: 'cogentic', provider: 'google', family: 'cogentic', version: '', label: 'Cogentic', shortLabel: 'Cogentic', kind: 'harness', homepage: 'https://research.google/blog/mathematical-proof-discovery-with-gemini/', aliases: ['cogentic'] },
 	{ id: 'alphaproof', provider: 'google', family: 'alphaproof', version: '', label: 'AlphaProof', shortLabel: 'AlphaProof', kind: 'model', aliases: ['alphaproof', 'alphaproof nexus'] },
-	{ id: 'alphaevolve', provider: 'google', family: 'alphaevolve', version: '', label: 'AlphaEvolve', shortLabel: 'AlphaEvolve', kind: 'harness', aliases: ['alphaevolve'] },
+	{ id: 'alphaevolve', provider: 'google', family: 'alphaevolve', version: '', label: 'AlphaEvolve', shortLabel: 'AlphaEvolve', kind: 'harness', homepage: 'https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/', aliases: ['alphaevolve'] },
 
 	// DeepSeek research models
 	{ id: 'deepseek-prover', provider: 'deepseek', family: 'deepseek-prover', version: '', label: 'DeepSeek-Prover', shortLabel: 'Prover', kind: 'model', aliases: ['deepseek-prover', 'deepseek prover', 'deepseek-prover-v2', 'deepseek-prover-v1.5'] },
@@ -461,15 +461,16 @@ const EXTRAS = [
 	{ id: 'minimax', provider: 'minimax', family: 'minimax', version: '', label: 'MiniMax', shortLabel: 'MiniMax', kind: 'model', aliases: ['minimax'] },
 
 	// Third-party coding & math harnesses
-	{ id: 'cursor', provider: 'other', family: 'cursor', version: '', label: 'Cursor', shortLabel: 'Cursor', kind: 'harness', aliases: ['cursor', 'cursor ide', 'cursor ai'] },
-	{ id: 'github-copilot', provider: 'other', family: 'github-copilot', version: '', label: 'GitHub Copilot', shortLabel: 'Copilot', kind: 'harness', aliases: ['github copilot', 'copilot'] },
-	{ id: 'perplexity', provider: 'other', family: 'perplexity', version: '', label: 'Perplexity', shortLabel: 'Perplexity', kind: 'harness', aliases: ['perplexity', 'perplexity ai'] },
+	{ id: 'texra', provider: 'other', family: 'texra', version: '', label: 'TeXRA', shortLabel: 'TeXRA', kind: 'harness', homepage: 'https://texra.ai/', aliases: ['texra', 'texra.ai'] },
+	{ id: 'cursor', provider: 'other', family: 'cursor', version: '', label: 'Cursor', shortLabel: 'Cursor', kind: 'harness', homepage: 'https://cursor.com/', aliases: ['cursor', 'cursor ide', 'cursor ai'] },
+	{ id: 'github-copilot', provider: 'other', family: 'github-copilot', version: '', label: 'GitHub Copilot', shortLabel: 'Copilot', kind: 'harness', homepage: 'https://github.com/features/copilot', aliases: ['github copilot', 'copilot'] },
+	{ id: 'perplexity', provider: 'other', family: 'perplexity', version: '', label: 'Perplexity', shortLabel: 'Perplexity', kind: 'harness', homepage: 'https://www.perplexity.ai/', aliases: ['perplexity', 'perplexity ai'] },
 	{ id: 'doubao', provider: 'other', family: 'doubao', version: '', label: 'Doubao', shortLabel: 'Doubao', kind: 'model', aliases: ['doubao'] },
-	{ id: 'bolzano', provider: 'other', family: 'bolzano', version: '', label: 'Bolzano', shortLabel: 'Bolzano', kind: 'harness', aliases: ['bolzano'] },
+	{ id: 'bolzano', provider: 'other', family: 'bolzano', version: '', label: 'Bolzano', shortLabel: 'Bolzano', kind: 'harness', homepage: 'https://bolzano.app/', aliases: ['bolzano'] },
 	{ id: 'aleph', provider: 'other', family: 'aleph', version: '', label: 'Aleph', shortLabel: 'Aleph', kind: 'harness', aliases: ['aleph'] },
-	{ id: 'poe', provider: 'other', family: 'poe', version: '', label: 'Poe', shortLabel: 'Poe', kind: 'harness', aliases: ['poe'] },
-	{ id: 'autoresearch', provider: 'other', family: 'autoresearch', version: '', label: 'AutoResearch', shortLabel: 'AutoResearch', kind: 'harness', aliases: ['autoresearch', 'autoresearch 2.0'] },
-	{ id: 'hermes-agent', provider: 'other', family: 'hermes-agent', version: '', label: 'Hermes Agent', shortLabel: 'Hermes', kind: 'harness', aliases: ['hermes agent', 'hermes-proof-finder'] },
+	{ id: 'poe', provider: 'other', family: 'poe', version: '', label: 'Poe', shortLabel: 'Poe', kind: 'harness', homepage: 'https://poe.com/', aliases: ['poe'] },
+	{ id: 'autoresearch', provider: 'other', family: 'autoresearch', version: '', label: 'AutoResearch', shortLabel: 'AutoResearch', kind: 'harness', homepage: 'https://nonoking123456.github.io/autoresearch-math/', aliases: ['autoresearch', 'autoresearch 2.0'] },
+	{ id: 'hermes-agent', provider: 'other', family: 'hermes-agent', version: '', label: 'Hermes Agent', shortLabel: 'Hermes', kind: 'harness', homepage: 'https://hermesagent.com/', aliases: ['hermes agent', 'hermes-proof-finder'] },
 ];
 
 for (const ex of EXTRAS) {

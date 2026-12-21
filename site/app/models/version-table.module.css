@@ -21,8 +21,22 @@
 .versions tr:has([aria-expanded='true']) { background: var(--surface); }
 .versions a { color: inherit; text-decoration-color: var(--rule); }
 .versions a:hover { color: var(--accent); }
+.versions .records a { color: var(--accent); font-weight: 550; }
+.project { display: inline-flex; align-items: baseline; gap: 0.25rem; }
+.project span { font-size: 0.76em; color: var(--muted); }
+.versions .usage { width: 27%; padding-inline: 1.2rem; }
+.axis,
+.dots { position: relative; }
+.axis { height: 1.35em; }
+.usage span,
+.dots b { position: absolute; transform: translateX(-50%); }
+.dots { height: 1px; background: var(--rule); }
+.dots span { top: -0.18rem; height: 0.42rem; width: 1px; background: var(--subtle); }
+.dots b { top: 0.5px; width: 0.48rem; height: 0.48rem; background: var(--accent); border-radius: 50%; transform: translate(-50%, -50%); }
 .versions :is(th, td).trend { width: 5.2rem; text-align: center; }
 .trend svg { vertical-align: middle; }
+.trend a { display: block; line-height: 1.75rem; }
+.trend a:hover { background: var(--surface-hover); }
 .model { display: flex; align-items: center; }
 .model button { flex: 0 0 1.65rem; padding: 0; height: 1.65rem; margin-inline-start: -0.22rem; outline-offset: -2px; }
 .model button:hover { color: var(--ink); }
@@ -41,6 +55,8 @@
 	.versions .source { display: none; }
 }
 @media (max-width: 37rem) {
+	.versions .usage,
+	.versions .toolDetails { display: none; }
 	.versions { font-size: 0.76rem; }
 	.versions :is(th, td).trend { width: 3.9rem; }
 	.trend svg { width: 3.6rem; }

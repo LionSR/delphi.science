@@ -600,6 +600,9 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .ai-ack-meta { margin-top: 0.45rem; font-size: 0.78rem; }
 
 /* /models analytics & visualizations */
+.model-contents { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: var(--small); }
+.model-contents a { text-decoration: none; }
+.model-contents a:hover { text-decoration: underline; }
 .models-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 1rem 0; }
 .models-controls form { display: flex; gap: 0.45rem; min-width: 0; align-items: center; margin: 0; }
 .models-search-bar { flex: 1 1 16rem; }
@@ -631,36 +634,13 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .lab-bar-detail { width: 100%; text-align: right; color: var(--muted); font-size: 0.73rem; }
 
 /* Monthly trend chart */
-.trend-panel { margin-top: 0.9rem; }
-.trend-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem 1rem; margin-bottom: 0.55rem; }
-.trend-legend { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.trend-legend-btn { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.22rem 0.58rem; border: 1px solid var(--rule); border-radius: var(--round); background: var(--bg); color: var(--ink); font-size: 0.8rem; font-weight: 500; transition: border-color var(--motion), opacity var(--motion), background-color var(--motion); }
-.trend-legend-btn:hover { background: var(--surface); border-color: var(--subtle); }
-.trend-legend-btn.is-selected { border-color: var(--ink); background: var(--surface); font-weight: 600; }
-.trend-legend-btn.is-dimmed { color: var(--muted); }
 .trend-swatch { display: inline-block; width: 0.55rem; height: 0.55rem; border-radius: 50%; flex: none; }
-.trend-mode { display: inline-flex; border: 1px solid var(--rule); border-radius: var(--round); overflow: hidden; background: var(--surface); }
-.trend-mode button { border: 0; border-radius: 0; padding: 0.24rem 0.68rem; font-size: 0.78rem; font-weight: 500; color: var(--muted); background: transparent; }
-.trend-mode button:hover { color: var(--ink); background: var(--surface-hover); }
-.trend-mode button.is-active { background: var(--ink); color: var(--bg); }
-.trend-chart { margin: 0; padding: 0.55rem 0; }
-.trend-chart svg { display: block; width: 100%; height: auto; font-family: var(--sans); }
-.trend-grid { stroke: var(--rule); stroke-width: 1; stroke-dasharray: 2 3; }
-.trend-guide { stroke: var(--subtle); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.55; }
-.trend-axis-label { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.trend-axis-label.is-active { fill: var(--ink); font-weight: 600; }
 .trend-series { transition: opacity var(--motion); }
-.trend-series.is-dimmed { opacity: 0.16; }
 .trend-hit { cursor: crosshair; }
 .trend-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.85rem; margin-top: 0.65rem; padding-top: 0.55rem; border-top: 1px solid var(--rule); font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .trend-month { display: inline-flex; gap: 0.3rem; align-items: center; color: var(--ink); }
 .trend-month strong { width: 4.3rem; text-align: center; }
 .trend-month button { width: 1.8rem; height: 1.8rem; padding: 0; border: none; }
-.trend-readout-items { display: inline-flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; }
-.trend-readout-chip { display: inline-flex; align-items: center; gap: 0.28rem; }
-.trend-readout-chip.is-selected { color: var(--ink); font-weight: 600; }
-.trend-readout-chip strong { color: var(--ink); font-weight: 600; }
-.trend-readout-pct { color: var(--muted); font-size: 0.75rem; }
 
 /* Multi-lab co-usage matrix & stacks */
 .cousage-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr); gap: 1.25rem; align-items: start; margin-top: 0.9rem; }
@@ -696,15 +676,6 @@ table.co-matrix td.is-pair a:hover { outline: 2px solid var(--accent); outline-o
 .subject-stack { display: flex; height: 0.72rem; background: var(--surface); }
 .subject-seg { display: block; height: 100%; opacity: 0.88; }
 
-/* Specific models leaderboard */
-.specific-model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem 1.25rem; margin-top: 0.9rem; }
-.specific-model-row a { display: flex; flex-direction: column; gap: 0.28rem; padding: 0.48rem 0.65rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--bg); color: var(--ink); text-decoration: none; transition: border-color var(--motion), background-color var(--motion); }
-.specific-model-row a:hover { border-color: var(--accent); background: var(--surface); }
-.specific-model-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.86rem; }
-.specific-model-name { display: inline-flex; align-items: center; gap: 0.42rem; font-weight: 550; min-width: 0; }
-.specific-model-head .n { font-size: 0.8rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
-.specific-model-track { display: block; height: 0.32rem; border-radius: 999px; background: var(--surface); overflow: hidden; }
-.specific-model-fill { display: block; height: 100%; border-radius: 999px; opacity: 0.85; }
 
 /* Recent AI acknowledgements stream */
 .ack-feed { margin-top: 0.75rem; }
@@ -720,5 +691,4 @@ table.co-matrix td.is-pair a:hover { outline: 2px solid var(--accent); outline-o
 	.lab-bar-meta { grid-row: 1; grid-column: 2; }
 	.lab-bar-detail { display: none; }
 	.subject-bar-row { grid-template-columns: 1fr; gap: 0.25rem; }
-	.specific-model-grid { grid-template-columns: 1fr; }
 }

@@ -345,15 +345,19 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 
 			{harnesses.length > 0 && (
 				<div className="ai-ack-harnesses">
-					<span className="ai-ack-group-label">Harnesses &amp; agents</span>
+					<a className="ai-ack-group-label" href="/models#tools">
+						Harnesses &amp; agents
+					</a>
 					{harnesses.map((h) => (
 						<a
 							key={h.id}
-							href={`/?q=${encodeURIComponent(`model:${h.id}`)}`}
+							href={`/?q=${encodeURIComponent(`model:${h.id}`)}&sort=newest`}
 							className="pill muted ai-harness-pill"
 							title={`Filter all records using ${h.label}`}
 						>
-							<span className={`ai-color-${h.provider}`}><ProviderLogo provider={h.provider} size={12} /></span>
+							<span className={`ai-color-${h.provider}`}>
+								<ProviderLogo provider={h.provider} size={12} />
+							</span>
 							<span>{h.label}</span>
 						</a>
 					))}

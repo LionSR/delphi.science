@@ -10,9 +10,10 @@ type Props = {
 	covered: number;
 	unit: 'records' | 'citations';
 	prefix?: string;
+	trendBase?: string;
 };
 
-function exactLink(id: string, prefix?: string) {
+export function exactLink(id: string, prefix?: string) {
 	if (prefix === undefined) return;
 	const target = resolveModelQuery(id);
 	// A term like GPT-5 searches the entire family. Only link exact matches.
@@ -20,7 +21,7 @@ function exactLink(id: string, prefix?: string) {
 	return `/?q=${encodeURIComponent([prefix, 'model:' + id].filter(Boolean).join(' '))}&sort=newest`;
 }
 
-export function VersionTable({ versions, covered, unit, prefix }: Props) {
+export function VersionTable({ versions, covered, unit, prefix, trendBase }: Props) {
 	if (!covered) return null;
 	const rows = versions.map((row) => ({ ...row, name: modelInfo(row.id)?.label ?? row.id, href: exactLink(row.id, prefix) }));
 	const volumes = new Map<string, number>();
@@ -36,9 +37,10 @@ export function VersionTable({ versions, covered, unit, prefix }: Props) {
 	const current = new Date().toISOString().slice(0, 7);
 	return (
 		<div className={styles.figure}>
-			<VersionRows rows={rows} covered={covered} unit={unit} registries={ordered} months={months} />
+			<VersionRows rows={rows} covered={covered} unit={unit} registries={ordered} months={months} trendBase={trendBase} />
 			<p>
 				Shares overlap when records name several versions.
+				{trendBase && last && <> Select a chart to see its history.</>}
 				{last && (
 					<>
 						{' '}

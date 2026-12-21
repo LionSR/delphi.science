@@ -3,6 +3,7 @@
 import { strict as assert } from 'node:assert';
 import { after, before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
+import { adoptionSeries, adoptionWindow, trendEnd, type AdoptionData } from '#app/models/adoption.ts';
 import {
 	cleanAiModels,
 	expandIndexModelIds,
@@ -20,6 +21,47 @@ import { compile, search } from './query.ts';
 import { migratedDb } from '#lib/testing.ts';
 
 describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
+	test('a monthly comparison preserves gaps and can isolate a rare or older release', () => {
+		const data: AdoptionData = {
+			monthly: [
+				{ ym: '2024-12', total: 3, byProvider: { openai: 3 } },
+				{ ym: '2026-10', total: 6, byProvider: { openai: 3 } },
+				{ ym: '2026-12', total: 80, byProvider: { openai: 12, anthropic: 30 } },
+			],
+			versionMonths: { '': { '2024-12': 3, '2026-10': 3, '2026-12': 34 }, 'gpt-6': { '2026-12': 12 } },
+			versions: [
+				{ id: 'gpt-4o', months: { '2024-12': 3 } },
+				{ id: 'gpt-6-astra', months: { '2026-12': 10 } },
+				{ id: 'gpt-6.2-astra', months: { '2026-12': 8 } },
+				{ id: 'claude-opus-5.5', months: { '2026-10': 3, '2026-12': 30 } },
+			],
+			tools: ['chatgpt', 'codex', 'cursor', 'antigravity', 'poe', 'texra'].map((id, i) => ({ id, months: { '2026-12': 6 - i } })),
+		};
+		const releases = adoptionSeries(data, 'versions', 'gpt-6');
+		assert.equal(releases.totals['2026-12'], 12);
+		assert.deepEqual(
+			releases.lines.map((l) => l.id),
+			['gpt-6-astra', 'gpt-6.2-astra'],
+		);
+		const all = adoptionSeries(data, 'versions', '');
+		const recent = adoptionWindow(all, '', '', false);
+		assert.deepEqual(recent.months.slice(-3), ['2026-10', '2026-11', '2026-12']);
+		assert.equal(all.totals['2026-11'], undefined);
+		assert.equal(recent.series[0].volume, 33);
+		assert.ok(!recent.series.some((line) => line.id === 'gpt-4o'));
+		assert.equal(trendEnd(data, 'gpt-4o'), '2024-12');
+		const tools = adoptionSeries(data, 'tools', '');
+		assert.equal(tools.totals['2026-12'], 80);
+		assert.deepEqual(
+			adoptionWindow(tools, '', 'texra', false).series.map((s) => s.id),
+			['texra'],
+		);
+		assert.deepEqual(
+			adoptionWindow(tools, '', 'texra', true).series.map((s) => s.id),
+			['chatgpt', 'codex', 'cursor', 'antigravity', 'texra'],
+		);
+	});
+
 	test('resolves provider aliases cleanly', () => {
 		assert.equal(resolveProviderAlias('openai'), 'openai');
 		assert.equal(resolveProviderAlias('ChatGPT'), 'openai');
@@ -246,6 +288,93 @@ describe('AI model search across all registries and indexed /models analytics in
 
 		const multi = await search(pg, 'is:multi-model');
 		assert.deepEqual(multi.results.map((r) => r.id), ['arxiv/2612.90001']);
+	});
+
+	test('adoption counts records, but model credit pools registrations and distinct citing works', async () => {
+		const db = await migratedDb();
+		try {
+			const [paper, code, second, undated] = ['arxiv/2612.90101', 'github/lab__code', 'arxiv/2612.90102', 'github/lab__tools'];
+			const item = (id: string, models: string[]): Item => ({
+				id,
+				source: id.split('/')[0],
+				url: 'https://example.org/' + id,
+				title: id,
+				authors: ['A. Author'],
+				category: 'research',
+				published: '2026-12-01',
+				ai_model_ids: models,
+			});
+			const ack = { source: 'arxiv_html', quote: 'Results were produced by AI agents using TeXRA with GPT-6.2 Astra.' };
+			await load(db, [
+				{ ...item(paper, ['gpt-6-astra', 'gpt-6.2-astra']), ai_acknowledgement: ack },
+				{ ...item(code, ['gpt-6.2-astra', 'texra']), ai_acknowledgement: ack },
+				item(second, ['gpt-6.2-astra', 'claude-opus-5.5', 'codex']),
+				{ ...item(undated, ['gpt-6-astra']), published: undefined },
+				{
+					...item('github/lab__texra', ['codex']),
+					title: 'TeXRA',
+					ai_acknowledgement: { source: 'readme', quote: 'We used Codex. See https://texra.ai/ for related software.' },
+				},
+				item('openai-math/unnamed', ['openai-internal']),
+			]);
+			// Simulate a disclosure stored before the harness entered the catalogue.
+			await db.query("DELETE FROM open_index.record_ai_models WHERE record_id=$1 AND model_id='texra'", [paper]);
+			await db.query("UPDATE open_index.records SET ai_model_ids=array_remove(ai_model_ids,'texra') WHERE id=$1", [paper]);
+			await db.query("INSERT INTO open_index.works (id,title) VALUES ($1,'One work')", [paper]);
+			await db.query("INSERT INTO open_index.work_records(work_id,record_id,relation) VALUES ($1,$1,'primary'), ($1,$2,'code')", [paper, code]);
+			await db.query(
+				`INSERT INTO open_index.citations (citing_key,citing_id,citing_source,cited_id,relation,eligible,same_group,extractor) VALUES
+				('hexagon/A',null,'hexagon',$1,'cites',true,false,'test'),
+				('hexagon/A',null,'hexagon',$2,'uses',true,false,'test'),
+				('github/B',null,'github',$2,'uses',true,false,'test'),
+				('hexagon/A',null,'hexagon',$3,'cites',true,false,'test'),
+				('github/B',null,'github',$3,'cites',true,false,'test'),
+				('github/B',null,'github',$3,'extends',true,true,'test'),
+				('arxiv/C',null,'arxiv',$3,'cites',true,false,'test'),
+				('github/D',null,'github',$3,'uses',false,false,'test'),
+				($2,$2,'github',$1,'cites',true,false,'test')`,
+				[paper, code, second],
+			);
+			const stats = await modelAnalytics(db);
+			assert.deepEqual(stats.versionMonths, { '': { '2026-12': 3 }, 'gpt-6': { '2026-12': 3 }, 'claude-opus': { '2026-12': 1 } });
+			assert.equal(stats.totals.versionedRecords, 4);
+			assert.equal(stats.topModels.find((r) => r.id === 'gpt-6.2-astra')?.count, 3);
+			const family = stats.impact.families.find((r) => r.id === 'gpt-6')!;
+			assert.equal(family.works, 3);
+			assert.deepEqual(family.all, {
+				h: 2,
+				cited: 2,
+				citations: 4,
+				boundary: [
+					{ id: paper, n: 2 },
+					{ id: second, n: 2 },
+					{ id: undated, n: 0 },
+				],
+			});
+			assert.deepEqual(family.independent, {
+				h: 1,
+				cited: 2,
+				citations: 3,
+				boundary: [
+					{ id: paper, n: 2 },
+					{ id: second, n: 1 },
+				],
+			});
+			assert.deepEqual(stats.impact.families.map((r) => r.id).sort(), ['claude-opus', 'gpt-6']);
+			assert.equal(stats.impact.versions.find((r) => r.id === 'gpt-6.2-astra')?.all.h, 2);
+			assert.equal(stats.impact.versions.find((r) => r.id === 'gpt-6-astra')?.all.h, 1);
+			assert.equal(stats.impact.providers.find((r) => r.id === 'openai')?.works, 5);
+			const harness = stats.topHarnesses.find((r) => r.id === 'texra')!;
+			assert.equal(harness.count, 2);
+			assert.deepEqual(harness.months, { '2026-12': 2 });
+			assert.deepEqual(stats.impact.tools.find((r) => r.id === 'texra')?.all.boundary, [{ id: paper, n: 2 }]);
+			assert.deepEqual((await search(db, 'model:texra', { sort: 'newest' })).results.map((r) => r.id).sort(), [paper, code]);
+			const subset = await modelAnalytics(db, { source: 'github' });
+			assert.deepEqual(subset.impact.versions.find((r) => r.id === 'gpt-6.2-astra')?.all.boundary, [{ id: paper, n: 2 }]);
+			assert.equal(subset.impact.tools.find((r) => r.id === 'codex')?.all.h, 0);
+		} finally {
+			await db.close();
+		}
 	});
 
 	test('a failed model refresh preserves the record and its existing declarations', async () => {

@@ -8,21 +8,23 @@ import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { date, NAME, recordPath, source, tex } from '#lib/view.ts';
 import { percent } from '../activity/format.ts';
-import { monthLabel, yearEnding } from '../activity/months.ts';
 import { VersionTable } from './version-table.tsx';
-import { ModelQuickSearch, MonthlyTrendChart } from './model-charts.tsx';
+import { Harnesses } from './harnesses.tsx';
+import { ImpactTable } from './impact.tsx';
+import { ModelQuickSearch } from './model-search.tsx';
+import { AdoptionChart } from './model-charts.tsx';
 
 export const dynamic = 'force-dynamic';
 
-type Params = Promise<{ source?: string; division?: string }>;
+type Params = Promise<{ source?: string; division?: string; trend?: string }>;
 
 const fmt = (n: number) => n.toLocaleString('en');
 
 const DIVISION_NAMES = new Map<string, string>(DIVISIONS.map((d) => [d.key, d.name]));
 
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
-	const { source: src, division: div } = await searchParams;
-	const filtered = Boolean((src && src !== 'all') || (div && div !== 'all'));
+	const { source: src, division: div, trend } = await searchParams;
+	const filtered = Boolean(trend || (src && src !== 'all') || (div && div !== 'all'));
 	return pageMetadata({
 		title: 'AI models in research',
 		description: `Which AI labs, exact model versions, and coding harnesses research papers acknowledge across arXiv, Hexagon, Palomar, OpenAI Math, Anthropic Science, Cogentic, GitHub, Lean, and Zenodo on ${NAME}.`,
@@ -35,6 +37,11 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 	const params = await searchParams;
 	const activeSource = params.source && params.source !== 'all' ? params.source : 'all';
 	const activeDivision = params.division && params.division !== 'all' ? params.division : 'all';
+	const trendParams = new URLSearchParams();
+	if (activeSource !== 'all') trendParams.set('source', activeSource);
+	if (activeDivision !== 'all') trendParams.set('division', activeDivision);
+	trendParams.set('trend', '');
+	const trendBase = '/models?' + trendParams;
 
 	const data = await publicModelAnalytics({ source: activeSource, division: activeDivision });
 	const {
@@ -51,15 +58,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 		recentAcknowledgements,
 	} = data;
 
-	const last = monthly.at(-1)?.ym;
-	const timeline = last
-		? yearEnding(last)
-				.filter((ym) => ym >= monthly[0].ym)
-				.map((ym) => monthly.find((row) => row.ym === ym) ?? { ym, total: 0, byProvider: {} })
-		: [];
-	const current = new Date().toISOString().slice(0, 7);
 	const maxProvider = Math.max(1, ...providers.map((p) => p.total));
-	const maxHarness = Math.max(1, ...topHarnesses.map((h) => h.count));
 	const stackedLabs = providers
 		.filter((p) => p.id !== 'other')
 		.slice(0, 5)
@@ -100,9 +99,18 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			/>
 
 			<h1>AI models in research</h1>
-			<p className="lead">
-				Research records naming an AI model, provider or tool. <a href="/activity">Citation network →</a>
-			</p>
+			<p className="lead">Research records naming an AI model, provider or tool.</p>
+			<nav aria-label="Model statistics" className="model-contents">
+				{totals.papers > 0 && (
+					<>
+						<a href="#versions">Versions</a>
+						<a href="#h-index">AI h-index</a>
+						<a href="#adoption">Adoption over time</a>
+						{topHarnesses.length > 0 && <a href="#tools">Agents and harnesses</a>}
+					</>
+				)}
+				<a href="/activity">Citation network →</a>
+			</nav>
 			<div className="models-controls">
 				<form className="models-filters" action="/models" aria-label="Filter AI model statistics">
 					<select name="source" defaultValue={activeSource} aria-label="Registry">
@@ -178,7 +186,27 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 								</>
 							)}
 						</p>
-						<VersionTable unit="records" covered={totals.versionedRecords} versions={topModels} prefix={filterQueryPrefix} />
+						<VersionTable
+							unit="records"
+							covered={totals.versionedRecords}
+							versions={topModels}
+							prefix={filterQueryPrefix}
+							trendBase={trendBase}
+						/>
+					</section>
+
+					<section className="record-section" id="h-index" aria-labelledby="h-heading">
+						<h2 id="h-heading">AI h-index</h2>
+						<p className="count">
+							For this estimate, a declaration gives a model full coauthor credit for a work. An index of <i>h</i> means at least{' '}
+							<i>h</i> works have <i>h</i> or more AI citations each.
+						</p>
+						<ImpactTable impact={data.impact} />
+						<p className="count">
+							As on <a href="/authors?sort=hindex">author profiles</a>, each citing work from an indexed AI research source counts
+							once per cited work. Independent counts exclude same-group citations. Registry and field filters select the credited
+							works.
+						</p>
 					</section>
 
 					<section className="record-section" aria-labelledby="lab-adoption-heading">
@@ -228,19 +256,15 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						</ol>
 					</section>
 
-					<section className="record-section" aria-labelledby="timeline-heading">
-						<div className="author-section-heading">
-							<div>
-								<h2 id="timeline-heading">Providers by publication month</h2>
-								<p className="count">
-									Count or share of records naming AI, by publication or creation month. A later revision can add an
-									acknowledgement.
-									{last === current && <> {monthLabel(current, true)} is in progress.</>}
-								</p>
-							</div>
-						</div>
-						<MonthlyTrendChart monthly={timeline} series={stackedLabs} />
-					</section>
+					<AdoptionChart
+						key={[activeSource, activeDivision, params.trend].join('/')}
+						initialTrend={params.trend}
+						monthly={monthly}
+						versions={topModels}
+						versionMonths={data.versionMonths}
+						tools={topHarnesses}
+						current={new Date().toISOString().slice(0, 7)}
+					/>
 
 					{coUsage.labs.length >= 2 && (
 						<section className="record-section" aria-labelledby="cousage-heading">
@@ -378,34 +402,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						</section>
 					)}
 
-					{topHarnesses.length > 0 && (
-						<section className="record-section" aria-labelledby="tools-heading">
-							<h2 id="tools-heading">Coding agents and research tools</h2>
-							<ol className="specific-model-grid">
-								{topHarnesses.map((h) => (
-									<li key={h.id} className="specific-model-row">
-										<a href={searchHref(`model:${h.id}`)} title={`Search all registries using ${h.label} (model:${h.id})`}>
-											<span className="specific-model-head">
-												<span className="specific-model-name">
-													<span className={`ai-color-${h.provider}`}>
-														<ProviderLogo provider={h.provider} size={14} />
-													</span>
-													<span>{h.label}</span>
-												</span>
-												<span className="n">{fmt(h.count)}</span>
-											</span>
-											<span className="specific-model-track" aria-hidden="true">
-												<span
-													className={`specific-model-fill ai-bg-${h.provider}`}
-													style={{ width: `${(h.count / maxHarness) * 100}%` }}
-												/>
-											</span>
-										</a>
-									</li>
-								))}
-							</ol>
-						</section>
-					)}
+					<Harnesses tools={topHarnesses} impact={data.impact.tools} prefix={filterQueryPrefix} trendBase={trendBase} />
 
 					{recentAcknowledgements.length > 0 && (
 						<section className="record-section" aria-labelledby="recent-acks-heading">

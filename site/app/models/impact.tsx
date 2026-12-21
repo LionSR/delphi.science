@@ -129,7 +129,7 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 						</th>
 						<th scope="col" className={styles.plot}>
 							Citations per work
-							</th>
+						</th>
 						{(Object.keys(scopes) as Scope[]).map((key) => (
 							<th key={key} scope="col" aria-sort={scope === key ? 'descending' : undefined}>
 								<button type="button" onClick={() => setScope(key)} aria-label={`${scopes[key]} AI h-index`}>

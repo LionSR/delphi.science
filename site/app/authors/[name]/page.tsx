@@ -198,7 +198,6 @@ export default async function Author({ params, searchParams }: Context) {
 					<h2 id="publications-heading">Publications</h2>
 					<PublicationSortForm
 						action={authorPath(profile.key)}
-						id="publication-sort"
 						sort={sort}
 						citingSource={citingSource}
 						works={works}

@@ -67,7 +67,7 @@ export function RecordTimeline({ responses, papers, code, published, until, note
 			))}
 			<p className="timeline-axis">
 				<time dateTime={start}>{date(start)}</time>
-				{monthTicks(start, until).map(({ month, share }) => <time key={month} dateTime={month} className="tick" style={{ left: `${100 * share}%` }}>{monthLabel(month, long)}</time>)}
+				{monthTicks(start, until).map(({ month, share }) => <time key={month} dateTime={month} className="tick" data-early={share < 0.36 || undefined} style={{ left: `${100 * share}%` }}>{monthLabel(month, long)}</time>)}
 				<time dateTime={until}>{date(until)}</time>
 			</p>
 			{note && <p className="count">{note}</p>}

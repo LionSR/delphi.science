@@ -52,7 +52,6 @@ const SORT_OPTIONS = [['cited', 'Citations'], ['newest', 'Newest'], ['oldest', '
 
 export function PublicationSortForm({
 	action,
-	id,
 	sort,
 	citingSource,
 	works,
@@ -64,7 +63,6 @@ export function PublicationSortForm({
 	activeField = '',
 }: {
 	action: string;
-	id: string;
 	sort: string;
 	citingSource?: string;
 	works?: string;
@@ -80,36 +78,38 @@ export function PublicationSortForm({
 			{citingSource && <input type="hidden" name="source" value={citingSource} />}
 			{works && <input type="hidden" name="works" value={works} />}
 			{releaseOptions.length > 0 && (
-				<>
-					<label htmlFor={`${id}-release`}>Release</label>
-					<select id={`${id}-release`} name="release" defaultValue={activeRelease}>
+				<label>
+					Release
+					<select name="release" defaultValue={activeRelease}>
 						<option value="">All releases</option>
 						{releaseOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
 					</select>
-				</>
+				</label>
 			)}
 			{familyOptions.length > 0 && (
-				<>
-					<label htmlFor={`${id}-family`}>Result family</label>
-					<select id={`${id}-family`} name="family" defaultValue={activeFamily}>
+				<label>
+					Result family
+					<select name="family" defaultValue={activeFamily}>
 						<option value="">All families</option>
 						{familyOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
 					</select>
-				</>
+				</label>
 			)}
 			{fieldOptions.length > 0 && (
-				<>
-					<label htmlFor={`${id}-field`}>Field</label>
-					<select id={`${id}-field`} name="field" defaultValue={activeField}>
+				<label>
+					Field
+					<select name="field" defaultValue={activeField}>
 						<option value="">All fields</option>
 						{fieldOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
 					</select>
-				</>
+				</label>
 			)}
-			<label htmlFor={id}>Sort</label>
-			<select id={id} name="sort" defaultValue={sort}>
-				{SORT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-			</select>
+			<label>
+				Sort
+				<select name="sort" defaultValue={sort}>
+					{SORT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+				</select>
+			</label>
 			<button>Apply</button>
 		</form>
 	);

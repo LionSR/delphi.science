@@ -15,7 +15,7 @@ export const MEASURES = {
 } satisfies Record<string, Definition>;
 
 export const DECLARATIONS = {
-	'ai-declaration': { term: 'AI declaration', text: 'A statement of AI use in the source\'s metadata, the paper or the repository README. A work without one may still have used AI.' },
+	'ai-declaration': { term: 'AI declaration', text: 'A statement of AI use in the source’s metadata, the paper or the repository README. A work without one may still have used AI.' },
 	'model-not-named': { term: 'Model not named', text: 'The work names a product such as Claude, but not which model, such as Opus or Sonnet.' },
 	harness: { term: 'Harness', text: 'A tool that runs a model, such as Claude Code or Codex. Naming a harness does not count as naming a model.' },
 } satisfies Record<string, Definition>;

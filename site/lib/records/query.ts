@@ -112,7 +112,7 @@ const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'publ
 	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
 // The stored record plus its live counts, forum-solved problem status, and optional external scholarly citation summary.
-const SERVED = `(r.record - 'stars') || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
+export const SERVED = `(r.record - 'stars') || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
 	|| CASE WHEN r.stars > 0 THEN jsonb_build_object('stars', r.stars) ELSE '{}'::jsonb END
 	|| CASE WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_providers', to_jsonb(r.ai_providers)) ELSE '{}'::jsonb END
 	|| CASE WHEN r.ai_disclosure <> '' THEN jsonb_build_object('ai_disclosure', to_jsonb(r.ai_disclosure))
@@ -574,6 +574,11 @@ export async function get(db: Db, id: string) {
 	return rows[0]?.record ?? null;
 }
 
+export const HAS_CITATIONS = `(EXISTS (SELECT 1 FROM open_index.citations WHERE cited_id = r.id)
+		         OR EXISTS (SELECT 1 FROM open_index.citations WHERE citing_id = r.id)
+		         OR EXISTS (SELECT 1 FROM open_index.reproductions WHERE target_id = r.id)
+		         OR EXISTS (SELECT 1 FROM open_index.work_records WHERE record_id = r.id OR work_id = r.id))`;
+
 /** REST, text and MCP show the same short lists. Most records have none. Check the indexed
  * endpoints while reading the record, including non-counting edges and companion works. */
 export async function getWithCitations(db: Db, id: string) {
@@ -581,10 +586,7 @@ export async function getWithCitations(db: Db, id: string) {
 		rows: [row],
 	} = await db.query<{ record: Record<string, unknown>; linked: boolean }>(
 		`SELECT ${SERVED} AS record,
-		        (EXISTS (SELECT 1 FROM open_index.citations WHERE cited_id = r.id)
-		         OR EXISTS (SELECT 1 FROM open_index.citations WHERE citing_id = r.id)
-		         OR EXISTS (SELECT 1 FROM open_index.reproductions WHERE target_id = r.id)
-		         OR EXISTS (SELECT 1 FROM open_index.work_records WHERE record_id = r.id OR work_id = r.id)) AS linked
+		        ${HAS_CITATIONS} AS linked
 		 FROM open_index.records r WHERE r.id = ${NAMED}`,
 		[id],
 	);

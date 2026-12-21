@@ -9,10 +9,9 @@ import { newInThread } from '#lib/accounts/queries.ts';
 import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
-import { get } from '#lib/records/query.ts';
+import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
-import { recordAuthorLinks } from '#lib/records/authors.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
@@ -36,32 +35,33 @@ import { recordBreadcrumbsJsonLd, recordJsonLd, recordMetadata } from '#lib/reco
 
 export const dynamic = 'force-dynamic';
 
-const record = cache(async (id: string) => (await get(await db(), id)) as Item | null);
+const record = cache(async (id: string) => getRecordPage(await db(), id));
 
 export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 	const id = await recordId(ctx);
-	const r = await record(id);
-	return r ? recordMetadata(r, String(r.id)) : {};
+	const page = await record(id);
+	return page ? recordMetadata(page.record, page.record.id) : {};
 }
 
 export default async function Record(ctx: IdParams & { searchParams: Promise<{ notice?: string; new?: string; csort?: string }> }) {
 	const id = await recordId(ctx);
-	const r = await record(id);
-	if (!r) notFound();
+	const page = await record(id);
+	if (!page) notFound();
+	const { record: r, byline } = page;
 	if (r.id !== id) permanentRedirect(recordPath(r.id));
 	const d = await db();
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
-	const [thread, voters, who, shared, asked, citData, libRepros, bylines, paperTasks] = await Promise.all([
+	const external = (r.external_citations as ExternalCitations | undefined) ?? null;
+	const [thread, voters, who, shared, asked, citData, libRepros, paperTasks] = await Promise.all([
 		r.comments === 0 ? [] : comments(d, id),
-		votes(d, id),
+		page.has_votes ? votes(d, id) : [],
 		me(),
-		artifacts(d, id),
+		page.has_files ? artifacts(d, id) : [],
 		r.mentions === 0 ? [] : topicsNaming(d, id),
-		citationsWithHistory(d, id, csort, (r.external_citations as ExternalCitations | null | undefined) ?? null),
+		page.has_history ? citationsWithHistory(d, id, csort, external) : emptyCitationHistory(external),
 		r.source === 'github' || r.source === 'app' ? libraryReproductionsOf(d, id) : Promise.resolve([]),
-		recordAuthorLinks(d, [id]),
-		missionTasksForRecord(d, id),
+		page.has_tasks ? missionTasksForRecord(d, id) : [],
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
 	const mission = r.mission as MissionData | undefined;
@@ -101,14 +101,14 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const tag = source(r.source);
 	return (
 		<article>
-			<JsonLd data={recordJsonLd(r, id, bylines.get(id), { thread, asked, cites, reproductions, externalCitations })} />
+			<JsonLd data={recordJsonLd(r, id, byline, { thread, asked, cites, reproductions, externalCitations })} />
 			<JsonLd data={recordBreadcrumbsJsonLd(r, id)} />
 			<Breadcrumbs items={[{ label: tag.name, href: tag.href }, { label: id }]} />
 			{notice && <p className="count">{notice}</p>}
 			<header className="record-head">
 				<h1>{tex(r.title)}</h1>
 				{from && <p className="origin">Source: <a className="external" href={from.href} rel="external" title={from.href}>{from.label}</a></p>}
-				<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={bylines.get(id)} record={r} />
+				<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={byline} record={r} />
 				<p className="meta">
 					{/* The source tag filters the index; it is not a link to the paper. */}
 					<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>

@@ -6,7 +6,8 @@ import { get, getWithCitations, QUERY_HELP, search } from './query.ts';
 import { pathText } from '#lib/api/text.ts';
 import { comment } from '#lib/posts/comments.ts';
 import { citationNetwork } from './activity.ts';
-import { recordAuthorLinks } from './authors.ts';
+import { recordAuthorLinks, refreshAuthorDirectory } from './authors.ts';
+import { getRecordPage, emptyCitationHistory } from './detail.ts';
 import {
 	citationsOf,
 	citationsWithHistory,
@@ -475,6 +476,38 @@ describe('citations schema and sorting', () => {
 		);
 		await comment(db, id, { login: 'Ada', agent: '' }, { body: 'The limiting case is sharp.' }, yes);
 		assert.match(await read(), /The limiting case is sharp/);
+	});
+
+	test('a paper page uses current bylines and keeps standalone references even before citation resolution', async () => {
+		const id = 'arxiv/2612.22222';
+		await load(db, [
+			{ id, source: 'arxiv', title: 'Unresolved evidence', authors: ['Ada Lovelace'], url: 'https://arxiv.org/abs/2612.22222' },
+		]);
+		try {
+			await refreshAuthorDirectory(db);
+			const page = await getRecordPage(db, id);
+			assert.ok(page);
+			assert.equal(page.has_history, false);
+			assert.deepEqual(emptyCitationHistory(null), await citationsWithHistory(db, id));
+			assert.deepEqual(page.byline, (await recordAuthorLinks(db, [id])).get(id));
+			await db.query(
+				`INSERT INTO open_index.record_references (citing_id, ref_index, raw_text, extractor) VALUES ($1, 0, 'Unindexed work', 'bibtex')`,
+				[id],
+			);
+			assert.equal((await getRecordPage(db, id))?.has_history, true);
+			await db.query(
+				`INSERT INTO open_index.citations (citing_key, citing_source, cited_id, eligible, extractor)
+				 VALUES ('hexagon/2612.77771', 'hexagon', $1, true, 'bibtex')`,
+				[id],
+			);
+			// Until the directory refreshes, the live graph must supply the new profile.
+			const changed = await getRecordPage(db, id);
+			assert.equal(changed?.byline?.[0].has_profile, true);
+			await refreshAuthorDirectory(db);
+			assert.deepEqual((await getRecordPage(db, id))?.byline, changed?.byline);
+		} finally {
+			await db.query('DELETE FROM open_index.records WHERE id = $1', [id]);
+		}
 	});
 
 	test('unifies citation counts, citationsOf, and sort=cited across multi-representation works', async () => {

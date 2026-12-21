@@ -4,6 +4,7 @@ import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { migratedDb } from '#lib/testing.ts';
 import { load, type Item } from './load.ts';
+import { getRecordPage } from './detail.ts';
 import { QUERY_HELP, search } from './query.ts';
 import { citationsOf, recordCitationFields } from './citations.ts';
 import {
@@ -199,6 +200,7 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.deepEqual(summaries.get('arxiv/1305.4577')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['reproduced'] }]);
 
 		// Per-paper open follow-up mission tasks attach directly onto target paper records with live forum claims.
+		assert.equal((await getRecordPage(db, 'arxiv/1305.4577'))?.has_tasks, true);
 		const krausTasks = await missionTasksForRecord(db, 'arxiv/1305.4577');
 		assert.deepEqual(krausTasks.map((t) => [t.task.id, t.claims.length]), [
 			['kraus-table1-rerun', 1],

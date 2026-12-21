@@ -110,14 +110,9 @@ function SourceRow({
 
 const views = {
 	published: {
-		label: 'Source date',
-		verb: 'dated',
-		note: 'Source dates approximate submissions. Some records use the date they were added.',
-	},
-	indexed: {
-		label: 'First indexed',
-		verb: 'first indexed by Delphi',
-		note: 'Each record counts once, including imports of older work.',
+		label: 'Publication date',
+		verb: 'published',
+		note: 'Older imports count in their original week of publication or release.',
 	},
 	direct: {
 		label: 'Direct submissions',
@@ -197,11 +192,11 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 			)}
 			{view === 'published' && data.undated > 0 && (
 				<details>
-					<summary>{count(data.undated, 'record')} without a source date</summary>
+					<summary>{count(data.undated, 'record')} without a publication date</summary>
 					{data.missingDates.length > 0 && (
 						<p>Sources with no dated records include {data.missingDates.map((key) => source(key).name).join(', ')}.</p>
 					)}
-					<p>Choose “First indexed” to include undated records.</p>
+					<p>These records count toward source totals but have no place on the publication timeline.</p>
 				</details>
 			)}
 		</>

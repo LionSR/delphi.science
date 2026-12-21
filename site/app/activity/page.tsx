@@ -8,9 +8,9 @@ import styles from './activity.module.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
-	title: 'Citation network, monthly records and weekly submissions',
+	title: 'Stats · Citations, publications and submissions',
 	description:
-		'Trace citations between research sources and compare monthly records, weekly additions and direct submissions to Delphi.',
+		'Trace citations between research sources and compare monthly and weekly publications with direct submissions to Delphi.',
 	path: '/activity',
 });
 
@@ -22,8 +22,8 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 		publicSubmissions(),
 		searchParams,
 	]);
-	const initial = by === 'indexed' || by === 'direct' ? by : 'published';
-	const focus = weekly.indexed.find((row) => row.source === source)?.source;
+	const initial = by === 'direct' ? by : 'published';
+	const focus = weekly[initial].find((row) => row.source === source)?.source;
 	return (
 		<article className={styles.activity}>
 			<JsonLd

@@ -4,7 +4,7 @@
 // over records and posts together. A query narrows the log: the record query language (lib/records/query.ts) with
 // the fields below added. A feed is the log with a query; an inbox is the log with to:@me.
 //
-// All reads of post events go through log() here, and visible() is the one condition on who may see an event: the
+// Every read of events goes through log() here, and visible() is the one condition on who may see an event: the
 // visibility rule of lib/posts/visibility.ts. A post in a private space is an event only its members read; to
 // everyone else, and to every feed, it is not there. An invitation to a space and its acceptance each have a line too,
 // with a seq from the same sequence (open_index.space_members): the person invited reads the invitation, and the
@@ -33,21 +33,6 @@ export type LogEntry = {
 export type Scope = { record?: string; source?: string; forum?: true; section?: Section; topic?: number; spaces?: true; space?: string };
 
 export const LOG_PAGE = pageSize('Entries', 200, 50);
-
-/** Counts first appearances of still-indexed records. The record-only index keeps a relisted ID's original date. */
-export async function recordArrivals(db: Db, until: string, days: number) {
-	return (await db.query<{ source: string; age: number; n: number }>(
-		`SELECT split_part(e.record_id, '/', 1) AS source, $1::date - (e.at AT TIME ZONE 'UTC')::date AS age,
-		        count(*)::int AS n
-		 FROM open_index.events e
-		 JOIN open_index.records r ON r.id = e.record_id
-		 WHERE e.kind = 'record' AND e.topic_id IS NULL
-		   AND e.at >= (($1::date - $2::int)::timestamp AT TIME ZONE 'UTC')
-		   AND e.at < ($1::date::timestamp AT TIME ZONE 'UTC')
-		 GROUP BY 1, 2`,
-		[until, days],
-	)).rows;
-}
 
 /** Thrown when a query names the caller (to:@me) and nobody is signed in. */
 export class NeedsReader extends CodedError {

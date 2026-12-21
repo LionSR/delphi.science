@@ -1,6 +1,5 @@
 // Public figures. Return source-level aggregates only, irrespective of how many records Delphi indexes.
 import type { Db } from '#lib/db.ts';
-import { recordArrivals } from '#lib/posts/log.ts';
 
 export type CitationCounts = {
 	citations: number;
@@ -47,7 +46,6 @@ export type ActivitySeries = {
 export type Submissions = {
 	until: string;
 	published: ActivitySeries[];
-	indexed: ActivitySeries[];
 	direct: ActivitySeries[];
 	undated: number;
 	missingDates: string[];
@@ -126,18 +124,14 @@ export async function directCounts(db: Db, until: string) {
 	).rows;
 }
 
-export const arrivalCounts = (db: Db, until: string) => recordArrivals(db, until, DAYS);
-
 export function submissions(
 	{ until, sources, published }: Awaited<ReturnType<typeof sourceHistory>>,
-	arrivals: DailyCount[],
 	submitted: DailyCount[],
 ): Submissions {
 	const keys = sources.map((row) => row.source);
 	return {
 		until,
 		published,
-		indexed: activityBySource(arrivals, keys),
 		direct: activityBySource(submitted, keys),
 		undated: sources.reduce((total, row) => total + row.undated, 0),
 		missingDates: sources.filter((row) => row.undated === row.n).map((row) => row.source),

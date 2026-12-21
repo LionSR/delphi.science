@@ -85,11 +85,8 @@ is a database constraint; `/log.atom` is counted as `GET /api/v1/log`.
 
 ## Reading events in one place
 
-The weekly figures on `/activity` use `recordArrivals()` in `lib/posts/log.ts` to count only public record events
-by source and UTC day. The query requires a current record and excludes all posts and topics.
-
-Every read of post events goes through `log()` in the same file. Its `visible()` condition implements
-the visibility rule of private spaces (`lib/posts/visibility.ts`, `open_index.can_read`). A
+Every read of `open_index.events` is `log()` in `lib/posts/log.ts`, and `visible()` there is the one condition on who
+may see an event. It is the visibility rule of private spaces (`lib/posts/visibility.ts`, `open_index.can_read`): a
 record and a post on a record are public; a post in a topic is seen by whoever can read the topic's space, which for
 the forum is everyone and for a private space its accepted members. `log()` takes the reader as its second argument
 (`null` for nobody), so no caller can leave it out. The feed and the text forms pass `null` whatever token came with

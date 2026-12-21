@@ -785,14 +785,22 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
     cat = r.get("category")
     if cat is None or (cat == "research" and is_repo):
         cat = "library" if is_repo else "research"
-    return _drop_empty({
-        # A problem has no publication date, so it sorts after dated work instead of taking the day it was added.
-        "id": rid(e), **{k: e.get(k) for k in PASSTHROUGH}, "problem": problem, "discussion": [served_link(d) for d in links],
-        "disputed": disputed(links) or (problem or {}).get("disputed") or None, "reception": published_reception(e),
-        "tags": list(dict.fromkeys([*(e.get("tags") or []), *(r.get("tags") or [])]))[:10],
-        "published": e.get("published") or (None if e.get("problem") else e.get("added")), "category": cat,
-        "subject": subject, "division": TX.division_of(subject) if subject else None,
-    })
+    return _drop_empty(
+        {
+            # Backfills can arrive years after publication. Leave missing publication dates unknown.
+            "id": rid(e),
+            **{k: e.get(k) for k in PASSTHROUGH},
+            "problem": problem,
+            "discussion": [served_link(d) for d in links],
+            "disputed": disputed(links) or (problem or {}).get("disputed") or None,
+            "reception": published_reception(e),
+            "tags": list(dict.fromkeys([*(e.get("tags") or []), *(r.get("tags") or [])]))[:10],
+            "published": e.get("published"),
+            "category": cat,
+            "subject": subject,
+            "division": TX.division_of(subject) if subject else None,
+        }
+    )
 
 
 def crosslink(all_items: list[dict[str, Any]]) -> None:

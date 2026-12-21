@@ -5,7 +5,7 @@ import { flowDiagram } from '#app/activity/flow.ts';
 import { publishedHref } from '#app/activity/format.ts';
 import { monthlyValues, yearEnding } from '#app/activity/months.ts';
 import { migratedDb } from '#lib/testing.ts';
-import { arrivalCounts, citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
+import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import { load, type Item } from './load.ts';
 import { search, sourceCounts } from './query.ts';
 
@@ -96,33 +96,21 @@ describe('public activity figures', () => {
 		}
 	});
 
-	test('separates publication and first appearance, with complete UTC days, missing dates and zero weeks', async () => {
+	test('a backfill keeps its original publication week, apart from direct submissions and undated records', async () => {
 		await db.exec(`SET TIME ZONE 'America/Los_Angeles';
-			UPDATE open_index.events SET at = '2027-01-04T00:00:00Z' WHERE kind='record';
-			UPDATE open_index.events SET at = '2026-12-28T00:00:00Z' WHERE record_id='github/qa__repo';
-			UPDATE open_index.events SET at = '2027-01-03T23:59:59Z' WHERE record_id='formal-conjectures/A';
-			UPDATE open_index.events SET at = '2026-12-21T02:00:00Z' WHERE record_id='arxiv/2612.00001';
-			INSERT INTO open_index.events (kind,record_id,post_id,at)
-			VALUES ('comment','arxiv/2612.00001',2004,'2026-12-31T12:00:00Z'),('record','web/deleted',NULL,'2026-12-31T12:00:00Z');`);
-		// Relisting an ID must not replace its first event.
-		await db.query("DELETE FROM open_index.records WHERE id='github/qa__repo'");
-		await load(db, [work('github/qa__repo', '2025-03-16')]);
-		await db.exec(`INSERT INTO open_index.submissions (url,record_id,voter,at) VALUES
+			UPDATE open_index.records SET added_at = '2027-01-03T23:59:59Z';
+			INSERT INTO open_index.submissions (url,record_id,voter,at) VALUES
 			('https://example.org/1','github/qa__repo','qa','2026-12-29T04:00:00Z'),
 			('https://example.org/2','zenodo/42','qa','2027-01-04T00:00:00Z'),
 			('https://example.org/3','web/earlier','qa','2027-01-02T00:00:00Z');
 			UPDATE open_index.records SET gone = true WHERE id='web/earlier'`);
 		const until = '2027-01-04';
 		const history = await sourceHistory(db, until);
-		const { published, indexed, direct, missingDates, undated } = submissions(
-			history,
-			await arrivalCounts(db, until),
-			await directCounts(db, until),
-		);
+		const { published, direct, missingDates, undated } = submissions(history, await directCounts(db, until));
 		assert.deepEqual(published[0].weeks, [1, 0, 0, 0, 0, 0, 1, 3]);
 		assert.deepEqual(published[0].days, [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
-		assert.deepEqual(indexed[0].days, [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1]);
 		assert.deepEqual(direct[0].days, [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+		assert.equal(published.find((row) => row.source === 'github')?.weeks.at(-1), 0);
 		assert.equal(direct.find((row) => row.source === 'github')?.weeks.at(-1), 1);
 		assert.equal(undated, 1);
 		assert.deepEqual(missingDates, ['formal-conjectures']);
@@ -130,9 +118,8 @@ describe('public activity figures', () => {
 			published.find((row) => row.source === 'formal-conjectures'),
 			undefined,
 		);
-		assert.equal(indexed.find((row) => row.source === 'formal-conjectures')?.weeks.at(-1), 1);
 		assert.equal(published.find((row) => row.source === 'zenodo')?.weeks.at(-1), 0);
-		for (const rows of [published, indexed, direct]) {
+		for (const rows of [published, direct]) {
 			for (const field of ['weeks', 'days'] as const) {
 				rows[0][field].forEach((value, i) =>
 					assert.equal(

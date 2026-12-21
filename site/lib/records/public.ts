@@ -1,6 +1,6 @@
 import { unstable_cache } from 'next/cache';
 import { db } from '#lib/db.ts';
-import { activityBySource, arrivalCounts, citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
+import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
 	authorCitationSources, authorDirectory, authorProfile, authorProfileWithSources,
 	type AuthorDirectoryOptions,
@@ -43,13 +43,12 @@ const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (li
 export const publicProblems = (limit = 12) => cachedProblems(limit);
 
 export const publicCitationNetwork = cachedPublic('citation-network-v1', 300, RECORDS, async () => citationNetwork(await db()));
-const publicArrivals = cachedPublic('record-arrivals-v1', 300, RECORDS, async (until: string) => arrivalCounts(await db(), until));
 const publicDirect = cachedPublic('direct-submissions-v1', 300, RECORDS, async (until: string) => directCounts(await db(), until));
-export const publicIndexing = async () => activityBySource(await publicArrivals(today()));
+export const publicPublicationWeeks = async () => (await publicHistory(today())).published;
 export async function publicSubmissions() {
 	const until = today();
-	const [history, arrivals, direct] = await Promise.all([publicHistory(until), publicArrivals(until), publicDirect(until)]);
-	return { sources: history.sources, weekly: submissions(history, arrivals, direct) };
+	const [history, direct] = await Promise.all([publicHistory(until), publicDirect(until)]);
+	return { sources: history.sources, weekly: submissions(history, direct) };
 }
 
 export const publicAuthorDirectory = cachedPublic(

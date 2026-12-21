@@ -303,7 +303,7 @@ type AuthoredWorkRow = {
 	ai_model_ids: string[] | null;
 	ai_disclosure: string | null;
 	author_name: string;
-	primary_authors: WorkAuthor[] | null;
+	primary_names: string[] | null;
 	work_authors: WorkAuthor[] | null;
 };
 type WorkCitationRow = {
@@ -350,8 +350,9 @@ export async function authorProfileWithSources(
 
 	const isOrg = entity.kind !== 'person';
 	const [workRows, citationRows, outgoing] = await Promise.all([
-		d.query<AuthoredWorkRow>(
-			`WITH entity_authors AS (
+		d
+			.query<AuthoredWorkRow>(
+				`WITH entity_authors AS (
 			   SELECT id, canonical_id FROM open_index.authors WHERE id = $1
 			   UNION ALL
 			   SELECT id, canonical_id FROM open_index.authors WHERE canonical_id = $1
@@ -375,6 +376,7 @@ export async function authorProfileWithSources(
 			 ),
 			 work_meta AS (
 			   SELECT wm.work_id, array_agg(wm.record_id) AS member_ids,
+			          array_agg(mr.id) FILTER (WHERE mr.id IS NOT NULL) AS visible_ids,
 			          bool_or(mr.source = ANY($2) OR mr.origin = 'ai-generated') AS is_ai_work,
 			          bool_or(mr.origin = 'ai-generated') AS is_ai_generated,
 			          array_agg(DISTINCT mr.source) FILTER (WHERE mr.id IS NOT NULL) AS member_sources,
@@ -386,9 +388,7 @@ export async function authorProfileWithSources(
 			 primary_rec AS (
 			   SELECT DISTINCT ON (wm.work_id)
 			          wm.work_id, mr.id, mr.title, mr.url, mr.source, mr.origin, mr.subject,
-			          mr.published, mr.family, coalesce(mr.record->>'family_title', '') AS family_title,
-			          mr.record->'same_as' AS same_as,
-			          mr.ai_providers, mr.record->'ai_model_ids' AS ai_model_ids, mr.ai_disclosure
+			          mr.published, mr.family, mr.record, mr.ai_providers, mr.ai_disclosure
 			   FROM work_members wm
 			   JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
 			   ORDER BY wm.work_id, (mr.id = wm.work_id) DESC, mr.id
@@ -396,23 +396,23 @@ export async function authorProfileWithSources(
 			 SELECT aw.work_id, p.id, p.title, p.url, p.source, p.origin, p.subject,
 			        to_char(p.published, 'YYYY-MM-DD') AS published,
 			        p.family,
-			        p.family_title,
+			        coalesce(extra.family_title, '') AS family_title,
 			        refs.reference_count, refs.resolved_reference_count,
-			        p.same_as,
+			        extra.same_as,
 			        p.ai_providers,
-			        p.ai_model_ids,
+			        extra.ai_model_ids,
 			        p.ai_disclosure,
 			        wm.companion_ids,
 			        wm.is_ai_work,
 			        wm.is_ai_generated,
 			        wm.member_sources,
 			        aw.author_name,
-			        (SELECT jsonb_agg(jsonb_build_object('key', coalesce(wca.key, wa.key), 'name', wra.byline, 'kind', coalesce(wca.kind, wa.kind)) ORDER BY wra.position)
-			         FROM open_index.record_authors wra
-			         JOIN open_index.authors wa ON wa.id = wra.author_id
-			         LEFT JOIN open_index.authors wca ON wca.id = wa.canonical_id
-			         WHERE wra.record_id = p.id) AS primary_authors,
-			        (SELECT jsonb_agg(jsonb_build_object('key', key, 'name', name, 'kind', kind) ORDER BY is_primary DESC, min_pos)
+			        byline.names AS primary_names,
+			        -- Only people have coauthor lists. An empty primary byline still
+			        -- needs the names on the other representations of the work.
+			        CASE WHEN ($4 AND byline.names IS NOT NULL)
+			               OR (cardinality(wm.visible_ids) = 1 AND cardinality(byline.names) = 1) THEN NULL
+			        ELSE (SELECT json_agg(json_build_object('key', key, 'name', name, 'kind', kind) ORDER BY is_primary DESC, min_pos)
 			         FROM (
 			           SELECT coalesce(wca.key, wa.key) AS key,
 			                  (array_agg(CASE WHEN wa.canonical_id IS NULL THEN wra.byline ELSE wca.name END
@@ -420,16 +420,19 @@ export async function authorProfileWithSources(
 			                  coalesce(wca.kind, wa.kind) AS kind,
 			                  bool_or(wra.record_id = p.id) AS is_primary,
 			                  min(wra.position) AS min_pos
-			           FROM open_index.records mr2
-			           JOIN open_index.record_authors wra ON wra.record_id = mr2.id
+			           FROM open_index.record_authors wra
 			           JOIN open_index.authors wa ON wa.id = wra.author_id
 			           LEFT JOIN open_index.authors wca ON wca.id = wa.canonical_id
-			           WHERE mr2.id = ANY(wm.member_ids) AND NOT mr2.gone
+			           WHERE wra.record_id = ANY(wm.visible_ids)
 			           GROUP BY coalesce(wca.id, wa.id), coalesce(wca.key, wa.key), coalesce(wca.kind, wa.kind)
-			         ) dedup_authors) AS work_authors
+			         ) dedup_authors) END AS work_authors
 			 FROM authored_raw aw
 			 JOIN primary_rec p ON p.work_id = aw.work_id
 			 JOIN work_meta wm ON wm.work_id = aw.work_id
+			 CROSS JOIN LATERAL jsonb_to_record(p.record) extra(family_title text, same_as jsonb, ai_model_ids jsonb)
+			 CROSS JOIN LATERAL (
+			   SELECT array_agg(byline ORDER BY position) AS names FROM open_index.record_authors WHERE record_id = p.id
+			 ) byline
 			 -- Look up just this work's records. Re-scanning the full list for each
 			 -- work and each count makes large organization profiles quadratic.
 			 CROSS JOIN LATERAL (
@@ -447,8 +450,9 @@ export async function authorProfileWithSources(
 			        AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> aw.work_id
 			    )
 			 ORDER BY p.published DESC NULLS LAST, p.id`,
-				[entity.id, AI_CITATIONS_SOURCES, entity.name],
-		).then((r) => r.rows),
+				[entity.id, AI_CITATIONS_SOURCES, entity.name, isOrg],
+			)
+			.then((r) => r.rows),
 		d.query<WorkCitationRow>(
 			`WITH entity_authors AS (
 			   SELECT id FROM open_index.authors WHERE id = $2
@@ -605,9 +609,7 @@ export async function authorProfileWithSources(
 		if (release && (row.published ?? '').slice(0, 7) !== release) continue;
 		if (family && row.family !== family) continue;
 		if (field && row.subject !== field) continue;
-		const primaryAuthors = Array.isArray(row.primary_authors) ? row.primary_authors : [];
 		const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
-		const displayAuthors = primaryAuthors.length ? primaryAuthors : workAuthors;
 		const sameAsRaw = [
 			...(Array.isArray(row.same_as) ? row.same_as : []),
 			...(Array.isArray(row.companion_ids) ? row.companion_ids : []),
@@ -619,7 +621,7 @@ export async function authorProfileWithSources(
 		worksById.set(row.work_id, {
 			id: row.id,
 			title: row.title,
-			authors: displayAuthors.map((a) => a.name),
+			authors: row.primary_names ?? workAuthors.map((a) => a.name),
 			url: row.url,
 			source: row.source,
 			subject: row.subject,

@@ -626,6 +626,12 @@ describe('author citation profiles', () => {
 			const sitemapUrls = (await sitemapAuthors(wdb, 'https://delphi.science')).map((u) => u.loc);
 			assert.ok(sitemapUrls.includes('https://delphi.science/authors/xin-wang'));
 			assert.equal(sitemapUrls.includes('https://delphi.science/authors/jane-solo'), false);
+
+			// A companion byline fills a missing primary byline, even for an organization.
+			assert.deepEqual(qudeleap.works[0].authors, ['Xin Wang']);
+			await wdb.query("UPDATE open_index.records SET authors = '' WHERE id = 'arxiv/2610.30216'");
+			const fallback = await authorProfile(wdb, 'qudeleap');
+			assert.deepEqual(fallback?.works[0].authors, ['QudeLeap']);
 		} finally {
 			await wdb.close();
 		}

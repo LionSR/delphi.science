@@ -74,11 +74,11 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		description: `Papers and preprints whose source lists AI authorship, with linked technical responses on ${NAME}.`,
 	},
 	'ai-acknowledged': {
-		title: 'AI-acknowledged research papers',
-		description: `Papers and formalizations that disclose AI models or assistance in paper text or source details on ${NAME}.`,
+		title: 'Papers with AI declarations',
+		description: `Papers and formalizations that declare AI models or assistance in paper text or source details on ${NAME}.`,
 	},
 	'ai-declared': {
-		title: 'Papers with AI assistance declarations',
+		title: 'Papers with AI declarations',
 		description: `Papers and formalizations that declare AI model or harness usage on ${NAME}.`,
 	},
 	'no-ai-declared': {
@@ -86,12 +86,12 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		description: `Papers whose authors state that no AI tools were used on ${NAME}.`,
 	},
 	'no-ai-disclosure': {
-		title: 'Checked papers with no AI disclosure found',
-		description: `Papers whose full text was inspected with no AI disclosure statement found on ${NAME}.`,
+		title: 'Checked papers with no AI declaration found',
+		description: `Papers whose full text was inspected with no AI declaration statement found on ${NAME}.`,
 	},
 	'multi-model': {
 		title: 'Multi-lab AI research papers',
-		description: `Papers and formalizations acknowledging models from two or more AI labs together on ${NAME}.`,
+		description: `Papers and formalizations declaring models from two or more AI labs together on ${NAME}.`,
 	},
 	'agent-ready': {
 		title: 'Agent-ready research repositories and papers',

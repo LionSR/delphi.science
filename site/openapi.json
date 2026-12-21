@@ -943,7 +943,7 @@
 				"deprecated": true,
 				"security": [],
 				"summary": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed).",
-				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, all\n- cat: subject/division (cat:math)\n- source: category: origin: family: id: exact fields (source:arxiv)\n- model: AI lab/version (model:openai, model:gpt-6)\n- cites: cited_by: citations by id, source, or ai\n- is: formalized (has a Lean formalization), verified (checked in Lean (Palomar or Prove2Me) or verified by APP), withdrawn (withdrawn at its source), agent-ready (includes instructions for AI agents (on agenticpapers.app)), ai-generated (source declares AI authorship), ai-acknowledged (acknowledges or declares AI use), ai-declared (discloses AI assistance or models), no-ai-declared (author states no AI was used), no-ai-disclosure (full text checked, no AI disclosure found), ai-checked (full text checked for AI disclosure), multi-model (acknowledges two or more AI labs), app (from agenticpapers.app), gone (no longer available at its source), problem (research problem or conjecture), open (open problem with no linked solution or accepted forum answer), solved (solved problem or one with an accepted forum answer), discussed (has linked technical responses), disputed (debated (a response refutes or questions it; alias is:debated)), cited (cited by another work), mission (has an open reproduction or certification mission), reproduced (has a numerical reproduction or formal proof report), discrepancy (has a reported numerical or formal discrepancy), disproved (has a Lean disproof), prove2me (formally proved in Lean 4 on Prove2Me), experimental (has an experimental realization)\n- published: published:[2026-10-01 TO *]\n- Operators: AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND",
+				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, all\n- cat: subject/division (cat:math)\n- source: category: origin: family: id: exact fields (source:arxiv)\n- model: AI lab/version (model:openai, model:gpt-6)\n- cites: cited_by: citations by id, source, or ai\n- is: formalized (has a Lean formalization), verified (checked in Lean (Palomar or Prove2Me) or verified by APP), withdrawn (withdrawn at its source), agent-ready (includes instructions for AI agents (on agenticpapers.app)), ai-generated (source declares AI authorship), ai-acknowledged (declares AI assistance or models (alias of is:ai-declared)), ai-declared (declares AI assistance or models), no-ai-declared (author states no AI was used), no-ai-disclosure (full text checked, no AI declaration found), ai-checked (full text checked for AI declaration), multi-model (declares two or more AI labs), app (from agenticpapers.app), gone (no longer available at its source), problem (research problem or conjecture), open (open problem with no linked solution or accepted forum answer), solved (solved problem or one with an accepted forum answer), discussed (has linked technical responses), disputed (debated (a response refutes or questions it; alias is:debated)), cited (cited by another work), mission (has an open reproduction or certification mission), reproduced (has a numerical reproduction or formal proof report), discrepancy (has a reported numerical or formal discrepancy), disproved (has a Lean disproof), prove2me (formally proved in Lean 4 on Prove2Me), experimental (has an experimental realization)\n- published: published:[2026-10-01 TO *]\n- Operators: AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND",
 				"parameters": [
 					{
 						"name": "q",
@@ -4949,7 +4949,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "AI models and tools declared by the source or acknowledged in the paper."
+						"description": "AI models and tools declared by the source or in the paper."
 					},
 					"ai_providers": {
 						"type": "array",
@@ -4972,11 +4972,11 @@
 							"explicit_none",
 							"none_found"
 						],
-						"description": "AI disclosure status on checked records: declared (discloses AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
+						"description": "AI declaration status on checked records: declared (declares AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI declaration found). Omitted when unchecked."
 					},
 					"ai_acknowledgement": {
 						"$ref": "#/components/schemas/AiAcknowledgement",
-						"description": "AI disclosure excerpt and source (for declared or explicit_none)."
+						"description": "AI declaration excerpt and source (for declared or explicit_none)."
 					},
 					"family": {
 						"type": "string",
@@ -6578,7 +6578,7 @@
 									"items": {
 										"type": "string"
 									},
-									"description": "AI models and tools declared by the source or acknowledged in the paper."
+									"description": "AI models and tools declared by the source or in the paper."
 								},
 								"ai_providers": {
 									"type": "array",
@@ -6601,11 +6601,11 @@
 										"explicit_none",
 										"none_found"
 									],
-									"description": "AI disclosure status on checked records: declared (discloses AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
+									"description": "AI declaration status on checked records: declared (declares AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI declaration found). Omitted when unchecked."
 								},
 								"ai_acknowledgement": {
 									"$ref": "#/components/schemas/AiAcknowledgement",
-									"description": "AI disclosure excerpt and source (for declared or explicit_none)."
+									"description": "AI declaration excerpt and source (for declared or explicit_none)."
 								},
 								"family": {
 									"type": "string",
@@ -7123,7 +7123,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "AI models and tools declared by the source or acknowledged in the paper."
+						"description": "AI models and tools declared by the source or in the paper."
 					},
 					"ai_providers": {
 						"type": "array",
@@ -7146,11 +7146,11 @@
 							"explicit_none",
 							"none_found"
 						],
-						"description": "AI disclosure status on checked records: declared (discloses AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI disclosure found). Omitted when unchecked."
+						"description": "AI declaration status on checked records: declared (declares AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI declaration found). Omitted when unchecked."
 					},
 					"ai_acknowledgement": {
 						"$ref": "#/components/schemas/AiAcknowledgement",
-						"description": "AI disclosure excerpt and source (for declared or explicit_none)."
+						"description": "AI declaration excerpt and source (for declared or explicit_none)."
 					},
 					"family": {
 						"type": "string",

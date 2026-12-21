@@ -538,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
     p1.add_argument("--refresh", action="store_true")
     p1.add_argument("--dry-run", action="store_true")
 
-    p2 = sub.add_parser("crawl-arxiv", help="Discover and verify AI acknowledgements and no-AI declarations on arXiv preprints.")
+    p2 = sub.add_parser("crawl-arxiv", help="Discover and verify AI declarations and no-AI declarations on arXiv preprints.")
     p2.add_argument("--since", default="2026-01-01")
     p2.add_argument("--until", default="", help="Optional exclusive upper date bound YYYY-MM-DD.")
     p2.add_argument("--days", type=int, default=0)

@@ -13,12 +13,12 @@ export function DisclosureSummary({
 	const states = [
 		{ id: 'declared', label: 'AI declared', query: 'is:ai-declared', n: disclosure.declared },
 		{ id: 'explicit-none', label: 'No AI declared', query: 'is:no-ai-declared', n: disclosure.explicitNone },
-		{ id: 'none-found', label: 'No disclosure found', query: 'is:no-ai-disclosure', n: disclosure.noneFound },
+		{ id: 'none-found', label: 'No declaration found', query: 'is:no-ai-disclosure', n: disclosure.noneFound },
 	];
 	return (
-		<section className="disclosure-card" aria-label="AI disclosure coverage">
+		<section className="disclosure-card" aria-label="AI declaration coverage">
 			<div className="disclosure-card-head">
-				<span className="ai-ack-kicker">AI disclosures</span>
+				<span className="ai-ack-kicker">AI declarations</span>
 				<a href={searchHref('is:ai-checked')} className="count">
 					{fmt(disclosure.checked)} checked works
 				</a>

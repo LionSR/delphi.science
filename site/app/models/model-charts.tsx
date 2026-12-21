@@ -54,7 +54,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 		<section className="record-section" id="adoption" aria-labelledby="timeline-heading">
 			<h2 id="timeline-heading">Adoption over time</h2>
 			<p className="count">
-				By publication or creation month; revisions can acknowledge newer models.
+				By publication or creation month; revisions can declare newer models.
 				{last === current && <> {monthLabel(current, true)} is in progress.</>}
 			</p>
 			<div className={styles.controls}>

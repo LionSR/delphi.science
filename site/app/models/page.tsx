@@ -226,7 +226,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 									...reg,
 									key: reg.source,
 									name: source(reg.source).name,
-									href: searchHref(`source:${reg.source} is:ai-acknowledged`),
+									href: searchHref(`source:${reg.source} is:ai-declared`),
 								}))}
 							/>
 						</section>
@@ -241,7 +241,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 								rows={subjects.map((sub) => ({
 									...sub,
 									name: sub.key,
-									href: searchHref(`cat:${sub.key} is:ai-acknowledged`),
+									href: searchHref(`cat:${sub.key} is:ai-declared`),
 								}))}
 							/>
 						</section>
@@ -251,8 +251,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 					<AcknowledgementFeed
 						headingId="recent-acks-heading"
-						title="Recent acknowledgements"
-						subtitle="Excerpts from paper disclosures, source metadata, and repository READMEs."
+						title="Recent AI declarations"
+						subtitle="Excerpts from paper declarations, source metadata, and repository READMEs."
 						items={recentAcknowledgements.map((item) => ({
 							id: item.id,
 							title: item.title,
@@ -292,8 +292,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			/>
 
 			<p className="count author-method">
-				Matched from source metadata, paper disclosures, and repository READMEs (one count per model per listing; separate
-				listings of the same work count separately). Missing disclosures leave AI use unknown, and coverage varies by source.
+				Matched from source metadata, paper declarations, and repository READMEs (one count per model per listing; separate
+				listings of the same work count separately). Missing declarations leave AI use unknown, and coverage varies by source.
 			</p>
 		</article>
 	);

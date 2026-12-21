@@ -1,8 +1,8 @@
-# Daily and on-demand AI disclosure & model acknowledgement crawl.
+# Daily and on-demand AI declaration & model crawl.
 # Runs entirely on key-free public sources: INSPIRE-HEP full text (with adaptive bisection),
 # arXiv metadata comments (including cat:math.*), arXiv HTML/TeX/PDF, local pure-math cohorts,
 # and non-arXiv registries (Hexagon, aiXiv.online, Palomar, GitHub, Zenodo, Lean, APP).
-name: AI disclosures
+name: AI declarations
 
 on:
   schedule:

@@ -2,9 +2,9 @@
 import type { ReactNode } from 'react';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { ModelLogoBadges } from '#app/ai-model-logos.tsx';
-import { PAGE_SIZE } from '#lib/pager.ts';
 import { formatSameAsLabel, recordPath, source, tex } from '#lib/view.ts';
 
+export { sortAndPageWorks } from '#lib/records/author-pages.ts';
 export const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : '';
 export const n = (value: number) => value.toLocaleString('en');
 
@@ -25,22 +25,6 @@ export type SortableWork = {
 	aiDisclosure?: string;
 	citations: number;
 };
-
-export const WORK_SORTS: Record<string, (a: SortableWork, b: SortableWork) => number> = {
-	cited: (a, b) => b.citations - a.citations || b.published.localeCompare(a.published) || a.title.localeCompare(b.title),
-	newest: (a, b) => b.published.localeCompare(a.published) || b.citations - a.citations || a.title.localeCompare(b.title),
-	oldest: (a, b) => a.published.localeCompare(b.published) || b.citations - a.citations || a.title.localeCompare(b.title),
-	title: (a, b) => a.title.localeCompare(b.title),
-};
-
-export function sortAndPageWorks<T extends SortableWork>(works: T[], requestedSort: string, requestedPage: number) {
-	const sort = requestedSort in WORK_SORTS ? requestedSort : 'cited';
-	const sorted = [...works].sort(WORK_SORTS[sort]);
-	const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-	const page = Math.min(requestedPage, pages);
-	const shown = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-	return { sort, page, pages, shown };
-}
 
 export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { name: string; citingSource?: string; works?: string }) {
 	const params = new URLSearchParams();

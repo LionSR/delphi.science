@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
-import { authorPath, parseAuthorWorkScope, type AuthorDirectoryKind, type AuthorWorkScope } from '#lib/records/authors.ts';
+import { authorPath, parseAuthorWorkScope, type AuthorWorkScope } from '#lib/records/authors.ts';
+import { directoryFilters } from '#lib/records/author-pages.ts';
 import { publicAuthorDirectory, publicAuthorSources } from '#lib/records/public.ts';
 import { authorDirectoryJsonLd, breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { source } from '#lib/view.ts';
@@ -49,21 +50,11 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
 	});
 }
 
-const SORTS = ['citations', 'hindex', 'works', 'cited-works', 'name'];
-
 export default async function Authors({ searchParams }: { searchParams: Params }) {
 	const params = await searchParams;
-	const q = one(params.q).trim();
-	const requestedSource = one(params.source);
 	const availableSources = await publicAuthorSources();
-	const activeSource = availableSources.includes(requestedSource) ? requestedSource : '';
-	const requestedKind = one(params.kind);
-	const works = parseAuthorWorkScope(one(params.works));
+	const { q, source: activeSource, kind, works, sort } = directoryFilters(params, availableSources);
 	const metrics = authorMetrics(works);
-	const kind: AuthorDirectoryKind =
-		requestedKind === 'ai' || requestedKind === 'person' || requestedKind === 'organization' ? requestedKind : '';
-	const requestedSort = one(params.sort);
-	const sort = SORTS.includes(requestedSort) ? requestedSort : 'citations';
 	const {
 		profiles: shown,
 		total,

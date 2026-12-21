@@ -1,7 +1,8 @@
 import { ImageResponse } from 'next/og';
 import { db } from '#lib/db.ts';
+import { recordPreview } from '#lib/og-data.ts';
+import { ogOptions } from '#lib/og-options.ts';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon, type PillTone } from '#lib/og.tsx';
-import { get } from '#lib/records/query.ts';
 import { date, joinId, NAME, source, truncate } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
@@ -15,13 +16,11 @@ export default async function RecordOpenGraphImage({
 	params: Promise<{ prefix: string; suffix: string }>;
 }) {
 	const id = joinId(await params);
-	const record = await get(await db(), id).catch(() => null);
+	const record = await recordPreview(await db(), id).catch(() => null);
 
 	const title = record ? truncate(String(record.title ?? id), 145) : id;
 	const srcName = record ? source(record.source).name : NAME;
-	const authors = record && Array.isArray(record.authors)
-		? truncate(record.authors.slice(0, 6).map(String).join(', ') + (record.authors.length > 6 ? ` +${record.authors.length - 6} more` : ''), 110)
-		: '';
+	const authors = record?.authors ? truncate(record.authors.join(', ') + (record.remaining ? ` +${record.remaining} more` : ''), 110) : '';
 	const published = record?.published ? date(record.published) : '';
 	const subject = record?.subject ? String(record.subject) : '';
 
@@ -85,6 +84,6 @@ export default async function RecordOpenGraphImage({
 				</div>
 			</OgCard>
 		),
-		{ ...size },
+		{ ...size, ...(await ogOptions(record ? 'records' : null, title, authors, subject, id)) },
 	);
 }

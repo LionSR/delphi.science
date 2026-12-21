@@ -26,7 +26,7 @@ function cachedPublic<Args extends unknown[], T>(key: string, revalidate: number
 }
 
 const cachedSearch = cachedPublic('public-search-v1', 60, RECORDS, async (q: string, options: SearchOptions) => search(await db(), q, options));
-const cachedMatches = cachedPublic('keyword-ranking-v1', 60, RECORDS, async (query: Parameters<typeof topMatches>[1]) =>
+const cachedMatches = cachedPublic('keyword-ranking-v2', 60, RECORDS, async (query: Parameters<typeof topMatches>[1]) =>
 	topMatches(await db(), query),
 );
 

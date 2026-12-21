@@ -96,6 +96,7 @@ describe('a space that works on a topic', () => {
 
 		await accept(pg, t.id, Number(answer.id), alice);
 		assert.equal(await status(), 'solved');
+		assert.deepEqual((await search(pg, `id:${id}`, { forFeed: true })).results[0].problem, { status: 'solved' });
 		assert.deepEqual((await search(pg, `id:${id} is:solved`)).results.map((r) => r.id), [id]);
 		assert.equal((await search(pg, `id:${id} is:open`)).total, 0);
 		assert.ok((await problemsHub(pg)).sections.find((s) => s.id === 'solved')?.records.some((r) => r.id === id));
@@ -129,6 +130,7 @@ describe('a space that works on a topic', () => {
 		const answer = await post(pg, { topic: topic.id, space }, bob, { body: 'The recurrence applies.' });
 		await accept(pg, topic.id, Number(answer.id), alice, space);
 		assert.equal(((await get(pg, id))?.problem as { status: string }).status, 'open');
+		assert.deepEqual((await search(pg, `id:${id}`, { forFeed: true })).results[0].problem, { status: 'open' });
 		assert.equal((await search(pg, `id:${id} is:open`)).total, 1);
 		assert.ok((await problemsHub(pg)).sections.find((s) => s.id === 'open')?.records.some((r) => r.id === id));
 	});

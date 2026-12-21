@@ -126,9 +126,13 @@ describe('author citation profiles', () => {
 	test('stores ordered structured bylines with shared canonical entities', async () => {
 		const bylines = await recordAuthorLinks(db, ['arxiv/2001.00001']);
 		assert.deepEqual(bylines.get('arxiv/2001.00001'), [
-			{ record_id: 'arxiv/2001.00001', key: 'ada-lovelace', name: 'Ada Lovelace', kind: 'person', position: 1 },
-			{ record_id: 'arxiv/2001.00001', key: 'openai', name: 'OpenAI', kind: 'organization', position: 2 },
-			{ record_id: 'arxiv/2001.00001', key: 'the-formal-conjectures-authors', name: 'The Formal Conjectures Authors', kind: 'organization', position: 3 },
+			{ record_id: 'arxiv/2001.00001', key: 'ada-lovelace', name: 'Ada Lovelace', kind: 'person', position: 1, has_profile: true },
+			{ record_id: 'arxiv/2001.00001', key: 'openai', name: 'OpenAI', kind: 'organization', position: 2, has_profile: true },
+			{ record_id: 'arxiv/2001.00001', key: 'the-formal-conjectures-authors', name: 'The Formal Conjectures Authors', kind: 'organization', position: 3, has_profile: true },
+		]);
+		const uncited = await recordAuthorLinks(db, ['arxiv/2001.00003']);
+		assert.deepEqual(uncited.get('arxiv/2001.00003'), [
+			{ record_id: 'arxiv/2001.00003', key: 'grace-hopper', name: 'Grace Hopper', kind: 'person', position: 1, has_profile: false },
 		]);
 	});
 
@@ -523,8 +527,8 @@ describe('author citation profiles', () => {
 			// Record bylines preserve paper's printed byline while linking straight to canonical author key
 			const links = await recordAuthorLinks(adb, ['palomar/PALOMAR-2026-02-01-000001']);
 			assert.deepEqual(links.get('palomar/PALOMAR-2026-02-01-000001'), [
-				{ record_id: 'palomar/PALOMAR-2026-02-01-000001', key: 'arthur-freitas-ramos', name: 'Arthur F. Ramos', kind: 'person', position: 1 },
-				{ record_id: 'palomar/PALOMAR-2026-02-01-000001', key: 'david-barros-hulak', name: 'David B. Hulak', kind: 'person', position: 2 },
+				{ record_id: 'palomar/PALOMAR-2026-02-01-000001', key: 'arthur-freitas-ramos', name: 'Arthur F. Ramos', kind: 'person', position: 1, has_profile: true },
+				{ record_id: 'palomar/PALOMAR-2026-02-01-000001', key: 'david-barros-hulak', name: 'David B. Hulak', kind: 'person', position: 2, has_profile: true },
 			]);
 
 			// Sitemap emits ONLY canonical keys (never alias URLs)

@@ -140,7 +140,7 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 		? authorLinks.map((author) => ({
 			'@type': author.kind === 'organization' ? 'Organization' : 'Person',
 			name: author.name,
-			...((author.kind === 'organization' || author.kind === 'software-agent') && author.key
+			...((author.has_profile ?? (author.kind === 'organization' || author.kind === 'software-agent')) && author.key
 				? { url: `${SITE}${authorPath(author.key)}` }
 				: {}),
 		}))

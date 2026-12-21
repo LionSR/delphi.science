@@ -30,27 +30,6 @@ export function isAiAuthor(key: string, kind: AuthorKind): boolean {
 	return kind === 'software-agent' || AI_AUTHOR_KEY_SET.has(key);
 }
 
-/**
- * Single source of truth for AI-research citation edges (Google Scholar semantics):
- * every distinct eligible (cited_work_id, citing_work_id) edge from AI_RESEARCH_SOURCE_LIST counts once,
- * lifting both ends through open_index.work_records (via open_index.work_citations), excluding intra-work
- * self-citations between representations of the same work, and collapsing multiple relations from one citing work to one.
- */
-export function aiCitationsCte(aiSourcesParam = '$1', citedFilter = ''): string {
-	return `ai_citations AS (
-   SELECT DISTINCT ON (wc.cited_work_id, wc.citing_work_id)
-          wc.cited_work_id AS work_id, wc.citing_work_id AS citing_key, wc.citing_source,
-          coalesce(wc.cited_at, citing.published) AS cited_at
-   FROM open_index.work_citations wc
-   LEFT JOIN open_index.records citing ON citing.id = wc.citing_id
-   WHERE wc.eligible AND wc.citing_source = ANY(${aiSourcesParam})${citedFilter ? ` AND ${citedFilter}` : ''}
-   ORDER BY wc.cited_work_id, wc.citing_work_id,
-            (wc.citing_id = wc.citing_work_id) DESC NULLS LAST,
-            (wc.relation = 'cites') DESC,
-            coalesce(wc.cited_at, citing.published) DESC NULLS LAST
- )`;
-}
-
 /** Shared SQL FROM/WHERE matching person profile eligibility in authorProfile() so /sitemap/authors.xml emits zero 404s. */
 export const CITED_PERSON_FROM = `
 	FROM open_index.work_citations wc
@@ -226,174 +205,76 @@ const DIRECTORY_SORT: Record<string, string> = {
 	name: 'name',
 };
 
-/** One page of author and organization metrics; citation aggregation and filtering stay in Postgres. */
-export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {}): Promise<AuthorDirectory> {
+/** Refresh once for the whole directory. A failed refresh leaves the previous complete generation in place. */
+export async function refreshAuthorDirectory(d: Db) {
+	const { rows } = await d.query<{ refreshed: boolean }>('SELECT open_index.refresh_author_directory($1::text[]) AS refreshed', [
+		AI_CITATIONS_SOURCES,
+	]);
+	return rows[0].refreshed;
+}
+
+/** The site can serve the last generation while refreshing it after the response. */
+export async function authorDirectory(
+	d: Db,
+	options: AuthorDirectoryOptions = {},
+	defer?: (work: () => Promise<void>) => void,
+): Promise<AuthorDirectory> {
 	const q = authorKey(options.q?.trim() ?? '');
 	const source = options.source ?? '';
 	const kind: AuthorDirectoryKind = options.kind === 'ai' || options.kind === 'person' || options.kind === 'organization' ? options.kind : '';
 	const works = parseAuthorWorkScope(options.works);
-	const order = DIRECTORY_SORT[options.sort ?? ''] ?? DIRECTORY_SORT.citations;
+	const order = options.sort && Object.hasOwn(DIRECTORY_SORT, options.sort) ? DIRECTORY_SORT[options.sort] : DIRECTORY_SORT.citations;
 	const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 50)));
 	async function read(page: number) {
-		const result = (
-			await d.query<{ total: number; profiles: AuthorSummaryRow[] }>(
-				`WITH ${aiCitationsCte('$1')},
-			 cited_work_ids AS (
-			   SELECT DISTINCT work_id FROM ai_citations
-			 ),
-			 cited_work_members AS (
-			   SELECT cw.work_id, cw.work_id AS record_id FROM cited_work_ids cw
-			   UNION
-			   SELECT cw.work_id, wr.record_id
-			   FROM cited_work_ids cw
-			   JOIN open_index.work_records wr ON wr.work_id = cw.work_id
-			 ),
-			 cited_work_scope AS (
-			   SELECT cwm.work_id,
-			          bool_or(r.source = ANY($1) OR r.origin = 'ai-generated') AS is_ai_work,
-			          bool_or(r.origin = 'ai-generated') AS is_ai_generated
-			   FROM cited_work_members cwm
-			   JOIN open_index.records r ON r.id = cwm.record_id AND NOT r.gone
-			   GROUP BY cwm.work_id
-			 ),
-			 cited_work_authors AS (
-			   SELECT DISTINCT ON (a.id, cwm.work_id)
-			          cwm.work_id, a.id AS author_id, a.key, a.kind,
-			          CASE WHEN raw_a.canonical_id IS NULL THEN ra.byline ELSE a.name END AS author_name
-			   FROM cited_work_members cwm
-			   JOIN open_index.records r ON r.id = cwm.record_id AND NOT r.gone
-			   JOIN open_index.record_authors ra ON ra.record_id = r.id
-			   JOIN open_index.authors raw_a ON raw_a.id = ra.author_id
-			   JOIN open_index.authors a ON a.id = coalesce(raw_a.canonical_id, raw_a.id)
-			   WHERE a.kind <> 'unknown'
-			   ORDER BY a.id, cwm.work_id, (raw_a.canonical_id IS NULL) DESC, (r.id = cwm.work_id) DESC, ra.position
-			 ),
-			 filtered AS (
-			   SELECT cwa.work_id AS id, cwa.author_id, cwa.key, cwa.kind, cwa.author_name, ai.citing_source,
-			          to_char(ai.cited_at, 'YYYY-MM') AS month, count(*)::int AS n
-			   FROM ai_citations ai
-			   JOIN cited_work_authors cwa ON cwa.work_id = ai.work_id
-			   JOIN cited_work_scope cws ON cws.work_id = ai.work_id
-			   WHERE ($2 = '' OR ai.citing_source = $2)
-			     AND ($8 = '' OR ($8 = 'non-arxiv' AND cws.is_ai_work) OR ($8 = 'ai-generated' AND cws.is_ai_generated))
-			     AND (
-			       $6 = ''
-			       OR ($6 = 'ai' AND (cwa.kind = 'software-agent' OR cwa.key = ANY($7)))
-			       OR ($6 = 'person' AND cwa.kind = 'person' AND NOT (cwa.key = ANY($7)))
-			       OR ($6 = 'organization' AND cwa.kind = 'organization' AND NOT (cwa.key = ANY($7)))
-			     )
-			   GROUP BY cwa.work_id, cwa.author_id, cwa.key, cwa.kind, cwa.author_name, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')
-			 ),
-			 works AS (SELECT author_id, key, kind, id, sum(n)::int AS citations FROM filtered GROUP BY author_id, key, kind, id),
-			 ranked_works AS (
-			   SELECT author_id, key, kind, citations, row_number() OVER (PARTITION BY author_id ORDER BY citations DESC) AS rank
-			   FROM works
-			 ),
-			 stats AS (
-			   SELECT author_id, key, kind, sum(citations)::int AS citations, count(*)::int AS work_count,
-			          count(*) FILTER (WHERE citations >= rank)::int AS h_index,
-			          count(*) FILTER (WHERE citations >= 10)::int AS i10_index
-			   FROM ranked_works GROUP BY author_id, key, kind
-			 ),
-			 filtered_stats AS (
-			   SELECT * FROM stats
-			   WHERE ($3 = '' OR strpos(key, $3) > 0
-			          OR EXISTS (
-			            SELECT 1 FROM open_index.authors alias
-			            WHERE alias.canonical_id = stats.author_id AND strpos(alias.key, $3) > 0
-			          ))
-			 ),
-			 filtered_author_members AS (
-			   SELECT fs.author_id AS canon_id, fs.author_id AS member_id FROM filtered_stats fs
-			   UNION ALL
-			   SELECT fs.author_id AS canon_id, a.id AS member_id
-			   FROM filtered_stats fs
-			   JOIN open_index.authors a ON a.canonical_id = fs.author_id
-			 ),
-			 authored_counts AS (
-			   SELECT fam.canon_id AS author_id, count(DISTINCT coalesce(wr.work_id, r.id))::int AS ai_works
-			   FROM filtered_author_members fam
-			   JOIN open_index.record_authors ra ON ra.author_id = fam.member_id
-			   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
-			   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
-			   WHERE ($8 = 'ai-generated' AND (
-			          r.origin = 'ai-generated'
-			          OR EXISTS (
-			            SELECT 1
-			            FROM open_index.work_records mwr
-			            JOIN open_index.records mr ON mr.id = mwr.record_id AND NOT mr.gone
-			            WHERE mwr.work_id = coalesce(wr.work_id, r.id) AND mr.origin = 'ai-generated'
-			          )))
-			      OR ($8 <> 'ai-generated' AND (
-			          (r.source = ANY($1) OR r.origin = 'ai-generated')
-			          OR EXISTS (
-			            SELECT 1
-			            FROM open_index.work_records mwr
-			            JOIN open_index.records mr ON mr.id = mwr.record_id AND NOT mr.gone
-			            WHERE mwr.work_id = coalesce(wr.work_id, r.id)
-			              AND (mr.source = ANY($1) OR mr.origin = 'ai-generated')
-			          )))
-			   GROUP BY fam.canon_id
-			 ),
-			 name_counts AS (SELECT author_id, author_name, sum(n) AS n FROM filtered GROUP BY author_id, author_name),
-			 names AS (
-			   SELECT author_id, author_name AS name FROM (
-			     SELECT author_id, author_name, row_number() OVER (
-			       PARTITION BY author_id ORDER BY n DESC, length(author_name) DESC, author_name
-			     ) AS rank
-			     FROM name_counts
-			   ) named WHERE rank = 1
-			 ),
-			 source_counts AS (SELECT author_id, citing_source, sum(n)::int AS n FROM filtered GROUP BY author_id, citing_source),
-			 sources AS (SELECT author_id, jsonb_object_agg(citing_source, n) AS citing_sources FROM source_counts GROUP BY author_id),
-			 matching AS (
-			   SELECT s.author_id, s.key, s.kind, s.citations, s.work_count,
-			          coalesce(ac.ai_works, 0)::int AS ai_works,
-			          s.h_index, s.i10_index, n.name, sources.citing_sources
-			   FROM filtered_stats s
-			   LEFT JOIN authored_counts ac ON ac.author_id = s.author_id
-			   JOIN names n ON n.author_id = s.author_id
-			   JOIN sources ON sources.author_id = s.author_id
-			 ),
-			 page AS (SELECT * FROM matching ORDER BY ${order} LIMIT $4 OFFSET $5),
-			 months AS (
-			   SELECT author_id, jsonb_object_agg(month, n) AS monthly FROM (
-			     SELECT f.author_id, f.month, sum(f.n)::int AS n
-			     FROM filtered f JOIN page USING (author_id) WHERE f.month IS NOT NULL
-			     GROUP BY f.author_id, f.month
-			   ) monthly_counts GROUP BY author_id
-			 )
+		const { rows } = await d.query<{ total: number; profiles: AuthorSummaryRow[]; stale: boolean | null }>(
+			`WITH matching AS NOT MATERIALIZED (
+			   SELECT key, kind, name, citations, work_count, ai_works, h_index, i10_index, citing_sources, monthly
+			   FROM open_index.author_directory_stats d
+			   WHERE scope = $1 AND source = $2
+			     AND ($3 = '' OR strpos(d.key, $3) > 0 OR EXISTS (
+			       SELECT 1 FROM open_index.authors alias WHERE alias.canonical_id = d.author_id AND strpos(alias.key, $3) > 0
+			     ))
+			     AND ($6 = '' OR ($6 = 'ai' AND (d.kind = 'software-agent' OR d.key = ANY($7)))
+			          OR ($6 IN ('person','organization') AND d.kind = $6 AND NOT (d.key = ANY($7))))
+			 ), page AS (SELECT * FROM matching ORDER BY ${order}, key LIMIT $4 OFFSET $5)
 			 SELECT (SELECT count(*)::int FROM matching) AS total,
-			        coalesce((
-			          SELECT jsonb_agg(jsonb_build_object(
-			            'key', key, 'kind', kind, 'name', name, 'work_count', work_count, 'ai_works', ai_works,
-			            'citations', citations, 'h_index', h_index, 'i10_index', i10_index, 'citing_sources', citing_sources,
-			            'monthly', coalesce(monthly, '{}'::jsonb)
-			          ) ORDER BY ${order}) FROM page LEFT JOIN months USING (author_id)
-			        ), '[]'::jsonb) AS profiles`,
-				[AI_CITATIONS_SOURCES, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST, works],
-			)
-		).rows[0];
-		const profiles: AuthorSummary[] = result.profiles.map((person) => ({
-			key: person.key,
-			kind: person.kind,
-			aiAuthor: isAiAuthor(person.key, person.kind),
-			name: person.name,
-			workCount: Number(person.work_count),
-			aiWorks: Number(person.ai_works),
-			citations: Number(person.citations),
-			hIndex: Number(person.h_index),
-			i10Index: Number(person.i10_index),
-			citingSources: person.citing_sources,
-			monthly: person.monthly,
-		}));
-		const total = Number(result.total);
-		return { profiles, total, pages: Math.max(1, Math.ceil(total / limit)) };
+			        coalesce((SELECT jsonb_agg(p ORDER BY ${order}, key) FROM page p), '[]'::jsonb) AS profiles,
+			        (SELECT sources <> $8 OR (
+			           (NOT $9 OR refreshed_at < now() - interval '1 minute')
+			           AND EXISTS (SELECT FROM open_index.author_directory_changes)
+			         ) FROM open_index.author_directory_state) AS stale`,
+			[works, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST, AI_CITATIONS_SOURCES, Boolean(defer)],
+		);
+		return rows[0];
 	}
 	const requested = Math.max(1, Math.floor(options.page ?? 1));
-	const result = await read(requested);
-	const page = Math.min(requested, result.pages);
-	return { ...(page === requested ? result : await read(page)), page };
+	let result = await read(requested);
+	if (result.stale === null || (result.stale && !defer)) {
+		// With no generation yet there is nothing to serve, including on an empty local database.
+		await refreshAuthorDirectory(d);
+		result = await read(requested);
+	} else if (result.stale && defer) {
+		defer(async () => {
+			await refreshAuthorDirectory(d);
+		});
+	}
+	const pages = Math.max(1, Math.ceil(Number(result.total) / limit));
+	const page = Math.min(requested, pages);
+	if (page !== requested) result = await read(page);
+	const profiles: AuthorSummary[] = result.profiles.map((person) => ({
+		key: person.key,
+		kind: person.kind,
+		aiAuthor: isAiAuthor(person.key, person.kind),
+		name: person.name,
+		workCount: Number(person.work_count),
+		aiWorks: Number(person.ai_works),
+		citations: Number(person.citations),
+		hIndex: Number(person.h_index),
+		i10Index: Number(person.i10_index),
+		citingSources: person.citing_sources,
+		monthly: person.monthly,
+	}));
+	return { profiles, total: Number(result.total), pages, page };
 }
 
 type EntityRow = { id: string | number; key: string; name: string; kind: AuthorKind };

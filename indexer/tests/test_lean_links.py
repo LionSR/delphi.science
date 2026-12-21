@@ -46,6 +46,20 @@ class ExtractArtifactsTest(unittest.TestCase):
         arts = L.extract_artifacts(text)
         self.assertEqual([a["url"] for a in arts], ["https://github.com/foo/bar/tree/main/Proofs"])
 
+    def test_proof_commit_in_statement_catalog_is_kept(self) -> None:
+        root = "The Lean 4 formalization is at https://github.com/google-deepmind/formal-conjectures"
+        self.assertEqual(L.extract_artifacts(root), [])
+        text = (
+            "The Lean proof can be accessed at "
+            "https://github.com/google-deepmind/formal-conjectures/pull/3675/commits/a13226b49fd3b897f4c409194f3bcbeb96a08515"
+        )
+        arts = L.extract_artifacts(text)
+        self.assertEqual(len(arts), 1)
+        self.assertEqual(
+            arts[0]["url"],
+            "https://github.com/google-deepmind/formal-conjectures/pull/3675/commits/a13226b49fd3b897f4c409194f3bcbeb96a08515",
+        )
+
     def test_no_lean_mention_means_no_artifact(self) -> None:
         self.assertEqual(L.extract_artifacts("Code at https://github.com/foo/bar"), [])
 
@@ -58,8 +72,18 @@ class ExtractArtifactsTest(unittest.TestCase):
         arts = L.extract_artifacts("Lean 4/Mathlib formalisation included as ancillary files (anc/lean)", "2609.32140v1")
         self.assertEqual(arts, [{
             "platform": "arxiv-anc", "repo": "", "url": "https://arxiv.org/src/2609.32140/anc",
-            "key": "arxiv-anc:2609.32140", "strong": True,
+            "key": "arxiv-anc:2609.32140", "strong": True, "declared": False,
         }])
+
+    def test_lean_certificates_and_encodings_in_ancillary_files(self) -> None:
+        for text in (
+            "Computational certificates and Lean certificate sources included as ancillary files",
+            "Ancillary files include tiered JSONL benchmarks and Lean encodings",
+        ):
+            with self.subTest(text=text):
+                arts = L.extract_artifacts(text, "2610.24022")
+                self.assertEqual([a["key"] for a in arts], ["arxiv-anc:2610.24022"])
+                self.assertTrue(arts[0]["strong"])
 
 
 class FeedAndEvidenceTest(unittest.TestCase):
@@ -74,10 +98,63 @@ class FeedAndEvidenceTest(unittest.TestCase):
             {"id": "2601.00001", "comment": "A lean implementation: https://github.com/a/notlean", "summary": ""},
             {"id": "2601.00002", "comment": "A lean proof sketch: https://github.com/b/islean", "summary": ""},
             {"id": "2601.00003", "comment": "Lean 4 formalization: https://github.com/c/unknown", "summary": ""},
+            {"id": "2601.00004", "comment": "Lean 4 formalization: https://github.com/d/archive", "summary": ""},
         ]
-        langs = {"a/notlean": False, "b/islean": True, "c/unknown": None}
+        langs = {"a/notlean": False, "b/islean": True, "c/unknown": None, "d/archive": False}
         ev = L.comment_evidence(entries, lean_check=lambda repo: langs[repo], workers=1)
-        self.assertEqual(sorted(e["target_id"] for e in ev), ["arxiv/2601.00002", "arxiv/2601.00003"])
+        self.assertEqual(
+            sorted(e["target_id"] for e in ev),
+            ["arxiv/2601.00002", "arxiv/2601.00003", "arxiv/2601.00004"],
+        )
+
+    def test_comment_links_use_title_and_abstract_as_lean_context(self) -> None:
+        entries = [
+            {
+                "id": "2612.13952",
+                "title": "Primes Between Consecutive Cubes in Lean",
+                "comment": "Github Reference: https://github.com/okcd00/primes-between-cubes",
+                "summary": "We formalize in Lean 4 the assertion that a prime exists between consecutive cubes.",
+            },
+            {
+                "id": "2612.17001",
+                "title": "Threshold Amplitudes",
+                "comment": "Formal verification, see https://github.com/Arendelle-ftl/twilight-moving-window-lean4",
+                "summary": "The main results include Lean 4 verification.",
+            },
+        ]
+        ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        self.assertEqual({e["target_id"] for e in ev}, {"arxiv/2612.13952", "arxiv/2612.17001"})
+        self.assertTrue(all(e["evidence"] == "arxiv-comment" for e in ev))
+
+    def test_ancillary_link_can_be_in_abstract_with_lean_context_in_comment(self) -> None:
+        entries = [{
+            "id": "2612.09573",
+            "title": "Finite Bases",
+            "comment": "Additional Lean 4 files accompany this preprint",
+            "summary": "Source files are included as ancillary material.",
+        }]
+        ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        self.assertEqual(len(ev), 1)
+        self.assertEqual(ev[0]["key"], "arxiv-anc:2612.09573")
+        self.assertEqual(ev[0]["evidence"], "arxiv-summary")
+
+    def test_generic_lean_software_and_unrelated_ancillary_files_stay_filtered(self) -> None:
+        entries = [
+            {
+                "id": "2612.29792",
+                "title": "Refuto: Testing Formalized Mathematics",
+                "comment": "Code: https://github.com/pae-labs/Refuto",
+                "summary": "We build Refuto, a Lean 4 auditor.",
+            },
+            {
+                "id": "2607.23664",
+                "title": "A graph counterexample",
+                "comment": "Ancillary files include a standalone Python script that verifies every claim.",
+                "summary": "The survey's Lean 4 appendix states the conjecture.",
+            },
+        ]
+        ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        self.assertEqual(ev, [])
 
     def test_companion_relation_filter(self) -> None:
         tid = "arxiv/2612.00001"

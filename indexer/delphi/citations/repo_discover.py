@@ -21,7 +21,7 @@ import citations as C
 import repo_parsers as RP
 import sources as S
 import store
-from repo_cit.extract import is_notice_path
+from delphi.citations.repo_extract import is_notice_path
 
 _GH_SEARCH_LAST = 0.0
 

@@ -13,7 +13,7 @@ from typing import Any
 import citation_common as CC
 import citations as C
 import store
-from repo_cit.extract import is_notice_path
+from delphi.citations.repo_extract import is_notice_path
 
 
 def _gh_graphql(query: str, token: str) -> dict[str, Any]:

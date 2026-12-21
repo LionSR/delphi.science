@@ -93,6 +93,17 @@ class TestDelphiLibrary(unittest.TestCase):
             self.assertEqual(CC.cached_json("https://example.org/data.json", "test"), {"patched": 1})
             m_cb.assert_called_once()
 
+    def test_delphi_citations_subpackage_exports_core_pipeline_symbols(self) -> None:
+        import citations as C
+        import delphi.citations as DC
+        import repo_citations as RC
+
+        self.assertIs(DC.Resolver, C.Resolver)
+        self.assertIs(DC.EXTRACTORS, C.EXTRACTORS)
+        self.assertIs(DC.extract_repo_references, RC.extract_repo_references)
+        self.assertIs(DC.discover_github_dependents, RC.discover_github_dependents)
+        self.assertIs(DC.is_notice_path, RC.is_notice_path)
+
 
 if __name__ == "__main__":
     unittest.main()

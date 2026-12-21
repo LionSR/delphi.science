@@ -673,7 +673,7 @@ class TestSharedReadmeGuard(unittest.TestCase):
         from unittest import mock
 
         import citation_common as CC
-        import citation_pipeline.extractors as EX
+        import delphi.citations.extractors as EX
 
         fake_main = types.SimpleNamespace(__file__=str(Path(C.__file__).resolve()), GH_TOKEN="ghp_main_tok")
         orig_citations = sys.modules.get("citations")

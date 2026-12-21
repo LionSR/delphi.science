@@ -13,9 +13,9 @@ import time
 import urllib.parse
 from typing import Any, Iterable
 
-import citation_common as CC
-import sources as S
-import store
+import delphi.common as CC
+import delphi.db.store as store
+import delphi.sources as S
 
 from .cache import INSPIRE_LIT, ai_cache, arxiv_cit_cache, cache_root, effective_disclosure, today as today_iso
 from .catalog import NEGATION_SENTENCE_RE

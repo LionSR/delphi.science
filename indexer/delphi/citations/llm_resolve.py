@@ -11,9 +11,9 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import citation_common as CC
-import store
-from citation_common import HERE, OAI_FAMILY_RE, OWNER_REPO_RE, YEAR_RE, norm_title
+import delphi.common as CC
+import delphi.db.store as store
+from delphi.common import HERE, OAI_FAMILY_RE, OWNER_REPO_RE, YEAR_RE, norm_title
 
 from .resolver import load_resolver
 from .storage import build_citation_row
@@ -91,7 +91,7 @@ def cmd_inspect_unresolved(args: argparse.Namespace) -> int:
 
 def cmd_resolve_llm(args: argparse.Namespace) -> int:
     """Resolves pre-filtered ambiguous title candidates in batches using DeepSeek Flash (gated by GenerationBudget)."""
-    import index as I  # reuse GenerationBudget + deepseek chat() + Vault key lookup
+    import delphi.index.deepseek as DS  # reuse GenerationBudget + deepseek chat() + Vault key lookup
 
     resolver = load_resolver()
     rows = store.conn().execute(
@@ -162,9 +162,13 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
     if not items:
         return 0
 
-    enabled, limit = I.generation_settings()
-    cap = limit if args.max_cost_usd is None else I.parse_usd(str(args.max_cost_usd), "max-cost-usd must be a finite nonnegative number")
-    I.GENERATION_BUDGET = I.GenerationBudget(enabled or args.allow_paid_deepseek, cap)
+    enabled, limit = DS.generation_settings()
+    cap = limit if args.max_cost_usd is None else DS.parse_usd(str(args.max_cost_usd), "max-cost-usd must be a finite nonnegative number")
+    budget = DS.GenerationBudget(enabled or args.allow_paid_deepseek, cap)
+    DS.GENERATION_BUDGET = budget
+    idx_fac = sys.modules.get("index")
+    if idx_fac is not None:
+        idx_fac.GENERATION_BUDGET = budget
     system = RESOLVE_PROMPT.read_text()
 
     matched_updates = []
@@ -177,7 +181,7 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
         for i in range(0, len(items), args.batch_size):
             batch = items[i : i + args.batch_size]
             user = "BEGIN_REFS\n" + json.dumps(batch, ensure_ascii=False) + "\nEND_REFS"
-            reply = json.loads(I.chat(system, user))
+            reply = json.loads(CC.facade_attr("index", "chat", DS.chat)(system, user))
             for entry in reply.get("results") or []:
                 key = entry.get("key")
                 if key not in meta_by_key:
@@ -223,10 +227,10 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
                     if args.verbose:
                         print(f"  - [skip] x{len(members):<2d} {key}  ({reason})")
     finally:
-        if I.GENERATION_BUDGET.calls:
+        if budget.calls:
             print(
-                f"DeepSeek budget: ${I.GENERATION_BUDGET.used} of ${I.GENERATION_BUDGET.limit} "
-                f"across {len(I.GENERATION_BUDGET.calls)} calls",
+                f"DeepSeek budget: ${budget.used} of ${budget.limit} "
+                f"across {len(budget.calls)} calls",
                 file=sys.stderr,
             )
 

@@ -9,9 +9,10 @@ import urllib.parse
 from collections import Counter
 from typing import Any, Callable, Iterable
 
-import citations as CG
-import index as I
-import sources as S
+import delphi.citations as CG
+import delphi.db.store as store
+import delphi.index as I
+import delphi.sources as S
 
 from .base import (
     CITATION_CITED_SOURCES,
@@ -353,7 +354,7 @@ class CitationGraphStrategy(DatabaseCitationStrategy):
     category = "citation_graph"
 
     def query_rows(self, ctx: SearchContext) -> list[tuple[Any, ...]]:
-        return I.store.conn().execute(
+        return store.conn().execute(
             "SELECT c.citing_id, c.cited_id, r1.url, r1.title, r1.authors, r1.published::text, "
             "r1.record->>'summary', r1.source, c.relation, "
             "r2.source, r2.authors, r2.citations_count "
@@ -387,7 +388,7 @@ class UndiscussedFlagshipStrategy(DatabaseCitationStrategy):
 
     def query_rows(self, ctx: SearchContext) -> list[tuple[Any, ...]]:
         targets = [
-            r[0] for r in I.store.conn().execute(
+            r[0] for r in store.conn().execute(
                 "SELECT id FROM open_index.records "
                 "WHERE discussed = 0 AND citations_count > 0 "
                 "AND title NOT ILIKE '%%formal-conjectures%%' "
@@ -398,7 +399,7 @@ class UndiscussedFlagshipStrategy(DatabaseCitationStrategy):
         ]
         if not targets:
             return []
-        return I.store.conn().execute(
+        return store.conn().execute(
             "SELECT c.citing_id, c.cited_id, r1.url, r1.title, r1.authors, r1.published::text, "
             "r1.record->>'summary', r1.source, c.relation, "
             "r2.source, r2.authors, r2.citations_count "
@@ -447,7 +448,7 @@ class UnlinkedProblemStrategy(DiscoveryStrategy):
         self.max_candidates = max_candidates
 
     def _query_pairs(self, ctx: SearchContext) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str, str, str, str]]]:
-        conn = I.store.conn()
+        conn = store.conn()
         problems = conn.execute(
             "SELECT id, title, source FROM open_index.records "
             "WHERE source = ANY(%s) AND record ? 'problem' "

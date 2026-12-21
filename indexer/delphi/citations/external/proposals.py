@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from datetime import date as dt_date
 from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import citation_common as CC
-import repo_parsers as RP
-import software_citations as SW
-import store
+import delphi.citations.software as SW
+import delphi.common as CC
+import delphi.db.store as store
+import delphi.manifests as RP
 from delphi.citations.external import facade_attr
 
 _PROPOSAL_PROBE_FILES: tuple[str, ...] = (
@@ -217,12 +218,17 @@ def _persist_proposal_verdict(
 
 def cmd_verify_proposals(args: argparse.Namespace) -> int:
     """Runs automated upstream evidence checks on pending open_index.citation_proposals."""
-    import citations as C
+    from delphi.citations.resolver import load_resolver
 
     store_mod = facade_attr("store", store)
     verify_fn = facade_attr("verify_proposal_evidence", verify_proposal_evidence)
-    C.GH_TOKEN = C.github_token()
-    resolver = C.load_resolver()
+    tok = CC.facade_attr("citations", "github_token", CC.github_token)()
+    CC.GH_TOKEN = tok
+    c_mod = sys.modules.get("citations")
+    if c_mod is not None:
+        c_mod.GH_TOKEN = tok
+    resolver = CC.facade_attr("citations", "load_resolver", load_resolver)()
+    http_mod = c_mod if c_mod is not None else CC
     conn = store_mod.conn()
     rows = conn.execute(
         "SELECT id, citing_id, cited_id, relation, evidence_url, note FROM open_index.citation_proposals WHERE status = 'pending' ORDER BY created_at ASC LIMIT %s",
@@ -239,7 +245,7 @@ def cmd_verify_proposals(args: argparse.Namespace) -> int:
         citing_info, cited_info = resolver.by_id.get(citing_id), resolver.by_id.get(cited_id)
         if not citing_info or not cited_info:
             continue
-        ev_text, gh_meta = _fetch_proposal_evidence(ev_url, citing_info, C)
+        ev_text, gh_meta = _fetch_proposal_evidence(ev_url, citing_info, http_mod)
         cited_rec = _build_cited_record(cited_id, cited_info, doi_by_id)
         verdict = verify_fn(
             {"id": pid, "citing_id": citing_id, "cited_id": cited_id, "relation": relation, "evidence_url": ev_url, "note": note},

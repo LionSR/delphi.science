@@ -6,7 +6,7 @@ import re
 import urllib.parse
 from typing import Any, Callable
 
-import sources as S
+import delphi.sources as S
 
 from .base import (
     ARXIV_LABS,

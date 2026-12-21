@@ -9,10 +9,9 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable
 
-import citation_common as CC
-import citations as C
-import sources as S
-import store
+import delphi.common as CC
+import delphi.db.store as store
+import delphi.sources as S
 from delphi.citations.arxiv import facade_attr
 from delphi.citations.arxiv.resolve import load_ai_resolver, upsert_citations
 from delphi.citations.arxiv.source_parse import CACHE, build_openai_folder_map, extract_one_arxiv
@@ -155,7 +154,7 @@ def discover_inspire_candidates(
     refresh: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Queries INSPIRE-HEP full-text search for physics/quantum arXiv preprints mentioning AI venues."""
-    c_mod = facade_attr("C", C)
+    c_mod = facade_attr("C", CC)
     s_mod = facade_attr("S", S)
     api_json = facade_attr("_api_json", _api_json)
     inspire_lit = facade_attr("INSPIRE_LIT", INSPIRE_LIT)
@@ -231,7 +230,7 @@ def discover_local_arxiv_candidates(*, since: str = "2026-08-01", recent_days: i
 
 def _collect_candidates(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
     """Gathers candidate arXiv IDs either from `--arxiv` or across OpenAlex, INSPIRE, and local abstracts."""
-    c_mod = facade_attr("C", C)
+    c_mod = facade_attr("C", CC)
     candidates: dict[str, dict[str, Any]] = {}
     if args.arxiv:
         for raw in args.arxiv.split(","):

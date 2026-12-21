@@ -12,8 +12,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-import store
-import taxonomy as TX
+import delphi.core.taxonomy as TX
+import delphi.db.store as store
 from delphi.index.common import CATEGORIES, HERE, RECEPTION_CHARS, STANCES, facade
 
 DEEPSEEK = "https://api.deepseek.com/chat/completions"

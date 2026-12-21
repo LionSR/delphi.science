@@ -6,12 +6,12 @@ import argparse
 import datetime as dt
 from typing import Any, Iterable
 
-import citation_common as CC
-import citations as C
-import sources as S
-import store
+import delphi.common as CC
+import delphi.db.store as store
+import delphi.sources as S
 from delphi.citations.arxiv import facade_attr
 from delphi.citations.arxiv.source_parse import AI_VENUE_HINT_RE, _detect_direct_url
+from delphi.citations.resolver import Resolver
 
 AI_TARGET_SOURCES = CC.AI_TARGET_SOURCES
 
@@ -31,10 +31,10 @@ def _date_compatible(citing_date: str, target_published: Any) -> bool:
 def _resolve_citing_context(
     arxiv_id: str,
     meta: dict[str, Any],
-    resolver: C.Resolver,
+    resolver: Resolver,
 ) -> dict[str, Any]:
     """Resolves normalized citing paper metadata and author tokens from the index or discovery payload."""
-    c_mod = facade_attr("C", C)
+    c_mod = facade_attr("C", CC)
     citing_key = f"arxiv/{arxiv_id}"
     in_index = citing_key in resolver.by_id
     citing_id = citing_key if in_index else None
@@ -67,7 +67,7 @@ def _build_ai_edge(
     method: str,
     conf: float,
     context: str,
-    resolver: C.Resolver,
+    resolver: Resolver,
     *,
     extractor: str,
 ) -> dict[str, Any] | None:
@@ -116,11 +116,11 @@ def _build_ai_edge(
 def _resolve_bibitem_matches(
     item: dict[str, Any],
     citing_key: str,
-    resolver: C.Resolver,
+    resolver: Resolver,
     oai_folders: dict[str, str],
 ) -> list[tuple[str, str, float, str]]:
     """Resolves one bibliography item to candidate `(target_id, method, confidence, context)` tuples."""
-    c_mod = facade_attr("C", C)
+    c_mod = facade_attr("C", CC)
     ai_sources = facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES)
     detect_url = facade_attr("_detect_direct_url", _detect_direct_url)
 
@@ -170,7 +170,7 @@ def resolve_arxiv_ai_citations(
     meta: dict[str, Any],
     bibitems: list[dict[str, Any]],
     all_urls: list[str],
-    resolver: C.Resolver,
+    resolver: Resolver,
     oai_folders: dict[str, str],
     *,
     extractor: str,
@@ -205,10 +205,11 @@ def upsert_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
     return cc.upsert_citations(rows, mode="external", dry_run=dry_run)
 
 
-def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> C.Resolver:
+def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> Resolver:
     """Loads only AI-research target records plus the candidate citing arXiv records (~11k rows vs 138k)."""
     store_mod = facade_attr("store", store)
-    c_mod = facade_attr("C", C)
+    c_mod = facade_attr("C", None)
+    resolver_cls = getattr(c_mod, "Resolver", Resolver) if c_mod is not None else Resolver
     ai_sources = facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES)
     citing_ids = [f"arxiv/{a}" for a in candidate_arxiv_ids]
     rows = (
@@ -229,7 +230,7 @@ def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> C.Resolver:
         )
         .fetchall()
     )
-    return c_mod.Resolver(rows)
+    return resolver_cls(rows)
 
 
 def cmd_stats(_: argparse.Namespace) -> int:

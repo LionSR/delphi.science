@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+import re
 import time
 from collections import Counter
 from typing import Any
@@ -9,10 +11,10 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-import citation_common as CC
-import store
+import delphi.common as CC
+import delphi.db.store as store
 
-from .resolver import Resolver
+from .resolver import Resolver, load_resolver
 
 
 def build_citation_row(
@@ -209,3 +211,241 @@ def upsert_batch(
                 raise
             time.sleep(1.5 * (attempt + 1))
     return len(ref_payload), len(cit_payload)
+
+
+def sync_internal_links(resolver: Resolver, dry_run: bool) -> int:
+    """Syncs curated record.discussion[] (indexed follow-up papers) and record.formalizes[] into open_index.citations."""
+    c = store.conn()
+    cit_rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    disc_rows = c.execute(
+        """
+        SELECT r.id AS cited_id, d->>'record' AS citing_id, coalesce(d->>'stance', '') AS stance,
+               coalesce(d->>'date', '') AS d_date, left(coalesce(d->>'text', ''), 280) AS snippet
+        FROM open_index.records r, jsonb_array_elements(r.record->'discussion') d
+        WHERE r.discussed > 0 AND coalesce(d->>'record', '') <> ''
+        """
+    ).fetchall()
+    stance_to_rel = {"extends": "extends", "simplifies": "extends", "confirms": "cites", "solves": "cites"}
+    for cited_id, citing_id, stance, d_date, snippet in disc_rows:
+        if citing_id == cited_id or citing_id not in resolver.by_id or cited_id not in resolver.by_id:
+            continue
+        rel = stance_to_rel.get(stance, "cites")
+        key = (citing_id, cited_id, rel)
+        if key in seen:
+            continue
+        seen.add(key)
+        cited_at = d_date if re.match(r"^\d{4}-\d{2}-\d{2}$", d_date) else None
+        cit_rows.append(
+            build_citation_row(
+                citing_id=citing_id,
+                cited_id=cited_id,
+                relation=rel,
+                extractor="discussion",
+                confidence=1.0,
+                resolver=resolver,
+                context=snippet,
+                cited_at=cited_at,
+            )
+        )
+
+    form_rows = c.execute(
+        """
+        SELECT r.id AS citing_id, f->>'record' AS cited_id, coalesce(f->>'relationship', 'formalizes') AS rel
+        FROM open_index.records r, jsonb_array_elements(r.record->'formalizes') f
+        WHERE r.source IN ('formal-conjectures', 'lean')
+          AND jsonb_typeof(r.record->'formalizes') = 'array'
+          AND coalesce(f->>'record', '') <> ''
+        """
+    ).fetchall()
+    for citing_id, cited_id, rel in form_rows:
+        if citing_id == cited_id or citing_id not in resolver.by_id or cited_id not in resolver.by_id:
+            continue
+        if rel not in CC.VALID_RELATIONS:
+            rel = "formalizes"
+        key = (citing_id, cited_id, rel)
+        if key in seen:
+            continue
+        seen.add(key)
+        cit_rows.append(
+            build_citation_row(
+                citing_id=citing_id,
+                cited_id=cited_id,
+                relation=rel,
+                extractor="formalizes",
+                confidence=1.0,
+                resolver=resolver,
+            )
+        )
+
+    if cit_rows and not dry_run:
+        CC.upsert_citations(cit_rows, mode="ignore")
+    return len(cit_rows)
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    print("Loading record index...", flush=True)
+    resolver = CC.facade_attr("citations", "load_resolver", load_resolver)()
+    internal_n = CC.facade_attr("citations", "sync_internal_links", sync_internal_links)(resolver, args.dry_run)
+    print(f"Synced {internal_n} curated discussion/formalizes citation edges.", flush=True)
+
+    # Paginate unresolved references by primary key (citing_id, ref_index) to avoid pooler SSL timeouts.
+    rows: list[tuple[Any, ...]] = []
+    last_key: tuple[str, int] | None = None
+    batch_size = 25000
+    while True:
+        batch = None
+        for attempt in range(3):
+            try:
+                c = store.conn()
+                if last_key is None:
+                    batch = c.execute(
+                        """
+                        SELECT citing_id, ref_index, raw_text, coalesce(parsed->>'title', ''), coalesce(parsed->>'doi', ''),
+                               target_id, target_url, relation, extractor
+                        FROM open_index.record_references
+                        WHERE resolved_id IS NULL
+                        ORDER BY citing_id, ref_index
+                        LIMIT %s
+                        """,
+                        [batch_size],
+                    ).fetchall()
+                else:
+                    batch = c.execute(
+                        """
+                        SELECT citing_id, ref_index, raw_text, coalesce(parsed->>'title', ''), coalesce(parsed->>'doi', ''),
+                               target_id, target_url, relation, extractor
+                        FROM open_index.record_references
+                        WHERE resolved_id IS NULL AND (citing_id, ref_index) > (%s, %s)
+                        ORDER BY citing_id, ref_index
+                        LIMIT %s
+                        """,
+                        [last_key[0], last_key[1], batch_size],
+                    ).fetchall()
+                break
+            except Exception:
+                store.reset()
+                if attempt == 2:
+                    raise
+        if not batch:
+            break
+        rows.extend(batch)
+        if len(batch) < batch_size:
+            break
+        last_key = (batch[-1][0], batch[-1][1])
+
+    print(f"Checking {len(rows):,} unresolved references...", flush=True)
+    updates = []
+    cit_rows = []
+    seen: set[tuple[str, str, str]] = set()
+    by_method: Counter[str] = Counter()
+    for citing_id, ref_index, raw_text, p_title, p_doi, target_id, target_url, relation, extractor in rows:
+        parsed = {k: v for k, v in (("title", p_title), ("doi", p_doi)) if v}
+        ref = {"citing_id": citing_id, "raw_text": raw_text, "parsed": parsed, "target_id": target_id, "target_url": target_url}
+        targets = resolver.resolve_all(ref)
+        if not targets:
+            continue
+        resolved_id, method, conf = targets[0]
+        by_method[method or "unknown"] += 1
+        updates.append({"resolved_id": resolved_id, "match_method": method, "confidence": conf, "citing_id": citing_id, "ref_index": ref_index})
+        for target_rid, _t_method, t_conf in targets:
+            key = (citing_id, target_rid, relation)
+            if key not in seen:
+                seen.add(key)
+                cit_rows.append(
+                    build_citation_row(
+                        citing_id=citing_id,
+                        cited_id=target_rid,
+                        relation=relation,
+                        extractor=extractor,
+                        confidence=t_conf,
+                        resolver=resolver,
+                    )
+                )
+
+    multi_url_rows: list[tuple[Any, ...]] = []
+    for attempt in range(3):
+        try:
+            multi_url_rows = store.conn().execute(
+                """
+                SELECT citing_id, raw_text, target_url, resolved_id, relation, extractor
+                FROM open_index.record_references
+                WHERE resolved_id IS NOT NULL
+                  AND raw_text LIKE '%http%http%'
+                """
+            ).fetchall()
+            break
+        except Exception:
+            store.reset()
+            if attempt == 2:
+                raise
+    extra_multi = 0
+    for citing_id, raw_text, target_url, primary_resolved, relation, extractor in multi_url_rows:
+        for target_rid, _t_method, t_conf in resolver.resolve_all({
+            "citing_id": citing_id,
+            "raw_text": raw_text,
+            "target_url": target_url,
+            "target_id": primary_resolved,
+            "parsed": {},
+        }):
+            if target_rid == primary_resolved:
+                continue
+            key = (citing_id, target_rid, relation)
+            if key not in seen:
+                seen.add(key)
+                extra_multi += 1
+                cit_rows.append(
+                    build_citation_row(
+                        citing_id=citing_id,
+                        cited_id=target_rid,
+                        relation=relation,
+                        extractor=extractor,
+                        confidence=t_conf,
+                        resolver=resolver,
+                    )
+                )
+
+    print(
+        f"Newly resolved: {len(updates):,} refs (+{extra_multi:,} secondary multi-URL targets) "
+        f"-> {len(cit_rows):,} citation edges ({dict(by_method)})",
+        flush=True,
+    )
+    if args.dry_run:
+        pruned = prune_shared_readme_citations(True)
+        if pruned:
+            print(f"[dry-run] Would prune {pruned:,} shared umbrella readme_url citation edges.", flush=True)
+        return 0
+    if not updates and not cit_rows:
+        pruned = prune_shared_readme_citations(False)
+        if pruned:
+            print(f"Pruned {pruned:,} shared umbrella readme_url citation edges.", flush=True)
+        return 0
+    for i in range(0, len(updates), 1000):
+        chunk = updates[i : i + 1000]
+        for attempt in range(3):
+            try:
+                with store.conn().cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE open_index.record_references r
+                        SET resolved_id = x.resolved_id, match_method = x.match_method, confidence = x.confidence
+                        FROM jsonb_to_recordset(%s::jsonb) AS x(
+                          citing_id text, ref_index integer, resolved_id text, match_method text, confidence real
+                        )
+                        WHERE r.citing_id = x.citing_id AND r.ref_index = x.ref_index
+                        """,
+                        [Jsonb(chunk)],
+                    )
+                break
+            except Exception:
+                store.reset()
+                if attempt == 2:
+                    raise
+    for i in range(0, len(cit_rows), 1000):
+        CC.upsert_citations(cit_rows[i : i + 1000], mode="ignore")
+    print("Applied updates to database.", flush=True)
+    pruned = prune_shared_readme_citations(args.dry_run)
+    if pruned:
+        print(f"Pruned {pruned:,} shared umbrella readme_url citation edges.", flush=True)
+    return 0

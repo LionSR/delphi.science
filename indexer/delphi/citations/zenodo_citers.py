@@ -9,9 +9,9 @@ import time
 from collections import Counter
 from typing import Any, Callable
 
-import citation_common as CC
-import sources as S
-import store
+import delphi.common as CC
+import delphi.db.store as store
+import delphi.sources as S
 from delphi.citations.repo_discover import upsert_external_citations
 
 # OpenAlex source for Zenodo deposits. Filter on the primary location, which is how the

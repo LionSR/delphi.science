@@ -42,6 +42,8 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "is_shared_readme_ref": ("storage", "is_shared_readme_ref"),
     "load_shared_github_repos": ("storage", "load_shared_github_repos"),
     "prune_shared_readme_citations": ("storage", "prune_shared_readme_citations"),
+    "sync_internal_links": ("storage", "sync_internal_links"),
+    "cmd_resolve": ("storage", "cmd_resolve"),
     "upsert_batch": ("storage", "upsert_batch"),
     "cmd_sync_reproductions": ("software", "cmd_sync_reproductions"),
     "extract_github_repo_refs": ("software", "extract_github_repo_refs"),

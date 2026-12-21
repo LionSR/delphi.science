@@ -6,11 +6,15 @@ import json
 import re
 from typing import Any, Iterable
 
-import sources as S
+import delphi.sources as S
 
 from .cache import TAXONOMY_PATH
 
-TAXONOMY: dict[str, Any] = json.loads(TAXONOMY_PATH.read_text(encoding="utf-8"))
+TAXONOMY: dict[str, Any] = (
+    json.loads(TAXONOMY_PATH.read_text(encoding="utf-8"))
+    if TAXONOMY_PATH.exists()
+    else {"providers": [], "families": [], "models": []}
+)
 PROVIDERS: list[dict[str, Any]] = TAXONOMY["providers"]
 FAMILIES: list[dict[str, Any]] = TAXONOMY.get("families") or []
 MODELS: list[dict[str, Any]] = TAXONOMY.get("models") or []

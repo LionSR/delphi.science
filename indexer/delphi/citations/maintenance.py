@@ -10,9 +10,8 @@ import urllib.request
 from collections import Counter
 from typing import Any
 
-import citation_common as CC
-import citations as C
-import store
+import delphi.common as CC
+import delphi.db.store as store
 from delphi.citations.repo_extract import is_notice_path
 
 
@@ -33,7 +32,7 @@ def _gh_graphql(query: str, token: str) -> dict[str, Any]:
 
 def cmd_sync_stars(args: argparse.Namespace) -> int:
     """Batch-syncs GitHub star counts via GraphQL for github, standalone lean, app, and single-repo palomar records."""
-    token = C.github_token()
+    token = CC.facade_attr("citations", "github_token", CC.github_token)()
     if not token:
         print("Error: GITHUB_TOKEN / GH_TOKEN / gh auth required for GraphQL star sync.", file=sys.stderr)
         return 1
@@ -65,7 +64,7 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
         slug = CC.norm_gh_repo(repo) or CC.norm_gh_repo(url)
         if not slug:
             continue
-        is_subpath = bool(src == "lean" and C.GH_SUBPATH_RE.search(url or ""))
+        is_subpath = bool(src == "lean" and CC.GH_SUBPATH_RE.search(url or ""))
         if src == "palomar":
             pal_counts[slug.lower()] += 1
         parsed_rows.append((rid, src, slug, url, cur_stars, col_stars, is_subpath))
@@ -214,7 +213,7 @@ _DERIVED_RECORD_FIELDS = frozenset({
 
 def _patch_entry(c: Any, record_id: str, patch: dict[str, Any]) -> None:
     """Patches top-level keys on an open_index.entries row without crashing on legacy extra fields."""
-    import schema
+    import delphi.core.schema as schema
     from psycopg.types.json import Jsonb
 
     if not patch:
@@ -243,8 +242,8 @@ def _patch_entry(c: Any, record_id: str, patch: dict[str, Any]) -> None:
 
 def _consolidate_repo_records(c: Any, dry_run: bool) -> tuple[int, int, int]:
     """Consolidates 1-to-1 GitHub+Palomar pairs, duplicate Palomar revisions, and multi-theorem cross-links."""
-    import index as IDX
-    import schema
+    import delphi.core.schema as schema
+    import delphi.index.consolidate as IDX
     from psycopg.types.json import Jsonb
 
     rows = c.execute(
@@ -327,8 +326,8 @@ def _consolidate_repo_records(c: Any, dry_run: bool) -> tuple[int, int, int]:
 
 def _consolidate_paper_records(c: Any, dry_run: bool) -> int:
     """Cross-source exact-same-paper consolidation (app > arxiv > hexagon > palomar > zenodo)."""
-    import index as IDX
-    import schema
+    import delphi.core.schema as schema
+    import delphi.index.consolidate as IDX
 
     # Pre-filter candidate duplicate titles in Postgres so we only fetch full JSONB records for ~1k candidates instead of 100k+ arXiv rows.
     paper_rows = c.execute(

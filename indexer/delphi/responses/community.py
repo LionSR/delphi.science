@@ -8,8 +8,9 @@ import time
 import urllib.parse
 from typing import Any
 
-import index as I
-import sources as S
+import delphi.db.store as store
+import delphi.index as I
+import delphi.sources as S
 
 from .base import (
     MENTIONS,
@@ -69,14 +70,14 @@ def bluesky_record_targets(end: dt.date, *, live_fn=live) -> list[tuple[dict[str
     cutoff = (end - dt.timedelta(days=30)).isoformat()
     targets: dict[str, str] = {}
     try:
-        rows = I.store.conn().execute(
+        rows = store.conn().execute(
             "SELECT id, url FROM open_index.records WHERE discussed = 0 AND citations_count > 0 AND url IS NOT NULL "
             "ORDER BY citations_count DESC LIMIT 40"
         ).fetchall()
         for rid, url in rows:
             if url:
                 targets.setdefault(url, rid)
-        rows = I.store.conn().execute(
+        rows = store.conn().execute(
             "SELECT id, url FROM open_index.records WHERE citations_count > 0 AND url IS NOT NULL "
             "ORDER BY citations_count DESC LIMIT 40"
         ).fetchall()

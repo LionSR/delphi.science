@@ -9,8 +9,8 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import citation_common as CC
-import store
+import delphi.common as CC
+import delphi.db.store as store
 from delphi.citations.external import facade_attr
 
 # Re-export canonical OpenAlex parsers from citation_common.
@@ -156,11 +156,12 @@ def _persist_openalex_chunk(
 
 def cmd_sync_openalex(args: argparse.Namespace) -> int:
     """Syncs OpenAlex scholarly citation counts (and optionally citing edges) for human-indexable records."""
-    import citations as C
+    from delphi.citations.resolver import load_resolver
 
     store_mod = facade_attr("store", store)
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
-    resolver = C.load_resolver()
+    resolver = CC.facade_attr("citations", "load_resolver", load_resolver)()
+    cached_json_fn = CC.facade_attr("citations", "cached_json", CC.cached_json)
     conn = store_mod.conn()
     doi_to_rids, all_dois = _load_doi_targets(conn, sources, args.limit)
     print(f"Querying OpenAlex for {len(all_dois):,} DOI-addressable records ({', '.join(sources)})...", flush=True)
@@ -180,7 +181,7 @@ def cmd_sync_openalex(args: argparse.Namespace) -> int:
             ingest_citing=ingest_citing,
             max_citing_per_work=max_citing,
             mailto=mailto,
-            cached_json_fn=C.cached_json,
+            cached_json_fn=cached_json_fn,
         )
         updated += len(updates)
         edges_added += len(citing_payload)

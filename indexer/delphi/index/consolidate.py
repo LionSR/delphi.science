@@ -8,10 +8,15 @@ import unicodedata
 from typing import Any
 
 import delphi.core as _CC
-import sources as S
+import delphi.sources as S
 from delphi.index.common import HERE, facade
 
-PROBLEM_LINKS = json.loads((HERE / "problem-links.json").read_text())
+_PROBLEM_LINKS_PATH = HERE / "problem-links.json"
+PROBLEM_LINKS: dict[str, Any] = (
+    json.loads(_PROBLEM_LINKS_PATH.read_text())
+    if _PROBLEM_LINKS_PATH.exists()
+    else {"duplicates": [], "related": []}
+)
 REVIEWED_DUPLICATES: list[list[str]] = PROBLEM_LINKS["duplicates"]
 REVIEWED_RELATED: list[list[str]] = PROBLEM_LINKS["related"]
 

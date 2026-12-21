@@ -11,10 +11,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-import citation_common as CC
-import software_citations as SW
-import sources as S
-from citation_common import (
+import delphi.citations.software as SW
+import delphi.common as CC
+import delphi.sources as S
+from delphi.citations.software import extract_lean_deps_from_repo
+from delphi.common import (
     OWNER_REPO_RE,
     VALID_RELATIONS,
     canonical_target,
@@ -22,7 +23,6 @@ from citation_common import (
     parse_bibtex,
     parse_tex_bibitems,
 )
-from software_citations import extract_lean_deps_from_repo
 
 GH_TOKEN: str | None = None
 

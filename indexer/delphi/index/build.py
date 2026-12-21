@@ -8,9 +8,9 @@ import sys
 from collections import Counter
 from typing import Any
 
-import schema
-import sources as S
-import taxonomy as TX
+import delphi.core.schema as schema
+import delphi.core.taxonomy as TX
+import delphi.sources as S
 from delphi.index.common import (
     APP_INDEX,
     CATEGORIES,
@@ -40,7 +40,8 @@ PASSTHROUGH = (
     "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories",
     "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json",
 )
-PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]
+_PREFIXES_PATH = ROOT / "site" / "lib" / "records" / "prefixes.json"
+PREFIXES: dict[str, str] = json.loads(_PREFIXES_PATH.read_text())["prefixes"] if _PREFIXES_PATH.exists() else {}
 # An X post's text is shown by X's own embed, so it is never served.
 X_FIELDS = ("kind", "url", "author", "handle", "date", "added", "stance")
 

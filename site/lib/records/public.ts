@@ -97,15 +97,21 @@ export const publicAuthorDirectory = cachedPublic(
 );
 
 const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v11', 300, AUTHORS,
-	async (key: string, source: string, works: AuthorWorkScope) => authorProfile(await db(), key, source, works),
+	'public-author-profile-v12', 300, AUTHORS,
+	async (key: string, source: string, works: AuthorWorkScope, release: string, family: string, field: string) =>
+		authorProfile(await db(), key, source, works, release, family, field),
 );
-export const publicAuthorProfile = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfile(key, source, works);
+export const publicAuthorProfile = (
+	key: string, source = '', works: AuthorWorkScope = '', release = '', family = '', field = '',
+) => cachedAuthorProfile(key, source, works, release, family, field);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v13', 300, AUTHORS,
-	async (key: string, source: string, works: AuthorWorkScope) => authorProfileWithSources(await db(), key, source, works),
+	'public-author-profile-sources-v14', 300, AUTHORS,
+	async (key: string, source: string, works: AuthorWorkScope, release: string, family: string, field: string) =>
+		authorProfileWithSources(await db(), key, source, works, release, family, field),
 );
-export const publicAuthorProfileWithSources = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfileWithSources(key, source, works);
+export const publicAuthorProfileWithSources = (
+	key: string, source = '', works: AuthorWorkScope = '', release = '', family = '', field = '',
+) => cachedAuthorProfileWithSources(key, source, works, release, family, field);
 
 export const publicAuthorSources = cachedPublic('public-author-sources-v2', 300, AUTHORS, async () => authorCitationSources(await db()));

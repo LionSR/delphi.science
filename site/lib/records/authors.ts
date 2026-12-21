@@ -70,6 +70,10 @@ export type AuthorWork = {
 	source: string;
 	subject: string;
 	published: string;
+	family: string;
+	familyTitle: string;
+	referenceCount: number;
+	resolvedReferenceCount: number;
 	sameAs?: string[];
 	aiProviders?: string[];
 	aiModelIds?: string[];
@@ -90,6 +94,8 @@ export type CitedAuthorSummary = {
 	citations: number;
 	works: number;
 };
+
+export type AuthorScopeOption = { value: string; label: string };
 
 export type AuthorProfile = {
 	key: string;
@@ -112,6 +118,11 @@ export type AuthorProfile = {
 	sources: string[];
 	/** Outgoing reference count and cited authors/organizations (populated for organizations and agents). */
 	references: number;
+	bibliographyReferences: number;
+	resolvedBibliographyReferences: number;
+	releaseOptions: AuthorScopeOption[];
+	familyOptions: AuthorScopeOption[];
+	fieldOptions: AuthorScopeOption[];
 	citedAuthorCount: number;
 	citedAuthors: CitedAuthorSummary[];
 };
@@ -395,6 +406,10 @@ type AuthoredWorkRow = {
 	origin: string;
 	subject: string;
 	published: string | null;
+	family: string;
+	family_title: string;
+	reference_count: number;
+	resolved_reference_count: number;
 	same_as: string[] | null;
 	companion_ids: string[] | null;
 	is_ai_work: boolean;
@@ -426,6 +441,9 @@ export async function authorProfileWithSources(
 	key: string,
 	source = '',
 	works: AuthorWorkScope = '',
+	release = '',
+	family = '',
+	field = '',
 ): Promise<{
 	profile: AuthorProfile;
 	allCitingSources: Record<string, number>;
@@ -484,7 +502,8 @@ export async function authorProfileWithSources(
 			 primary_rec AS (
 			   SELECT DISTINCT ON (wm.work_id)
 			          wm.work_id, mr.id, mr.title, mr.url, mr.source, mr.origin, mr.subject,
-			          mr.published, mr.record->'same_as' AS same_as,
+			          mr.published, mr.family, coalesce(mr.record->>'family_title', '') AS family_title,
+			          mr.record->'same_as' AS same_as,
 			          mr.ai_providers, mr.record->'ai_model_ids' AS ai_model_ids, mr.ai_disclosure
 			   FROM work_members wm
 			   JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
@@ -492,6 +511,13 @@ export async function authorProfileWithSources(
 			 )
 			 SELECT aw.work_id, p.id, p.title, p.url, p.source, p.origin, p.subject,
 			        to_char(p.published, 'YYYY-MM-DD') AS published,
+			        p.family,
+			        p.family_title,
+			        (SELECT count(*)::int FROM open_index.record_references rr
+			         WHERE rr.citing_id IN (SELECT m_ref.record_id FROM work_members m_ref WHERE m_ref.work_id = aw.work_id)) AS reference_count,
+			        (SELECT count(*)::int FROM open_index.record_references rr
+			         WHERE rr.citing_id IN (SELECT m_ref.record_id FROM work_members m_ref WHERE m_ref.work_id = aw.work_id)
+			           AND rr.resolved_id IS NOT NULL) AS resolved_reference_count,
 			        p.same_as,
 			        p.ai_providers,
 			        p.ai_model_ids,
@@ -596,6 +622,9 @@ export async function authorProfileWithSources(
 				   JOIN open_index.record_authors ra ON ra.author_id = ea.id
 				   JOIN open_index.records r ON r.id = ra.record_id AND NOT r.gone
 				   LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
+				   WHERE ($3 = '' OR to_char(r.published, 'YYYY-MM') = $3)
+				     AND ($4 = '' OR r.family = $4)
+				     AND ($5 = '' OR r.subject = $5)
 				 ),
 				 author_work_members AS (
 				   SELECT w.work_id, w.work_id AS record_id FROM author_work_ids w
@@ -649,7 +678,7 @@ export async function authorProfileWithSources(
 				            'key', key, 'kind', kind, 'name', name, 'citations', citations, 'works', works
 				          )) FROM (SELECT * FROM per_author ORDER BY citations DESC, works DESC, name LIMIT $2) top
 				        ), '[]'::jsonb) AS cited_authors`,
-				[entity.id, 24],
+				[entity.id, 24, release, family, field],
 			).then((r) => r.rows[0])
 			: Promise.resolve(undefined),
 	]);
@@ -673,10 +702,25 @@ export async function authorProfileWithSources(
 	const allCitingSources: Record<string, number> = {};
 	for (const row of citationRows) if (inScope.has(row.id)) addCount(allCitingSources, row.citing_source, Number(row.n));
 
+	const releaseOptions = [...new Set(workRows.map((row) => row.published?.slice(0, 7) ?? '').filter(Boolean))]
+		.sort((a, b) => b.localeCompare(a))
+		.map((value) => ({ value, label: value }));
+	const familyByKey = new Map<string, string>();
+	for (const row of workRows) {
+		if (row.family && !familyByKey.has(row.family)) familyByKey.set(row.family, row.family_title || `Family ${row.family}`);
+	}
+	const familyOptions = [...familyByKey].map(([value, label]) => ({ value, label }));
+	const fieldOptions = [...new Set(workRows.map((row) => row.subject).filter(Boolean))]
+		.sort()
+		.map((value) => ({ value, label: value }));
+
 	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[]; isAiWork: boolean; isAiGenerated: boolean; memberSources: string[] };
 	const worksById = new Map<string, WorkBucket>();
 	for (const row of workRows) {
 		if (!inScope.has(row.work_id)) continue;
+		if (release && (row.published ?? '').slice(0, 7) !== release) continue;
+		if (family && row.family !== family) continue;
+		if (field && row.subject !== field) continue;
 		const primaryAuthors = Array.isArray(row.primary_authors) ? row.primary_authors : [];
 		const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
 		const displayAuthors = primaryAuthors.length ? primaryAuthors : workAuthors;
@@ -696,6 +740,10 @@ export async function authorProfileWithSources(
 			source: row.source,
 			subject: row.subject,
 			published: row.published ?? '',
+			family: row.family ?? '',
+			familyTitle: row.family_title ?? '',
+			referenceCount: Number(row.reference_count ?? 0),
+			resolvedReferenceCount: Number(row.resolved_reference_count ?? 0),
 			...(sameAs.length ? { sameAs } : {}),
 			...(aiProviders.length ? { aiProviders } : {}),
 			...(aiModelIds.length ? { aiModelIds } : {}),
@@ -731,7 +779,8 @@ export async function authorProfileWithSources(
 	const allWorks = [...worksById.values()];
 	const citedWorks = allWorks.filter((work) => work.citations > 0);
 	const aiWorkCount = allWorks.filter((work) => (scope === 'ai-generated' ? work.isAiGenerated : work.isAiWork)).length;
-	if (!isOrg && citedWorks.length === 0) return null;
+	const hasWorkFilter = Boolean(release || family || field);
+	if (!isOrg && !hasWorkFilter && citedWorks.length === 0) return null;
 
 	const nameWeights = new Map<string, number>();
 	const citingSources: Record<string, number> = {};
@@ -768,6 +817,8 @@ export async function authorProfileWithSources(
 		.map(({ authorName: _, personAuthors: __, isAiWork: ___, isAiGenerated: _____, memberSources: ____, ...work }) => work)
 		.sort((a, b) => b.citations - a.citations || b.published.localeCompare(a.published) || a.title.localeCompare(b.title));
 	const citations = citedWorks.reduce((sum, work) => sum + work.citations, 0);
+	const bibliographyReferences = allWorks.reduce((sum, work) => sum + work.referenceCount, 0);
+	const resolvedBibliographyReferences = allWorks.reduce((sum, work) => sum + work.resolvedReferenceCount, 0);
 
 	const profile: AuthorProfile = {
 		key: entity.key,
@@ -790,6 +841,11 @@ export async function authorProfileWithSources(
 		})).sort((a, b) => b.works - a.works || a.name.localeCompare(b.name)),
 		sources: isOrg ? [...new Set(allWorks.flatMap((work) => work.memberSources))].sort() : [],
 		references: Number(outgoing?.references ?? 0),
+		bibliographyReferences,
+		resolvedBibliographyReferences,
+		releaseOptions,
+		familyOptions,
+		fieldOptions,
 		citedAuthorCount: Number(outgoing?.cited_author_count ?? 0),
 		citedAuthors: (outgoing?.cited_authors ?? []).map((author) => ({
 			...author,
@@ -801,8 +857,16 @@ export async function authorProfileWithSources(
 	return { profile, allCitingSources, monthlyBySource, citingModels, scopeCounts };
 }
 
-export async function authorProfile(d: Db, key: string, source = '', works: AuthorWorkScope = ''): Promise<AuthorProfile | null> {
-	return (await authorProfileWithSources(d, key, source, works))?.profile ?? null;
+export async function authorProfile(
+	d: Db,
+	key: string,
+	source = '',
+	works: AuthorWorkScope = '',
+	release = '',
+	family = '',
+	field = '',
+): Promise<AuthorProfile | null> {
+	return (await authorProfileWithSources(d, key, source, works, release, family, field))?.profile ?? null;
 }
 
 export async function authorCitationSources(d: Db): Promise<string[]> {

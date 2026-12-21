@@ -5,6 +5,7 @@ import {
 	authorCitationSources, authorDirectory, authorKey, authorProfile, authorProfileWithSources,
 	hIndex, parseAuthorNames, recordAuthorLinks,
 } from './authors.ts';
+import { referencesOf } from './citations.ts';
 import { sitemapAuthors } from './sitemap.ts';
 import { load, type Item } from './load.ts';
 import { emptyDb, migratedDb, migrations } from '#lib/testing.ts';
@@ -23,10 +24,13 @@ const FIXTURE: Item[] = [
 		published: '2026-10-01',
 		category: 'research',
 		origin: 'ai-generated',
+		family: '001',
+		family_title: 'First result family',
+		subject: 'math.NT',
 		ai_providers: ['anthropic', 'openai'],
 		ai_model_ids: ['claude-opus-5.5', 'gpt-6.3-astra', 'codex'],
 	},
-	{ id: 'openai-math/Second-Result', source: 'openai-math', title: 'Second OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Second-Result', published: '2026-11-01', category: 'research', origin: 'ai-generated' },
+	{ id: 'openai-math/Second-Result', source: 'openai-math', title: 'Second OpenAI result', authors: ['OpenAI'], url: 'https://github.com/openai/math/tree/main/preprints/Second-Result', published: '2026-11-01', category: 'research', origin: 'ai-generated', family: '002', family_title: 'Second result family', subject: 'cs.CC' },
 	{ id: 'hexagon/2612.00001', source: 'hexagon', title: 'Hexagon result', authors: ['Hexagon'], url: 'https://hexagonmath.org/abs/2612.00001', published: '2026-12-01', category: 'research', origin: 'ai-generated' },
 	{ id: 'github/turing__lean-notes', source: 'github', title: 'Turing Lean Notes', authors: ['Alan Turing'], url: 'https://github.com/turing/lean-notes', published: '2026-12-05', category: 'research' },
 ];
@@ -66,6 +70,16 @@ describe('author citation profiles', () => {
 			   ('openai-math/First-Result', 'openai-math/First-Result', 'openai-math', 'arxiv/2001.00002', 'cites', false, true, 'bibtex', '2026-10-01'),
 			   ('hexagon/2612.00001', 'hexagon/2612.00001', 'hexagon', 'arxiv/2001.00001', 'cites', false, true, 'hexagon_api', '2026-12-01'),
 			   ('arxiv/2612.99999', NULL, 'arxiv', 'arxiv/2001.00001', 'cites', false, true, 'arxiv_html', '2026-12-02')`,
+		);
+		await db.query(
+			`INSERT INTO open_index.record_references
+			   (citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence)
+			 VALUES
+			   ('openai-math/First-Result', 0, 'Ada Lovelace, first cited paper', '{"title":"First cited human paper"}', 'arxiv/2001.00001', 'https://arxiv.org/abs/2001.00001', 'arxiv/2001.00001', 'cites', 'bibtex', 'id', 1),
+			   ('openai-math/First-Result', 1, 'Ada Lovelace and Alan Turing, second paper', '{"title":"Second cited human paper"}', 'arxiv/2001.00002', 'https://arxiv.org/abs/2001.00002', 'arxiv/2001.00002', 'cites', 'bibtex', 'id', 1),
+			   ('openai-math/Second-Result', 0, 'Ada Lovelace, first cited paper', '{"title":"First cited human paper"}', 'arxiv/2001.00001', 'https://arxiv.org/abs/2001.00001', 'arxiv/2001.00001', 'cites', 'bibtex', 'id', 1),
+			   ('openai-math/Second-Result', 1, 'OpenAI, first result', '{"title":"First OpenAI result"}', 'openai-math/First-Result', NULL, 'openai-math/First-Result', 'cites', 'bibtex', 'id', 1),
+			   ('openai-math/Second-Result', 2, 'A work not yet indexed', '{}', NULL, NULL, NULL, 'cites', 'bibtex', NULL, 1)`,
 		);
 	});
 
@@ -261,6 +275,10 @@ describe('author citation profiles', () => {
 			['openai-math/Second-Result', 0],
 		]);
 		assert.equal(openai.references, 4);
+		assert.equal(openai.bibliographyReferences, 5);
+		assert.equal(openai.resolvedBibliographyReferences, 4);
+		assert.equal(openai.works.find((work) => work.id === 'openai-math/Second-Result')?.referenceCount, 3);
+		assert.equal(openai.works.find((work) => work.id === 'openai-math/Second-Result')?.resolvedReferenceCount, 2);
 		assert.equal(openai.citedAuthorCount, 4);
 		// Outgoing citations count distinct (citing_key, cited_id) edges, matching each target's source-filtered profile.
 		assert.deepEqual(openai.citedAuthors, [
@@ -293,6 +311,29 @@ describe('author citation profiles', () => {
 		assert.equal(hexagon.aiWorks, 1);
 		assert.equal(hexagon.references, 1);
 		assert.equal(hexagon.citedAuthorCount, 3);
+	});
+
+	test('filters organizations by release, result family, and field and preserves raw bibliography evidence', async () => {
+		const scoped = await authorProfileWithSources(db, 'openai', '', '', '2026-10', '001', 'math.NT');
+		assert.ok(scoped);
+		assert.equal(scoped.profile.works.length, 1);
+		assert.equal(scoped.profile.works[0].id, 'openai-math/First-Result');
+		assert.equal(scoped.profile.works[0].familyTitle, 'First result family');
+		assert.equal(scoped.profile.citations, 1);
+		assert.equal(scoped.profile.references, 2);
+		assert.equal(scoped.profile.bibliographyReferences, 2);
+		assert.equal(scoped.profile.resolvedBibliographyReferences, 2);
+		assert.deepEqual(scoped.profile.releaseOptions.map((option) => option.value), ['2026-11', '2026-10', '2020-01']);
+		assert.deepEqual(scoped.profile.familyOptions.map((option) => option.value), ['002', '001']);
+		assert.deepEqual(scoped.profile.fieldOptions.map((option) => option.value), ['cs.CC', 'math.NT']);
+		assert.deepEqual(scoped.allCitingSources, { 'openai-math': 3, hexagon: 1 });
+
+		const refs = await referencesOf(db, 'openai-math/Second-Result');
+		assert.equal(refs.length, 3);
+		assert.equal(refs.filter((ref) => ref.resolved_id).length, 2);
+		assert.equal(refs[1].resolved_title, 'First OpenAI result');
+		assert.equal(refs[2].raw_text, 'A work not yet indexed');
+		assert.equal(refs[2].resolved_id, null);
 	});
 
 	test('directory and profile share one single source of truth across every author and organization', async () => {

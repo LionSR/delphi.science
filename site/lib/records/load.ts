@@ -52,26 +52,31 @@ export async function load(db: Db, items: Item[], batch = 200): Promise<number> 
 		const chunk = rows.slice(i, i + batch);
 		const itemChunk = changedItems.slice(i, i + batch);
 		const tuples = chunk.map((_, j) => `(${COLUMNS.map((_, k) => `$${j * COLUMNS.length + k + 1}`).join(', ')})`);
-		await db.query(
-			`INSERT INTO open_index.records (${COLUMNS.join(', ')}) VALUES ${tuples.join(', ')}
-			 ON CONFLICT (id) DO UPDATE SET ${updates}`,
-			chunk.flat(),
-		);
-		// Synchronize normalized record_ai_models rows for this batch
-		const batchIds = itemChunk.map((it) => it.id);
-		const modelRows = itemChunk.flatMap((it) => recordModelRows(it.id, it as Record<string, unknown>));
-		await db.query('DELETE FROM open_index.record_ai_models WHERE record_id = ANY($1::text[])', [batchIds]);
-		if (modelRows.length) {
-			const mCols = 7;
-			const mTuples = modelRows.map((_, j) =>
-				`($${j * mCols + 1}, $${j * mCols + 2}, $${j * mCols + 3}, $${j * mCols + 4}, $${j * mCols + 5}, $${j * mCols + 6}, $${j * mCols + 7})`,
+		// Commit records and their declarations together so readers never see an empty model batch.
+		const write = async (tx: Db) => {
+			await tx.query(
+				`INSERT INTO open_index.records (${COLUMNS.join(', ')}) VALUES ${tuples.join(', ')}
+				 ON CONFLICT (id) DO UPDATE SET ${updates}`,
+				chunk.flat(),
 			);
-			await db.query(
-				`INSERT INTO open_index.record_ai_models (record_id, model_id, provider, family, version, label, kind)
-				 VALUES ${mTuples.join(', ')} ON CONFLICT (record_id, model_id) DO NOTHING`,
-				modelRows.flatMap((m) => [m.record_id, m.model_id, m.provider, m.family, m.version, m.label, m.kind]),
-			);
-		}
+			// Synchronize normalized record_ai_models rows for this batch
+			const batchIds = itemChunk.map((it) => it.id);
+			const modelRows = itemChunk.flatMap((it) => recordModelRows(it.id, it as Record<string, unknown>));
+			await tx.query('DELETE FROM open_index.record_ai_models WHERE record_id = ANY($1::text[])', [batchIds]);
+			if (modelRows.length) {
+				const mCols = 7;
+				const mTuples = modelRows.map((_, j) =>
+					`($${j * mCols + 1}, $${j * mCols + 2}, $${j * mCols + 3}, $${j * mCols + 4}, $${j * mCols + 5}, $${j * mCols + 6}, $${j * mCols + 7})`,
+				);
+				await tx.query(
+					`INSERT INTO open_index.record_ai_models (record_id, model_id, provider, family, version, label, kind)
+					 VALUES ${mTuples.join(', ')} ON CONFLICT (record_id, model_id) DO NOTHING`,
+					modelRows.flatMap((m) => [m.record_id, m.model_id, m.provider, m.family, m.version, m.label, m.kind]),
+				);
+			}
+		};
+		if (db.transaction) await db.transaction(write);
+		else await write(db);
 	}
 	return rows.length;
 }

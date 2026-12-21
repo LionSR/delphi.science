@@ -248,6 +248,28 @@ describe('AI model search across all registries and indexed /models analytics in
 		assert.deepEqual(multi.results.map((r) => r.id), ['arxiv/2612.90001']);
 	});
 
+	test('a failed model refresh preserves the record and its existing declarations', async () => {
+		const item = ITEMS[0];
+		const snapshot = async () =>
+			(
+				await pg.query(
+					`SELECT r.title, r.content_hash, m.model_id
+			 FROM open_index.records r JOIN open_index.record_ai_models m ON m.record_id = r.id
+			 WHERE r.id = $1 ORDER BY m.model_id`,
+					[item.id],
+				)
+			).rows;
+		const before = await snapshot();
+		assert.ok(before.length > 0);
+		await pg.query("ALTER TABLE open_index.record_ai_models ADD CONSTRAINT reject_new CHECK (model_id <> 'gpt-6-astra')");
+		try {
+			await assert.rejects(load(pg, [{ ...item, title: 'Revised', ai_model_ids: ['gpt-6-astra'] }]), /reject_new/);
+			assert.deepEqual(await snapshot(), before);
+		} finally {
+			await pg.query('ALTER TABLE open_index.record_ai_models DROP CONSTRAINT reject_new');
+		}
+	});
+
 	test('populates normalized record_ai_models and aggregates topModelCounts and modelAnalytics', async () => {
 		const counts = await providerCounts(pg);
 		assert.deepEqual(counts, [

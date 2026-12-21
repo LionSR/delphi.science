@@ -1649,7 +1649,7 @@ def persist_updates(
                 )
                 entries_written += cur.rowcount
 
-        # 2. Bulk update open_index.records + open_index.record_ai_models in two roundtrips
+        # 2. Build the record and model updates for one batch.
         cols_sel = "id, record, ai_providers, ai_model_ids" if has_model_ids_col else "id, record, ai_providers, '{}'::text[]"
         rec_rows = c.execute(
             f"SELECT {cols_sel} FROM open_index.records WHERE id = ANY(%s)",
@@ -1698,8 +1698,9 @@ def persist_updates(
             r_recs.append(rec_json)
             r_hashes.append(content_hash)
 
-        if r_ids:
-            with c.cursor() as cur:
+        # Readers must see the old or the new declarations together, including during a resync.
+        with c.transaction(), c.cursor() as cur:
+            if r_ids:
                 if has_model_ids_col:
                     cur.execute(
                         """
@@ -1729,9 +1730,11 @@ def persist_updates(
                     )
                 records_written += cur.rowcount
 
-        if has_rel_table and rel_ids_to_sync:
-            with c.cursor() as cur:
-                cur.execute("DELETE FROM open_index.record_ai_models WHERE record_id = ANY(%s)", [rel_ids_to_sync])
+            if has_rel_table and rel_ids_to_sync:
+                cur.execute(
+                    "DELETE FROM open_index.record_ai_models WHERE record_id = ANY(%s)",
+                    [rel_ids_to_sync],
+                )
                 if rel_rids:
                     cur.execute(
                         """

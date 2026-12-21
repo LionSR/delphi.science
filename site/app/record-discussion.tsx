@@ -8,7 +8,6 @@ import type { PublicName } from '#lib/accounts/people.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { NewInThread, NewMark } from '#lib/feed-view.ts';
 import type { Post } from '#lib/posts/comments.ts';
-import { Markdown } from '#lib/posts/markdown.ts';
 import { date, recordPath, STANCES } from '#lib/view.ts';
 
 export type DiscussionLink = {
@@ -26,7 +25,7 @@ export type DiscussionLink = {
 
 const Stance = ({ stance }: { stance?: string }) => (stance ? <span className={`stance ${stance}`} title={STANCES[stance]}>{stance}</span> : null);
 
-export function RecordDiscussion({
+export async function RecordDiscussion({
 	id,
 	back,
 	owner,
@@ -43,6 +42,8 @@ export function RecordDiscussion({
 	names: Map<string, PublicName>;
 	links: DiscussionLink[];
 }) {
+	// Most records have no posts. Load the server-side Markdown and SVG renderer only for a thread.
+	const Markdown = thread.length ? (await import('#lib/posts/markdown.ts')).Markdown : null;
 	return (
 		<>
 			{links.length > 0 && (
@@ -77,7 +78,7 @@ export function RecordDiscussion({
 				<h2>Comments and reviews</h2>
 				{thread.length === 0 && <p className="count">No comments yet.</p>}
 				<NewInThread ids={fresh} order={thread.map((c) => c.id)} />
-				{thread.map((c) => (
+				{Markdown && thread.map((c) => (
 					<div key={c.id} id={`p${c.id}`} className={c.parent ? 'comment reply' : 'comment'}>
 						<p className="meta">
 							<span><PublicAuthor voter={c.voter} agent={c.agent} who={names.get(c.voter)} /></span>

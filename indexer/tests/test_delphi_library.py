@@ -144,9 +144,13 @@ class TestDelphiLibrary(unittest.TestCase):
         import delphi.core.schema as delphi_schema
         import delphi.core.taxonomy as delphi_taxonomy
         import delphi.db.store as delphi_store
+        import delphi.formal.corpora as delphi_corpora
+        import delphi.formal.curated as delphi_curated
         import delphi.manifests as delphi_manifests
         import delphi.missions as delphi_missions
         import delphi.sources as delphi_sources
+        import formal_corpora
+        import formal_curated
         import missions
         import repo_parsers
         import schema
@@ -163,6 +167,9 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIs(repo_parsers, delphi_manifests)
         self.assertIs(missions, delphi_missions)
         self.assertIs(software_citations, delphi_software)
+        self.assertIs(formal_curated, delphi_curated)
+        self.assertIs(formal_corpora, delphi_corpora)
+        self.assertEqual(delphi_curated.CURATED_MANIFEST, INDEXER / "curated_formalizations.json")
         self.assertEqual(delphi_sources.HERE, INDEXER)
         self.assertEqual(delphi_sources.ROOT, INDEXER.parent)
         self.assertEqual(delphi_sources.CACHE, INDEXER.parent / ".cache")
@@ -179,6 +186,8 @@ class TestDelphiLibrary(unittest.TestCase):
             "import delphi.manifests as DM, delphi.missions as DMI\n"
             "assert DM.parse_lakefile_toml('[[require]]\\nname = \"foo\"\\ngit = \"https://github.com/a/b\"\\n')[0]['name'] == 'foo'\n"
             "assert callable(DMI.parse_mission_manifest)\n"
+            "import delphi.datasets.extract as DDE\n"
+            "assert DDE.canonical_repository('https://doi.org/10.5281/zenodo.22691914') == ('https://zenodo.org/records/22691914', 'zenodo')\n"
         )
         res = subprocess.run(
             [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(INDEXER)!r})\n{probe}"],
@@ -214,6 +223,19 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIs(DM.parse_formalization_yaml_meta, RP.parse_formalization_yaml_meta)
         self.assertIs(DMI.discover_repo_mission, M.discover_repo_mission)
         self.assertIs(DMI.parse_mission_manifest, M.parse_mission_manifest)
+
+        import crossref_authors as CA
+        import data_links as DL
+        import delphi.datasets as DD
+        import delphi.formal as DF
+        import delphi.hygiene as DH
+
+        self.assertIs(DH.parse_crossref_work, CA.parse_crossref_work)
+        self.assertIs(DH.sync_crossref, CA.sync_crossref)
+        self.assertIs(DD.extract_repositories, DL.extract_repositories)
+        self.assertIs(DD.canonical_repository, DL.canonical_repository)
+        self.assertIs(DF.expand_curated_manifest, DF.curated.expand_curated_manifest)
+        self.assertIs(DF.build_formal_paper_report, DF.corpora.build_formal_paper_report)
 
     def test_citation_entry_modules_import_in_any_order_without_cycles(self) -> None:
         for mod_name in ("external_citations", "arxiv_citations", "citations", "repo_citations"):

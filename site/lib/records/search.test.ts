@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
-import { compact, compile, get, parse, search } from './query.ts';
+import { compact, compile, get, parse, parseTimeSpan, search, spanCutoffDate } from './query.ts';
 import { load, type Item } from './load.ts';
 import { agentKeys, createAgentKey, createSession, revokeKey, voterFromKey } from '#lib/accounts/keys.ts';
 import { unvote, vote as actualVote } from './votes.ts';
@@ -24,6 +24,15 @@ describe('query syntax', () => {
 		const { where, params } = compile(`ti:"x'; drop table y; --" OR source:z`);
 		assert.ok(!where.includes('drop'));
 		assert.deepEqual(params, [`x'; drop table y; --`, 'z']);
+	});
+	test('time span parsing and UTC cutoff dates', () => {
+		assert.equal(parseTimeSpan('7d'), '7d');
+		assert.equal(parseTimeSpan('30D'), '30d');
+		assert.equal(parseTimeSpan('all'), '');
+		assert.equal(parseTimeSpan('bogus'), '');
+		assert.equal(spanCutoffDate('', new Date('2026-12-21T00:00:00Z')), null);
+		assert.equal(spanCutoffDate('7d', new Date('2026-12-21T00:00:00Z')), '2026-12-14');
+		assert.equal(spanCutoffDate('30d', new Date('2026-12-21T00:00:00Z')), '2026-11-21');
 	});
 });
 
@@ -75,6 +84,18 @@ describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' },
 				assert.equal('external_citations' in record, false);
 			}
 		}
+	});
+
+	test('publication time span filters starred and cited rankings cleanly', async () => {
+		const cutoff30 = spanCutoffDate('30d')!;
+		const expected30 = items.filter((it) => typeof it.published === 'string' && it.published >= cutoff30).length;
+		const starred30 = await search(db, '', { sort: 'stars', span: '30d', limit: 20 });
+		assert.equal(starred30.total, expected30);
+		assert.ok(starred30.results.every((r) => typeof r.published === 'string' && r.published >= cutoff30));
+		const withQuery = await search(db, 'cat:math', { sort: 'cited', span: '1y', limit: 10 });
+		const cutoff1y = spanCutoffDate('1y')!;
+		assert.ok(withQuery.results.every((r) => typeof r.published === 'string' && r.published >= cutoff1y));
+		await assert.rejects(() => search(db, '', { sort: 'stars', span: '999d' as never }), /unknown span/);
 	});
 
 	test('votes: up or down, an emoji, a note; one per voter; never on your own repo', async () => {

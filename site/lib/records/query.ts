@@ -4,7 +4,7 @@ import stances from './stances.json' with { type: 'json' };
 import type { Db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
-import { truncate } from '#lib/view.ts';
+import { idPath, truncate } from '#lib/view.ts';
 import { AI_RESEARCH_SOURCE_LIST, recordCitationFields } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
@@ -516,7 +516,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 		count: rows.length,
 		results: rows.map((r): Record<string, unknown> => ({
 			...(fields === 'compact' ? compact(r.record) : r.record),
-			links: { self: `/api/v1/records/${r.record.id}` },
+			links: { self: `/api/v1/records/${idPath(r.record.id)}` },
 		})),
 		...pageInfo(start, total, rows.length),
 		took_ms: Math.round((performance.now() - t0) * 10) / 10,

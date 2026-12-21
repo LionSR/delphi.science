@@ -29,12 +29,26 @@ export const tally = (r: Record<string, unknown>) => {
 	return parts.join(' · ');
 };
 
-// Record ids are <prefix>/<suffix>; routes take the two parts as path segments.
-export const idPath = (id: unknown) => String(id).split('/').map(encodeURIComponent).join('/');
+/** Route parameters can contain encoded slashes or Unicode. Decode them once. */
+export function decodeSegment(segment: string): string {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return segment;
+	}
+}
+
+// Older arXiv identifiers (e.g. math/0503014) must fit in the one suffix segment.
+export function idPath(id: unknown): string {
+	const value = String(id);
+	const slash = value.indexOf('/');
+	if (slash < 0) return encodeURIComponent(value);
+	return `${encodeURIComponent(value.slice(0, slash))}/${encodeURIComponent(value.slice(slash + 1))}`;
+}
 export const recordPath = (id: unknown) => `/r/${idPath(id)}`;
 export type IdParams = { params: Promise<{ prefix: string; suffix: string }> };
 /** The record id from a route's prefix and suffix segments. */
-export const joinId = ({ prefix, suffix }: { prefix: string; suffix: string }) => `${decodeURIComponent(prefix)}/${decodeURIComponent(suffix)}`;
+export const joinId = ({ prefix, suffix }: { prefix: string; suffix: string }) => `${decodeSegment(prefix)}/${decodeSegment(suffix)}`;
 export const recordId = async ({ params }: IdParams) => joinId(await params);
 
 const NAMES = prefixes.prefixes as Record<string, { name: string }>;

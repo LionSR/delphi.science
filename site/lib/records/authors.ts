@@ -333,6 +333,25 @@ function matchesAuthorWorkScope(row: Pick<AuthoredWorkRow, 'published' | 'family
 		&& (!scope.field || row.subject === scope.field);
 }
 
+function matchesAuthorWorkKind(isAiWork: boolean, isAiGenerated: boolean, workScope: AuthorWorkScope): boolean {
+	return !workScope || (workScope === 'non-arxiv' && isAiWork) || (workScope === 'ai-generated' && isAiGenerated);
+}
+
+function authorScopeOptions(rows: Pick<AuthoredWorkRow, 'published' | 'family' | 'family_title' | 'subject'>[]) {
+	const releaseOptions = [...new Set(rows.map((row) => row.published?.slice(0, 7) ?? '').filter(Boolean))]
+		.sort((a, b) => b.localeCompare(a))
+		.map((value) => ({ value, label: value }));
+	const familyByKey = new Map<string, string>();
+	for (const row of rows) {
+		if (row.family && !familyByKey.has(row.family)) familyByKey.set(row.family, row.family_title || `Family ${row.family}`);
+	}
+	const familyOptions = [...familyByKey].map(([value, label]) => ({ value, label }));
+	const fieldOptions = [...new Set(rows.map((row) => row.subject).filter(Boolean))]
+		.sort()
+		.map((value) => ({ value, label: value }));
+	return { releaseOptions, familyOptions, fieldOptions };
+}
+
 /** Loads a unified Google-Scholar-style profile for any person, organization, or software agent, plus its citing sources and per-scope citation counts. */
 export async function authorProfileWithSources(
 	d: Db,
@@ -591,7 +610,7 @@ export async function authorProfileWithSources(
 	const scopeCounts: AuthorScopeCounts = { all: 0, nonArxiv: 0, aiGenerated: 0 };
 	const inScope = new Set<string>();
 	for (const row of workRows) {
-		if (!workScope || (workScope === 'non-arxiv' && row.is_ai_work) || (workScope === 'ai-generated' && row.is_ai_generated)) inScope.add(row.work_id);
+		if (matchesAuthorWorkKind(row.is_ai_work, row.is_ai_generated, workScope)) inScope.add(row.work_id);
 		if (!matchesAuthorWorkScope(row, scope)) continue;
 		const c = citesByWork.get(row.work_id) ?? 0;
 		scopeCounts.all += c;
@@ -602,17 +621,7 @@ export async function authorProfileWithSources(
 	const allCitingSources: Record<string, number> = {};
 	for (const row of citationRows) if (inScope.has(row.id)) addCount(allCitingSources, row.citing_source, Number(row.n));
 
-	const releaseOptions = [...new Set(workRows.map((row) => row.published?.slice(0, 7) ?? '').filter(Boolean))]
-		.sort((a, b) => b.localeCompare(a))
-		.map((value) => ({ value, label: value }));
-	const familyByKey = new Map<string, string>();
-	for (const row of workRows) {
-		if (row.family && !familyByKey.has(row.family)) familyByKey.set(row.family, row.family_title || `Family ${row.family}`);
-	}
-	const familyOptions = [...familyByKey].map(([value, label]) => ({ value, label }));
-	const fieldOptions = [...new Set(workRows.map((row) => row.subject).filter(Boolean))]
-		.sort()
-		.map((value) => ({ value, label: value }));
+	const { releaseOptions, familyOptions, fieldOptions } = authorScopeOptions(workRows);
 
 	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[]; isAiWork: boolean; isAiGenerated: boolean; memberSources: string[] };
 	const worksById = new Map<string, WorkBucket>();

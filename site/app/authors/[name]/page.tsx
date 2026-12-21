@@ -8,7 +8,7 @@ import { publicAuthorProfile, publicAuthorProfileWithSources } from '#lib/record
 import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { decodeSegment, recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
-import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
+import { AuthorBreadcrumbs, groupWorksByFamily, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from '../scope-labels.ts';
 import { CitationChart } from '../citation-chart.tsx';
 import { count } from '../../activity/format.ts';
@@ -63,19 +63,7 @@ export default async function Author({ params, searchParams }: Context) {
 	if (bundle.profile.key !== key) permanentRedirect(authorPath(bundle.profile.key, citingSource, works));
 	const { profile, allCitingSources, monthlyBySource, scopeCounts } = bundle;
 	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, one(query.sort), pageParam(one(query.page)));
-	const hasFamilies = shown.some((work) => Boolean(work.family));
-	const publicationGroups: { key: string; label: string; works: typeof shown }[] = [];
-	if (hasFamilies) {
-		for (const work of shown) {
-			const groupKey = work.family || 'independent';
-			let group = publicationGroups.find((item) => item.key === groupKey);
-			if (!group) {
-				group = { key: groupKey, label: work.familyTitle || (work.family ? `Family ${work.family}` : 'Independent results'), works: [] };
-				publicationGroups.push(group);
-			}
-			group.works.push(work);
-		}
-	}
+	const publicationGroups = groupWorksByFamily(shown);
 	const activeTag = citingSource ? source(citingSource) : null;
 	const registries = Object.entries(allCitingSources)
 		.sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
@@ -228,7 +216,7 @@ export default async function Author({ params, searchParams }: Context) {
 					/>
 				</div>
 				{shown.length ? (
-					hasFamilies ? (
+					publicationGroups.length > 0 ? (
 						<div className="publication-groups">
 							{publicationGroups.map((group, groupIndex) => (
 								<section key={group.key} className="publication-family" aria-label={group.label}>

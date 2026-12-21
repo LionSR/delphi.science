@@ -1,4 +1,4 @@
-// Versioned card chips and 3-state record acknowledgement panels for AI labs & models.
+// Versioned card chips and 3-state record AI declaration panels for AI labs & models.
 import {
 	cleanAiModels,
 	providerInfo,
@@ -82,7 +82,7 @@ export function ModelLogoBadges({
 	if (disclosure === 'explicit_none' && !providers.length) {
 		const quotePreview = ack?.quote ? ` · “${ack.quote.slice(0, 180)}${ack.quote.length > 180 ? '…' : ''}”` : '';
 		return (
-			<span className="model-logos" aria-label="AI disclosure: no AI declared">
+			<span className="model-logos" aria-label="AI declaration: no AI declared">
 				<a
 					href="/?q=is%3Ano-ai-declared"
 					className="model-chip model-chip-no-ai has-version"
@@ -98,14 +98,14 @@ export function ModelLogoBadges({
 	if (!providers.length) {
 		if (disclosure !== 'declared') return null;
 		return (
-			<span className="model-logos" aria-label="AI disclosure: AI assistance declared">
+			<span className="model-logos" aria-label="AI declaration: AI assistance declared">
 				<a
 					href="/?q=is%3Aai-declared"
 					className="model-chip model-chip-other has-version"
-					title="Author disclosed AI assistance"
+					title="Author declared AI assistance"
 				>
 					<ProviderLogo provider="other" size={12} />
-					<span className="model-chip-label">AI disclosed</span>
+					<span className="model-chip-label">AI declared</span>
 				</a>
 			</span>
 		);
@@ -118,13 +118,13 @@ export function ModelLogoBadges({
 	return (
 		<span
 			className="model-logos"
-			aria-label={`AI models: ${providers.map((p) => bestVersionByProvider.get(p)?.label ?? (p === 'other' ? 'AI disclosed' : providerInfo(p).short)).join(', ')}`}
+			aria-label={`AI models: ${providers.map((p) => bestVersionByProvider.get(p)?.label ?? (p === 'other' ? 'AI declared' : providerInfo(p).short)).join(', ')}`}
 		>
 			{shown.map((prov) => {
 				const info = providerInfo(prov);
 				const best = showVersions ? bestVersionByProvider.get(prov) : undefined;
-				const labelText = best ? cardVersionText(best) : prov === 'other' ? 'AI disclosed' : showNames ? info.short : '';
-				const name = best?.label ?? (prov === 'other' ? 'AI disclosed' : info.name);
+				const labelText = best ? cardVersionText(best) : prov === 'other' ? 'AI declared' : showNames ? info.short : '';
+				const name = best?.label ?? (prov === 'other' ? 'AI declared' : info.name);
 				const accessibleName = labelText && !name.includes(labelText) ? `${labelText} (${name})` : name;
 				const queryToken = best ? `model:${best.id}` : prov === 'other' ? 'is:ai-declared' : `model:${prov}`;
 				const detail = allNames.length ? ` · ${allNames.slice(0, 5).join(', ')}` : '';
@@ -132,7 +132,7 @@ export function ModelLogoBadges({
 				const title = best
 					? `${best.label} (${info.name})${detail}${hint}`
 					: prov === 'other'
-						? `AI assistance disclosed${hint}`
+						? `AI assistance declared${hint}`
 						: `${info.name}${detail}${hint}`;
 				return (
 					<a
@@ -165,7 +165,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 	if (disclosure === 'none_found' && !providers.length) {
 		return (
 			<p id="ai-disclosure" className="meta ai-disclosure-note">
-				<span>AI disclosure</span>
+				<span>AI declaration</span>
 				<span>None found in checked full text</span>
 				<a href="/?q=is%3Ano-ai-disclosure">Browse checked papers</a>
 			</p>
@@ -174,9 +174,9 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 
 	if (disclosure === 'explicit_none' && !providers.length) {
 		return (
-			<section id="ai-disclosure" className="ai-ack-box ai-ack-none" aria-label="AI disclosure: no AI declared">
+			<section id="ai-disclosure" className="ai-ack-box ai-ack-none" aria-label="AI declaration: no AI declared">
 				<div className="ai-ack-head">
-					<span className="ai-ack-kicker">AI disclosure</span>
+					<span className="ai-ack-kicker">AI declaration</span>
 					<span className="ai-ack-links">
 						<a href="/?q=is%3Ano-ai-declared">All no-AI declarations</a> · <a href="/models">AI models</a>
 					</span>
@@ -202,9 +202,9 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 			: [];
 
 	return (
-		<section id="ai-disclosure" className="ai-ack-box" aria-label="AI models and acknowledgement">
+		<section id="ai-disclosure" className="ai-ack-box" aria-label="AI declaration">
 			<div className="ai-ack-head">
-				<span className="ai-ack-kicker">AI models and acknowledgement</span>
+				<span className="ai-ack-kicker">AI declaration</span>
 				<span className="ai-ack-links">
 					<a href="/models">All models</a>
 				</span>

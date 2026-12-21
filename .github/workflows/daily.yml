@@ -215,10 +215,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-indexer
-      - name: Crawl non-arXiv AI acknowledgements
+      - name: Crawl non-arXiv AI declarations
         continue-on-error: true
         run: python3 indexer/ai_acknowledgements.py crawl-non-arxiv --days 14 --skip-checked --fetch-readmes --workers 6
-      - name: Crawl recent arXiv AI acknowledgements
+      - name: Crawl recent arXiv AI declarations
         continue-on-error: true
         run: python3 indexer/ai_acknowledgements.py crawl-arxiv --days 14 --workers 6 --skip-existing
 

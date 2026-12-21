@@ -6,7 +6,7 @@ Core logic lives in `indexer/ai_ack/`:
   - `ai_ack.catalog`    — `llm-zoo` catalog loading, compiled alias regex tiers, model normalization
   - `ai_ack.extract`    — HTML/LaTeX/Markdown/PDF parsing & 3-state AI disclosure classifier
   - `ai_ack.registries` — per-registry extractors (Hexagon, aiXiv.online, Palomar, GitHub, Zenodo, OpenAI Math, Anthropic Science, Cogentic, Lean, APP, Yang–Mills)
-  - `ai_ack.arxiv`      — INSPIRE-HEP / OpenAlex / arXiv comment discovery and paper inspection
+  - `ai_ack.arxiv`      — INSPIRE-HEP / arXiv comment / local cohort discovery and paper inspection
   - `ai_ack.persist`    — transactional bulk Postgres `unnest()` persistence
 
 Usage:
@@ -36,17 +36,16 @@ from ai_ack.arxiv import (
     INSPIRE_ACK_QUERIES,
     INSPIRE_NO_AI_QUERIES,
     LOCAL_ARXIV_ABSTRACT_RE,
-    OPENALEX_ACK_QUERIES,
-    OPENALEX_NO_AI_QUERIES,
     PARSER_VERSION,
     build_arxiv_result as _build_arxiv_result,
     date_windows as _date_windows,
     discover_arxiv_comment_candidates,
+    discover_cohort_arxiv_candidates,
     discover_inspire_arxiv_candidates,
     discover_local_arxiv_candidates,
-    discover_openalex_arxiv_candidates,
     extract_arxiv_comment_disclosure as _extract_arxiv_comment_disclosure,
     fetch_arxiv_html as _fetch_arxiv_html,
+    fetch_arxiv_pdf as _fetch_arxiv_pdf,
     fetch_arxiv_tex as _fetch_arxiv_tex,
     filter_candidates_by_date as _filter_candidates_by_date,
     inspect_arxiv_paper,
@@ -177,35 +176,60 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
         """ + (f" LIMIT {int(args.limit)}" if args.limit else ""),
         params,
     ).fetchall()
-    print(f"Scanning {len(rows)} non-arXiv records across {sources}...", flush=True)
+    workers = max(1, int(getattr(args, "workers", 1) or 1))
+    print(f"Scanning {len(rows)} non-arXiv records across {sources} (workers={workers})...", flush=True)
 
     updates: dict[str, dict[str, Any]] = {}
+    pending_flush: dict[str, dict[str, Any]] = {}
     by_source: dict[str, int] = {}
     by_state: dict[str, int] = {}
     by_provider: dict[str, int] = {}
     by_model: dict[str, int] = {}
+    done = total_ew = total_rw = total_mw = 0
+    allow_net = not args.offline
+    fetch_rm = bool(getattr(args, "fetch_readmes", False))
 
-    for rid, src, rec in rows:
+    def _work_one(row: tuple[Any, Any, Any]) -> tuple[str, str, dict[str, Any] | None]:
+        rid, src, rec = row
         if not isinstance(rec, dict):
-            continue
-        payload = extract_for_non_arxiv_record(
+            return str(rid), str(src), None
+        return str(rid), str(src), extract_for_non_arxiv_record(
             {**rec, "id": rid, "source": src},
             hex_cache=hex_cache,
             pal_cache=pal_cache,
-            allow_network=not args.offline,
-            fetch_readmes=bool(getattr(args, "fetch_readmes", False)),
+            allow_network=allow_net,
+            fetch_readmes=fetch_rm,
         )
-        if not payload:
-            continue
-        updates[rid] = payload
-        state = _effective_disclosure(payload)
-        by_state[state] = by_state.get(state, 0) + 1
-        if state == "declared":
-            by_source[src] = by_source.get(src, 0) + 1
-        for p in payload.get("ai_providers") or []:
-            by_provider[p] = by_provider.get(p, 0) + 1
-        for mid in payload.get("ai_model_ids") or []:
-            by_model[mid] = by_model.get(mid, 0) + 1
+
+    def _record_result(rid: str, src: str, payload: dict[str, Any] | None) -> None:
+        nonlocal done, total_ew, total_rw, total_mw
+        done += 1
+        if payload:
+            updates[rid] = payload
+            pending_flush[rid] = payload
+            state = _effective_disclosure(payload)
+            by_state[state] = by_state.get(state, 0) + 1
+            if state == "declared":
+                by_source[src] = by_source.get(src, 0) + 1
+            for p in payload.get("ai_providers") or []:
+                by_provider[p] = by_provider.get(p, 0) + 1
+            for mid in payload.get("ai_model_ids") or []:
+                by_model[mid] = by_model.get(mid, 0) + 1
+        if not args.dry_run and len(pending_flush) >= 200:
+            ew, rw, mw = persist_updates(pending_flush, prefer_new_ack=args.refresh, replace_models=True)
+            total_ew, total_rw, total_mw = total_ew + ew, total_rw + rw, total_mw + mw
+            pending_flush.clear()
+            print(f"  [checkpoint] scanned {done}/{len(rows)}, states={by_state}, persisted_records={total_rw}, model_rows={total_mw}", flush=True)
+        elif done % 250 == 0 or done == len(rows):
+            print(f"  scanned {done}/{len(rows)} -> states={by_state}", flush=True)
+
+    if workers > 1 and len(rows) > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for fut in as_completed([pool.submit(_work_one, row) for row in rows]):
+                _record_result(*fut.result())
+    else:
+        for row in rows:
+            _record_result(*_work_one(row))
 
     print(f"\nClassified {len(updates)} / {len(rows)} non-arXiv records:")
     print("  by disclosure:", dict(sorted(by_state.items(), key=lambda kv: -kv[1])))
@@ -217,8 +241,10 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
         print("(dry-run: no DB writes)")
         return 0
 
-    ew, rw, mw = persist_updates(updates, prefer_new_ack=args.refresh, replace_models=True)
-    print(f"Persisted: entries={ew}, records={rw}, record_ai_models={mw}")
+    if pending_flush:
+        ew, rw, mw = persist_updates(pending_flush, prefer_new_ack=args.refresh, replace_models=True)
+        total_ew, total_rw, total_mw = total_ew + ew, total_rw + rw, total_mw + mw
+    print(f"Persisted: entries={total_ew}, records={total_rw}, record_ai_models={total_mw}")
     return 0
 
 
@@ -330,17 +356,32 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
 
     candidates: dict[str, set[str]] = {}
     arxiv_comments: dict[str, str] = {}
+    cohort = getattr(args, "cohort", "") or ""
+    division = getattr(args, "division", "") or ""
     if args.arxiv:
         for raw in args.arxiv.split(","):
             if aid := _strip_ver(raw):
                 candidates[aid] = {"cli"}
+    elif cohort:
+        until = args.until
+        span_note = f"{since}..{until}" if until else f"since {since}"
+        print(f"Stage 1: Local cohort discovery (cohort={cohort}, division={division or 'all'}, {span_note})...", flush=True)
+        coh = discover_cohort_arxiv_candidates(
+            cohort,
+            since=since,
+            until=until,
+            division=division,
+            skip_existing=bool(args.skip_existing and not args.refresh),
+        )
+        for aid, via in coh.items():
+            candidates.setdefault(aid, set()).update(via)
+        print(f"  Cohort candidates in index: {len(coh)}", flush=True)
     else:
         mode, until = args.mode, args.until
         span_note = f"{since}..{until}" if until else f"since {since}"
         print(f"Stage 1a: INSPIRE-HEP fulltext candidate discovery ({span_note}, mode={mode})...", flush=True)
         for label, discovered in (
             ("INSPIRE", discover_inspire_arxiv_candidates(indexed_ids, since=since, until=until, max_pages=args.max_pages, refresh=args.refresh, mode=mode)),
-            ("OpenAlex", discover_openalex_arxiv_candidates(indexed_ids, since=since, until=until, max_pages=args.max_pages, refresh=args.refresh, mode=mode)),
             ("arXiv comments", discover_arxiv_comment_candidates(indexed_ids, since=since, until=until, refresh=args.refresh, mode=mode, comments_out=arxiv_comments)),
         ):
             for aid, via in discovered.items():
@@ -348,6 +389,9 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
             if discovered or label == "INSPIRE":
                 extra = f" (with comment text: {len(arxiv_comments)})" if label == "arXiv comments" else ""
                 print(f"  {label} candidates in index: {len(discovered)}{extra}", flush=True)
+
+        # Reset idle Postgres connection after long Stage 1 HTTP discovery before querying local tables.
+        store.reset()
 
         if mode in ("all", "positive"):
             loc = discover_local_arxiv_candidates(since=since, until=until)
@@ -364,6 +408,14 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
                         cached_aids += 1
                 if cached_aids:
                     print(f"  Cached arXiv citation HTML candidates: {cached_aids}", flush=True)
+
+        if division:
+            div_rows = store.conn().execute(
+                "SELECT id FROM open_index.records WHERE source = 'arxiv' AND NOT gone AND division = %s",
+                [division],
+            ).fetchall()
+            div_ids = {rid.split("/", 1)[1] for (rid,) in div_rows if "/" in rid}
+            candidates = {aid: via for aid, via in candidates.items() if aid in div_ids}
 
     cand_keys = (
         list(candidates.keys())
@@ -473,6 +525,7 @@ def main(argv: list[str] | None = None) -> int:
     p1.add_argument("--sources", default="")
     p1.add_argument("--days", type=int, default=0, help="Only scan records added or updated within the last N days.")
     p1.add_argument("--limit", type=int, default=0)
+    p1.add_argument("--workers", type=int, default=6, help="Concurrent worker threads for network fetches.")
     p1.add_argument("--skip-checked", action="store_true", help="Skip records that already have an ai_disclosure state.")
     p1.add_argument("--fetch-readmes", action="store_true", help="Fetch uncached GitHub READMEs for palomar/github/aixiv-online records.")
     p1.add_argument("--offline", action="store_true")
@@ -484,6 +537,8 @@ def main(argv: list[str] | None = None) -> int:
     p2.add_argument("--until", default="", help="Optional exclusive upper date bound YYYY-MM-DD.")
     p2.add_argument("--days", type=int, default=0)
     p2.add_argument("--arxiv", default="")
+    p2.add_argument("--cohort", choices=("", "formalized", "discussed", "ai-authors"), default="", help="Optional local high-signal cohort instead of external search.")
+    p2.add_argument("--division", default="", help="Optional arXiv division filter (e.g. math, physics, cs).")
     p2.add_argument("--mode", choices=("all", "positive", "no-ai"), default="all")
     p2.add_argument("--max-pages", type=int, default=8)
     p2.add_argument("--workers", type=int, default=8)

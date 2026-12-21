@@ -836,5 +836,146 @@ class TestRound2RecallImprovements(unittest.TestCase):
         self.assertIn("claude-opus-5.5", r_aixiv["ai_model_ids"])
 
 
+class TestRound3RecallAndBisection(unittest.TestCase):
+    def test_framed_ltx_p_box_and_sentence_final_gpt_56_aliases(self) -> None:
+        page_box = """
+        <html><body>
+        <h1>Main Paper</h1>
+        <p>Intro text.</p>
+        <div class="ltx_framed ltx_framed_rectangle">
+          <span class="ltx_para"><span class="ltx_p"><span class="ltx_text ltx_font_bold">AI Disclosure</span>: We used ChatGPT using GPT-5.6 Sol Pro and Codex at ultra reasoning effort to assist with proofs.</span></span>
+        </div>
+        </body></html>
+        """
+        r_box = AA.extract_disclosure_from_sections(AA.html_to_sections(page_box))
+        self.assertIsNotNone(r_box)
+        assert r_box is not None
+        self.assertEqual(r_box["ai_disclosure"], "declared")
+        self.assertEqual(r_box["ai_providers"], ["openai"])
+        self.assertIn("gpt-5.6-sol", r_box["ai_model_ids"])
+        self.assertIn("codex", r_box["ai_model_ids"])
+
+        for heading, text in (
+            ("Proof of Theorem 1.5.", "ChatGPT 5.6 assisted in the preparation of this manuscript, including producing spectral certificates."),
+            ("Acknowledgments", "The construction was developed with the assistance of GPT-5.6."),
+            ("5. Acknowledgements", "We acknowledge useful conversations with GPT-5.6."),
+            ("Acknowledgements", "We verified Lemma 2 using Claude Opus 4.6."),
+        ):
+            with self.subTest(text=text[:40]):
+                r = AA.extract_disclosure_from_sections([(heading, text)])
+                self.assertIsNotNone(r)
+                assert r is not None
+                self.assertEqual(r["ai_disclosure"], "declared")
+
+    def test_lab_only_disclosures_and_aug_headings(self) -> None:
+        r1 = AA.extract_disclosure_from_sections([
+            ("Use of Artificial Intelligence", "The authors used OpenAI to assist with language editing and LaTeX formatting.")
+        ])
+        self.assertIsNotNone(r1)
+        assert r1 is not None
+        self.assertEqual(r1["ai_disclosure"], "declared")
+        self.assertEqual(r1["ai_providers"], ["openai"])
+
+        r2 = AA.extract_disclosure_from_sections([
+            ("Acknowledgments", "During the writing stage of this work, we made use of large language models from OpenAI and Anthropic.")
+        ])
+        self.assertIsNotNone(r2)
+        assert r2 is not None
+        self.assertEqual(r2["ai_disclosure"], "declared")
+        self.assertEqual(r2["ai_providers"], ["openai", "anthropic"])
+
+        r3 = AA.extract_disclosure_from_sections(AA.html_to_sections("""
+            <html><body><h2>End</h2>
+            <p><span class="ltx_font_italic">Tool Disclosure &amp; Code Availability.</span> The authors made use of Mathematica 14.3 and ChatGPT 5.6 Sol for symbolic analysis.</p>
+            </body></html>
+        """))
+        self.assertIsNotNone(r3)
+        assert r3 is not None
+        self.assertEqual(r3["ai_disclosure"], "declared")
+        self.assertIn("gpt-5.6-sol", r3["ai_model_ids"])
+
+        r4 = AA.extract_disclosure_from_sections([
+            ("VII Acknowledgement of AI-Generated Content", "Portions of this manuscript were prepared with the assistance of large language model (LLM) tools.")
+        ])
+        self.assertIsNotNone(r4)
+        assert r4 is not None
+        self.assertEqual(r4["ai_disclosure"], "declared")
+        self.assertEqual(r4["ai_providers"], ["other"])
+
+        r5 = AA.extract_disclosure_from_sections([
+            ("AI use statement", "Generative AI tools were used as research assistants in developing and checking proof arguments.")
+        ])
+        self.assertIsNotNone(r5)
+        assert r5 is not None
+        self.assertEqual(r5["ai_disclosure"], "declared")
+        self.assertEqual(r5["ai_providers"], ["other"])
+
+        r_fund = AA.extract_disclosure_from_sections([
+            ("Acknowledgements", "This research was supported in part by an OpenAI grant and a Google Research Scholar Award.")
+        ])
+        self.assertIsNotNone(r_fund)
+        assert r_fund is not None
+        self.assertEqual(r_fund["ai_disclosure"], "none_found")
+
+    def test_inspire_bisects_when_window_exceeds_page_cap(self) -> None:
+        import ai_ack.arxiv as AA_ARXIV
+
+        calls: list[str] = []
+
+        def fake_cached_json(url: str, *_args, **_kwargs):
+            calls.append(url)
+            if "2026-10-01" in url and "2026-10-05" in url:
+                return {"hits": {"total": 350, "hits": []}}
+            if "2026-10-01" in url and "2026-10-03" in url:
+                return {"hits": {"total": 1, "hits": [{"metadata": {"arxiv_eprints": [{"value": "2610.00001"}]}}]}}
+            if "2026-10-03" in url and "2026-10-05" in url:
+                return {"hits": {"total": 1, "hits": [{"metadata": {"arxiv_eprints": [{"value": "2610.00002"}]}}]}}
+            return {"hits": {"total": 0, "hits": []}}
+
+        with (
+            mock.patch.object(AA_ARXIV, "INSPIRE_ACK_QUERIES", ('ft "claude"',)),
+            mock.patch.object(AA_ARXIV.CC, "cached_json", side_effect=fake_cached_json),
+            mock.patch.object(AA_ARXIV.time, "sleep", lambda _s: None),
+        ):
+            found = AA.discover_inspire_arxiv_candidates(
+                {"2610.00001", "2610.00002"},
+                since="2026-10-01",
+                until="2026-10-05",
+                max_pages=2,
+                mode="positive",
+            )
+        self.assertEqual(sorted(found.keys()), ["2610.00001", "2610.00002"])
+        self.assertEqual(len(calls), 3)
+
+    def test_inspect_arxiv_falls_back_to_pdf_when_eprint_is_pdf(self) -> None:
+        import ai_ack.arxiv as AA_ARXIV
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_root = Path(tmp)
+            with (
+                mock.patch.object(AA, "_CACHE_OVERRIDE", cache_root),
+                mock.patch.object(AA_ARXIV, "fetch_arxiv_html", return_value=(None, "https://arxiv.org/html/2601.99999")),
+                mock.patch.object(AA_ARXIV, "fetch_arxiv_tex", return_value=(None, "https://arxiv.org/e-print/2601.99999", b"%PDF-1.7 fake")),
+                mock.patch.object(
+                    AA_ARXIV,
+                    "extract_pdf_ack",
+                    return_value={
+                        "ai_disclosure": "declared",
+                        "ai_providers": ["anthropic"],
+                        "ai_model_ids": ["claude-opus-4.6"],
+                        "ai_models": ["Claude Opus 4.6"],
+                        "quote": "We used Claude Opus 4.6.",
+                        "section": "Acknowledgements",
+                    },
+                ) as mock_pdf,
+            ):
+                res = AA.inspect_arxiv_paper("2601.99999", subject="math.CO", offline=True)
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_acknowledgement"]["source"], "arxiv_pdf")
+        mock_pdf.assert_called_once_with(b"%PDF-1.7 fake", is_ml_paper=False)
+
+
 if __name__ == "__main__":
     unittest.main()

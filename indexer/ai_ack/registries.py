@@ -569,27 +569,35 @@ def _extract_repo_record(
     )
 
 
-def _extract_zenodo(rec: dict[str, Any], key: str, *, today: str) -> dict[str, Any] | None:
+def _extract_zenodo(rec: dict[str, Any], key: str, *, allow_network: bool, today: str) -> dict[str, Any] | None:
     texts: list[tuple[str, str]] = []
     if rec.get("summary"):
         texts.append(("Description", str(rec["summary"])))
     zurl = f"https://zenodo.org/api/records/{key}"
     zcached = cache_root() / "zenodo" / hashlib.sha256(zurl.encode("utf-8")).hexdigest()[:24]
-    pdf_urls: list[str] = []
+    zdata: dict[str, Any] | None = None
     if zcached.exists():
         try:
-            zdata = json.loads(zcached.read_bytes())
-            meta = zdata.get("metadata") or {}
-            if meta.get("description"):
-                texts.append(("Zenodo description", S.clean(meta["description"])))
-            if meta.get("notes"):
-                texts.append(("Acknowledgements", S.clean(meta["notes"])))
-            for f in zdata.get("files") or []:
-                link = (f.get("links") or {}).get("self") or ""
-                if link and str(f.get("key") or "").lower().endswith(".pdf"):
-                    pdf_urls.append(link)
+            raw_z = zcached.read_bytes()
+            if raw_z != b"__404__":
+                zdata = json.loads(raw_z)
         except Exception:
-            pass
+            zdata = None
+    elif allow_network:
+        fetched = CC.cached_json(zurl, "zenodo-api", timeout=15, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+        if isinstance(fetched, dict):
+            zdata = fetched
+    pdf_urls: list[str] = []
+    if isinstance(zdata, dict):
+        meta = zdata.get("metadata") or {}
+        if meta.get("description"):
+            texts.append(("Zenodo description", S.clean(meta["description"])))
+        if meta.get("notes"):
+            texts.append(("Acknowledgements", S.clean(meta["notes"])))
+        for f in zdata.get("files") or []:
+            link = (f.get("links") or {}).get("self") or ""
+            if link and str(f.get("key") or "").lower().endswith(".pdf"):
+                pdf_urls.append(link)
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
     src_kind = "metadata"
@@ -660,5 +668,5 @@ def extract_for_non_arxiv_record(
     if src in ("lean", "github", "app"):
         return _extract_repo_record(rec, src, allow_network=allow_network, fetch_readmes=fetch_readmes, today=today)
     if src == "zenodo":
-        return _extract_zenodo(rec, key, today=today)
+        return _extract_zenodo(rec, key, allow_network=allow_network, today=today)
     return None

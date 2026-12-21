@@ -76,11 +76,11 @@ FAST_MODEL_PREFILTER_RE = re.compile(
 )
 
 AI_CONTEXT_RE = re.compile(
-    r"\b(?:ai|a\.i\.|artificial\s+intelligence|llms?|large\s+language\s+models?|language\s+models?|"
+    r"\b(?:ai|a\.i\.|artificial\s+intelligence|llms?|large[- ]language[- ]models?|language\s+models?|"
     r"generative[- ]ai|ai[- ]assisted|ai[- ]generated|ai[- ]based\s+tools?|chatbot|coding\s+agent|ai\s+assistant|writing\s+assistant|"
     r"openai|anthropic|deepmind|chatgpt|gpt[- ]?[456]|codex|claude\s*[\(\s]+(?:opus|sonnet|haiku|fable|mythos|code|anthropic|\d)|"
     r"gemini\s+[234]|deepseek|grok|kimi|qwen|glm|minimax|lean\s*4?|formaliz\w*|proofread\w*|draft\w*|manuscript|typeset\w*|"
-    r"code\s+generation|codebase|code\s+debugging|language\s+(?:editing|polishing|refinement)|copy-?editing|"
+    r"code\s+generation|codebase|code\s+debugging|language\s+(?:editing|polishing|refinement|revision)|copy-?editing|"
     r"shorten(?:ing)?\s+the\s+proof|assist(?:ed|ing|ance)?\s+(?:in|with)\s+(?:the\s+)?(?:proof|writing|editing|coding|drafting|formatting)|"
     r"acknowledge(?:s|d|ing)?\s+(?:the\s+)?use\s+of\s+(?:claude|gemini|codex|grok|kimi|qwen|mistral|copilot))\b",
     re.I,
@@ -141,7 +141,7 @@ def alias_to_pattern(alias: str) -> str:
             parts.append(re.escape(tok))
     body = r"[- ]+".join(parts)
     if re.search(r"\d$", alias):
-        return rf"(?<![A-Za-z0-9]){body}(?![0-9.])"
+        return rf"(?<![A-Za-z0-9]){body}(?![0-9]|\.\d)"
     return rf"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])"
 
 
@@ -249,6 +249,9 @@ def _init_catalog_matchers() -> None:
         (re.compile(r"\bOpenAI(?:'s|’s)?\s+(?:language\s+models?|models?|LLMs?|AI\s+(?:models?|assistants?|systems?)|reasoning\s+models?)\b", re.I), "openai-internal", "always"),
         (re.compile(r"\bAnthropic(?:'s|’s)?\s+(?:Claude|language\s+models?|models?|LLMs?|AI\s+(?:models?|assistants?))\b", re.I), "claude", "always"),
         (re.compile(r"\bGoogle(?:'s|’s)?\s+(?:Gemini|DeepMind(?:'s)?\s+(?:Gemini|AlphaProof|AlphaEvolve|AI))\b", re.I), "gemini", "always"),
+        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:from|by|of)|(?:used|utilized|employed|consulted|made\s+use\s+of)\s+(?:the\s+)?)\s*OpenAI\b|\bOpenAI\s+(?:and\s+Anthropic|to\s+assist|for\s+(?:language|editing|writing|coding|proof))", re.I), "openai-internal", "ai"),
+        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:from|by|of)(?:\s+OpenAI\s+and)?|(?:used|utilized|employed|consulted|made\s+use\s+of)\s+(?:OpenAI\s+and\s+)?)\s*Anthropic\b|\bAnthropic\s+(?:to\s+assist|for\s+(?:language|editing|writing|coding|proof))", re.I), "claude", "ai"),
+        (re.compile(r"\b(?:(?:models?|tools?|llms?|assistants?|systems?)\s+(?:from|by|of)|(?:used|utilized|employed|consulted|made\s+use\s+of))\s+(?:Google\s+)?DeepMind\b", re.I), "gemini", "ai"),
     ])
 
     decl_entries.sort()
@@ -423,7 +426,9 @@ def match_free_text_models(text: str, *, force_ai_ctx: bool = False) -> tuple[li
         if BARE_GEMINI_RE.search(work):
             found_ids.append("gemini")
 
-    for pat, mid, _ in FREE_SPECIAL_GENERIC:
+    for pat, mid, req in FREE_SPECIAL_GENERIC:
+        if req == "ai" and not has_ai_ctx:
+            continue
         if pat.search(work):
             found_ids.append(mid)
 

@@ -7,6 +7,7 @@ import json
 import sys
 from typing import Any
 
+import psycopg
 import store
 
 from .cache import DISCLOSURE_RANK, effective_disclosure
@@ -217,89 +218,108 @@ def persist_updates(
     if not updates:
         return 0, 0, 0
     ids = sorted(updates.keys())
-    c = store.conn()
-    has_model_ids_col = store.has_column(c, "records", "ai_model_ids")
-    has_disclosure_col = store.has_column(c, "records", "ai_disclosure")
-    has_rel_table = bool(c.execute(
-        "SELECT 1 FROM information_schema.tables WHERE table_schema = 'open_index' AND table_name = 'record_ai_models'"
-    ).fetchone())
+    for attempt in range(2):
+        try:
+            c = store.conn()
+            has_model_ids_col = store.has_column(c, "records", "ai_model_ids")
+            has_disclosure_col = store.has_column(c, "records", "ai_disclosure")
+            has_rel_table = bool(c.execute(
+                "SELECT 1 FROM information_schema.tables WHERE table_schema = 'open_index' AND table_name = 'record_ai_models'"
+            ).fetchone())
+            break
+        except psycopg.OperationalError:
+            store.reset()
+            if attempt == 1:
+                raise
 
     entries_written = records_written = model_rows_written = 0
 
     for start in range(0, len(ids), batch_size):
         batch_ids = ids[start : start + batch_size]
-        e_ids, e_vers, e_jsons = _prepare_entry_batch(
-            c, batch_ids, updates, prefer_new_ack=prefer_new_ack, replace_models=replace_models
-        )
-        r_cols, rel_ids_to_sync, rel_cols = _prepare_record_batch(
-            c,
-            batch_ids,
-            updates,
-            has_model_ids_col=has_model_ids_col,
-            has_disclosure_col=has_disclosure_col,
-            has_rel_table=has_rel_table,
-            prefer_new_ack=prefer_new_ack,
-            replace_models=replace_models,
-        )
-        r_ids, r_provs_json, r_mids_json, r_discls, r_recs, r_hashes = r_cols
-
-        with c.transaction(), c.cursor() as cur:
-            if e_ids:
-                cur.execute(
-                    """
-                    UPDATE open_index.entries AS e
-                    SET entry = u.entry::jsonb, version = e.version + 1, updated_at = now()
-                    FROM unnest(%s::text[], %s::int[], %s::text[]) AS u(id, ver, entry)
-                    WHERE e.id = u.id AND e.version = u.ver
-                    """,
-                    [e_ids, e_vers, e_jsons],
+        for attempt in range(2):
+            try:
+                c = store.conn()
+                e_ids, e_vers, e_jsons = _prepare_entry_batch(
+                    c, batch_ids, updates, prefer_new_ack=prefer_new_ack, replace_models=replace_models
                 )
-                entries_written += cur.rowcount
-
-            if r_ids:
-                set_clauses = [
-                    "ai_providers = ARRAY(SELECT jsonb_array_elements_text(u.provs::jsonb))",
-                    "record = u.rec::jsonb",
-                    "content_hash = u.chash",
-                ]
-                col_names = ["id", "provs", "rec", "chash"]
-                col_types = ["%s::text[]"] * 4
-                params: list[Any] = [r_ids, r_provs_json, r_recs, r_hashes]
-                if has_model_ids_col:
-                    set_clauses.append("ai_model_ids = ARRAY(SELECT jsonb_array_elements_text(u.mids::jsonb))")
-                    col_names.append("mids")
-                    col_types.append("%s::text[]")
-                    params.append(r_mids_json)
-                if has_disclosure_col:
-                    set_clauses.append("ai_disclosure = u.discl")
-                    col_names.append("discl")
-                    col_types.append("%s::text[]")
-                    params.append(r_discls)
-                cur.execute(
-                    f"""
-                    UPDATE open_index.records AS r
-                    SET {', '.join(set_clauses)}
-                    FROM unnest({', '.join(col_types)}) AS u({', '.join(col_names)})
-                    WHERE r.id = u.id
-                    """,
-                    params,
+                r_cols, rel_ids_to_sync, rel_cols = _prepare_record_batch(
+                    c,
+                    batch_ids,
+                    updates,
+                    has_model_ids_col=has_model_ids_col,
+                    has_disclosure_col=has_disclosure_col,
+                    has_rel_table=has_rel_table,
+                    prefer_new_ack=prefer_new_ack,
+                    replace_models=replace_models,
                 )
-                records_written += cur.rowcount
+                r_ids, r_provs_json, r_mids_json, r_discls, r_recs, r_hashes = r_cols
 
-            if has_rel_table and rel_ids_to_sync:
-                cur.execute(
-                    "DELETE FROM open_index.record_ai_models WHERE record_id = ANY(%s)",
-                    [rel_ids_to_sync],
-                )
-                if rel_cols[0]:
-                    cur.execute(
-                        """
-                        INSERT INTO open_index.record_ai_models (record_id, model_id, provider, family, version, label, kind)
-                        SELECT * FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[])
-                        ON CONFLICT (record_id, model_id) DO NOTHING
-                        """,
-                        rel_cols,
-                    )
-                    model_rows_written += len(rel_cols[0])
+                ew_batch = rw_batch = mw_batch = 0
+                with c.transaction(), c.cursor() as cur:
+                    if e_ids:
+                        cur.execute(
+                            """
+                            UPDATE open_index.entries AS e
+                            SET entry = u.entry::jsonb, version = e.version + 1, updated_at = now()
+                            FROM unnest(%s::text[], %s::int[], %s::text[]) AS u(id, ver, entry)
+                            WHERE e.id = u.id AND e.version = u.ver
+                            """,
+                            [e_ids, e_vers, e_jsons],
+                        )
+                        ew_batch += cur.rowcount
+
+                    if r_ids:
+                        set_clauses = [
+                            "ai_providers = ARRAY(SELECT jsonb_array_elements_text(u.provs::jsonb))",
+                            "record = u.rec::jsonb",
+                            "content_hash = u.chash",
+                        ]
+                        col_names = ["id", "provs", "rec", "chash"]
+                        col_types = ["%s::text[]"] * 4
+                        params: list[Any] = [r_ids, r_provs_json, r_recs, r_hashes]
+                        if has_model_ids_col:
+                            set_clauses.append("ai_model_ids = ARRAY(SELECT jsonb_array_elements_text(u.mids::jsonb))")
+                            col_names.append("mids")
+                            col_types.append("%s::text[]")
+                            params.append(r_mids_json)
+                        if has_disclosure_col:
+                            set_clauses.append("ai_disclosure = u.discl")
+                            col_names.append("discl")
+                            col_types.append("%s::text[]")
+                            params.append(r_discls)
+                        cur.execute(
+                            f"""
+                            UPDATE open_index.records AS r
+                            SET {', '.join(set_clauses)}
+                            FROM unnest({', '.join(col_types)}) AS u({', '.join(col_names)})
+                            WHERE r.id = u.id
+                            """,
+                            params,
+                        )
+                        rw_batch += cur.rowcount
+
+                    if has_rel_table and rel_ids_to_sync:
+                        cur.execute(
+                            "DELETE FROM open_index.record_ai_models WHERE record_id = ANY(%s)",
+                            [rel_ids_to_sync],
+                        )
+                        if rel_cols[0]:
+                            cur.execute(
+                                """
+                                INSERT INTO open_index.record_ai_models (record_id, model_id, provider, family, version, label, kind)
+                                SELECT * FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[])
+                                ON CONFLICT (record_id, model_id) DO NOTHING
+                                """,
+                                rel_cols,
+                            )
+                            mw_batch += len(rel_cols[0])
+                entries_written += ew_batch
+                records_written += rw_batch
+                model_rows_written += mw_batch
+                break
+            except psycopg.OperationalError:
+                store.reset()
+                if attempt == 1:
+                    raise
 
     return entries_written, records_written, model_rows_written

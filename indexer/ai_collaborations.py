@@ -15,6 +15,7 @@ import json
 import re
 import time
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import citation_common as CC
@@ -35,6 +36,15 @@ ROLE_REVIEW_RE = re.compile(r"\b(?:re-?checked|reviewed|verification|verified|au
 ROLE_INTEGRATION_RE = re.compile(r"\b(?:integrat\w*|merged|merge)\b", re.I)
 ROLE_PREPARED_RE = re.compile(r"\b(?:prepared|work\s+by|generated|implemented|written|developed|coded|authored)\b", re.I)
 TRAILER_RE = re.compile(r"^\s*(?:co-authored-by|ai-assisted-by|generated-by)\s*:\s*(.+?)\s*$", re.I | re.M)
+HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+AI_DISCLOSURE_HEADING_RE = re.compile(
+    r"^#{1,6}\s+(?:ai\s+(?:disclosure|usage|attribution)|use\s+of\s+ai|ai-assisted\s+(?:work|development))\s*:?\s*$",
+    re.I,
+)
+ATTRIBUTION_CLAUSE_RE = re.compile(
+    r"\s*;\s*|\.\s+(?=(?:prepared|reviewed|verified|checked|integrated|generated|implemented|written|developed|coded)\b)",
+    re.I,
+)
 BRANCH_TOOLS = {
     "codex": "codex",
     "claude-code": "claude-code",
@@ -116,23 +126,28 @@ def events_from_disclosure(
     disclosed_at: str | None = None,
     default_role: str = "contributed",
 ) -> list[dict[str, Any]]:
-    _, model_ids, _ = match_free_text_models(text, force_ai_ctx=True)
-    models = [mid for mid in model_ids if MODEL_BY_ID[mid]["kind"] == "model"]
-    tools = [mid for mid in model_ids if MODEL_BY_ID[mid]["kind"] == "harness"]
-    role = contribution_role(text, default_role)
-    if models:
-        return [make_event(
-            repo, evidence_kind=evidence_kind, source_ref=source_ref, evidence_url=evidence_url,
-            role=role, contributor=contributor, disclosed_at=disclosed_at, raw_evidence=text,
-            model_id=model_id, tool_ids=tools,
-        ) for model_id in models]
-    if tools:
-        return [make_event(
-            repo, evidence_kind=evidence_kind, source_ref=source_ref, evidence_url=evidence_url,
-            role=role, contributor=contributor, disclosed_at=disclosed_at, raw_evidence=text,
-            tool_ids=[tool_id],
-        ) for tool_id in tools]
-    return []
+    events: list[dict[str, Any]] = []
+    for clause in ATTRIBUTION_CLAUSE_RE.split(text):
+        clause = clause.strip()
+        if not clause:
+            continue
+        _, model_ids, _ = match_free_text_models(clause, force_ai_ctx=True)
+        models = [mid for mid in model_ids if MODEL_BY_ID[mid]["kind"] == "model"]
+        tools = [mid for mid in model_ids if MODEL_BY_ID[mid]["kind"] == "harness"]
+        role = contribution_role(clause, default_role)
+        if models:
+            events.extend(make_event(
+                repo, evidence_kind=evidence_kind, source_ref=source_ref, evidence_url=evidence_url,
+                role=role, contributor=contributor, disclosed_at=disclosed_at, raw_evidence=clause,
+                model_id=model_id, tool_ids=tools,
+            ) for model_id in models)
+        elif tools:
+            events.extend(make_event(
+                repo, evidence_kind=evidence_kind, source_ref=source_ref, evidence_url=evidence_url,
+                role=role, contributor=contributor, disclosed_at=disclosed_at, raw_evidence=clause,
+                tool_ids=[tool_id],
+            ) for tool_id in tools)
+    return events
 
 
 def parse_pull_request(pr: dict[str, Any], repo: str) -> list[dict[str, Any]]:
@@ -140,12 +155,21 @@ def parse_pull_request(pr: dict[str, Any], repo: str) -> list[dict[str, Any]]:
     url = str(pr.get("html_url") or f"https://github.com/{repo}/pull/{number}")
     contributor = str((pr.get("user") or {}).get("login") or "")
     disclosed_at = pr.get("merged_at") or pr.get("created_at") or pr.get("updated_at")
-    body = str(pr.get("body") or "").replace("\r\n", "\n")
+    body = HTML_COMMENT_RE.sub("", str(pr.get("body") or "").replace("\r\n", "\n"))
     events: list[dict[str, Any]] = []
+    in_disclosure_section = False
     for index, paragraph in enumerate(re.split(r"\n\s*\n", body)):
-        excerpt = clean_excerpt(paragraph, 1600)
-        if not excerpt or not AI_ATTRIBUTION_RE.search(excerpt):
+        stripped = paragraph.strip()
+        if AI_DISCLOSURE_HEADING_RE.fullmatch(stripped):
+            in_disclosure_section = True
             continue
+        if re.match(r"^#{1,6}\s", stripped):
+            in_disclosure_section = False
+        excerpt = clean_excerpt(paragraph, 1600)
+        if not excerpt or (not in_disclosure_section and not AI_ATTRIBUTION_RE.search(excerpt)):
+            continue
+        if in_disclosure_section:
+            excerpt = f"AI disclosure: {excerpt}"
         events.extend(events_from_disclosure(
             excerpt, repo, evidence_kind="pr_body", source_ref=f"{number}:{index}", evidence_url=url,
             contributor=contributor, disclosed_at=disclosed_at,
@@ -205,6 +229,7 @@ def parse_commit(commit: dict[str, Any], repo: str) -> list[dict[str, Any]]:
 
 
 def parse_history(document: str, repo: str, evidence_url: str) -> list[dict[str, Any]]:
+    document = HTML_COMMENT_RE.sub("", document)
     match = re.search(r"(?im)^##\s+History\s*$([\s\S]*?)(?=^##\s+|\Z)", document)
     if not match:
         return []
@@ -277,7 +302,7 @@ def scan_repository(
     max_commits: int = 100,
     include_history: bool = True,
     refresh: bool = False,
-) -> tuple[list[dict[str, Any]], list[str], dict[str, int]]:
+) -> tuple[list[dict[str, Any]], dict[str, Any], dict[str, int]]:
     quoted_repo = "/".join(urllib.parse.quote(part, safe="") for part in repo.split("/"))
     pr_count = min(max(max_prs, 1), 100)
     pulls = github_json(
@@ -287,7 +312,11 @@ def scan_repository(
     if not isinstance(pulls, list):
         raise RuntimeError(f"GitHub returned no pull-request list for {repo}")
     events = [event for pr in pulls if isinstance(pr, dict) for event in parse_pull_request(pr, repo)]
-    refreshed_kinds = ["pr_body", "branch"]
+    refreshed_sources: dict[str, Any] = {
+        "pulls": [str(pr["number"]) for pr in pulls if isinstance(pr, dict) and pr.get("number") is not None],
+        "commits": [],
+        "history": False,
+    }
     counts = {"prs": len(pulls), "commits": 0}
 
     if max_commits > 0:
@@ -297,7 +326,7 @@ def scan_repository(
         )
         if isinstance(commits, list):
             events.extend(event for commit in commits if isinstance(commit, dict) for event in parse_commit(commit, repo))
-            refreshed_kinds.append("commit_trailer")
+            refreshed_sources["commits"] = [str(commit["sha"]) for commit in commits if isinstance(commit, dict) and commit.get("sha")]
             counts["commits"] = len(commits)
 
     if include_history:
@@ -309,13 +338,13 @@ def scan_repository(
                 markdown = ""
             url = str(document.get("html_url") or f"https://github.com/{repo}/blob/HEAD/AGENTS.md")
             events.extend(parse_history(markdown, repo, url))
-            refreshed_kinds.append("history")
+            refreshed_sources["history"] = True
 
     unique = {event["evidence_key"]: event for event in events}
-    return sorted(unique.values(), key=lambda e: (e["disclosed_at"] or "", e["evidence_key"]), reverse=True), refreshed_kinds, counts
+    return sorted(unique.values(), key=lambda e: (e["disclosed_at"] or "", e["evidence_key"]), reverse=True), refreshed_sources, counts
 
 
-def persist_events(repo: str, record_ids: list[str], events: list[dict[str, Any]], refreshed_kinds: list[str], counts: dict[str, int]) -> int:
+def persist_events(repo: str, record_ids: list[str], events: list[dict[str, Any]], refreshed_sources: dict[str, Any], counts: dict[str, int]) -> int:
     if not record_ids:
         raise ValueError(f"no Delphi records link to {repo}")
     connection = store.conn()
@@ -324,8 +353,12 @@ def persist_events(repo: str, record_ids: list[str], events: list[dict[str, Any]
         with connection.cursor() as cur:
             cur.execute(
                 """DELETE FROM open_index.record_ai_collaborators
-                   WHERE record_id = ANY(%s) AND repository = %s AND extractor = %s AND evidence_kind = ANY(%s)""",
-                [record_ids, repo, EXTRACTOR, refreshed_kinds],
+                   WHERE record_id = ANY(%s) AND repository = %s AND extractor = %s AND (
+                     (evidence_kind IN ('pr_body', 'branch') AND split_part(source_ref, ':', 1) = ANY(%s))
+                     OR (evidence_kind = 'commit_trailer' AND split_part(source_ref, ':', 1) = ANY(%s))
+                     OR (evidence_kind = 'history' AND %s)
+                   )""",
+                [record_ids, repo, EXTRACTOR, refreshed_sources["pulls"], refreshed_sources["commits"], refreshed_sources["history"]],
             )
             for record_id in record_ids:
                 for event in events:
@@ -346,24 +379,52 @@ def persist_events(repo: str, record_ids: list[str], events: list[dict[str, Any]
                     )
                     written += 1
             cur.execute(
-                """INSERT INTO open_index.ai_repository_scans (repository, last_scanned_at, prs_scanned, commits_scanned)
-                   VALUES (%s, now(), %s, %s) ON CONFLICT (repository) DO UPDATE SET
-                     last_scanned_at = now(), prs_scanned = excluded.prs_scanned, commits_scanned = excluded.commits_scanned""",
+                """INSERT INTO open_index.ai_repository_scans
+                     (repository, last_attempt_at, last_scanned_at, prs_scanned, commits_scanned, consecutive_failures, last_error)
+                   VALUES (%s, now(), now(), %s, %s, 0, '') ON CONFLICT (repository) DO UPDATE SET
+                     last_attempt_at = now(), last_scanned_at = now(), prs_scanned = excluded.prs_scanned,
+                     commits_scanned = excluded.commits_scanned, consecutive_failures = 0, last_error = ''""",
                 [repo, counts["prs"], counts["commits"]],
             )
     return written
 
 
-def candidate_repositories(linked: dict[str, list[str]], limit: int) -> list[str]:
-    if len(linked) <= limit:
-        return sorted(linked)
+def record_scan_failure(repo: str, error: str) -> None:
+    store.conn().execute(
+        """INSERT INTO open_index.ai_repository_scans (repository, last_attempt_at, consecutive_failures, last_error)
+           VALUES (%s, now(), 1, %s) ON CONFLICT (repository) DO UPDATE SET
+             last_attempt_at = now(), consecutive_failures = open_index.ai_repository_scans.consecutive_failures + 1,
+             last_error = excluded.last_error""",
+        [repo, error[:500]],
+    )
+
+
+def candidate_repositories(linked: dict[str, list[str]], limit: int, now: datetime | None = None) -> list[str]:
+    if not linked:
+        return []
     placeholders = ",".join(["%s"] * len(linked))
     rows = store.conn().execute(
-        f"SELECT repository, last_scanned_at FROM open_index.ai_repository_scans WHERE repository IN ({placeholders})",
+        f"""SELECT repository, last_attempt_at, last_scanned_at, consecutive_failures
+            FROM open_index.ai_repository_scans WHERE repository IN ({placeholders})""",
         list(linked),
     ).fetchall()
-    scanned = {repository.lower(): scanned_at for repository, scanned_at in rows}
-    return sorted(linked, key=lambda repo: (scanned.get(repo) is not None, scanned.get(repo), repo))[:limit]
+    state = {repository.lower(): (attempted, scanned, failures) for repository, attempted, scanned, failures in rows}
+    current = now or datetime.now(timezone.utc)
+    eligible = []
+    for repo in linked:
+        attempted, scanned, failures = state.get(repo, (None, None, 0))
+        if attempted and attempted.tzinfo is None:
+            attempted = attempted.replace(tzinfo=timezone.utc)
+        if scanned and scanned.tzinfo is None:
+            scanned = scanned.replace(tzinfo=timezone.utc)
+        if attempted and failures:
+            backoff = timedelta(hours=min(24, 2 ** min(max(failures - 1, 0), 6)))
+            if attempted + backoff > current:
+                continue
+        eligible.append((repo, attempted or scanned))
+    earliest = datetime.min.replace(tzinfo=timezone.utc)
+    eligible.sort(key=lambda item: (item[1] is not None, item[1] or earliest, item[0]))
+    return [repo for repo, _ in eligible[:limit]]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -389,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     repo = (repo or "").lower()
     CC.GH_TOKEN = CC.github_token()
 
-    linked = linked_repositories(repo) if not args.dry_run or args.record_id else {}
+    linked = linked_repositories(repo) if args.all_linked or not args.dry_run else {}
     if repo:
         targets = {repo: sorted(set(args.record_id or linked.get(repo) or []))}
     else:
@@ -398,26 +459,34 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("no linked GitHub repositories found")
 
     total = 0
+    failures = 0
     for index, (slug, record_ids) in enumerate(targets.items()):
         if index:
             time.sleep(0.25)
-        events, refreshed_kinds, counts = scan_repository(
-            slug, max_prs=args.max_prs, max_commits=args.max_commits,
-            include_history=not args.skip_history, refresh=args.refresh,
-        )
-        print(f"{slug}: {counts['prs']} PRs, {counts['commits']} commits, {len(events)} evidence events"
-              + (f", {len(record_ids)} linked records" if record_ids else ""))
-        if args.json:
-            print(json.dumps({"repository": slug, "records": record_ids, "events": events}, indent=2, ensure_ascii=False))
-        else:
-            for event in events:
-                tools = f" via {', '.join(MODEL_BY_ID[t]['label'] for t in event['tool_ids'])}" if event["tool_ids"] else ""
-                print(f"  {event['agent_label']}{tools} — {event['role']} — {event['evidence_level']} — {event['evidence_url']}")
-        if not args.dry_run:
-            total += persist_events(slug, record_ids, events, refreshed_kinds, counts)
+        try:
+            events, refreshed_sources, counts = scan_repository(
+                slug, max_prs=args.max_prs, max_commits=args.max_commits,
+                include_history=not args.skip_history, refresh=args.refresh,
+            )
+            print(f"{slug}: {counts['prs']} PRs, {counts['commits']} commits, {len(events)} evidence events"
+                  + (f", {len(record_ids)} linked records" if record_ids else ""))
+            if args.json:
+                print(json.dumps({"repository": slug, "records": record_ids, "events": events}, indent=2, ensure_ascii=False))
+            else:
+                for event in events:
+                    tool_labels = [MODEL_BY_ID[t]["label"] for t in event["tool_ids"] if t != event["model_id"]]
+                    tools = f" via {', '.join(tool_labels)}" if tool_labels else ""
+                    print(f"  {event['agent_label']}{tools} — {event['role']} — {event['evidence_level']} — {event['evidence_url']}")
+            if not args.dry_run:
+                total += persist_events(slug, record_ids, events, refreshed_sources, counts)
+        except Exception as err:
+            failures += 1
+            print(f"{slug}: scan failed: {err}")
+            if not args.dry_run:
+                record_scan_failure(slug, str(err))
     if not args.dry_run:
         print(f"Stored {total} record-level evidence rows.")
-    return 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

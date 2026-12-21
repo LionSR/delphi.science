@@ -31,10 +31,13 @@ alter table open_index.record_ai_collaborators enable row level security;
 
 -- A lease-like scan ledger lets bounded scheduled runs rotate through every linked repository.
 create table if not exists open_index.ai_repository_scans (
-  repository      text primary key,
-  last_scanned_at timestamptz not null default now(),
-  prs_scanned     integer not null default 0,
-  commits_scanned integer not null default 0
+  repository          text primary key,
+  last_attempt_at     timestamptz,
+  last_scanned_at     timestamptz,
+  prs_scanned         integer not null default 0,
+  commits_scanned     integer not null default 0,
+  consecutive_failures integer not null default 0,
+  last_error          text not null default ''
 );
 
 alter table open_index.ai_repository_scans enable row level security;

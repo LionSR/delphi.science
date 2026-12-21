@@ -7,8 +7,8 @@ import {
 	authorCitationSources,
 	authorDirectory,
 	authorProfileWithSources,
+	cacheAuthorProfileByScope,
 	type AuthorDirectoryOptions,
-	type AuthorProfileScope,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
 import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOptions } from './ai-models.ts';
@@ -95,16 +95,12 @@ export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
 
 // The page and generateMetadata need the same graph. Share the in-flight read
 // as well as the persistent result used by subsequent visits and share images.
-const cachedAuthorProfileWithSources = cache(
-	cachedPublic(
-		'public-author-profile-sources-v15',
-		300,
-		AUTHORS,
-		async (key: string, scope: AuthorProfileScope) => authorProfileWithSources(await db(), key, scope),
-	),
+// Unpack scope fields into primitive arguments so React.cache deduplicates
+// distinct scope objects with identical values.
+export const publicAuthorProfileWithSources = cacheAuthorProfileByScope(
+	async (key, scope) => authorProfileWithSources(await db(), key, scope),
+	(fn) => cache(cachedPublic('public-author-profile-sources-v15', 300, AUTHORS, fn)),
 );
-export const publicAuthorProfileWithSources = (key: string, scope: AuthorProfileScope = {}) =>
-	cachedAuthorProfileWithSources(key, scope);
 
 export const publicAuthorProfile = async (...args: Parameters<typeof publicAuthorProfileWithSources>) =>
 	(await publicAuthorProfileWithSources(...args))?.profile ?? null;

@@ -160,10 +160,19 @@ export function authorKey(name: string): string {
 	return folded(name).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 }
 
-export function authorPath(key: string, source = '', works: AuthorWorkScope = ''): string {
+export function authorPath(key: string, scope: AuthorProfileScope): string;
+export function authorPath(key: string, source?: string, works?: AuthorWorkScope): string;
+export function authorPath(key: string, sourceOrScope: string | AuthorProfileScope = '', works: AuthorWorkScope = ''): string {
+	const scope: AuthorProfileScope = typeof sourceOrScope === 'string'
+		? { source: sourceOrScope, works }
+		: sourceOrScope;
 	const params = new URLSearchParams();
-	if (source) params.set('source', source);
-	if (works) params.set('works', works);
+	if (scope.source) params.set('source', scope.source);
+	const workScope = parseAuthorWorkScope(scope.works);
+	if (workScope) params.set('works', workScope);
+	if (scope.release) params.set('release', scope.release);
+	if (scope.family) params.set('family', scope.family);
+	if (scope.field) params.set('field', scope.field);
 	const qs = params.toString();
 	return `/authors/${encodeURIComponent(key)}${qs ? `?${qs}` : ''}`;
 }
@@ -326,6 +335,34 @@ export type AuthorProfileScope = {
 	family?: string;
 	field?: string;
 };
+
+export type AuthorProfileScopeArgs = [
+	key: string,
+	source: string,
+	works: AuthorWorkScope,
+	release: string,
+	family: string,
+	field: string,
+];
+
+/** Unpacks a scope object into primitive string arguments so reference-based caches (such as React.cache) deduplicate equal scopes. */
+export function cacheAuthorProfileByScope<T>(
+	load: (key: string, scope: Required<AuthorProfileScope>) => T,
+	memoize: (fn: (...args: AuthorProfileScopeArgs) => T) => (...args: AuthorProfileScopeArgs) => T,
+): (key: string, scope?: AuthorProfileScope) => T {
+	const cached = memoize((key, source, works, release, family, field) =>
+		load(key, { source, works, release, family, field }),
+	);
+	return (key: string, scope: AuthorProfileScope = {}) =>
+		cached(
+			key,
+			scope.source ?? '',
+			parseAuthorWorkScope(scope.works),
+			scope.release ?? '',
+			scope.family ?? '',
+			scope.field ?? '',
+		);
+}
 
 function matchesAuthorWorkScope(row: Pick<AuthoredWorkRow, 'published' | 'family' | 'subject'>, scope: AuthorProfileScope): boolean {
 	return (!scope.release || (row.published ?? '').slice(0, 7) === scope.release)

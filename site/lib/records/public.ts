@@ -33,7 +33,7 @@ export const publicRecordFilters = cachedPublic('public-record-filters-v3', 300,
 });
 
 const cachedModelAnalytics = cachedPublic(
-	'public-model-analytics-v3', 300, RECORDS,
+	'public-model-analytics-v4', 300, RECORDS,
 	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
 );
 export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
@@ -54,13 +54,13 @@ export const publicAuthorDirectory = cachedPublic(
 );
 
 const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v10', 300, AUTHORS,
+	'public-author-profile-v11', 300, AUTHORS,
 	async (key: string, source: string, works: AuthorWorkScope) => authorProfile(await db(), key, source, works),
 );
 export const publicAuthorProfile = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfile(key, source, works);
 
 const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v10', 300, AUTHORS,
+	'public-author-profile-sources-v11', 300, AUTHORS,
 	async (key: string, source: string, works: AuthorWorkScope) => authorProfileWithSources(await db(), key, source, works),
 );
 export const publicAuthorProfileWithSources = (key: string, source = '', works: AuthorWorkScope = '') => cachedAuthorProfileWithSources(key, source, works);

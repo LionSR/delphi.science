@@ -777,7 +777,7 @@ def reception(record: str | None, draft: bool, text: str | None, reviewed_by: st
 PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref",
                "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
                "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
-               "ai_providers", "ai_model_ids", "ai_acknowledgement",
+               "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement",
                "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json")
 PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]
 # An X post's text is shown by X's own embed, so it is never served.
@@ -984,6 +984,13 @@ def merge_palomar_into_github(gh: dict[str, Any], pals: list[dict[str, Any]]) ->
         vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for p in pals_ordered for x in (p.get(list_field) or []))]))
         if vals:
             out[list_field] = vals
+    discl_rank = {"": 0, "none_found": 1, "explicit_none": 2, "declared": 3}
+    best_discl = max(
+        [("declared" if s.get("ai_providers") else str(s.get("ai_disclosure") or "")) for s in [out, *pals_ordered]],
+        key=lambda v: discl_rank.get(v, 0),
+    )
+    if best_discl:
+        out["ai_disclosure"] = best_discl
     tags = list(dict.fromkeys([*(out.get("tags") or []), *(t for p in pals_ordered for t in (p.get("tags") or []))]))[:12]
     if tags:
         out["tags"] = tags
@@ -1151,6 +1158,13 @@ def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> 
         vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for d in ordered for x in (d.get(list_field) or []))]))
         if vals:
             out[list_field] = vals
+    discl_rank = {"": 0, "none_found": 1, "explicit_none": 2, "declared": 3}
+    best_discl = max(
+        [("declared" if s.get("ai_providers") else str(s.get("ai_disclosure") or "")) for s in [out, *ordered]],
+        key=lambda v: discl_rank.get(v, 0),
+    )
+    if best_discl:
+        out["ai_disclosure"] = best_discl
     tags = list(dict.fromkeys([*(out.get("tags") or []), *(t for d in ordered for t in (d.get("tags") or []))]))[:12]
     if tags:
         out["tags"] = tags

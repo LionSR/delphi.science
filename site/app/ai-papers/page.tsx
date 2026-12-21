@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
+import { RecordAuthors } from '#app/record-authors.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, apiSearchPath, DISCOVERY_QUERIES, feedPath, searchPath } from '#lib/agent-discovery.ts';
 import { collectionJsonLd } from '#lib/records/discovery.ts';
@@ -57,11 +58,12 @@ export default async function AiPapers() {
 								return (
 									<li className="item" key={String(record.id)}>
 										<a className="title" href={recordPath(record.id)}>{tex(record.title)}</a>
+										<RecordAuthors authors={Array.isArray(record.authors) ? record.authors : []} limit={6} record={record} />
 										<p className="meta">
 											<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
 											<code>{String(record.id)}</code>
 											{record.published ? <time dateTime={String(record.published)}>{date(record.published)}</time> : null}
-											<RecordBadges record={record} />
+											<RecordBadges record={record} hideModels />
 										</p>
 										{record.summary ? <p>{tex(record.summary)}</p> : null}
 										<p className="meta">

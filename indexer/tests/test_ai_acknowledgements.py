@@ -304,6 +304,223 @@ class TestFreeTextExtraction(unittest.TestCase):
         self.assertIn("GPT-6 Astra", res["ai_models"])
         self.assertIn("Codex", res["ai_models"])
         self.assertEqual(res["ai_acknowledgement"]["source"], "hexagon_provenance")
+        self.assertEqual(res["ai_disclosure"], "declared")
+
+
+class TestThreeStateAiDisclosure(unittest.TestCase):
+    def test_explicit_no_ai_in_acknowledgements_captures_quote(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>This work was funded by a Google Research Scholar Award.
+        No generative AI, ChatGPT, Claude, or Gemini tools were used in preparing this paper.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "explicit_none")
+        self.assertEqual(res["ai_providers"], [])
+        self.assertIn("No generative AI", res["quote"])
+        self.assertEqual(res["section"], "Acknowledgements")
+
+    def test_explicit_no_ai_concise_none_in_ai_disclosure_heading(self) -> None:
+        page = """
+        <html><body>
+        <h2>AI Disclosure</h2>
+        <p>None.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "explicit_none")
+        self.assertEqual(res["quote"], "None.")
+
+    def test_generic_positive_ai_disclosure_without_named_lab(self) -> None:
+        page = """
+        <html><body>
+        <h2>Use of Generative AI</h2>
+        <p>The authors used large language models to polish the English exposition and check typos.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["other"])
+        self.assertIn("large language models", res["quote"])
+
+    def test_partial_negation_with_exception_prefers_declared_not_explicit_none(self) -> None:
+        page = """
+        <html><body>
+        <h2>AI Disclosure</h2>
+        <p>No AI was used to generate proofs, except for grammar checking with large language models.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertNotEqual(res["ai_disclosure"], "explicit_none")
+
+    def test_compound_exception_with_named_models_extracts_declared_models(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>No generative AI was used in writing the main text of the paper except Gemini and Claude to generate the figures.
+        Claude was used to review some background materials in the appendix.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["anthropic", "google"])
+
+    def test_mixed_section_positive_and_negative_prefers_declared(self) -> None:
+        page = """
+        <html><body>
+        <h2>Declaration of Generative AI and AI-assisted technologies in the writing process</h2>
+        <p>During the preparation of this work, the author did not use any generative AI or AI-assisted technologies in the research and concept.
+        The author take full responsibility for the content of the publication.
+        The author use AI assistant for structuring the manuscript only in latex.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["other"])
+
+    def test_research_field_mention_of_llm_assisted_is_not_generic_declared(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>Open access to benchmarks and reference results is essential for transparent and cumulative progress
+        in LLM-assisted quantum software development, and this work would not have been possible without those contributions.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "none_found")
+
+    def test_adjacent_paragraph_ai_heading_enables_bare_gemini_extraction(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>Declaration of Generative AI and AI-assisted technologies in the writing process</p>
+        <p>During the preparation of this work the authors used Gemini (Google) in order to improve the English language expression.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["google"])
+
+    def test_axiomprover_in_ai_disclosure_matches_axiom(self) -> None:
+        page = """
+        <html><body>
+        <h2>Declaration of generative AI and AI-assisted technologies in the manuscript preparation process</h2>
+        <p>As described in the preceding Appendix, AxiomProver (an AI tool under development) was used to produce a formal proof of Theorem 1.1. The paper was written without AI.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["axiom"])
+        self.assertIn("axiomprover", res["ai_model_ids"])
+
+    def test_hexagon_mixed_provenance_never_marks_explicit_none(self) -> None:
+        hex_cache = {
+            "2612.02384": {
+                "identifier": "2612.02384",
+                "tools": [],
+                "provenance": (
+                    "Text declaration: A mix of human-written and AI-generated.\n"
+                    "Additional provenance: The results of this paper emerged primarily from sustained and intensive "
+                    "interactions between the authors and a large language model (LLM). "
+                    "(1) Earlier work was carried out without the assistance of an LLM."
+                ),
+            }
+        }
+        rec = {"id": "hexagon/2612.02384", "source": "hexagon", "origin": "ai-generated", "url": "https://hexagonmath.org/abs/2612.02384"}
+        res = AA.extract_for_non_arxiv_record(rec, hex_cache=hex_cache, pal_cache={}, allow_network=False)
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["other"])
+
+    def test_date_windows_splits_full_year_into_bounded_chunks(self) -> None:
+        wins = AA._date_windows("2026-01-01", "2026-08-01", chunk_days=62)
+        self.assertEqual(wins[0][0], "2026-01-01")
+        self.assertEqual(wins[-1][1], "2026-08-01")
+        self.assertGreaterEqual(len(wins), 3)
+        for i in range(len(wins) - 1):
+            self.assertEqual(wins[i][1], wins[i + 1][0])
+
+    def test_body_non_manuscript_negation_does_not_false_positive_explicit_none(self) -> None:
+        page = """
+        <html><body>
+        <h2>2 Method</h2>
+        <p>Unlike prior approaches, our numerical solver does not use AI or large language models at runtime.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "none_found")
+
+    def test_body_manuscript_prep_negation_marks_explicit_none(self) -> None:
+        page = """
+        <html><body>
+        <h2>1 Introduction</h2>
+        <p>This paper was written entirely without the use of generative AI or large language models.</p>
+        </body></html>
+        """
+        res = AA.extract_disclosure_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "explicit_none")
+        self.assertIn("without the use of generative AI", res["quote"])
+
+    def test_merge_ai_payload_preserves_monotonic_precedence(self) -> None:
+        declared_existing = {
+            "ai_providers": ["openai"],
+            "ai_model_ids": ["gpt-6-astra"],
+            "ai_models": ["GPT-6 Astra"],
+            "ai_acknowledgement": {"source": "hexagon_tools", "section": "Hexagon tools"},
+        }
+        merged, changed = AA._merge_ai_payload(declared_existing, {"ai_disclosure": "none_found"})
+        self.assertTrue(changed)
+        self.assertEqual(merged["ai_disclosure"], "declared")
+        self.assertEqual(merged["ai_providers"], ["openai"])
+
+        # Upgrade none_found -> explicit_none -> declared
+        m1, c1 = AA._merge_ai_payload({}, {"ai_disclosure": "none_found"})
+        self.assertTrue(c1)
+        self.assertEqual(m1["ai_disclosure"], "none_found")
+
+        m2, c2 = AA._merge_ai_payload(m1, {
+            "ai_disclosure": "explicit_none",
+            "ai_acknowledgement": {"source": "arxiv_html", "quote": "No AI was used."},
+        })
+        self.assertTrue(c2)
+        self.assertEqual(m2["ai_disclosure"], "explicit_none")
+        self.assertEqual(m2["ai_acknowledgement"]["quote"], "No AI was used.")
+
+        m3, c3 = AA._merge_ai_payload(m2, {
+            "ai_disclosure": "declared",
+            "ai_providers": ["anthropic"],
+            "ai_model_ids": ["claude-opus-5.5"],
+            "ai_models": ["Claude Opus 5.5"],
+            "ai_acknowledgement": {"source": "arxiv_html", "quote": "We used Claude Opus 5.5."},
+        })
+        self.assertTrue(c3)
+        self.assertEqual(m3["ai_disclosure"], "declared")
+        self.assertEqual(m3["ai_acknowledgement"]["quote"], "We used Claude Opus 5.5.")
 
 
 if __name__ == "__main__":

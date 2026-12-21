@@ -127,6 +127,10 @@ describe('reading a link', () => {
 		assert.deepEqual([repo.id, repo.title, repo.repo, repo.agent_ready], ['github/karpathy__nanoGPT', 'nanoGPT', REPO.html_url, true]);
 		const lower = itemOf((await resolve('leanprover-community/riemann-hypothesis', SOURCES))!);
 		assert.equal(lower.title, 'Riemann Hypothesis');
+		const dataset = itemOf({ key: '12345', source: 'zenodo', url: 'https://zenodo.org/records/12345', title: 'Results', domain: 'dataset' });
+		const software = itemOf({ key: '12346', source: 'zenodo', url: 'https://zenodo.org/records/12346', title: 'Code', domain: 'software' });
+		assert.equal(dataset.category, 'dataset');
+		assert.equal(software.category, 'library');
 		await assert.rejects(resolve('https://arxiv.org/abs/2999.99999', SOURCES), /2999/);
 	});
 });

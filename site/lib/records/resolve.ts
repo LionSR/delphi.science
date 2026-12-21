@@ -96,7 +96,8 @@ export function itemOf(e: Entry): Item {
 		id: `${e.source}/${e.key}`,
 		...fields,
 		tags: e.tags && [...new Set(e.tags)].slice(0, 10),
-		category: e.source === 'github' || e.source === 'lean' ? 'library' : 'research',
+		category: e.source === 'github' || e.source === 'lean' || (e.source === 'zenodo' && e.domain === 'software')
+			? 'library' : e.source === 'zenodo' && e.domain === 'dataset' ? 'dataset' : 'research',
 		disputed: e.problem?.disputed || undefined,
 		...subject(e.domain ?? ''),
 	});

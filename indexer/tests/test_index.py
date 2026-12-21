@@ -972,6 +972,23 @@ class Discussion(unittest.TestCase):
         self.assertNotIn("record", paper["discussion"][1])
         self.assertEqual(reply["discusses"], [{"id": "openai-math/P", "title": "P"}])
 
+    def test_zenodo_software_and_dataset_categories(self) -> None:
+        base = {"key": "12345", "source": "zenodo", "url": "https://zenodo.org/records/12345", "title": "Artifact"}
+        self.assertEqual(index.to_item({**base, "domain": "software"})["category"], "library")
+        self.assertEqual(index.to_item({**base, "domain": "dataset"})["category"], "dataset")
+
+    def test_crosslink_data_repository_to_its_delphi_entry(self) -> None:
+        paper = {"id": "arxiv/2609.19282", "title": "Paper", "repositories": [
+            {"url": "https://zenodo.org/records/22691914", "platform": "zenodo", "kind": "data-and-code"},
+        ]}
+        dataset = {"id": "zenodo/22691914", "title": "Paper data and code", "url": "https://zenodo.org/records/22691914",
+                   "category": "dataset", "subject": "cond-mat.str-el"}
+        index.crosslink([paper, dataset])
+        self.assertEqual(paper["repositories"][0]["record_id"], "zenodo/22691914")
+        self.assertEqual(paper["repositories"][0]["title"], "Paper data and code")
+        self.assertEqual(paper["repositories"][0]["category"], "dataset")
+        self.assertEqual(paper["repositories"][0]["subject"], "cond-mat.str-el")
+
     def test_crosslink_matches_custom_or_legacy_web_keys_by_url(self) -> None:
         paper = {"id": "web/custom-slug", "title": "Remark", "url": "https://alpo.ge/remark.pdf"}
         collide = {"id": "web/example.org__papers-a-b", "title": "A-B", "url": "https://example.org/papers/a-b"}

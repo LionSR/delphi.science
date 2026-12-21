@@ -556,6 +556,18 @@ const core = {
 				id: { type: 'integer' }, citing_id: { type: 'string' }, cited_id: { type: 'string' },
 				relation: { type: 'string', enum: [...CITATION_RELATIONS] }, message: { type: 'string' },
 			} },
+			RepositoryLink: { type: 'object', additionalProperties: false, required: ['url', 'platform', 'kind'], properties: {
+				url: { type: 'string', minLength: 1, description: 'Canonical upstream data or code repository URL.' },
+				record_id: { type: 'string', description: 'Delphi record ID for the indexed repository.' },
+				title: { type: 'string', description: 'Repository title from its Delphi record.' },
+				platform: { type: 'string', minLength: 1 },
+				category: { type: 'string', enum: ['research', 'library', 'dataset'], description: 'Delphi category of the indexed repository.' },
+				subject: { type: 'string', description: 'Research subject, inherited from the paper when the repository has none.' },
+				kind: { type: 'string', enum: ['data', 'code', 'data-and-code'] },
+				evidence: { type: 'string', description: 'Availability statement from which the repository was extracted.' },
+				section: { type: 'string', description: 'Paper section containing the availability statement.' },
+				extracted_at: { type: 'string', format: 'date' },
+			} },
 			Entry: { type: 'object', additionalProperties: false, required: ['key', 'source', 'url', 'title'],
 				description: 'Internal source entry stored in open_index.entries and validated by store.py and the site before building a Record.',
 				properties: {
@@ -566,6 +578,7 @@ const core = {
 					added: { type: 'string', format: 'date' }, added_by: { type: 'string', description: 'Submitter GitHub login or harvest:<job>.' },
 					refreshed: { type: 'string', format: 'date', description: 'Date metadata was last re-fetched from the source (index.py refresh).' },
 					origin: { type: 'string' }, pdf: { type: 'string' }, repo: { type: 'string' }, json: { type: 'string' }, doi: { type: 'string' }, journal_ref: { type: 'string' },
+					repositories: { type: 'array', items: { $ref: '#/components/schemas/RepositoryLink' }, description: 'Author-linked data and code repositories found in the paper.' },
 					stars: { type: 'integer' }, agent_ready: { type: 'boolean' }, citation_cff: { type: 'boolean' }, gone: { type: 'boolean' }, merged_into: { type: 'string', description: 'The record that shows this work instead. The entry stays stored so a harvest does not add it again, and is not served.' }, same_as: { type: 'array', items: { type: 'string' }, description: 'Consolidated upstream record IDs merged into this entry.' }, license: { type: 'string' },
 					fork_of: { type: 'string' }, repo_owner: { type: 'string' }, reproduction_manifest: { type: 'string' }, mission: { $ref: '#/components/schemas/Mission' },
 					version: { type: 'integer' }, commit: { type: 'string' }, trust: { type: 'string' }, verified: { type: 'boolean' },
@@ -579,7 +592,7 @@ const core = {
 					authorship: { type: 'string' }, human_understanding: { type: 'string', enum: ['none', 'some', 'all'] },
 					withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, problem: { $ref: '#/components/schemas/Problem' },
 					review: { type: 'object', additionalProperties: false, required: ['category'], description: 'Automated classification output (index.py label).', properties: {
-						category: { type: 'string', enum: ['research', 'library', 'non-research', 'fiction', 'low-info', 'harmful'] }, subject: { type: 'string' },
+						category: { type: 'string', enum: ['research', 'library', 'dataset', 'non-research', 'fiction', 'low-info', 'harmful'] }, subject: { type: 'string' },
 						tags: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, by: { type: 'string' }, at: { type: 'string', format: 'date' },
 					} },
 					discussion: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'url'], description: 'Stored external response link (X posts omit text).', properties: {
@@ -595,10 +608,11 @@ const core = {
 			Record: { type: 'object', required: ['id', 'title', 'url', 'source'], properties: {
 				id: { type: 'string' }, source: { type: 'string', description: 'Source prefix (see listPrefixes).' }, title: { type: 'string' }, authors: { type: 'array', items: { type: 'string' } },
 				url: { type: 'string', description: 'Canonical URL at the upstream source.' }, pdf: { type: 'string' }, repo: { type: 'string' }, json: { type: 'string', description: 'Upstream JSON metadata URL.' },
+				repositories: { type: 'array', items: { $ref: '#/components/schemas/RepositoryLink' }, description: 'Author-linked data and code repositories, with Delphi record IDs when indexed.' },
 				summary: { type: 'string', description: 'Abstract (truncated to ~240 characters in compact search results).' }, published: { type: 'string', format: 'date' },
 				subject: { type: 'string', description: 'arXiv subject code, e.g. math.NT (cat: in queries).' }, division: { type: 'string', description: 'arXiv division, e.g. math.' },
 				domain: { type: 'string', description: 'Upstream subject classification.' }, tags: { type: 'array', items: { type: 'string' } },
-				category: { type: 'string', enum: ['research', 'library', 'non-research', 'fiction', 'low-info'], description: 'Classified record category (library for Lean libraries and research repositories).' },
+				category: { type: 'string', enum: ['research', 'library', 'dataset', 'non-research', 'fiction', 'low-info'], description: 'Research output type: paper/work, library/code, or dataset.' },
 				origin: { type: 'string', description: 'ai-generated when declared AI-authored by the source.' },
 				authorship: { type: 'string', description: 'Hexagon declared authorship (human, mixed, no-human-author-claimed).' },
 				human_understanding: { type: 'string', enum: ['none', 'some', 'all'], description: 'Hexagon declared level of human understanding.' },

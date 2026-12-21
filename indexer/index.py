@@ -52,6 +52,7 @@ APP_INDEX = f"{SITE}/papers/index.json"
 CATEGORIES = {
     "research": "Research",
     "library": "Library / code",
+    "dataset": "Dataset",
     "non-research": "Not research",
     "fiction": "Fiction / creative work",
     "low-info": "Little information",
@@ -777,7 +778,7 @@ def reception(record: str | None, draft: bool, text: str | None, reviewed_by: st
 PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref",
                "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
                "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
-               "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement",
+               "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories",
                "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json")
 PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]
 # An X post's text is shown by X's own embed, so it is never served.
@@ -801,10 +802,11 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
     problem = e.get("problem")
     if problem and any(d.get("stance") == "solves" for d in links):
         problem = {**problem, "status": "solved"}
-    is_repo = e.get("source") in ("github", "lean")
+    is_repo = e.get("source") in ("github", "lean") or (e.get("source") == "zenodo" and e.get("domain") == "software")
+    is_dataset = e.get("source") == "zenodo" and e.get("domain") == "dataset"
     cat = r.get("category")
-    if cat is None or (cat == "research" and is_repo):
-        cat = "library" if is_repo else "research"
+    if cat is None or (cat in ("research", "dataset") and is_repo) or (cat in ("research", "library") and is_dataset):
+        cat = "library" if is_repo else "dataset" if is_dataset else "research"
     return _drop_empty(
         {
             # Backfills can arrive years after publication. Leave missing publication dates unknown.
@@ -848,6 +850,16 @@ def crosslink(all_items: list[dict[str, Any]]) -> None:
             discusses = target.setdefault("discusses", [])
             if all(d["id"] != it["id"] for d in discusses):
                 discusses.append({"id": it["id"], "title": it["title"]})
+        for link in it.get("repositories") or []:
+            target = indexed(link["url"])
+            if not target or target is it:
+                continue
+            link["record_id"] = target["id"]
+            link["title"] = target["title"]
+            if target.get("category"):
+                link["category"] = target["category"]
+            if target.get("subject"):
+                link["subject"] = target["subject"]
         for f in it.get("formalizes") or []:
             target = indexed(f.get("identifier") or "")
             if not target or target is it:
@@ -1234,6 +1246,13 @@ def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> 
         if vals:
             out[list_field] = vals
     _merge_ai_disclosure_and_ack(out, keep, ordered)
+    repos_by_url: dict[str, dict[str, Any]] = {}
+    for src in [out, *ordered]:
+        for repo in src.get("repositories") or []:
+            if url := repo.get("url"):
+                repos_by_url[str(url)] = {**repos_by_url.get(str(url), {}), **repo}
+    if repos_by_url:
+        out["repositories"] = list(repos_by_url.values())
     tags = list(dict.fromkeys([*(out.get("tags") or []), *(t for d in ordered for t in (d.get("tags") or []))]))[:12]
     if tags:
         out["tags"] = tags

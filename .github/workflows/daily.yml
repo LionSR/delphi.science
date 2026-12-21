@@ -184,6 +184,9 @@ jobs:
       - name: Discover repository citations
         continue-on-error: true
         run: python3 indexer/repo_citations.py discover --sources github,lean,app --skip-github --skip-zenodo --workers 6
+      - name: Sync data and code repository links
+        continue-on-error: true
+        run: python3 indexer/data_links.py sync --all-indexed --days 2 --limit 5000 --workers 6
       - name: Discover recent arXiv citations
         continue-on-error: true
         run: python3 indexer/arxiv_citations.py discover --days 14 --workers 6

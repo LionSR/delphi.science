@@ -4365,6 +4365,67 @@
 					}
 				}
 			},
+			"RepositoryLink": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": [
+					"url",
+					"platform",
+					"kind"
+				],
+				"properties": {
+					"url": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Canonical upstream data or code repository URL."
+					},
+					"record_id": {
+						"type": "string",
+						"description": "Delphi record ID for the indexed repository."
+					},
+					"title": {
+						"type": "string",
+						"description": "Repository title from its Delphi record."
+					},
+					"platform": {
+						"type": "string",
+						"minLength": 1
+					},
+					"category": {
+						"type": "string",
+						"enum": [
+							"research",
+							"library",
+							"dataset"
+						],
+						"description": "Delphi category of the indexed repository."
+					},
+					"subject": {
+						"type": "string",
+						"description": "Research subject, inherited from the paper when the repository has none."
+					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"data",
+							"code",
+							"data-and-code"
+						]
+					},
+					"evidence": {
+						"type": "string",
+						"description": "Availability statement from which the repository was extracted."
+					},
+					"section": {
+						"type": "string",
+						"description": "Paper section containing the availability statement."
+					},
+					"extracted_at": {
+						"type": "string",
+						"format": "date"
+					}
+				}
+			},
 			"Entry": {
 				"type": "object",
 				"additionalProperties": false,
@@ -4451,6 +4512,13 @@
 					},
 					"journal_ref": {
 						"type": "string"
+					},
+					"repositories": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RepositoryLink"
+						},
+						"description": "Author-linked data and code repositories found in the paper."
 					},
 					"stars": {
 						"type": "integer"
@@ -4593,6 +4661,7 @@
 								"enum": [
 									"research",
 									"library",
+									"dataset",
 									"non-research",
 									"fiction",
 									"low-info",
@@ -4757,6 +4826,13 @@
 						"type": "string",
 						"description": "Upstream JSON metadata URL."
 					},
+					"repositories": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RepositoryLink"
+						},
+						"description": "Author-linked data and code repositories, with Delphi record IDs when indexed."
+					},
 					"summary": {
 						"type": "string",
 						"description": "Abstract (truncated to ~240 characters in compact search results)."
@@ -4788,11 +4864,12 @@
 						"enum": [
 							"research",
 							"library",
+							"dataset",
 							"non-research",
 							"fiction",
 							"low-info"
 						],
-						"description": "Classified record category (library for Lean libraries and research repositories)."
+						"description": "Research output type: paper/work, library/code, or dataset."
 					},
 					"origin": {
 						"type": "string",
@@ -6378,6 +6455,13 @@
 									"type": "string",
 									"description": "Upstream JSON metadata URL."
 								},
+								"repositories": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/RepositoryLink"
+									},
+									"description": "Author-linked data and code repositories, with Delphi record IDs when indexed."
+								},
 								"summary": {
 									"type": "string",
 									"description": "Abstract (truncated to ~240 characters in compact search results)."
@@ -6409,11 +6493,12 @@
 									"enum": [
 										"research",
 										"library",
+										"dataset",
 										"non-research",
 										"fiction",
 										"low-info"
 									],
-									"description": "Classified record category (library for Lean libraries and research repositories)."
+									"description": "Research output type: paper/work, library/code, or dataset."
 								},
 								"origin": {
 									"type": "string",
@@ -6919,6 +7004,13 @@
 						"type": "string",
 						"description": "Upstream JSON metadata URL."
 					},
+					"repositories": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/RepositoryLink"
+						},
+						"description": "Author-linked data and code repositories, with Delphi record IDs when indexed."
+					},
 					"summary": {
 						"type": "string",
 						"description": "Abstract (truncated to ~240 characters in compact search results)."
@@ -6946,11 +7038,12 @@
 						"enum": [
 							"research",
 							"library",
+							"dataset",
 							"non-research",
 							"fiction",
 							"low-info"
 						],
-						"description": "Classified record category (library for Lean libraries and research repositories)."
+						"description": "Research output type: paper/work, library/code, or dataset."
 					},
 					"origin": {
 						"type": "string",

@@ -430,6 +430,19 @@ class TestRepoParsersFacade(unittest.TestCase):
         self.assertIs(RP.parse_git_manifest_urls, software.parse_git_manifest_urls)
         self.assertIs(RP.parse_reproduction_manifest, software.parse_reproduction_manifest)
 
+    def test_citation_cff_skips_whitespace_only_doi_identifier(self) -> None:
+        cff = (
+            "cff-version: 1.2.0\n"
+            "title: Demo\n"
+            "identifiers:\n"
+            "  - type: doi\n"
+            "    value: '   '\n"
+            "  - type: doi\n"
+            "    value: ' 10.5281/zenodo.1234567 '\n"
+        )
+        meta = RP.parse_citation_cff_metadata(cff)
+        self.assertEqual(meta["doi"], "10.5281/zenodo.1234567")
+
 
 if __name__ == "__main__":
     unittest.main()

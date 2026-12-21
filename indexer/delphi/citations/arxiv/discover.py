@@ -52,7 +52,8 @@ openalex_arxiv_id = CC.openalex_arxiv_id
 
 
 def openalex_authors(w: dict[str, Any]) -> str:
-    return CC.openalex_authors(w, max_authors=12)
+    cc = facade_attr("CC", CC)
+    return cc.openalex_authors(w, max_authors=12)
 
 
 def _api_json(url: str, bucket: str, *, timeout: int = 20, refresh: bool = False) -> Any:

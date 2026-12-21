@@ -554,6 +554,27 @@ class TestFacadeCompatibility(unittest.TestCase):
         ):
             self.assertEqual(p.parse_args(argv).cmd, expected_cmd)
 
+    def test_cmd_sync_openalex_skips_max_citing_when_not_ingesting(self) -> None:
+        conn = mock.Mock()
+        conn.execute.return_value.fetchall.return_value = [("arxiv/2612.12345", "arxiv", "")]
+        args = argparse.Namespace(sources="arxiv", limit=10, ingest_citing=False, dry_run=True)
+        with mock.patch.object(EXT.store, "conn", return_value=conn), \
+             mock.patch.object(C, "load_resolver", return_value=C.Resolver([])), \
+             mock.patch.object(C, "cached_json", return_value={"results": []}):
+            rc = EXT.cmd_sync_openalex(args)
+        self.assertEqual(rc, 0)
+
+    def test_fetch_arxiv_metadata_batch_honors_facade_cache_patches(self) -> None:
+        saved: list[dict[str, Any]] = []
+        with mock.patch.object(EXT, "_load_arxiv_meta_cache", return_value={}) as m_load, \
+             mock.patch.object(EXT, "_save_arxiv_meta_cache", side_effect=lambda d: saved.append(dict(d))), \
+             mock.patch.object(EXT.S, "get", return_value=SAMPLE_ARXIV_ATOM_XML):
+            out = EXT.fetch_arxiv_metadata_batch(["2612.12345"])
+        m_load.assert_called_once()
+        self.assertEqual(len(saved), 1)
+        self.assertIn("2612.12345", saved[0])
+        self.assertIn("2612.12345", out)
+
 
 if __name__ == "__main__":
     unittest.main()

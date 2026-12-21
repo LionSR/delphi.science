@@ -18,7 +18,11 @@ import repo_parsers as RP
 
 FORMAL_PAPERS_SYNC_TAG = "formal-papers"
 LEAN_POOL_SYNC_TAG = "lean-pool"
-FORMAL_PAPERS_DEFAULT_YEARS = ("2020", "2021", "2022", "2023", "2024", "2025", "2026", "2027")
+# google-deepmind/formal-papers-<bucket>: pre1500, centuries/decades up to the 1990s, then one repo per year.
+FORMAL_PAPERS_DEFAULT_YEARS = (
+    "pre1500", "1500s", "1600s", "1700s", "1800s", "1900s", "1910s", "1920s", "1930s", "1940s", "1950s",
+    "1960s", "1970s", "1980s", "1990s", *(str(y) for y in range(2000, 2028)),
+)
 PAPER_SOURCES = (
     "arxiv", "openai-math", "hexagon", "app",
     "anthropic-science", "cogentic", "yang-mills-group", "web",
@@ -202,7 +206,7 @@ def discover_formal_papers_years(requested_years: list[str] | None = None) -> li
     years = set(FORMAL_PAPERS_DEFAULT_YEARS)
     if isinstance(org_repos, list):
         for r in org_repos:
-            m = re.match(r"^formal-papers-(\d{4})$", str(r.get("name") or ""))
+            m = re.match(r"^formal-papers-(\d{4}|\d{3,4}0s|pre\d+)$", str(r.get("name") or ""))
             if m:
                 years.add(m.group(1))
     return sorted(years)

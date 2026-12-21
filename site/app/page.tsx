@@ -12,6 +12,7 @@ import { missionIdsIn, reproductionSummaryByIds } from '#lib/records/missions.ts
 import { recordAuthorLinks } from '#lib/records/authors.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Hero } from './logo.tsx';
+import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
@@ -116,7 +117,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const here = pageHref('/', { q, sort: sortParam }, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
-	const sidebarProps = { q, subjects, sources, signedIn: Boolean(person), savedQueryLines: saved };
+	const sidebarProps = { q, subjects, sources, until: filters.until, signedIn: Boolean(person), savedQueryLines: saved };
 
 	return (
 		<>
@@ -165,6 +166,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 									<>{res.total.toLocaleString('en')} records</>
 								)}
 								{trimmedQ && <> <a className="clear-filter" href="/">Clear</a></>}
+								{page === 1 && <FeedTrend q={q} />}
 							</p>
 							<HomeOrder q={q} sort={sort} />
 						</div>

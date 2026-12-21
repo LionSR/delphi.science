@@ -1,10 +1,11 @@
 // SciRate-inspired sidebar filters for the unified homepage feed: Subjects, Sources, Views,
 // and (for signed-in users) clickable Saved queries.
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
+import type { SourceHistory } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
+import { monthLabel, monthlyValues, yearEnding } from './activity/months.ts';
 
 export type SubjectItem = { key: string; name: string; n: number };
-export type SourceItem = { source: string; n: number };
 
 const PRIMARY_SOURCES = new Set([
 	'arxiv', 'hexagon', 'palomar', 'github', 'openai-math', 'zenodo',
@@ -13,6 +14,7 @@ const PRIMARY_SOURCES = new Set([
 
 const VIEWS: { label: string; href: string; match?: string[] }[] = [
 	{ label: 'AI & human–AI papers', href: '/ai-papers' },
+	{ label: 'Citation network', href: '/activity' },
 	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
 	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
 	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
@@ -46,20 +48,51 @@ export function activeFilterLabel(q: string, subjects: SubjectItem[]): string {
 
 const fmt = (n: number) => n.toLocaleString('en');
 
+function SourceList({ rows, months, active }: { rows: SourceHistory[]; months: string[]; active: string }) {
+	return (
+		<ul className="sidebar-list source-list">
+			{rows.map((row) => {
+				const tag = source(row.source);
+				const values = monthlyValues(row, months);
+				const max = Math.max(...values);
+				const bar = (v: number, i: number) => `M${2 + i * 4} 16v-${((16 * v) / max).toFixed(2)}`;
+				return (
+					<li key={row.source}>
+						<a href={tag.href} title={tag.title} aria-current={active === `source:${row.source}` ? 'page' : undefined}>
+							<span>{tag.name}</span>
+							{max > 0 && (
+								<svg viewBox="0 0 48 16" strokeWidth="2.7" aria-hidden="true">
+									<title>{months.map((key, i) => `${monthLabel(key)} ${fmt(values[i])}`).join(' · ')}</title>
+									<path stroke="currentColor" d={values.slice(0, -1).map(bar).join('')} />
+									<path stroke="var(--accent)" d={bar(values.at(-1)!, months.length - 1)} />
+								</svg>
+							)}
+							<span className="n">{fmt(row.n)}</span>
+						</a>
+					</li>
+				);
+			})}
+		</ul>
+	);
+}
+
 export function HomeSidebarContent({
 	q,
 	subjects,
 	sources,
+	until,
 	signedIn,
 	savedQueryLines,
 }: {
 	q: string;
 	subjects: SubjectItem[];
-	sources: SourceItem[];
+	sources: SourceHistory[];
+	until: string;
 	signedIn: boolean;
 	savedQueryLines: string[];
 }) {
 	const active = q.trim().toLowerCase();
+	const months = yearEnding(until.slice(0, 7));
 	const primarySources = sources.filter((r) => PRIMARY_SOURCES.has(r.source));
 	const extraSources = sources.filter((r) => !PRIMARY_SOURCES.has(r.source));
 	const extraActive = extraSources.some((r) => active === `source:${r.source.toLowerCase()}`);
@@ -89,38 +122,15 @@ export function HomeSidebarContent({
 			</section>
 
 			<section className="sidebar-section" aria-label="Sources">
-				<h2 className="sidebar-heading">Sources</h2>
-				<ul className="sidebar-list">
-					{primarySources.map((r) => {
-						const tag = source(r.source);
-						const token = `source:${r.source.toLowerCase()}`;
-						return (
-							<li key={r.source}>
-								<a href={tag.href} title={tag.title} aria-current={active === token ? 'page' : undefined}>
-									<span>{tag.name}</span>
-									<span className="n">{fmt(r.n)}</span>
-								</a>
-							</li>
-						);
-					})}
-				</ul>
+				<div className="sidebar-heading-row">
+					<h2 className="sidebar-heading">Sources</h2>
+					<a className="sidebar-edit" href="/activity#monthly">By month</a>
+				</div>
+				<SourceList rows={primarySources} months={months} active={active} />
 				{extraSources.length > 0 && (
 					<details className="sidebar-more" open={extraActive}>
 						<summary>More sources ({extraSources.length})</summary>
-						<ul className="sidebar-list">
-							{extraSources.map((r) => {
-								const tag = source(r.source);
-								const token = `source:${r.source.toLowerCase()}`;
-								return (
-									<li key={r.source}>
-										<a href={tag.href} title={tag.title} aria-current={active === token ? 'page' : undefined}>
-											<span>{tag.name}</span>
-											<span className="n">{fmt(r.n)}</span>
-										</a>
-									</li>
-								);
-							})}
-						</ul>
+						<SourceList rows={extraSources} months={months} active={active} />
 					</details>
 				)}
 			</section>

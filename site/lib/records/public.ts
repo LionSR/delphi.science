@@ -1,5 +1,6 @@
 import { unstable_cache } from 'next/cache';
 import { db } from '#lib/db.ts';
+import { activityBySource, arrivalCounts, citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
 	authorCitationSources, authorDirectory, authorProfile, authorProfileWithSources,
 	type AuthorDirectoryOptions,
@@ -7,7 +8,7 @@ import {
 import { aiPaperSections } from './discovery.ts';
 import { listMissions } from './missions.ts';
 import { problemsHub } from './problems.ts';
-import { divisionCounts, search, sourceCounts, type SearchOptions } from './query.ts';
+import { divisionCounts, search, type SearchOptions } from './query.ts';
 
 const RECORDS = ['records'];
 const AUTHORS = ['records', 'authors'];
@@ -23,11 +24,14 @@ export async function publicSearch(q: string, options: SearchOptions = {}) {
 	return options.embedding ? search(await db(), q, options) : cachedSearch(q, options);
 }
 
-export const publicRecordFilters = cachedPublic('public-record-filters-v1', 300, RECORDS, async () => {
-	const d = await db();
-	const [sources, divisions] = await Promise.all([sourceCounts(d), divisionCounts(d)]);
-	return { sources, divisions };
-});
+const today = () => new Date().toISOString().slice(0, 10);
+const publicHistory = cachedPublic('source-history-v1', 300, RECORDS, async (until: string) => sourceHistory(await db(), until));
+const publicDivisions = cachedPublic('record-divisions-v1', 300, RECORDS, async () => divisionCounts(await db()));
+
+export async function publicRecordFilters() {
+	const [{ sources, until }, divisions] = await Promise.all([publicHistory(today()), publicDivisions()]);
+	return { sources, until, divisions };
+}
 
 const cachedAiPaperSections = cachedPublic('public-discovery-sections-v2', 60, RECORDS, async (limit: number) => aiPaperSections(await db(), limit));
 export const publicAiPaperSections = (limit = 12) => cachedAiPaperSections(limit);
@@ -37,6 +41,16 @@ export const publicMissions = (limit = 80) => cachedMissions(limit);
 
 const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
 export const publicProblems = (limit = 12) => cachedProblems(limit);
+
+export const publicCitationNetwork = cachedPublic('citation-network-v1', 300, RECORDS, async () => citationNetwork(await db()));
+const publicArrivals = cachedPublic('record-arrivals-v1', 300, RECORDS, async (until: string) => arrivalCounts(await db(), until));
+const publicDirect = cachedPublic('direct-submissions-v1', 300, RECORDS, async (until: string) => directCounts(await db(), until));
+export const publicIndexing = async () => activityBySource(await publicArrivals(today()));
+export async function publicSubmissions() {
+	const until = today();
+	const [history, arrivals, direct] = await Promise.all([publicHistory(until), publicArrivals(until), publicDirect(until)]);
+	return { sources: history.sources, weekly: submissions(history, arrivals, direct) };
+}
 
 export const publicAuthorDirectory = cachedPublic(
 	'public-author-directory-v7', 300, AUTHORS,

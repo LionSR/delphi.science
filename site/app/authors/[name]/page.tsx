@@ -37,22 +37,25 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
-function CitationChart({ monthly }: { monthly: Record<string, number> }) {
+function CitationChart({ monthly, total }: { monthly: Record<string, number>; total: number }) {
 	const parsed = Object.entries(monthly)
 		.map(([ym, count]) => {
 			const m = /^(\d{4})-(\d{2})$/.exec(ym);
 			if (!m) return null;
-			const year = Number(m[1]), month = Number(m[2]) - 1;
+			const year = Number(m[1]),
+				month = Number(m[2]) - 1;
 			if (month < 0 || month > 11) return null;
 			return { ym, idx: year * 12 + month, year, month, count };
 		})
 		.filter((x): x is NonNullable<typeof x> => x !== null)
 		.sort((a, b) => a.idx - b.idx);
-	if (!parsed.length) return null;
+	if (!parsed.length) return total ? <p className="count">No citation dates available.</p> : null;
 
 	const lastIdx = parsed.at(-1)!.idx;
 	const firstIdx = Math.max(parsed[0].idx, lastIdx - 11);
 	const earlierCount = parsed.filter((item) => item.idx < firstIdx).reduce((sum, item) => sum + item.count, 0);
+	const undated = total - parsed.reduce((sum, item) => sum + item.count, 0);
+	const current = new Date().toISOString().slice(0, 7);
 	const months = Array.from({ length: lastIdx - firstIdx + 1 }, (_, offset) => {
 		const idx = firstIdx + offset;
 		const year = Math.floor(idx / 12);
@@ -71,17 +74,29 @@ function CitationChart({ monthly }: { monthly: Record<string, number> }) {
 		<figure className="citation-chart">
 			<ul className="citation-bars" aria-label="Citations by month">
 				{months.map((item) => (
-					<li key={item.ym} title={`${item.fullLabel}: ${n(item.count)} ${item.count === 1 ? 'citation' : 'citations'}`}>
+					<li
+						key={item.ym}
+						aria-current={item.ym === current ? 'date' : undefined}
+						title={`${item.fullLabel}: ${n(item.count)} ${item.count === 1 ? 'citation' : 'citations'}`}
+					>
+						<time className="citation-bar-label" dateTime={item.ym}>
+							{item.label}
+						</time>
 						<span className={`citation-bar-value${item.count ? '' : ' is-zero'}`}>{n(item.count)}</span>
 						<span className="citation-bar-track" aria-hidden="true">
-							<span className="citation-bar" style={{ height: `${item.count ? Math.max(8, item.count / max * 100) : 0}%` }} />
+							<span className="citation-bar" style={{ blockSize: `${(item.count / max) * 100}%` }} />
 						</span>
-						<span className="citation-bar-label">{item.label}</span>
 					</li>
 				))}
 			</ul>
 			<figcaption>
-				Citations by month{earlierCount > 0 ? ` (${n(earlierCount)} earlier)` : ''}
+				<span>
+					Citations by month
+					{earlierCount > 0 && ` · ${n(earlierCount)} earlier`}
+					{undated > 0 && ` · ${n(undated)} undated`}
+					{months.some((item) => item.ym === current) && ` · ${MONTHS[Number(current.slice(-2)) - 1]} in progress`}
+				</span>
+				<a href="/activity#citations">Delphi citation network</a>
 			</figcaption>
 		</figure>
 	);
@@ -142,7 +157,7 @@ export default async function Author({ params, searchParams }: Context) {
 						<div><dt>AI &amp; formal works</dt><dd>{n(profile.aiWorks)}</dd></div>
 					)}
 				</dl>
-				<CitationChart monthly={profile.monthly} />
+				<CitationChart monthly={profile.monthly} total={profile.citations} />
 				{impactSources.length > 0 && (
 					<nav className="author-source-filter" aria-label="Filter by citing source">
 						<a className="pill" href={authorPath(profile.key)} aria-current={!citingSource ? 'page' : undefined}>All sources</a>

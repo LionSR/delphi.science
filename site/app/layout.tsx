@@ -76,6 +76,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 							{canReadUsage(who) && <a href="/stats">Usage</a>}
 							<a href="/ai-papers">AI &amp; human–AI papers</a>
 							<a href="/problems">Open problems</a>
+							<a href="/activity">Citations &amp; submissions</a>
 							<a href="/api/v1">API</a>
 							<a href="/llms.txt">Agent guide</a>
 							<a href="/llms-full.txt">Full agent guide</a>

@@ -194,16 +194,17 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
 
         # Optional: promote missing arXiv target papers referenced by this mission's reproductions so every row resolves.
         if index_targets and reports:
-            promoted_here = EXT.promote_missing_arxiv_targets(
-                [rp["target_id"] for rp in reports],
-                set(resolver.by_id),
-                added_by="harvest:reproduction-target",
-                conn=c,
-                dry_run=args.dry_run,
-            )
-            indexed_targets += promoted_here
-            if not args.dry_run and promoted_here:
-                resolver = C.load_resolver()
+            missing_aids = list(dict.fromkeys(
+                rp["target_id"][6:] for rp in reports
+                if rp["target_id"].startswith("arxiv/") and rp["target_id"] not in resolver.by_id
+            ))
+            if missing_aids:
+                promoted = EXT.promote_arxiv_targets(
+                    c, missing_aids, added_by="harvest:reproduction-target", dry_run=args.dry_run,
+                )
+                indexed_targets += len(promoted)
+                if not args.dry_run and promoted:
+                    resolver = C.load_resolver()
 
         if mission:
             synced_missions += 1

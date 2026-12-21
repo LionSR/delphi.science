@@ -797,6 +797,43 @@ class TestZenodoCiters(unittest.TestCase):
         ):
             self.assertFalse(RC.is_notice_path(bad), bad)
 
+    def test_patch_entry_handles_legacy_extra_keys(self) -> None:
+        from unittest import mock
+
+        class FakeConn:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, list[object]]] = []
+
+            def execute(self, sql: str, params: list[object]) -> None:
+                self.calls.append((sql, params))
+
+        fake_conn = FakeConn()
+        legacy_entry = {
+            "key": "PALOMAR-2026-12-20-000070",
+            "source": "palomar",
+            "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-20-000070",
+            "title": "Legacy entry",
+            "ai_model_ids": ["gpt-5"],
+            "ai_providers": ["openai"],
+        }
+        valid_entry = {
+            "key": "2612.07844",
+            "source": "aixiv-online",
+            "url": "https://aixiv.online/abs/2612.07844",
+            "title": "Clean entry",
+        }
+        with mock.patch.object(RC.store, "get") as m_get, mock.patch.object(RC.store, "save") as m_save:
+            m_get.return_value = (RC.store.Ref("palomar/PALOMAR-2026-12-20-000070", 1), legacy_entry)
+            RC._patch_entry(fake_conn, "palomar/PALOMAR-2026-12-20-000070", {"merged_into": "hexagon/2612.01174"})
+            m_save.assert_not_called()
+            self.assertEqual(len(fake_conn.calls), 1)
+            self.assertIn("UPDATE open_index.entries", fake_conn.calls[0][0])
+
+            m_get.return_value = (RC.store.Ref("aixiv-online/2612.07844", 1), valid_entry)
+            RC._patch_entry(fake_conn, "aixiv-online/2612.07844", {"merged_into": "hexagon/2612.01174"})
+            m_save.assert_called_once()
+            self.assertEqual(m_save.call_args.args[1]["merged_into"], "hexagon/2612.01174")
+
 
 if __name__ == "__main__":
     unittest.main()

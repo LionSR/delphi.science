@@ -99,7 +99,11 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 	},
 	verified: {
 		title: 'Machine-verified proofs and research records',
-		description: `Formalized results verified in Lean or passing automated source verification checks on ${NAME}.`,
+		description: `Formalized results verified in Lean 4 on Prove2Me or Palomar, or passing automated source verification checks on ${NAME}.`,
+	},
+	prove2me: {
+		title: 'Papers formally verified on Prove2Me',
+		description: `Indexed research papers with machine-checked Lean 4 proofs linked from Prove2Me on ${NAME}.`,
 	},
 	problem: {
 		title: 'Open and solved research problems',
@@ -156,7 +160,7 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 			};
 		}
 	}
-	const isMatch = q.match(/^is:([a-z-]+)$/i);
+	const isMatch = q.match(/^is:([a-z0-9-]+)$/i);
 	if (isMatch) {
 		const key = isMatch[1].toLowerCase();
 		const info = INDEXABLE_IS_FILTERS[key];

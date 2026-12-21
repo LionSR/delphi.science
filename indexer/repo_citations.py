@@ -1568,6 +1568,35 @@ _DERIVED_RECORD_FIELDS = frozenset({
 })
 
 
+def _patch_entry(c: Any, record_id: str, patch: dict[str, Any]) -> None:
+    """Patches top-level keys on an open_index.entries row without crashing on legacy extra fields."""
+    import schema
+    from psycopg.types.json import Jsonb
+
+    if not patch:
+        return
+    probe = {"key": "k", "source": "s", "url": "https://example.org", "title": "t", **patch}
+    if schema.problems(probe, {"$ref": "#/components/schemas/Entry"}, record_id):
+        return
+    if hit := store.get(record_id):
+        ref, old = hit
+        merged = {**old, **patch}
+        if merged == old:
+            return
+        if not schema.problems(merged, {"$ref": "#/components/schemas/Entry"}, record_id):
+            store.save(ref, merged)
+            return
+    payload = Jsonb(patch)
+    c.execute(
+        """
+        UPDATE open_index.entries
+        SET entry = entry || %s::jsonb, version = version + 1, updated_at = now()
+        WHERE id = %s AND NOT (entry @> %s::jsonb)
+        """,
+        [payload, record_id, payload],
+    )
+
+
 def cmd_consolidate(args: argparse.Namespace) -> int:
     """Idempotently consolidates 1-to-1 GitHub+Palomar pairs, duplicate Palomar revisions, multi-theorem links, and bogus NOTICE edges."""
     import index as IDX
@@ -1616,23 +1645,20 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             continue
         merged_gh_pal += len(pal_is)
         if not args.dry_run:
-            if gh_stored := store.get(gh_id):
-                ref, old_e = gh_stored
-                new_e = dict(old_e)
+            patch = {
+                k: rec_clean[k]
                 for k in ("title", "authors", "summary", "tags", "formalized", "verified", "trust",
-                          "ai_models", "formalizes", "formalizations", "authorship", "human_understanding", "same_as"):
-                    if k in rec_clean and rec_clean[k]:
-                        new_e[k] = rec_clean[k]
-                if rec_clean.get("discussion"):
-                    new_e["discussion"] = rec_clean["discussion"]
-                if not schema.problems(new_e, {"$ref": "#/components/schemas/Entry"}, gh_id):
-                    store.save(ref, new_e)
+                          "ai_models", "formalizes", "formalizations", "authorship", "human_understanding", "same_as")
+                if k in rec_clean and rec_clean[k]
+            }
+            if rec_clean.get("discussion"):
+                disc = [{k: v for k, v in d.items() if k != "record"} for d in rec_clean["discussion"] if isinstance(d, dict) and d.get("kind")]
+                if disc:
+                    patch["discussion"] = disc
+            _patch_entry(c, gh_id, patch)
             for prec in pal_recs:
                 pid = prec["id"]
-                if ps := store.get(pid):
-                    pref, pe = ps
-                    if pe.get("merged_into") != gh_id:
-                        store.save(pref, {**pe, "merged_into": gh_id})
+                _patch_entry(c, pid, {"merged_into": gh_id})
                 _migrate_record_edges(c, pid, gh_id, "github")
             store.upsert_record(c, rec_clean, update=True)
             c.execute("SELECT open_index.refresh_citation_counts(%s)", [gh_id])
@@ -1645,15 +1671,10 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
         if not args.dry_run:
             same_as = list(dict.fromkeys([*(keep_rec.get("same_as") or []), *(d["id"] for d in dups)]))
             keep_clean = {k: v for k, v in {**keep_rec, "same_as": same_as}.items() if k not in _DERIVED_RECORD_FIELDS}
-            if ks := store.get(keep_id):
-                kref, ke = ks
-                store.save(kref, {**ke, "same_as": same_as})
+            _patch_entry(c, keep_id, {"same_as": same_as})
             for d in dups:
                 dup_id = d["id"]
-                if ds := store.get(dup_id):
-                    dref, de = ds
-                    if de.get("merged_into") != keep_id:
-                        store.save(dref, {**de, "merged_into": keep_id})
+                _patch_entry(c, dup_id, {"merged_into": keep_id})
                 _migrate_record_edges(c, dup_id, keep_id, "palomar")
             c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(keep_clean), keep_id])
             c.execute("SELECT open_index.refresh_citation_counts(%s)", [keep_id])
@@ -1693,24 +1714,21 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             continue
         merged_papers += len(dup_is)
         if not args.dry_run:
-            if ks := store.get(keep_id):
-                kref, old_e = ks
-                new_e = dict(old_e)
-                for k in ("subject", "division", "domain", "pdf", "doi", "journal_ref", "repo", "origin",
+            patch = {
+                k: rec_clean[k]
+                for k in ("domain", "pdf", "doi", "journal_ref", "repo", "origin",
                           "formalized", "verified", "agent_ready", "trust", "authorship", "human_understanding",
-                          "mission", "tags", "ai_models", "formalizes", "formalizations", "same_as", "summary"):
-                    if k in rec_clean and rec_clean[k]:
-                        new_e[k] = rec_clean[k]
-                if rec_clean.get("discussion"):
-                    new_e["discussion"] = rec_clean["discussion"]
-                if not schema.problems(new_e, {"$ref": "#/components/schemas/Entry"}, keep_id):
-                    store.save(kref, new_e)
+                          "mission", "tags", "ai_models", "formalizes", "formalizations", "same_as", "summary")
+                if k in rec_clean and rec_clean[k]
+            }
+            if rec_clean.get("discussion"):
+                disc = [{k: v for k, v in d.items() if k != "record"} for d in rec_clean["discussion"] if isinstance(d, dict) and d.get("kind")]
+                if disc:
+                    patch["discussion"] = disc
+            _patch_entry(c, keep_id, patch)
             for drec in dup_recs:
                 did = drec["id"]
-                if ds := store.get(did):
-                    dref, de = ds
-                    if de.get("merged_into") != keep_id:
-                        store.save(dref, {**de, "merged_into": keep_id})
+                _patch_entry(c, did, {"merged_into": keep_id})
                 _migrate_record_edges(c, did, keep_id, keep_src)
             store.upsert_record(c, rec_clean, update=True)
             c.execute("SELECT open_index.refresh_citation_counts(%s)", [keep_id])
@@ -1825,10 +1843,8 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
                 if not args.dry_run:
                     pclean = {k: v for k, v in prec.items() if k not in _DERIVED_RECORD_FIELDS}
                     c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(pclean), pid])
-                    if ps := store.get(pid):
-                        pref, pe = ps
-                        if prec.get("repo") and not pe.get("repo"):
-                            store.save(pref, {**pe, "repo": prec["repo"]})
+                    if prec.get("repo"):
+                        _patch_entry(c, pid, {"repo": prec["repo"]})
         for gid, pids in by_gh.items():
             grec = rec_map[gid]
             fms = list(grec.get("formalizes") or [])
@@ -1846,10 +1862,7 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
                 if not args.dry_run:
                     gclean = {k: v for k, v in grec.items() if k not in _DERIVED_RECORD_FIELDS}
                     c.execute("UPDATE open_index.records SET record = %s WHERE id = %s", [Jsonb(gclean), gid])
-                    if gs := store.get(gid):
-                        gref, ge = gs
-                        if not schema.problems({**ge, "formalizes": fms}, {"$ref": "#/components/schemas/Entry"}, gid):
-                            store.save(gref, {**ge, "formalizes": fms})
+                    _patch_entry(c, gid, {"formalizes": fms})
 
     # 6. Prune non-NOTICE gh_notice edges and non-exact gh_formalization_yaml edges
     bad_notices = [

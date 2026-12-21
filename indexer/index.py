@@ -840,11 +840,18 @@ def statement_identity(it: dict[str, Any]) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text)).strip()
 
 
+PROBLEM_LINKS = json.loads((HERE / "problem-links.json").read_text())
+REVIEWED_DUPLICATES: list[list[str]] = PROBLEM_LINKS["duplicates"]
+REVIEWED_RELATED: list[list[str]] = PROBLEM_LINKS["related"]
+
+
 def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Serve one record per problem, joined by collection/number or exact full statement. The preferred source supplies
-    the statement; duplicates contribute the newest dated status (most resolved when undated), evidence, references,
-    variants and their ids."""
+    """Serve one record per problem, joined by reviewed ID group, collection/number or exact full statement.
+    The first ID in a reviewed group supplies the preferred statement; otherwise source order decides. Duplicates
+    contribute the newest dated status (most resolved when undated), evidence, references, variants and their ids.
+    Reviewed related pairs stay separate and are linked bidirectionally."""
     rank = {s.name: i for i, s in enumerate(S.SOURCES)}
+    preferred_by_id = {record: group[0] for group in REVIEWED_DUPLICATES for record in group}
     resolution = {"open": 0, "partial": 1, "solved": 2}
     parent = list(range(len(all_items)))
 
@@ -858,6 +865,12 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         a, b = root(a), root(b)
         if a != b:
             parent[b] = a
+
+    by_id = {it["id"]: i for i, it in enumerate(all_items)}
+    for group in REVIEWED_DUPLICATES:
+        present = [by_id[record] for record in group if record in by_id]
+        for i in present[1:]:
+            join(present[0], i)
 
     first: dict[tuple[str, ...], int] = {}
     for i, it in enumerate(all_items):
@@ -880,6 +893,9 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     chosen: dict[int, int] = {}
     for indexes in groups.values():
         indexes.sort(key=lambda i: (rank.get(all_items[i]["source"], len(rank)), i))
+        preferred = next((preferred_by_id.get(all_items[i]["id"]) for i in indexes if all_items[i]["id"] in preferred_by_id), None)
+        if preferred:
+            indexes.sort(key=lambda i: (all_items[i]["id"] != preferred, rank.get(all_items[i]["source"], len(rank)), i))
         keep = indexes[0]
         chosen[root(keep)] = keep
         if len(indexes) == 1:
@@ -909,6 +925,8 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         statuses = [(all_items[i].get("problem") or {}).get("status") for i in indexes]
         latest = max(dated, key=lambda x: (x[1], resolution[x[2]])) if dated else None
         status = latest[2] if latest else max(statuses, key=lambda s: resolution.get(s, -1), default=None)
+        if any(d.get("stance") == "solves" for i in indexes for d in all_items[i].get("discussion") or []):
+            status = "solved"
         if status in resolution:
             merged["status"] = status
         for flag in ("disputed", "claimed_solved"):
@@ -918,6 +936,8 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 merged[flag] = True
             else:
                 merged.pop(flag, None)
+        if merged.get("status") == "solved":
+            merged.pop("claimed_solved", None)
         checked = [p.get("checked") for i in indexes if (p := all_items[i].get("problem") or {}).get("checked")]
         if checked:
             merged["checked"] = max(checked)
@@ -926,6 +946,24 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if aliases := [x for x in aliases if x != target["id"]]:
             merged["same_as"] = aliases
         target["problem"] = {k: v for k, v in merged.items() if v is not None}
+
+    canonical = {all_items[i]["id"]: all_items[keep]["id"] for root, keep in chosen.items() for i in groups[root]}
+    kept_by_id = {all_items[keep]["id"]: all_items[keep] for keep in chosen.values()}
+    for record, it in kept_by_id.items():
+        problem = it.get("problem") or {}
+        related = list(dict.fromkeys(canonical.get(x, x) for x in problem.get("related") or []))
+        related = [x for x in related if x != record]
+        if related:
+            problem["related"] = related
+        else:
+            problem.pop("related", None)
+    for a, b in REVIEWED_RELATED:
+        a, b = canonical.get(a, a), canonical.get(b, b)
+        if a == b or a not in kept_by_id or b not in kept_by_id:
+            continue
+        for source, target in ((a, b), (b, a)):
+            problem = kept_by_id[source]["problem"]
+            problem["related"] = list(dict.fromkeys([*(problem.get("related") or []), target]))
     return [it for i, it in enumerate(all_items) if not it.get("problem") or chosen[root(i)] == i]
 
 
@@ -1239,9 +1277,16 @@ def consolidate_papers(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [replaced.get(i, it) for i, it in enumerate(all_items) if i not in dropped]
 
 
+def build_listing(e: dict[str, Any]) -> dict[str, Any] | None:
+    """A stored listing for the build; reviewed problem aliases still contribute metadata to their canonical record."""
+    if e.get("merged_into") and e.get("problem") and any(rid(e) in group for group in REVIEWED_DUPLICATES):
+        e = {k: v for k, v in e.items() if k != "merged_into"}
+    return to_item(e)
+
+
 def items(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """APP papers (oldest first), then every other entry, newest first."""
-    kept = one_per_problem([it for e in [*map(app_entry, load_entries()), *entries] if (it := to_item(e))])
+    kept = one_per_problem([it for e in [*map(app_entry, load_entries()), *entries] if (it := build_listing(e))])
     kept = consolidate_repos(kept)
     kept = consolidate_papers(kept)
     crosslink(kept)

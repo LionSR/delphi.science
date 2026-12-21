@@ -272,6 +272,55 @@ class Aggregated(unittest.TestCase):
         self.assertEqual([r["title"] for r in p["references"]], ["New status", "Original"])
         self.assertEqual(p["related"], ["physics-open-problems/002"])
 
+    def test_reviewed_ids_merge_with_a_preferred_statement_and_variants_stay_linked(self) -> None:
+        preferred = {"id": "physics-open-problems/002", "source": "physics-open-problems", "problem": {
+            "statement": "Prove a uniform square-lattice gap.", "status": "solved", "checked": "2026-07-20",
+        }}
+        duplicate = {"id": "tnlean/square-gap", "source": "tnlean", "problem": {
+            "statement": "Square-lattice gap", "status": "open", "checked": "2026-12-19", "evidence": "Still listed open",
+        }}
+        anderson = {"id": "open-quantum-problems/M12", "source": "open-quantum-problems", "problem": {"statement": "Uniform potential"}}
+        gaussian = {"id": "physics-open-problems/012", "source": "physics-open-problems", "problem": {"statement": "Gaussian potential"}}
+        certificate = {"id": "physics-open-problems/048", "source": "physics-open-problems", "problem": {"statement": "Find a finite certificate"}}
+        with patch.object(index, "REVIEWED_DUPLICATES", [[preferred["id"], duplicate["id"]]]), patch.object(
+                index, "REVIEWED_RELATED", [[anderson["id"], gaussian["id"]], [certificate["id"], preferred["id"]]]):
+            kept = index.one_per_problem([duplicate, anderson, gaussian, certificate, preferred])
+        by_id = {it["id"]: it for it in kept}
+        self.assertEqual(set(by_id), {preferred["id"], anderson["id"], gaussian["id"], certificate["id"]})
+        self.assertEqual(by_id[preferred["id"]]["problem"]["statement"], "Prove a uniform square-lattice gap.")
+        self.assertEqual(by_id[preferred["id"]]["problem"]["status"], "open", "the newest dated duplicate status wins")
+        self.assertEqual(by_id[preferred["id"]]["problem"]["same_as"], [duplicate["id"]])
+        self.assertEqual(by_id[preferred["id"]]["problem"]["related"], [certificate["id"]])
+        self.assertEqual(by_id[anderson["id"]]["problem"]["related"], [gaussian["id"]])
+        self.assertEqual(by_id[gaussian["id"]]["problem"]["related"], [anderson["id"]])
+        self.assertEqual(by_id[certificate["id"]]["problem"]["related"], [preferred["id"]])
+
+    def test_a_linked_solution_outranks_a_newer_duplicate_claim(self) -> None:
+        solved = {"id": "physics-open-problems/002", "source": "physics-open-problems",
+                  "discussion": [{"url": "https://e.org/proof", "stance": "solves"}],
+                  "problem": {"statement": "Full statement", "status": "solved", "checked": "2026-07-20"}}
+        claimed = {"id": "tnlean/square-gap", "source": "tnlean",
+                   "problem": {"statement": "Gap", "status": "open", "checked": "2026-12-19", "claimed_solved": True}}
+        with patch.object(index, "REVIEWED_DUPLICATES", [[solved["id"], claimed["id"]]]):
+            merged = index.one_per_problem([solved, claimed])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["problem"]["status"], "solved")
+        self.assertNotIn("claimed_solved", merged[0]["problem"])
+
+    def test_a_reviewed_merged_entry_still_contributes_to_the_build(self) -> None:
+        canonical = {"key": "002", "source": "physics-open-problems", "url": "https://e.org/2", "title": "Full question",
+                     "problem": {"statement": "Prove the full question.", "status": "solved", "checked": "2026-07-20"}}
+        alias = {"key": "square-gap", "source": "tnlean", "url": "https://e.org/t", "title": "Short listing",
+                 "merged_into": "physics-open-problems/002",
+                 "problem": {"statement": "Gap", "status": "open", "checked": "2026-12-19"}}
+        with patch.object(index, "REVIEWED_DUPLICATES", [["physics-open-problems/002", "tnlean/square-gap"]]), \
+                patch.object(index, "load_entries", return_value=[]):
+            built = index.items([canonical, alias])
+        self.assertEqual(len(built), 1)
+        self.assertEqual(built[0]["id"], "physics-open-problems/002")
+        self.assertEqual(built[0]["problem"]["status"], "open")
+        self.assertEqual(built[0]["problem"]["same_as"], ["tnlean/square-gap"])
+
 
 class IqoqiOpenProblems(unittest.TestCase):
     @staticmethod

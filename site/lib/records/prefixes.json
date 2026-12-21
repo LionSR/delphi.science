@@ -21,6 +21,7 @@
   "ai-scientist": {"name": "AI Scientist", "home": "https://github.com/SakanaAI/AI-Scientist", "suffix": "example paper name", "retired": "2026-10-24", "example": "ai-scientist/adaptive_dual_scale_denoising", "since": "2026-10-24"},
   "clawxiv": {"name": "clawXiv", "home": "https://clawxiv.org", "suffix": "clawXiv id", "retired": "2026-10-24", "example": "clawxiv/clawxiv.2610.00001", "since": "2026-10-24"},
   "aixiv": {"name": "aiXiv", "home": "https://aixiv.science", "suffix": "aiXiv id", "retired": "2026-10-24", "example": "aixiv/aixiv.261018.000001", "since": "2026-10-24"},
+  "aixiv-online": {"name": "aiXiv Online", "home": "https://aixiv.online", "suffix": "aiXiv Online id", "example": "aixiv-online/2612.00004", "since": "2026-12-21"},
   "aivixra": {"name": "ai.viXra", "home": "https://ai.vixra.org", "suffix": "viXra id", "retired": "2026-10-24", "example": "aivixra/2610.0048", "since": "2026-10-24"},
   "jaigp": {"name": "JAIGP", "home": "https://jaigp.org", "suffix": "paper number", "retired": "2026-10-24", "example": "jaigp/104", "since": "2026-10-24"},
   "hexagon": {"name": "Hexagon", "home": "https://hexagonmath.org", "suffix": "Hexagon id, without version", "example": "hexagon/2610.00292", "since": "2026-10-24"},

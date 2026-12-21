@@ -17,7 +17,7 @@ import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
 import { Vote } from './vote.tsx';
-import { HomeOrder, HomeTimeSpan } from './home-order.ts';
+import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent, isPureFilterQuery } from './home-sidebar.tsx';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
@@ -174,7 +174,9 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 								</p>
 								<HomeOrder q={q} sort={sort} span={span} />
 							</div>
-							<HomeTimeSpan q={q} sort={sort} sortParam={sortParam} span={span} />
+							{isTopSort(sort)
+								? <HomeTopWindow q={q} sort={sort} />
+								: <HomeTimeSpan q={q} sort={sort} sortParam={sortParam} span={span} />}
 						</>
 					)}
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from delphi.core import schema, taxonomy
 from delphi.core.bib import parse_bibtex, parse_tex_bibitems
 from delphi.core.constants import (
     AI_CITED_SOURCES,
@@ -116,6 +117,9 @@ from delphi.core.openalex import (
     parse_openalex_work,
 )
 
+from delphi.core.schema import check as schema_check, problems as schema_problems
+from delphi.core.taxonomy import division_of, is_code, subject_of
+
 __all__ = [
     "AI_CITED_SOURCES",
     "AI_TARGET_SOURCES",
@@ -190,12 +194,14 @@ __all__ = [
     "clean_html_text",
     "clean_text",
     "clean_url",
+    "division_of",
     "extract_urls",
     "fold_latex_text",
     "full_names",
     "github_repo",
     "github_token",
     "is_catalog_repo",
+    "is_code",
     "is_dev_infra_repo",
     "is_distinctive_repo_name",
     "is_lean_infra",
@@ -219,8 +225,13 @@ __all__ = [
     "parse_openalex_citing_work",
     "parse_openalex_work",
     "parse_tex_bibitems",
+    "schema",
+    "schema_check",
+    "schema_problems",
     "strip_arxiv_version",
     "strip_ver",
+    "subject_of",
     "surnames",
+    "taxonomy",
     "title_words",
 ]

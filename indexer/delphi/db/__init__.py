@@ -1,7 +1,8 @@
-"""Postgres persistence helpers for Delphi.science citation and reproduction graphs."""
+"""Postgres store and persistence helpers for Delphi.science entries, records, citations, and reproductions."""
 
 from __future__ import annotations
 
+from delphi.db import citations, store
 from delphi.db.citations import (
     existing_rich_formal_pairs,
     prune_manifest_reproductions,
@@ -9,11 +10,57 @@ from delphi.db.citations import (
     upsert_citations,
     upsert_reproductions,
 )
+from delphi.db.store import (
+    ID_ORDER,
+    INSERT_BATCH,
+    Conflict,
+    Ref,
+    add_all,
+    add_record_formalization,
+    add_record_formalizations,
+    added_today,
+    checked,
+    conn,
+    get,
+    has_column,
+    ids,
+    load,
+    patch_record_json,
+    reset,
+    save,
+    secret,
+    upsert_record,
+    upsert_records,
+    use,
+)
 
 __all__ = [
+    "Conflict",
+    "ID_ORDER",
+    "INSERT_BATCH",
+    "Ref",
+    "add_all",
+    "add_record_formalization",
+    "add_record_formalizations",
+    "added_today",
+    "checked",
+    "citations",
+    "conn",
     "existing_rich_formal_pairs",
+    "get",
+    "has_column",
+    "ids",
+    "load",
+    "patch_record_json",
     "prune_manifest_reproductions",
+    "reset",
+    "save",
+    "secret",
+    "store",
     "unresolved_cited_github_repos",
     "upsert_citations",
+    "upsert_record",
+    "upsert_records",
     "upsert_reproductions",
+    "use",
 ]

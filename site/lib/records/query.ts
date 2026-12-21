@@ -26,7 +26,8 @@ const SOLVED_IN_FORUM = `EXISTS (SELECT 1 FROM open_index.topics t JOIN open_ind
 	WHERE t.accepted_id IS NOT NULL AND m.record_id = r.id)`;
 const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.record->'problem'->>'status' END)`;
 
-const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
+// These predicates depend only on the columns in open_index.record_filter.
+const FILTER_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	formalized: ['r.formalized', 'has a Lean formalization'],
 	verified: ['r.verified', 'checked in Lean (Palomar or Prove2Me) or verified by APP'],
 	withdrawn: ['r.withdrawn', 'withdrawn at its source'],
@@ -40,6 +41,9 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	'multi-model': ['cardinality(r.ai_providers) >= 2', 'acknowledges two or more AI labs'],
 	app: ["r.source = 'app'", 'from agenticpapers.app'],
 	gone: ['r.gone', 'no longer available at its source'],
+};
+const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
+	...FILTER_FLAGS,
 	problem: ["r.record ? 'problem'", 'research problem or conjecture'],
 	// Keep the problem test first so other records can be excluded before checking their forum links.
 	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'open problem with no linked solution or accepted forum answer'],
@@ -328,10 +332,46 @@ export class Compiler {
 	}
 }
 
+// A mixed query must use the records table if even one branch needs other fields.
+function supportsFilterCounts(t: Tree): boolean {
+	if ('op' in t) return t.kids.every(supportsFilterCounts);
+	switch (t.field) {
+		case 'source':
+		case 'src':
+		case 'category':
+		case 'origin':
+			return true;
+		case 'cat':
+		case 'domain':
+			return isSubjectCode(subjectNamed(t.value) ?? t.value);
+		case 'model':
+		case 'ai':
+			return resolveModelQuery(t.value).kind === 'provider';
+		case 'is':
+			return Object.hasOwn(FILTER_FLAGS, t.value.toLowerCase());
+		default:
+			return false;
+	}
+}
+
 export function compile(q: string) {
 	const c = new Compiler();
-	const where = c.tree(parse(q));
-	return { where, params: c.params, ranks: c.ranks };
+	const tree = parse(q);
+	const where = c.tree(tree);
+	return { where, params: c.params, ranks: c.ranks, grouped: supportsFilterCounts(tree) };
+}
+
+const FILTER_COUNTS = '(SELECT (facets).*, n FROM open_index.record_filter_counts)';
+
+// Work membership can change independently of the records. Subtract the matching
+// secondary representations from the same snapshot, only in the collapsed view.
+function groupedCount(where: string, collapse: boolean) {
+	const secondary = collapse
+		? `- (SELECT count(*) FROM open_index.work_records w
+		       JOIN open_index.records r ON r.id = w.record_id
+		       WHERE w.work_id <> w.record_id AND (${where}))`
+		: '';
+	return `SELECT (coalesce(sum(r.n), 0) ${secondary})::int AS n FROM ${FILTER_COUNTS} r WHERE ${where}`;
 }
 
 // ---- Running ----
@@ -449,7 +489,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	const start = pageStart(opts, SEARCH_PAGE);
 	// An empty query lists everything. When ranking by citations without an explicit source/category/id filter,
 	// collapse secondary work representations so the same underlying work never appears twice in the feed.
-	const compiled = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[] };
+	const compiled = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[], grouped: true };
 	const dedupCited = sort === 'cited' && !/(?:^|[\s(])(?:source|src|category|id):/i.test(q);
 	let where = dedupCited
 		? `(${compiled.where}) AND r.id NOT IN (SELECT record_id FROM open_index.work_records WHERE work_id <> record_id)`
@@ -502,13 +542,14 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 		) p JOIN open_index.records r ON r.id = p.id ORDER BY ${order}`;
 	}
 	all.push(start.limit, start.offset);
-	// Count the matches in parallel with the page query, unless the cursor already holds the total.
+	// Only the total uses the grouped counts. Pagination still selects live records.
+	const countSql =
+		compiled.grouped && !cutoff
+			? groupedCount(compiled.where, dedupCited)
+			: `SELECT count(*)::int AS n FROM open_index.records r WHERE ${where}`;
 	const [rows, total] = await Promise.all([
 		db.query<{ record: Record<string, unknown> }>(sql, all).then((r) => r.rows),
-		knownTotal ??
-			db
-				.query<{ n: number }>(`SELECT count(*)::int AS n FROM open_index.records r WHERE ${where}`, params)
-				.then((r) => Number(r.rows[0].n)),
+		knownTotal ?? db.query<{ n: number }>(countSql, params).then((r) => Number(r.rows[0].n)),
 	]);
 	return {
 		query: q,
@@ -555,9 +596,14 @@ export async function getWithCitations(db: Db, id: string) {
 export type RecordWithCitations = NonNullable<Awaited<ReturnType<typeof getWithCitations>>>;
 
 /** How many records each subject division has, most first. Records with no subject are left out. */
-export const divisionCounts = async (d: Db) => (await d.query<{ division: string; n: number }>(
-	"SELECT division, count(*)::int AS n FROM open_index.records WHERE division <> '' GROUP BY division ORDER BY n DESC")).rows;
+export const divisionCounts = async (d: Db) =>
+	(
+		await d.query<{ division: string; n: number }>(
+			`SELECT division, sum(n)::int AS n FROM ${FILTER_COUNTS} r WHERE division <> '' GROUP BY division ORDER BY n DESC`,
+		)
+	).rows;
 
 /** How many records each source has, most first. */
-export const sourceCounts = async (d: Db) => (await d.query<{ source: string; n: number }>(
-	'SELECT source, count(*)::int AS n FROM open_index.records GROUP BY source ORDER BY n DESC')).rows;
+export const sourceCounts = async (d: Db) =>
+	(await d.query<{ source: string; n: number }>(`SELECT source, sum(n)::int AS n FROM ${FILTER_COUNTS} r GROUP BY source ORDER BY n DESC`))
+		.rows;

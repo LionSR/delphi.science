@@ -36,6 +36,47 @@ describe('query syntax', () => {
 	});
 });
 
+test('filter totals track changing records and collapse alternate works only for the relevant views', async () => {
+	const db = await migratedDb();
+	try {
+		const item = (id: string, title: string): Item => ({
+			id,
+			title,
+			source: 'arxiv',
+			url: `https://arxiv.org/abs/${id.slice(6)}`,
+			category: 'research',
+			subject: 'math.NT',
+			division: 'math',
+			ai_providers: ['openai'],
+			formalized: true,
+		});
+		const first = item('arxiv/2401.00001', 'Original');
+		const second = item('arxiv/2401.00002', 'Companion');
+		await load(db, [first, second]);
+		const count = async (q: string) => {
+			const { results, total } = await search(db, q, { sort: 'cited' });
+			assert.equal(total, results.length, q);
+			return total;
+		};
+		assert.equal(await count('cat:math is:formalized model:openai'), 2);
+		await db.query('INSERT INTO open_index.works (id, title) VALUES ($1, $2)', [first.id, first.title]);
+		await db.query('INSERT INTO open_index.work_records (work_id, record_id) VALUES ($1, $1), ($1, $2)', [first.id, second.id]);
+		assert.equal(await count('is:formalized OR is:verified'), 1);
+		assert.equal(await count('source:arxiv ANDNOT is:withdrawn'), 2);
+		assert.equal(await count('cat:math ti:Companion'), 0);
+		await load(db, [{ ...first, formalized: false, verified: true, ai_providers: ['anthropic'] }]);
+		assert.equal(await count('is:formalized'), 0);
+		assert.equal(await count('cat:math.NT model:anthropic'), 1);
+		await db.query('DELETE FROM open_index.works WHERE id = $1', [first.id]);
+		assert.equal(await count('is:formalized'), 1);
+		await db.query('DELETE FROM open_index.records WHERE id = $1', [second.id]);
+		assert.equal(await count('is:formalized'), 0);
+		assert.equal(await count(''), 1);
+	} finally {
+		await db.close();
+	}
+});
+
 describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' }, () => {
 	let db: PGlite;
 	let items: Item[] = [];

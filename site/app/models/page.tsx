@@ -37,7 +37,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 	const data = await publicModelAnalytics({ source: activeSource, division: activeDivision });
 	const {
 		totals, providers, monthly, coUsage, subjects, registries,
-		topModels, topHarnesses, availableSources, availableDivisions, recentAcknowledgements,
+		topModels, topHarnesses, availableSources, availableDivisions, disclosure, recentAcknowledgements,
 	} = data;
 
 	const hrefFor = (next: { source?: string; division?: string }) => {
@@ -145,14 +145,87 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					<dt>With quotes</dt>
 					<dd>{fmt(totals.withQuote)}</dd>
 				</div>
+				{disclosure.explicitNone > 0 && (
+					<div>
+						<dt>Explicitly no AI</dt>
+						<dd><a href={searchHref('is:no-ai-declared')}>{fmt(disclosure.explicitNone)}</a></dd>
+					</div>
+				)}
 			</dl>
 
-			{totals.papers === 0 ? (
+			{disclosure.checked > 0 && (disclosure.explicitNone > 0 || disclosure.noneFound > 0) && (
+				<section className="disclosure-card" aria-label="Full-text AI disclosure coverage">
+					<div className="disclosure-card-head">
+						<span className="ai-ack-kicker">Full-text AI disclosure status</span>
+						<a href={searchHref('is:ai-checked')} className="count">{fmt(disclosure.checked)} checked records</a>
+					</div>
+					<div
+						className="disclosure-bar"
+						role="img"
+						aria-label={`${fmt(disclosure.declared)} AI declared, ${fmt(disclosure.explicitNone)} explicitly no AI, ${fmt(disclosure.noneFound)} checked with no disclosure found`}
+					>
+						{disclosure.declared > 0 && (
+							<a
+								href={searchHref('is:ai-declared')}
+								className="disclosure-seg disclosure-seg-declared"
+								style={{ width: `${(disclosure.declared / disclosure.checked) * 100}%` }}
+								title={`AI declared: ${fmt(disclosure.declared)} (${pct(disclosure.declared, disclosure.checked)}%)`}
+							/>
+						)}
+						{disclosure.explicitNone > 0 && (
+							<a
+								href={searchHref('is:no-ai-declared')}
+								className="disclosure-seg disclosure-seg-explicit-none"
+								style={{ width: `${Math.max(0.8, (disclosure.explicitNone / disclosure.checked) * 100)}%` }}
+								title={`Explicitly no AI declared: ${fmt(disclosure.explicitNone)} (${pct(disclosure.explicitNone, disclosure.checked)}%)`}
+							/>
+						)}
+						{disclosure.noneFound > 0 && (
+							<a
+								href={searchHref('is:no-ai-disclosure')}
+								className="disclosure-seg disclosure-seg-none-found"
+								style={{ width: `${(disclosure.noneFound / disclosure.checked) * 100}%` }}
+								title={`Checked, no AI disclosure found: ${fmt(disclosure.noneFound)} (${pct(disclosure.noneFound, disclosure.checked)}%)`}
+							/>
+						)}
+					</div>
+					<ul className="disclosure-legend">
+						<li>
+							<a href={searchHref('is:ai-declared')}>
+								<span className="trend-swatch disclosure-seg-declared" />
+								<span>AI declared</span>
+								<strong>{fmt(disclosure.declared)}</strong>
+								<span className="n">{pct(disclosure.declared, disclosure.checked)}%</span>
+							</a>
+						</li>
+						<li>
+							<a href={searchHref('is:no-ai-declared')}>
+								<span className="trend-swatch disclosure-seg-explicit-none" />
+								<span>Explicitly no AI</span>
+								<strong>{fmt(disclosure.explicitNone)}</strong>
+								<span className="n">{pct(disclosure.explicitNone, disclosure.checked)}%</span>
+							</a>
+						</li>
+						<li>
+							<a href={searchHref('is:no-ai-disclosure')}>
+								<span className="trend-swatch disclosure-seg-none-found" />
+								<span>Checked, none found</span>
+								<strong>{fmt(disclosure.noneFound)}</strong>
+								<span className="n">{pct(disclosure.noneFound, disclosure.checked)}%</span>
+							</a>
+						</li>
+					</ul>
+				</section>
+			)}
+
+			{totals.papers === 0 && disclosure.checked === 0 && (
 				<div className="author-empty">
 					<h2>No matching records</h2>
 					<p>Clear the source or field filter above to see all records.</p>
 				</div>
-			) : (
+			)}
+
+			{totals.papers > 0 && (
 				<>
 					{/* 1. AI Lab Bar Chart */}
 					<section className="record-section" aria-labelledby="lab-adoption-heading">
@@ -520,11 +593,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 									return (
 										<li key={item.id} className="ack-feed-item">
 											<a className="title" href={recordPath(item.id)}>{tex(item.title)}</a>
-											{item.authors.length > 0 && <p className="authors">{item.authors.join(', ')}</p>}
-											<p className="meta">
-												<a className="tag" href={tag.href}>{tag.name}</a>
-												{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
-												{item.subject ? <code>{item.subject}</code> : null}
+											<p className="authors">
+												{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
 												<ModelLogoBadges
 													record={{
 														ai_providers: item.providers,
@@ -534,6 +604,11 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 													}}
 													showNames
 												/>
+											</p>
+											<p className="meta">
+												<a className="tag" href={tag.href}>{tag.name}</a>
+												{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
+												{item.subject ? <code>{item.subject}</code> : null}
 											</p>
 											{item.ack.quote && (
 												<blockquote className="ai-ack-quote">
@@ -549,11 +624,51 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				</>
 			)}
 
+			{/* 8. Recent Explicit "No AI Used" Declarations (rendered independently of positive-model counts) */}
+			{disclosure.recentExplicitNone.length > 0 && (
+				<section className="record-section" aria-labelledby="recent-no-ai-heading">
+					<div className="author-section-heading">
+						<div>
+							<h2 id="recent-no-ai-heading">Recent explicit “no AI” declarations</h2>
+							<p className="count">
+								Papers whose authors explicitly state in the manuscript that no generative AI or LLM tools were used.
+							</p>
+						</div>
+						<p className="count"><a href={searchHref('is:no-ai-declared')}>Browse all {fmt(disclosure.explicitNone)}</a></p>
+					</div>
+					<ol className="ack-feed">
+						{disclosure.recentExplicitNone.map((item) => {
+							const tag = source(item.source);
+							return (
+								<li key={item.id} className="ack-feed-item">
+									<a className="title" href={recordPath(item.id)}>{tex(item.title)}</a>
+									<p className="authors">
+										{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
+										<ModelLogoBadges record={{ ai_disclosure: 'explicit_none', ai_acknowledgement: item.ack }} />
+									</p>
+									<p className="meta">
+										<a className="tag" href={tag.href}>{tag.name}</a>
+										{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
+										{item.subject ? <code>{item.subject}</code> : null}
+									</p>
+									{item.ack.quote && (
+										<blockquote className="ai-ack-quote">
+											<p>“{item.ack.quote}”</p>
+										</blockquote>
+									)}
+								</li>
+							);
+						})}
+					</ol>
+				</section>
+			)}
+
 			<p className="count author-method">
 				Extracted from source metadata (Hexagon, Cogentic, OpenAI Math, Anthropic Science, Lean, Yang–Mills) and paper or README text
-				(arXiv HTML/TeX, Palomar, GitHub, Zenodo), excluding bibliographies, funding notes, “no AI” statements, and non-AI software
-				such as Python, SymPy, or Lean.
-				Search with <code>model:openai</code>, <code>model:gpt-6</code>, <code>model:&quot;Opus 5.5&quot;</code>, <code>model:codex</code>, <code>is:ai-acknowledged</code>, or <code>is:multi-model</code>.
+				(arXiv HTML/TeX, Palomar, GitHub, Zenodo), excluding bibliographies, funding notes, and non-AI software such as Python, SymPy, or Lean.
+				Checked papers carry one of three states: AI declared (<code>is:ai-declared</code>), explicitly no AI used (<code>is:no-ai-declared</code>),
+				or checked with none found (<code>is:no-ai-disclosure</code>).
+				Search with <code>model:openai</code>, <code>model:gpt-6</code>, <code>model:&quot;Opus 5.5&quot;</code>, <code>model:codex</code>, <code>is:ai-declared</code>, <code>is:no-ai-declared</code>, <code>is:no-ai-disclosure</code>, or <code>is:multi-model</code>.
 			</p>
 		</article>
 	);

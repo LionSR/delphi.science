@@ -32,6 +32,8 @@ export type AiModelInfo = {
 	readonly aliases: readonly string[];
 };
 
+export type AiDisclosureState = '' | 'declared' | 'explicit_none' | 'none_found';
+
 export type AiAcknowledgement = {
 	quote?: string;
 	section?: string;
@@ -276,6 +278,21 @@ export function recordProviders(record: Record<string, unknown>): string[] {
 	return [];
 }
 
+/** Resolves a record's canonical AI disclosure state ('declared' | 'explicit_none' | 'none_found' | ''). */
+export function recordAiDisclosure(record: Record<string, unknown>): AiDisclosureState {
+	const raw = typeof record.ai_disclosure === 'string' ? record.ai_disclosure.trim() : '';
+	if (raw === 'declared') return 'declared';
+	if (recordProviders(record).length > 0) return 'declared';
+	if (raw === 'explicit_none' || raw === 'none_found') return raw;
+	return '';
+}
+
+/** True when a record should display AI model logos or an explicit "No AI declared" chip beside its author row. */
+export function hasAuthorRowAiBadge(record: Record<string, unknown>): boolean {
+	const state = recordAiDisclosure(record);
+	return state === 'declared' || state === 'explicit_none';
+}
+
 /** Resolves structured canonical models & harnesses for UI chips and record cards. */
 export function recordStructuredModels(record: Record<string, unknown>): {
 	providers: string[];
@@ -477,6 +494,21 @@ export type ModelAnalytics = {
 	}[];
 	availableSources: { source: string; n: number }[];
 	availableDivisions: { division: string; n: number }[];
+	disclosure: {
+		checked: number;
+		declared: number;
+		explicitNone: number;
+		noneFound: number;
+		recentExplicitNone: {
+			id: string;
+			title: string;
+			source: string;
+			published: string;
+			subject: string;
+			authors: string[];
+			ack: AiAcknowledgement;
+		}[];
+	};
 	recentAcknowledgements: {
 		id: string;
 		title: string;
@@ -503,16 +535,17 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 	const divFilter = opts.division && opts.division !== 'all' ? opts.division : '';
 
 	const params: unknown[] = [];
-	const conds = ['NOT r.gone', 'cardinality(r.ai_providers) > 0'];
+	const scopeConds = ['NOT r.gone'];
 	if (srcFilter) {
 		params.push(srcFilter);
-		conds.push(`r.source = $${params.length}`);
+		scopeConds.push(`r.source = $${params.length}`);
 	}
 	if (divFilter) {
 		params.push(divFilter);
-		conds.push(`r.division = $${params.length}`);
+		scopeConds.push(`r.division = $${params.length}`);
 	}
-	const where = conds.join(' AND ');
+	const scopeWhere = scopeConds.join(' AND ');
+	const where = [...scopeConds, 'cardinality(r.ai_providers) > 0'].join(' AND ');
 
 	try {
 		const [
@@ -521,6 +554,8 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 			baseRows,
 			versionRows,
 			recentRows,
+			disclosureRows,
+			explicitNoneRows,
 		] = await Promise.all([
 			db.query<{ source: string; n: number }>(`
 				SELECT source, count(*)::int AS n
@@ -592,6 +627,40 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 				ORDER BY r.published DESC NULLS LAST, r.id ASC
 				LIMIT 24
 			`, params).then((r) => r.rows),
+			// Indexed 3-state disclosure breakdown (declared / explicit_none / none_found)
+			db.query<{ state: string; n: number }>(`
+				SELECT
+					CASE
+						WHEN r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0 THEN 'declared'
+						ELSE r.ai_disclosure
+					END AS state,
+					count(*)::int AS n
+				FROM open_index.records r
+				WHERE ${scopeWhere} AND (r.ai_disclosure <> '' OR cardinality(r.ai_providers) > 0)
+				GROUP BY 1
+			`, params).then((r) => r.rows).catch(() => []),
+			// Recent explicit "no AI used" declarations with verbatim author quotes
+			db.query<{
+				id: string;
+				source: string;
+				title: string;
+				published: string | Date | null;
+				division: string;
+				subject: string;
+				ack: AiAcknowledgement;
+				authors: string[] | null;
+			}>(`
+				SELECT
+					r.id, r.source, r.title, r.published, r.division, r.subject,
+					r.record->'ai_acknowledgement' AS ack,
+					r.record->'authors' AS authors
+				FROM open_index.records r
+				WHERE ${scopeWhere}
+				  AND r.ai_disclosure = 'explicit_none'
+				  AND coalesce(r.record->'ai_acknowledgement'->>'quote', '') <> ''
+				ORDER BY r.published DESC NULLS LAST, r.id ASC
+				LIMIT 12
+			`, params).then((r) => r.rows).catch(() => []),
 		]);
 
 		let arxivPapers = 0;
@@ -727,6 +796,11 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 
 		const distinctVersions = versionRows.filter((v) => v.kind === 'model' && v.version !== '').length;
 
+		const disclosureMap = new Map(disclosureRows.map((d) => [d.state, Number(d.n)]));
+		const declaredCount = Math.max(baseRows.length, disclosureMap.get('declared') ?? 0);
+		const explicitNoneCount = disclosureMap.get('explicit_none') ?? 0;
+		const noneFoundCount = disclosureMap.get('none_found') ?? 0;
+
 		return {
 			totals: {
 				papers: baseRows.length,
@@ -745,6 +819,21 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 			topHarnesses,
 			availableSources: availSrcRows.map((r) => ({ source: r.source, n: Number(r.n) })),
 			availableDivisions: availDivRows.map((r) => ({ division: r.division, n: Number(r.n) })),
+			disclosure: {
+				checked: declaredCount + explicitNoneCount + noneFoundCount,
+				declared: declaredCount,
+				explicitNone: explicitNoneCount,
+				noneFound: noneFoundCount,
+				recentExplicitNone: explicitNoneRows.map((r) => ({
+					id: r.id,
+					title: r.title,
+					source: r.source,
+					published: toIsoDay(r.published),
+					subject: r.subject || r.division || '',
+					authors: Array.isArray(r.authors) ? r.authors.slice(0, 4).map(String) : [],
+					ack: r.ack,
+				})),
+			},
 			recentAcknowledgements: recentRows.map((r) => ({
 				id: r.id,
 				title: r.title,
@@ -763,7 +852,9 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 			totals: { papers: 0, arxivPapers: 0, multiLabPapers: 0, withQuote: 0, distinctLabs: 0, distinctVersions: 0 },
 			providers: [], monthly: [], coUsage: { labs: [], matrix: {}, topPairs: [], topCombos: [] },
 			subjects: [], registries: [], topModels: [], topHarnesses: [],
-			availableSources: [], availableDivisions: [], recentAcknowledgements: [],
+			availableSources: [], availableDivisions: [],
+			disclosure: { checked: 0, declared: 0, explicitNone: 0, noneFound: 0, recentExplicitNone: [] },
+			recentAcknowledgements: [],
 		};
 	}
 }

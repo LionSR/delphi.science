@@ -196,7 +196,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										<Vote id={String(r.id)} reactions={r.reactions} mine={mine.get(String(r.id))?.value} back={here} />
 									</div>
 									<a className="title" href={recordPath(r.id)}>{tex(r.title)}</a>
-									{Array.isArray(r.authors) && r.authors.length > 0 && <RecordAuthors authors={r.authors} limit={8} links={bylines.get(String(r.id))} />}
+									<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} limit={8} links={bylines.get(String(r.id))} record={r} />
 									<p className="meta">
 										{/* The source tag filters the list; the Source link opens the original work. */}
 										<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
@@ -209,6 +209,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 											reproHref={`${recordPath(r.id)}#reproductions`}
 											challengedHref={Number(r.discussed ?? 0) > 0 ? `${recordPath(r.id)}#discussed` : recordPath(r.id)}
 											isMission={missionIds.has(String(r.id))}
+											hideModels
 										/>
 										<span>{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
 									</p>

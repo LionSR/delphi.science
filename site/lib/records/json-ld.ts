@@ -162,10 +162,17 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 	const formalDiscrepancies = formalReports.filter((rep) => rep.outcome === 'discrepancy').length;
 	const extCited = Number(extra.externalCitations?.count ?? 0);
 
+	const aiDisclosureLabel = record.ai_disclosure === 'declared' ? 'AI use declared'
+		: record.ai_disclosure === 'explicit_none' ? 'Explicitly declared no AI used'
+			: record.ai_disclosure === 'none_found' ? 'Checked: no AI disclosure found in full text'
+				: null;
+
 	const additionalProperty = [
 		record.origin ? { name: 'Source-declared origin', value: record.origin } : null,
 		record.authorship ? { name: 'Source-declared authorship', value: record.authorship } : null,
 		record.human_understanding ? { name: 'Source-declared human understanding', value: record.human_understanding } : null,
+		aiDisclosureLabel ? { name: 'AI disclosure status', value: aiDisclosureLabel } : null,
+		Array.isArray(record.ai_models) && record.ai_models.length ? { name: 'Acknowledged AI models', value: record.ai_models.join(', ') } : null,
 		record.agent_ready ? { name: 'Agent-ready', value: true } : null,
 		record.formalized ? { name: 'Lean-formalized', value: true } : null,
 		record.verified ? { name: 'Machine-verified', value: true } : null,

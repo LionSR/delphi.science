@@ -72,6 +72,7 @@ export type AuthorWork = {
 	sameAs?: string[];
 	aiProviders?: string[];
 	aiModelIds?: string[];
+	aiDisclosure?: string;
 	citations: number;
 	citingSources: Record<string, number>;
 	yearly: Record<number, number>;
@@ -383,6 +384,7 @@ type AuthoredWorkRow = {
 	member_sources: string[] | null;
 	ai_providers: string[] | null;
 	ai_model_ids: string[] | null;
+	ai_disclosure: string | null;
 	author_name: string;
 	primary_authors: WorkAuthor[] | null;
 	work_authors: WorkAuthor[] | null;
@@ -458,7 +460,7 @@ export async function authorProfileWithSources(
 			   SELECT DISTINCT ON (wm.work_id)
 			          wm.work_id, mr.id, mr.title, mr.url, mr.source, mr.origin, mr.subject,
 			          mr.published, mr.record->'same_as' AS same_as,
-			          mr.ai_providers, mr.record->'ai_model_ids' AS ai_model_ids
+			          mr.ai_providers, mr.record->'ai_model_ids' AS ai_model_ids, mr.ai_disclosure
 			   FROM work_members wm
 			   JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
 			   ORDER BY wm.work_id, (mr.id = wm.work_id) DESC, mr.id
@@ -468,6 +470,7 @@ export async function authorProfileWithSources(
 			        p.same_as,
 			        p.ai_providers,
 			        p.ai_model_ids,
+			        p.ai_disclosure,
 			        wm.companion_ids,
 			        wm.is_ai_work,
 			        wm.is_ai_generated,
@@ -658,6 +661,7 @@ export async function authorProfileWithSources(
 		const sameAs = [...new Set(sameAsRaw)];
 		const aiProviders = Array.isArray(row.ai_providers) ? row.ai_providers.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
 		const aiModelIds = Array.isArray(row.ai_model_ids) ? row.ai_model_ids.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
+		const aiDisclosure = typeof row.ai_disclosure === 'string' && row.ai_disclosure ? row.ai_disclosure : (aiProviders.length ? 'declared' : '');
 		worksById.set(row.work_id, {
 			id: row.id,
 			title: row.title,
@@ -669,6 +673,7 @@ export async function authorProfileWithSources(
 			...(sameAs.length ? { sameAs } : {}),
 			...(aiProviders.length ? { aiProviders } : {}),
 			...(aiModelIds.length ? { aiModelIds } : {}),
+			...(aiDisclosure ? { aiDisclosure } : {}),
 			citations: 0,
 			citingSources: {},
 			yearly: {},

@@ -31,7 +31,7 @@ import sys
 import tarfile
 import time
 import urllib.parse
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -52,9 +52,36 @@ PROVIDER_ORDER: dict[str, int] = {p["id"]: idx for idx, p in enumerate(PROVIDERS
 VALID_PROVIDERS: frozenset[str] = frozenset(PROVIDER_ORDER)
 MODEL_BY_ID: dict[str, dict[str, Any]] = {m["id"]: m for m in MODELS}
 
-CACHE = CC.CACHE / "ai-ack"
-ARXIV_CIT_CACHE = CC.CACHE / "arxiv-ai"
+_CACHE_OVERRIDE: Path | None = Path(os.environ["ORI_CACHE_DIR"]) if os.environ.get("ORI_CACHE_DIR") else None
 INSPIRE_LIT = "https://inspirehep.net/api/literature"
+
+DISCLOSURE_RANK: dict[str, int] = {"": 0, "none_found": 1, "explicit_none": 2, "declared": 3}
+
+
+def _cache_root() -> Path:
+    return _CACHE_OVERRIDE if _CACHE_OVERRIDE is not None else CC.CACHE
+
+
+def _ai_cache() -> Path:
+    return _cache_root() / "ai-ack"
+
+
+def _arxiv_cit_cache() -> Path:
+    return _cache_root() / "arxiv-ai"
+
+
+def _set_cache_root(path: Path) -> None:
+    global _CACHE_OVERRIDE
+    _CACHE_OVERRIDE = path
+
+
+def _effective_disclosure(rec: dict[str, Any]) -> str:
+    raw = str(rec.get("ai_disclosure") or "").strip()
+    if raw == "declared" or rec.get("ai_providers"):
+        return "declared"
+    if raw in ("explicit_none", "none_found"):
+        return raw
+    return ""
 
 # ---- Non-AI software / CAS / proof assistants / languages excluded from AI model tagging ----
 
@@ -255,12 +282,17 @@ def _init_catalog_matchers() -> None:
 _init_catalog_matchers()
 
 # Fast single-pass prefilter: skips running ~900 per-model regexes on text that mentions zero AI/model stems (~30x speedup)
+FAST_NO_AI_PREFILTER_RE = re.compile(
+    r"\b(?:ai|a\.i\.|llms?|large\s+language\s+models?|language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b",
+    re.I,
+)
 FAST_MODEL_PREFILTER_RE = re.compile(
-    r"(?:gpt|chatgpt|codex|claude|opus|sonnet|haiku|fable|mythos|gemini|antigravity|cogentic|"
-    r"alphaproof|alphaevolve|deepseek|grok|kimi|moonshot|qwen|qwq|glm|zhipu|minimax|llama|"
-    r"muse|mistral|mixtral|codestral|aristotle|harmonic|axiom|cursor|copilot|perplexity|"
-    r"bolzano|aleph|openai|anthropic|deepmind|astra|sol|terra|luna|neon|carbon|hydrogen|argon|"
-    r"doubao|poe|le\s+chat|\bo[134](?:[- ]?(?:pro|mini|preview|deep))?\b)",
+    r"(?:gpt|chatgpt|claude|sonnet|haiku|fable|mythos|gemini|antigravity|cogentic|"
+    r"alphaproof|alphaevolve|deepseek|moonshot|qwen|qwq|zhipu|minimax|llama|"
+    r"mistral|mixtral|codestral|aristotle|harmonic|axiomprover|cursor|copilot|perplexity|"
+    r"bolzano|aleph|openai|anthropic|deepmind|doubao|le\s+chat|"
+    r"\b(?:codex|opus|grok|kimi|glm|muse|axiom|astra|sol|terra|luna|neon|carbon|hydrogen|argon|poe|"
+    r"o[134](?:[- ]?(?:pro|mini|preview|deep))?)\b)",
     re.I,
 )
 
@@ -294,10 +326,68 @@ CODEX_MANUSCRIPT_RE = re.compile(
     re.I,
 )
 NEGATION_SENTENCE_RE = re.compile(
-    r"\b(?:no\s+(?:generative\s+)?(?:ai|llms?|large\s+language\s+models?|chatgpt|claude|gemini|gpt|artificial\s+intelligence)[^.;]{0,90}\b(?:was|were)\s+(?:used|utilized|employed)|"
-    r"(?:we|i|the\s+authors?)\s+(?:did\s+not|have\s+not|never|do\s+not)\s+(?:use|utilize|employ)[^.;]{0,90}\b(?:ai|llms?|large\s+language\s+models?|chatgpt|claude|gemini|gpt)|"
-    r"without\s+(?:the\s+)?(?:use|assistance|help|aid)\s+of[^.;]{0,80}\b(?:ai|llms?|large\s+language\s+models?|chatgpt|claude|gemini|gpt)|"
-    r"not\s+(?:generated|written|drafted|assisted)\s+(?:by|with|using)[^.;]{0,60}\b(?:ai|llms?|chatgpt|claude|gemini|gpt))\b",
+    r"\b(?:"
+    r"no\s+(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|language\s+models?|chatgpt|claude|gemini|gpt|artificial\s+intelligence)[^.;]{0,110}\b(?:was|were)\s+(?:used|utilized|employed|involved|consulted)|"
+    r"(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence)(?:\s+(?:tools?|models?|systems?|technologies?|assistance))?\s+(?:was|were)\s+not\s+(?:used|utilized|employed|involved)|"
+    r"(?:we|i|the\s+authors?)\s+(?:did\s+not|have\s+not|never|do\s+not)\s+(?:use|utilize|employ|rely\s+on|consult)[^.;]{0,110}\b(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"without\s+(?:the\s+)?(?:use|assistance|help|aid|involvement)\s+of[^.;]{0,90}\b(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"without\s+using\s+(?:any\s+)?(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"not\s+(?:generated|written|drafted|assisted|authored|produced|prepared)\s+(?:in\s+(?:whole|part)\s+or\s+in\s+part\s+)?(?:by|with|using)[^.;]{0,80}\b(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"neither\s+(?:generative\s+)?(?:ai|llms?|large\s+language\s+models?)\s+nor\b[^.;]{0,80}\b(?:was|were)\s+(?:used|utilized|employed)"
+    r")\b",
+    re.I,
+)
+AI_SECTION_NONE_RE = re.compile(
+    r"^\s*(?:none\.?|n/?a\.?|not\s+applicable\.?|no\s+(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|ai\s+tools?|ai\s+assistance)\s*(?:used|utilized|employed|involved)?\.?)\s*$",
+    re.I,
+)
+SCOPED_EXCEPTION_RE = re.compile(
+    r"\b(?:except(?:\s+(?:for|that|to))?|other\s+than|apart\s+from|aside\s+from|only\s+(?:used\s+)?(?:for|to)|"
+    r"however[,\s]+(?:we|i|the\s+authors?)\s+(?:used|utilized|employed|use)|"
+    r"although\s+(?:we|i|the\s+authors?)\s+(?:used|utilized|employed|use))\b",
+    re.I,
+)
+MANUSCRIPT_PREP_RE = re.compile(
+    r"\b(?:this\s+(?:paper|manuscript|work|article|note|study|preprint|thesis|research|proof|document)|"
+    r"(?:preparing|writing|drafting|producing|authoring|editing|proofreading|typesetting)\s+(?:this|the)\s+(?:paper|manuscript|work|article|note|text)|"
+    r"in\s+the\s+preparation\s+of\s+this|for\s+this\s+(?:paper|manuscript|work|article)|"
+    r"the\s+authors?\s+(?:declare|confirm|state|certify)\s+that)\b",
+    re.I,
+)
+NARROW_TASK_ONLY_RE = re.compile(
+    r"\b(?:to|for|in)\s+(?:construct(?:ing)?|build(?:ing)?|collect(?:ing)?|generat(?:e|ing)|creat(?:e|ing)|"
+    r"label(?:l?ing)?|annotat(?:e|ing)|clean(?:ing)?|reformat(?:ting)?|synthesiz(?:e|ing)|draw(?:ing)?|"
+    r"plot(?:ting)?|mak(?:e|ing)|render(?:ing)?|train(?:ing)?|compil(?:e|ing)|curat(?:e|ing)|translat(?:e|ing))\s+"
+    r"(?:the\s+|our\s+|any\s+|synthetic\s+)?(?:datasets?|data|figures?|plots?|images?|diagrams?|tables?|"
+    r"benchmarks?|illustrations?|schematics?|simulations?|references?|bibliography|appendi(?:x|ces))\b",
+    re.I,
+)
+WHOLE_WORK_NEGATION_SCOPE_RE = re.compile(
+    r"\b(?:at\s+any\s+(?:stage|point)|in\s+(?:preparing|writing|drafting|authoring|the\s+writing|the\s+research|"
+    r"the\s+conception|the\s+preparation)\s+of\s+(?:this|the)|"
+    r"write\s+the\s+(?:manuscript|paper|article|note|text)|writing\s+(?:of\s+)?this\s+(?:paper|manuscript|note|article|work)|"
+    r"in\s+this\s+(?:work|paper|manuscript|article|note)|for\s+this\s+(?:paper|manuscript|work|article|note)|"
+    r"of\s+this\s+(?:paper|manuscript|work|article|note)|"
+    r"developing\s+the\s+mathematical\s+ideas|any\s+discussion,?\s+calculation|"
+    r"without\s+(?:the\s+)?(?:use|assistance|help|aid)\s+of\s+(?:any\s+)?(?:generative\s+)?(?:ai|artificial\s+intelligence|llms?)|"
+    r"ai\s+was\s+not\s+used\.?)\b",
+    re.I,
+)
+GENERIC_AI_TERM_RE = re.compile(
+    r"\b(?:generative\s+ai|ai\s+(?:tools?|models?|assistants?|systems?|assistance|help|technologies?)|"
+    r"artificial\s+intelligence(?:\s+(?:tools?|models?|assistants?|systems?|assistance|technologies?))?|"
+    r"llms?|large\s+language\s+models?|ai[- ]assisted|llm[- ]assisted|ai|a\.i\.)\b",
+    re.I,
+)
+GENERIC_AI_USAGE_RE = re.compile(
+    r"\b(?:(?:we|i|the\s+authors?)\s+(?:used|use|utilized|utilize|employed|employ|leveraged|consulted|relied\s+on|acknowledge(?:s|d)?\s+the\s+(?:exploratory\s+)?use\s+of|asked|guided|directed|prompted)\b|"
+    r"(?:assisted|helped|aided|prepared|drafted|written|edited|proofread|polished|translated|typeset|coded|implemented|checked|verified|formalized)\s+(?:in\s+part\s+)?(?:by|with|using|via)\b|"
+    r"(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed)\s+(?:to|for|in|during)\b|"
+    r"(?:interactions?\s+(?:between\s+[^.;]{0,50}\s+and|with)\s+(?:a\s+|an\s+|the\s+)?(?:large\s+language\s+models?|llms?|ai))\b|"
+    r"with\s+the\s+(?:help|assistance|aid)\s+of\b|"
+    r"(?:ai|llm)\s+assistance\s+(?:was|has\s+been)\s+used\b|"
+    r"(?:all\s+)?(?:ai|llm)[- ]assisted\s+(?:code|text|content|writing|editing|language|proofs?|analyses|drafts?)\b|"
+    r"for\s+(?:proofreading|copy-?editing|language\s+editing|polishing|drafting|coding|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition|structuring\s+the\s+manuscript))\b",
     re.I,
 )
 BENCHMARK_SENTENCE_RE = re.compile(
@@ -324,13 +414,12 @@ FUNDING_ONLY_RE = re.compile(
 )
 
 AI_HEADING_RE = re.compile(
-    r"^(?:(?:appendix\s+)?[\dA-Z.]+[:.\s]+)?(?:on\s+the\s+)?(?:"
-    r"(?:declaration\s+of\s+|statement\s+on\s+|note\s+on\s+|use\s+of\s+|role\s+of\s+)?"
+    r"^(?:(?:appendix\s+)?[IVX\dA-Z.]+[:.\s]+)?(?:acknowledg(?:e)?ments?\s*[:—–-]\s*)?(?:on\s+the\s+)?(?:"
+    r"(?:declaration\s+(?:of|on)\s+(?:the\s+)?|statement\s+(?:of|on)\s+(?:the\s+)?|disclosure\s+(?:of|on)\s+(?:the\s+)?|note\s+on\s+(?:the\s+)?|use\s+of\s+|role\s+of\s+)?"
     r"(?:generative\s+)?(?:ai|a\.i\.|artificial\s+intelligence|llms?|large\s+language\s+models?)"
-    r"(?:\s+(?:usage|use|assistance|disclosure|statement|declaration|tools?|models?|contributions?|acknowledg(?:e)?ments?|attribution|policy|provenance|note|in\s+this\s+work))?|"
-    r"ai\s+use\s+disclosure|"
-    r"ai\s+and\s+(?:tool|software|computational)\s+disclosure|"
-    r"disclosure\s+of\s+(?:ai|llm|generative\s+ai)\s+(?:use|usage|assistance)"
+    r"(?:\s+(?:and\s+(?:llm|ai[- ]assisted)\s+)?(?:usage|use|assistance|disclosure|statement|declaration|tools?|models?|technologies?|contributions?|acknowledg(?:e)?ments?|attribution|policy|provenance|note)){0,3}"
+    r"(?:\s+(?:in|for)\s+(?:this\s+(?:work|paper|manuscript)|the\s+(?:writing|manuscript(?:\s+preparation)?|research)\s+process))?|"
+    r"ai\s+and\s+(?:tool|software|computational)\s+disclosure"
     r")[:.\s]*$",
     re.I,
 )
@@ -477,7 +566,7 @@ def normalize_declared_models(raw_items: Iterable[str]) -> tuple[list[str], list
     return provs, mids, labels
 
 
-def _match_free_text_models(text: str) -> tuple[list[str], list[str], list[str]]:
+def _match_free_text_models(text: str, *, force_ai_ctx: bool = False) -> tuple[list[str], list[str], list[str]]:
     """Extracts (ai_providers, ai_model_ids, ai_models) from an already-validated acknowledgement/disclosure excerpt."""
     if not text or not FAST_MODEL_PREFILTER_RE.search(text) or NEGATION_SENTENCE_RE.search(text):
         return [], [], []
@@ -485,7 +574,7 @@ def _match_free_text_models(text: str) -> tuple[list[str], list[str], list[str]]
     masked = ASTRONOMY_GEMINI_RE.sub(" ", masked)
     masked = CODEX_MANUSCRIPT_RE.sub(" ", masked)
 
-    has_ai_ctx = bool(AI_CONTEXT_RE.search(masked))
+    has_ai_ctx = force_ai_ctx or bool(AI_CONTEXT_RE.search(masked))
     has_harmonic_ctx = bool(HARMONIC_CONTEXT_RE.search(masked))
 
     found_ids: list[str] = []
@@ -532,11 +621,11 @@ def _split_sentences(text: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def _best_quote(paragraph: str, max_chars: int = 520) -> str:
+def _best_quote_by_predicate(paragraph: str, pred, max_chars: int = 520) -> str:
     sents = _split_sentences(paragraph)
     if not sents:
         return paragraph[:max_chars].strip()
-    hit_indices = [i for i, sent in enumerate(sents) if _match_free_text_models(sent)[0]]
+    hit_indices = [i for i, sent in enumerate(sents) if pred(sent)]
     if not hit_indices:
         return paragraph[:max_chars].strip()
     lo = hit_indices[0]
@@ -549,6 +638,10 @@ def _best_quote(paragraph: str, max_chars: int = 520) -> str:
     if len(excerpt) > max_chars:
         excerpt = excerpt[: max_chars - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
     return excerpt
+
+
+def _best_quote(paragraph: str, max_chars: int = 520) -> str:
+    return _best_quote_by_predicate(paragraph, lambda sent: bool(_match_free_text_models(sent)[0]), max_chars=max_chars)
 
 
 def _strip_html_bib(page_html: str) -> str:
@@ -692,14 +785,27 @@ def extract_from_sections(
 
     def _consider(tier: int, heading: str, text: str, require_usage: bool) -> None:
         nonlocal best_tier, best_quote, best_section
+        if not FAST_MODEL_PREFILTER_RE.search(text):
+            return
+        section_ai_ctx = tier == 1 or (tier == 2 and bool(AI_CONTEXT_RE.search(f"{heading} {text[:2000]}")))
         for para in re.split(r"\n{2,}", text):
             para = para.strip()
-            if len(para) < 12:
+            if len(para) < 12 or not FAST_MODEL_PREFILTER_RE.search(para):
                 continue
+            para_ai_ctx = section_ai_ctx or bool(AI_CONTEXT_RE.search(para))
             valid_sents: list[str] = []
             for sent in _split_sentences(para):
-                if NEGATION_SENTENCE_RE.search(sent):
-                    continue
+                if neg_m := NEGATION_SENTENCE_RE.search(sent):
+                    # Preserve positive clauses in compound sentences like
+                    # "No AI was used except Gemini and Claude" or "After AxiomProver generated..., written without AI".
+                    if exc_m := SCOPED_EXCEPTION_RE.search(sent, neg_m.end()):
+                        sent = sent[exc_m.end() :].strip()
+                    elif neg_m.start() > 10:
+                        sent = sent[: neg_m.start()].strip()
+                    else:
+                        continue
+                    if len(sent) < 6 or NEGATION_SENTENCE_RE.search(sent):
+                        continue
                 if tier >= 3 and BENCHMARK_SENTENCE_RE.search(sent):
                     continue
                 if tier == 2 and FUNDING_ONLY_RE.search(sent) and not USAGE_PHRASE_RE.search(sent):
@@ -710,7 +816,7 @@ def extract_from_sections(
             joined = " ".join(valid_sents)
             if require_usage and not USAGE_PHRASE_RE.search(joined):
                 continue
-            provs, mids, _ = _match_free_text_models(joined)
+            provs, mids, _ = _match_free_text_models(joined, force_ai_ctx=para_ai_ctx)
             if not provs:
                 continue
             if tier >= 3 and is_ml_paper:
@@ -726,7 +832,10 @@ def extract_from_sections(
                 if tier < best_tier or not best_quote:
                     best_tier = tier
                     best_section = heading or ("AI Disclosure" if tier == 1 else "Acknowledgements")
-                    best_quote = _best_quote(joined)
+                    best_quote = _best_quote_by_predicate(
+                        joined,
+                        lambda s: bool(_match_free_text_models(s, force_ai_ctx=para_ai_ctx)[0]),
+                    )
 
     for heading, body in sections:
         if heading and AI_HEADING_RE.match(heading):
@@ -751,6 +860,140 @@ def extract_from_sections(
         "ai_models": labels[:16],
         "quote": best_quote,
         "section": best_section,
+    }
+
+
+def extract_disclosure_from_sections(
+    sections: list[tuple[str, str]],
+    *,
+    is_ml_paper: bool = False,
+    allow_body_fallback: bool = True,
+) -> dict[str, Any] | None:
+    """Classifies inspected document sections into a 3-state AI disclosure:
+      - 'declared': named AI providers/models, or generic positive AI assistance in AI/Ack sections
+      - 'explicit_none': author explicitly declares no AI / generative AI was used
+      - 'none_found': full text sections were inspected and neither positive nor negative disclosure was found
+    Returns None only when sections are empty (nothing could be inspected).
+    """
+    if not any((body or "").strip() for _, body in sections):
+        return None
+
+    # 1. Positive named AI models / providers (highest priority)
+    pos = extract_from_sections(sections, is_ml_paper=is_ml_paper, allow_body_fallback=allow_body_fallback)
+    if pos:
+        return {"ai_disclosure": "declared", **pos}
+
+    # 2. Generic positive AI assistance declaration in dedicated AI or Acknowledgements sections (no specific lab named)
+    for tier, matcher in ((1, lambda h: bool(h and AI_HEADING_RE.match(h))), (2, lambda h: bool(h and ACK_HEADING_RE.match(h) and not AI_HEADING_RE.match(h)))):
+        for heading, body in sections:
+            if not matcher(heading):
+                continue
+            for para in re.split(r"\n{2,}", body):
+                para = para.strip()
+                if len(para) < 12:
+                    continue
+                valid_sents = [
+                    sent for sent in _split_sentences(para)
+                    if not NEGATION_SENTENCE_RE.search(sent)
+                    and not BENCHMARK_SENTENCE_RE.search(sent)
+                    and not (FUNDING_ONLY_RE.search(sent) and not GENERIC_AI_USAGE_RE.search(sent))
+                ]
+                if not valid_sents:
+                    continue
+                joined = " ".join(valid_sents)
+                if any(GENERIC_AI_TERM_RE.search(s) and GENERIC_AI_USAGE_RE.search(s) for s in valid_sents):
+                    quote = _best_quote_by_predicate(
+                        joined,
+                        lambda sent: bool(GENERIC_AI_TERM_RE.search(sent) and GENERIC_AI_USAGE_RE.search(sent)),
+                    )
+                    return {
+                        "ai_disclosure": "declared",
+                        "ai_providers": ["other"],
+                        "ai_model_ids": [],
+                        "ai_models": [],
+                        "quote": quote,
+                        "section": heading or ("AI Disclosure" if tier == 1 else "Acknowledgements"),
+                    }
+
+    # 3. Explicit "no AI used" author declaration
+    def _find_explicit_none(tier: int, heading: str, body: str) -> dict[str, Any] | None:
+        if tier > 1 and not FAST_NO_AI_PREFILTER_RE.search(body):
+            return None
+        # Never mark explicit_none if the same section positively states AI was used in another sentence.
+        for s in _split_sentences(body):
+            if not NEGATION_SENTENCE_RE.search(s) and GENERIC_AI_TERM_RE.search(s) and GENERIC_AI_USAGE_RE.search(s) and not BENCHMARK_SENTENCE_RE.search(s):
+                return None
+        for para in re.split(r"\n{2,}", body):
+            para = para.strip()
+            if not para:
+                continue
+            if tier == 1 and AI_SECTION_NONE_RE.match(para):
+                return {
+                    "ai_disclosure": "explicit_none",
+                    "ai_providers": [],
+                    "ai_model_ids": [],
+                    "ai_models": [],
+                    "quote": para[:520],
+                    "section": heading or "AI Disclosure",
+                }
+            if len(para) < 12 or not FAST_NO_AI_PREFILTER_RE.search(para):
+                continue
+            if SCOPED_EXCEPTION_RE.search(para):
+                continue
+            # Reject partial-scope negations like "Most results were obtained without AI" or "After ... generated, humans wrote without AI"
+            if re.search(r"\b(?:most\s+(?:of\s+the\s+)?(?:results|proofs|sections)|after\s+[^.;]{0,80}\b(?:generated|produced|solved|proved))\b", para, re.I):
+                continue
+            neg_sents = [
+                sent for sent in _split_sentences(para)
+                if NEGATION_SENTENCE_RE.search(sent)
+                and not SCOPED_EXCEPTION_RE.search(sent)
+                and not (NARROW_TASK_ONLY_RE.search(sent) and not WHOLE_WORK_NEGATION_SCOPE_RE.search(sent))
+            ]
+            if not neg_sents:
+                continue
+            if tier == 3 and not any(MANUSCRIPT_PREP_RE.search(s) for s in neg_sents):
+                continue
+            quote = _best_quote_by_predicate(
+                para,
+                lambda sent: bool(
+                    NEGATION_SENTENCE_RE.search(sent)
+                    and not (NARROW_TASK_ONLY_RE.search(sent) and not WHOLE_WORK_NEGATION_SCOPE_RE.search(sent))
+                    and (tier < 3 or MANUSCRIPT_PREP_RE.search(sent))
+                ),
+            )
+            return {
+                "ai_disclosure": "explicit_none",
+                "ai_providers": [],
+                "ai_model_ids": [],
+                "ai_models": [],
+                "quote": quote,
+                "section": heading or ("AI Disclosure" if tier == 1 else "Acknowledgements" if tier == 2 else "Paper text"),
+            }
+        return None
+
+    for heading, body in sections:
+        if heading and AI_HEADING_RE.match(heading):
+            if hit := _find_explicit_none(1, heading, body):
+                return hit
+
+    for heading, body in sections:
+        if heading and ACK_HEADING_RE.match(heading) and not AI_HEADING_RE.match(heading):
+            if hit := _find_explicit_none(2, heading, body):
+                return hit
+
+    if allow_body_fallback:
+        for heading, body in sections:
+            if heading and (AI_HEADING_RE.match(heading) or ACK_HEADING_RE.match(heading)):
+                continue
+            if hit := _find_explicit_none(3, heading or "Paper text", body):
+                return hit
+
+    # 4. Inspected full text, neither positive nor negative AI disclosure found
+    return {
+        "ai_disclosure": "none_found",
+        "ai_providers": [],
+        "ai_model_ids": [],
+        "ai_models": [],
     }
 
 
@@ -815,7 +1058,7 @@ def _hexagon_tool_strings(work: dict[str, Any]) -> list[str]:
 
 
 def _extract_hexagon_cached_map() -> dict[str, dict[str, Any]]:
-    hex_dir = CC.CACHE / "hexagon"
+    hex_dir = _cache_root() / "hexagon"
     out: dict[str, dict[str, Any]] = {}
     if not hex_dir.exists():
         return out
@@ -833,7 +1076,7 @@ def _extract_hexagon_cached_map() -> dict[str, dict[str, Any]]:
 
 
 def _extract_palomar_cached_map() -> dict[str, dict[str, Any]]:
-    pal_dir = CC.CACHE / "palomar"
+    pal_dir = _cache_root() / "palomar"
     out: dict[str, dict[str, Any]] = {}
     if not pal_dir.exists():
         return out
@@ -870,7 +1113,7 @@ def _cached_github_texts(
                     continue
                 seen_urls.add(url)
                 key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-                for bucket_dir in (CC.CACHE / "github-files", CACHE / "gh-readme"):
+                for bucket_dir in (_cache_root() / "github-files", _ai_cache() / "gh-readme"):
                     cached = bucket_dir / key
                     if cached.exists():
                         raw = cached.read_bytes()
@@ -885,7 +1128,7 @@ def _cached_github_texts(
         for branch in ("main", "master"):
             for fname in ("README.md", "AGENTS.md", "formalization.yaml"):
                 url = f"https://raw.githubusercontent.com/{slug}/{branch}/{fname}"
-                raw = CC.cached_bytes(url, "gh-readme", timeout=15, retries=1, cache_root=CACHE, user_agent=S.USER_AGENT)
+                raw = CC.cached_bytes(url, "gh-readme", timeout=15, retries=1, cache_root=_ai_cache(), user_agent=S.USER_AGENT)
                 if raw:
                     txt = raw.decode("utf-8", "replace")
                     if txt.strip():
@@ -926,7 +1169,7 @@ def _extract_pdf_ack(pdf_bytes: bytes) -> dict[str, Any] | None:
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         sections.append((m.group(1).strip(), text[start:end]))
     sections.append(("PDF", text))
-    return extract_from_sections(sections, is_ml_paper=False, allow_body_fallback=True)
+    return extract_disclosure_from_sections(sections, is_ml_paper=False, allow_body_fallback=True)
 
 
 def extract_for_non_arxiv_record(
@@ -975,11 +1218,66 @@ def extract_for_non_arxiv_record(
                 section = "Abstract"
                 ack_src = "metadata"
         if not provs:
+            if work and work.get("provenance"):
+                prov_raw = str(work["provenance"])
+                add_m = re.search(r"Additional\s+provenance:\s*(.*)", prov_raw, re.S | re.I)
+                focus = add_m.group(1).strip() if add_m else prov_raw
+                decl_ai = bool(
+                    rec.get("origin") == "ai-generated"
+                    or re.search(r"Text\s+declaration:\s*(?:Primarily\s+AI-generated|A\s+mix\s+of\s+human-written\s+and\s+AI-generated)", prov_raw, re.I)
+                )
+                prov_sections = [("AI Disclosure" if decl_ai else "Hexagon provenance", focus)]
+                discl = extract_disclosure_from_sections(prov_sections, allow_body_fallback=True)
+                if decl_ai:
+                    quote_text = (discl.get("quote") if discl and discl.get("ai_disclosure") == "declared" else "") or focus[:520]
+                    return {
+                        "ai_disclosure": "declared",
+                        "ai_providers": ["other"],
+                        "ai_model_ids": [],
+                        "ai_models": [],
+                        "ai_acknowledgement": {
+                            "source": "hexagon_provenance",
+                            "section": "Hexagon provenance",
+                            "quote": quote_text,
+                            "url": rec.get("url") or "",
+                            "extracted_at": today,
+                        },
+                    }
+                if discl and discl["ai_disclosure"] == "explicit_none":
+                    return {
+                        "ai_disclosure": "explicit_none",
+                        "ai_providers": [],
+                        "ai_model_ids": [],
+                        "ai_models": [],
+                        "ai_acknowledgement": {
+                            "source": "hexagon_provenance",
+                            "section": "Hexagon provenance",
+                            "quote": discl["quote"],
+                            "url": rec.get("url") or "",
+                            "extracted_at": today,
+                        },
+                    }
+                if discl and discl["ai_disclosure"] == "declared":
+                    return {
+                        "ai_disclosure": "declared",
+                        "ai_providers": discl["ai_providers"],
+                        "ai_model_ids": [],
+                        "ai_models": [],
+                        "ai_acknowledgement": {
+                            "source": "hexagon_provenance",
+                            "section": "Hexagon provenance",
+                            "quote": discl["quote"],
+                            "url": rec.get("url") or "",
+                            "extracted_at": today,
+                        },
+                    }
+                return {"ai_disclosure": "none_found", "ai_providers": [], "ai_model_ids": [], "ai_models": []}
             return None
         ack: dict[str, Any] = {"source": ack_src or "hexagon_tools", "section": section or "Hexagon tools", "url": rec.get("url") or "", "extracted_at": today}
         if quote:
             ack["quote"] = quote
         return {
+            "ai_disclosure": "declared",
             "ai_providers": provs,
             "ai_model_ids": mids[:16],
             "ai_models": labels[:16],
@@ -989,6 +1287,7 @@ def extract_for_non_arxiv_record(
     # 2. OpenAI Math: entire venue is OpenAI's internal math model collection
     if src == "openai-math":
         return {
+            "ai_disclosure": "declared",
             "ai_providers": ["openai"],
             "ai_model_ids": ["openai-internal"],
             "ai_models": ["OpenAI (unnamed)"],
@@ -1006,6 +1305,7 @@ def extract_for_non_arxiv_record(
         authors_low = " ".join(str(a) for a in (rec.get("authors") or [])).lower()
         if "openai" in authors_low or key.lower().startswith("openai"):
             return {
+                "ai_disclosure": "declared",
                 "ai_providers": ["openai"],
                 "ai_model_ids": ["openai-internal"],
                 "ai_models": ["OpenAI (unnamed)"],
@@ -1024,13 +1324,13 @@ def extract_for_non_arxiv_record(
         url = str(rec.get("url") or f"https://www.anthropic.com/research/{key}")
         page_html = ""
         hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-        cached_web = CC.CACHE / "web" / hkey
+        cached_web = _cache_root() / "web" / hkey
         if cached_web.exists():
             raw_web = cached_web.read_bytes()
             if raw_web != b"__404__":
                 page_html = raw_web.decode("utf-8", "replace")
         elif allow_network:
-            raw = CC.cached_bytes(url, "anthropic-web", timeout=20, retries=2, cache_root=CACHE, user_agent=S.USER_AGENT)
+            raw = CC.cached_bytes(url, "anthropic-web", timeout=20, retries=2, cache_root=_ai_cache(), user_agent=S.USER_AGENT)
             if raw:
                 page_html = raw.decode("utf-8", "replace")
         text_probe = f"{rec.get('title') or ''}. {rec.get('summary') or ''} "
@@ -1043,6 +1343,7 @@ def extract_for_non_arxiv_record(
             anthropic_mids = ["claude"]
         provs, mids, labels = ids_to_providers_and_labels(anthropic_mids)
         return {
+            "ai_disclosure": "declared",
             "ai_providers": provs,
             "ai_model_ids": mids[:8],
             "ai_models": labels[:8],
@@ -1063,6 +1364,7 @@ def extract_for_non_arxiv_record(
             mids.append("gemini")
         provs, mids, labels = ids_to_providers_and_labels(mids)
         return {
+            "ai_disclosure": "declared",
             "ai_providers": provs,
             "ai_model_ids": mids[:8],
             "ai_models": labels[:8],
@@ -1115,10 +1417,13 @@ def extract_for_non_arxiv_record(
             for h, b in markdown_to_sections(md):
                 texts.append((h or "README", b))
 
-        hit = extract_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
+        hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
         if not hit:
             return None
+        if hit["ai_disclosure"] == "none_found":
+            return {"ai_disclosure": "none_found", "ai_providers": [], "ai_model_ids": [], "ai_models": []} if readme_url else None
         return {
+            "ai_disclosure": hit["ai_disclosure"],
             "ai_providers": hit["ai_providers"],
             "ai_model_ids": hit["ai_model_ids"],
             "ai_models": hit["ai_models"],
@@ -1154,21 +1459,41 @@ def extract_for_non_arxiv_record(
             if not readme_url:
                 readme_url = rurl
             texts.extend(markdown_to_sections(md))
-        hit = extract_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
-        if hit:
+        hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
+        if hit and hit["ai_disclosure"] == "declared":
             mids.extend(hit["ai_model_ids"])
         provs, mids, labels = ids_to_providers_and_labels(mids)
         if not provs:
-            return None
+            if hit and hit["ai_disclosure"] == "declared":
+                provs = hit["ai_providers"]
+            elif hit and hit["ai_disclosure"] == "explicit_none":
+                return {
+                    "ai_disclosure": "explicit_none",
+                    "ai_providers": [],
+                    "ai_model_ids": [],
+                    "ai_models": [],
+                    "ai_acknowledgement": {
+                        "source": "readme" if readme_url else "metadata",
+                        "section": hit["section"],
+                        "quote": hit["quote"],
+                        "url": readme_url or rec.get("repo") or rec.get("url") or "",
+                        "extracted_at": today,
+                    },
+                }
+            elif readme_url:
+                return {"ai_disclosure": "none_found", "ai_providers": [], "ai_model_ids": [], "ai_models": []}
+            else:
+                return None
         ack = {
-            "source": "readme" if readme_url and hit else ("venue" if src == "lean" else "metadata"),
-            "section": hit["section"] if hit else "Repository metadata",
+            "source": "readme" if readme_url and hit and hit["ai_disclosure"] == "declared" else ("venue" if src == "lean" else "metadata"),
+            "section": hit["section"] if hit and hit["ai_disclosure"] == "declared" else "Repository metadata",
             "url": readme_url or rec.get("repo") or rec.get("url") or "",
             "extracted_at": today,
         }
-        if hit and hit.get("quote"):
+        if hit and hit["ai_disclosure"] == "declared" and hit.get("quote"):
             ack["quote"] = hit["quote"]
         return {
+            "ai_disclosure": "declared",
             "ai_providers": provs,
             "ai_model_ids": mids[:16],
             "ai_models": labels[:16],
@@ -1182,7 +1507,7 @@ def extract_for_non_arxiv_record(
             texts.append(("Description", str(rec["summary"])))
         zurl = f"https://zenodo.org/api/records/{key}"
         zkey = hashlib.sha256(zurl.encode("utf-8")).hexdigest()[:24]
-        zcached = CC.CACHE / "zenodo" / zkey
+        zcached = _cache_root() / "zenodo" / zkey
         pdf_urls: list[str] = []
         if zcached.exists():
             try:
@@ -1198,22 +1523,29 @@ def extract_for_non_arxiv_record(
                         pdf_urls.append(link)
             except Exception:
                 pass
-        hit = extract_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
+        hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
         src_kind = "metadata"
-        if not hit:
+        inspected_pdf = False
+        if not hit or hit["ai_disclosure"] == "none_found":
             for purl in pdf_urls[:2]:
                 pkey = hashlib.sha256(purl.encode("utf-8")).hexdigest()[:24]
-                pcached = CC.CACHE / "pdf" / pkey
+                pcached = _cache_root() / "pdf" / pkey
                 if pcached.exists():
                     praw = pcached.read_bytes()
                     if praw != b"__404__":
-                        hit = _extract_pdf_ack(praw)
-                    if hit:
-                        src_kind = "pdf"
-                        break
+                        pdf_hit = _extract_pdf_ack(praw)
+                        if pdf_hit is not None:
+                            inspected_pdf = True
+                            if pdf_hit["ai_disclosure"] in ("declared", "explicit_none"):
+                                hit = pdf_hit
+                                src_kind = "pdf"
+                                break
         if not hit:
             return None
+        if hit["ai_disclosure"] == "none_found":
+            return {"ai_disclosure": "none_found", "ai_providers": [], "ai_model_ids": [], "ai_models": []} if inspected_pdf else None
         return {
+            "ai_disclosure": hit["ai_disclosure"],
             "ai_providers": hit["ai_providers"],
             "ai_model_ids": hit["ai_model_ids"],
             "ai_models": hit["ai_models"],
@@ -1236,20 +1568,35 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = (
     'ft "ai disclosure"',
     'ft "ai assistance"',
     'ft "ai-assisted"',
-    'ft "generative ai" and ft "acknowledg*"',
+    'ft "generative ai" and ft "writing process"',
+    'ft "acknowledgements" and ft "generative ai"',
+    'ft "acknowledgments" and ft "generative ai"',
+    'ft "acknowledgements" and ft "large language"',
+    'ft "acknowledgments" and ft "large language"',
+    'ft "acknowledgements" and ft "ai tools"',
+    'ft "acknowledgments" and ft "ai tools"',
+    'ft "acknowledgements" and ft "llm"',
+    'ft "acknowledgments" and ft "llm"',
     'ft "claude opus"',
     'ft "claude fable"',
     'ft "claude mythos"',
     'ft "claude sonnet"',
     'ft "claude code"',
+    'ft "claude 3.5" or ft "claude 3.7" or ft "claude 4" or ft "claude 4.5" or ft "claude 4.6"',
     'ft "gpt-6"',
-    'ft "gpt-5.5"',
-    'ft "gpt-5.6"',
+    'ft "gpt-5.5" or ft "gpt-5.6"',
+    'ft "gpt-5.1" or ft "gpt-5.2" or ft "gpt-5.3" or ft "gpt-5.4"',
+    'ft "gpt-4o" or ft "gpt-4.1" or ft "gpt-4.5"',
+    'ft "o3" and ft "openai"',
+    'ft "o3-pro" or ft "o3-mini" or ft "o4-mini" or ft "o1-pro"',
     'ft "gemini 4"',
-    'ft "gemini 3"',
-    'ft "gemini 2.5"',
+    'ft "gemini 3" or ft "gemini 3.1" or ft "gemini 3.5"',
+    'ft "gemini 2.5" or ft "gemini 2.0" or ft "gemini pro"',
     'ft "antigravity" and ft "gemini"',
     'ft "aristotle" and ft "lean"',
+    'ft "deepseek-r1" or ft "deepseek-v3"',
+    'ft "grok 3" or ft "grok-3" or ft "grok 4"',
+    'ft "qwen 2.5" or ft "qwen 3" or ft "qwen2.5" or ft "qwen3"',
     'ft "acknowledgements" and ft "claude"',
     'ft "acknowledgments" and ft "claude"',
     'ft "acknowledgements" and ft "chatgpt"',
@@ -1267,9 +1614,22 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = (
     'ft "acknowledgements" and ft "grok"',
     'ft "acknowledgments" and ft "grok"',
     'ft "acknowledgements" and ft "qwen"',
+    'ft "acknowledgments" and ft "qwen"',
     'ft "acknowledgements" and ft "kimi"',
+    'ft "acknowledgments" and ft "kimi"',
     'ft "acknowledgements" and ft "glm"',
-    'ft "acknowledgements" and ft "minimax"',
+    'ft "acknowledgments" and ft "minimax"',
+    'ft "acknowledgements" and ft "copilot"',
+    'ft "acknowledgments" and ft "copilot"',
+    'ft "claude" and ft "writing"',
+    'ft "chatgpt" and ft "writing"',
+    'ft "gemini" and ft "writing"',
+    'ft "gpt-5" and ft "writing"',
+    'ft "gpt-4" and ft "writing"',
+    'ft "claude" and ft "lean"',
+    'ft "gemini" and ft "lean"',
+    'ft "gpt-5" and ft "proof"',
+    'ft "cursor" and ft "code"',
 )
 
 OPENALEX_ACK_QUERIES: tuple[str, ...] = (
@@ -1284,22 +1644,79 @@ OPENALEX_ACK_QUERIES: tuple[str, ...] = (
     '"ai assistance" "claude"',
     '"ai assistance" "chatgpt"',
     '"ai assistance" "gemini"',
+    '"generative ai" "writing process"',
     '"claude opus"',
     '"claude fable"',
     '"claude sonnet" "acknowledgements"',
+    '"claude sonnet" "acknowledgments"',
+    '"claude 3.5" OR "claude 3.7" OR "claude 4"',
     '"claude code" "acknowledgements"',
     '"gpt-6"',
     '"gpt-5.5" OR "gpt-5.6"',
+    '"gpt-5.1" OR "gpt-5.2" OR "gpt-5.3" OR "gpt-5.4"',
+    '"gpt-4o" "acknowledgements"',
+    '"gpt-4o" "acknowledgments"',
+    '"o3" "openai" "acknowledgements"',
     '"gemini 4"',
+    '"gemini 3" "acknowledgements"',
     '"gemini 2.5" "acknowledgements"',
+    '"gemini 2.5" "acknowledgments"',
     '"codex" "acknowledgements"',
     '"aristotle" "lean" "harmonic"',
     '"deepseek" "acknowledgements"',
+    '"deepseek" "acknowledgments"',
     '"grok" "acknowledgements"',
     '"chatgpt" "acknowledgements"',
     '"chatgpt" "acknowledgments"',
     '"claude" "acknowledgements"',
     '"claude" "acknowledgments"',
+)
+
+ARXIV_COMMENT_POSITIVE_QUERIES: tuple[str, ...] = (
+    'co:"ChatGPT"',
+    'co:"Claude"',
+    'co:"Gemini"',
+    'co:"GPT-4"',
+    'co:"GPT-5"',
+    'co:"GPT-6"',
+    'co:"AI-assisted"',
+    'co:"generative AI"',
+    'co:"large language model"',
+    'co:"DeepSeek"',
+    'co:"Codex"',
+    'co:"Aristotle"',
+)
+
+ARXIV_COMMENT_NO_AI_QUERIES: tuple[str, ...] = (
+    'co:"no generative AI"',
+    'co:"no AI tools"',
+    'co:"without AI"',
+    'co:"without the use of AI"',
+)
+
+INSPIRE_NO_AI_QUERIES: tuple[str, ...] = (
+    'ft "no generative ai"',
+    'ft "no ai tools"',
+    'ft "without the use of ai"',
+    'ft "without using ai"',
+    'ft "did not use generative ai"',
+    'ft "did not use any ai"',
+    'ft "did not use ai"',
+    'ft "not use large language models"',
+    'ft "no large language models were used"',
+    'ft "no llms were used"',
+    'ft "ai was not used"',
+    'ft "generative ai was not used"',
+    'ft "use of ai" and ft "none"',
+)
+
+OPENALEX_NO_AI_QUERIES: tuple[str, ...] = (
+    '"no generative ai" "used"',
+    '"no ai tools" "used"',
+    '"without the use of ai" "paper"',
+    '"did not use generative ai"',
+    '"no large language models were used"',
+    '"generative ai was not used"',
 )
 
 LOCAL_ARXIV_ABSTRACT_RE = (
@@ -1313,41 +1730,66 @@ def _strip_ver(aid: str) -> str:
     return re.sub(r"v\d+$", "", aid.strip())
 
 
+def _date_windows(since: str, until: str = "", chunk_days: int = 62) -> list[tuple[str, str]]:
+    """Splits [since, until) into bounded date windows so high-volume queries never truncate older months."""
+    start = dt.date.fromisoformat(since)
+    end = dt.date.fromisoformat(until) if until else (dt.date.today() + dt.timedelta(days=1))
+    if end <= start:
+        return [(start.isoformat(), (start + dt.timedelta(days=1)).isoformat())]
+    windows: list[tuple[str, str]] = []
+    cur = start
+    while cur < end:
+        nxt = min(end, cur + dt.timedelta(days=chunk_days))
+        windows.append((cur.isoformat(), nxt.isoformat()))
+        cur = nxt
+    return windows
+
+
 def discover_inspire_arxiv_candidates(
     indexed_arxiv_ids: set[str],
     *,
     since: str = "2026-01-01",
+    until: str = "",
     max_pages: int = 8,
     refresh: bool = False,
+    mode: str = "all",
 ) -> dict[str, set[str]]:
+    queries: list[str] = []
+    if mode in ("all", "positive"):
+        queries.extend(INSPIRE_ACK_QUERIES)
+    if mode in ("all", "no-ai"):
+        queries.extend(INSPIRE_NO_AI_QUERIES)
+    windows = _date_windows(since, until, chunk_days=62)
     found: dict[str, set[str]] = {}
-    for qterm in INSPIRE_ACK_QUERIES:
-        for page in range(1, max_pages + 1):
-            params = urllib.parse.urlencode({
-                "q": f"{qterm} and de >= {since}",
-                "size": 100,
-                "page": page,
-                "fields": "arxiv_eprints",
-            })
-            data = CC.cached_json(
-                f"{INSPIRE_LIT}?{params}",
-                "inspire-ack",
-                timeout=20,
-                refresh=refresh,
-                cache_root=CACHE,
-                user_agent=S.USER_AGENT,
-            )
-            hits = ((data or {}).get("hits") or {}).get("hits") or []
-            for h in hits:
-                eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
-                if not eprints or not eprints[0].get("value"):
-                    continue
-                aid = _strip_ver(str(eprints[0]["value"]))
-                if aid in indexed_arxiv_ids:
-                    found.setdefault(aid, set()).add("inspire_ft")
-            if len(hits) < 100:
-                break
-            time.sleep(0.15)
+    for w_start, w_end in windows:
+        date_clause = f"de >= {w_start} and de < {w_end}"
+        for qterm in queries:
+            for page in range(1, max_pages + 1):
+                params = urllib.parse.urlencode({
+                    "q": f"({qterm}) and {date_clause}",
+                    "size": 100,
+                    "page": page,
+                    "fields": "arxiv_eprints",
+                })
+                data = CC.cached_json(
+                    f"{INSPIRE_LIT}?{params}",
+                    "inspire-ack",
+                    timeout=20,
+                    refresh=refresh,
+                    cache_root=_ai_cache(),
+                    user_agent=S.USER_AGENT,
+                )
+                hits = ((data or {}).get("hits") or {}).get("hits") or []
+                for h in hits:
+                    eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
+                    if not eprints or not eprints[0].get("value"):
+                        continue
+                    aid = _strip_ver(str(eprints[0]["value"]))
+                    if aid in indexed_arxiv_ids:
+                        found.setdefault(aid, set()).add("inspire_ft")
+                if len(hits) < 100:
+                    break
+                time.sleep(0.12)
     return found
 
 
@@ -1355,47 +1797,95 @@ def discover_openalex_arxiv_candidates(
     indexed_arxiv_ids: set[str],
     *,
     since: str = "2026-01-01",
+    until: str = "",
     max_pages: int = 5,
     refresh: bool = False,
+    mode: str = "all",
 ) -> dict[str, set[str]]:
     if not os.environ.get("OPENALEX_API_KEY", "").strip():
         return {}
+    queries: list[str] = []
+    if mode in ("all", "positive"):
+        queries.extend(OPENALEX_ACK_QUERIES)
+    if mode in ("all", "no-ai"):
+        queries.extend(OPENALEX_NO_AI_QUERIES)
+    windows = _date_windows(since, until, chunk_days=62)
     found: dict[str, set[str]] = {}
-    for qterm in OPENALEX_ACK_QUERIES:
-        cursor = "*"
-        for _ in range(max_pages):
-            url = CC.openalex_works_url({
-                "filter": f"fulltext.search:{qterm},locations.source.id:{CC.OPENALEX_ARXIV_SOURCE},from_publication_date:{since}",
-                "select": "id,doi,locations",
-                "per-page": 200,
-                "cursor": cursor,
-            })
-            data = CC.cached_json(url, "openalex-ack", timeout=20, refresh=refresh, cache_root=CACHE, user_agent=S.USER_AGENT)
-            if not isinstance(data, dict):
-                break
-            results = data.get("results") or []
-            for w in results:
-                aid = CC.openalex_arxiv_id(w)
-                if aid and aid in indexed_arxiv_ids:
-                    found.setdefault(aid, set()).add("openalex_ft")
-            next_cursor = (data.get("meta") or {}).get("next_cursor")
-            if not next_cursor or len(results) < 200:
-                break
-            cursor = next_cursor
-            time.sleep(0.12)
+    for w_start, w_end in windows:
+        w_end_inc = (dt.date.fromisoformat(w_end) - dt.timedelta(days=1)).isoformat()
+        for qterm in queries:
+            cursor = "*"
+            for _ in range(max_pages):
+                url = CC.openalex_works_url({
+                    "filter": f"fulltext.search:{qterm},locations.source.id:{CC.OPENALEX_ARXIV_SOURCE},from_publication_date:{w_start},to_publication_date:{w_end_inc}",
+                    "select": "id,doi,locations",
+                    "per-page": 200,
+                    "cursor": cursor,
+                })
+                data = CC.cached_json(url, "openalex-ack", timeout=20, refresh=refresh, cache_root=_ai_cache(), user_agent=S.USER_AGENT)
+                if not isinstance(data, dict):
+                    break
+                results = data.get("results") or []
+                for w in results:
+                    aid = CC.openalex_arxiv_id(w)
+                    if aid and aid in indexed_arxiv_ids:
+                        found.setdefault(aid, set()).add("openalex_ft")
+                next_cursor = (data.get("meta") or {}).get("next_cursor")
+                if not next_cursor or len(results) < 200:
+                    break
+                cursor = next_cursor
+                time.sleep(0.12)
     return found
 
 
-def discover_local_arxiv_candidates(since: str = "2026-01-01") -> dict[str, set[str]]:
+def discover_arxiv_comment_candidates(
+    indexed_arxiv_ids: set[str],
+    *,
+    max_results: int = 200,
+    refresh: bool = False,
+    mode: str = "all",
+) -> dict[str, set[str]]:
+    """Queries arXiv metadata Comments (co:) across all subjects (including pure math.* and cs.*)."""
+    queries: list[str] = []
+    if mode in ("all", "positive"):
+        queries.extend(ARXIV_COMMENT_POSITIVE_QUERIES)
+    if mode in ("all", "no-ai"):
+        queries.extend(ARXIV_COMMENT_NO_AI_QUERIES)
+    found: dict[str, set[str]] = {}
+    for qterm in queries:
+        url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode({
+            "search_query": qterm,
+            "start": 0,
+            "max_results": max_results,
+            "sortBy": "submittedDate",
+            "sortOrder": "descending",
+        })
+        xml = CC.cached_text(url, "arxiv-comments", timeout=25, refresh=refresh, cache_root=_ai_cache(), user_agent=S.USER_AGENT)
+        if not xml:
+            continue
+        for m in re.finditer(r"<id>https?://arxiv\.org/abs/([^<]+)</id>", xml):
+            aid = _strip_ver(m.group(1))
+            if aid in indexed_arxiv_ids:
+                found.setdefault(aid, set()).add("arxiv_comment")
+        time.sleep(0.35)
+    return found
+
+
+def discover_local_arxiv_candidates(since: str = "2026-01-01", until: str = "") -> dict[str, set[str]]:
+    params: list[Any] = [since, LOCAL_ARXIV_ABSTRACT_RE, LOCAL_ARXIV_ABSTRACT_RE]
+    until_sql = ""
+    if until:
+        until_sql = " AND (published IS NULL OR published < %s::date)"
+        params.append(until)
     rows = store.conn().execute(
-        """
+        f"""
         SELECT id
         FROM open_index.records
         WHERE source = 'arxiv'
           AND (published IS NULL OR published >= %s::date)
-          AND (abstract ~* %s OR title ~* %s)
+          AND (abstract ~* %s OR title ~* %s){until_sql}
         """,
-        [since, LOCAL_ARXIV_ABSTRACT_RE, LOCAL_ARXIV_ABSTRACT_RE],
+        params,
     ).fetchall()
     return {rid.split("/", 1)[1]: {"local_abstract"} for (rid,) in rows if "/" in rid}
 
@@ -1403,14 +1893,14 @@ def discover_local_arxiv_candidates(since: str = "2026-01-01") -> dict[str, set[
 def _fetch_arxiv_html(arxiv_id: str, *, refresh: bool = False, offline: bool = False) -> tuple[str | None, str]:
     url = f"https://arxiv.org/html/{arxiv_id}"
     hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-    for path in (CACHE / "html" / hkey, ARXIV_CIT_CACHE / "html" / hkey):
+    for path in (_ai_cache() / "html" / hkey, _arxiv_cit_cache() / "html" / hkey):
         if (offline or not refresh) and path.exists():
             raw = path.read_bytes()
             if raw != b"__404__" and (b"ltx_" in raw[:8000] or b"<article" in raw[:8000] or b"<section" in raw[:8000]):
                 return raw.decode("utf-8", "replace"), url
     if offline:
         return None, url
-    raw = CC.cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=CACHE, user_agent=S.USER_AGENT)
+    raw = CC.cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=_ai_cache(), user_agent=S.USER_AGENT)
     if raw and (b"ltx_" in raw[:8000] or b"<article" in raw[:8000] or b"<section" in raw[:8000]):
         return raw.decode("utf-8", "replace"), url
     return None, url
@@ -1420,14 +1910,14 @@ def _fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = Fa
     url = f"https://arxiv.org/e-print/{arxiv_id}"
     hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
     raw: bytes | None = None
-    for path in (CACHE / "src" / hkey, ARXIV_CIT_CACHE / "src" / hkey):
+    for path in (_ai_cache() / "src" / hkey, _arxiv_cit_cache() / "src" / hkey):
         if (offline or not refresh) and path.exists():
             cand = path.read_bytes()
             if cand != b"__404__":
                 raw = cand
                 break
     if raw is None and not offline:
-        raw = CC.cached_bytes(url, "src", timeout=25, retries=2, refresh=refresh, cache_root=CACHE, user_agent=S.USER_AGENT)
+        raw = CC.cached_bytes(url, "src", timeout=25, retries=2, refresh=refresh, cache_root=_ai_cache(), user_agent=S.USER_AGENT)
     if not raw or raw.lstrip()[:5] == b"%PDF-":
         return None, url
 
@@ -1453,7 +1943,31 @@ def _fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = Fa
     return ("\n\n".join(tex_parts) if tex_parts else None), url
 
 
-PARSER_VERSION = 2
+PARSER_VERSION = 3
+
+
+def _build_arxiv_result(hit: dict[str, Any], *, source_kind: str, url: str, today: str) -> dict[str, Any]:
+    state = hit["ai_disclosure"]
+    if state == "none_found":
+        return {
+            "ai_disclosure": "none_found",
+            "ai_providers": [],
+            "ai_model_ids": [],
+            "ai_models": [],
+        }
+    return {
+        "ai_disclosure": state,
+        "ai_providers": hit["ai_providers"],
+        "ai_model_ids": hit["ai_model_ids"],
+        "ai_models": hit["ai_models"],
+        "ai_acknowledgement": {
+            "source": source_kind,
+            "section": hit["section"],
+            "quote": hit["quote"],
+            "url": url,
+            "extracted_at": today,
+        },
+    }
 
 
 def inspect_arxiv_paper(
@@ -1463,7 +1977,7 @@ def inspect_arxiv_paper(
     refresh: bool = False,
     offline: bool = False,
 ) -> dict[str, Any] | None:
-    parsed_dir = CACHE / "parsed"
+    parsed_dir = _ai_cache() / "parsed"
     parsed_dir.mkdir(parents=True, exist_ok=True)
     cache_file = parsed_dir / f"{arxiv_id.replace('/', '_')}.json"
     if not refresh and cache_file.exists():
@@ -1481,39 +1995,17 @@ def inspect_arxiv_paper(
     page_html, html_url = _fetch_arxiv_html(arxiv_id, refresh=refresh, offline=offline)
     if page_html:
         sections = html_to_sections(page_html)
-        hit = extract_from_sections(sections, is_ml_paper=is_ml, allow_body_fallback=True)
+        hit = extract_disclosure_from_sections(sections, is_ml_paper=is_ml, allow_body_fallback=True)
         if hit:
-            result = {
-                "ai_providers": hit["ai_providers"],
-                "ai_model_ids": hit["ai_model_ids"],
-                "ai_models": hit["ai_models"],
-                "ai_acknowledgement": {
-                    "source": "arxiv_html",
-                    "section": hit["section"],
-                    "quote": hit["quote"],
-                    "url": html_url,
-                    "extracted_at": today,
-                },
-            }
+            result = _build_arxiv_result(hit, source_kind="arxiv_html", url=html_url, today=today)
 
     if result is None and not page_html:
         tex, _ = _fetch_arxiv_tex(arxiv_id, refresh=refresh, offline=offline)
         if tex:
             sections = tex_to_sections(tex)
-            hit = extract_from_sections(sections, is_ml_paper=is_ml, allow_body_fallback=True)
+            hit = extract_disclosure_from_sections(sections, is_ml_paper=is_ml, allow_body_fallback=True)
             if hit:
-                result = {
-                    "ai_providers": hit["ai_providers"],
-                    "ai_model_ids": hit["ai_model_ids"],
-                    "ai_models": hit["ai_models"],
-                    "ai_acknowledgement": {
-                        "source": "arxiv_tex",
-                        "section": hit["section"],
-                        "quote": hit["quote"],
-                        "url": f"https://arxiv.org/abs/{arxiv_id}",
-                        "extracted_at": today,
-                    },
-                }
+                result = _build_arxiv_result(hit, source_kind="arxiv_tex", url=f"https://arxiv.org/abs/{arxiv_id}", today=today)
 
     if not offline or page_html or result is not None:
         try:
@@ -1533,6 +2025,41 @@ def _merge_ai_payload(
     prefer_new_ack: bool = False,
     replace_models: bool = False,
 ) -> tuple[dict[str, Any], bool]:
+    old_discl = _effective_disclosure(existing)
+    cand_discl = _effective_disclosure(payload)
+    old_rank = DISCLOSURE_RANK.get(old_discl, 0)
+    cand_rank = DISCLOSURE_RANK.get(cand_discl, 0)
+
+    # Monotonic precedence: declared > explicit_none > none_found > ''
+    if cand_rank < old_rank:
+        out = dict(existing)
+        if old_discl and out.get("ai_disclosure") != old_discl:
+            out["ai_disclosure"] = old_discl
+            return out, True
+        return out, False
+
+    if cand_discl == "none_found":
+        out = dict(existing)
+        out["ai_disclosure"] = "none_found"
+        return out, out.get("ai_disclosure") != existing.get("ai_disclosure")
+
+    if cand_discl == "explicit_none":
+        out = dict(existing)
+        out["ai_disclosure"] = "explicit_none"
+        old_ack = existing.get("ai_acknowledgement") if isinstance(existing.get("ai_acknowledgement"), dict) else None
+        cand_ack = payload.get("ai_acknowledgement") if isinstance(payload.get("ai_acknowledgement"), dict) else None
+        new_ack = old_ack
+        if cand_ack and (not old_ack or prefer_new_ack or not old_ack.get("quote")):
+            new_ack = cand_ack
+        if new_ack:
+            out["ai_acknowledgement"] = new_ack
+        changed = (
+            out.get("ai_disclosure") != existing.get("ai_disclosure")
+            or out.get("ai_acknowledgement") != existing.get("ai_acknowledgement")
+        )
+        return out, changed
+
+    # cand_discl == "declared"
     cand_ids = [str(x) for x in (payload.get("ai_model_ids") or []) if x in MODEL_BY_ID]
     if not cand_ids and payload.get("ai_models"):
         _, cand_ids, _ = normalize_declared_models(payload.get("ai_models") or [])
@@ -1550,7 +2077,7 @@ def _merge_ai_payload(
     cand_ack = payload.get("ai_acknowledgement") if isinstance(payload.get("ai_acknowledgement"), dict) else None
     new_ack = old_ack
     if cand_ack:
-        if not old_ack or prefer_new_ack:
+        if not old_ack or prefer_new_ack or old_discl == "explicit_none":
             new_ack = cand_ack
         elif not old_ack.get("quote") and cand_ack.get("quote"):
             new_ack = cand_ack
@@ -1558,6 +2085,8 @@ def _merge_ai_payload(
             new_ack = cand_ack
 
     out = dict(existing)
+    if cand_discl:
+        out["ai_disclosure"] = cand_discl
     if provs:
         out["ai_providers"] = provs
     if mids:
@@ -1568,7 +2097,8 @@ def _merge_ai_payload(
         out["ai_acknowledgement"] = new_ack
 
     changed = (
-        out.get("ai_providers") != existing.get("ai_providers")
+        out.get("ai_disclosure") != existing.get("ai_disclosure")
+        or out.get("ai_providers") != existing.get("ai_providers")
         or out.get("ai_model_ids") != existing.get("ai_model_ids")
         or out.get("ai_models") != existing.get("ai_models")
         or out.get("ai_acknowledgement") != existing.get("ai_acknowledgement")
@@ -1597,12 +2127,13 @@ def persist_updates(
     replace_models: bool = False,
     batch_size: int = 400,
 ) -> tuple[int, int, int]:
-    """Bulk-writes extracted AI metadata to open_index.entries, open_index.records, and open_index.record_ai_models via unnest()."""
+    """Bulk-writes extracted AI metadata and 3-state disclosures to entries, records, and record_ai_models via unnest()."""
     if not updates:
         return 0, 0, 0
     ids = sorted(updates.keys())
     c = store.conn()
     has_model_ids_col = store.has_column(c, "records", "ai_model_ids")
+    has_disclosure_col = store.has_column(c, "records", "ai_disclosure")
     has_rel_table = bool(c.execute(
         "SELECT 1 FROM information_schema.tables WHERE table_schema = 'open_index' AND table_name = 'record_ai_models'"
     ).fetchone())
@@ -1650,14 +2181,16 @@ def persist_updates(
                 entries_written += cur.rowcount
 
         # 2. Bulk update open_index.records + open_index.record_ai_models in two roundtrips
-        cols_sel = "id, record, ai_providers, ai_model_ids" if has_model_ids_col else "id, record, ai_providers, '{}'::text[]"
+        sel_mids = "ai_model_ids" if has_model_ids_col else "'{}'::text[]"
+        sel_discl = "ai_disclosure" if has_disclosure_col else "''::text"
         rec_rows = c.execute(
-            f"SELECT {cols_sel} FROM open_index.records WHERE id = ANY(%s)",
+            f"SELECT id, record, ai_providers, {sel_mids}, {sel_discl} FROM open_index.records WHERE id = ANY(%s)",
             [batch_ids],
         ).fetchall()
         r_ids: list[str] = []
         r_provs_json: list[str] = []
         r_mids_json: list[str] = []
+        r_discls: list[str] = []
         r_recs: list[str] = []
         r_hashes: list[str] = []
         rel_ids_to_sync: list[str] = []
@@ -1669,15 +2202,16 @@ def persist_updates(
         rel_labels: list[str] = []
         rel_kinds: list[str] = []
 
-        for rid, rec, cur_provs, cur_mids in rec_rows:
+        for rid, rec, cur_provs, cur_mids, cur_discl in rec_rows:
             if not isinstance(rec, dict):
                 continue
             merged, changed = _merge_ai_payload(rec, updates[rid], prefer_new_ack=prefer_new_ack, replace_models=replace_models)
             col_provs = sort_providers(merged.get("ai_providers") or [])
             canon_mids = [m for m in (merged.get("ai_model_ids") or []) if m in MODEL_BY_ID]
             idx_mids = expand_index_model_ids(canon_mids)
+            col_discl = _effective_disclosure(merged)
 
-            if has_rel_table:
+            if has_rel_table and (col_provs or list(cur_provs or [])):
                 rel_ids_to_sync.append(rid)
                 for row in _normalized_model_rows(rid, col_provs, canon_mids):
                     rel_rids.append(row[0])
@@ -1688,19 +2222,40 @@ def persist_updates(
                     rel_labels.append(row[5])
                     rel_kinds.append(row[6])
 
-            if not changed and list(cur_provs or []) == col_provs and list(cur_mids or []) == idx_mids:
+            if (
+                not changed
+                and list(cur_provs or []) == col_provs
+                and list(cur_mids or []) == idx_mids
+                and (not has_disclosure_col or str(cur_discl or "") == col_discl)
+            ):
                 continue
             rec_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
             content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
             r_ids.append(rid)
             r_provs_json.append(json.dumps(col_provs))
             r_mids_json.append(json.dumps(idx_mids))
+            r_discls.append(col_discl)
             r_recs.append(rec_json)
             r_hashes.append(content_hash)
 
         if r_ids:
             with c.cursor() as cur:
-                if has_model_ids_col:
+                if has_model_ids_col and has_disclosure_col:
+                    cur.execute(
+                        """
+                        UPDATE open_index.records AS r
+                        SET ai_providers = ARRAY(SELECT jsonb_array_elements_text(u.provs::jsonb)),
+                            ai_model_ids = ARRAY(SELECT jsonb_array_elements_text(u.mids::jsonb)),
+                            ai_disclosure = u.discl,
+                            record = u.rec::jsonb,
+                            content_hash = u.chash
+                        FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[])
+                             AS u(id, provs, mids, discl, rec, chash)
+                        WHERE r.id = u.id
+                        """,
+                        [r_ids, r_provs_json, r_mids_json, r_discls, r_recs, r_hashes],
+                    )
+                elif has_model_ids_col:
                     cur.execute(
                         """
                         UPDATE open_index.records AS r
@@ -1773,6 +2328,7 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
 
     updates: dict[str, dict[str, Any]] = {}
     by_source: dict[str, int] = {}
+    by_state: dict[str, int] = {}
     by_provider: dict[str, int] = {}
     by_model: dict[str, int] = {}
 
@@ -1788,14 +2344,18 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
         if not payload:
             continue
         updates[rid] = payload
-        by_source[src] = by_source.get(src, 0) + 1
-        for p in payload["ai_providers"]:
+        state = _effective_disclosure(payload)
+        by_state[state] = by_state.get(state, 0) + 1
+        if state == "declared":
+            by_source[src] = by_source.get(src, 0) + 1
+        for p in payload.get("ai_providers") or []:
             by_provider[p] = by_provider.get(p, 0) + 1
         for mid in payload.get("ai_model_ids") or []:
             by_model[mid] = by_model.get(mid, 0) + 1
 
-    print(f"\nFound AI model metadata on {len(updates)} / {len(rows)} non-arXiv records:")
-    print("  by source:", dict(sorted(by_source.items(), key=lambda kv: -kv[1])))
+    print(f"\nClassified {len(updates)} / {len(rows)} non-arXiv records:")
+    print("  by disclosure:", dict(sorted(by_state.items(), key=lambda kv: -kv[1])))
+    print("  declared by source:", dict(sorted(by_source.items(), key=lambda kv: -kv[1])))
     print("  by provider:", dict(sorted(by_provider.items(), key=lambda kv: -kv[1])))
     print("  top 15 model_ids:", dict(sorted(by_model.items(), key=lambda kv: -kv[1])[:15]))
 
@@ -1808,30 +2368,51 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resync_one_arxiv(args: tuple[str, str, str, bool]) -> tuple[str, dict[str, Any] | None]:
+    aid, subj, cache_root_str, force_refresh = args
+    if cache_root_str:
+        _set_cache_root(Path(cache_root_str))
+    return aid, inspect_arxiv_paper(aid, subject=subj, refresh=force_refresh, offline=True)
+
+
 def cmd_resync_cached(args: argparse.Namespace) -> int:
-    """Re-normalizes all existing AI-tagged records AND re-parses all cached arXiv HTML/TeX files using the llm-zoo catalog."""
+    """Re-normalizes existing AI-tagged records AND re-classifies all cached arXiv HTML/TeX files into 3-state disclosures."""
     c = store.conn()
-    # 1. Re-parse all cached arXiv papers already downloaded to .cache/citations/ai-ack/parsed/
     arxiv_rows = c.execute(
         "SELECT id, subject FROM open_index.records WHERE source = 'arxiv' AND NOT gone"
     ).fetchall()
     subj_by_aid = {rid.split("/", 1)[1]: (subj or "") for rid, subj in arxiv_rows if "/" in rid}
 
+    cached_aids: set[str] = set()
+    for pdir in (_ai_cache() / "parsed", _arxiv_cit_cache() / "parsed"):
+        if not pdir.exists():
+            continue
+        for p in pdir.iterdir():
+            if p.name.endswith(".json"):
+                aid = p.stem.replace("_", "/")
+                if aid in subj_by_aid:
+                    cached_aids.add(aid)
+
     updates: dict[str, dict[str, Any]] = {}
-    parsed_dir = CACHE / "parsed"
-    re_parsed = 0
-    if parsed_dir.exists():
-        for p in parsed_dir.iterdir():
-            if not p.name.endswith(".json"):
-                continue
-            aid = p.stem.replace("_", "/")
-            if aid not in subj_by_aid:
-                continue
-            res = inspect_arxiv_paper(aid, subject=subj_by_aid[aid], refresh=True, offline=True)
+    by_state: dict[str, int] = {}
+    cache_root_str = str(_cache_root())
+    tasks = [(aid, subj_by_aid[aid], cache_root_str, bool(args.refresh)) for aid in sorted(cached_aids)]
+    workers = max(1, int(getattr(args, "workers", 0) or min(8, os.cpu_count() or 4)))
+    if workers > 1 and len(tasks) >= 50:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for aid, res in pool.map(_resync_one_arxiv, tasks, chunksize=32):
+                if res:
+                    updates[f"arxiv/{aid}"] = res
+                    st = _effective_disclosure(res)
+                    by_state[st] = by_state.get(st, 0) + 1
+    else:
+        for task in tasks:
+            aid, res = _resync_one_arxiv(task)
             if res:
                 updates[f"arxiv/{aid}"] = res
-                re_parsed += 1
-    print(f"Re-parsed {re_parsed} cached arXiv papers with llm-zoo catalog", flush=True)
+                st = _effective_disclosure(res)
+                by_state[st] = by_state.get(st, 0) + 1
+    print(f"Re-parsed {len(updates)} / {len(cached_aids)} cached arXiv papers -> {by_state}", flush=True)
 
     # 2. Also normalize any record already having ai_providers or ai_models in Postgres that wasn't in `updates`
     existing_rows = c.execute(
@@ -1853,6 +2434,7 @@ def cmd_resync_cached(args: argparse.Namespace) -> int:
         provs = sort_providers([*provs, *(rec.get("ai_providers") or [])])
         if provs:
             updates[rid] = {
+                "ai_disclosure": "declared",
                 "ai_providers": provs,
                 "ai_model_ids": mids[:16],
                 "ai_models": labels[:16],
@@ -1870,26 +2452,50 @@ def cmd_resync_cached(args: argparse.Namespace) -> int:
     return 0
 
 
+def _filter_candidates_by_date(
+    candidates: Iterable[str],
+    pub_by_aid: dict[str, str],
+    *,
+    since: str = "",
+    until: str = "",
+) -> list[str]:
+    """Filters candidate arXiv IDs to [since, until) based on known published dates."""
+    out: list[str] = []
+    for aid in candidates:
+        pub = pub_by_aid.get(aid, "")
+        if pub:
+            if since and pub < since:
+                continue
+            if until and pub >= until:
+                continue
+        out.append(aid)
+    return out
+
+
 def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
     c = store.conn()
     since = args.since
     if args.days:
         since = (dt.date.today() - dt.timedelta(days=args.days)).isoformat()
 
+    has_discl = store.has_column(c, "records", "ai_disclosure")
+    sel_discl = "ai_disclosure" if has_discl else "''"
     rows = c.execute(
-        "SELECT id, subject, ai_model_ids FROM open_index.records WHERE source = 'arxiv' AND NOT gone"
+        f"SELECT id, subject, published, ai_model_ids, {sel_discl} FROM open_index.records WHERE source = 'arxiv' AND NOT gone"
     ).fetchall()
     subj_by_aid: dict[str, str] = {}
-    already_has: set[str] = set()
-    for rid, subj, cur_mids in rows:
+    pub_by_aid: dict[str, str] = {}
+    already_checked: set[str] = set()
+    for rid, subj, pub, cur_mids, cur_discl in rows:
         if "/" not in rid:
             continue
         aid = rid.split("/", 1)[1]
         subj_by_aid[aid] = subj or ""
-        if cur_mids:
-            already_has.add(aid)
+        pub_by_aid[aid] = pub.isoformat()[:10] if hasattr(pub, "isoformat") else str(pub or "")[:10]
+        if cur_mids or cur_discl:
+            already_checked.add(aid)
     indexed_ids = set(subj_by_aid)
-    print(f"Indexed arXiv corpus: {len(indexed_ids)} papers ({len(already_has)} already have ai_model_ids)", flush=True)
+    print(f"Indexed arXiv corpus: {len(indexed_ids)} papers ({len(already_checked)} already checked)", flush=True)
 
     candidates: dict[str, set[str]] = {}
     if args.arxiv:
@@ -1898,42 +2504,58 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
             if aid:
                 candidates[aid] = {"cli"}
     else:
-        print(f"Stage 1a: INSPIRE-HEP fulltext candidate discovery (since {since})...", flush=True)
-        ins = discover_inspire_arxiv_candidates(indexed_ids, since=since, max_pages=args.max_pages, refresh=args.refresh)
+        mode = args.mode
+        until = args.until
+        span_note = f"{since}..{until}" if until else f"since {since}"
+        print(f"Stage 1a: INSPIRE-HEP fulltext candidate discovery ({span_note}, mode={mode})...", flush=True)
+        ins = discover_inspire_arxiv_candidates(indexed_ids, since=since, until=until, max_pages=args.max_pages, refresh=args.refresh, mode=mode)
         for aid, via in ins.items():
             candidates.setdefault(aid, set()).update(via)
         print(f"  INSPIRE candidates in index: {len(ins)}", flush=True)
 
-        oa = discover_openalex_arxiv_candidates(indexed_ids, since=since, max_pages=args.max_pages, refresh=args.refresh)
+        oa = discover_openalex_arxiv_candidates(indexed_ids, since=since, until=until, max_pages=args.max_pages, refresh=args.refresh, mode=mode)
         for aid, via in oa.items():
             candidates.setdefault(aid, set()).update(via)
         if oa:
             print(f"  OpenAlex candidates in index: {len(oa)}", flush=True)
 
-        loc = discover_local_arxiv_candidates(since=since)
-        for aid, via in loc.items():
+        co = discover_arxiv_comment_candidates(indexed_ids, refresh=args.refresh, mode=mode)
+        for aid, via in co.items():
             candidates.setdefault(aid, set()).update(via)
-        print(f"  Local abstract/title candidates: {len(loc)}", flush=True)
+        if co:
+            print(f"  arXiv comments candidates in index: {len(co)}", flush=True)
 
-        if (ARXIV_CIT_CACHE / "parsed").exists():
-            cached_aids = 0
-            for p in (ARXIV_CIT_CACHE / "parsed").iterdir():
-                aid = p.stem.replace("_", "/")
-                if aid in indexed_ids:
-                    candidates.setdefault(aid, set()).add("cached_html")
-                    cached_aids += 1
-            if cached_aids:
-                print(f"  Cached arXiv citation HTML candidates: {cached_aids}", flush=True)
+        if mode in ("all", "positive"):
+            loc = discover_local_arxiv_candidates(since=since, until=until)
+            for aid, via in loc.items():
+                candidates.setdefault(aid, set()).update(via)
+            print(f"  Local abstract/title candidates: {len(loc)}", flush=True)
 
-    cand_list = sorted(candidates.keys(), reverse=True)
+            if (_arxiv_cit_cache() / "parsed").exists():
+                cached_aids = 0
+                for p in (_arxiv_cit_cache() / "parsed").iterdir():
+                    aid = p.stem.replace("_", "/")
+                    if aid in indexed_ids:
+                        candidates.setdefault(aid, set()).add("cached_html")
+                        cached_aids += 1
+                if cached_aids:
+                    print(f"  Cached arXiv citation HTML candidates: {cached_aids}", flush=True)
+
+    cand_keys = (
+        list(candidates.keys())
+        if args.arxiv
+        else _filter_candidates_by_date(candidates.keys(), pub_by_aid, since=since, until=args.until)
+    )
+    cand_list = sorted(cand_keys, reverse=True)
     if args.skip_existing and not args.refresh:
-        cand_list = [aid for aid in cand_list if aid not in already_has]
+        cand_list = [aid for aid in cand_list if aid not in already_checked]
     if args.limit:
         cand_list = cand_list[: args.limit]
     print(f"Stage 2: Verifying {len(cand_list)} arXiv candidates (workers={args.workers})...", flush=True)
 
     updates: dict[str, dict[str, Any]] = {}
     pending_flush: dict[str, dict[str, Any]] = {}
+    by_state: dict[str, int] = {}
     by_provider: dict[str, int] = {}
     by_model: dict[str, int] = {}
     done = 0
@@ -1952,7 +2574,9 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
                 updates[rid] = res
                 if aid in indexed_ids:
                     pending_flush[rid] = res
-                for p in res["ai_providers"]:
+                st = _effective_disclosure(res)
+                by_state[st] = by_state.get(st, 0) + 1
+                for p in res.get("ai_providers") or []:
                     by_provider[p] = by_provider.get(p, 0) + 1
                 for mid in res.get("ai_model_ids") or []:
                     by_model[mid] = by_model.get(mid, 0) + 1
@@ -1962,11 +2586,11 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
                 total_rw += rw
                 total_mw += mw
                 pending_flush.clear()
-                print(f"  [checkpoint] verified {done}/{len(cand_list)}, found={len(updates)}, persisted_records={total_rw}, model_rows={total_mw}", flush=True)
+                print(f"  [checkpoint] verified {done}/{len(cand_list)}, states={by_state}, persisted_records={total_rw}, model_rows={total_mw}", flush=True)
             elif done % 100 == 0 or done == len(cand_list):
-                print(f"  verified {done}/{len(cand_list)} -> {len(updates)} verified AI acknowledgements", flush=True)
+                print(f"  verified {done}/{len(cand_list)} -> states={by_state}", flush=True)
 
-    print(f"\nVerified arXiv AI acknowledgements: {len(updates)} / {len(cand_list)}")
+    print(f"\nVerified arXiv disclosures: {len(updates)} / {len(cand_list)} -> {by_state}")
     print("  by provider:", dict(sorted(by_provider.items(), key=lambda kv: -kv[1])))
     print("  top 15 model_ids:", dict(sorted(by_model.items(), key=lambda kv: -kv[1])[:15]))
 
@@ -1985,6 +2609,21 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
 
 def cmd_stats(_: argparse.Namespace) -> int:
     c = store.conn()
+    if store.has_column(c, "records", "ai_disclosure"):
+        print("AI disclosure status (all live records):")
+        for state, n in c.execute(
+            """
+            SELECT CASE WHEN ai_disclosure <> '' THEN ai_disclosure
+                        WHEN cardinality(ai_providers) > 0 THEN 'declared'
+                        ELSE 'unchecked' END AS st,
+                   count(*)::int
+            FROM open_index.records
+            WHERE NOT gone
+            GROUP BY 1
+            ORDER BY 2 DESC
+            """
+        ).fetchall():
+            print(f"  {state:16s} {n:7d}")
     tot = c.execute("SELECT count(*)::int FROM open_index.records WHERE NOT gone AND cardinality(ai_providers) > 0").fetchone()[0]
     multi = c.execute("SELECT count(*)::int FROM open_index.records WHERE NOT gone AND cardinality(ai_providers) >= 2").fetchone()[0]
     print(f"Records with ai_providers: {tot} (multi-lab: {multi})")
@@ -2007,7 +2646,8 @@ def cmd_stats(_: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Crawl AI model acknowledgements across Delphi.science records.")
+    parser = argparse.ArgumentParser(description="Crawl AI model acknowledgements and 3-state disclosures across Delphi.science records.")
+    parser.add_argument("--cache-dir", default="", help="Override local citations cache directory (default: .cache/citations).")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p1 = sub.add_parser("crawl-non-arxiv", help="Crawl AI declarations & acknowledgements for all non-arXiv registries.")
@@ -2017,10 +2657,12 @@ def main(argv: list[str] | None = None) -> int:
     p1.add_argument("--refresh", action="store_true")
     p1.add_argument("--dry-run", action="store_true")
 
-    p2 = sub.add_parser("crawl-arxiv", help="Discover and verify AI acknowledgements on arXiv preprints.")
+    p2 = sub.add_parser("crawl-arxiv", help="Discover and verify AI acknowledgements and no-AI declarations on arXiv preprints.")
     p2.add_argument("--since", default="2026-01-01")
+    p2.add_argument("--until", default="", help="Optional exclusive upper date bound YYYY-MM-DD.")
     p2.add_argument("--days", type=int, default=0)
     p2.add_argument("--arxiv", default="")
+    p2.add_argument("--mode", choices=("all", "positive", "no-ai"), default="all")
     p2.add_argument("--max-pages", type=int, default=8)
     p2.add_argument("--workers", type=int, default=8)
     p2.add_argument("--limit", type=int, default=0)
@@ -2028,12 +2670,16 @@ def main(argv: list[str] | None = None) -> int:
     p2.add_argument("--refresh", action="store_true")
     p2.add_argument("--dry-run", action="store_true")
 
-    p3 = sub.add_parser("resync-cached", help="Re-normalize existing records and cached arXiv files into record_ai_models.")
+    p3 = sub.add_parser("resync-cached", help="Re-normalize existing records and re-classify cached arXiv files into 3-state disclosures.")
+    p3.add_argument("--workers", type=int, default=8)
+    p3.add_argument("--refresh", action="store_true")
     p3.add_argument("--dry-run", action="store_true")
 
-    sub.add_parser("stats", help="Show AI provider, registry, and model version counts in Postgres.")
+    sub.add_parser("stats", help="Show AI disclosure, provider, registry, and model version counts in Postgres.")
 
     args = parser.parse_args(argv)
+    if args.cache_dir:
+        _set_cache_root(Path(args.cache_dir))
     if args.cmd == "crawl-non-arxiv":
         return cmd_crawl_non_arxiv(args)
     if args.cmd == "crawl-arxiv":

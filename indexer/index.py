@@ -777,7 +777,7 @@ def reception(record: str | None, draft: bool, text: str | None, reviewed_by: st
 PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref",
                "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
                "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
-               "ai_providers", "ai_model_ids", "ai_acknowledgement",
+               "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement",
                "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json")
 PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]
 # An X post's text is shown by X's own embed, so it is never served.
@@ -967,6 +967,41 @@ def _norm_repo_title(title: str) -> str:
     return _CC.norm_title(title)
 
 
+_DISCLOSURE_RANK: dict[str, int] = {"": 0, "none_found": 1, "explicit_none": 2, "declared": 3}
+
+
+def _effective_disclosure(rec: dict[str, Any]) -> str:
+    raw = str(rec.get("ai_disclosure") or "").strip()
+    if raw == "declared" or rec.get("ai_providers"):
+        return "declared"
+    if raw in ("explicit_none", "none_found"):
+        return raw
+    return ""
+
+
+def _merge_ai_disclosure_and_ack(out: dict[str, Any], primary: dict[str, Any], extras: list[dict[str, Any]]) -> None:
+    """Selects the winning AI disclosure state (declared > explicit_none > none_found) and an acknowledgement matching it."""
+    sources = [primary, *extras]
+    best_discl = max((_effective_disclosure(s) for s in sources), key=lambda v: _DISCLOSURE_RANK.get(v, 0))
+    if not best_discl:
+        return
+    out["ai_disclosure"] = best_discl
+    if best_discl == "none_found":
+        out.pop("ai_acknowledgement", None)
+        return
+    matching_acks = [
+        s["ai_acknowledgement"]
+        for s in sources
+        if _effective_disclosure(s) == best_discl and isinstance(s.get("ai_acknowledgement"), dict)
+    ]
+    quoted = next((a for a in matching_acks if a.get("quote")), None)
+    chosen = quoted or (matching_acks[0] if matching_acks else None)
+    if chosen:
+        out["ai_acknowledgement"] = chosen
+    else:
+        out.pop("ai_acknowledgement", None)
+
+
 def merge_palomar_into_github(gh: dict[str, Any], pals: list[dict[str, Any]]) -> dict[str, Any]:
     """Merges 1-to-1 (or duplicate-revision) Palomar metadata into its canonical GitHub library record."""
     out = dict(gh)
@@ -975,7 +1010,7 @@ def merge_palomar_into_github(gh: dict[str, Any], pals: list[dict[str, Any]]) ->
     out["formalized"] = True
     if any(p.get("verified") for p in pals_ordered):
         out["verified"] = True
-    for field in ("trust", "authorship", "human_understanding", "subject", "division", "domain", "ai_acknowledgement"):
+    for field in ("trust", "authorship", "human_understanding", "subject", "division", "domain"):
         if not out.get(field):
             val = next((p.get(field) for p in pals_ordered if p.get(field)), None)
             if val:
@@ -984,6 +1019,7 @@ def merge_palomar_into_github(gh: dict[str, Any], pals: list[dict[str, Any]]) ->
         vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for p in pals_ordered for x in (p.get(list_field) or []))]))
         if vals:
             out[list_field] = vals
+    _merge_ai_disclosure_and_ack(out, gh, pals_ordered)
     tags = list(dict.fromkeys([*(out.get("tags") or []), *(t for p in pals_ordered for t in (p.get("tags") or []))]))[:12]
     if tags:
         out["tags"] = tags
@@ -1142,7 +1178,7 @@ def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> 
     if not out.get("origin") and any(d.get("origin") == "ai-generated" for d in ordered):
         out["origin"] = "ai-generated"
     for field in ("subject", "division", "domain", "pdf", "doi", "journal_ref", "repo", "trust",
-                  "authorship", "human_understanding", "mission", "ai_acknowledgement"):
+                  "authorship", "human_understanding", "mission"):
         if not out.get(field):
             val = next((d.get(field) for d in ordered if d.get(field)), None)
             if val:
@@ -1151,6 +1187,7 @@ def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> 
         vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for d in ordered for x in (d.get(list_field) or []))]))
         if vals:
             out[list_field] = vals
+    _merge_ai_disclosure_and_ack(out, keep, ordered)
     tags = list(dict.fromkeys([*(out.get("tags") or []), *(t for d in ordered for t in (d.get("tags") or []))]))[:12]
     if tags:
         out["tags"] = tags

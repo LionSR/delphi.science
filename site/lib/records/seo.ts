@@ -73,6 +73,26 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		title: 'AI-generated research papers',
 		description: `Indexed papers and preprints whose upstream source explicitly declares AI authorship, with linked technical responses on ${NAME}.`,
 	},
+	'ai-acknowledged': {
+		title: 'AI-acknowledged research papers',
+		description: `Indexed papers and formalizations that disclose AI models or assistance in full-text acknowledgements or registry provenance on ${NAME}.`,
+	},
+	'ai-declared': {
+		title: 'Papers with AI assistance declarations',
+		description: `Indexed papers and formalizations that declare AI model or tool usage in full-text disclosures or deposit metadata on ${NAME}.`,
+	},
+	'no-ai-declared': {
+		title: 'Papers explicitly declaring no AI use',
+		description: `Indexed papers whose authors explicitly state in the manuscript that no generative AI or LLM tools were used, tracked on ${NAME}.`,
+	},
+	'no-ai-disclosure': {
+		title: 'Checked papers with no AI disclosure found',
+		description: `Indexed papers whose full text was inspected with no positive or negative AI disclosure statement found on ${NAME}.`,
+	},
+	'multi-model': {
+		title: 'Multi-lab AI research papers',
+		description: `Indexed papers and formalizations acknowledging models from two or more AI labs together on ${NAME}.`,
+	},
 	'agent-ready': {
 		title: 'Agent-ready research repositories and papers',
 		description: `Research papers and repositories shipping structured instructions for AI agents, indexed on ${NAME}.`,

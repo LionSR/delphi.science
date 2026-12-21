@@ -17,6 +17,7 @@ export type SortableWork = {
 	sameAs?: string[];
 	aiProviders?: string[];
 	aiModelIds?: string[];
+	aiDisclosure?: string;
 	citations: number;
 };
 
@@ -91,16 +92,29 @@ function shortSameAs(sid: string): string {
 
 export function PublicationCard({ work, impact }: { work: SortableWork; impact?: ReactNode }) {
 	const tag = source(work.source);
+	const hasAi = Boolean(work.aiProviders?.length || work.aiDisclosure === 'explicit_none' || work.aiDisclosure === 'declared');
 	return (
 		<li>
 			<a className="title" href={recordPath(work.id)}>{tex(work.title)}</a>
-			<p className="authors">{work.authors.join(', ')}</p>
+			{(work.authors.length > 0 || hasAi) && (
+				<p className="authors">
+					{work.authors.length > 0 && <span className="authors-names">{work.authors.join(', ')}</span>}
+					{hasAi && (
+						<ModelLogoBadges
+							record={{
+								ai_providers: work.aiProviders,
+								ai_model_ids: work.aiModelIds,
+								ai_disclosure: work.aiDisclosure,
+							}}
+						/>
+					)}
+				</p>
+			)}
 			<p className="meta">
 				<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
 				{work.published ? <time dateTime={work.published}>{work.published.slice(0, 4)}</time> : <span>Undated</span>}
 				{work.subject && <code>{work.subject}</code>}
 				{work.sameAs?.slice(0, 2).map((sid) => <span key={sid} className="pill muted">{shortSameAs(sid)}</span>)}
-				{work.aiProviders?.length ? <ModelLogoBadges record={{ ai_providers: work.aiProviders, ai_model_ids: work.aiModelIds }} /> : null}
 			</p>
 			{impact}
 		</li>

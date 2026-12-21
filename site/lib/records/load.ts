@@ -3,12 +3,12 @@
 import type { Db } from '#lib/db.ts';
 import { sha256 } from '#lib/hash.ts';
 import { check, type Item } from '#lib/api/schema.ts';
-import { expandIndexModelIds, inferModelIds, recordModelRows, recordProviders } from './ai-models.ts';
+import { expandIndexModelIds, inferModelIds, recordAiDisclosure, recordModelRows, recordProviders } from './ai-models.ts';
 
 export type { Item };
 
 export const COLUMNS = ['id', 'source', 'url', 'title', 'authors', 'abstract', 'tags', 'subject', 'division', 'domain', 'published',
-	'category', 'origin', 'family', 'agent_ready', 'formalized', 'verified', 'withdrawn', 'gone', 'stars', 'ai_providers', 'ai_model_ids', 'record', 'content_hash'];
+	'category', 'origin', 'family', 'agent_ready', 'formalized', 'verified', 'withdrawn', 'gone', 'stars', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'record', 'content_hash'];
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
@@ -18,6 +18,7 @@ export function row(it: Item): unknown[] {
 	const recObj = it as Record<string, unknown>;
 	const providers = recordProviders(recObj);
 	const modelIds = expandIndexModelIds(inferModelIds(recObj));
+	const aiDisclosure = recordAiDisclosure(recObj);
 	return [
 		it.id, it.source, it.url, it.title, list(it.authors).join('; '), str(it.summary), list(it.tags).join(' '),
 		str(it.subject), str(it.division), str(it.domain), /^\d{4}-\d{2}-\d{2}$/.test(str(it.published)) ? it.published : null,
@@ -26,6 +27,7 @@ export function row(it: Item): unknown[] {
 		Math.max(0, Number(it.stars ?? 0) || 0),
 		providers,
 		modelIds,
+		aiDisclosure,
 		it, // the object, not the string: postgres.js would encode a string again as a jsonb string
 		sha256(record),
 	];

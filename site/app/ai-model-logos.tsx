@@ -2,10 +2,20 @@
 import {
 	cleanAiModels,
 	providerInfo,
+	recordAiDisclosure,
 	recordStructuredModels,
 	type AiAcknowledgement,
 	type AiModelInfo,
 } from '#lib/records/ai-models.ts';
+
+function NoAiMark({ size = 12 }: { size?: number }) {
+	return (
+		<svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" className="ai-logo">
+			<circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
+			<line x1="6.3" y1="6.3" x2="17.7" y2="17.7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+		</svg>
+	);
+}
 
 /** Crisp geometric inline SVG logo mark per canonical AI provider (sized optically for 13–24px). */
 export function ProviderLogo({ provider, size = 14 }: { provider: string; size?: number }) {
@@ -214,7 +224,7 @@ function cardVersionText(m: AiModelInfo): string {
 	return s;
 }
 
-/** Compact lab logo + model version chips shown on paper cards (homepage, /ai-papers, /authors, /models). */
+/** Compact lab logo + model version chips (or "No AI declared" chip) shown beside paper author rows. */
 export function ModelLogoBadges({
 	record,
 	showNames = false,
@@ -226,32 +236,67 @@ export function ModelLogoBadges({
 	showVersions?: boolean;
 	max?: number;
 }) {
+	const disclosure = recordAiDisclosure(record);
 	const { providers, models, harnesses, bestVersionByProvider } = recordStructuredModels(record);
-	if (!providers.length) return null;
 	const ack = record.ai_acknowledgement as AiAcknowledgement | undefined;
+
+	if (disclosure === 'explicit_none' && !providers.length) {
+		const quotePreview = ack?.quote ? ` — “${ack.quote.slice(0, 180)}${ack.quote.length > 180 ? '…' : ''}”` : '';
+		return (
+			<span className="model-logos" aria-label="AI disclosure: explicitly no AI used">
+				<a
+					href="/?q=is%3Ano-ai-declared"
+					className="model-chip model-chip-no-ai has-version"
+					title={`Author explicitly declared no AI was used${quotePreview}`}
+				>
+					<NoAiMark size={12} />
+					<span className="model-chip-label">No AI declared</span>
+				</a>
+			</span>
+		);
+	}
+
+	if (!providers.length) {
+		if (disclosure !== 'declared') return null;
+		return (
+			<span className="model-logos" aria-label="AI disclosure: AI assistance declared">
+				<a
+					href="/?q=is%3Aai-declared"
+					className="model-chip model-chip-other has-version"
+					title="Author disclosed AI assistance"
+				>
+					<ProviderLogo provider="other" size={12} />
+					<span className="model-chip-label">AI disclosed</span>
+				</a>
+			</span>
+		);
+	}
+
 	const allNames = [...models.map((m) => m.label), ...harnesses.map((h) => h.label)];
 	const shown = providers.slice(0, max);
 	const extra = providers.length - shown.length;
 
 	return (
-		<span className="model-logos" aria-label={`AI models: ${providers.map((p) => bestVersionByProvider.get(p)?.label ?? providerInfo(p).short).join(', ')}`}>
+		<span className="model-logos" aria-label={`AI models: ${providers.map((p) => bestVersionByProvider.get(p)?.label ?? (p === 'other' ? 'AI disclosed' : providerInfo(p).short)).join(', ')}`}>
 			{shown.map((prov) => {
 				const info = providerInfo(prov);
 				const best = showVersions ? bestVersionByProvider.get(prov) : undefined;
-				const labelText = best ? cardVersionText(best) : (showNames ? info.short : '');
-				const queryToken = best ? `model:${best.id}` : `model:${prov}`;
+				const labelText = best ? cardVersionText(best) : (prov === 'other' ? 'AI disclosed' : (showNames ? info.short : ''));
+				const queryToken = best ? `model:${best.id}` : (prov === 'other' ? 'is:ai-declared' : `model:${prov}`);
 				const detail = allNames.length ? ` · ${allNames.slice(0, 5).join(', ')}` : '';
 				const hint = ack?.section ? ` (${ack.section})` : '';
 				const title = best
 					? `${best.label} (${info.name})${detail}${hint}`
-					: `${info.name}${detail}${hint}`;
+					: prov === 'other'
+						? `AI assistance disclosed${hint}`
+						: `${info.name}${detail}${hint}`;
 				return (
 					<a
 						key={prov}
 						href={`/?q=${encodeURIComponent(queryToken)}`}
 						className={`model-chip model-chip-${prov}${labelText ? (showNames ? ' with-name' : ' has-version') : ''}`}
 						title={title}
-						aria-label={best ? `${best.label} papers` : `${info.name} papers`}
+						aria-label={best ? `${best.label} papers` : prov === 'other' ? 'AI disclosed papers' : `${info.name} papers`}
 					>
 						<ProviderLogo provider={prov} size={13} />
 						{labelText && <span className="model-chip-label">{labelText}</span>}
@@ -267,11 +312,61 @@ export function ModelLogoBadges({
 	);
 }
 
-/** Rich AI model version, harness & verbatim acknowledgement panel rendered on individual record pages (/r/<prefix>/<suffix>). */
+/** Rich AI model version, harness & 3-state disclosure panel rendered on individual record pages (/r/<prefix>/<suffix>). */
 export function RecordAiModels({ record }: { record: Record<string, unknown> }) {
+	const disclosure = recordAiDisclosure(record);
 	const { providers, models, harnesses } = recordStructuredModels(record);
 	const ack = record.ai_acknowledgement as AiAcknowledgement | undefined;
-	if (!providers.length && !ack?.quote) return null;
+
+	if (disclosure === 'none_found' && !providers.length) {
+		return (
+			<p id="ai-disclosure" className="meta ai-disclosure-note">
+				<span>AI disclosure</span>
+				<span>None found in checked full text</span>
+				<a href="/?q=is%3Ano-ai-disclosure">Browse checked papers</a>
+			</p>
+		);
+	}
+
+	if (disclosure === 'explicit_none' && !providers.length) {
+		const srcLabel = ack?.source ? (ACK_SOURCE_LABELS[ack.source] ?? ack.source) : '';
+		const showSection = Boolean(ack?.section && ack.section.trim().toLowerCase() !== srcLabel.trim().toLowerCase());
+		return (
+			<section id="ai-disclosure" className="ai-ack-box ai-ack-none" aria-label="AI disclosure: no AI declared">
+				<div className="ai-ack-head">
+					<span className="ai-ack-kicker">AI disclosure</span>
+					<span className="ai-ack-links">
+						<a href="/?q=is%3Ano-ai-declared">All no-AI declarations</a> · <a href="/models">AI models</a>
+					</span>
+				</div>
+				<div className="ai-ack-providers">
+					<a href="/?q=is%3Ano-ai-declared" className="model-chip model-chip-no-ai with-name">
+						<NoAiMark size={13} />
+						<span>Author declared: no AI used</span>
+					</a>
+				</div>
+				{ack?.quote && (
+					<blockquote className="ai-ack-quote">
+						<p>“{ack.quote}”</p>
+					</blockquote>
+				)}
+				{(showSection || srcLabel) && (
+					<p className="meta ai-ack-meta">
+						{showSection && <span>Section: {ack?.section}</span>}
+						{srcLabel && (
+							ack?.url ? (
+								<a className="external" href={ack.url} rel="external">Source: {srcLabel}</a>
+							) : (
+								<span>Source: {srcLabel}</span>
+							)
+						)}
+					</p>
+				)}
+			</section>
+		);
+	}
+
+	if (!providers.length && !ack?.quote && disclosure !== 'declared') return null;
 
 	// Versioned or named base models; for any provider that has no specific model entry, show a lab-level chip.
 	const providersWithModel = new Set(models.map((m) => m.provider));
@@ -284,7 +379,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 	const showSection = Boolean(ack?.section && ack.section.trim().toLowerCase() !== srcLabel.trim().toLowerCase());
 
 	return (
-		<section className="ai-ack-box" aria-label="AI models and acknowledgement">
+		<section id="ai-disclosure" className="ai-ack-box" aria-label="AI models and acknowledgement">
 			<div className="ai-ack-head">
 				<span className="ai-ack-kicker">AI models &amp; acknowledgement</span>
 				<span className="ai-ack-links">

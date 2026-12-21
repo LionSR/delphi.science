@@ -1,5 +1,6 @@
 // /models: AI lab, model version, and tool usage across indexed sources.
 import type { Metadata } from 'next';
+import { ProviderLogoDefinitions } from '#app/provider-logos.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { publicModelAnalytics } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
@@ -75,6 +76,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 	return (
 		<article className="models-page">
+			<ProviderLogoDefinitions />
 			<JsonLd
 				data={breadcrumbJsonLd([
 					{ name: 'Home', path: '/' },

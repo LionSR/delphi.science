@@ -9,8 +9,69 @@ export function NoAiMark({ size = 12 }: { size?: number }) {
 	);
 }
 
+// These paths are repeated many times on result lists. Keep an individual
+// record self-contained and use local SVG references only on pages with definitions.
+const marks = new Map([
+	[
+		'openai',
+		<>
+			<path
+				d="M21.4 10.1a5.4 5.4 0 0 0-.46-4.46 5.5 5.5 0 0 0-5.93-2.63A5.4 5.4 0 0 0 10.9 1.2a5.5 5.5 0 0 0-5.24 3.8 5.4 5.4 0 0 0-3.63 2.63 5.5 5.5 0 0 0 .68 6.45 5.4 5.4 0 0 0 .46 4.46 5.5 5.5 0 0 0 5.93 2.63 5.4 5.4 0 0 0 4.1 1.81 5.5 5.5 0 0 0 5.25-3.8 5.4 5.4 0 0 0 3.63-2.63 5.5 5.5 0 0 0-.68-6.45Zm-8.2 11.45a4.1 4.1 0 0 1-2.63-.95l.13-.07 4.37-2.52a.72.72 0 0 0 .36-.62v-6.16l1.85 1.07a.07.07 0 0 1 .04.05v5.1a4.12 4.12 0 0 1-4.12 4.1Zm-8.84-3.78a4.1 4.1 0 0 1-.49-2.75l.13.08 4.37 2.52a.72.72 0 0 0 .72 0l5.33-3.08v2.13a.07.07 0 0 1-.03.06l-4.41 2.55a4.12 4.12 0 0 1-5.62-1.51Zm-1.15-9.55a4.1 4.1 0 0 1 2.14-1.8v5.2a.72.72 0 0 0 .36.62l5.33 3.08-1.85 1.07a.07.07 0 0 1-.06 0L4.72 13.84a4.12 4.12 0 0 1-1.51-5.62Zm15.16 3.53-5.33-3.08 1.85-1.07a.07.07 0 0 1 .06 0l4.41 2.55a4.12 4.12 0 0 1-.64 7.42v-5.2a.72.72 0 0 0-.35-.62Zm1.84-2.77-.13-.08-4.37-2.52a.72.72 0 0 0-.72 0L9.66 9.46V7.33a.07.07 0 0 1 .03-.06l4.41-2.55a4.12 4.12 0 0 1 6.11 4.26ZM8.65 12.82 6.8 11.75a.07.07 0 0 1-.04-.05V6.6a4.12 4.12 0 0 1 6.75-3.16l-.13.07L9.01 6.03a.72.72 0 0 0-.36.62v6.17Zm1-2.16 2.38-1.37 2.38 1.37v2.74l-2.38 1.37-2.38-1.37v-2.74Z"
+				fill="currentColor"
+			/>
+		</>,
+	],
+	[
+		'anthropic',
+		<>
+			<g stroke="currentColor" strokeWidth="2.15" strokeLinecap="round">
+				<line x1="12" y1="2.4" x2="12" y2="21.6" />
+				<line x1="2.6" y1="12" x2="21.4" y2="12" />
+				<line x1="5.1" y1="5.1" x2="18.9" y2="18.9" />
+				<line x1="18.9" y1="5.1" x2="5.1" y2="18.9" />
+				<line x1="8.3" y1="3.1" x2="15.7" y2="20.9" strokeWidth="1.5" />
+				<line x1="20.9" y1="8.3" x2="3.1" y2="15.7" strokeWidth="1.5" />
+			</g>
+			<circle cx="12" cy="12" r="2.2" fill="currentColor" />
+		</>,
+	],
+	[
+		'google',
+		<>
+			<path
+				d="M12 1.8C12.7 7.6 16.4 11.3 22.2 12C16.4 12.7 12.7 16.4 12 22.2C11.3 16.4 7.6 12.7 1.8 12C7.6 11.3 11.3 7.6 12 1.8Z"
+				fill="currentColor"
+			/>
+		</>,
+	],
+]);
+
+export function ProviderLogoDefinitions() {
+	return (
+		<svg aria-hidden="true" width="0" height="0" style={{ position: 'absolute' }}>
+			<defs>
+				{Array.from(marks, ([name, mark]) => (
+					<g key={name} id={'provider-' + name}>
+						{mark}
+					</g>
+				))}
+			</defs>
+		</svg>
+	);
+}
+
+export function hasRepeatedLogos(providers: string[]) {
+	const seen = new Set<string>();
+	for (const provider of providers) {
+		if (!marks.has(provider)) continue;
+		if (seen.has(provider)) return true;
+		seen.add(provider);
+	}
+	return false;
+}
+
 /** Crisp geometric inline SVG logo mark per canonical AI provider. */
-export function ProviderLogo({ provider, size = 14 }: { provider: string; size?: number }) {
+export function ProviderLogo({ provider, size = 14, shared = false }: { provider: string; size?: number; shared?: boolean }) {
 	const common = {
 		width: size,
 		height: size,
@@ -20,42 +81,9 @@ export function ProviderLogo({ provider, size = 14 }: { provider: string; size?:
 		className: `ai-logo ai-logo-${provider}`,
 	};
 
+	const mark = marks.get(provider);
+	if (mark) return <svg {...common}>{shared ? <use href={'#provider-' + provider} /> : mark}</svg>;
 	switch (provider) {
-		case 'openai':
-			return (
-				<svg {...common}>
-					<path
-						d="M21.4 10.1a5.4 5.4 0 0 0-.46-4.46 5.5 5.5 0 0 0-5.93-2.63A5.4 5.4 0 0 0 10.9 1.2a5.5 5.5 0 0 0-5.24 3.8 5.4 5.4 0 0 0-3.63 2.63 5.5 5.5 0 0 0 .68 6.45 5.4 5.4 0 0 0 .46 4.46 5.5 5.5 0 0 0 5.93 2.63 5.4 5.4 0 0 0 4.1 1.81 5.5 5.5 0 0 0 5.25-3.8 5.4 5.4 0 0 0 3.63-2.63 5.5 5.5 0 0 0-.68-6.45Zm-8.2 11.45a4.1 4.1 0 0 1-2.63-.95l.13-.07 4.37-2.52a.72.72 0 0 0 .36-.62v-6.16l1.85 1.07a.07.07 0 0 1 .04.05v5.1a4.12 4.12 0 0 1-4.12 4.1Zm-8.84-3.78a4.1 4.1 0 0 1-.49-2.75l.13.08 4.37 2.52a.72.72 0 0 0 .72 0l5.33-3.08v2.13a.07.07 0 0 1-.03.06l-4.41 2.55a4.12 4.12 0 0 1-5.62-1.51Zm-1.15-9.55a4.1 4.1 0 0 1 2.14-1.8v5.2a.72.72 0 0 0 .36.62l5.33 3.08-1.85 1.07a.07.07 0 0 1-.06 0L4.72 13.84a4.12 4.12 0 0 1-1.51-5.62Zm15.16 3.53-5.33-3.08 1.85-1.07a.07.07 0 0 1 .06 0l4.41 2.55a4.12 4.12 0 0 1-.64 7.42v-5.2a.72.72 0 0 0-.35-.62Zm1.84-2.77-.13-.08-4.37-2.52a.72.72 0 0 0-.72 0L9.66 9.46V7.33a.07.07 0 0 1 .03-.06l4.41-2.55a4.12 4.12 0 0 1 6.11 4.26ZM8.65 12.82 6.8 11.75a.07.07 0 0 1-.04-.05V6.6a4.12 4.12 0 0 1 6.75-3.16l-.13.07L9.01 6.03a.72.72 0 0 0-.36.62v6.17Zm1-2.16 2.38-1.37 2.38 1.37v2.74l-2.38 1.37-2.38-1.37v-2.74Z"
-						fill="currentColor"
-					/>
-				</svg>
-			);
-
-		case 'anthropic':
-			return (
-				<svg {...common}>
-					<g stroke="currentColor" strokeWidth="2.15" strokeLinecap="round">
-						<line x1="12" y1="2.4" x2="12" y2="21.6" />
-						<line x1="2.6" y1="12" x2="21.4" y2="12" />
-						<line x1="5.1" y1="5.1" x2="18.9" y2="18.9" />
-						<line x1="18.9" y1="5.1" x2="5.1" y2="18.9" />
-						<line x1="8.3" y1="3.1" x2="15.7" y2="20.9" strokeWidth="1.5" />
-						<line x1="20.9" y1="8.3" x2="3.1" y2="15.7" strokeWidth="1.5" />
-					</g>
-					<circle cx="12" cy="12" r="2.2" fill="currentColor" />
-				</svg>
-			);
-
-		case 'google':
-			return (
-				<svg {...common}>
-					<path
-						d="M12 1.8C12.7 7.6 16.4 11.3 22.2 12C16.4 12.7 12.7 16.4 12 22.2C11.3 16.4 7.6 12.7 1.8 12C7.6 11.3 11.3 7.6 12 1.8Z"
-						fill="currentColor"
-					/>
-				</svg>
-			);
-
 		case 'deepseek':
 			return (
 				<svg {...common}>
@@ -63,10 +91,7 @@ export function ProviderLogo({ provider, size = 14 }: { provider: string; size?:
 						d="M3.2 13.8c1.4-4.5 5.4-7.4 10.1-7.4 2.4 0 4.4.8 5.9 2.2-.8.3-1.4.8-1.7 1.5 1.4.2 2.6.9 3.4 2-.9 3.6-4.2 6.3-8.6 6.3-4.3 0-7.7-2-9.1-4.6Zm11.7-3.4a1.15 1.15 0 1 0 0 2.3 1.15 1.15 0 0 0 0-2.3Z"
 						fill="currentColor"
 					/>
-					<path
-						d="M2.2 10.8c1.5-.3 2.8.2 3.7 1.2-1.4.3-2.6 1.1-3.3 2.3-.7-1.1-.9-2.3-.4-3.5Z"
-						fill="currentColor"
-					/>
+					<path d="M2.2 10.8c1.5-.3 2.8.2 3.7 1.2-1.4.3-2.6 1.1-3.3 2.3-.7-1.1-.9-2.3-.4-3.5Z" fill="currentColor" />
 				</svg>
 			);
 
@@ -91,10 +116,7 @@ export function ProviderLogo({ provider, size = 14 }: { provider: string; size?:
 		case 'moonshot':
 			return (
 				<svg {...common}>
-					<path
-						d="M15.4 3.4a8.8 8.8 0 1 0 5.2 15.4 7.2 7.2 0 0 1-5.2-15.4Z"
-						fill="currentColor"
-					/>
+					<path d="M15.4 3.4a8.8 8.8 0 1 0 5.2 15.4 7.2 7.2 0 0 1-5.2-15.4Z" fill="currentColor" />
 					<circle cx="17.8" cy="7.2" r="1.9" fill="currentColor" />
 				</svg>
 			);
@@ -102,10 +124,7 @@ export function ProviderLogo({ provider, size = 14 }: { provider: string; size?:
 		case 'alibaba':
 			return (
 				<svg {...common}>
-					<path
-						d="M12 2.5 20 7.1v9.8L12 21.5 4 16.9V7.1L12 2.5Zm0 3.2L7 8.6v6.8l5 2.9 5-2.9V8.6l-5-2.9Z"
-						fill="currentColor"
-					/>
+					<path d="M12 2.5 20 7.1v9.8L12 21.5 4 16.9V7.1L12 2.5Zm0 3.2L7 8.6v6.8l5 2.9 5-2.9V8.6l-5-2.9Z" fill="currentColor" />
 					<path d="M13.5 13.4 19 18.8l-1.9 1.9-5.5-5.4 1.9-1.9Z" fill="currentColor" />
 				</svg>
 			);
@@ -113,10 +132,7 @@ export function ProviderLogo({ provider, size = 14 }: { provider: string; size?:
 		case 'glm':
 			return (
 				<svg {...common}>
-					<path
-						d="M4.2 4.5h15.6v3.1L9.6 16.4h10.2v3.1H4.2v-3.1L14.4 7.6H4.2V4.5Z"
-						fill="currentColor"
-					/>
+					<path d="M4.2 4.5h15.6v3.1L9.6 16.4h10.2v3.1H4.2v-3.1L14.4 7.6H4.2V4.5Z" fill="currentColor" />
 					<circle cx="18.2" cy="11.8" r="1.7" fill="currentColor" />
 				</svg>
 			);
@@ -159,10 +175,7 @@ export function ProviderLogo({ provider, size = 14 }: { provider: string; size?:
 		case 'axiom':
 			return (
 				<svg {...common}>
-					<path
-						d="M12 3 21 20h-3.4l-2-4H8.4l-2 4H3L12 3Zm0 5.6L9.7 13.3h4.6L12 8.6Z"
-						fill="currentColor"
-					/>
+					<path d="M12 3 21 20h-3.4l-2-4H8.4l-2 4H3L12 3Zm0 5.6L9.7 13.3h4.6L12 8.6Z" fill="currentColor" />
 				</svg>
 			);
 

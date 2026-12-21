@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
+import { ProviderLogoDefinitions, hasRepeatedLogos } from '#app/provider-logos.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { authorKey, authorPath, parseAuthorWorkScope, type AuthorWorkScope } from '#lib/records/authors.ts';
 import { isAiResearchSource } from '#lib/records/citations.ts';
@@ -90,6 +91,7 @@ export default async function Author({ params, searchParams }: Context) {
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
 	const worksMetricLabel = aiWorksLabel(works);
+	const sharedLogos = hasRepeatedLogos(shown.flatMap((work) => work.aiProviders ?? []));
 	const showScopeFilter = works !== '' || scopeCounts.nonArxiv > 0 || scopeCounts.aiGenerated > 0;
 	const leadParts = [
 		works ? AUTHOR_WORK_SCOPE_LABELS[works] : '',
@@ -98,6 +100,7 @@ export default async function Author({ params, searchParams }: Context) {
 
 	return (
 		<article className="author-profile">
+			{sharedLogos && <ProviderLogoDefinitions />}
 			<JsonLd data={profile.kind === 'person' ? authorProfileJsonLd(profile) : organizationProfileJsonLd(profile)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }, { name: profile.name, path: authorPath(profile.key) }])} />
 			<AuthorBreadcrumbs name={profile.name} citingSource={citingSource} works={works} />
@@ -233,6 +236,7 @@ export default async function Author({ params, searchParams }: Context) {
 									<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1 + publicationGroups.slice(0, groupIndex).reduce((sum, item) => sum + item.works.length, 0)}>
 										{group.works.map((work) => (
 											<PublicationCard
+												sharedLogos={sharedLogos}
 												key={work.id}
 												work={work}
 												impact={work.citations > 0 ? (
@@ -260,6 +264,7 @@ export default async function Author({ params, searchParams }: Context) {
 						<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1}>
 							{shown.map((work) => (
 								<PublicationCard
+									sharedLogos={sharedLogos}
 									key={work.id}
 									work={work}
 									impact={work.citations > 0 ? (

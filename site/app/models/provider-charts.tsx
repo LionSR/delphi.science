@@ -35,7 +35,7 @@ export function ProviderBars({
 						<li key={row.id} className="lab-bar-row">
 							<a className="lab-bar-name" href={searchHref(`model:${row.id}`)}>
 								<span className={`lab-bar-icon ai-color-${row.id}`}>
-									<ProviderLogo provider={row.id} size={17} />
+									<ProviderLogo shared provider={row.id} size={17} />
 								</span>
 								<span>{info.name}</span>
 							</a>
@@ -111,7 +111,7 @@ export function CoUsageMatrix({
 								{coUsage.labs.map((lab) => (
 									<th key={lab} scope="col" title={providerInfo(lab).name} aria-label={providerInfo(lab).name}>
 										<span className={`co-head ai-color-${lab}`}>
-											<ProviderLogo provider={lab} size={14} />
+											<ProviderLogo shared provider={lab} size={14} />
 											<span>{providerInfo(lab).short}</span>
 										</span>
 									</th>
@@ -123,7 +123,7 @@ export function CoUsageMatrix({
 								<tr key={rowLab}>
 									<th scope="row">
 										<span className={`co-row-head ai-color-${rowLab}`}>
-											<ProviderLogo provider={rowLab} size={14} />
+											<ProviderLogo shared provider={rowLab} size={14} />
 											<span>{providerInfo(rowLab).short}</span>
 										</span>
 									</th>
@@ -172,7 +172,7 @@ export function CoUsageMatrix({
 										<span className="combo-logos">
 											{combo.providers.map((p) => (
 												<span key={p} className={`combo-badge ai-color-${p}`}>
-													<ProviderLogo provider={p} size={13} />
+													<ProviderLogo shared provider={p} size={13} />
 													<span>{providerInfo(p).short}</span>
 												</span>
 											))}

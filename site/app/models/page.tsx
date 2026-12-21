@@ -147,7 +147,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				</div>
 				{disclosure.explicitNone > 0 && (
 					<div>
-						<dt>Explicitly no AI</dt>
+						<dt>No AI declared</dt>
 						<dd><a href={searchHref('is:no-ai-declared')}>{fmt(disclosure.explicitNone)}</a></dd>
 					</div>
 				)}
@@ -162,7 +162,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					<div
 						className="disclosure-bar"
 						role="img"
-						aria-label={`${fmt(disclosure.declared)} AI declared, ${fmt(disclosure.explicitNone)} explicitly no AI, ${fmt(disclosure.noneFound)} checked with no disclosure found`}
+						aria-label={`${fmt(disclosure.declared)} AI declared, ${fmt(disclosure.explicitNone)} no AI declared, ${fmt(disclosure.noneFound)} checked with no disclosure found`}
 					>
 						{disclosure.declared > 0 && (
 							<a
@@ -177,7 +177,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 								href={searchHref('is:no-ai-declared')}
 								className="disclosure-seg disclosure-seg-explicit-none"
 								style={{ width: `${Math.max(0.8, (disclosure.explicitNone / disclosure.checked) * 100)}%` }}
-								title={`Explicitly no AI declared: ${fmt(disclosure.explicitNone)} (${pct(disclosure.explicitNone, disclosure.checked)}%)`}
+								title={`No AI declared: ${fmt(disclosure.explicitNone)} (${pct(disclosure.explicitNone, disclosure.checked)}%)`}
 							/>
 						)}
 						{disclosure.noneFound > 0 && (
@@ -201,7 +201,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						<li>
 							<a href={searchHref('is:no-ai-declared')}>
 								<span className="trend-swatch disclosure-seg-explicit-none" />
-								<span>Explicitly no AI</span>
+								<span>No AI declared</span>
 								<strong>{fmt(disclosure.explicitNone)}</strong>
 								<span className="n">{pct(disclosure.explicitNone, disclosure.checked)}%</span>
 							</a>
@@ -629,9 +629,9 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				<section className="record-section" aria-labelledby="recent-no-ai-heading">
 					<div className="author-section-heading">
 						<div>
-							<h2 id="recent-no-ai-heading">Recent explicit “no AI” declarations</h2>
+							<h2 id="recent-no-ai-heading">Recent “no AI” declarations</h2>
 							<p className="count">
-								Papers whose authors explicitly state in the manuscript that no generative AI or LLM tools were used.
+								Papers whose authors state that no AI tools were used.
 							</p>
 						</div>
 						<p className="count"><a href={searchHref('is:no-ai-declared')}>Browse all {fmt(disclosure.explicitNone)}</a></p>
@@ -666,7 +666,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			<p className="count author-method">
 				Extracted from source metadata (Hexagon, Cogentic, OpenAI Math, Anthropic Science, Lean, Yang–Mills) and paper or README text
 				(arXiv HTML/TeX, Palomar, GitHub, Zenodo), excluding bibliographies, funding notes, and non-AI software such as Python, SymPy, or Lean.
-				Checked papers carry one of three states: AI declared (<code>is:ai-declared</code>), explicitly no AI used (<code>is:no-ai-declared</code>),
+				Checked papers carry one of three states: AI declared (<code>is:ai-declared</code>), no AI declared (<code>is:no-ai-declared</code>),
 				or checked with none found (<code>is:no-ai-disclosure</code>).
 				Search with <code>model:openai</code>, <code>model:gpt-6</code>, <code>model:&quot;Opus 5.5&quot;</code>, <code>model:codex</code>, <code>is:ai-declared</code>, <code>is:no-ai-declared</code>, <code>is:no-ai-disclosure</code>, or <code>is:multi-model</code>.
 			</p>

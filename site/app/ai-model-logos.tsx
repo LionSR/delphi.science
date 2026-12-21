@@ -243,11 +243,11 @@ export function ModelLogoBadges({
 	if (disclosure === 'explicit_none' && !providers.length) {
 		const quotePreview = ack?.quote ? ` — “${ack.quote.slice(0, 180)}${ack.quote.length > 180 ? '…' : ''}”` : '';
 		return (
-			<span className="model-logos" aria-label="AI disclosure: explicitly no AI used">
+			<span className="model-logos" aria-label="AI disclosure: no AI declared">
 				<a
 					href="/?q=is%3Ano-ai-declared"
 					className="model-chip model-chip-no-ai has-version"
-					title={`Author explicitly declared no AI was used${quotePreview}`}
+					title={`Author declared no AI was used${quotePreview}`}
 				>
 					<NoAiMark size={12} />
 					<span className="model-chip-label">No AI declared</span>

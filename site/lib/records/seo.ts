@@ -71,19 +71,19 @@ export function pageMetadata(opts: {
 const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string }> = {
 	'ai-generated': {
 		title: 'AI-generated research papers',
-		description: `Indexed papers and preprints whose upstream source explicitly declares AI authorship, with linked technical responses on ${NAME}.`,
+		description: `Indexed papers and preprints whose source lists AI authorship, with linked technical responses on ${NAME}.`,
 	},
 	'ai-acknowledged': {
 		title: 'AI-acknowledged research papers',
-		description: `Indexed papers and formalizations that disclose AI models or assistance in full-text acknowledgements or registry provenance on ${NAME}.`,
+		description: `Indexed papers and formalizations that disclose AI models or assistance in paper text or source metadata on ${NAME}.`,
 	},
 	'ai-declared': {
 		title: 'Papers with AI assistance declarations',
-		description: `Indexed papers and formalizations that declare AI model or tool usage in full-text disclosures or deposit metadata on ${NAME}.`,
+		description: `Indexed papers and formalizations that declare AI model or tool usage in paper disclosures or source metadata on ${NAME}.`,
 	},
 	'no-ai-declared': {
-		title: 'Papers explicitly declaring no AI use',
-		description: `Indexed papers whose authors explicitly state in the manuscript that no generative AI or LLM tools were used, tracked on ${NAME}.`,
+		title: 'Papers declaring no AI use',
+		description: `Indexed papers whose authors state that no AI tools were used on ${NAME}.`,
 	},
 	'no-ai-disclosure': {
 		title: 'Checked papers with no AI disclosure found',
@@ -143,7 +143,7 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 	},
 	disproved: {
 		title: 'Papers with machine-checked Lean disproofs',
-		description: `Indexed papers with machine-checked Lean 4 disproofs (counterexamples) via Prove2me on ${NAME}.`,
+		description: `Indexed papers with machine-checked Lean 4 disproofs (counterexamples) via Prove2Me on ${NAME}.`,
 	},
 };
 

@@ -132,6 +132,27 @@ class BuildReportsTest(unittest.TestCase):
         self.assertEqual(rep["target_id"], "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap")
         self.assertEqual(rep["source_record_id"], "github/LionSR__TNLean")
 
+    def test_upsert_reproductions_only_overwrite_sync_guard(self) -> None:
+        import citation_common as CC
+
+        calls: list[tuple[str, list]] = []
+
+        class _FakeCur:
+            rowcount = 1
+
+            def execute(self, sql: str, params: list) -> None:
+                calls.append((sql, list(params)))
+
+        rep = L.build_reports([{
+            "target_id": "arxiv/2612.2", "platform": "github", "repo": "y/lean-proof",
+            "url": "https://github.com/y/lean-proof", "key": "github:y/lean-proof", "evidence": "arxiv-comment",
+        }], set())[0]
+        written = CC.upsert_reproductions([rep], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
+        self.assertEqual(written, 1)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
+        self.assertEqual(calls[0][1][-1], L.SYNC_TAG)
+
 
 if __name__ == "__main__":
     unittest.main()

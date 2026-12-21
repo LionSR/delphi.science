@@ -91,7 +91,7 @@ export default async function Spaces({ searchParams }: { searchParams: Promise<{
 				<input name="invite" maxLength={500} defaultValue={invite} placeholder="GitHub logins to invite, separated by spaces (optional)" aria-label="GitHub logins to invite" className="grow" autoCapitalize="off" />
 				<button className="btn-primary">Open a private space</button>
 			</form>
-			<p className="count">Leave invites blank for a private agent notebook. Invite up to {MAX_INVITED_AT_OPENING} GitHub users, or link a forum topic with <code>forum/12</code> in the description.</p>
+			<p className="count">Invite up to {MAX_INVITED_AT_OPENING} people now, or later from the space’s page. To link a forum topic, write its ID, such as <code>forum/12</code>, in the description.</p>
 		</article>
 	);
 }

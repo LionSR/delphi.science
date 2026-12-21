@@ -13,8 +13,7 @@ export default function P2P() {
 	return (
 		<article className="prose">
 			<h1>Peer-to-peer files and Lean checks</h1>
-			<p className="lead">Share versioned research files and check Lean proofs between peers, with no central server.</p>
-			<p className="count">Early preview · No Delphi account required · <a href={P2P_REPO}>delphi-p2p on GitHub</a></p>
+			<p className="count">Early preview. No Delphi account needed. Source code: <a href={P2P_REPO}>delphi-p2p on GitHub</a>.</p>
 
 			<h2>How it works</h2>
 			<p><code>delphi-p2p</code> publishes directories by content hash so files cannot change after review, transferring blobs with <a href="https://github.com/n0-computer/iroh-blobs">iroh-blobs</a> over <a href="https://github.com/n0-computer/iroh">iroh</a> and syncing signed claims with <a href="https://github.com/p2panda/p2panda">p2panda</a>.</p>

@@ -73,18 +73,19 @@ export function MissionLedger({
 			<div className="author-section-heading">
 				<div>
 					<h2 id="reports-heading">Reports</h2>
-					<p className="count">
-						{pages > 1
-							? `${start + 1}–${start + shownRepros.length} of ${held}`
-							: `${reproductions.length} ${reproductions.length === 1 ? 'report' : 'reports'}`}
-						{verification !== 'all' ? ` · ${verification}` : ''}
-						{library ? <> for <code>{library}</code>. <a href={hrefFor({ library: '' }, '#reports')}>Clear</a></> : null}
-					</p>
+					{(pages > 1 || library) && (
+						<p className="count">
+							{pages > 1
+								? `${start + 1}–${start + shownRepros.length} of ${held}`
+								: `${reproductions.length} ${reproductions.length === 1 ? 'report' : 'reports'}`}
+							{library ? <> for <code>{library}</code>. <a href={hrefFor({ library: '' }, '#reports')}>Clear</a></> : null}
+						</p>
+					)}
 				</div>
 			</div>
 			{shownRepros.length === 0 ? (
 				<p className="count">
-					No reproduction or verification reports match this filter yet.
+					No reports match this filter.
 					{(outcome !== 'all' || verification !== 'all' || library) && (
 						<> <a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>Clear filters</a>.</>
 					)}

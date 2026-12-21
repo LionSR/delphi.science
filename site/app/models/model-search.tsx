@@ -23,14 +23,14 @@ export function ModelQuickSearch({ prefix = '' }: { prefix?: string }) {
 	};
 
 	return (
-		<form className="models-search-bar" onSubmit={onSubmit} role="search" aria-label="Search papers by AI model version or alias">
+		<form className="models-search-bar" onSubmit={onSubmit} role="search" aria-label="Find works by AI model or harness">
 			<input
 				type="search"
 				list="llm-zoo-model-options"
 				value={value}
 				onChange={(e) => setValue(e.target.value)}
-				placeholder="Model, version, or harness"
-				aria-label="Model, version, or harness"
+				placeholder="Find works by model or harness"
+				aria-label="Model, version or harness"
 			/>
 			<datalist id="llm-zoo-model-options">
 				{AI_FAMILIES.map((f) => (

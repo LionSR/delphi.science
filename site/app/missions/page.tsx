@@ -1,5 +1,6 @@
 // /missions: open reproduction, certification, and formalization tasks, plus reproduction and verification reports.
 import type { Metadata } from 'next';
+import { Define } from '#app/define.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { db } from '#lib/db.ts';
 import { pageParam } from '#lib/pager.ts';
@@ -21,7 +22,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Mission
 	const filtered = Boolean((kind && kind !== 'all') || (outcome && outcome !== 'all') || (verification && verification !== 'all') || library || pageParam(page) > 1);
 	return pageMetadata({
 		title: 'Missions',
-		description: `Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.`,
+		description: `Open tasks to reproduce, certify or formalize published results, with reports of reproductions, Lean verifications and discrepancies, on ${NAME}.`,
 		path: '/missions',
 		alternates: {
 			'text/plain': '/missions.txt',
@@ -65,8 +66,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<JsonLd data={missionsJsonLd(data)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Missions', path: '/missions' }])} />
 			<header className="page-head">
-				<h1>Missions</h1>
-				<p className="lead">Open tasks to reproduce, certify or formalize published results.</p>
+				<h1>Missions <Define term="mission" /></h1>
 			</header>
 			<PageSide label="Filter missions and reports" summary="Filter missions and reports">
 				<SideList title="Missions" links={[
@@ -87,8 +87,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 				<h2 id="missions-heading" className="sr-only">Active missions</h2>
 				{missions.length === 0 ? (
 					<p className="count">
-						No repositories declare a <code>mission.yaml</code> for this filter yet.
-						Add a <code>mission.yaml</code> to a repository and submit it on <a href="/submit">Submit</a>.
+						No missions match this filter. <a href="/submit?tab=mission">Start a mission</a>
 					</p>
 				) : (
 					<div className="missions-list">

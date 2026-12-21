@@ -14,13 +14,12 @@ function daysBefore(until: string, days: number) {
 	return d;
 }
 
-function range(until: string, end: number, year = false) {
+function range(until: string, end: number) {
 	const a = daysBefore(until, end + 6),
 		b = daysBefore(until, end);
 	const month = (d: Date) => d.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' });
-	const startYear = year && a.getUTCFullYear() !== b.getUTCFullYear() ? ', ' + a.getUTCFullYear() : '';
 	const endMonth = a.getUTCMonth() === b.getUTCMonth() ? '' : month(b) + ' ';
-	return `${month(a)} ${a.getUTCDate()}${startYear}–${endMonth}${b.getUTCDate()}${year ? ', ' + b.getUTCFullYear() : ''}`;
+	return `${month(a)} ${a.getUTCDate()}–${endMonth}${b.getUTCDate()}`;
 }
 
 function Daily({ row, until, published }: { row: ActivitySeries; until: string; published: boolean }) {
@@ -110,14 +109,8 @@ function SourceRow({
 }
 
 const views = {
-	published: {
-		label: 'Publication date',
-		verb: 'published',
-	},
-	direct: {
-		label: 'Direct submissions',
-		verb: 'submitted directly to Delphi',
-	},
+	published: 'Published',
+	direct: 'Submitted to Delphi',
 };
 type View = keyof typeof views;
 
@@ -125,7 +118,6 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 	const [view, setView] = useState(initial);
 	const { until } = data;
 	const rows = data[view];
-	const total = rows[0].weeks.at(-1)!;
 	const focused = focus && rows.find((row) => row.source === focus);
 	// A link from a filtered feed opens that source directly below the overall total.
 	const shown = focused ? [rows[0], focused, ...rows.slice(1).filter((row) => row !== focused)] : rows;
@@ -134,20 +126,11 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 			<div className={styles.toggle} role="group" aria-label="Count works by">
 				{(Object.keys(views) as View[]).map((key) => (
 					<button key={key} type="button" aria-pressed={key === view} onClick={() => setView(key)}>
-						{views[key].label}
+						{views[key]}
 					</button>
 				))}
 			</div>
-			<p className={styles.lead} aria-live="polite">
-				{rows.length > 1 ? (
-					<>
-						<strong>{count(total, 'work')}</strong> {views[view].verb} {range(until, 1, true)}, compared with{' '}
-						{n(rows[0].weeks.at(-2)!)} the week before.
-					</>
-				) : (
-					'No works with these dates are available.'
-				)}
-			</p>
+			{rows.length <= 1 && <p className={styles.lead}>No dated works yet.</p>}
 			{rows.length > 1 && (
 				<>
 					{!focused && <Slopegraph rows={rows} prior={range(until, 8)} latest={range(until, 1)} />}
@@ -157,7 +140,7 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 							<tr>
 								<th scope="col">
 									<div className={styles.source}>
-										Source <span>8 weeks</span>
+										Source <span>Last 8 weeks</span>
 									</div>
 								</th>
 								<th scope="col">
@@ -189,7 +172,7 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 				<details>
 					<summary>{count(data.undated, 'work')} without a publication date</summary>
 					{data.missingDates.length > 0 && (
-						<p>Sources with no dated works include {data.missingDates.map((key) => source(key).name).join(', ')}.</p>
+						<p>No work has a date in these sources: {data.missingDates.map((key) => source(key).name).join(', ')}.</p>
 					)}
 				</details>
 			)}

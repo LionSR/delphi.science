@@ -82,7 +82,7 @@ export function VersionRows({
 		<>
 			<table className={styles.versions}>
 				<caption className="sr-only">
-					Model versions by {unit}. Share of the {n(covered)} {unit} with a version. Expand a row for monthly and source
+					Model versions by number of {unit}. Shares are of the {n(covered)} {unit} with a named version. Expand a row for monthly and source
 					counts.
 				</caption>
 				<thead>
@@ -90,7 +90,7 @@ export function VersionRows({
 						<th scope="col">Model version</th>
 						{showMonths && (
 							<th className={styles.trend} scope="col">
-								12 months
+								By month
 							</th>
 						)}
 						<th scope="col">{unit === 'citations' ? 'Citations' : 'Works'}</th>
@@ -102,7 +102,7 @@ export function VersionRows({
 						))}
 						{other.length > 0 && (
 							<th scope="col" className={styles.source} title={other.map((key) => source(key).name).join(', ')}>
-								Other
+								Other sources
 							</th>
 						)}
 					</tr>

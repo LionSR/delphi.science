@@ -15,9 +15,9 @@ export const FILTER_GROUPS: { title: string; filters: Filter[] }[] = [
 	] },
 	{ title: 'AI use', filters: [
 		{ flag: 'ai-generated', label: 'AI-generated', icon: 'chip' },
-		{ flag: 'ai-declared', label: 'AI use declared', icon: 'statement', aliases: ['ai-acknowledged'] },
-		{ flag: 'multi-model', label: 'Several AI providers', icon: 'several' },
-		{ flag: 'no-ai-declared', label: 'No AI use declared', icon: 'none' },
+		{ flag: 'ai-declared', label: 'Declares AI use', icon: 'statement', aliases: ['ai-acknowledged'] },
+		{ flag: 'multi-model', label: 'Several providers', icon: 'several' },
+		{ flag: 'no-ai-declared', label: 'States no AI use', icon: 'none' },
 	] },
 ];
 

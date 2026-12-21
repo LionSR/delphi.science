@@ -343,7 +343,7 @@ export function RecordMissionSection({
 			<div className="author-section-heading">
 				<div>
 					{mission?.kind ? <p className="author-kicker">{mission.kind}</p> : null}
-					<h2>{mission?.title ? tex(mission.title) : 'Run with your agent'}</h2>
+					<h2>{mission?.title ? tex(mission.title) : 'Reproduce with your agent'}</h2>
 				</div>
 				<a href="/missions">All missions</a>
 			</div>
@@ -353,7 +353,7 @@ export function RecordMissionSection({
 					{mission?.forum_topic ? <a className="mission-primary-link" href={`/forum/${mission.forum_topic}`}>Forum thread</a> : null}
 					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Task list</a> : null}
 					{mission?.contribute_url ? <a className="external" href={mission.contribute_url} rel="external">Contribute</a> : null}
-					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open</span> : null}
+					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open {openCount === 1 ? 'task' : 'tasks'}</span> : null}
 					{mission?.stats?.completed ? (
 						libRepros.length > 0 ? (
 							<a className="mission-stat-inline" href={`/missions?library=${encodeURIComponent(id)}#reports`}><strong>{mission.stats.completed}</strong> completed</a>
@@ -382,7 +382,7 @@ export function RecordMissionSection({
 					{showRunner && (
 						<details className="mission-disclosure">
 							<summary>
-								<span>Copy agent prompt</span>
+								<span>Prompt for your agent</span>
 								{mission?.skill ? <span className="mission-disclosure-hint">{mission.skill}</span> : null}
 							</summary>
 							<CopyBlock text={defaultPrompt} label="Copy prompt" />

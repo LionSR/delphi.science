@@ -64,10 +64,6 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 					</button>
 				</div>
 			</div>
-			<p className={styles.lead} aria-live="polite">
-				<strong>{count(total.values.at(-1)!, 'work')}</strong> published {description}
-				{end === current ? ' so far' : ''}.
-			</p>
 			<table className={styles.months}>
 				<caption className="sr-only">
 					{cumulative ? 'Cumulative works through each month' : 'Works in each month'} by publication date
@@ -75,7 +71,7 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 				<thead>
 					<tr>
 						<th scope="col">
-							Source <small>Dated total</small>
+							Source <small>Works with a date</small>
 						</th>
 						{months.map((key) => (
 							<th key={key} scope="col" aria-current={key === current ? 'date' : undefined}>
@@ -126,7 +122,7 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 					})}
 				</tbody>
 			</table>
-			{undated > 0 && <p className={styles.note}>{count(undated, 'undated work')} not shown.</p>}
+			{undated > 0 && <p className={styles.note}>{count(undated, 'work')} without a date not shown.</p>}
 		</>
 	);
 }

@@ -235,12 +235,12 @@ export function CitationChart({ monthly, total, registries, active, allHref, cur
 								{last === current && ' so far'}
 							</>
 						) : (
-							<>Citations by month{months.includes(current) && ` · ${monthLabel(current)} in progress`}</>
+							<>Citations by month{months.includes(current) && ` (${monthLabel(current)} so far)`}</>
 						)}
-						{earlier > 0 && ` · ${n(earlier)} earlier`}
-						{undated > 0 && ` · ${n(undated)} undated`}
+						{earlier > 0 && `, ${n(earlier)} earlier`}
+						{undated > 0 && `, ${n(undated)} undated`}
 					</span>
-					<a href="/activity#citations">Delphi citation network</a>
+					<a href="/activity#citations">Citations between all sources</a>
 				</figcaption>
 			</figure>
 			{!split && links}

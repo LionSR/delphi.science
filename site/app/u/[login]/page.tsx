@@ -60,7 +60,7 @@ function ProfileEditor({ login, own, notice }: { login: string; own: OwnProfile;
 				</div>
 				<button className="btn-primary">Save profile</button>
 			</form>
-			<p className="meta"><span>Shown publicly on your profile. Saving overrides name and affiliation imported from GitHub; an arXiv public author link or ORCID populates the Papers tab.</span></p>
+			<p className="meta"><span>Your profile is public. The name and affiliation you save here replace those from GitHub. An arXiv author link or ORCID fills the Papers tab.</span></p>
 		</details>
 	);
 }

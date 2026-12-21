@@ -28,17 +28,12 @@ export function activeFilterLabel(q: string, subjects: SubjectNode[]): string {
 	if (mod) {
 		const raw = mod[1] ?? mod[2];
 		const resolved = resolveModelQuery(raw);
-		if (resolved.kind === 'provider') return `${resolved.label} papers`;
-		if (resolved.kind === 'family') {
-			return resolved.label.toLowerCase().endsWith('family') ? `${resolved.label} papers` : `${resolved.label} family papers`;
-		}
-		if (resolved.kind === 'model') return `${resolved.label} papers`;
-		return `Model: ${raw}`;
+		return `Names ${resolved.kind === 'substring' ? raw : resolved.label}`;
 	}
 	const filter = filterOf(low);
 	if (filter) return filter.label;
-	if (low === 'is:no-ai-disclosure') return 'Checked: no AI declaration found';
-	if (low === 'is:ai-checked') return 'Checked for AI declaration';
+	if (low === 'is:no-ai-disclosure') return 'No AI declaration found';
+	if (low === 'is:ai-checked') return 'Checked for an AI declaration';
 	return '';
 }
 
@@ -169,7 +164,7 @@ export function HomeSidebarContent({
 				<section className="sidebar-section" aria-label="AI models">
 					<div className="sidebar-heading-row">
 						<h2 className="sidebar-heading">AI models</h2>
-						<a href="/models" className="sidebar-edit">Charts</a>
+						<a href="/models" className="sidebar-edit">All models</a>
 					</div>
 					<ul className="sidebar-list source-list">
 						{shownProviders.map((row) => {
@@ -196,7 +191,7 @@ export function HomeSidebarContent({
 					</ul>
 					{shownVersions.length > 0 && (
 						<details className="sidebar-more" open={versionActive}>
-							<summary>Top versions ({shownVersions.length})</summary>
+							<summary>Most named versions ({shownVersions.length})</summary>
 							<ul className="sidebar-list sidebar-models">
 								{shownVersions.map((m) => (
 									<li key={m.id}>
@@ -243,7 +238,7 @@ export function HomeSidebarContent({
 						</ul>
 					) : (
 						<p className="sidebar-empty">
-							<a href={`/${QUERIES_PATH}`}>Add saved queries</a> to pin filters here.
+							<a href={`/${QUERIES_PATH}`}>Add a saved query</a> to list it here.
 						</p>
 					)}
 					{savedQueryLines.length > 0 && (

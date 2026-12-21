@@ -21,6 +21,7 @@ export const DECLARATIONS = {
 } satisfies Record<string, Definition>;
 
 export const STATUSES = {
+	mission: { term: 'Mission', text: 'A list of open tasks: papers to reproduce, bounds to certify or theorems to formalize.' },
 	lean: { term: 'Lean', text: 'The work has a Lean formalization.' },
 	'machine-checked': { term: 'Machine-checked', text: 'The work was checked in Lean by Palomar or Prove2Me, or verified by agenticpapers.app.' },
 	reproduced: { term: 'Reproduced', text: 'A report reproduces the numerical results or proves the result formally.' },

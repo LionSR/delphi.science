@@ -33,7 +33,7 @@ export function groupWorksByFamily<T extends SortableWork>(works: T[]): { key: s
 		const key = work.family || 'independent';
 		let group = groups.find((item) => item.key === key);
 		if (!group) {
-			group = { key, label: work.familyTitle || (work.family ? `Family ${work.family}` : 'Independent results'), works: [] };
+			group = { key, label: work.familyTitle || (work.family ? `Family ${work.family}` : 'Other results'), works: [] };
 			groups.push(group);
 		}
 		group.works.push(work);
@@ -145,7 +145,7 @@ export function PublicationCard({ work, impact, sharedLogos }: { work: SortableW
 			{impact}
 			{work.referenceCount ? (
 				<p className="meta reference-card-link">
-					<a href={`${recordPath(work.id)}/references`}>{work.referenceCount.toLocaleString('en')} bibliography {work.referenceCount === 1 ? 'entry' : 'entries'} ({(work.resolvedReferenceCount ?? 0).toLocaleString('en')} resolved)</a>
+					<a href={`${recordPath(work.id)}/references`}>{work.referenceCount.toLocaleString('en')} {work.referenceCount === 1 ? 'reference' : 'references'} ({(work.resolvedReferenceCount ?? 0).toLocaleString('en')} in the index)</a>
 				</p>
 			) : null}
 		</li>

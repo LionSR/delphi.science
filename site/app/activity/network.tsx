@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { CitationNetwork, CitationPair } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
+import { Define } from '#app/define.tsx';
 import { flowDiagram, type Band, type Node, type Side } from './flow.ts';
 import { n, count, percent } from './format.ts';
 import styles from './activity.module.css';
@@ -27,12 +28,12 @@ function targets(pair: CitationPair) {
 function Connections({ pairs }: { pairs: CitationPair[] }) {
 	return (
 		<details className={styles.pairs}>
-			<summary>Explore {count(pairs.length, 'source pair')}</summary>
+			<summary>Show {count(pairs.length, 'source pair')}</summary>
 			<table>
 				<thead>
 					<tr>
-						<th scope="col">Citing</th>
-						<th scope="col">Cited</th>
+						<th scope="col">Citing source</th>
+						<th scope="col">Cited source</th>
 						<th scope="col">Citations</th>
 						<th scope="col">Cited works</th>
 					</tr>
@@ -116,9 +117,9 @@ export function Network({ network }: { network: CitationNetwork }) {
 	return (
 		<>
 			<p className={styles.lead}>
-				<strong>{count(network.citations, 'citation')}</strong> {network.citations === 1 ? 'connects' : 'connect'}{' '}
+				<strong>{count(network.citations, 'citation')}</strong> from{' '}
 				{count(network.citingWorks, 'work')} to {count(network.citedWorks, 'cited work')}.{' '}
-				{network.citations > 1 && `${percent(across / network.citations)} link different sources.`}
+				{network.citations > 1 && `${percent(across / network.citations)} are between different sources.`}
 			</p>
 			<figure className={styles.network}>
 				<div className={styles.axis}>
@@ -161,7 +162,7 @@ export function Network({ network }: { network: CitationNetwork }) {
 							<>
 								<span>
 									{count(selected.total, 'citation')} {selection.side === 'citing' ? 'from' : 'to'}{' '}
-									<strong>{nodeName(selected)}</strong> · {percent(selected.total / network.citations)} of all
+									<strong>{nodeName(selected)}</strong>, {percent(selected.total / network.citations)} of all
 									citations
 								</span>
 								<button type="button" onClick={() => setSelection(null)}>
@@ -173,8 +174,8 @@ export function Network({ network }: { network: CitationNetwork }) {
 								<span>
 									<strong>
 										{label(first.citing)} → {label(first.cited)}
-									</strong>{' '}
-									· {count(first.citations, 'citation')} ({percent(first.citations / network.citations)})
+									</strong>
+									: {count(first.citations, 'citation')} ({percent(first.citations / network.citations)})
 								</span>
 								{first.citing && <a href={targets(first)}>View {count(first.records, 'cited work')}</a>}
 							</>
@@ -184,7 +185,7 @@ export function Network({ network }: { network: CitationNetwork }) {
 			</figure>
 			<Connections pairs={pairs} />
 			<p className={styles.note}>
-				Includes {count(network.sameGroup, 'same-group citation')} and {count(network.external, 'citation')} from works outside the index.
+				Includes {count(network.external, 'citation')} from works outside the index and {count(network.sameGroup, 'citation')} that {network.sameGroup === 1 ? 'is' : 'are'} not <Define term="independent-citation">independent</Define>.
 			</p>
 		</>
 	);

@@ -61,10 +61,11 @@ THEORY_ONLY_HTML = """
 class ExperimentLinksTests(unittest.TestCase):
     def test_curated_manifest_expands_cleanly(self) -> None:
         rows = EL.load_curated_reports()
-        self.assertGreaterEqual(len(rows), 80)
+        self.assertGreaterEqual(len(rows), 120)
         targets = {r["target_id"] for r in rows}
         self.assertIn("arxiv/2006.03032", targets)
         self.assertIn("doi/10.1103__physrevlett.74.4091", targets)
+        self.assertIn("doi/10.1103__physrevlett.70.1895", targets)
         hemery = [r for r in rows if r["target_id"] == "arxiv/2006.03032" and r["source_record_id"] == "arxiv/2309.10552"]
         self.assertEqual(len(hemery), 1)
         m = hemery[0]["metrics"]
@@ -141,6 +142,14 @@ class ExperimentLinksTests(unittest.TestCase):
                 SAMPLE_HTML,
                 source_arxiv_id="2611.40958",
                 title="Comparison of long-distance entanglement generation protocols with trapped ions",
+            ),
+            [],
+        )
+        self.assertEqual(
+            EL.extract_implementations(
+                SAMPLE_HTML,
+                source_arxiv_id="2307.09651",
+                title='A comment on "Factoring integers with sublinear resources on a superconducting quantum processor"',
             ),
             [],
         )

@@ -57,7 +57,8 @@ OPENALEX_FULLTEXT_QUERIES: tuple[str, ...] = (
     '"anthropics/formal-math"',
     '"anthropic.com/research"',
     '"agenticpapers.app"',
-    '"alpo.ge/remark"',
+    '"alpo.ge"',
+    '"alpoge-anon-claude"',
     '"arithmetic tensor geometry"',
 )
 INSPIRE_FULLTEXT_QUERIES: tuple[str, ...] = (
@@ -69,7 +70,7 @@ INSPIRE_FULLTEXT_QUERIES: tuple[str, ...] = (
 )
 LOCAL_ABSTRACT_PATTERN = (
     r"openai/math|hexagonmath|palomar-registry|oai-math-revised|"
-    r"anthropics/formal-math|agenticpapers\.app|arithmetic tensor geometry|alpo\.ge"
+    r"anthropics/formal-math|agenticpapers\.app|arithmetic tensor geometry|alpo\.ge|alpoge-anon-claude|ExoticFourSphere"
 )
 LOCAL_RECENT_LAB_PATTERN = r"\y(?:OpenAI|Anthropic|Claude|Cogentic|Hexagon|Palomar)\y"
 VENDOR_DOMAINS = ("cs.AI", "cs.CL", "cs.LG", "cs.SE", "cs.CR", "cs.HC", "cs.CY", "cs.MA", "cs.IR", "cs.RO", "cs.CV")
@@ -86,7 +87,7 @@ LTX_BIBITEM_RE = re.compile(r'<li\b[^>]*class="[^"]*ltx_bibitem[^"]*"[^>]*>(.*?)
 HREF_RE = re.compile(r'href=["\'](https?://[^"\']+)["\']', re.I)
 AI_VENUE_HINT_RE = re.compile(
     r"\b(?:openai|hexagon|palomar|anthropic|claude|cogentic|lean|axiom\s+math|yang[- ]mills|agenticpapers)\b"
-    r"|openai/math|oai-math-revised|hexagonmath\.org|palomar-registry\.org|alpo\.ge",
+    r"|openai/math|oai-math-revised|hexagonmath\.org|palomar-registry\.org|alpo\.ge|alpoge-anon-claude|ExoticFourSphere",
     re.I,
 )
 
@@ -432,7 +433,7 @@ def resolve_arxiv_ai_citations(
         if matched_via_url:
             continue
 
-        # Fall back to citations.Resolver (slug, OpenAI family, bare Hexagon/Palomar IDs, high-confidence title match)
+        # Fall back to citations.Resolver (slug, OpenAI family, bare Hexagon/Palomar/web URLs, high-confidence title match)
         first_url = urls[0] if urls else None
         try:
             tid, turl, doi = C.canonical_target(url=first_url, doi=parsed.get("doi"), raw_text=raw)
@@ -443,18 +444,19 @@ def resolve_arxiv_ai_citations(
                 "parsed": {**parsed, **({"doi": doi} if doi else {})},
                 "raw_text": raw,
             }
-            resolved_id, method, conf = resolver.resolve_one(ref)
+            resolved_targets = resolver.resolve_all(ref)
         except ValueError:
             continue
-        if not resolved_id or resolved_id not in resolver.by_id:
-            continue
-        tsrc = resolver.by_id[resolved_id]["source"]
-        if tsrc not in AI_TARGET_SOURCES:
-            continue
-        # Guard title matches: require an explicit AI-venue hint in the bibitem so classic titles never false-match.
-        if method in ("title_exact", "title_fuzzy") and not AI_VENUE_HINT_RE.search(raw):
-            continue
-        _add(resolved_id, method or "bib", conf, raw)
+        for resolved_id, method, conf in resolved_targets:
+            if not resolved_id or resolved_id not in resolver.by_id:
+                continue
+            tsrc = resolver.by_id[resolved_id]["source"]
+            if tsrc not in AI_TARGET_SOURCES:
+                continue
+            # Guard title matches: require an explicit AI-venue hint in the bibitem so classic titles never false-match.
+            if method in ("title_exact", "title_fuzzy") and not AI_VENUE_HINT_RE.search(raw):
+                continue
+            _add(resolved_id, method or "bib", conf, raw)
 
     return list(edges.values())
 

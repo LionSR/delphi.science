@@ -1066,5 +1066,20 @@ class RecordShape(unittest.TestCase):
         self.check(json.loads(built.read_text())["items"])
 
 
+class RefreshKeepFields(unittest.TestCase):
+    def test_preserves_curated_github_coauthors_without_citation_cff(self) -> None:
+        existing = {"source": "github", "title": "ExoticFourSphere", "authors": ["Levent Alpöge", "Ciprian Manolescu"]}
+        fresh = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": False}
+        self.assertIn("authors", index._refresh_keep_fields(existing, fresh))
+
+        existing_full = {"source": "github", "title": "Tool", "authors": ["Ethan W. Sussman"]}
+        fresh_handle = {"source": "github", "title": "Tool", "authors": ["ethanwsussman"], "citation_cff": False}
+        self.assertIn("authors", index._refresh_keep_fields(existing_full, fresh_handle))
+
+        # Authoritative CITATION.cff updates remain allowed when the title did not diverge.
+        fresh_cff = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": True}
+        self.assertNotIn("authors", index._refresh_keep_fields(existing, fresh_cff))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

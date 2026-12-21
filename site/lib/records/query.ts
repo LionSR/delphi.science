@@ -21,7 +21,7 @@ const EXACT: Record<string, string> = { source: 'source', src: 'source', categor
 
 // A public question that names a problem and has an accepted answer settles its served status, not its stored source metadata.
 const SOLVED_IN_FORUM = `EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
-	WHERE t.space_id = 'forum' AND t.accepted_id IS NOT NULL AND m.record_id = r.id)`;
+	WHERE t.accepted_id IS NOT NULL AND m.record_id = r.id)`;
 const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.record->'problem'->>'status' END)`;
 
 const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {

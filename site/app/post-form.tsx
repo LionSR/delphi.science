@@ -11,7 +11,7 @@ import copy from '#lib/posts/copy.json';
 import { PostFeedbackText } from './post-feedback.tsx';
 import { MAX_BODY } from '#lib/posts/limits.ts';
 
-type Props = { kind: PostInput['kind']; owner: string; topic?: number; parent?: number; record?: string; space?: string;
+type Props = { kind: PostInput['kind']; owner: string; topic?: number; parent?: number; record?: string;
 	/** Shows the forum's section choice on a new topic, starting at this one. */
 	section?: Section;
 	defaultTitle?: string; defaultBody?: string;
@@ -26,10 +26,10 @@ const TITLES: Record<string, string> = {
 
 export function PostForm(props: Props) {
 	// Remount for a new author or thread so no draft or result carries over.
-	return <Composer key={JSON.stringify([props.owner, props.kind, props.record, props.topic, props.parent, props.space, props.section, props.defaultTitle, props.defaultBody])} {...props} />;
+	return <Composer key={JSON.stringify([props.owner, props.kind, props.record, props.topic, props.parent, props.section, props.defaultTitle, props.defaultBody])} {...props} />;
 }
 
-function Composer({ kind, owner, topic, parent, record, space, section, defaultTitle, defaultBody, back, label, placeholder, button, rows = 6 }: Props) {
+function Composer({ kind, owner, topic, parent, record, section, defaultTitle, defaultBody, back, label, placeholder, button, rows = 6 }: Props) {
 	const router = useRouter();
 	const [result, action, pending] = useActionState(sendPost, initial);
 	// A form sent without JavaScript is drawn again by the server: a post that failed keeps its text.
@@ -38,9 +38,9 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 	const [alternate, setAlternate] = useState<Draft>();
 	const [ready, setReady] = useState(false);
 	const [saved, setSaved] = useState(false);
-	// A space's new-topic draft is its own; prefilled claim links use a scoped key so they never clobber an existing forum draft and preserve edits on refresh.
+	// Prefilled claim links use a scoped key so they never clobber an existing forum draft and preserve edits on refresh.
 	const prefillKey = defaultTitle || defaultBody ? `:prefill:${(defaultTitle || defaultBody || '').slice(0, 80)}` : '';
-	const formKey = `${kind}:${record ?? topic ?? (space ? `new@${space}` : 'new')}:${parent ?? 'root'}${section && section !== 'general' ? `:${section}` : ''}${prefillKey}`;
+	const formKey = `${kind}:${record ?? topic ?? 'new'}:${parent ?? 'root'}${section && section !== 'general' ? `:${section}` : ''}${prefillKey}`;
 	const login = `/auth/github?next=${encodeURIComponent(back)}`;
 	useEffect(() => {
 		const restored = stored(() => restoreDraft(sessionStorage, formKey, owner));
@@ -73,7 +73,6 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 			{topic !== undefined && <input type="hidden" name="topic" value={topic} />}
 			{parent !== undefined && <input type="hidden" name="parent" value={parent} />}
 			{record !== undefined && <input type="hidden" name="record" value={record} />}
-			{space !== undefined && <input type="hidden" name="space" value={space} />}
 			<fieldset disabled={pending}>
 				{kind === 'question' && section && <label>Section <select name="section" value={draft.section ?? section}
 					onChange={(e) => setDraft({ ...draft, section: e.target.value as Section })}>

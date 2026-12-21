@@ -6,7 +6,6 @@ import { cache, type ReactNode } from 'react';
 import type { Post } from '#lib/posts/comments.ts';
 import { db } from '#lib/db.ts';
 import { myPostVotes, namedRecords, topicWithPosts } from '#lib/posts/forum.ts';
-import { FORUM } from '#lib/posts/visibility.ts';
 import { me } from '#lib/accounts/session.ts';
 import { publicNames, type PublicName } from '#lib/accounts/people.ts';
 import { date, recordPath, tex } from '#lib/view.ts';
@@ -20,13 +19,11 @@ import { NewInThread, NewMark, seqParam } from '#lib/feed-view.ts';
 import { PostText } from '#app/post-text.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata } from '#lib/records/seo.ts';
-import { spacesOn } from '#lib/posts/spaces.ts';
 
 export const dynamic = 'force-dynamic';
 
 // Read once per request: the metadata and the page both need it.
-// The public forum's topics only: a private space's topic has its own page (/ws/<slug>/<n>) and is not found here.
-const topicById = cache(async (id: number) => topicWithPosts(await db(), id, null, FORUM));
+const topicById = cache(async (id: number) => topicWithPosts(await db(), id));
 
 type Ctx = { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: string; new?: string }> };
 
@@ -93,17 +90,13 @@ export default async function Question({ params, searchParams }: Ctx) {
 	const posts = [t.question, ...t.answers];
 	const owner = who?.login ?? '';
 	const all = posts.flatMap((p) => [p, ...p.comments]);
-	const [fresh, mine, names, records, spaces] = await Promise.all([
+	const [fresh, mine, names, records] = await Promise.all([
 		// The posts that came after the reader last opened My feed (docs/my-feed.md).
 		newInThread(d, who, { topic: t.id }, seqParam(carried)),
 		who ? myPostVotes(d, who.login, posts.map((p) => p.id)) : new Map<number, number>(),
 		publicNames(d, all.map((p) => p.voter)),
 		namedRecords(d, all),
-		// The reader's own spaces that name this topic. Shown to them alone: the page of anyone else has none.
-		who ? spacesOn(d, who.login, t.id) : [],
 	]);
-	// A new space's form, filled in to say what it works on: the topic's path in its description is the only tie between them.
-	const workOn = `/ws?${new URLSearchParams({ title: t.title, about: `Working on [forum/${t.id}](/forum/${t.id}).` })}#open`;
 	const asker = who?.login === t.voter;
 	const thread: Thread = { topic: t.id, owner, names, fresh };
 	return (
@@ -133,12 +126,6 @@ export default async function Question({ params, searchParams }: Ctx) {
 					</ul>
 				</>
 			)}
-			{spaces.length > 0 && (
-				<p className="count" id="work">Your linked private {spaces.length === 1 ? 'space' : 'spaces'}:{' '}
-					{spaces.map((s, i) => <span key={s.id}>{i > 0 && ', '}<a href={`/ws/${s.id}`}>{s.title}</a></span>)}
-					{' '}(only visible to space members).</p>
-			)}
-
 			<h2>{t.answers.length} {t.answers.length === 1 ? 'reply' : 'replies'}</h2>
 			{t.answers.map((a) => (
 				<Entry key={a.id} {...thread} p={a} mine={mine.get(a.id)} className={a.accepted ? 'post accepted' : 'post'} meta={
@@ -164,7 +151,7 @@ export default async function Question({ params, searchParams }: Ctx) {
 			<h2>Your reply</h2>
 			<PostForm kind="answer" owner={owner} topic={t.id} back={`/forum/${t.id}`} label="Reply" button="Post your reply"
 				placeholder="Give an argument, reference, computation, or checkable evidence. To link a record, write its id (e.g. arxiv/2406.01234)." />
-			<p className="count">Replies are checked for substance before publication (<a href="/moderation">Moderation</a>). To work on this privately first, <a href={workOn}>open a private space</a>.</p>
+			<p className="count">Replies are checked for substance before publication (<a href="/moderation">Moderation</a>).</p>
 		</article>
 	);
 }

@@ -54,7 +54,7 @@ export type ProblemsHubData = {
 };
 
 const SOLVED_EXPR = `(EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
-	WHERE t.space_id = 'forum' AND t.accepted_id IS NOT NULL AND m.record_id = r.id)
+	WHERE t.accepted_id IS NOT NULL AND m.record_id = r.id)
 	OR r.record->'problem'->>'status' = 'solved')`;
 
 export async function problemsHub(db: Db, limit = 12): Promise<ProblemsHubData> {

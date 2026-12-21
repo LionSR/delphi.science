@@ -1,5 +1,4 @@
 // The public forum's sections: what a topic is for, independent of paper subject categories and subscriptions.
-// A section is not a space (visibility.ts): every section is public, and topics in private spaces have none to choose.
 import { QueryError } from '#lib/errors.ts';
 
 export const SECTION_IDS = ['general', 'results', 'methods', 'reproduction', 'agents'] as const;

@@ -2,7 +2,6 @@
 // Plain route handlers, because Next.js's generateSitemaps cannot serve a sitemap index at /sitemap.xml.
 import type { Db } from '#lib/db.ts';
 import { DOCUMENT } from '#lib/api/cache.ts';
-import { FORUM } from '#lib/posts/visibility.ts';
 import { recordPath } from '#lib/view.ts';
 import { AI_CITATIONS_SOURCES, authorPath, CITED_PERSON_FROM } from './authors.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
@@ -11,12 +10,13 @@ import { divisionCounts, sourceCounts } from './query.ts';
 const RETIRED_PREFIXES = new Set(
 	Object.entries(prefixes.prefixes as Record<string, { retired?: string }>).filter(([, info]) => Boolean(info.retired)).map(([k]) => k),
 );
-const CURATED_IS_FILTERS = ['ai-generated', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'problem', 'mission', 'reproduced', 'discrepancy'];
+const CURATED_IS_FILTERS = ['ai-generated', 'ai-acknowledged', 'multi-model', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'problem', 'mission', 'reproduced', 'discrepancy'];
 
 export const MAX_URLS = 50_000;
 export const PAGES = [
 	'',
 	'/ai-papers',
+	'/models',
 	'/problems',
 	'/authors',
 	'/missions',
@@ -53,11 +53,11 @@ export async function sitemapFile(db: Db, site: string, n: number): Promise<Url[
 	return n === 0 ? [...PAGES.map((p) => ({ loc: `${site}${p}` })), ...records] : records;
 }
 
-/** Public forum topics only (never private spaces), ordered by id. */
+/** Public forum topics, ordered by id. */
 export async function sitemapForum(db: Db, site: string): Promise<Url[]> {
 	const { rows } = await db.query<{ id: number; last_at: string | Date }>(
-		'SELECT id::int, last_at FROM open_index.topics WHERE space_id = $1 ORDER BY id LIMIT $2',
-		[FORUM, MAX_URLS],
+		'SELECT id::int, last_at FROM open_index.topics ORDER BY id LIMIT $1',
+		[MAX_URLS],
 	);
 	return rows.map((t) => ({ loc: `${site}/forum/${t.id}`, lastmod: iso(t.last_at) }));
 }
@@ -104,7 +104,7 @@ export async function sitemapIndexEntries(db: Db, site: string): Promise<Url[]> 
 	const [recMeta, forumMeta, authorMeta] = await Promise.all([
 		db.query<{ n: number; lastmod: string | Date | null }>('SELECT count(*)::int AS n, max(updated_at) AS lastmod FROM open_index.records')
 			.then((r) => r.rows[0]),
-		db.query<{ n: number; lastmod: string | Date | null }>('SELECT count(*)::int AS n, max(last_at) AS lastmod FROM open_index.topics WHERE space_id = $1', [FORUM])
+		db.query<{ n: number; lastmod: string | Date | null }>('SELECT count(*)::int AS n, max(last_at) AS lastmod FROM open_index.topics')
 			.then((r) => r.rows[0]),
 		db.query<{ has_any: boolean; lastmod: string | Date | null }>(
 			`SELECT EXISTS (

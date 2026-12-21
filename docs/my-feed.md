@@ -32,8 +32,7 @@ at either end go; nothing else changes, so a file that is pushed and pulled agai
 
 ## The table
 
-`open_index.saved_queries` (migration `20261117150000_saved_queries.sql`, after `…130000_events.sql` and
-`…140000_spaces.sql`), one row per person:
+`open_index.saved_queries` (migration `20261117150000_saved_queries.sql`), one row per person:
 
 | Column | What |
 | --- | --- |
@@ -41,7 +40,7 @@ at either end go; nothing else changes, so a file that is pushed and pulled agai
 | `queries` | the text, one query per line, at most 4,000 characters |
 | `revision` | grows by one each time `queries` changes |
 | `updated_at` | when `queries` last changed |
-| `seen_seq` | the read position: a seq of the log (an `events.seq`, or the seq of an invitation or acceptance line); 0 before the first visit |
+| `seen_seq` | the read position: an `events.seq`; 0 before the first visit |
 | `seen_at` | when `seen_seq` last moved |
 
 It is private: row level security is on with no policy, and `public`, `anon` and `authenticated` hold no grant. The
@@ -69,8 +68,8 @@ with `site/lib/api/tools-list.json`, taken from the branch this one starts from)
 
 All of them need sign-in there, as `get me` does. The replies use only fields the verbs' schemas already had.
 
-**Over MCP this is closed in the reviewed version, for reading and for writing.** It opens with private spaces,
-by the same switch: `privateOverMcp()` (`lib/posts/spaces.ts`, environment variable `ORI_MCP_PRIVATE=true`, off by
+**Over MCP this is closed in the reviewed version, for reading and for writing.** It opens with
+`privateOverMcp()` (`lib/accounts/queries.ts`, environment variable `ORI_MCP_PRIVATE=true`, off by
 default). While it is off an MCP caller finds no `me/queries`, for any of the four verbs: the answer is the ordinary
 not-found, the server's instructions do not mention the path, `get me` is the account as before, and nothing is
 stored through MCP. The REST API, the command line and the website are not affected, and an MCP client still gets a
@@ -79,9 +78,8 @@ feed for any query statelessly, with `log` and `q`.
 The reason is the plugin directories' review of the tool descriptions. `post` and `edit` are described as publishing
 moderated text, and a client builds its confirmation prompt from that, so storing a private setting through them
 would ask the person to approve the wrong thing. `get` and `log` list the paths they take, and `me/queries` is not
-among them, so reading it would be undisclosed too. Both features become accurate under one rewording ("public, or
-private to you or to a space's members, and not moderated", with the new paths in each id's help), so they flip in
-one release and one re-review; that is why there is one switch and not two.
+among them, so reading it would be undisclosed too. The descriptions must name the private path and its behavior
+before the switch is enabled.
 
 Two things about the fit are not perfect, and are stated here and in `/llms.txt` instead of in the tool
 descriptions, which cannot change:
@@ -111,8 +109,7 @@ The home page has two tabs. **Global feed** is the page as it was: the record li
 feed** is `log`, read as the signed-in person, narrowed to their saved queries, newest first, 50 to a page.
 
 - **One read function.** The page calls `log(db, who, scope, opts)` in `lib/posts/log.ts` with the person's login as
-  `who` and the saved lines as `opts.any`. `visible(who)` is the first condition there and `any` only narrows what it
-  lets through, so the one rule for private spaces covers the feed. See "Private spaces" below.
+  `who` and the saved lines as `opts.any`; `any` only narrows the public log.
 - **The reader's search cannot leave the saved scope.** The saved lines are parsed one by one and joined as one
   parenthesised condition; the search box's query is parsed on its own and is a second condition. They meet in SQL
   as `(saved) AND (search)`, never as text, so an `OR` or an unbalanced parenthesis in the search has nothing to
@@ -128,7 +125,7 @@ feed** is `log`, read as the signed-in person, narrowed to their saved queries, 
   query; a line that names the reader as `@me` has none, because a feed is read as nobody. When every line is public
   there is one Atom link for the whole. The page also gives the feed as command text: `delphi log me/queries --new`
   and `delphi log -f ~/.delphi/queries --new`.
-- **Atom never shows private posts.** `/log.atom` reads as nobody whatever token came with the request, and
+- **Atom is always public.** `/log.atom` reads as nobody whatever token came with the request, and
   `me/queries` has no Atom form at all (401).
 
 ### Editing on the web
@@ -151,11 +148,9 @@ server draws the page again from the same reply. The whole flow was run in a bro
 
 `seen_seq` is one number per person: how far into the log they had got the last time they opened My feed.
 
-**The advance rule.** Opening the *plain first page* of My feed moves `seen_seq` to the largest `seq` in the log, captured
-before reading that page. The log's lines are the events and, for private spaces, the invitation and acceptance
-lines, which take their seq from the same sequence without an events row; the largest is taken over all three
-(`head` in `lib/posts/log.ts`), from committed rows. Events that arrive during or after the read therefore stay new on the next visit, even if they
-miss this page. Plain means: no search, not an older page, no line carried in the link. Nothing else moves it. In
+**The advance rule.** Opening the *plain first page* of My feed moves `seen_seq` to the largest committed `seq` in
+`open_index.events`, captured before reading that page (`head` in `lib/posts/log.ts`). Events that arrive during or
+after the read therefore stay new on the next visit, even if they miss this page. Plain means: no search, not an older page, no line carried in the link. Nothing else moves it. In
 particular these do not: a search within the feed, an older page, a topic or record page, a browser's prefetch or
 prerender of the page (recognised by its `Sec-Purpose` or `Purpose` header), the global feed, and anything an agent
 does. It only moves forward. A person with no saved queries has no feed and no position.
@@ -187,27 +182,6 @@ the position does not change the queries' `revision`, so a visit to the website 
 The carried line (`line`, `new`) is a display parameter. It decides which of the posts the reader may see anyway
 get a mark; it reads nothing else and stores nothing.
 
-## Private spaces
-
-A saved query can match a post in a private space (`ws/<slug>/<topic>/<post>`). Who then sees it is decided by the
-log's one rule and by the door the request came through, not by anything in the feed:
-
-| Door | What My feed holds for a member |
-| --- | --- |
-| The website (`/?feed=mine`) | public entries, and the posts of their spaces; a private entry links to `/ws/<slug>/<topic>#p<post>` |
-| REST and the command line (`log me/queries`, `log -f`) | the same |
-| MCP, closed (`ORI_MCP_PRIVATE` unset, the default) | no `me/queries`; `log` with the queries as `q` gives public entries only (read as nobody, while `@me` still names the caller) |
-| MCP, open | `log me/queries`, the same as REST |
-| Atom (`/log.atom`) | public entries only, always, whatever token came with the request; `me/queries` has no Atom form |
-
-Somebody who is not a member, with the same saved queries, gets the public entries and nothing else. The unread
-marks on a space's topic page come from the same read, so they exist only for a member.
-
-Invitations and acceptances are lines of the log that no query matches: `log` leaves them out when a query is given,
-and saved queries count as a query. The one exception is the same as for `q`: a single saved line that is exactly
-`to:@me` (or `to:@login`) is the inbox, and includes the invitations addressed to that person, as `delphi log -q
-'to:@me'` does. So the feed stays equal to `log -f` of the same file in every case.
-
 ## Plans to check on a production-sized copy
 
 PGlite and a small local Postgres say nothing about plans at size. Before this is switched on in production, run
@@ -224,10 +198,8 @@ PGlite and a small local Postgres say nothing about plans at size. Before this i
 4. **A feed with `to:@me` or `by:@me` among category lines**: the `OR` across a post-only term and a record term
    means `events_posts` cannot be used for the whole; check that the plan is still the backward walk and not a
    sequential scan with a sort.
-5. **`head`**: the greatest of `max(seq)` on `open_index.events` and `max(invited_seq)`, `max(accepted_seq)` on
-   `open_index.space_members`, run on every plain My feed visit. For events expect an index-only backward step on
-   the primary key. `space_members` has no index on `invited_seq` or `accepted_seq`, so those two are sequential
-   scans of that table: harmless while memberships are few, an index on each if they grow.
+5. **`head`**: `max(seq)` on `open_index.events`, run on every plain My feed visit. Expect an index-only backward
+   step on the primary key.
 6. **Unread marks on a thread**: `log` for one record or topic with `e.seq > $seen` (`events_record` /
    `e.topic_id`, then the seq filter). Small by nature; check that a long thread does not sort.
 7. **The table itself** needs no check: every statement on `saved_queries` is by primary key.
@@ -236,16 +208,3 @@ PGlite and a small local Postgres say nothing about plans at size. Before this i
 
 - No server-side delivery: no email, no push, nothing scheduled. The feed is read when somebody asks.
 - No per-query read positions on the server, and no way for an agent to read or set the person's.
-
-## Release verification — 2026-11-19
-
-Release handoff for PR #75, merged at `9f58538c9954c3924b8356009a40d00b44153c04`.
-The production migration ledger and schema were checked after applying, in order,
-`20261117140000_spaces.sql` and `20261117150000_saved_queries.sql`. Both tables exist;
-the public `forum` row and the topics default of `forum` were verified without test writes.
-`ORI_MCP_PRIVATE` remains unset in production, so private MCP access stays off.
-
-Deployment and live checks are still pending at this handoff. After the Git deployment is ready,
-verify public `/forum`, `/api/v1/log?format=json&limit=3&q=kind%3Arecord`, and `/log.atom?q=kind%3Arecord`;
-verify that unauthenticated `/ws` requires login; and check `/mcp` tool discovery and rejection
-of private `ws` access. Atom remains public-only independently of the MCP gate.

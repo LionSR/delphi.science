@@ -98,7 +98,6 @@ const overview = () => `delphi <command> [arguments]    ${api.info.title}, ${SER
 
 Everything has a path: ${fields(OPS.get)[0].description.replace(/^.*?A path: /, '')}
 Missions and citations: missions, missions/discrepancies, missions/reproductions, <record id>/citations (get or post).
-Private spaces, signed in: ws (yours), ws/<slug>, a topic ws/<slug>/12, a post ws/<slug>/12/502, ws/<slug>/members.
 
 ${table([...VERBS.map((v) => [v, OPS[v].summary + (needsSignIn(OPS[v]) ? ' (needs sign-in)' : '')]),
 		['login', 'Sign in: show the person a code to approve, and save the key.'], ['logout', 'Revoke the saved key and delete it.']])}

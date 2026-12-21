@@ -3,8 +3,7 @@
 // what `delphi post` and `delphi edit` read back. A thread is that for the record or topic, then one log line per
 // post (lib/api/mcp-tools.ts logText), then each post in full, with a blank line between them.
 //
-// A text form is public, like the page it is the text of: everything here is read as nobody signed in, so a private
-// space has no text form and its paths are not found (lib/posts/visibility.ts).
+// A text form is public, like the page it is the text of: everything here is read as nobody signed in.
 import type { Db } from '#lib/db.ts';
 import { NotFoundError } from '#lib/errors.ts';
 import { log, type LogEntry, type Scope } from '#lib/posts/log.ts';
@@ -83,12 +82,12 @@ async function posts(db: Db, scope: Scope): Promise<LogEntry[]> {
 
 /** The text form of what a path names: a record or a topic with its thread, or one post. Read as nobody. */
 export async function pathText(db: Db, id: string): Promise<string> {
-	const t = await resolve(db, id, null);
+	const t = await resolve(db, id);
 	if (t.kind !== 'record' && t.kind !== 'topic' && t.kind !== 'post') throw new NotFoundError(`no text form of ${JSON.stringify(id)}`, 'A record, a forum topic and a post have one.');
 	// Through JSON, as the API replies: times become strings.
-	const thing = JSON.parse(JSON.stringify(await getResolved(db, t, id, null, 'rest')));
+	const thing = JSON.parse(JSON.stringify(await getResolved(db, t, id, null)));
 	if (t.kind === 'post') return showText(thing);
-	const thread = JSON.parse(JSON.stringify(await posts(db, t.kind === 'record' ? { record: t.record } : topicScope(t.topic, t.space)))) as LogEntry[];
+	const thread = JSON.parse(JSON.stringify(await posts(db, t.kind === 'record' ? { record: t.record } : topicScope(t.topic)))) as LogEntry[];
 	if (!thread.length) return showText(thing);
 	return [showText(thing), `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
 }

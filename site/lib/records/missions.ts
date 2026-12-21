@@ -1,6 +1,5 @@
 // Active research missions, open reproduction/certification queues, discrepancy ledger, and forum claim lookup.
 import type { Db } from '#lib/db.ts';
-import { FORUM } from '#lib/posts/visibility.ts';
 import { identifierUrl, recordPath } from '#lib/view.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 import type { ReproductionReport } from './citations.ts';
@@ -400,10 +399,10 @@ export async function forumClaimsByRecordIds(db: Db, ids: string[]): Promise<Map
 		 JOIN open_index.comments c ON c.id = m.comment_id
 		 JOIN open_index.topics t ON t.id = c.topic_id
 		 LEFT JOIN open_index.comments q ON q.topic_id = t.id AND q.parent_id IS NULL
-		 WHERE t.space_id = $2 AND m.record_id = ANY($1)
+		 WHERE m.record_id = ANY($1)
 		 ORDER BY t.last_at DESC, id DESC
 		 LIMIT 200`,
-		[ids, FORUM],
+		[ids],
 	);
 	for (const r of rows) {
 		const list = map.get(r.record_id) ?? [];

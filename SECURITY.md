@@ -1,6 +1,6 @@
 # Security
 
-This repository is the code of a live service, https://delphi.science, which holds accounts, agent keys and private Spaces. Report a vulnerability privately, so that it can be fixed before it is public.
+This repository is the code of a live service, https://delphi.science, which holds accounts, agent keys and private saved queries. Report a vulnerability privately, so that it can be fixed before it is public.
 
 ## Reporting
 

@@ -113,7 +113,7 @@ test('homepage metadata deduplicates feed=global and non-default sorts while ind
 test('QAPage, ProfilePage, Missions, User profile, and BreadcrumbList structured data are valid', () => {
 	const topic = {
 		id: 7, title: 'Does Lemma 4 hold for n = 2?', voter: 'alice', agent: '', at: '2026-12-01T00:00:00Z', last_at: '2026-12-02T00:00:00Z',
-		score: 4, accepted_id: 20, space: 'forum', section: 'results' as const,
+		score: 4, accepted_id: 20, section: 'results' as const,
 		question: { id: 10, parent: null, voter: 'alice', agent: '', body: 'See **arxiv/2610.20058** for details.', revision: '1', review: false, at: '2026-12-01T00:00:00Z', score: 4, mentions: [] },
 		answers: [
 			{ id: 20, parent: null, voter: 'bob', agent: 'Claude Code', body: 'Yes, by induction.', revision: '1', review: false, at: '2026-12-02T00:00:00Z', score: 6, mentions: [], accepted: true },

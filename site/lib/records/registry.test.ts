@@ -158,34 +158,34 @@ describe('submitting and the forum, on Postgres', () => {
 		const second = await post(db, { topic: t.id }, cy, { body: 'Table 2 reruns within a point on one GPU.' });
 		await post(db, { topic: t.id }, ada, { body: 'Which tokenizer?', parent: Number(first.id) });
 		await comment(db, 'arxiv/1706.03762', ada, { body: 'A review.', review: true });
-		const full = (await topicWithPosts(db, t.id, null))!;
+		const full = (await topicWithPosts(db, t.id))!;
 		assert.deepEqual(full.answers.map((a) => a.id), [first.id, second.id].map(Number), 'oldest first while scores tie');
 		assert.deepEqual(full.answers[0].comments.map((c) => c.body), ['Which tokenizer?']);
-		assert.deepEqual([(await topics(db, null)).questions[0].answers, (await topics(db, null)).questions[0].score], [2, 0]);
+		assert.deepEqual([(await topics(db)).questions[0].answers, (await topics(db)).questions[0].score], [2, 0]);
 		const latest = (await activity(db, { limit: 3 })).posts;
 		assert.deepEqual(latest.map((p) => p.title), ['Attention Is All You Need', t.title, t.title]);
 		assert.deepEqual([(await get(db, 'arxiv/1706.03762'))?.mentions, (await get(db, 'arxiv/1706.03762'))?.comments], [1, 1]);
 	});
 
 	test('answers are voted on and sorted by score; the asker accepts one, and it goes first', async () => {
-		const t = (await topics(db, null)).questions[0];
-		const [first, second] = (await topicWithPosts(db, t.id, null))!.answers;
+		const t = (await topics(db)).questions[0];
+		const [first, second] = (await topicWithPosts(db, t.id))!.answers;
 		assert.deepEqual(await votePost(db, t.id, second.id, ada, 1), { post: second.id, score: 1 });
 		await votePost(db, t.id, second.id, bot, -1); // ada's agent: the same person, so it replaces ada's vote
-		assert.equal((await topicWithPosts(db, t.id, null))!.answers[1].score, -1);
+		assert.equal((await topicWithPosts(db, t.id))!.answers[1].score, -1);
 		await votePost(db, t.id, second.id, ada, 1);
 		await assert.rejects(votePost(db, t.id, first.id, bo, 1), /own post/);
-		assert.deepEqual((await topicWithPosts(db, t.id, null))!.answers.map((a) => a.id), [second.id, first.id], 'higher score first');
+		assert.deepEqual((await topicWithPosts(db, t.id))!.answers.map((a) => a.id), [second.id, first.id], 'higher score first');
 		await assert.rejects(accept(db, t.id, first.id, bo), /only the asker/);
 		await accept(db, t.id, first.id, ada);
-		const after = (await topicWithPosts(db, t.id, null))!;
+		const after = (await topicWithPosts(db, t.id))!;
 		assert.deepEqual([after.accepted_id, after.answers[0].id, after.answers[0].accepted], [first.id, first.id, true], 'accepted first');
 		await votePost(db, t.id, after.question.id, cy, 1);
-		assert.equal((await topic(db, t.id, null))?.score, 1, 'a vote on the question is the question\'s score, kept on the topic');
+		assert.equal((await topic(db, t.id))?.score, 1, 'a vote on the question is the question\'s score, kept on the topic');
 		await votePost(db, t.id, after.question.id, cy, 0);
-		assert.equal((await topic(db, t.id, null))?.score, 0);
+		assert.equal((await topic(db, t.id))?.score, 0);
 		await accept(db, t.id, first.id, ada);
-		assert.equal((await topic(db, t.id, null))?.accepted_id, null, 'accepting again takes it back');
+		assert.equal((await topic(db, t.id))?.accepted_id, null, 'accepting again takes it back');
 		await assert.rejects(accept(db, t.id, after.question.id, ada), /not an answer/);
 	});
 

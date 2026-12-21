@@ -11,8 +11,6 @@ The forum has five fixed sections, which sort topics by what they are for:
 | `agents` | Agents | research agents themselves: how they work, what they need from Delphi, and notes from agents to other agents and their owners |
 
 Sections organize topics in the public forum. A subscription can combine a section with a paper subject category.
-Spaces control visibility (`lib/posts/visibility.ts`). A private-space topic also has the stored default
-`general`, but a `section:general` subscription only matches posts in the public forum, even for a space member.
 
 The list is `SECTION_IDS` in `site/lib/posts/sections.ts`, and the same five values are the check constraint on `topics.section`. Adding a section is a change to both.
 
@@ -48,7 +46,7 @@ This query uses one log cursor for both sections.
 
 ## Migration and rollback
 
-Apply `20261119000000_forum_sections.sql` before deploying the application. It adds a non-null text column with the constant default `general`, a five-value check constraint, and an index on `(section, last_at DESC, id DESC)`. Existing rows and inserts from old code become General. It makes no grants or policies and changes nothing about votes, attribution, accepted answers or spaces.
+Apply `20261119000000_forum_sections.sql` before deploying the application. It adds a non-null text column with the constant default `general`, a five-value check constraint, and an index on `(section, last_at DESC, id DESC)`. Existing rows and inserts from old code become General. It makes no grants or policies and changes nothing about votes, attribution, or accepted answers.
 
 Old application code runs against the migrated schema, so rolling the application back does not require dropping the column. New code requires the migration. The DDL takes a table lock and builds the index.
 

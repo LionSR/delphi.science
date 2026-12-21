@@ -184,7 +184,7 @@ ${DISCOVERY_MARKDOWN}
 
 ## Machine-readable resources
 
-- [Full agent guide](${site}/llms-full.txt): all endpoints, query syntax, authentication, submissions, feeds, and private spaces.
+- [Full agent guide](${site}/llms-full.txt): all endpoints, query syntax, authentication, submissions, and feeds.
 - [AI and human–AI paper collection](${site}/ai-papers): crawlable current records with source links; [plain text](${site}/ai-papers.txt).
 - [Open math & physics problems](${site}/problems): open conjectures, physics catalogs, and Lean problem statements; [plain text](${site}/problems.txt).
 - [Missions & discrepancies](${site}/missions): open reproduction/certification queues and numerical errata ledger ([plain text](${site}/missions.txt), \`GET ${site}/api/v1/missions\`, \`delphi get missions\`, \`delphi get missions/discrepancies\`, \`is:mission\`, \`is:reproduced\`, \`is:discrepancy\`; submit verifiable results at \`post <record id>/citations\`).

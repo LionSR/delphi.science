@@ -23,9 +23,8 @@ const KNOWN_LOWER = [...KINDS.keys()].map((name) => [name, name.toLowerCase()] a
 const TOOLS = ['curl', 'python-requests', 'python-urllib', 'python-httpx', 'go-http-client', 'node', 'wget', 'axios', 'postmanruntime'];
 // Only these names are stored: an arbitrary token could hold a name, email, key or unique ID.
 const CLIENTS = [...KINDS.keys(), ...TOOLS, 'browser', 'none', 'other'];
-// The older edit operation and two space operations are not counted: the database's endpoint allowlist
-// (api_usage_endpoint_category) does not include them, and adding one takes a migration.
-const UNCOUNTED: readonly string[] = ['editPost', 'deleteSpace', 'removeSpaceMember'];
+// The older edit operation is not counted: the database's endpoint allowlist does not include it.
+const UNCOUNTED: readonly string[] = ['editPost'];
 const ENDPOINTS = [...operations.filter((o) => !UNCOUNTED.includes(o.operationId)).map(endpointName),
 	'GET /api/v1', 'GET /api/v1/openapi.json', 'GET /llms.txt', 'GET /llms-full.txt', 'GET /ai-papers.txt', 'POST /mcp',
 	'GET /id/{prefix}/{suffix}', 'GET /sitemap.xml', 'GET /sitemap/{file}', 'GET /txt/{id}'];

@@ -1,21 +1,14 @@
-// The log: what happened on the site, one entry each, in the order it happened. An entry is a record entering the
-// index, or a post (a comment or review on a record, a forum question, answer or comment). Entries come from
+// The public log: what happened on the site, one entry each, in the order it happened. An entry is a record entering
+// the index, or a post (a comment or review on a record, a forum question, answer or comment). Entries come from
 // open_index.events (supabase/migrations/20261117130000_events.sql), whose seq only grows, so "since" is a cursor
 // over records and posts together. A query narrows the log: the record query language (lib/records/query.ts) with
 // the fields below added. A feed is the log with a query; an inbox is the log with to:@me.
-//
-// Every read of events goes through log() here, and visible() is the one condition on who may see an event: the
-// visibility rule of lib/posts/visibility.ts. A post in a private space is an event only its members read; to
-// everyone else, and to every feed, it is not there. An invitation to a space and its acceptance each have a line too,
-// with a seq from the same sequence (open_index.space_members): the person invited reads the invitation, and the
-// space's members read both.
 import { sectionId, type Section } from './sections.ts';
 import { CodedError, NotFoundError, QueryError } from '#lib/errors.ts';
 import { pageLimit, pageSize } from '#lib/paging.ts';
 import type { Db } from '#lib/db.ts';
 import { Compiler, FIELDS, parse, type Leaf } from '#lib/records/query.ts';
-import { OFFERS_OPTIONS, topicPath } from './spaces.ts';
-import { FORUM, POST_READABLE, READABLE, type Reader } from './visibility.ts';
+import { type Reader } from './reader.ts';
 
 export const KINDS = ['record', 'question', 'answer', 'comment', 'review'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -28,9 +21,8 @@ export type LogEntry = {
 	/** The ids of the records a post names. */
 	mentions: string[];
 };
-/** Which entries: all, those of one record, of every record of one source, in the forum, in one topic, in every
- * private space the reader is in (spaces), or in one of them (space). */
-export type Scope = { record?: string; source?: string; forum?: true; section?: Section; topic?: number; spaces?: true; space?: string };
+/** Which entries: all, those of one record, of every record of one source, in the forum, or in one topic. */
+export type Scope = { record?: string; source?: string; forum?: true; section?: Section; topic?: number };
 
 export const LOG_PAGE = pageSize('Entries', 200, 50);
 
@@ -55,18 +47,16 @@ export const LOG_FIELDS: Record<string, string> = {
 	...PUBLISHED_LOG_FIELDS,
 	section: 'posts in a public forum section, e.g. section:methods. GET /api/v1 lists the stable IDs in forum_sections.',
 };
-/** What the query also takes, said in /llms.txt, the skill and the saved-queries page. It is separate from the log field list and
- * does not change the log operation's reviewed description. */
+/** What the query also takes, said in /llms.txt, the skill and the saved-queries page. */
 export const LOG_ALSO: Record<string, string> = {
 	'is:open, is:answered': 'posts in a topic whose question has no accepted answer yet, or has one. With kind:question, the questions themselves',
-	'to: (questions)': 'to:@login also holds each question put to a private space that person is in: a post that starts with an options line, their own agents\' included. Only the space\'s members read these',
 };
 export const LOG_QUERY_GUIDE = Object.entries(LOG_FIELDS).map(([f, about]) => `- ${f}: ${about}`).join('\n');
 
 const POST = 'e.post_id IS NOT NULL';
-const PUBLIC_FORUM = `t.space_id = '${FORUM}'`;
+const PUBLIC_FORUM = 'e.topic_id IS NOT NULL';
 // POST permits the events_posts index. The topic guard also makes NOT section match record comments.
-const inSection = (param: string) => `(${POST} AND e.topic_id IS NOT NULL AND ${PUBLIC_FORUM} AND t.section = ${param})`;
+const inSection = (param: string) => `(${POST} AND e.topic_id IS NOT NULL AND t.section = ${param})`;
 // The same term over a record a post names (open_index.mentions). Inside, r is that record.
 const mentioned = (sql: string, post: 'e.post_id' | 't.question_id' = 'e.post_id') => `EXISTS (SELECT 1 FROM open_index.mentions m JOIN open_index.records r ON r.id = m.record_id WHERE m.comment_id = ${post} AND ${sql})`;
 
@@ -101,13 +91,7 @@ class EventCompiler extends Compiler {
 			// Addressed to them by someone else: a reply to their post, or a post in a topic they started.
 			const addressed = `(lower(e.voter) <> ${who} AND (lower(t.voter) = ${who}
 				OR EXISTS (SELECT 1 FROM open_index.comments p WHERE p.id = c.parent_id AND lower(p.voter) = ${who})))`;
-			// Or put to them: a post that offers options in a private space they are in. An agent posts as its owner, so
-			// "by someone else" would leave out the very question an agent asks its own owner; what is left out here
-			// is only what the person wrote themself. visible() still decides who reads it: the space's members.
-			const asked = `(${OFFERS_OPTIONS('c.body')} AND NOT (lower(e.voter) = ${who} AND c.agent = '')
-				AND EXISTS (SELECT 1 FROM open_index.space_members m JOIN open_index.spaces s ON s.id = m.space_id
-					WHERE m.space_id = t.space_id AND m.login = ${who} AND m.accepted_at IS NOT NULL AND s.visibility = 'private'))`;
-			return `(${POST} AND (${addressed} OR ${asked}))`;
+			return `(${POST} AND ${addressed})`;
 		}
 		// The state of the topic a post is in. A term about a topic is true of every post in it, as a term about a
 		// record is true of every post on it.
@@ -133,27 +117,21 @@ class EventCompiler extends Compiler {
 	}
 }
 
-/** Who may see an event, as SQL over e and its topic t, with the reader's login in `param` ($n): a record and a post
- * on a record are public, and a post in a topic is seen by whoever can read the topic's space (visibility.ts). The
- * rule is here, and only here. */
-const visible = (param: string) => `(e.topic_id IS NULL OR ${READABLE('t.space_id', param)})`;
-
 // ---- Reading ----
 
-type Row = { seq: number; kind: Kind; at: string; voter: string; record_id: string | null; topic_id: number | null; post_id: number | null; space: string | null;
+type Row = { seq: number; kind: Kind; at: string; voter: string; record_id: string | null; topic_id: number | null; post_id: number | null;
 	parent: number | null; agent: string | null; score: number | null; title: string | null; body: string | null; revision: string | null; mentions: string[] };
 
-/** The path of the thread a post is in: a record's id, forum/<topic>, or ws/<slug>/<topic>. */
-const threadPath = (p: { record_id: string | null; topic_id: number | null; space: string | null }) => p.record_id ?? topicPath(p.space ?? FORUM, p.topic_id!);
+/** The path of the thread a post is in: a record's id or forum/<topic>. */
+const threadPath = (p: { record_id: string | null; topic_id: number | null }) => p.record_id ?? `forum/${p.topic_id}`;
 
-// The path is built here from the topic's space, not read from events.path, which knows the forum's paths only.
 const entry = (e: Row): LogEntry => ({
 	seq: e.seq, kind: e.kind, path: e.post_id === null ? e.record_id! : `${threadPath(e)}/${e.post_id}`, parent: e.parent === null ? null : `${threadPath(e)}/${e.parent}`, by: e.voter, agent: e.agent ?? '',
 	at: e.at, score: e.score ?? 0, subject: e.title ?? '', body: e.body ?? '', revision: e.revision ?? '', mentions: e.mentions,
 });
 
 // An event whose post or record is gone is not shown.
-const EVENTS = `SELECT e.seq::int, e.kind, e.at, e.voter, e.record_id, e.topic_id::int, e.post_id::int, t.space_id AS space, c.parent_id::int AS parent, c.agent,
+const EVENTS = `SELECT e.seq::int, e.kind, e.at, e.voter, e.record_id, e.topic_id::int, e.post_id::int, c.parent_id::int AS parent, c.agent,
 		coalesce(c.score, r.score) AS score, coalesce(t.title, r.title) AS title, coalesce(c.body, r.abstract) AS body, c.xmin::text AS revision,
 		ARRAY(SELECT m.record_id FROM open_index.mentions m WHERE m.comment_id = e.post_id ORDER BY m.record_id) AS mentions
 	FROM open_index.events e
@@ -167,52 +145,28 @@ export function checkQuery(q: string, reader: Reader = null): void {
 	new EventCompiler(reader).tree(parse(q));
 }
 
-/** The largest seq in the log, 0 when it is empty: where a reader who has seen everything stands. A number only, the
- * same for every reader, so it says nothing about what any of them may see. */
+/** The largest seq in the log, 0 when it is empty: where a reader who has seen everything stands. */
 export async function head(db: Db): Promise<number> {
-	// Invitations and acceptances occupy the same log sequence without an events row. Read committed rows,
-	// not the sequence's last_value: an allocated value need not belong to a visible log entry yet.
-	return (await db.query<{ seq: number }>(`SELECT greatest(0,
-		(SELECT max(seq) FROM open_index.events),
-		(SELECT max(invited_seq) FROM open_index.space_members),
-		(SELECT max(accepted_seq) FROM open_index.space_members))::int AS seq`)).rows[0].seq;
+	// Read committed rows, not the sequence's last_value: an allocated value need not belong to a visible log entry yet.
+	return (await db.query<{ seq: number }>('SELECT greatest(0, (SELECT max(seq) FROM open_index.events))::int AS seq')).rows[0].seq;
 }
 
-// ---- Invitations and acceptances ----
-
-type MemberRow = { seq: number; space: string; title: string; login: string; by: string; agent: string; note: string; at: string; accepted: boolean };
-// One row per invitation and one per acceptance; a creator's own membership is neither.
-const MEMBER_EVENTS = `SELECT e.seq::int, m.space_id AS space, s.title, m.login, m.invited_by AS by, m.agent, m.note, e.at, e.accepted
-	FROM open_index.space_members m JOIN open_index.spaces s ON s.id = m.space_id
-	CROSS JOIN LATERAL (VALUES (m.invited_seq, m.at, false), (m.accepted_seq, m.accepted_at, true)) AS e(seq, at, accepted)
-	WHERE e.seq IS NOT NULL AND m.login <> lower(m.invited_by)`;
-
-/** An invitation or acceptance as a log line. The log's kinds are fixed, so it is a comment at ws/<slug>/members/<login>. */
-const memberEntry = (e: MemberRow): LogEntry => ({
-	seq: e.seq, kind: 'comment', path: `ws/${e.space}/members/${e.login}`, parent: null, by: e.accepted ? e.login : e.by, agent: e.accepted ? '' : e.agent, at: e.at, score: 0,
-	subject: e.title, body: e.accepted ? `@${e.login} accepted the invitation and joined ws/${e.space}` : `invited @${e.login} to ws/${e.space}${e.note ? `: ${e.note}` : ''}`, revision: '0', mentions: [],
-});
-
 export type LogOptions = { since?: number; limit?: number; q?: string;
-	/** Read as nobody, while @me in a query still names `who`: how the MCP server reads while spaces are closed to it. */
-	publicOnly?: boolean;
 	/** Saved queries (lib/accounts/queries.ts): only entries that match at least one of them. Each is parsed on its own
 	 * and the whole is one condition beside q, so nothing written in q, an OR included, reaches outside them. An empty
-	 * list matches nothing. It narrows what `who` may see and never widens it. */
+	 * list matches nothing. */
 	any?: string[];
 	/** Only entries before this seq: the next page of a newest-first listing (the web's My feed). Not with since. */
 	before?: number };
 
-/** One page of the log in `scope`, as `who` may read it, narrowed by a query: the newest entries, newest first; or
- * with since (a seq), the entries after it, oldest first. The reply's since is the largest seq seen, to send next time. */
+/** One page of the public log in `scope`, narrowed by a query: the newest entries, newest first; or with since (a seq),
+ * the entries after it, oldest first. The reply's since is the largest seq seen, to send next time. */
 export async function log(db: Db, who: Reader, scope: Scope = {}, opts: LogOptions = {}) {
 	const limit = pageLimit(opts.limit, LOG_PAGE);
 	const since = Number.isSafeInteger(opts.since) ? opts.since : undefined;
 	const direction = since === undefined ? 'DESC' : 'ASC';
 	const c = new EventCompiler(who);
-	const sees = opts.publicOnly ? null : who;
-	// First in the list, and nothing below loosens it.
-	const conditions = [visible(c.p(sees))];
+	const conditions = ['TRUE'];
 	if (since !== undefined) conditions.push(`e.seq > ${c.p(since)}`);
 	else if (Number.isSafeInteger(opts.before)) conditions.push(`e.seq < ${c.p(opts.before)}`);
 	// One record's log is its thread: the posts on it. That the record itself came in is not news under its own path.
@@ -222,50 +176,23 @@ export async function log(db: Db, who: Reader, scope: Scope = {}, opts: LogOptio
 	if (scope.topic !== undefined) conditions.push(`e.topic_id = ${c.p(scope.topic)}`);
 	if (scope.section !== undefined) conditions.push(inSection(c.p(scope.section)));
 	else if (scope.forum) conditions.push(PUBLIC_FORUM);
-	if (scope.spaces) conditions.push(`t.space_id <> '${FORUM}'`);
-	if (scope.space !== undefined) conditions.push(`t.space_id = ${c.p(scope.space)}`);
-	const q = opts.q?.trim();
 	if (opts.any) conditions.push(opts.any.length ? `(${opts.any.map((line) => `(${c.tree(parse(line))})`).join(' OR ')})` : 'false');
+	const q = opts.q?.trim();
 	if (q) conditions.push(`(${c.tree(parse(q))})`);
-	// What was asked for, as far as membership lines go (below). Saved queries count as a query: one saved line alone
-	// is that query, as `delphi log -f` sends it; several, or a search within them, are a larger query.
-	const asked = opts.any ? (opts.any.length === 1 && !q ? opts.any[0].trim() : '(saved queries)') : q;
-	const eventsQuery = db.query<Row>(`${EVENTS} AND ${conditions.join(' AND ')} ORDER BY e.seq ${direction} LIMIT ${c.p(limit)}`, c.params).then((r) => r.rows);
-
-	// Membership lines belong to the whole log, to ws, and to one space, not to one topic. A query is about records and
-	// posts and leaves them out, with one exception: the inbox. When the whole query is to:@login (or to:@me), an
-	// invitation sent to that person is addressed to them, and so is the acceptance of one they sent. A to: inside a
-	// larger query (OR, NOT, other terms) is decided over posts only. Nobody signed in has any of these lines.
-	const wholeLog = !Object.keys(scope).length;
-	const named = asked?.match(/^to:@?([a-z0-9][a-z0-9_-]*)$/i)?.[1].toLowerCase();
-	const to = named === 'me' ? who?.toLowerCase() : named;
-	let memberQuery: Promise<MemberRow[]> | undefined;
-	if (sees !== null && (!asked || to) && scope.topic === undefined && (wholeLog || scope.spaces || scope.space !== undefined)) {
-		const a: unknown[] = [limit, sees];
-		// The person invited reads their invitation; a space's members read its invitations and acceptances.
-		const m = [`((m.login = lower($2) AND NOT e.accepted) OR ${READABLE('m.space_id', '$2')})`, "s.visibility = 'private'"];
-		if (since !== undefined) { a.push(since); m.push(`e.seq > $${a.length}`); }
-		else if (Number.isSafeInteger(opts.before)) { a.push(opts.before); m.push(`e.seq < $${a.length}`); }
-		if (scope.space !== undefined) { a.push(scope.space); m.push(`m.space_id = $${a.length}`); }
-		if (to) { a.push(to); m.push(`((NOT e.accepted AND m.login = $${a.length}) OR (e.accepted AND lower(m.invited_by) = $${a.length}))`); }
-		memberQuery = db.query<MemberRow>(`SELECT * FROM (${MEMBER_EVENTS} AND ${m.join(' AND ')}) x ORDER BY seq ${direction} LIMIT $1`, a).then((r) => r.rows);
-	}
-	const [rows, events] = await Promise.all([eventsQuery, memberQuery ?? []]);
-
-	const entries = [...rows.map(entry), ...events.map(memberEntry)].sort((x, y) => (since === undefined ? y.seq - x.seq : x.seq - y.seq)).slice(0, limit);
+	const rows = await db.query<Row>(`${EVENTS} AND ${conditions.join(' AND ')} ORDER BY e.seq ${direction} LIMIT ${c.p(limit)}`, c.params).then((r) => r.rows);
+	const entries = rows.map(entry);
 	return { entries, since: Math.max(since ?? 0, ...entries.map((e) => e.seq)) };
 }
 
 type PostRow = { id: number; parent: number | null; voter: string; agent: string; body: string; review: boolean; at: string; score: number;
-	record_id: string | null; topic_id: number | null; space: string | null; title: string | null; opening: boolean | null; revision: string };
+	record_id: string | null; topic_id: number | null; title: string | null; opening: boolean | null; revision: string };
 
-/** One post by its number, which must be in the thread `thread` names (a record id, forum/<topic> or
- * ws/<slug>/<topic>) and readable by `who`. It is read from the post itself, not from the log, so it has no seq. */
+/** One public post by its number, which must be in the thread `thread` names (a record id or forum/<topic>). */
 export async function logEntry(db: Db, who: Reader, thread: string, id: number): Promise<Omit<LogEntry, 'seq' | 'mentions'>> {
 	const p = Number.isSafeInteger(id) ? (await db.query<PostRow>(
-		`SELECT c.id::int, c.parent_id::int AS parent, c.voter, c.agent, c.body, c.review, c.at, c.score, c.record_id, c.topic_id::int, t.space_id AS space,
+		`SELECT c.id::int, c.parent_id::int AS parent, c.voter, c.agent, c.body, c.review, c.at, c.score, c.record_id, c.topic_id::int,
 			coalesce(t.title, r.title) AS title, c.id = t.question_id AS opening, c.xmin::text AS revision
-		 FROM open_index.comments c LEFT JOIN open_index.topics t ON t.id = c.topic_id LEFT JOIN open_index.records r ON r.id = c.record_id WHERE c.id = $1 AND ${POST_READABLE('$2')}`, [id, who])).rows[0] : undefined;
+		 FROM open_index.comments c LEFT JOIN open_index.topics t ON t.id = c.topic_id LEFT JOIN open_index.records r ON r.id = c.record_id WHERE c.id = $1`, [id])).rows[0] : undefined;
 	if (!p || threadPath(p) !== thread) throw new NotFoundError(`no post ${thread}/${id}`, `List the thread's posts with log ${thread}.`);
 	const kind: Kind = p.record_id ? (p.review ? 'review' : 'comment') : p.parent !== null ? 'comment' : p.opening ? 'question' : 'answer';
 	return { kind, path: `${thread}/${p.id}`, parent: p.parent === null ? null : `${thread}/${p.parent}`, by: p.voter, agent: p.agent,

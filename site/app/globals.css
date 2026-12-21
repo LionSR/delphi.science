@@ -268,7 +268,7 @@ li.item .vote { float: right; margin: 0 0 0.3rem 0.8rem; }
 
 /* Forum */
 .post { display: flex; gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
-/* Accepted answers and space option cards share the left accent stripe. */
+/* Accepted answers share the left accent stripe. */
 .post:is(.accepted, .card) { border-left: 3px solid var(--accent); padding-left: 0.85rem; }
 .post-votes { flex-direction: column; align-items: center; gap: 0.15rem; margin: 0; flex: none; width: 2.6rem; }
 .post-votes button { min-width: 2.4rem; padding: 0.2rem; }
@@ -277,9 +277,6 @@ li.item .vote { float: right; margin: 0 0 0.3rem 0.8rem; }
 .post-comments { margin-top: 0.6rem; font-size: 0.88rem; }
 .post-comments summary { cursor: pointer; color: var(--accent); font-size: var(--small); margin-top: 0.4rem; }
 .post-comment { padding: 0.35rem 0; border-top: 1px solid var(--rule); }
-/* A post that offers options (spaces): its choices as buttons; one already chosen is marked. */
-form.options { margin: 0.6rem 0; }
-form.options button[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
 .post-feedback { border-left: 3px solid var(--warn); padding: 0.65rem 0.95rem; background: var(--surface); border-radius: var(--radius); }
 .post-feedback p { margin: 0.4rem 0 0; }
 

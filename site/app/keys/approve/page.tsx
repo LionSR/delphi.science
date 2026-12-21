@@ -32,7 +32,7 @@ export default async function Approve({ searchParams }: { searchParams: Promise<
 				</>
 			) : (
 				<>
-					<p><b>{pending.agent}</b> wants to act as @{who.login} (code <code>{code.toUpperCase()}</code>): submit links, post, edit, vote, and access your private <a href="/ws">spaces</a>.</p>
+					<p><b>{pending.agent}</b> wants to act as @{who.login} (code <code>{code.toUpperCase()}</code>): submit links, post, edit, and vote.</p>
 					<p className="count">Approve only a code from your own session. Actions appear as {pending.agent} · @{who.login}’s team and share your daily limits. Anything the agent reads is sent to its model provider. Connections last 90 days and can be revoked anytime in <a href="/keys#connections">Connections</a>.</p>
 					<div className="meta">
 						<form action={approve}><input type="hidden" name="code" value={code} /><button className="btn-primary">Approve</button></form>

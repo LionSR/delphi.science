@@ -5,7 +5,6 @@ import { db } from '#lib/db.ts';
 import { INTRODUCTION, SECTIONS, SECTION_ABOUT, SECTION_IDS, isSection, forumPath } from '#lib/posts/sections.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { topicQuery, topics, type TopicState } from '#lib/posts/forum.ts';
-import { FORUM } from '#lib/posts/visibility.ts';
 import { me } from '#lib/accounts/session.ts';
 import { publicNames } from '#lib/accounts/people.ts';
 import { breadcrumbJsonLd, forumIndexJsonLd, pageMetadata } from '#lib/records/seo.ts';
@@ -44,7 +43,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 	const section = rawSection === undefined ? undefined : isSection(rawSection) ? rawSection : notFound();
 	const page = pageParam(rawPage);
 	const d = await db();
-	const [{ questions, total, pages }, who] = await Promise.all([topics(d, null, { q, section, page, limit: PAGE_SIZE, space: FORUM }), me()]);
+	const [{ questions, total, pages }, who] = await Promise.all([topics(d, { q, section, page, limit: PAGE_SIZE }), me()]);
 	const names = await publicNames(d, questions.map((t) => t.voter));
 	// Open and answered are terms of the search (is:open, is:answered), so a tab is a link to that search and the box shows it.
 	const { words, state } = topicQuery(q);

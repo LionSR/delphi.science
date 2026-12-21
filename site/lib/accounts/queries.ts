@@ -19,6 +19,9 @@ export const MAX_QUERIES_TEXT = 4000;
  * so the saved feed can always be asked for through any door. */
 const MAX_JOINED = 2000;
 
+/** Whether MCP may read and change the signed-in person's saved queries. REST, CLI, and the website are unaffected. */
+export const privateOverMcp = (env: Record<string, string | undefined> = process.env) => env.ORI_MCP_PRIVATE === 'true';
+
 /** The queries of a text: its lines, without blank lines and comments. The rule of `delphi log -f` (cli/delphi.mjs). */
 export const queryLines = (text: string) => text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 

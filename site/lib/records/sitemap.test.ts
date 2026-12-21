@@ -4,7 +4,6 @@ import { describe, test } from 'node:test';
 import { migratedDb } from '#lib/testing.ts';
 import { load } from './load.ts';
 import { startTopic } from '#lib/posts/forum.ts';
-import { createSpace } from '#lib/posts/spaces.ts';
 import {
 	fileCount, MAX_URLS, PAGES, RECORDS_PER_FILE, sitemapAuthors, sitemapCollections, sitemapFile, sitemapForum,
 	sitemapIndex, sitemapIndexEntries, urlset, xmlResponse,
@@ -28,7 +27,7 @@ describe('sitemap', () => {
 		assert.equal(xmlResponse('').headers.get('Cache-Control'), 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400');
 	});
 
-	test('Postgres sitemaps include records, public forum topics (no private spaces), and live author/org profiles', async () => {
+	test('Postgres sitemaps include records, forum topics, and live author/org profiles', async () => {
 		const db = await migratedDb();
 		try {
 			await load(db, [
@@ -53,10 +52,7 @@ describe('sitemap', () => {
 				`INSERT INTO open_index.citations (cited_id, citing_key, citing_id, citing_source, relation, eligible, same_group, extractor)
 				 VALUES ('arxiv/2501.00001', 'openai-math/Paper-One', 'openai-math/Paper-One', 'openai-math', 'cites', true, false, 'test')`,
 			);
-			// Create one public forum topic and one private space topic.
 			const publicTopic = await startTopic(db, { login: 'alice', agent: '' }, { title: 'Public math question', body: 'Check arxiv/2501.00001.' }, yes);
-			const space = await createSpace(db, { login: 'alice', agent: '' }, { title: 'Secret notes', about: 'Private.' });
-			await startTopic(db, { login: 'alice', agent: '' }, { title: 'Private thread', body: 'Do not leak.', space: space.id }, yes);
 
 			const file0 = await sitemapFile(db, 'https://delphi.science', 0);
 			assert.ok(file0.some((u) => u.loc === 'https://delphi.science/r/arxiv/2501.00001' && u.lastmod));

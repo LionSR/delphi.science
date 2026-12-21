@@ -17,7 +17,7 @@ import { problemsHub, problemsMarkdown } from '#lib/records/problems.ts';
 import { NAME, SITE } from '#lib/view.ts';
 import { voterFromKey } from '#lib/accounts/keys.ts';
 import { challenge, SCOPE } from '#lib/accounts/oauth.ts';
-import { privateOverMcp } from '#lib/posts/spaces.ts';
+import { privateOverMcp } from '#lib/accounts/queries.ts';
 import { editTool, getTool, logText, logTool, postTool, searchTool, SignIn, voteTool, type Caller } from './mcp-tools.ts';
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true };
@@ -99,9 +99,7 @@ export const TOOLS: Record<string, ToolDef> = Object.fromEntries(VERBS.map((name
 /** How ChatGPT learns which tools need the account linked (Apps SDK: per-tool securitySchemes). Both: usable at once,
  * and linking unlocks more. */
 const NO_AUTH = { type: 'noauth' }, OAUTH = { type: 'oauth2', scopes: [SCOPE] };
-// What tools/list declares is what the plugin directories reviewed, and spaces left it as it was: search is listed as
-// needing no account. It does take a token when the client sends one (with in=forum it adds the topics of the caller's
-// private spaces), which the REST operation declares as optional sign-in.
+// Search is listed as needing no account. The REST operation declares optional sign-in for consistency with get and log.
 const LISTED: Record<string, Auth> = { search: 'none' };
 const securitySchemes = (name: string) => ({ none: [NO_AUTH], required: [OAUTH], optional: [NO_AUTH, OAUTH] })[LISTED[name] ?? TOOLS[name]?.auth ?? 'none'];
 

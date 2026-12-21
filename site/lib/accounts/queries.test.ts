@@ -10,7 +10,6 @@ import { startTopic } from '#lib/posts/forum.ts';
 import { head, log } from '#lib/posts/log.ts';
 import { load, type Item } from '#lib/records/load.ts';
 import { allowRouteImports, migratedDb } from '#lib/testing.ts';
-import { addMember, createSpace } from '#lib/posts/spaces.ts';
 import { createAgentKey, createSession } from './keys.ts';
 import { formText, saveForm, type QueriesFormState } from './queries-form.ts';
 import { addQueries, joined, myFeed, openFeed, replaceQueries, savedQueries } from './queries.ts';
@@ -37,8 +36,7 @@ async function site() {
 }
 const seqs = (entries: { seq: number }[]) => entries.map((e) => e.seq);
 
-/** Runs `run` with the MCP server open to spaces and me/queries (ORI_MCP_PRIVATE), or closed to both as it is by
- * default, and puts the switch back. */
+/** Runs `run` with MCP access to me/queries enabled or disabled, then restores the switch. */
 async function withMcp<T>(open: boolean, run: () => Promise<T>): Promise<T> {
 	const prior = process.env.ORI_MCP_PRIVATE;
 	if (open) process.env.ORI_MCP_PRIVATE = 'true'; else delete process.env.ORI_MCP_PRIVATE;
@@ -51,7 +49,7 @@ const mcpAsSet = async (db: PGlite, key: string | undefined, name: string, args:
 	return (await (await handle(req, async () => db)).json()).result as { isError?: boolean; structuredContent?: Record<string, any>; content: { text: string }[]; _meta?: object };
 };
 
-/** One MCP tool call with the server open to me/queries, as it is after the release that opens spaces to it. */
+/** One MCP tool call with access to me/queries enabled. */
 const mcp = (db: PGlite, key: string | undefined, name: string, args: object) => withMcp(true, () => mcpAsSet(db, key, name, args));
 
 describe('saved queries belong to the account', () => {
@@ -132,9 +130,6 @@ describe('saving', () => {
 test('overlapping section and subject subscriptions page the public thread once, including replies without links', async () => {
 	const { db, topic, answer } = await site();
 	try {
-		const space = await createSpace(db, ada, { title: 'Notebook', about: '' });
-		const privateTopic = await startTopic(db, ada, { title: 'Private math question', body: `Compare ${NT.id}`, space: space.id }, yes);
-		const privatePath = `ws/${space.id}/${privateTopic.id}/${privateTopic.question.id}`;
 		const nested = await post(db, { topic: topic.id }, eve, { body: `Compare ${NT.id} and ${CO.id}`, parent: answer.id }, yes);
 		const later = await post(db, { topic: topic.id }, bob, { body: 'This also follows by induction.', parent: nested.id }, yes);
 		const expected = [topic.question.id, answer.id, nested.id, later.id].map(id => `forum/${topic.id}/${id}`);
@@ -157,12 +152,10 @@ test('overlapping section and subject subscriptions page the public thread once,
 		// The nested comment links a math.CO paper. Its own reply inherits only the opening question's math.NT.
 		assert.deepEqual((await log(db, null, {}, { q: 'section:general cat:math.CO' })).entries.map(e => e.path), [expected[2]]);
 
-		assert.ok((await log(db, ada.login)).entries.some(e => e.path === privatePath));
 		for (const reader of [null, eve.login, ada.login]) {
 			assert.deepEqual((await log(db, reader, {}, { q: 'section:general', since: 0 })).entries.map(e => e.path), expected);
 			assert.deepEqual((await log(db, reader, { section: 'general' }, { since: 0 })).entries.map(e => e.path), expected);
 		}
-		assert.ok(!(await log(db, eve.login, {}, { q: 'section:general OR kind:question' })).entries.some(e => e.path === privatePath));
 	} finally { await db.close(); }
 });
 
@@ -214,41 +207,6 @@ describe('the read position', () => {
 		// Opened again, nothing is new; and the place never moves back.
 		const third = await openFeed(db, ada);
 		assert.deepEqual([third.line, seqs(third.entries)], [9, [8, 5, 4, 1]]);
-		await db.close();
-	});
-});
-
-describe('My feed and private spaces', () => {
-	const SECRET = 'the sharper constant is 7/4';
-	/** The public site, plus a private space of Ada and Bob with a topic and a reply. Eve is in no space. */
-	async function withSpace() {
-		const s = await site();
-		const space = await createSpace(s.db, ada, { title: 'Draft bound' });
-		await addMember(s.db, space.id, ada, 'bob', 'come and check this');
-		await addMember(s.db, space.id, bob, 'bob');
-		const topic = await startTopic(s.db, ada, { title: 'A sharper endpoint constant?', body: `Unpublished: ${SECRET}.`, space: space.id }, yes);
-		const reply = await post(s.db, { topic: topic.id, space: space.id }, bob, { body: `I get the same: ${SECRET}.` }, yes);
-		for (const who of [ada, bob, eve]) await replaceQueries(s.db, who, 'kind:question\nby:@bob');
-		return { ...s, space: space.id, privateTopic: topic, privateReply: reply };
-	}
-	const paths = (entries: { path: string }[]) => entries.map((e) => e.path);
-	const isPrivate = (path: string) => path.startsWith('ws/');
-
-	test('on the web, over REST and on the command line a member sees their spaces\' posts in My feed; somebody else with the same queries does not', async () => {
-		const { db, space, privateTopic, privateReply } = await withSpace();
-		const question = `ws/${space}/${privateTopic.id}/${privateTopic.question.id}`, answer = `ws/${space}/${privateTopic.id}/${privateReply.id}`;
-		for (const member of [ada, bob]) {
-			const feed = await myFeed(db, member);
-			assert.deepEqual(paths(feed.entries).filter(isPrivate), [answer, question], member.login);
-			// The same entries as log for the same queries, read as the same person through the REST door.
-			assert.deepEqual(paths((await logTool(db, { q: joined(feed.queries) }, member, 'rest')).entries), paths(feed.entries));
-			assert.deepEqual(paths((await logTool(db, { path: 'me/queries' }, member, 'rest')).entries), paths(feed.entries));
-		}
-		const outside = await myFeed(db, eve);
-		assert.deepEqual(paths(outside.entries).filter(isPrivate), []);
-		assert.ok(outside.entries.length > 0 && !JSON.stringify(outside.entries).includes(SECRET));
-		// The public part of the feed is the same for all three.
-		assert.deepEqual(paths((await myFeed(db, ada)).entries).filter((x) => !isPrivate(x)), paths(outside.entries));
 		await db.close();
 	});
 });

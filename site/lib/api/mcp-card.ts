@@ -34,7 +34,7 @@ export function mcpServerCard(site = SITE) {
 			readAccess: 'public',
 			writeAccess: 'oauth2_or_bearer',
 			schemes: [
-				{ type: 'noauth', description: 'Public read access for search, get (except me/private spaces), and log (except to:@me/private spaces).' },
+				{ type: 'noauth', description: 'Public read access for search, get (except me), and log (except to:@me).' },
 				{
 					type: 'oauth2',
 					flow: 'authorization_code',

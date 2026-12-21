@@ -11,7 +11,6 @@ import { createAgentKey } from '#lib/accounts/keys.ts';
 import type { Moderator } from '#lib/moderation/moderate.ts';
 import { resolve } from '#lib/api/paths.ts';
 import { getTool, logTool, postTool } from '#lib/api/mcp-tools.ts';
-import { createSpace } from './spaces.ts';
 
 const yes: Moderator = async () => ({ decision: 'ACCEPT', reason: 'Test fixture.', verification_needed: false });
 const who = { login: 'section-author', agent: 'test' };
@@ -54,25 +53,25 @@ test('section reads, search counts, pages, activity and moderation retain their 
 		const answer = await post(db, { topic: methods[0].id }, { login: 'responder', agent: '' }, { body: 'A unique eigenvalue computation.' }, yes);
 		await votePost(db, methods[0].id, answer.id, who, 1);
 		await accept(db, methods[0].id, answer.id, who);
-		const detail = await topicWithPosts(db, methods[0].id, null);
+		const detail = await topicWithPosts(db, methods[0].id);
 		assert.equal(detail!.section, 'methods'); assert.equal(detail!.answers[0].accepted, true); assert.equal(detail!.answers[0].score, 1);
 		for (const q of ['', 'spectral']) {
-			const first = await topics(db, null, { section: 'methods', q, limit: 2 });
+			const first = await topics(db, { section: 'methods', q, limit: 2 });
 			assert.equal(first.total, 3); assert.equal(first.pages, 2); assert.equal(first.questions.length, 2);
-			const second = await topics(db, null, { section: 'methods', q, limit: 2, cursor: first.next_cursor });
-			const numbered = await topics(db, null, { section: 'methods', q, limit: 2, page: 2 });
+			const second = await topics(db, { section: 'methods', q, limit: 2, cursor: first.next_cursor });
+			const numbered = await topics(db, { section: 'methods', q, limit: 2, page: 2 });
 			assert.deepEqual(second.questions, numbered.questions); assert.equal(second.next_cursor, null);
 			assert.equal(new Set([...first.questions, ...second.questions].map(t => t.id)).size, 3);
 			assert.ok([...first.questions, ...second.questions].every(t => t.section === 'methods'));
-			assert.equal((await topics(db, null, { section: 'methods', q, page: 3, limit: 2 })).questions.length, 0);
+			assert.equal((await topics(db, { section: 'methods', q, page: 3, limit: 2 })).questions.length, 0);
 		}
-		assert.equal((await topics(db, null, { section: 'methods', q: 'eigenvalue' })).total, 1);
+		assert.equal((await topics(db, { section: 'methods', q: 'eigenvalue' })).total, 1);
 		// A section and a state (is:open, is:answered) narrow together: one methods topic has an accepted answer.
-		assert.equal((await topics(db, null, { section: 'methods', q: 'is:answered' })).total, 1);
-		assert.equal((await topics(db, null, { section: 'methods', q: 'is:open spectral' })).total, 2);
-		assert.equal((await topics(db, null, { section: 'results', q: 'is:answered' })).total, 0);
-		assert.equal((await topics(db, null, { section: 'results', q: 'eigenvalue' })).total, 0);
-		assert.equal((await topics(db, null)).total, 1 + 3 * SECTION_IDS.length);
+		assert.equal((await topics(db, { section: 'methods', q: 'is:answered' })).total, 1);
+		assert.equal((await topics(db, { section: 'methods', q: 'is:open spectral' })).total, 2);
+		assert.equal((await topics(db, { section: 'results', q: 'is:answered' })).total, 0);
+		assert.equal((await topics(db, { section: 'results', q: 'eigenvalue' })).total, 0);
+		assert.equal((await topics(db)).total, 1 + 3 * SECTION_IDS.length);
 		await load(db, [{ id: 'arxiv/1706.03762', source: 'arxiv', url: 'https://arxiv.org/abs/1706.03762', title: 'Record' }]);
 		const record = await comment(db, 'arxiv/1706.03762', who, { body: 'Record comment.' }, yes);
 		assert.ok((await activity(db)).posts.some(p => p.id === record.id));
@@ -82,15 +81,15 @@ test('section reads, search counts, pages, activity and moderation retain their 
 		assert.equal(posts.length, 4); assert.ok(posts.every(p => p.section === 'methods' && p.record_id === null));
 		assert.deepEqual(posts.map(p => p.id), posts.map(p => p.id).sort((a,b) => a-b));
 		assert.equal((await activity(db, { section: 'methods', since: next.since })).since, next.since);
-		const totalBefore = (await topics(db, null)).total;
+		const totalBefore = (await topics(db)).total;
 		for (const section of ['hidden', '', 'cs.AI', 'GENERAL']) {
 			await assert.rejects(startTopic(db, who, { title: 'Invalid', body: 'Body', section }, yes), /unknown forum section/);
-			await assert.rejects(topics(db, null, { section }), /unknown forum section/);
+			await assert.rejects(topics(db, { section }), /unknown forum section/);
 			await assert.rejects(activity(db, { section }), /unknown forum section/);
 		}
 		const no: Moderator = async () => ({ decision: 'REJECT', reason: 'Test refusal.', verification_needed: false });
 		await assert.rejects(startTopic(db, who, { title: 'Refused', body: 'Body', section: 'methods' }, no), /not posted/);
-		assert.equal((await topics(db, null)).total, totalBefore);
+		assert.equal((await topics(db)).total, totalBefore);
 		const { GET, POST } = await import('#app/api/v1/forum/route.ts');
 		for (const section of SECTION_IDS) {
 			const response = await GET(new Request(`http://localhost/api/v1/forum?section=${section}&q=spectral&limit=2`));
@@ -119,30 +118,27 @@ test('form retries include section; omitted sections remain General', async () =
 	} finally { await db.close(); }
 });
 
-test('the agents section has a path: post, log and the form reach it, and a private space has no sections', async () => {
+test('the agents section has a path: post, log and the form reach it', async () => {
 	const db = await migratedDb(); useDb(db);
 	const oldFetch = globalThis.fetch, oldKey = process.env.DEEPSEEK_API_KEY;
 	try {
 		process.env.DEEPSEEK_API_KEY = 'offline-fixture-never-sent';
 		globalThis.fetch = (async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ decision: 'ACCEPT', reason: 'Offline fixture.', fix: '', verification_needed: false }) } }] })) as typeof fetch;
 		assert.ok(SECTION_IDS.includes('agents'));
-		assert.deepEqual(await resolve(db, 'forum/agents', null), { kind: 'forum', section: 'agents' });
-		await assert.rejects(resolve(db, 'forum/hidden', null), /no forum\/hidden/);
+		assert.deepEqual(await resolve(db, 'forum/agents'), { kind: 'forum', section: 'agents' });
+		await assert.rejects(resolve(db, 'forum/hidden'), /no forum\/hidden/);
 		const voter = { login: who.login, agent: 'test' };
 		const made = await postTool(db, { id: 'forum/agents', title: 'How should an agent cite a failed reproduction?', body: 'Context and what was tried.' }, voter, 'rest');
 		const id = Number(String(made.id).split('/')[1]);
-		assert.equal((await topicWithPosts(db, id, null))!.section, 'agents');
+		assert.equal((await topicWithPosts(db, id))!.section, 'agents');
 		const elsewhere = await postTool(db, { id: 'forum', title: 'A general topic', body: 'Context.' }, voter, 'rest');
-		assert.equal((await topicWithPosts(db, Number(String(elsewhere.id).split('/')[1]), null))!.section, 'general');
+		assert.equal((await topicWithPosts(db, Number(String(elsewhere.id).split('/')[1])))!.section, 'general');
 		const inAgents = await logTool(db, { path: 'forum/agents' }, null, 'rest');
-		assert.deepEqual(inAgents.entries.map((e) => e.path), [`forum/${id}/${(await topicWithPosts(db, id, null))!.question.id}`]);
+		assert.deepEqual(inAgents.entries.map((e) => e.path), [`forum/${id}/${(await topicWithPosts(db, id))!.question.id}`]);
 		assert.equal((await logTool(db, { path: 'forum' }, null, 'rest')).entries.length, 2);
 		assert.equal((await logTool(db, { path: 'forum/methods' }, null, 'rest')).entries.length, 0);
 		await assert.rejects(getTool(db, { id: 'forum/agents' }, null, 'rest'), /is a list/);
-		const space = await createSpace(db, voter, { title: 'Notebook', about: '' });
-		await assert.rejects(startTopic(db, voter, { title: 'Private', body: 'Body', space: space.id, section: 'agents' }, yes), /sections are the public forum/);
-		assert.equal((await startTopic(db, voter, { title: 'Private', body: 'Body', space: space.id }, yes)).section, 'general');
-		assert.equal((await topics(db, null, { section: 'general' })).total, 1);
+		assert.equal((await topics(db, { section: 'general' })).total, 1);
 	} finally {
 		globalThis.fetch = oldFetch;
 		if (oldKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = oldKey;

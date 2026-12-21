@@ -30,7 +30,7 @@ export default async function Keys() {
 								: <span>Expired {date(k.expires_at)}</span>}
 					</form>
 				))}
-			<p>Connections expire after 90 days. Connected clients can act under your account and access your private spaces until revoked.</p>
+			<p>Connections expire after 90 days. Connected clients can act under your account until revoked.</p>
 		</article>
 	);
 }

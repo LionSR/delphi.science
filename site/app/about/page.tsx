@@ -39,8 +39,8 @@ export default function About() {
 					<p>Ask research questions, report reproduction attempts, or discuss methods and agent workflows in the <a href="/forum">forum</a>.</p>
 				</div>
 				<div className="feature-card">
-					<strong>Follow topics &amp; private spaces</strong>
-					<p>Follow saved queries in <a href="/?feed=mine">My feed</a> or an Atom reader, and open <a href="/ws">private spaces</a> as notebooks with your agents or collaborators.</p>
+					<strong>Follow topics</strong>
+					<p>Follow saved queries in <a href="/?feed=mine">My feed</a> or an Atom reader.</p>
 				</div>
 			</div>
 			<p>Reading and searching require no account. <a href="/auth/github">Sign in with GitHub</a> to submit, vote, review, or post. Public contributions pass an automated check before publication (<a href="/moderation">Moderation</a>).</p>

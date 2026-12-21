@@ -1,14 +1,18 @@
 """Offline unit tests for indexer/arxiv_citations.py (no network or database)."""
 
 import datetime as dt
+import gzip
 import io
 import sys
 import tarfile
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import arxiv_citations as A  # noqa: E402
+from arxiv_cit import discover, resolve, source_parse  # noqa: E402
 import citations as C  # noqa: E402
 
 
@@ -148,6 +152,119 @@ class ParsingAndResolution(unittest.TestCase):
             self.resolver, self.folders, extractor="arxiv_html",
         )
         self.assertEqual([r["cited_id"] for r in rows], ["hexagon/2612.01650"])
+
+    def test_gzipped_plain_tex_fallback_and_extract_one_arxiv_caching(self):
+        tex = (
+            b"\\begin{thebibliography}{9}\n"
+            b"\\bibitem{labib} F. Labib (2026) Stabilizer rank, https://hexagonmath.org/abs/2612.01650v1.\n"
+            b"\\end{thebibliography}\n"
+        )
+        gz_tex = gzip.compress(tex)
+        bibs, urls = A.parse_arxiv_source_archive(gz_tex)
+        self.assertEqual(len(bibs), 1)
+        self.assertIn("https://hexagonmath.org/abs/2612.01650v1", [C.clean_url(u) for u in urls])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_dir = Path(tmpdir)
+            fetch_calls = []
+
+            def _fake_fetch(url, bucket, **kw):
+                fetch_calls.append((bucket, url))
+                return gz_tex if bucket == "src" else None
+
+            with mock.patch.object(A, "CACHE", cache_dir), \
+                 mock.patch.object(A, "_arxiv_fetch", side_effect=_fake_fetch):
+                aid, mode, rows = A.extract_one_arxiv(
+                    "2612.77777",
+                    {"title": "Gzip TeX paper", "authors": "Jane Doe", "published": "2026-12-16"},
+                    self.resolver, self.folders,
+                )
+                self.assertEqual((aid, mode), ("2612.77777", "arxiv_src"))
+                self.assertEqual([r["cited_id"] for r in rows], ["hexagon/2612.01650"])
+                self.assertEqual(len(fetch_calls), 2)  # html miss + src hit
+
+                # Second call serves from parsed cache with zero network fetches.
+                aid2, mode2, rows2 = A.extract_one_arxiv(
+                    "2612.77777",
+                    {"title": "Gzip TeX paper", "authors": "Jane Doe", "published": "2026-12-16"},
+                    self.resolver, self.folders,
+                )
+                self.assertEqual((aid2, mode2), ("2612.77777", "arxiv_src"))
+                self.assertEqual([r["cited_id"] for r in rows2], ["hexagon/2612.01650"])
+                self.assertEqual(len(fetch_calls), 2)
+
+    def test_discover_openalex_and_inspire_merge_and_dedup(self):
+        oa_pages = [
+            {
+                "results": [
+                    {
+                        "doi": "https://doi.org/10.48550/arxiv.2612.21913",
+                        "title": "",
+                        "publication_date": "2026-12-14",
+                        "authorships": [{"author": {"display_name": "Pengbin Feng"}}],
+                    },
+                    {
+                        "doi": "https://doi.org/10.48550/arxiv.2612.21913",
+                        "title": "ATG Exposition",
+                        "publication_date": "2026-12-14",
+                        "authorships": [],
+                    },
+                ],
+                "meta": {"next_cursor": None},
+            },
+        ]
+        with mock.patch.object(A, "_api_json", side_effect=oa_pages):
+            oa = A.discover_openalex_candidates(since="2026-12-01", queries=('"openai/math"',))
+        self.assertIn("2612.21913", oa)
+        self.assertEqual(oa["2612.21913"]["title"], "ATG Exposition")
+        self.assertEqual(oa["2612.21913"]["authors"], "Pengbin Feng")
+        self.assertEqual(oa["2612.21913"]["via"], ["openalex_ft"])
+
+        inspire_resp = {
+            "hits": {
+                "hits": [{
+                    "metadata": {
+                        "arxiv_eprints": [{"value": "2612.21460v2"}],
+                        "titles": [{"title": "Alternative ERH"}],
+                        "authors": [{"full_name": "Baiying Liu"}],
+                        "preprint_date": "2026-12-14",
+                    }
+                }]
+            }
+        }
+        with mock.patch.object(A, "_api_json", return_value=inspire_resp):
+            ins = A.discover_inspire_candidates(since="2026-12-01", queries=('"hexagonmath.org"',))
+        self.assertIn("2612.21460", ins)
+        self.assertEqual(ins["2612.21460"]["via"], ["inspire_ft"])
+
+        deduped = discover._dedup_citation_rows([
+            {"citing_key": "arxiv/1", "cited_id": "hexagon/1", "relation": "cites", "confidence": 0.8},
+            {"citing_key": "arxiv/1", "cited_id": "hexagon/1", "relation": "cites", "confidence": 1.0},
+        ])
+        self.assertEqual(len(deduped), 1)
+        self.assertEqual(deduped[0]["confidence"], 1.0)
+
+    def test_date_compatible_and_facade_reexports(self):
+        # Within 14-day tolerance -> compatible; older than 14 days -> rejected.
+        self.assertTrue(A._date_compatible("2026-12-01", dt.date(2026, 12, 11)))
+        self.assertFalse(A._date_compatible("2026-11-20", dt.date(2026, 12, 11)))
+        self.assertTrue(A._date_compatible("", dt.date(2026, 12, 11)))
+
+        # Verify modular facade identity and CLI parser.
+        self.assertIs(A.discover_openalex_candidates, discover.discover_openalex_candidates)
+        self.assertIs(A.discover_inspire_candidates, discover.discover_inspire_candidates)
+        self.assertIs(A.discover_local_arxiv_candidates, discover.discover_local_arxiv_candidates)
+        self.assertIs(A.cmd_discover, discover.cmd_discover)
+        self.assertIs(A._detect_direct_url, source_parse._detect_direct_url)
+        self.assertIs(A.parse_arxiv_html, source_parse.parse_arxiv_html)
+        self.assertIs(A.parse_arxiv_source_archive, source_parse.parse_arxiv_source_archive)
+        self.assertIs(A.extract_one_arxiv, source_parse.extract_one_arxiv)
+        self.assertIs(A.resolve_arxiv_ai_citations, resolve.resolve_arxiv_ai_citations)
+        self.assertIs(A.cmd_stats, resolve.cmd_stats)
+
+        parsed = A.parser().parse_args(["discover", "--arxiv", "2612.21913", "--dry-run"])
+        self.assertEqual((parsed.cmd, parsed.arxiv, parsed.dry_run), ("discover", "2612.21913", True))
+        self.assertEqual(A.parser().parse_args(["stats"]).cmd, "stats")
 
 
 if __name__ == "__main__":

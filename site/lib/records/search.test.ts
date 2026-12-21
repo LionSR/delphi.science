@@ -5,6 +5,7 @@ import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { compact, compile, get, parse, parseTimeSpan, search, spanCutoffDate, topMatches } from './query.ts';
 import { load, type Item } from './load.ts';
+import { CARD_AUTHOR_LIMIT } from './authors.ts';
 import { agentKeys, createAgentKey, createSession, revokeKey, voterFromKey } from '#lib/accounts/keys.ts';
 import { unvote, vote as actualVote } from './votes.ts';
 import { comment as actualComment, comments } from '#lib/posts/comments.ts';
@@ -34,6 +35,32 @@ describe('query syntax', () => {
 		assert.equal(spanCutoffDate('7d', new Date('2026-12-21T00:00:00Z')), '2026-12-14');
 		assert.equal(spanCutoffDate('30d', new Date('2026-12-21T00:00:00Z')), '2026-11-21');
 	});
+});
+
+test('feed previews bound fallback names and problem badges without shortening agent results', async () => {
+	const db = await migratedDb();
+	try {
+		const authors = Array.from({ length: CARD_AUTHOR_LIMIT + 2 }, (_, i) => `Researcher ${i}`);
+		const problem = { status: 'open', claimed_solved: true, statement: 'Does the bound hold for all bipartite states?' } as const;
+		const item = {
+			id: 'iqoqi-oqp/demo-open',
+			source: 'iqoqi-oqp',
+			title: 'Open Quantum Problem',
+			url: 'https://oqp.iqoqi.oeaw.ac.at/demo-open',
+			summary: '𝔽 field '.repeat(60),
+			problem,
+			authors,
+		};
+		await load(db, [item]);
+		const [card] = (await search(db, '', { forFeed: true })).results;
+		assert.deepEqual(card.authors, authors.slice(0, CARD_AUTHOR_LIMIT));
+		assert.deepEqual(card.problem, { status: 'open', claimed_solved: true });
+		assert.ok(!('summary' in card));
+		const [regular] = (await search(db, '')).results;
+		assert.deepEqual(regular, { ...compact((await get(db, item.id))!), links: card.links });
+	} finally {
+		await db.close();
+	}
 });
 
 test('filter totals track changing records and collapse alternate works only for the relevant views', async () => {

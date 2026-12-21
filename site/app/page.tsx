@@ -94,10 +94,13 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
 	const [found, filters, saved] = await Promise.all([
-		publicSearch(q, { sort, span, page, limit: PAGE_SIZE }).then((res) => ({ res, error: '' }), (e) => {
-			if (!(e instanceof QueryError)) throw e;
-			return { res: null, error: `${e.message}. ${e.fix}` };
-		}),
+		publicSearch(q, { sort, span, page, limit: PAGE_SIZE, forFeed: true }).then(
+			(res) => ({ res, error: '' }),
+			(e) => {
+				if (!(e instanceof QueryError)) throw e;
+				return { res: null, error: `${e.message}. ${e.fix}` };
+			},
+		),
 		publicRecordFilters(),
 		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
 	]);

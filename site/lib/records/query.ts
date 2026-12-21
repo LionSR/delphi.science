@@ -6,6 +6,7 @@ import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
 import { READABLE } from '#lib/posts/visibility.ts';
 import { idPath, truncate } from '#lib/view.ts';
+import { CARD_AUTHOR_LIMIT } from './authors.ts';
 import { AI_RESEARCH_SOURCE_LIST, recordCitationFields } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
 import { FILTER_COUNTS, groupedCount } from './filter-counts.ts';
@@ -120,21 +121,46 @@ export const SORT_HELP = 'relevance (default with a query), newest (default with
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
 	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
-// The stored record plus its live counts, forum-solved problem status, and optional external scholarly citation summary.
-export const SERVED = `(r.record - 'stars') || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
+const LIVE_FIELDS = `jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
 	|| CASE WHEN r.stars > 0 THEN jsonb_build_object('stars', r.stars) ELSE '{}'::jsonb END
 	|| CASE WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_providers', to_jsonb(r.ai_providers)) ELSE '{}'::jsonb END
 	|| CASE WHEN r.ai_disclosure <> '' THEN jsonb_build_object('ai_disclosure', to_jsonb(r.ai_disclosure))
 	        WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_disclosure', to_jsonb('declared'::text))
-	        ELSE '{}'::jsonb END
+	        ELSE '{}'::jsonb END`;
+
+// The stored record plus its live counts, forum-solved problem status, and optional external scholarly citation summary.
+export const SERVED = `(r.record - 'stars') || ${LIVE_FIELDS}
 	|| CASE WHEN r.record ? 'problem' AND ${SOLVED_IN_FORUM} THEN jsonb_build_object('problem', r.record->'problem' || jsonb_build_object('status', 'solved')) ELSE '{}'::jsonb END
 	|| CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
 
-export const COMPACT_SERVED = `(SELECT coalesce(jsonb_object_agg(field.key, field.value), '{}'::jsonb)
-	FROM jsonb_each(${SERVED}) field
-	WHERE field.key = ANY (ARRAY[${[...COMPACT, 'summary'].map((key) => `'${key}'`).join(', ')}]::text[])
-	AND field.value <> 'null'::jsonb AND field.value <> '""'::jsonb
-	AND field.value <> 'false'::jsonb AND field.value <> '[]'::jsonb)`;
+const SUMMARY_LIMIT = 240;
+
+// Project the stored JSON once before merging live fields. Only compact() decides
+// where a summary ends. One extra Unicode character preserves its truncation test.
+function listRecord(feed: boolean) {
+	const omit = new Set(feed ? ['stars', 'pdf', 'division', 'agent_ready', 'family'] : ['stars']);
+	const keys = COMPACT.filter((key) => !omit.has(key));
+	if (!feed) keys.push('summary');
+	const problem = feed
+		? `jsonb_strip_nulls(jsonb_build_object('status', field.value->'status', 'claimed_solved', field.value->'claimed_solved'))`
+		: 'field.value';
+	const preview = feed
+		? `WHEN field.key = 'authors' AND jsonb_typeof(field.value) = 'array'
+		     THEN jsonb_path_query_array(field.value, '$[0 to ${CARD_AUTHOR_LIMIT - 1}]')`
+		: `WHEN field.key = 'summary' AND jsonb_typeof(field.value) = 'string'
+		     THEN to_jsonb(left(field.value #>> '{}', ${SUMMARY_LIMIT + 1}))`;
+	return `(SELECT coalesce(jsonb_object_agg(field.key, CASE
+			WHEN field.key = 'problem' THEN ${problem} || CASE WHEN ${SOLVED_IN_FORUM} THEN '{"status":"solved"}'::jsonb ELSE '{}'::jsonb END
+			${preview}
+			ELSE field.value END), '{}'::jsonb)
+		FROM jsonb_each(r.record) field
+		WHERE field.key = ANY (ARRAY[${keys.map((key) => `'${key}'`).join(', ')}]::text[])
+		AND field.value <> 'null'::jsonb AND field.value <> '""'::jsonb
+		AND field.value <> 'false'::jsonb AND field.value <> '[]'::jsonb) || ${LIVE_FIELDS}`;
+}
+
+export const COMPACT_SERVED = listRecord(false);
+const FEED_SERVED = listRecord(true);
 
 // For scanning a list, leave abstracts, long bylines, problem statements and discussions in get.
 // The indexed columns supply these fields without decompressing the stored JSON document.
@@ -427,7 +453,7 @@ export function compact(rec: Record<string, unknown>) {
 		const v = rec[k];
 		if (v !== undefined && v !== null && v !== '' && v !== false && !(Array.isArray(v) && v.length === 0)) out[k] = v;
 	}
-	if (typeof rec.summary === 'string' && rec.summary) out.summary = truncate(rec.summary, 240);
+	if (typeof rec.summary === 'string' && rec.summary) out.summary = truncate(rec.summary, SUMMARY_LIMIT);
 	return out;
 }
 
@@ -435,6 +461,7 @@ export interface SearchOptions extends PageRequest {
 	sort?: string;
 	span?: string;
 	fields?: 'brief' | 'compact' | 'full';
+	forFeed?: true; // Internal HTML cards only. REST and MCP keep complete compact bylines and problems.
 	embedding?: number[]; // the query's embedding, for hybrid ranking
 }
 
@@ -534,7 +561,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	const fields = opts.fields ?? 'compact';
 	if (fields !== 'brief' && fields !== 'compact' && fields !== 'full')
 		throw new QueryError(`unknown fields ${JSON.stringify(fields)}`, 'Use fields=brief, fields=compact (default) or fields=full.');
-	const served = fields === 'full' ? SERVED : fields === 'brief' ? BRIEF_SERVED : COMPACT_SERVED;
+	const served = fields === 'full' ? SERVED : fields === 'brief' ? BRIEF_SERVED : opts.forFeed ? FEED_SERVED : COMPACT_SERVED;
 	const start = pageStart(opts, SEARCH_PAGE);
 	// An empty query lists everything. When ranking by citations without an explicit source/category/id filter,
 	// collapse secondary work representations so the same underlying work never appears twice in the feed.

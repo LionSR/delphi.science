@@ -2,12 +2,17 @@ import { unstable_cache } from 'next/cache';
 import { db } from '#lib/db.ts';
 import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
-	authorCitationSources, authorDirectory, authorProfile, authorProfileWithSources,
-	type AuthorDirectoryOptions, type AuthorWorkScope,
+	authorCitationSources,
+	authorDirectory,
+	authorProfile,
+	authorProfileWithSources,
+	recordAuthorLinks,
+	type AuthorDirectoryOptions,
+	type AuthorWorkScope,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
 import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOptions } from './ai-models.ts';
-import { listMissions } from './missions.ts';
+import { listMissions, missionIdsIn, reproductionSummaryByIds } from './missions.ts';
 import { problemsHub } from './problems.ts';
 import { divisionCounts, search, type SearchOptions } from './query.ts';
 
@@ -23,6 +28,22 @@ const cachedSearch = cachedPublic('public-search-v1', 60, RECORDS, async (q: str
 
 export async function publicSearch(q: string, options: SearchOptions = {}) {
 	return options.embedding ? search(await db(), q, options) : cachedSearch(q, options);
+}
+
+// Different filters can produce the same page. Cache by record IDs and store plain entries
+// because the Next.js data cache serializes results as JSON. Votes stay request-local.
+const cachedCards = cachedPublic('feed-cards-v1', 60, AUTHORS, async (ids: string[]) => {
+	const d = await db();
+	const [bylines, reproductions, missions] = await Promise.all([
+		recordAuthorLinks(d, ids), reproductionSummaryByIds(d, ids), missionIdsIn(d, ids),
+	]);
+	return ids.map((id) => [id, {
+		byline: bylines.get(id), repro: reproductions.get(id), isMission: missions.has(id),
+	}] as const);
+});
+
+export async function publicFeedCards(ids: string[]) {
+	return new Map(ids.length ? await cachedCards(ids) : []);
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

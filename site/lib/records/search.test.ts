@@ -98,6 +98,30 @@ describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' },
 		await assert.rejects(() => search(db, '', { sort: 'stars', span: '999d' as never }), /unknown span/);
 	});
 
+	test('ranked pages keep positive, unranked and negative scores in order across page boundaries', async () => {
+		const rows = items.filter((it) => it.source === 'openai-math' && !it.discussion).slice(0, 5);
+		const ids = rows.map((r) => r.id).sort();
+		const q = ids.map((id) => `id:${id}`).join(' OR ');
+		const voter = { login: 'ranking-test', agent: '' };
+		const newest = (await search(db, q, { sort: 'newest' })).results.map((r) => String(r.id));
+		const first = newest.at(-1)!,
+			last = newest[0];
+		try {
+			await vote(db, first, voter, { value: 1 });
+			await vote(db, last, voter, { value: -1 });
+			const expected = [first, ...newest.slice(1, -1), last];
+			const ordered = [];
+			for (const page of [1, 2, 3]) {
+				const result = await search(db, q, { sort: 'week', limit: 2, page });
+				ordered.push(...result.results.map((r) => r.id));
+			}
+			assert.deepEqual(ordered, expected);
+		} finally {
+			await unvote(db, first, voter);
+			await unvote(db, last, voter);
+		}
+	});
+
 	test('votes: up or down, an emoji, a note; one per voter; never on your own repo', async () => {
 		const id = String(items.find((it) => it.source === 'openai-math' && !it.discussion)!.id);
 		const alice = { login: 'alice', agent: 'Claude Code' }, bob = { login: 'bob', agent: 'ChatGPT dot' };

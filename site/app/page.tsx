@@ -4,13 +4,11 @@
 import { db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
-import { publicRecordFilters, publicSearch } from '#lib/records/public.ts';
+import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, original, recordPath, source, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
-import { missionIdsIn, reproductionSummaryByIds } from '#lib/records/missions.ts';
-import { recordAuthorLinks } from '#lib/records/authors.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Hero } from './logo.tsx';
 import { FeedTrend } from './activity/feed-trend.tsx';
@@ -109,11 +107,9 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const subjects = divisions.filter((r) => r.n * 100 >= classified).flatMap((r) => DIVISIONS.filter((d) => d.key === r.division).map((d) => ({ ...d, n: r.n })));
 	const { res, error } = found;
 	const recordIds = res?.results.map((r) => String(r.id)) ?? [];
-	const [mine, bylines, reproById, missionIds] = await Promise.all([
+	const [mine, cards] = await Promise.all([
 		person && recordIds.length ? myVotes(d, person.login, recordIds) : Promise.resolve(new Map()),
-		recordAuthorLinks(d, recordIds),
-		reproductionSummaryByIds(d, recordIds),
-		missionIdsIn(d, recordIds),
+		publicFeedCards(recordIds),
 	]);
 	const sortParam = params.sort ?? '';
 	const here = pageHref('/', { q, sort: sortParam, span }, page);
@@ -184,6 +180,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 
 					<ol>
 						{res?.results.map((r) => {
+							const card = cards.get(String(r.id));
 							const from = original(r), tag = source(r.source), cited = Number(r.citations ?? 0), stars = Number(r.stars ?? 0);
 							return (
 								<li key={String(r.id)} className="item">
@@ -198,7 +195,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										<Vote id={String(r.id)} reactions={r.reactions} mine={mine.get(String(r.id))?.value} back={here} />
 									</div>
 									<a className="title" href={recordPath(r.id)}>{tex(r.title)}</a>
-									<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} limit={8} links={bylines.get(String(r.id))} record={r} />
+									<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} limit={8} links={card?.byline} record={r} />
 									<p className="meta">
 										{/* The source tag filters the list; the Source link opens the original work. */}
 										<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
@@ -207,10 +204,10 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										{r.subject ? <code>{String(r.subject)}</code> : null}
 										<RecordBadges
 											record={r}
-											repro={reproById.get(String(r.id))}
+											repro={card?.repro}
 											reproHref={`${recordPath(r.id)}#reproductions`}
 											challengedHref={Number(r.discussed ?? 0) > 0 ? `${recordPath(r.id)}#discussed` : recordPath(r.id)}
-											isMission={missionIds.has(String(r.id))}
+											isMission={card?.isMission}
 											hideModels
 										/>
 										<span>{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>

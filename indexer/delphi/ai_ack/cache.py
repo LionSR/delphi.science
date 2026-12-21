@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 import citation_common as CC
+from delphi.core.constants import ROOT
 
-ROOT = Path(__file__).resolve().parent.parent.parent
 TAXONOMY_PATH = ROOT / "site" / "lib" / "records" / "ai-models.json"
 INSPIRE_LIT = "https://inspirehep.net/api/literature"
 
@@ -21,9 +21,20 @@ _CACHE_OVERRIDE: Path | None = (
 )
 
 
+def _facade() -> Any:
+    mod = sys.modules.get("ai_acknowledgements")
+    if mod is not None:
+        return mod
+    main_mod = sys.modules.get("__main__")
+    main_file = getattr(main_mod, "__file__", None) if main_mod is not None else None
+    if main_file and Path(str(main_file)).name == "ai_acknowledgements.py":
+        return main_mod
+    return None
+
+
 def cache_root() -> Path:
-    """Returns active cache root, honoring CLI overrides and test monkeypatches on either `ai_acknowledgements` or `ai_ack.cache`."""
-    facade = sys.modules.get("ai_acknowledgements")
+    """Returns active cache root, honoring CLI overrides and test monkeypatches on either `ai_acknowledgements` or `delphi.ai_ack.cache`."""
+    facade = _facade()
     if facade is not None and hasattr(facade, "_CACHE_OVERRIDE"):
         override = getattr(facade, "_CACHE_OVERRIDE")
         if override is not None:
@@ -42,7 +53,7 @@ def arxiv_cit_cache() -> Path:
 def set_cache_root(path: Path | None) -> None:
     global _CACHE_OVERRIDE
     _CACHE_OVERRIDE = path
-    facade = sys.modules.get("ai_acknowledgements")
+    facade = _facade()
     if facade is not None:
         setattr(facade, "_CACHE_OVERRIDE", path)
 

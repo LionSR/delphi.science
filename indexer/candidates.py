@@ -1,5 +1,5 @@
 """Finds new items that may respond to indexed records using the modular discovery strategies in
-`indexer/response_strategies/`:
+`delphi.responses`:
 
   - Preprints & archives: arXiv lab-mention search, IACR ePrint
   - Citations & anomaly audits: INSPIRE, Semantic Scholar (+ OpenAlex fallback), Zenodo, unified citation graph,
@@ -28,7 +28,7 @@ from typing import Iterable
 import citations as CG
 import index as I
 import sources as S
-from response_strategies import (
+from delphi.responses import (
     ARXIV_LABS,
     BOT,
     BSKY,

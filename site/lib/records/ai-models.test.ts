@@ -7,10 +7,12 @@ import { adoptionSeries, adoptionWindow, trendEnd, type AdoptionData } from '#ap
 import {
 	cleanAiModels,
 	expandIndexModelIds,
+	hasAuthorRowAiBadge,
 	inferProvidersFromModels,
 	modelAnalytics,
 	normalizeModelFamily,
 	providerCounts,
+	recordAiDisclosure,
 	recordStructuredModels,
 	resolveModelQuery,
 	resolveProviderAlias,
@@ -233,6 +235,36 @@ describe('AI model search across all registries and indexed /models analytics in
 			subject: 'math.NT',
 			division: 'math',
 			category: 'research',
+			ai_disclosure: 'explicit_none',
+			ai_acknowledgement: {
+				source: 'arxiv_html',
+				section: 'AI Disclosure',
+				quote: 'No generative AI tools were used in preparing this manuscript.',
+				url: 'https://arxiv.org/html/2612.90004',
+			},
+		},
+		{
+			id: 'arxiv/2612.90006',
+			source: 'arxiv',
+			url: 'https://arxiv.org/abs/2612.90006',
+			title: 'Checked paper with no disclosure statement',
+			authors: ['Eve Checked'],
+			published: '2026-12-04',
+			subject: 'math.AG',
+			division: 'math',
+			category: 'research',
+			ai_disclosure: 'none_found',
+		},
+		{
+			id: 'arxiv/2612.90007',
+			source: 'arxiv',
+			url: 'https://arxiv.org/abs/2612.90007',
+			title: 'Unchecked legacy paper',
+			authors: ['Frank Unchecked'],
+			published: '2026-12-03',
+			subject: 'math.AG',
+			division: 'math',
+			category: 'research',
 		},
 	];
 
@@ -288,6 +320,26 @@ describe('AI model search across all registries and indexed /models analytics in
 
 		const multi = await search(pg, 'is:multi-model');
 		assert.deepEqual(multi.results.map((r) => r.id), ['arxiv/2612.90001']);
+
+		// 3-state AI disclosure search filters
+		const declared = await search(pg, 'is:ai-declared');
+		assert.equal(declared.total, 4);
+		assert.ok(declared.results.every((r) => r.ai_disclosure === 'declared'));
+
+		const noAi = await search(pg, 'is:no-ai-declared');
+		assert.deepEqual(noAi.results.map((r) => r.id), ['arxiv/2612.90004']);
+		assert.equal(noAi.results[0].ai_disclosure, 'explicit_none');
+		assert.equal(recordAiDisclosure(noAi.results[0]), 'explicit_none');
+		assert.equal(hasAuthorRowAiBadge(noAi.results[0]), true);
+
+		const noneFound = await search(pg, 'is:no-ai-disclosure');
+		assert.deepEqual(noneFound.results.map((r) => r.id), ['arxiv/2612.90006']);
+		assert.equal(noneFound.results[0].ai_disclosure, 'none_found');
+		assert.equal(hasAuthorRowAiBadge(noneFound.results[0]), false);
+
+		const checked = await search(pg, 'is:ai-checked');
+		assert.equal(checked.total, 6);
+		assert.ok(!checked.results.some((r) => r.id === 'arxiv/2612.90007'));
 	});
 
 	test('adoption counts records, but model credit pools registrations and distinct citing works', async () => {
@@ -430,6 +482,12 @@ describe('AI model search across all registries and indexed /models analytics in
 			months: { '2026-12': 2 },
 			sources: { arxiv: 1, palomar: 1 },
 		});
+		assert.equal(stats.disclosure.checked, 6);
+		assert.equal(stats.disclosure.declared, 4);
+		assert.equal(stats.disclosure.explicitNone, 1);
+		assert.equal(stats.disclosure.noneFound, 1);
+		assert.equal(stats.disclosure.recentExplicitNone.length, 1);
+		assert.equal(stats.disclosure.recentExplicitNone[0].id, 'arxiv/2612.90004');
 		assert.equal(stats.coUsage.matrix.openai?.anthropic, 1);
 		assert.equal(stats.registries.length, 4);
 		assert.deepEqual(

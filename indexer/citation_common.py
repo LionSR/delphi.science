@@ -249,13 +249,13 @@ SKIP_README_HOSTS = (
 # ---- Shared regexes ----
 
 ARXIV_RE = re.compile(
-    r"\b(?:arXiv:\s*|arxiv\.org/(?:abs|pdf|html)/)((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?)\b",
+    r"\b(?:arXiv:?\s*|arxiv\.org/(?:abs|pdf|html)/)((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?)\b",
     re.I,
 )
 ARXIV_DOI_RE = re.compile(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
 ARXIV_URL_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s,;}\])>\"']+)", re.I)
-URL_RE = re.compile(r"https?://[^\s<>\"'}\])]+")
+URL_RE = re.compile(r"https?://[^\s<>\"'}\])\\]+")
 HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 AIXIV_ONLINE_RE = re.compile(r"\b(?:aixiv-online[:\s]+|aixiv\.online/(?:abs|pdf|api/v1/papers)/)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 PALOMAR_RE = re.compile(r"\b(PALOMAR-\d{4}-\d{2}-\d{2}-\d{6})\b")
@@ -431,8 +431,55 @@ def strip_ver(s: str) -> str:
     return re.sub(r"v\d+$", "", s.strip())
 
 
+_URL_RANGE_SPLIT_RE = re.compile(r"(?:--|–|—)(?=https?://)")
+_URL_LATEX_TAIL_RE = re.compile(r"(?:\\\\|\\(?:par|newline|linebreak|textbf|emph|textit|url|href)\b|\\).*$")
+_LATEX_ACCENT_BRACED_RE = re.compile(r"""\\(["'`^~=.Hvcu rk])\{([A-Za-z])\}""")
+_LATEX_ACCENT_BARE_RE = re.compile(r"""\\(["'`^~=])([A-Za-z])""")
+_LATEX_SPECIAL_LETTERS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\{\\([oOlL])\}"), r"\1"),
+    (re.compile(r"\\([oOlL])(?![A-Za-z])"), r"\1"),
+    (re.compile(r"\{\\(ae|AE|oe|OE|aa|AA|ss)\}"), r"\1"),
+    (re.compile(r"\\(ae|AE|oe|OE|aa|AA|ss)(?![A-Za-z])"), r"\1"),
+)
+# Standalone non-ASCII Latin letters that PDF extraction frequently splits with surrounding spaces
+# (e.g. "Alp ö ge", "Schr ö der", "Erd ős", "Slijep č evi ć"); excludes single-letter Romance words (à, é, ó, ...).
+_SPACED_DIACRITIC_RE = re.compile(
+    r"(?<=[A-Za-z])\s+([^\x00-\x7F]{1,2})\s+(?=[a-z])"
+)
+_TRAILING_DIACRITIC_RE = re.compile(
+    r"(?<=[A-Za-z]{2})\s+([^\x00-\x7F])(?=$|[^A-Za-z])"
+)
+_STANDALONE_ACCENT_WORDS = frozenset("àáâéèêíìóòôúùýÀÁÂÉÈÊÍÌÓÒÔÚÙÝ")
+
+
+def _is_latin_diacritic_fragment(frag: str) -> bool:
+    if len(frag) == 1 and frag in _STANDALONE_ACCENT_WORDS:
+        return False
+    return all(ord(ch) > 127 and unicodedata.name(ch, "").startswith("LATIN ") for ch in frag)
+
+
+def fold_latex_text(text: str | None) -> str:
+    """Decodes LaTeX diacritics (Alp\\"oge, Erd\\H{o}s), heals PDF-spaced accents (Alp ö ge), and folds to ASCII."""
+    s = text or ""
+    if not s:
+        return ""
+    if "\\" in s:
+        s = re.sub(r"""\{\\(["'`^~=.Hvcu rk])([A-Za-z])\}""", r"\2", s)
+        s = _LATEX_ACCENT_BRACED_RE.sub(r"\2", s)
+        s = _LATEX_ACCENT_BARE_RE.sub(r"\2", s)
+        for pat, repl in _LATEX_SPECIAL_LETTERS:
+            s = pat.sub(repl, s)
+    if any(ord(ch) > 127 for ch in s):
+        # Run twice for consecutive split diacritics such as "Slijep č evi ć".
+        for _ in range(2):
+            s = _SPACED_DIACRITIC_RE.sub(lambda m: m[1] if _is_latin_diacritic_fragment(m[1]) else m[0], s)
+        s = _TRAILING_DIACRITIC_RE.sub(lambda m: m[1] if _is_latin_diacritic_fragment(m[1]) else m[0], s)
+    return _fold_ascii(s)
+
+
 def norm_title(text: str | None) -> str:
-    t = re.sub(r"\\[a-zA-Z]+\{([^}]*)\}", r"\1", text or "")
+    t = fold_latex_text(text)
+    t = re.sub(r"\\[a-zA-Z]+\{([^}]*)\}", r"\1", t)
     t = re.sub(r"[^a-z0-9]+", " ", S.clean(t).lower())
     return re.sub(r"\s+", " ", t).strip()
 
@@ -445,9 +492,31 @@ def title_words(text: str | None) -> list[str]:
 def clean_url(u: str | None) -> str | None:
     if not u:
         return None
-    u = re.sub(r"\\(?:par|textbf|emph|textit|url)\b.*$", "", u.strip())
+    u = _URL_LATEX_TAIL_RE.sub("", u.strip())
+    u = _URL_RANGE_SPLIT_RE.split(u, maxsplit=1)[0]
     u = u.rstrip(".,;:)>]}")
     return u if u.startswith(("http://", "https://")) else None
+
+
+def extract_urls(text: str | None) -> list[str]:
+    """Extracts all deduplicated cleaned http(s) URLs from text, splitting glued URL ranges (url1--url2)."""
+    if not text:
+        return []
+    seen: set[str] = set()
+    out: list[str] = []
+    for raw_u in URL_RE.findall(text):
+        for part in _URL_RANGE_SPLIT_RE.split(raw_u):
+            u = clean_url(part)
+            if u and u not in seen:
+                seen.add(u)
+                out.append(u)
+    return out
+
+
+NON_REPO_GH_OWNERS = frozenset({
+    "topics", "orgs", "users", "settings", "features", "marketplace", "sponsors", "apps",
+    "codespaces", "user-attachments", "notifications", "pulls", "issues", "explore", "login", "signup",
+})
 
 
 def norm_gh_repo(url_or_slug: str | None) -> str | None:
@@ -464,7 +533,7 @@ def norm_gh_repo(url_or_slug: str | None) -> str | None:
     if slug.lower().endswith(".git"):
         slug = slug[:-4]
     owner, name = slug.split("/", 1)
-    if owner.lower() in ("topics", "orgs", "users", "settings", "features", "marketplace", "sponsors", "apps"):
+    if owner.lower() in NON_REPO_GH_OWNERS:
         return None
     return f"{owner}/{name}"
 
@@ -474,7 +543,11 @@ def github_repo(url: str | None) -> str | None:
     if not url:
         return None
     m = GH_REPO_RE.search(url)
-    return m[1].lower() if m else None
+    if not m:
+        return None
+    slug = m[1].lower()
+    owner = slug.split("/", 1)[0]
+    return None if owner in NON_REPO_GH_OWNERS else slug
 
 
 def is_lean_infra(owner_repo: str) -> bool:
@@ -624,7 +697,7 @@ def surnames(authors_str: str) -> set[str]:
         if not name or name.lower() in GENERIC_AUTHORS:
             continue
         last = name.split(",", 1)[0].strip() if "," in name else name.split()[-1]
-        last = re.sub(r"[^a-zA-Z-]", "", _fold_ascii(last)).lower()
+        last = re.sub(r"[^a-zA-Z-]", "", fold_latex_text(last)).lower()
         if len(last) >= 2 and last not in GENERIC_AUTHORS and last not in TWO_LETTER_NON_SURNAMES:
             out.add(last)
     return out
@@ -640,7 +713,7 @@ def full_names(authors_str: str) -> set[str]:
         if "," in name:
             last, first = [x.strip() for x in name.split(",", 1)]
             name = f"{first} {last}".strip()
-        norm = re.sub(r"[^a-z]+", " ", _fold_ascii(name).lower()).strip()
+        norm = re.sub(r"[^a-z]+", " ", fold_latex_text(name).lower()).strip()
         if len(norm.split()) >= 2 and norm not in GENERIC_AUTHORS:
             out.add(norm)
     return out
@@ -691,7 +764,7 @@ def canonical_target(
     if m := APP_RE.search(raw_text):
         return f"app/{m[1]}", f"https://agenticpapers.app/papers/{m[1]}/", norm_doi
 
-    urls = [u for u in (clean_url(url),) if u] or [u for u in (clean_url(x) for x in URL_RE.findall(raw_text)) if u]
+    urls = [u for u in (clean_url(url),) if u] or extract_urls(raw_text)
     for u in urls:
         try:
             src, key = S.detect(u)

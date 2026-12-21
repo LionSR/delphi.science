@@ -22,8 +22,9 @@ const PRIMARY_SOURCES = new Set([
 
 const VIEWS: { label: string; href: string; match?: string[] }[] = [
 	{ label: 'Citation network', href: '/activity' },
-	{ label: 'AI model analytics', href: '/models' },
-	{ label: 'AI-acknowledged', href: '/?q=is%3Aai-acknowledged', match: ['is:ai-acknowledged'] },
+	{ label: 'AI models', href: '/models' },
+	{ label: 'AI-acknowledged', href: '/?q=is%3Aai-acknowledged', match: ['is:ai-acknowledged', 'is:ai-declared'] },
+	{ label: 'No AI declared', href: '/?q=is%3Ano-ai-declared', match: ['is:no-ai-declared'] },
 	{ label: 'Multi-lab AI papers', href: '/?q=is%3Amulti-model', match: ['is:multi-model'] },
 	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
 	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
@@ -64,6 +65,8 @@ export function activeFilterLabel(q: string, subjects: SubjectItem[]): string {
 	}
 	const view = VIEWS.find((v) => v.match?.includes(low));
 	if (view) return view.label;
+	if (low === 'is:no-ai-disclosure') return 'Checked — no AI disclosure found';
+	if (low === 'is:ai-checked') return 'Checked for AI disclosure';
 	return '';
 }
 

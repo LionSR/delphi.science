@@ -32,7 +32,11 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	withdrawn: ['r.withdrawn', 'withdrawn at its source'],
 	'agent-ready': ['r.agent_ready', 'ships instructions for agents, on agenticpapers.app'],
 	'ai-generated': ["r.origin = 'ai-generated'", 'the source says AI made it'],
-	'ai-acknowledged': ['cardinality(r.ai_providers) > 0', 'acknowledges or declares an AI model'],
+	'ai-acknowledged': ["(r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0)", 'acknowledges or declares AI use'],
+	'ai-declared': ["(r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0)", 'discloses AI assistance or models'],
+	'no-ai-declared': ["r.ai_disclosure = 'explicit_none'", 'author explicitly declares no AI was used'],
+	'no-ai-disclosure': ["r.ai_disclosure = 'none_found'", 'full text checked, no AI disclosure found'],
+	'ai-checked': ["(r.ai_disclosure <> '' OR cardinality(r.ai_providers) > 0)", 'full text checked for AI disclosure'],
 	'multi-model': ['cardinality(r.ai_providers) >= 2', 'acknowledges two or more AI labs'],
 	app: ["r.source = 'app'", 'from agenticpapers.app'],
 	gone: ['r.gone', 'its source no longer serves it'],
@@ -86,12 +90,12 @@ export const SEARCH_PAGE = pageSize('Results', 100, 20);
 const IS: Record<string, string> = Object.fromEntries(Object.entries(IS_FLAGS).map(([k, [, meaning]]) => [k, meaning]));
 export const QUERY_FIELDS: Record<string, string> = {
 	'ti au abs all': 'title, author, abstract, or all text',
-	cat: 'subject/division (cat:math, cat:quant-ph) or quoted name',
-	'source category origin family id': 'exact values (source:openai-math)',
-	model: 'AI lab/version (model:openai, model:claude-opus-5.5, model:gpt-6)',
+	cat: 'subject/division (cat:math, cat:quant-ph)',
+	'source category origin family id': 'exact fields (source:arxiv)',
+	model: 'AI lab/version (model:openai, model:gpt-6)',
 	'cites cited_by': 'citations by id, source, or ai',
 	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
-	published: 'published:[2026-10-01 TO *], published:2026-09',
+	published: 'published:[2026-10-01 TO *]',
 };
 export const OPERATORS = 'AND, OR, ANDNOT, NOT, (), "phrases", word*; adjacent terms AND';
 const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(' ');
@@ -101,12 +105,15 @@ export const QUERY_HELP = `arXiv-style query. ${Object.entries(QUERY_FIELDS).map
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
 export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most cited in comments: how many people\'s comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance).';
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
-	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
+	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
 // The stored record plus its live counts, forum-solved problem status, and optional external scholarly citation summary.
 const SERVED = `(r.record - 'stars') || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
 	|| CASE WHEN r.stars > 0 THEN jsonb_build_object('stars', r.stars) ELSE '{}'::jsonb END
 	|| CASE WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_providers', to_jsonb(r.ai_providers)) ELSE '{}'::jsonb END
+	|| CASE WHEN r.ai_disclosure <> '' THEN jsonb_build_object('ai_disclosure', to_jsonb(r.ai_disclosure))
+	        WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_disclosure', to_jsonb('declared'::text))
+	        ELSE '{}'::jsonb END
 	|| CASE WHEN r.record ? 'problem' AND ${SOLVED_IN_FORUM} THEN jsonb_build_object('problem', r.record->'problem' || jsonb_build_object('status', 'solved')) ELSE '{}'::jsonb END
 	|| CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
 

@@ -1,4 +1,4 @@
-// /models: AI model & version usage visualizations and verified acknowledgement explorer across all Delphi.science registries.
+// /models: AI lab, model version, and tool usage across indexed sources.
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
 import { ModelLogoBadges, ProviderLogo } from '#app/ai-model-logos.tsx';
@@ -27,7 +27,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Params 
 	const filtered = Boolean(trend || (src && src !== 'all') || (div && div !== 'all'));
 	return pageMetadata({
 		title: 'AI models in research',
-		description: `Which AI labs, exact model versions, and coding harnesses research papers acknowledge across arXiv, Hexagon, Palomar, OpenAI Math, Anthropic Science, Cogentic, GitHub, Lean, and Zenodo on ${NAME}.`,
+		description: `AI labs, model versions, and coding tools mentioned in indexed papers and repositories on ${NAME}.`,
 		path: '/models',
 		noIndex: filtered,
 	});
@@ -46,6 +46,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 	const data = await publicModelAnalytics({ source: activeSource, division: activeDivision });
 	const {
 		totals,
+		disclosure,
 		providers,
 		monthly,
 		coUsage,
@@ -58,6 +59,11 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 		recentAcknowledgements,
 	} = data;
 
+	const states = [
+		{ id: 'declared', label: 'AI declared', query: 'is:ai-declared', n: disclosure.declared },
+		{ id: 'explicit-none', label: 'Explicitly no AI', query: 'is:no-ai-declared', n: disclosure.explicitNone },
+		{ id: 'none-found', label: 'No disclosure found', query: 'is:no-ai-disclosure', n: disclosure.noneFound },
+	];
 	const maxProvider = Math.max(1, ...providers.map((p) => p.total));
 	const stackedLabs = providers
 		.filter((p) => p.id !== 'other')
@@ -99,7 +105,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			/>
 
 			<h1>AI models in research</h1>
-			<p className="lead">Research records naming an AI model, provider or tool.</p>
+			<p className="lead">AI models and tools named in papers, repositories and formalizations.</p>
 			<nav aria-label="Model statistics" className="model-contents">
 				{totals.papers > 0 && (
 					<>
@@ -136,9 +142,9 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			</div>
 			<dl className="author-metrics citation-metrics" aria-label="AI model summary">
 				<div>
-					<dt>Records</dt>
+					<dt>AI declared</dt>
 					<dd>
-						<a href={searchHref('is:ai-acknowledged')}>{fmt(totals.papers)}</a>
+						<a href={searchHref('is:ai-declared')}>{fmt(disclosure.declared)}</a>
 					</dd>
 				</div>
 				<div>
@@ -157,17 +163,57 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 					</dd>
 				</div>
 				<div>
-					<dt>With a quote</dt>
+					<dt>With quotes</dt>
 					<dd>{fmt(totals.withQuote)}</dd>
 				</div>
 			</dl>
 
-			{totals.papers === 0 ? (
+			{disclosure.checked > 0 && (disclosure.explicitNone > 0 || disclosure.noneFound > 0) && (
+				<section className="disclosure-card" aria-label="AI disclosure coverage">
+					<div className="disclosure-card-head">
+						<span className="ai-ack-kicker">AI disclosures</span>
+						<a href={searchHref('is:ai-checked')} className="count">
+							{fmt(disclosure.checked)} checked records
+						</a>
+					</div>
+					<div className="disclosure-bar">
+						{states
+							.filter((state) => state.n > 0)
+							.map((state) => (
+								<a
+									key={state.id}
+									tabIndex={-1}
+									href={searchHref(state.query)}
+									title={state.label + ' · ' + fmt(state.n)}
+									aria-label={state.label}
+									className={'disclosure-seg disclosure-seg-' + state.id}
+									style={{ width: (100 * state.n) / disclosure.checked + '%' }}
+								/>
+							))}
+					</div>
+					<ul className="disclosure-legend">
+						{states.map((state) => (
+							<li key={state.id}>
+								<a href={searchHref(state.query)}>
+									<span className={'trend-swatch disclosure-seg-' + state.id} />
+									<span>{state.label}</span>
+									<strong>{fmt(state.n)}</strong>
+									<span className="n">{percent(state.n / disclosure.checked)}</span>
+								</a>
+							</li>
+						))}
+					</ul>
+				</section>
+			)}
+
+			{totals.papers === 0 && disclosure.checked === 0 && (
 				<div className="author-empty">
-					<h2>No AI-acknowledged records match this filter</h2>
-					<p>Try clearing the registry or field filter above.</p>
+					<h2>No matching records</h2>
+					<p>Clear the registry or field filter above to see all records.</p>
 				</div>
-			) : (
+			)}
+
+			{totals.papers > 0 && (
 				<>
 					<section className="record-section" id="versions" aria-labelledby="specific-models-heading">
 						<h2 id="specific-models-heading">Model versions</h2>
@@ -408,10 +454,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						<section className="record-section" aria-labelledby="recent-acks-heading">
 							<div className="author-section-heading">
 								<div>
-									<h2 id="recent-acks-heading">Recent extracted AI acknowledgements</h2>
-									<p className="count">
-										Verbatim excerpts from paper disclosure sections, deposit provenance, and repository documentation.
-									</p>
+									<h2 id="recent-acks-heading">Recent acknowledgements</h2>
+									<p className="count">Excerpts from paper disclosures, source metadata, and repository READMEs.</p>
 								</div>
 							</div>
 							<ol className="ack-feed">
@@ -422,13 +466,8 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 											<a className="title" href={recordPath(item.id)}>
 												{tex(item.title)}
 											</a>
-											{item.authors.length > 0 && <p className="authors">{item.authors.join(', ')}</p>}
-											<p className="meta">
-												<a className="tag" href={tag.href}>
-													{tag.name}
-												</a>
-												{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
-												{item.subject ? <code>{item.subject}</code> : null}
+											<p className="authors">
+												{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
 												<ModelLogoBadges
 													record={{
 														ai_providers: item.providers,
@@ -438,6 +477,13 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 													}}
 													showNames
 												/>
+											</p>
+											<p className="meta">
+												<a className="tag" href={tag.href}>
+													{tag.name}
+												</a>
+												{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
+												{item.subject ? <code>{item.subject}</code> : null}
 											</p>
 											{item.ack.quote && (
 												<blockquote className="ai-ack-quote">
@@ -453,10 +499,53 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				</>
 			)}
 
+			{/* 8. Recent Explicit "No AI Used" Declarations (rendered independently of positive-model counts) */}
+			{disclosure.recentExplicitNone.length > 0 && (
+				<section className="record-section" aria-labelledby="recent-no-ai-heading">
+					<div className="author-section-heading">
+						<div>
+							<h2 id="recent-no-ai-heading">Recent declarations of no AI use</h2>
+							<p className="count">Authors explicitly report that they did not use generative AI.</p>
+						</div>
+						<p className="count">
+							<a href={searchHref('is:no-ai-declared')}>Browse all {fmt(disclosure.explicitNone)}</a>
+						</p>
+					</div>
+					<ol className="ack-feed">
+						{disclosure.recentExplicitNone.map((item) => {
+							const tag = source(item.source);
+							return (
+								<li key={item.id} className="ack-feed-item">
+									<a className="title" href={recordPath(item.id)}>
+										{tex(item.title)}
+									</a>
+									<p className="authors">
+										{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
+										<ModelLogoBadges record={{ ai_disclosure: 'explicit_none', ai_acknowledgement: item.ack }} />
+									</p>
+									<p className="meta">
+										<a className="tag" href={tag.href}>
+											{tag.name}
+										</a>
+										{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
+										{item.subject ? <code>{item.subject}</code> : null}
+									</p>
+									{item.ack.quote && (
+										<blockquote className="ai-ack-quote">
+											<p>“{item.ack.quote}”</p>
+										</blockquote>
+									)}
+								</li>
+							);
+						})}
+					</ol>
+				</section>
+			)}
+
 			<p className="count author-method">
 				Delphi matches model names in source metadata, disclosure statements and project documentation to the <code>llm-zoo</code>{' '}
 				catalog. Each record counts once per model, even if it mentions the model several times. Separate registrations of the same work
-				count separately. Coverage varies across sources. Acknowledgements alone cannot measure how often researchers use AI.
+				count separately. A missing disclosure leaves AI use unknown. Coverage varies across sources.
 			</p>
 		</article>
 	);

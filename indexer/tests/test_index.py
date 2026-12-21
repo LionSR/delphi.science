@@ -81,6 +81,8 @@ class Detect(unittest.TestCase):
         "http://www.openproblemgarden.org/op/5_flow_conjecture": ("open-problem-garden", "5_flow_conjecture"),
         "https://blog.example.org/posts/open-chains/": ("web", "blog.example.org__posts-open-chains"),
         "https://www.alpo.ge/remark.pdf": ("web", "alpo.ge__remark"),
+        "https://github.com/codespaces/badge.svg": ("web", "github.com__codespaces-badge-svg"),
+        "https://github.com/user-attachments/assets/08c4438a": ("web", "github.com__user-attachments-assets-08c4438a"),
     }
 
     def test_known_sources(self) -> None:
@@ -1067,6 +1069,25 @@ class RecordShape(unittest.TestCase):
         if not built.exists():
             self.skipTest("no dist/index.json: python3 indexer/index.py build")
         self.check(json.loads(built.read_text())["items"])
+
+
+class RefreshKeepFields(unittest.TestCase):
+    def test_preserves_curated_github_coauthors_without_citation_cff(self) -> None:
+        existing = {"source": "github", "title": "ExoticFourSphere", "authors": ["Levent Alpöge", "Ciprian Manolescu"]}
+        fresh = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": False}
+        self.assertIn("authors", index._refresh_keep_fields(existing, fresh))
+
+        existing_full = {"source": "github", "title": "Tool", "authors": ["Ethan W. Sussman"]}
+        fresh_handle = {"source": "github", "title": "Tool", "authors": ["ethanwsussman"], "citation_cff": False}
+        self.assertIn("authors", index._refresh_keep_fields(existing_full, fresh_handle))
+
+        # Authoritative CITATION.cff updates remain allowed when the title did not diverge.
+        fresh_cff = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": True}
+        self.assertNotIn("authors", index._refresh_keep_fields(existing, fresh_cff))
+
+    def test_source_entry_omits_none_fields(self) -> None:
+        e = S.GitHub().entry("alice__demo", url="https://github.com/alice/demo", title="Demo", mission=None)
+        self.assertNotIn("mission", e)
 
 
 if __name__ == "__main__":

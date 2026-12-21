@@ -55,6 +55,10 @@ ANCILLARY_RE = re.compile(r"\bancillary\b|\banc/", re.I)
 SKIP_OWNERS = frozenset({"leanprover", "leanprover-community", "lean-forward", "lean-dojo"})
 # Statement-only catalogs: they formalize a paper's open problems, not its results.
 SKIP_REPOS = frozenset({"google-deepmind/formal-conjectures"})
+PAPER_SOURCES = (
+    "arxiv", "openai-math", "hexagon", "app",
+    "anthropic-science", "cogentic", "yang-mills-group", "web",
+)
 PLATFORM_LABELS = {
     "palomar": "Palomar",
     "github": "GitHub",
@@ -164,7 +168,8 @@ def fetch_arxiv_candidates(since: dt.date, until: dt.date, *, max_results: int =
         out.extend(page)
         start += len(page)
         time.sleep(3)
-    return out, True
+    # Hitting the max_results cap means older matches were never seen: report incomplete so nothing is pruned.
+    return out, start >= total
 
 
 def github_is_lean(repo: str) -> bool | None:
@@ -248,10 +253,10 @@ def db_evidence(c: Any, since: dt.date) -> list[dict[str, Any]]:
           CASE WHEN jsonb_typeof(p.record->'formalized_by') = 'array' THEN p.record->'formalized_by' ELSE '[]'::jsonb END
         ) b
         JOIN open_index.records comp ON comp.id = b->>'id'
-        WHERE p.source = 'arxiv' AND NOT p.gone AND p.published >= %s
+        WHERE p.source = ANY(%s) AND NOT p.gone AND (p.source <> 'arxiv' OR p.published >= %s)
           AND NOT comp.gone AND comp.source IN ('palomar', 'github', 'lean')
         """,
-        [since],
+        [list(PAPER_SOURCES), since],
     ).fetchall()
     for tid, cid, csrc, curl, crepo, cverified, ctitle, cforms, commit in rows:
         if not companion_formalizes_target(cforms, tid) or _repo_slug(crepo or curl).lower() in SKIP_REPOS:
@@ -272,22 +277,26 @@ def db_evidence(c: Any, since: dt.date) -> list[dict[str, Any]]:
                 "source_record_id": cid, "title": _clean(ctitle, 140), "evidence": "companion-record",
                 "lean_confirmed": True,
             })
-    # Lean repositories attached directly to formalized arXiv papers (`repo`, non-Prove2me `formalizations[]`).
+    # Lean repositories attached directly to formalized papers (`repo`, non-Prove2me `formalizations[]`).
     rows = c.execute(
         """
-        SELECT p.id, coalesce(p.record->>'repo', ''),
+        SELECT p.id, p.source, coalesce(p.url, ''), coalesce(p.record->>'repo', ''),
                CASE WHEN jsonb_typeof(p.record->'formalizations') = 'array' THEN p.record->'formalizations' ELSE '[]'::jsonb END
         FROM open_index.records p
-        WHERE p.source = 'arxiv' AND NOT p.gone AND p.formalized AND p.published >= %s
+        WHERE p.source = ANY(%s) AND NOT p.gone AND p.formalized AND (p.source <> 'arxiv' OR p.published >= %s)
         """,
-        [since],
+        [list(PAPER_SOURCES), since],
     ).fetchall()
-    for tid, repo, forms in rows:
+    for tid, psrc, purl, repo, forms in rows:
+        own_slug = _repo_slug(purl).lower()
         for url in [repo, *[str(u) for u in forms or []]]:
             if not url or "prove2.me/" in url or "palomar-registry.org" in url or not REPO_URL_RE.search(url):
                 continue
             m = REPO_URL_RE.search(url)
-            if m.group(2).lower() in SKIP_OWNERS or _repo_slug(url).lower() in SKIP_REPOS:
+            slug = _repo_slug(url).lower()
+            if m.group(2).lower() in SKIP_OWNERS or slug in SKIP_REPOS:
+                continue
+            if own_slug and slug == own_slug and psrc != "arxiv":
                 continue
             out.append({
                 "target_id": tid, "platform": m.group(1).lower().split(".", 1)[0], "repo": f"{m.group(2)}/{m.group(3)}",
@@ -377,7 +386,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
     target_ids = sorted({e["target_id"] for e in evidence})
     indexed = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s) AND NOT gone", [target_ids]).fetchall()}
     promoted = 0
-    missing = [t[6:] for t in target_ids if t not in indexed]
+    missing = [t[6:] for t in target_ids if t.startswith("arxiv/") and t not in indexed]
     if args.index_targets and missing:
         import external_citations as EXT
         import index as I
@@ -400,7 +409,25 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     gh_ids = sorted({f"github/{e['repo'].replace('/', '__')}" for e in evidence if e.get("platform") == "github" and e.get("repo")})
     record_ids = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s) AND NOT gone", [gh_ids]).fetchall()}
-    reports = [r for r in build_reports(evidence, record_ids) if r["target_id"] in indexed]
+    # Never emit an unverified `lean-links` fallback when a richer/curated formal row already exists
+    # for the same (target_id, source_record_id) pair (even if its artifact_url points at a specific theorem file).
+    existing_rich = {
+        (tid, srid)
+        for tid, srid in c.execute(
+            """
+            SELECT target_id, source_record_id
+            FROM open_index.reproductions
+            WHERE source_record_id IS NOT NULL
+              AND metrics->>'kind' = 'formal'
+              AND coalesce(metrics->>'sync', '') NOT IN ('', %s)
+            """,
+            [SYNC_TAG],
+        ).fetchall()
+    }
+    reports = [
+        r for r in build_reports(evidence, record_ids)
+        if r["target_id"] in indexed and (not r["source_record_id"] or (r["target_id"], r["source_record_id"]) not in existing_rich)
+    ]
     skipped = len({e["target_id"] for e in evidence} - indexed)
 
     synced = patched = pruned = 0
@@ -433,7 +460,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
             """
             SELECT rep.target_id, rep.artifact_url
             FROM open_index.reproductions rep JOIN open_index.records r ON r.id = rep.target_id
-            WHERE rep.metrics->>'sync' = %s AND r.published >= %s
+            WHERE rep.metrics->>'sync' = %s AND (r.source <> 'arxiv' OR r.published >= %s)
             """,
             [SYNC_TAG, since],
         ).fetchall()

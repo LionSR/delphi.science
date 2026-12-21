@@ -832,7 +832,8 @@ class TestZenodoCiters(unittest.TestCase):
             RC._patch_entry(fake_conn, "aixiv-online/2612.07844", {"merged_into": "hexagon/2612.01174"})
             m_save.assert_called_once()
             self.assertEqual(m_save.call_args.args[1]["merged_into"], "hexagon/2612.01174")
-        self.assertTrue({"ai_model_ids", "ai_providers", "ai_acknowledgement"}.issubset(RC._DERIVED_RECORD_FIELDS))
+        # AI model/disclosure fields are first-class Record & Entry schema fields and must not be stripped during consolidation.
+        self.assertTrue({"ai_model_ids", "ai_providers", "ai_acknowledgement", "ai_disclosure"}.isdisjoint(RC._DERIVED_RECORD_FIELDS))
 
     def test_upsert_record_accepts_connection_without_executemany(self) -> None:
         from unittest import mock

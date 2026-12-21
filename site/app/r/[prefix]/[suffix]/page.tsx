@@ -111,7 +111,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 			<header className="record-head">
 				<h1>{tex(r.title)}</h1>
 				{from && <p className="origin">Source: <a className="external" href={from.href} rel="external" title={from.href}>{from.label}</a></p>}
-				{Array.isArray(r.authors) && <RecordAuthors authors={r.authors} links={bylines.get(id)} />}
+				<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={bylines.get(id)} record={r} />
 				<p className="meta">
 					{/* The source tag filters the index; it is not a link to the paper. */}
 					<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
@@ -123,6 +123,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						repro={reproSummary}
 						reproHref="#reproductions"
 						challengedHref={links.length > 0 ? '#discussed' : undefined}
+						hideModels
 					/>
 					<span>{tally(Number(r.citations ?? 0) > 0 ? { ...r, citations: 0 } : r)}</span>
 					{reactions.filter(([k]) => k !== 'up' && k !== 'down').map(([k, n]) => <span key={k}>{k} {n}</span>)}

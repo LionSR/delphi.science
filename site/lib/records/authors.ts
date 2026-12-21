@@ -14,7 +14,7 @@ export function isAiResearchWork(source: string, origin = ''): boolean {
 
 export type AuthorKind = 'person' | 'organization' | 'software-agent';
 export type WorkAuthor = { key: string; name: string; kind: AuthorKind };
-export type RecordAuthorLink = WorkAuthor & { record_id: string; position: number };
+export type RecordAuthorLink = WorkAuthor & { record_id: string; position: number; has_profile?: boolean };
 
 /** Canonical keys of AI labs, systems, and autonomous math/science collectives treated as AI authors. */
 export const AI_AUTHOR_KEYS = [
@@ -73,6 +73,7 @@ export type AuthorWork = {
 	sameAs?: string[];
 	aiProviders?: string[];
 	aiModelIds?: string[];
+	aiDisclosure?: string;
 	citations: number;
 	citingSources: Record<string, number>;
 	yearly: Record<number, number>;
@@ -401,6 +402,7 @@ type AuthoredWorkRow = {
 	member_sources: string[] | null;
 	ai_providers: string[] | null;
 	ai_model_ids: string[] | null;
+	ai_disclosure: string | null;
 	author_name: string;
 	primary_authors: WorkAuthor[] | null;
 	work_authors: WorkAuthor[] | null;
@@ -483,7 +485,7 @@ export async function authorProfileWithSources(
 			   SELECT DISTINCT ON (wm.work_id)
 			          wm.work_id, mr.id, mr.title, mr.url, mr.source, mr.origin, mr.subject,
 			          mr.published, mr.record->'same_as' AS same_as,
-			          mr.ai_providers, mr.record->'ai_model_ids' AS ai_model_ids
+			          mr.ai_providers, mr.record->'ai_model_ids' AS ai_model_ids, mr.ai_disclosure
 			   FROM work_members wm
 			   JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
 			   ORDER BY wm.work_id, (mr.id = wm.work_id) DESC, mr.id
@@ -493,6 +495,7 @@ export async function authorProfileWithSources(
 			        p.same_as,
 			        p.ai_providers,
 			        p.ai_model_ids,
+			        p.ai_disclosure,
 			        wm.companion_ids,
 			        wm.is_ai_work,
 			        wm.is_ai_generated,
@@ -684,6 +687,7 @@ export async function authorProfileWithSources(
 		const sameAs = [...new Set(sameAsRaw)];
 		const aiProviders = Array.isArray(row.ai_providers) ? row.ai_providers.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
 		const aiModelIds = Array.isArray(row.ai_model_ids) ? row.ai_model_ids.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
+		const aiDisclosure = typeof row.ai_disclosure === 'string' && row.ai_disclosure ? row.ai_disclosure : (aiProviders.length ? 'declared' : '');
 		worksById.set(row.work_id, {
 			id: row.id,
 			title: row.title,
@@ -695,6 +699,7 @@ export async function authorProfileWithSources(
 			...(sameAs.length ? { sameAs } : {}),
 			...(aiProviders.length ? { aiProviders } : {}),
 			...(aiModelIds.length ? { aiModelIds } : {}),
+			...(aiDisclosure ? { aiDisclosure } : {}),
 			citations: 0,
 			citingSources: {},
 			yearly: {},
@@ -808,22 +813,47 @@ export async function authorCitationSources(d: Db): Promise<string[]> {
 	)).rows.map((row) => row.source);
 }
 
-/** Structured bylines for a batch of record ids, ordered as they appear on each work. */
+/** Structured bylines for a batch of record ids, ordered as they appear on each work, with live-profile availability. */
 export async function recordAuthorLinks(d: Db, recordIds: string[]): Promise<Map<string, RecordAuthorLink[]>> {
 	const out = new Map<string, RecordAuthorLink[]>();
 	if (!recordIds.length) return out;
 	const rows = (await d.query<RecordAuthorLink>(
-		`SELECT ra.record_id,
-		        coalesce(ca.key, a.key) AS key,
-		        ra.byline AS name,
-		        coalesce(ca.kind, a.kind) AS kind,
-		        ra.position
-		 FROM open_index.record_authors ra
-		 JOIN open_index.authors a ON a.id = ra.author_id
-		 LEFT JOIN open_index.authors ca ON ca.id = a.canonical_id
-		 WHERE ra.record_id = ANY($1)
-		 ORDER BY ra.record_id, ra.position`,
-		[recordIds],
+		`WITH bylines AS (
+		   SELECT ra.record_id,
+		          coalesce(ca.id, a.id) AS entity_id,
+		          coalesce(ca.key, a.key) AS key,
+		          ra.byline AS name,
+		          coalesce(ca.kind, a.kind) AS kind,
+		          ra.position
+		   FROM open_index.record_authors ra
+		   JOIN open_index.authors a ON a.id = ra.author_id
+		   LEFT JOIN open_index.authors ca ON ca.id = a.canonical_id
+		   WHERE ra.record_id = ANY($1)
+		 ),
+		 person_entities AS (
+		   SELECT DISTINCT entity_id FROM bylines WHERE kind = 'person'
+		 ),
+		 cited_persons AS (
+		   SELECT pe.entity_id
+		   FROM person_entities pe
+		   WHERE EXISTS (
+		     SELECT 1
+		     FROM open_index.authors ea
+		     JOIN open_index.record_authors ra2 ON ra2.author_id = ea.id
+		     JOIN open_index.records r2 ON r2.id = ra2.record_id AND NOT r2.gone
+		     LEFT JOIN open_index.work_records wr ON wr.record_id = r2.id
+		     JOIN open_index.work_citations wc ON wc.cited_work_id = coalesce(wr.work_id, r2.id)
+		     WHERE (ea.id = pe.entity_id OR ea.canonical_id = pe.entity_id)
+		       AND wc.eligible
+		       AND wc.citing_source = ANY($2)
+		   )
+		 )
+		 SELECT b.record_id, b.key, b.name, b.kind, b.position,
+		        (b.kind IN ('organization', 'software-agent') OR cp.entity_id IS NOT NULL) AS has_profile
+		 FROM bylines b
+		 LEFT JOIN cited_persons cp ON cp.entity_id = b.entity_id
+		 ORDER BY b.record_id, b.position`,
+		[recordIds, AI_CITATIONS_SOURCES],
 	)).rows;
 	for (const row of rows) {
 		const links = out.get(row.record_id) ?? [];

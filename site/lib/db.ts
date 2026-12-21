@@ -2,6 +2,8 @@
 // loaded with the last local build.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { attachDatabasePool } from '@vercel/functions/db-connections';
+import type { ISql, Sql } from 'postgres';
 
 /** Anything that runs a parameterized query: PGlite's db.query, or postgres.js via sql.unsafe. */
 export type Db = {
@@ -16,20 +18,20 @@ export const migrations = (dir: string) => readdirSync(dir).filter((f) => f.ends
 	.map((name) => ({ name, sql: readFileSync(join(dir, name), 'utf8') }));
 const BUILD = '../dist/index.json';
 
-/** Supavisor transaction mode deadlocks on postgres.js TCP pipelining (default max_pipeline: 100).
- *  In postgres.js (connection.js: sent.length < max_pipeline), 0 strictly disables pipelining (1 still sends 2 in flight). */
+// Every Vercel instance has its own pool. Leave room for other instances and overlapping deployments.
 export const postgresOptions = (env = process.env) => ({
 	prepare: false,
-	max: env.VERCEL ? 4 : 5,
-	max_pipeline: 0,
+	infer: true, // Preserve the parameter types used by postgres.js 3.
+	max: env.VERCEL ? 2 : 5,
+	max_pipeline: 1, // In postgres.js 4 this includes the active query. Supavisor needs one at a time.
 	connect_timeout: 10,
-	idle_timeout: 20,
+	idle_timeout: env.VERCEL ? 5 : 20,
 	max_lifetime: 60 * 10,
 });
 
-export function postgresDb(sql: import('postgres').Sql): Db {
+export function postgresDb(sql: Sql): Db {
 	const queryOn =
-		(conn: typeof sql): Db['query'] =>
+		(conn: ISql): Db['query'] =>
 		async (text, params = []) => ({ rows: (await conn.unsafe(text, params as never[])) as never[] });
 	return {
 		query: queryOn(sql),
@@ -41,8 +43,9 @@ export function postgresDb(sql: import('postgres').Sql): Db {
 async function open(): Promise<Db> {
 	if (process.env.DATABASE_URL) {
 		const { default: postgres } = await import('postgres');
-		// max_pipeline is supported at runtime by postgres.js (src/index.js) even though omitted from its .d.ts.
-		const sql = postgres(process.env.DATABASE_URL, postgresOptions() as Parameters<typeof postgres>[1]);
+		const sql = postgres(process.env.DATABASE_URL, postgresOptions());
+		// Let idle connections close before Vercel suspends the instance and freezes its timers.
+		if (process.env.VERCEL) attachDatabasePool(sql);
 		return postgresDb(sql);
 	}
 	if (process.env.NODE_ENV === 'production') {
@@ -57,6 +60,6 @@ async function open(): Promise<Db> {
 	return pg;
 }
 
-// One connection per server process, kept across hot reloads in development.
+// One pool per server process, kept across hot reloads in development.
 const cache = globalThis as { openIndexDb?: Promise<Db> };
 export const db = () => (cache.openIndexDb ??= open());

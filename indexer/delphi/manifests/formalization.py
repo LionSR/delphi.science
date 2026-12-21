@@ -124,18 +124,27 @@ def _parse_status_and_results(status: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _add_clean_str_or_list(val: Any, out: list[str], seen: set[str]) -> None:
+    items = val if isinstance(val, list) else ([val] if isinstance(val, str) else [])
+    for item in items:
+        ms = S.clean(str(item))
+        if ms and ms not in seen:
+            seen.add(ms)
+            out.append(ms)
+
+
 def _parse_automation_models(automation: dict[str, Any]) -> list[str]:
-    """Extracts deduplicated model names from `automation.methods[].models`."""
+    """Extracts deduplicated model/framework names from `automation.models`, `automation.framework`, and `automation.methods[]`."""
     models: list[str] = []
     seen_models: set[str] = set()
+    _add_clean_str_or_list(automation.get("models"), models, seen_models)
+    _add_clean_str_or_list(automation.get("framework"), models, seen_models)
     for meth in automation.get("methods") or []:
         if not isinstance(meth, dict):
             continue
-        for mod in meth.get("models") or []:
-            ms = S.clean(str(mod))
-            if ms and ms not in seen_models:
-                seen_models.add(ms)
-                models.append(ms)
+        _add_clean_str_or_list(meth.get("models"), models, seen_models)
+        for key in ("framework", "harness", "tool"):
+            _add_clean_str_or_list(meth.get(key), models, seen_models)
     return models
 
 
@@ -196,6 +205,8 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
     review_status, audit_url = _parse_review_meta(review, status, proj)
     status_info = _parse_status_and_results(status)
     models = _parse_automation_models(automation)
+    automation_method = S.clean(str(automation.get("method") or "")).lower()
+    automation_notes = S.clean(str(automation.get("notes") or ""))
     per_target = _parse_per_target_meta(doc.get("sources"), role)
 
     # Strictly verified only when: not statement-only, 0 sorries (repo-level or every main_result),
@@ -219,6 +230,8 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
         "has_comparator": status_info["has_comparator"],
         "main_results": status_info["main_results"],
         "review_status": review_status,
+        "automation_method": automation_method,
+        "automation_notes": automation_notes,
         "models": models,
         "audit_url": audit_url,
         "per_target": per_target,

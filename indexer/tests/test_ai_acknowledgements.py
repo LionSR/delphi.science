@@ -1063,9 +1063,14 @@ class TestGitHubAICoauthors(unittest.TestCase):
             "url": "https://github.com/example/proof",
             "repo": "https://github.com/example/proof",
         }
+        def fake_json(url: str, bucket: str, **_kwargs):
+            if bucket == "gh-contributors":
+                return contributors
+            return []
+
         with (
             mock.patch.object(AA_REG, "cached_github_texts", return_value=[]),
-            mock.patch.object(AA_REG.CC, "cached_json", return_value=contributors) as fetch,
+            mock.patch.object(AA_REG.CC, "cached_json", side_effect=fake_json) as fetch,
         ):
             res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=True)
 
@@ -1079,7 +1084,7 @@ class TestGitHubAICoauthors(unittest.TestCase):
         self.assertEqual(res["ai_acknowledgement"]["url"], "https://github.com/example/proof/graphs/contributors")
         self.assertIn("claude[bot] (Claude Code, 12 contributions)", res["ai_acknowledgement"]["quote"])
         self.assertNotIn("dependabot", res["ai_acknowledgement"]["quote"])
-        fetch.assert_called_once_with(
+        fetch.assert_any_call(
             "https://api.github.com/repos/example/proof/contributors?per_page=100",
             "gh-contributors",
             timeout=15,
@@ -1129,7 +1134,11 @@ class TestGitHubAICoauthors(unittest.TestCase):
                 "cached_github_texts",
                 return_value=[("# Proof\n\nBuilt with Claude Code.\n", readme_url)],
             ),
-            mock.patch.object(AA_REG.CC, "cached_json", return_value=contributors),
+            mock.patch.object(
+                AA_REG.CC,
+                "cached_json",
+                side_effect=lambda _u, bucket, **_kw: contributors if bucket == "gh-contributors" else [],
+            ),
         ):
             res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=True)
 
@@ -1179,6 +1188,165 @@ class TestGitHubAICoauthors(unittest.TestCase):
             res = AA.extract_disclosure_from_sections([("AI Disclosure", text)])
             self.assertIsNotNone(res, text)
             self.assertEqual(res["ai_disclosure"], "declared", text)
+
+
+class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
+    def test_extract_commit_message_ai_models_handles_footers_trailers_and_avoids_math_fp(self) -> None:
+        msg = "\n".join([
+            "feat(MeasureTheory): harmonic analysis and curvature model volumes (#64595)",
+            "",
+            "Roadmap: RealVariableHarmonicAnalysis",
+            "🤖 Generated with [Claude Code](https://claude.com/claude-code) and Codex",
+            "Co-authored-by: Bastiaan Braams <bjbraams@gmail.com>",
+            "Co-authored-by: Claude <claude.dupont@gmail.com>",
+            "Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>",
+        ])
+        mids = AA._extract_commit_message_ai_models(msg)
+        self.assertEqual(mids, ["codex", "claude-opus-4.6", "claude-code"])
+        self.assertNotIn("aristotle", mids)
+
+        # Bare mathematical body with no provenance trailer yields nothing.
+        plain_math = (
+            "feat(Harmonic): bound normal ball covers by curvature model volumes\n\n"
+            "Roadmap: RealVariableHarmonicAnalysis\n"
+            "Co-authored-by: Claude <claude.martin@university.edu>\n"
+        )
+        self.assertEqual(AA._extract_commit_message_ai_models(plain_math), [])
+
+        # Aristotle bot trailer and inline provenance sentence.
+        ar_msg = "Proved lemma\n\nCo-authored-by: aristotle-harmonic[bot] <123+aristotle-harmonic[bot]@users.noreply.github.com>"
+        self.assertEqual(AA._extract_commit_message_ai_models(ar_msg), ["aristotle"])
+
+        inline_msg = "Only Lean source changes are included. Prepared with Codex using the ChatGPT subscription."
+        self.assertEqual(AA._extract_commit_message_ai_models(inline_msg), ["chatgpt", "codex"])
+
+    def test_github_ai_commit_models_aggregates_tauceti_style_commits(self) -> None:
+        import delphi.ai_ack.registries as AA_REG
+
+        commits = [
+            {"commit": {"message": "feat: A\n\n🤖 Prepared with Claude Code"}},
+            {"commit": {"message": "feat: B\n\n🤖 Prepared with Claude Code"}},
+            {"commit": {"message": "feat: C\n\n🤖 Prepared with Antigravity"}},
+            {"commit": {"message": "feat: D\n\nCompleted by Gemini 4 Neon in TEHarness (discovered via ToolsEnabled HALO)"}},
+            {"commit": {"message": "feat: E\n\n🤖 Prepared with deepseek-v4.1-flash in Open Math OS"}},
+            {"commit": {"message": "feat: F\n\nPrepared with assistance from Claude, Codex, and Muse Spark."}},
+            {"commit": {"message": "chore: bump mathlib\n\nRoadmap: RealVariableHarmonicAnalysis"}},
+        ]
+        rec = {
+            "id": "github/TauCetiProject__TauCeti",
+            "source": "github",
+            "url": "https://github.com/TauCetiProject/TauCeti",
+            "repo": "https://github.com/TauCetiProject/TauCeti",
+        }
+        tau_yaml = (
+            "version: 'v0.2'\n"
+            "project:\n  name: Tau Ceti\n"
+            "automation:\n  method: autonomous\n  models: []\n"
+            "review:\n  status: agent-reviewed\n"
+        )
+        with (
+            mock.patch.object(
+                AA_REG,
+                "cached_github_texts",
+                return_value=[
+                    ("# Tau Ceti\n\nA Lean library downstream of Mathlib.\n", "https://raw.githubusercontent.com/TauCetiProject/TauCeti/main/README.md"),
+                    (tau_yaml, "https://raw.githubusercontent.com/TauCetiProject/TauCeti/main/formalization.yaml"),
+                ],
+            ),
+            mock.patch.object(
+                AA_REG.CC,
+                "cached_json",
+                side_effect=lambda _u, bucket, **_kw: commits if bucket == "gh-commits" else [],
+            ),
+        ):
+            res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=True)
+
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["openai", "anthropic", "google", "deepseek", "meta"])
+        for expected in ("claude-code", "codex", "antigravity", "gemini-4-neon", "deepseek", "muse-spark"):
+            self.assertIn(expected, res["ai_model_ids"])
+        self.assertEqual(res["ai_acknowledgement"]["source"], "github_commits")
+        self.assertEqual(res["ai_acknowledgement"]["url"], "https://github.com/TauCetiProject/TauCeti/commits")
+        self.assertIn("6 of 7", res["ai_acknowledgement"]["quote"])
+        self.assertIn("Claude Code (2)", res["ai_acknowledgement"]["quote"])
+
+    def test_formalization_yaml_v02_declares_autonomous_repo_even_offline(self) -> None:
+        import delphi.ai_ack.registries as AA_REG
+
+        tau_yaml = (
+            "version: 'v0.2'\n"
+            "project:\n  name: Tau Ceti\n"
+            "automation:\n"
+            "  method: autonomous\n"
+            "  models: []\n"
+            "  notes: Open multi-agent library.\n"
+            "review:\n  status: agent-reviewed\n"
+        )
+        rec = {
+            "id": "github/TauCetiProject__TauCeti",
+            "source": "github",
+            "url": "https://github.com/TauCetiProject/TauCeti",
+        }
+        with (
+            mock.patch.object(
+                AA_REG,
+                "cached_github_texts",
+                return_value=[
+                    ("# Tau Ceti\n\nA Lean library.\n", "https://raw.githubusercontent.com/TauCetiProject/TauCeti/main/README.md"),
+                    (tau_yaml, "https://raw.githubusercontent.com/TauCetiProject/TauCeti/main/formalization.yaml"),
+                ],
+            ),
+            mock.patch.object(AA_REG, "ai_cache", return_value=Path("/nonexistent-cache-for-test")),
+        ):
+            res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=False)
+
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["other"])
+        self.assertEqual(res["ai_acknowledgement"]["source"], "formalization_yaml")
+
+    def test_formalization_yaml_declared_models_and_offline_commit_cache(self) -> None:
+        import hashlib
+        import delphi.ai_ack.registries as AA_REG
+
+        yaml_text = (
+            "version: 'v0.2'\n"
+            "automation:\n"
+            "  method: ai-assisted\n"
+            "  models:\n"
+            "    - Claude Opus 4.6\n"
+            "  framework: Aristotle\n"
+        )
+        hit = AA._extract_formalization_yaml_ai(yaml_text, url="https://example.org/formalization.yaml")
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_providers"], ["anthropic", "harmonic"])
+        self.assertEqual(hit["ai_model_ids"], ["claude-opus-4.6", "aristotle"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_root = Path(tmp)
+            url = "https://api.github.com/repos/example/leanlib/commits?per_page=100"
+            key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
+            cache_dir = cache_root / "gh-commits"
+            cache_dir.mkdir(parents=True)
+            (cache_dir / key).write_text(
+                '[{"commit":{"message":"feat: prove theorem\\n\\n🤖 Prepared with Antigravity"}}]',
+                encoding="utf-8",
+            )
+            with (
+                mock.patch.object(AA_REG, "ai_cache", return_value=cache_root),
+                mock.patch.object(AA_REG.CC, "cached_json") as fetch,
+            ):
+                commit_hit = AA._github_ai_commit_models(["example/leanlib"], allow_network=False)
+
+        self.assertIsNotNone(commit_hit)
+        assert commit_hit is not None
+        self.assertEqual(commit_hit["ai_model_ids"], ["antigravity"])
+        self.assertIn("Antigravity (1)", commit_hit["ai_acknowledgement"]["quote"])
+        fetch.assert_not_called()
 
 
 if __name__ == "__main__":

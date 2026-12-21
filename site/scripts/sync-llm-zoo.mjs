@@ -522,8 +522,22 @@ const models = [...byId.values()].sort(
 		|| a.id.localeCompare(b.id),
 );
 
+// Non-AI software, CAS, theorem provers, compilers, and libraries excluded from AI model tagging (shared by Python & TypeScript).
+const NON_AI_TOOL_PATTERN =
+	'^(?:python(?:\\s*3(?:\\.\\d+)?)?|cpython|sympy|numpy|scipy|pandas|matplotlib|' +
+	'sagemath|sage|mathematica|magma|maple|matlab|pari/?gp|gap|macaulay2|singular|normaliz|' +
+	'flint|arb|python-flint|mpmath|gmp|gmpy2|cadical|kissat|pysat|drat-trim|lrat-check|' +
+	'z3(?:\\s+smt\\s+solver)?|nauty|bliss|highs|gfan|walnut|oscar\\.jl|rust|c\\+\\+|c|g\\+\\+|gcc|' +
+	'clang|apple\\s+clang|zig|julia|node\\.js|lean(?:\\s*4)?|mathlib4?|lake|nanoda(?:_bin)?|' +
+	'con-ron|lean4export|comparator|palomar\\s+comparator|hol\\s+light|isabelle|agda|coq|rocq|' +
+	'mace4|prover9|pdflatex|xelatex|lualatex|latexmk|tex\\s+live|microsoft\\s+word|ec2|' +
+	'google\\s+cloud\\s+vm|networkx|decimal|pandsysroots|pandroots|sl2reps|symtex|sage-flatsurf|' +
+	'cake_lpr|primesum|programming\\s+language|exact\\s+rational.*|computational.*|' +
+	'smt\\s+and\\s+horn.*|outward-rounded.*|pro|q)$';
+
 const out = {
 	generated_from: 'llm-zoo',
+	nonAiToolPattern: NON_AI_TOOL_PATTERN,
 	providers: PROVIDERS,
 	families: FAMILIES,
 	models,

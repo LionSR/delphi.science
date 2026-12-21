@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { AI_FAMILIES, AI_MODELS, resolveModelQuery } from '#lib/records/ai-models.ts';
+import { AI_FAMILIES, AI_MODELS, resolveModelQuery } from '#lib/records/ai-models-catalog.ts';
 
 /** Version/alias search box backed by the full llm-zoo catalog; resolves aliases like "Opus 5.5" or "Astra 6.3" across all registries. */
 export function ModelQuickSearch({ prefix = '' }: { prefix?: string }) {

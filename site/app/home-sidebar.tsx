@@ -5,13 +5,9 @@ import type { SourceHistory } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
 import { yearEnding } from './activity/months.ts';
 import { MonthBars } from './activity/month-bars.tsx';
-import {
-	providerInfo,
-	resolveModelQuery,
-	type ProviderCount,
-	type TopModelCount,
-} from '#lib/records/ai-models.ts';
-import { ProviderLogo } from './ai-model-logos.tsx';
+import type { ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
+import { providerInfo, resolveModelQuery } from '#lib/records/ai-models-catalog.ts';
+import { ProviderLogo } from './provider-logos.tsx';
 
 export type SubjectItem = { key: string; name: string; n: number };
 

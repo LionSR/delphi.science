@@ -1,4 +1,5 @@
-import { modelInfo, type ModelAnalytics } from '#lib/records/ai-models.ts';
+import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
+import { modelInfo } from '#lib/records/ai-models-catalog.ts';
 import { count, n } from '../activity/format.ts';
 import { UsageBars } from './usage-bars.tsx';
 import { monthLabel, yearEnding } from '../activity/months.ts';

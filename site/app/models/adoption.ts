@@ -1,5 +1,5 @@
-import type { ModelAnalytics } from '#lib/records/ai-models.ts';
-import { modelInfo, providerInfo } from '#lib/records/ai-models.ts';
+import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
+import { modelInfo, providerInfo } from '#lib/records/ai-models-catalog.ts';
 import { yearEnding } from '../activity/months.ts';
 
 export type AdoptionData = Pick<ModelAnalytics, 'monthly' | 'versionMonths'> & {

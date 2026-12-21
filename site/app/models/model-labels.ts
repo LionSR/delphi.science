@@ -1,4 +1,4 @@
-import { AI_MODELS, familyInfo, modelInfo, providerInfo } from '#lib/records/ai-models.ts';
+import { AI_MODELS, familyInfo, modelInfo, providerInfo } from '#lib/records/ai-models-catalog.ts';
 import type { ImpactLevel } from '#lib/records/model-impact.ts';
 
 const names: Record<string, string> = { 'gpt-oss': 'GPT-OSS', 'gemini-2': 'Gemini 2' };

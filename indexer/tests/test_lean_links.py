@@ -700,6 +700,148 @@ review:
             repos = GEN._formalization_yaml_repos(limit=10, stored={"github/AxiomMath__AlreadyStored"})
         self.assertEqual(repos, ["AxiomMath/LogNarayana"])
 
+    def test_github_cited_harvest_preserves_non_lean_repos(self) -> None:
+        from unittest import mock
+        import source_adapters.general as GEN
+
+        gh = GEN.GitHub()
+        repo_payload = {
+            "full_name": "lab/py-solver",
+            "name": "py-solver",
+            "html_url": "https://github.com/lab/py-solver",
+            "default_branch": "main",
+            "language": "Python",
+            "description": "Fast tensor-network solver for 2D Hamiltonians",
+            "topics": ["physics", "tensor-networks"],
+            "stargazers_count": 42,
+            "created_at": "2026-01-10T00:00:00Z",
+            "pushed_at": "2026-05-01T00:00:00Z",
+            "owner": {"login": "lab"},
+            "private": False,
+            "fork": False,
+        }
+
+        def fake_json(url: str, **_kw):
+            if url.endswith("/repos/lab/py-solver"):
+                return repo_payload
+            if url.endswith("/contents/"):
+                return [{"name": "pyproject.toml"}]
+            if "/users/" in url:
+                return {"name": "Lab"}
+            raise AssertionError(f"unexpected URL {url}")
+
+        with (
+            mock.patch.object(GEN, "_cited_github_repos", return_value=["lab/py-solver"]),
+            mock.patch.object(GEN.S, "get_json", side_effect=fake_json),
+        ):
+            entries = list(gh.harvest("cited:3", limit=5))
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["key"], "lab__py-solver")
+        self.assertFalse(entries[0]["formalized"])
+
+    def test_github_from_api_respects_yaml_exclusions_over_readme(self) -> None:
+        from unittest import mock
+        import source_adapters.general as GEN
+
+        gh = GEN.GitHub()
+        base_repo = {
+            "full_name": "lab/conjectures",
+            "name": "conjectures",
+            "html_url": "https://github.com/lab/conjectures",
+            "default_branch": "main",
+            "language": "Lean",
+            "description": "Open conjecture statements",
+            "topics": ["lean4"],
+            "stargazers_count": 10,
+            "created_at": "2026-01-10T00:00:00Z",
+            "pushed_at": "2026-05-01T00:00:00Z",
+            "owner": {"login": "lab"},
+        }
+        readme = "# Conjectures\n\nA Lean 4 formalization of arXiv:2610.06783.\n"
+        stmt_yaml = (
+            "repository:\n  role: conjecture-collection\n"
+            "sources:\n  - id: https://arxiv.org/abs/2610.06783\n    relationship: formalizes\n"
+        )
+        bg_yaml = (
+            "sources:\n  - id: https://arxiv.org/abs/2610.06783\n    relationship: background\n"
+        )
+
+        def run_case(files: list[str], texts: dict[str, str]) -> dict:
+            def fake_json(url: str, **_kw):
+                if url.endswith("/contents/"):
+                    return [{"name": n} for n in files]
+                if "/users/" in url:
+                    return {"name": "Lab"}
+                raise AssertionError(url)
+
+            def fake_text(url: str, **_kw):
+                for name, body in texts.items():
+                    if url.endswith("/" + name):
+                        return body
+                raise GEN.NotFound(url)
+
+            with (
+                mock.patch.object(GEN.S, "get_json", side_effect=fake_json),
+                mock.patch.object(GEN.S, "get_text", side_effect=fake_text),
+            ):
+                return gh.from_api(base_repo)
+
+        # Explicit statement-only or background-only YAML must NOT be overridden by README fallback.
+        e_stmt = run_case(["formalization.yaml", "README.md"], {"formalization.yaml": stmt_yaml, "README.md": readme})
+        self.assertNotIn("formalizes", e_stmt)
+        e_bg = run_case(["formalization.yaml", "README.md"], {"formalization.yaml": bg_yaml, "README.md": readme})
+        self.assertNotIn("formalizes", e_bg)
+        # Without formalization.yaml, README lead fallback still extracts the target.
+        e_no_yaml = run_case(["lakefile.toml", "README.md"], {"README.md": readme})
+        self.assertEqual([f["record"] for f in e_no_yaml["formalizes"]], ["arxiv/2610.06783"])
+
+    def test_fetch_formalization_yaml_falls_back_to_root_for_source_file_urls(self) -> None:
+        from unittest import mock
+
+        root_yaml = """
+sources:
+  - title: "Global Markov property"
+    id: "hexagon:2612.03328v1"
+    location: "Theorems 1-3"
+    file: "QICLean/ManyBody/GlobalMarkov.lean"
+    relationship: "formalizes"
+status:
+  sorry_count: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+  main_results:
+    - declaration: "GlobalMarkov.main"
+      comparator_config: "comparator.json"
+review:
+  status: "author-verified"
+"""
+        root_url = "https://raw.githubusercontent.com/LionSR/QICLean/main/formalization.yaml"
+        seen_urls: list[str] = []
+
+        def fake_cached_text(url: str, *_a, **_kw) -> str:
+            seen_urls.append(url)
+            return root_yaml if url == root_url else ""
+
+        file_url = "https://github.com/LionSR/QICLean/blob/main/QICLean/ManyBody/GlobalMarkov.lean"
+        with mock.patch.object(L.CC, "cached_text", side_effect=fake_cached_text):
+            # Sync pass 2 starts from the persisted source-file URL via record-link and must remain checked.
+            enriched = L.enrich_yaml_citation_evidence(
+                [{
+                    "target_id": "hexagon/2612.03328",
+                    "platform": "github",
+                    "repo": "LionSR/QICLean",
+                    "url": file_url,
+                    "key": "github:lionsr/qiclean",
+                    "evidence": "record-link",
+                }],
+                workers=1,
+            )
+        self.assertEqual(len(enriched), 1)
+        self.assertTrue(enriched[0].get("checked"))
+        self.assertEqual(enriched[0]["url"], file_url)
+        self.assertEqual(enriched[0]["location"], "Theorems 1-3")
+        self.assertIn(root_url, seen_urls)
+        self.assertIn("https://raw.githubusercontent.com/LionSR/QICLean/main/QICLean/ManyBody/formalization.yaml", seen_urls)
+
 
 if __name__ == "__main__":
     unittest.main()

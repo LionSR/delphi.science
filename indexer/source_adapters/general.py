@@ -311,13 +311,14 @@ class GitHub(Source):
                 fyaml_formalizes.append(item)
             fyaml_formalizes = fyaml_formalizes[:16]
         is_lean = bool(fyaml_txt) or bool(files & {"lakefile.toml", "lakefile.lean"}) or (d.get("language") or "").lower() == "lean"
+        has_fyaml = bool(fyaml_txt) or ("formalization.yaml" in files)
         spdx = ((d.get("license") or {}).get("spdx_id") or "").strip()
         if spdx == "NOASSERTION":
             spdx = ""
         topics = list(dict.fromkeys([*(d.get("topics") or []), *(cff.get("keywords") or [])]))[:12]
         summary = trim(d.get("description")) or cff.get("summary") or ""
         readme_txt = ""
-        if "README.md" in files and (not summary or (is_lean and not fyaml_formalizes)):
+        if "README.md" in files and (not summary or (is_lean and not has_fyaml)):
             try:
                 readme_txt = S.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/README.md")
                 if not summary:
@@ -325,7 +326,7 @@ class GitHub(Source):
                     summary = trim(markdown_text(para))
             except (NotFound, SourceError):
                 pass
-        if is_lean and not fyaml_formalizes and readme_txt:
+        if is_lean and not has_fyaml and readme_txt:
             import repo_parsers as RP
 
             for ref in RP.extract_readme_formalizes(readme_txt, is_lean_repo=True):
@@ -381,8 +382,6 @@ class GitHub(Source):
                     if d.get("private") or d.get("fork"):
                         continue
                     entry = self.from_api(d)
-                    if not entry.get("formalized"):
-                        continue
                     if CC.is_non_research_github_repo(
                         d.get("full_name") or repo,
                         title=str(entry.get("title") or ""),

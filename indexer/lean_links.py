@@ -240,13 +240,24 @@ def fetch_formalization_yaml(repo: str, evidence_url: str = "") -> str:
         if raw:
             urls.append(raw)
     elif repo:
+        bm = re.match(r"https?://github\.com/[^/]+/[^/]+/(?:tree|blob)/([^/]+)/", (evidence_url or "").strip())
+        branch_hint = bm.group(1) if bm else ""
+        branches = list(dict.fromkeys(([branch_hint] if branch_hint else []) + ["main", "master"]))
         subpath = _github_subpath(evidence_url)
         if subpath:
-            urls.append(f"https://raw.githubusercontent.com/{repo}/main/{subpath}/formalization.yaml")
-            urls.append(f"https://raw.githubusercontent.com/{repo}/master/{subpath}/formalization.yaml")
-        else:
-            urls.append(f"https://raw.githubusercontent.com/{repo}/main/formalization.yaml")
-            urls.append(f"https://raw.githubusercontent.com/{repo}/master/formalization.yaml")
+            sub_branches = [branch_hint] if branch_hint else ["main", "master"]
+            for br in sub_branches:
+                urls.append(f"https://raw.githubusercontent.com/{repo}/{br}/{subpath}/formalization.yaml")
+            top = subpath.split("/", 1)[0]
+            if top != subpath:
+                for br in sub_branches:
+                    urls.append(f"https://raw.githubusercontent.com/{repo}/{br}/{top}/formalization.yaml")
+        # Always retain repo-root and lean/ fallbacks so source-file URLs (e.g. /blob/main/Solution/Basic.lean)
+        # still resolve a root formalization.yaml idempotently on subsequent syncs.
+        for br in branches:
+            urls.append(f"https://raw.githubusercontent.com/{repo}/{br}/formalization.yaml")
+        urls.append(f"https://raw.githubusercontent.com/{repo}/{branches[0]}/lean/formalization.yaml")
+        if branches[0] != "main":
             urls.append(f"https://raw.githubusercontent.com/{repo}/main/lean/formalization.yaml")
     for u in dict.fromkeys(urls):
         txt = CC.cached_text(u, "lean-links-yaml", timeout=8)

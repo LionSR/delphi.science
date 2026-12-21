@@ -77,6 +77,25 @@ after(async () => {
 	await pg.close();
 });
 
+test('only an anonymous visit to bare Spaces can skip rendering the sign-in redirect', async () => {
+	const { NextRequest } = await import('next/server');
+	const { proxy } = await import('../../proxy.ts');
+	const url = 'https://example.org/ws';
+	const redirect = proxy(new NextRequest(url));
+	assert.equal(redirect.status, 307);
+	assert.equal(new URL(redirect.headers.get('location')!, url).searchParams.get('next'), '/ws');
+	assert.equal(await redirect.text(), '');
+	assert.match(redirect.headers.get('cache-control')!, /no-store/);
+	for (const request of [
+		new NextRequest(url, { headers: { cookie: 'oi_session=example' } }),
+		new NextRequest(url + '?title=Prefilled'),
+		new NextRequest(url, { method: 'POST' }),
+		new NextRequest(url, { headers: { rsc: '1' } }),
+	]) {
+		assert.equal(proxy(request).headers.get('location'), null);
+	}
+});
+
 describe('the life of a space, through the six verbs', () => {
 	let slug = '';
 	test('posting a title to ws opens a private space with its creator as the only member: a notebook', async () => {

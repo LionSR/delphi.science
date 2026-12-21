@@ -976,6 +976,75 @@ class TestRound3RecallAndBisection(unittest.TestCase):
         self.assertEqual(res["ai_acknowledgement"]["source"], "arxiv_pdf")
         mock_pdf.assert_called_once_with(b"%PDF-1.7 fake", is_ml_paper=False)
 
+    def test_coordinated_lab_names_require_usage_context(self) -> None:
+        for funding_text in (
+            "This work was supported by OpenAI and Anthropic.",
+            "We acknowledge financial support from OpenAI and Anthropic.",
+            "This project was funded by OpenAI and Google DeepMind.",
+        ):
+            res = AA.extract_disclosure_from_sections([("Acknowledgements", funding_text)])
+            self.assertEqual(res["ai_disclosure"], "none_found", msg=funding_text)
+            self.assertEqual(res["ai_providers"], [], msg=funding_text)
+
+        for usage_text in (
+            "We used models from OpenAI and Anthropic for editing this manuscript.",
+            "We used models from Anthropic and OpenAI to assist with writing.",
+            "We used OpenAI and Anthropic to assist with proofreading.",
+            "OpenAI and Anthropic models contributed to the mathematical arguments and Lean formalization.",
+            "Generative AI tools developed by OpenAI and Anthropic were used for manuscript preparation.",
+            "We acknowledge the use of OpenAI and Anthropic in preparing this manuscript.",
+        ):
+            res = AA.extract_disclosure_from_sections([("Acknowledgements", usage_text)])
+            self.assertEqual(res["ai_disclosure"], "declared", msg=usage_text)
+            self.assertEqual(res["ai_providers"], ["openai", "anthropic"], msg=usage_text)
+
+    def test_arxiv_comments_paginate_and_bisect(self) -> None:
+        import urllib.parse
+        import ai_ack.arxiv as AA_ARXIV
+
+        def _feed(total: int, entries: list[tuple[str, str]]) -> bytes:
+            body = "".join(
+                f"<entry><id>http://arxiv.org/abs/{aid}v1</id><arxiv:comment>{cmt}</arxiv:comment></entry>"
+                for aid, cmt in entries
+            )
+            return f"<feed><opensearch:totalResults>{total}</opensearch:totalResults>{body}</feed>".encode("utf-8")
+
+        calls: list[tuple[str, int]] = []
+
+        def fake_bytes(url: str, *args, **kwargs):
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            sq = qs["search_query"][0]
+            start = int(qs["start"][0])
+            calls.append((sq, start))
+            # Unbisected 4-day window exceeds cap (max_results=1 * max_pages=2 = 2) -> bisect
+            if "202610010000 TO 202610042359" in sq:
+                return _feed(5, [("2610.99999", "Claude")])
+            # First half has 2 hits -> paginates start=0 and start=1
+            if "202610010000 TO 202610022359" in sq:
+                if start == 0:
+                    return _feed(2, [("2610.00001", "Written with Claude")])
+                return _feed(2, [("2610.00002", "Edited with ChatGPT")])
+            # Second half has 1 hit -> single page
+            return _feed(1, [("2610.00003", "Assisted by Gemini")])
+
+        comments_out: dict[str, str] = {}
+        with (
+            mock.patch.object(AA_ARXIV, "ARXIV_COMMENT_POSITIVE_QUERIES", ("(co:Claude OR co:ChatGPT)",)),
+            mock.patch.object(AA.CC, "cached_bytes", side_effect=fake_bytes),
+        ):
+            found = AA.discover_arxiv_comment_candidates(
+                {"2610.00001", "2610.00002", "2610.00003"},
+                since="2026-10-01",
+                until="2026-10-05",
+                max_results=1,
+                max_pages=2,
+                mode="positive",
+                comments_out=comments_out,
+            )
+        self.assertEqual(sorted(found.keys()), ["2610.00001", "2610.00002", "2610.00003"])
+        self.assertEqual(comments_out["2610.00002"], "Edited with ChatGPT")
+        self.assertEqual(len(calls), 4)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -250,56 +250,96 @@ def discover_arxiv_comment_candidates(
     since: str = "2026-01-01",
     until: str = "",
     max_results: int = 200,
+    max_pages: int = 4,
     refresh: bool = False,
     mode: str = "all",
     comments_out: dict[str, str] | None = None,
 ) -> dict[str, set[str]]:
-    """Queries arXiv metadata Comments (co:) across all subjects (including pure math.*), date-windowed."""
+    """Queries arXiv metadata Comments (co:) across all subjects (including pure math.*), with pagination & bisection."""
     queries = _select_queries(mode, ARXIV_COMMENT_POSITIVE_QUERIES, ARXIV_COMMENT_NO_AI_QUERIES)
     windows = date_windows(since, until, chunk_days=124) if since else [("", "")]
     found: dict[str, set[str]] = {}
-    for w_start, w_end in windows:
+    page_size = max(1, max_results)
+    page_limit = max(1, max_pages)
+    cap = page_size * page_limit
+
+    def _fetch_page(qterm: str, date_filter: str, start: int) -> str | None:
+        url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode({
+            "search_query": f"{qterm}{date_filter}",
+            "start": start,
+            "max_results": page_size,
+            "sortBy": "submittedDate",
+            "sortOrder": "descending",
+        })
+        raw_xml = CC.cached_bytes(
+            url,
+            "arxiv-comments",
+            timeout=25,
+            retries=2,
+            refresh=refresh,
+            cache_root=ai_cache(),
+            user_agent=S.USER_AGENT,
+            delay=2.0,
+        )
+        return raw_xml.decode("utf-8", "replace") if raw_xml else None
+
+    def _consume_entries(xml: str) -> int:
+        count = 0
+        for entry_m in re.finditer(r"<entry>(.*?)</entry>", xml, re.S):
+            count += 1
+            entry_xml = entry_m.group(1)
+            id_m = re.search(r"<id>https?://arxiv\.org/abs/([^<]+)</id>", entry_xml)
+            if not id_m:
+                continue
+            aid = strip_ver(id_m.group(1))
+            if aid not in indexed_arxiv_ids:
+                continue
+            found.setdefault(aid, set()).add("arxiv_comment")
+            if comments_out is not None and aid not in comments_out:
+                cmt_m = re.search(r"<arxiv:comment[^>]*>(.*?)</arxiv:comment>", entry_xml, re.S)
+                if cmt_m:
+                    cmt_txt = S.clean(cmt_m.group(1))
+                    if cmt_txt:
+                        comments_out[aid] = cmt_txt
+        return count
+
+    def _query_window(qterm: str, w_start: str, w_end: str) -> None:
         date_filter = ""
         if w_start and w_end:
             s_tok = w_start.replace("-", "") + "0000"
             e_tok = (dt.date.fromisoformat(w_end) - dt.timedelta(days=1)).isoformat().replace("-", "") + "2359"
             date_filter = f" AND submittedDate:[{s_tok} TO {e_tok}]"
-        for qterm in queries:
-            url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode({
-                "search_query": f"{qterm}{date_filter}",
-                "start": 0,
-                "max_results": max_results,
-                "sortBy": "submittedDate",
-                "sortOrder": "descending",
-            })
-            raw_xml = CC.cached_bytes(
-                url,
-                "arxiv-comments",
-                timeout=25,
-                retries=2,
-                refresh=refresh,
-                cache_root=ai_cache(),
-                user_agent=S.USER_AGENT,
-                delay=2.0,
-            )
-            xml = raw_xml.decode("utf-8", "replace") if raw_xml else None
+
+        first_xml = _fetch_page(qterm, date_filter, 0)
+        if not first_xml:
+            return
+        tot_m = re.search(r"<opensearch:totalResults[^>]*>(\d+)</opensearch:totalResults>", first_xml, re.I)
+        total_results = int(tot_m.group(1)) if tot_m else 0
+        if w_start and w_end and total_results > cap:
+            d_start = dt.date.fromisoformat(w_start)
+            d_end = dt.date.fromisoformat(w_end)
+            if (d_end - d_start).days > 1:
+                mid = (d_start + dt.timedelta(days=(d_end - d_start).days // 2)).isoformat()
+                _query_window(qterm, w_start, mid)
+                _query_window(qterm, mid, w_end)
+                return
+
+        for page_idx in range(page_limit):
+            xml = first_xml if page_idx == 0 else _fetch_page(qterm, date_filter, page_idx * page_size)
             if not xml:
-                continue
-            for entry_m in re.finditer(r"<entry>(.*?)</entry>", xml, re.S):
-                entry_xml = entry_m.group(1)
-                id_m = re.search(r"<id>https?://arxiv\.org/abs/([^<]+)</id>", entry_xml)
-                if not id_m:
-                    continue
-                aid = strip_ver(id_m.group(1))
-                if aid not in indexed_arxiv_ids:
-                    continue
-                found.setdefault(aid, set()).add("arxiv_comment")
-                if comments_out is not None and aid not in comments_out:
-                    cmt_m = re.search(r"<arxiv:comment[^>]*>(.*?)</arxiv:comment>", entry_xml, re.S)
-                    if cmt_m:
-                        cmt_txt = S.clean(cmt_m.group(1))
-                        if cmt_txt:
-                            comments_out[aid] = cmt_txt
+                break
+            n_entries = _consume_entries(xml)
+            if n_entries == 0:
+                break
+            if total_results > 0:
+                if (page_idx + 1) * page_size >= total_results:
+                    break
+            elif n_entries < page_size:
+                break
+
+    for w_start, w_end in windows:
+        for qterm in queries:
+            _query_window(qterm, w_start, w_end)
     return found
 
 

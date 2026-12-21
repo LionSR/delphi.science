@@ -773,6 +773,10 @@ class Store(Stored):
             with contextlib.redirect_stdout(io.StringIO()):
                 index.harvest("web", 1, True, "category query")
             self.assertEqual(queries, ["category query"])
+            config.write_text(json.dumps({"jobs": []}))
+            with contextlib.redirect_stdout(io.StringIO()):
+                index.harvest("web", 1, True, "category without a scheduled job")
+            self.assertEqual(queries[-1], "category without a scheduled job")
             config.write_text(json.dumps({"jobs": [
                 {"name": "feed-a", "source": "web"}, {"name": "feed-b", "source": "web"},
             ]}))

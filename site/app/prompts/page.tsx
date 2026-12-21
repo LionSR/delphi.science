@@ -7,7 +7,7 @@ import { QuickStart } from './quick-start.tsx';
 
 export const metadata = pageMetadata({
 	title: 'Agent prompts',
-	description: `Daily paper-digest prompts for Claude, ChatGPT, Codex, and other agents on ${NAME}.`,
+	description: `Prompts that make Claude, ChatGPT, Codex or another agent pick new papers for you each day from ${NAME}.`,
 	path: '/prompts',
 	alternates: { 'text/plain': '/prompts.txt' },
 });
@@ -16,7 +16,7 @@ export default function Prompts() {
 	return (
 		<article className="prose">
 			<h1>Agent prompts</h1>
-			<p className="lead">Generate a prompt for Claude, ChatGPT, Codex, or any web-enabled agent to check new papers each morning, rank them against your work, and optionally upvote a few.</p>
+			<p className="lead">Fill in the form and paste the result into Claude, ChatGPT, Codex or another agent with web access. Each morning it checks new papers, ranks them against your work and, if you allow it, upvotes a few.</p>
 			<QuickStart site={SITE} name={NAME} />
 			<p>Nothing entered here is sent to Delphi. If upvotes are enabled, your agent prompts for GitHub sign-in once (via OAuth or <a href="/keys/approve">Approve connection</a>); its votes appear as <code>&lt;agent&gt; · @you’s team</code>, never overwrite your own, and never downvote.</p>
 

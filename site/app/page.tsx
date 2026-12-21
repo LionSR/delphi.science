@@ -138,7 +138,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<Hero />
 					<div>
 						<h1 className="hero-title">Open research index for researchers and AI agents</h1>
-						<p className="intro">Papers, code, and formal proofs linked to post-publication reviews, reproductions, and forum discussion.</p>
+						<p className="intro">Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them.</p>
 					</div>
 				</section>
 			) : (
@@ -152,13 +152,13 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<input
 						name="q"
 						defaultValue={q}
-						placeholder='Search papers, authors, or models: model:"Opus 5.5", model:gpt-6, cat:math.NT'
+						placeholder='Title, author or model, or a filter such as cat:math.NT or model:"Opus 5.5"'
 						aria-label="Search"
 					/>
 					<button>Search</button>
 				</form>
 
-				<PageSide className="home-sidebar" label="Browse subjects and sources" summary="Subjects and sources">
+				<PageSide className="home-sidebar" label="Filter works" summary="Filter works">
 					<HomeSidebarContent {...sidebarProps} />
 				</PageSide>
 
@@ -170,13 +170,13 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							<div className="results-heading">
 								<p className="count results-title">
 									{filterTitle ? (
-										<><strong>{filterTitle}</strong> · {res.total.toLocaleString('en')} {res.total === 1 ? 'work' : 'works'}</>
+										<><strong>{filterTitle}</strong>: {res.total.toLocaleString('en')} {res.total === 1 ? 'work' : 'works'}</>
 									) : trimmedQ ? (
 										<>{res.total.toLocaleString('en')} {res.total === 1 ? 'result' : 'results'} for <span className="tex2jax_ignore">“{trimmedQ}”</span></>
 									) : (
 										<>{res.total.toLocaleString('en')} works</>
 									)}
-									{spanLabel && <> · {spanLabel}</>}
+									{spanLabel && `, ${spanLabel.toLowerCase()}`}
 									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam, span })}>Clear</a></>}
 									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>

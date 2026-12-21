@@ -32,13 +32,13 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 			<h2 id="tools-heading">Harnesses <Define term="harness" /></h2>
 			<div className={styles.figure}>
 				<table className={styles.versions}>
-					<caption className="sr-only">Harnesses by listings, publication month, and AI h-index</caption>
+					<caption className="sr-only">Harnesses by number of listings, publication month and AI h-index</caption>
 					<thead>
 						<tr>
 							<th scope="col">Harness</th>
 							{last && (
 								<th className={styles.trend} scope="col">
-									12 months
+									By month
 								</th>
 							)}
 							<th scope="col" className={styles.usage} aria-label="Listings on a logarithmic scale">
@@ -52,14 +52,14 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 							</th>
 							<th scope="col">Listings</th>
 							<th scope="col" className={styles.toolDetails}>
-								Works
+								Distinct works
 							</th>
 							<th scope="col">
-								<i>h</i>
-								<span className="sr-only"> all AI citations</span>
+								<i>h</i> (all)
+								<span className="sr-only"> AI citations</span>
 							</th>
 							<th scope="col" className={styles.toolDetails}>
-								<i>h</i> independent
+								<i>h</i> (independent)
 							</th>
 						</tr>
 					</thead>
@@ -116,7 +116,7 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 						})}
 					</tbody>
 				</table>
-				<p className={styles.toolDetails}>The dots are on a logarithmic scale.</p>
+				<p className={styles.toolDetails}>Dots show listings on a logarithmic scale. A work can have several listings.</p>
 			</div>
 		</section>
 	);

@@ -41,12 +41,12 @@ export function CitationProposalForm({
 			<div className="profile-edit-grid">
 				{!fixedTargetId && (
 					<label>
-						Target paper ID
+						ID of the cited or reproduced work
 						<input name="cited_id" required defaultValue={defaultTarget} placeholder="e.g. arxiv/1707.05902" />
 					</label>
 				)}
 				<label>
-					Citing paper or repo ID
+					ID of the work that cites or reproduces it
 					<input name="citing_id" required defaultValue={defaultCiting} placeholder="e.g. github/owner__repo or app/APP-..." />
 				</label>
 				<label>
@@ -63,28 +63,28 @@ export function CitationProposalForm({
 					</select>
 				</label>
 				<label className="full">
-					Evidence URL (merged PR, committed file, or report on the citing repo)
+					Evidence: link to a merged pull request, committed file or report in the citing repository
 					<input name="evidence_url" type="url" defaultValue={defaultEvidence} placeholder="https://github.com/owner/repo/blob/main/lakefile.toml or /pull/123" />
 				</label>
 				<label>
-					Coverage
+					Parts reproduced
 					<input name="coverage" defaultValue={defaultCoverage} placeholder="Optional: e.g. Figs. 1–4, Table I" />
 				</label>
 				<label>
-					Compute
+					Hardware
 					<input name="compute" defaultValue={defaultCompute} placeholder="Optional: e.g. 1x A100, float64" />
 				</label>
 				<label>
-					Runtime
+					Run time
 					<input name="runtime" defaultValue={defaultRuntime} placeholder="Optional: e.g. 12m" />
 				</label>
 				<label className={fixedTargetId ? 'full' : undefined}>
-					Discrepancy or errata
+					Discrepancy or error found
 					<input name="discrepancy" defaultValue={defaultDiscrepancy} placeholder="Optional: sign error, missing factor, numerical mismatch" />
 				</label>
 				<label className="full">
-					Supporting note
-					<textarea name="note" rows={2} defaultValue={defaultNote} placeholder="Brief summary of the dependency, citation, or reproduction." />
+					Note
+					<textarea name="note" rows={2} defaultValue={defaultNote} placeholder="What was cited, used or reproduced." />
 				</label>
 			</div>
 			<button className="btn-primary">Submit for verification</button>

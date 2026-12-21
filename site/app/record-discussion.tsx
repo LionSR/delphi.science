@@ -122,7 +122,7 @@ export async function RecordComments({ id, back, owner, thread, fresh, names, ch
 			))}
 
 			<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
-				placeholder="Comment or review this work. Mention other papers or repos by ID (e.g. arxiv/2406.01234)." />
+				placeholder="Comment on or review this work. Mention other works by ID, such as arxiv/2406.01234." />
 		</section>
 	);
 }

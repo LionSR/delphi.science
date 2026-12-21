@@ -13,10 +13,10 @@ export function FeedTrend({ q, published }: { q: string; published: ActivitySeri
 		<a
 			className="feed-trend"
 			href={`/activity${query}#submissions`}
-			title="Source publication, registration, or repository creation dates over the last seven complete UTC days"
+			title="Works published or registered, and repositories created, in the last seven full days (UTC)"
 		>
 			<Sparkline weeks={row.weeks} />
-			{n(row.weeks.at(-1)!)} published in 7 days
+			{n(row.weeks.at(-1)!)} published in the last 7 days
 		</a>
 	);
 }

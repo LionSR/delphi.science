@@ -1,7 +1,7 @@
 import type { AuthorWorkScope } from '#lib/records/authors.ts';
 
 export const AUTHOR_WORK_SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, string> = {
-	'non-arxiv': 'Non-arXiv (AI and formal) works',
+	'non-arxiv': 'AI and formal works',
 	'ai-generated': 'AI-generated works',
 };
 

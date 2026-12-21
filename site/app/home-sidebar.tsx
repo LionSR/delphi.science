@@ -19,13 +19,13 @@ const VIEWS: { label: string; href: string; match?: string[] }[] = [
 	{ label: 'Papers', href: '/?q=is%3Apaper', match: ['is:paper'] },
 	{ label: 'Software', href: '/?q=category%3Alibrary', match: ['category:library'] },
 	{ label: 'Debated', href: '/?q=is%3Adebated', match: ['is:debated', 'is:challenged', 'is:disputed'] },
-	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
-	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
-	{ label: 'Experimental realizations', href: '/?q=is%3Aexperimental', match: ['is:experimental'] },
+	{ label: 'Reproduced', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
+	{ label: 'Lean formalization', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
+	{ label: 'Realized in an experiment', href: '/?q=is%3Aexperimental', match: ['is:experimental'] },
 	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
-	{ label: 'Multi-lab AI papers', href: '/?q=is%3Amulti-model', match: ['is:multi-model'] },
-	{ label: 'No AI declared', href: '/?q=is%3Ano-ai-declared', match: ['is:no-ai-declared'] },
-	{ label: 'AI declarations', href: '/?q=is%3Aai-declared', match: ['is:ai-declared', 'is:ai-acknowledged'] },
+	{ label: 'Names two or more AI providers', href: '/?q=is%3Amulti-model', match: ['is:multi-model'] },
+	{ label: 'States no AI use', href: '/?q=is%3Ano-ai-declared', match: ['is:no-ai-declared'] },
+	{ label: 'Declares AI use', href: '/?q=is%3Aai-declared', match: ['is:ai-declared', 'is:ai-acknowledged'] },
 ];
 
 /** Human-readable label for a single active sidebar filter, or empty string for bare/complex queries. */
@@ -43,17 +43,12 @@ export function activeFilterLabel(q: string, subjects: SubjectItem[]): string {
 	if (mod) {
 		const raw = mod[1] ?? mod[2];
 		const resolved = resolveModelQuery(raw);
-		if (resolved.kind === 'provider') return `${resolved.label} papers`;
-		if (resolved.kind === 'family') {
-			return resolved.label.toLowerCase().endsWith('family') ? `${resolved.label} papers` : `${resolved.label} family papers`;
-		}
-		if (resolved.kind === 'model') return `${resolved.label} papers`;
-		return `Model: ${raw}`;
+		return `Names ${resolved.kind === 'substring' ? raw : resolved.label}`;
 	}
 	const view = VIEWS.find((v) => v.match?.includes(low));
 	if (view) return view.label;
-	if (low === 'is:no-ai-disclosure') return 'Checked: no AI declaration found';
-	if (low === 'is:ai-checked') return 'Checked for AI declaration';
+	if (low === 'is:no-ai-disclosure') return 'No AI declaration found';
+	if (low === 'is:ai-checked') return 'Checked for an AI declaration';
 	return '';
 }
 
@@ -137,8 +132,8 @@ export function HomeSidebarContent({
 				</ul>
 			</section>
 
-			<section className="sidebar-section" aria-label="Views">
-				<h2 className="sidebar-heading">Views</h2>
+			<section className="sidebar-section" aria-label="Filters">
+				<h2 className="sidebar-heading">Filters</h2>
 				<ul className="sidebar-list">
 					{VIEWS.map((v) => (
 						<li key={v.label}>
@@ -168,7 +163,7 @@ export function HomeSidebarContent({
 				<section className="sidebar-section" aria-label="AI models">
 					<div className="sidebar-heading-row">
 						<h2 className="sidebar-heading">AI models</h2>
-						<a href="/models" className="sidebar-edit">Charts</a>
+						<a href="/models" className="sidebar-edit">All models</a>
 					</div>
 					<ul className="sidebar-list source-list">
 						{shownProviders.map((row) => {
@@ -195,7 +190,7 @@ export function HomeSidebarContent({
 					</ul>
 					{shownVersions.length > 0 && (
 						<details className="sidebar-more" open={versionActive}>
-							<summary>Top versions ({shownVersions.length})</summary>
+							<summary>Most named versions ({shownVersions.length})</summary>
 							<ul className="sidebar-list sidebar-models">
 								{shownVersions.map((m) => (
 									<li key={m.id}>
@@ -242,7 +237,7 @@ export function HomeSidebarContent({
 						</ul>
 					) : (
 						<p className="sidebar-empty">
-							<a href={`/${QUERIES_PATH}`}>Add saved queries</a> to pin filters here.
+							<a href={`/${QUERIES_PATH}`}>Add a saved query</a> to list it here.
 						</p>
 					)}
 					{savedQueryLines.length > 0 && (

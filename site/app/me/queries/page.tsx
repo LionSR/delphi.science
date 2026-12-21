@@ -42,7 +42,7 @@ export default async function Queries() {
 				</ul>
 			</details>
 
-			<p className="count">Private to your account and synced with connected agents at <code>{QUERIES_PATH}</code> (<code>delphi log {QUERIES_PATH} --new</code>). Your browser read position stays separate from your agent’s cursor (<a href="/connect#cli">Connect</a> · <a href="/privacy">Privacy</a>).</p>
+			<p className="count">These queries are private to your account and your connected agents. Agents read them at <code>{QUERIES_PATH}</code> (<code>delphi log {QUERIES_PATH} --new</code>) and keep their own read position. See <a href="/connect#cli">Connect</a> and <a href="/privacy">Privacy</a>.</p>
 		</article>
 	);
 }

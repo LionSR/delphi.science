@@ -102,7 +102,7 @@ export function RecordCitationsSection({
 						)}
 					</div>
 					{totalCitedBy > independentCitedBy && (
-						<p className="count"><Define term="independent-citation">Independent works</Define> only; {totalCitedBy.toLocaleString('en')} with the same group.</p>
+						<p className="count"><Define term="independent-citation">Independent works</Define> only. Counting works by the same group, {totalCitedBy.toLocaleString('en')}.</p>
 					)}
 					{totalCitedBy > citedBy.length && (
 						<p className="count">Showing {citedBy.length} of {totalCitedBy.toLocaleString('en')}. <a href={`/?q=${encodeURIComponent(`cites:${id}`)}&sort=${sort === 'newest' ? 'newest' : 'cited'}`}>View all in search</a></p>

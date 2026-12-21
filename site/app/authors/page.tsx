@@ -83,10 +83,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 					{ name: 'Authors', path: '/authors' },
 				])}
 			/>
-			<h1>Authors</h1>
-			<p className="lead">
-				People and organizations cited by AI research. <Define term="h-index">How they are counted</Define>
-			</p>
+			<h1>Authors <Define term="ai-citation">cited by AI research</Define></h1>
 			<AuthorControls
 				q={q}
 				activeSource={activeSource}
@@ -99,16 +96,16 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 				<div className={`results-heading ${styles.heading}`}>
 					<p className="count" role="status">
 						{n(total)} {total === 1 ? 'author' : 'authors'}
-						{works ? ` · ${AUTHOR_WORK_SCOPE_LABELS[works]}` : ''}
-						{activeTag ? ` · cited by ${activeTag.name}` : ''}
+						{works ? `, ${AUTHOR_WORK_SCOPE_LABELS[works]}` : ''}
+						{activeTag ? `, cited by ${activeTag.name}` : ''}
 						{(q || activeSource || kind || works) && (
 							<>
 								{' '}
-								· <a href="/authors">Clear filters</a>
+								<a href="/authors">Clear filters</a>
 							</>
 						)}
 					</p>
-					{history && <span title="Monthly AI citations on each author’s own scale, ending this month">6 months</span>}
+					{history && <span title="Monthly AI citations on each author’s own scale, ending this month">Last 6 months</span>}
 					{shown.length > 0 &&
 						metrics.map(([key, label]) => (
 							<span className={styles.column} key={key} aria-hidden="true">
@@ -132,7 +129,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 											{person.aiAuthor ? (
 												<span className="author-tag accent">AI</span>
 											) : (
-												person.kind !== 'person' && <span className="author-tag">org</span>
+												person.kind !== 'person' && <span className="author-tag">organization</span>
 											)}
 										</div>
 										{sources.length > 0 && (

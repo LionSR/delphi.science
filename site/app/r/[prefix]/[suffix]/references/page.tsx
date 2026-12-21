@@ -24,13 +24,13 @@ async function bibliography(ctx: Context) {
 export async function generateMetadata(ctx: Context): Promise<Metadata> {
 	const { record } = await bibliography(ctx);
 	if (!record) return {};
-	return { title: `References — ${record.title}`, robots: { index: false, follow: true } };
+	return { title: `References of ${record.title}`, robots: { index: false, follow: true } };
 }
 
 export default async function References(ctx: Context) {
 	const { id, status, record } = await bibliography(ctx);
 	if (!record) notFound();
-	const { entries: shown, page, pages, total, resolved, matching } = record;
+	const { entries: shown, page, pages, total, resolved } = record;
 	const back = recordPath(id);
 
 	return (
@@ -43,7 +43,6 @@ export default async function References(ctx: Context) {
 				<span aria-current="page">References</span>
 			</nav>
 			<h1>References</h1>
-			<p className="lead">Bibliography of <a href={back}>{tex(record.title)}</a>.</p>
 			<form method="get" className="author-publication-sort">
 				<label htmlFor="reference-status">Show</label>
 				<select id="reference-status" name="status" defaultValue={status}>
@@ -53,7 +52,6 @@ export default async function References(ctx: Context) {
 				</select>
 				<button>Apply</button>
 			</form>
-			{status && <p className="count" role="status">{matching.toLocaleString('en')} {matching === 1 ? 'entry' : 'entries'}</p>}
 			{shown.length ? (
 				<ol className="reference-list" start={(page - 1) * PAGE_SIZE + 1}>
 					{shown.map((entry, index) => {
@@ -75,11 +73,11 @@ export default async function References(ctx: Context) {
 						);
 					})}
 				</ol>
-			) : <p className="count">No bibliography entries match this filter.</p>}
+			) : <p className="count">No references match this filter.</p>}
 			<Pager page={page} pages={pages} path={`${back}/references`} params={{ status }} />
 			<p className="count">
 				<a href={`${back}.txt`} type="text/plain">
-					Plain-text record
+					This work as plain text
 				</a>
 			</p>
 		</article>

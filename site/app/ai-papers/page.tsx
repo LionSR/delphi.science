@@ -55,7 +55,8 @@ export default async function AiPapers() {
 						<ol>
 							{section.records.map((record) => {
 								return (
-									<li className="item" key={String(record.id)}>
+									<li className="item item-wide" key={String(record.id)}>
+										<div>
 										<a className="title" href={recordPath(record.id)}>{tex(record.title)}</a>
 										<RecordAuthors authors={Array.isArray(record.authors) ? record.authors : []} limit={6} record={record} />
 										<p className="meta">
@@ -63,6 +64,7 @@ export default async function AiPapers() {
 											{record.published ? <time dateTime={String(record.published)}>{date(record.published)}</time> : null}
 											<RecordBadges record={record} hideModels />
 										</p>
+										</div>
 										{record.summary ? <p className="excerpt">{excerpt(String(record.summary))}</p> : null}
 									</li>
 								);

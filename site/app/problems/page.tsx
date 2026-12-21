@@ -69,7 +69,8 @@ export default async function ProblemsPage() {
 									const prob = record.problem as { statement?: string } | undefined;
 									const body = prob?.statement || record.summary;
 									return (
-										<li className="item" key={String(record.id)}>
+										<li className="item item-wide" key={String(record.id)}>
+											<div>
 											<a className="title" href={recordPath(record.id)}>{tex(record.title)}</a>
 											<p className="meta">
 												<SourceLink record={record} />
@@ -77,6 +78,7 @@ export default async function ProblemsPage() {
 												{record.subject ? <span>{String(record.subject)}</span> : null}
 												<RecordBadges record={record} />
 											</p>
+											</div>
 											{body ? <p className="excerpt">{excerpt(String(body))}</p> : null}
 										</li>
 									);

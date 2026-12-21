@@ -6,7 +6,7 @@ import { QueryError } from '#lib/errors.ts';
 import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
 import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
 import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
-import { DIVISIONS } from '#lib/records/taxonomy.ts';
+import { } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, recordPath, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
@@ -23,6 +23,7 @@ import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
 import { SourceLink } from './source-link.tsx';
 import { PageSide } from './page-side.tsx';
+import { Icon } from './glyph.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
@@ -110,10 +111,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		publicRecordFilters(),
 		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
 	]);
-	const { sources, divisions, providers, topModels } = filters;
-	// The subjects the index really covers: a division with under 1% of the classified records is not offered as a filter.
-	const classified = divisions.reduce((n, r) => n + r.n, 0);
-	const subjects = divisions.filter((r) => r.n * 100 >= classified).flatMap((r) => DIVISIONS.filter((d) => d.key === r.division).map((d) => ({ ...d, n: r.n })));
+	const { sources, subjects, flags, providers, topModels } = filters;
 	const { res, error } = found;
 	const recordIds = res?.results.map((r) => String(r.id)) ?? [];
 	const [mine, cards] = await Promise.all([
@@ -129,7 +127,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const words = trimmedQ.split(/\s+/);
 	const anyWord = words.length > 1 && words.every((w) => /^[\p{L}\p{N}-]+$/u.test(w) && !/^(?:AND|OR|NOT|ANDNOT)$/.test(w)) ? words.join(' OR ') : '';
 	const spanLabel = span ? timeSpanLabel(span) : '';
-	const sidebarProps = { q, subjects, sources, until: filters.until, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
+	const sidebarProps = { q, subjects, flags, sources, until: filters.until, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
 
 	return (
 		<>
@@ -236,7 +234,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 											isMission={card?.isMission}
 											hideModels
 										/>
-										<span>{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
+										<span>{Number(r.discussed ?? 0) > 0 && <Icon name="response" />}{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
 									</p>
 								</li>
 							);

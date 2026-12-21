@@ -15,7 +15,9 @@ import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOpti
 import { feedCards } from './cards.ts';
 import { listMissions } from './missions.ts';
 import { problemsHub } from './problems.ts';
-import { divisionCounts, search, topMatches, type SearchOptions } from './query.ts';
+import { FILTER_GROUPS } from './filters.ts';
+import { subjectTree } from './subjects.ts';
+import { flagCounts, search, subjectCounts, topMatches, type SearchOptions } from './query.ts';
 
 const RECORDS = ['records'];
 const AUTHORS = ['records', 'authors'];
@@ -49,10 +51,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 // it is counted, inside the cache, and give the figures the same refresh interval as search.
 const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
 const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
-const publicFacets = cachedPublic('record-facets-v2', 300, RECORDS, async () => {
+const publicFacets = cachedPublic('record-facets-v3', 300, RECORDS, async () => {
 	const d = await db();
-	const [divisions, providers, topModels] = await Promise.all([divisionCounts(d), providerCounts(d), topModelCounts(d, 10)]);
-	return { divisions, providers, topModels };
+	const [subjects, flags, providers, topModels] = await Promise.all([
+		subjectCounts(d), flagCounts(d, FILTER_GROUPS.flatMap((g) => g.filters.map((f) => f.flag))), providerCounts(d), topModelCounts(d, 10),
+	]);
+	return { subjects: subjectTree(subjects), flags, providers, topModels };
 });
 
 export async function publicRecordFilters() {

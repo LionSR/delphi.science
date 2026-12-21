@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { after } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { db } from '#lib/db.ts';
@@ -5,7 +6,6 @@ import { citationNetwork, directCounts, sourceHistory, submissions } from './act
 import {
 	authorCitationSources,
 	authorDirectory,
-	authorProfile,
 	authorProfileWithSources,
 	recordAuthorLinks,
 	type AuthorDirectoryOptions,
@@ -101,22 +101,21 @@ export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
 	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? after : undefined);
 }
 
-const cachedAuthorProfile = cachedPublic(
-	'public-author-profile-v12', 300, AUTHORS,
-	async (key: string, source: string, works: AuthorWorkScope, release: string, family: string, field: string) =>
-		authorProfile(await db(), key, source, works, release, family, field),
+// The page and generateMetadata need the same graph. Share the in-flight read
+// as well as the persistent result used by subsequent visits and share images.
+const cachedAuthorProfileWithSources = cache(
+	cachedPublic(
+		'public-author-profile-sources-v15',
+		300,
+		AUTHORS,
+		async (key: string, source: string, works: AuthorWorkScope, release: string, family: string, field: string) =>
+			authorProfileWithSources(await db(), key, source, works, release, family, field),
+	),
 );
-export const publicAuthorProfile = (
-	key: string, source = '', works: AuthorWorkScope = '', release = '', family = '', field = '',
-) => cachedAuthorProfile(key, source, works, release, family, field);
+export const publicAuthorProfileWithSources = (key: string, source = '', works: AuthorWorkScope = '', release = '', family = '', field = '') =>
+	cachedAuthorProfileWithSources(key, source, works, release, family, field);
 
-const cachedAuthorProfileWithSources = cachedPublic(
-	'public-author-profile-sources-v14', 300, AUTHORS,
-	async (key: string, source: string, works: AuthorWorkScope, release: string, family: string, field: string) =>
-		authorProfileWithSources(await db(), key, source, works, release, family, field),
-);
-export const publicAuthorProfileWithSources = (
-	key: string, source = '', works: AuthorWorkScope = '', release = '', family = '', field = '',
-) => cachedAuthorProfileWithSources(key, source, works, release, family, field);
+export const publicAuthorProfile = async (...args: Parameters<typeof publicAuthorProfileWithSources>) =>
+	(await publicAuthorProfileWithSources(...args))?.profile ?? null;
 
 export const publicAuthorSources = cachedPublic('public-author-sources-v2', 300, AUTHORS, async () => authorCitationSources(await db()));

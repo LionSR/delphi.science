@@ -12,7 +12,6 @@ const PRIMARY_SOURCES = new Set([
 ]);
 
 const VIEWS: { label: string; href: string; match?: string[] }[] = [
-	{ label: 'AI & human–AI papers', href: '/ai-papers' },
 	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
 	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
 	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },

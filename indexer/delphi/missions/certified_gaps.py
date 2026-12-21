@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import citation_common as CC
+import delphi.core as CC
 from delphi.manifests.yaml_util import safe_yaml_dict
 from delphi.missions.manifest import _clean, _finalize_mission, _resolve_repo_url
 

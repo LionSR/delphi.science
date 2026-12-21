@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import citation_common as CC
+import delphi.core as CC
 from delphi.manifests.yaml_util import safe_yaml_dict
 
 VALID_MISSION_KINDS = frozenset({"reproduction", "certification", "formalization", "benchmark", "research"})

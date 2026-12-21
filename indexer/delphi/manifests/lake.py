@@ -7,7 +7,7 @@ import re
 import tomllib
 from typing import Any
 
-import citation_common as CC
+import delphi.core as CC
 
 _LAKEFILE_GIT_REQUIRE_RE = re.compile(
     r"""(?m)^\s*require\s+(?:"([^"]+)"|([A-Za-z0-9_.-]+))\s+from\s+git\s+"([^"]+)"(?:\s*@\s*"([^"]+)")?"""

@@ -6,8 +6,8 @@ import re
 import tomllib
 from typing import Any
 
-import citation_common as CC
-import sources as S
+import delphi.core as CC
+import delphi.sources as S
 from delphi.manifests.yaml_util import safe_yaml_dict
 
 _PYPROJECT_GH_URL_RE = re.compile(r"(?:git\+)?(https?://github\.com/[^\s;,\"']+)")

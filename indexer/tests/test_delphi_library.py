@@ -136,11 +136,19 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertGreater(len(reg.strategies), 5)
 
     def test_store_schema_and_taxonomy_alias_canonical_delphi_modules(self) -> None:
+        import citation_common
+        import delphi.citations.software as delphi_software
+        import delphi.common as delphi_common
         import delphi.core.schema as delphi_schema
         import delphi.core.taxonomy as delphi_taxonomy
         import delphi.db.store as delphi_store
+        import delphi.manifests as delphi_manifests
+        import delphi.missions as delphi_missions
         import delphi.sources as delphi_sources
+        import missions
+        import repo_parsers
         import schema
+        import software_citations
         import sources
         import store
         import taxonomy
@@ -149,6 +157,10 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIs(taxonomy, delphi_taxonomy)
         self.assertIs(store, delphi_store)
         self.assertIs(sources, delphi_sources)
+        self.assertIs(citation_common, delphi_common)
+        self.assertIs(repo_parsers, delphi_manifests)
+        self.assertIs(missions, delphi_missions)
+        self.assertIs(software_citations, delphi_software)
         self.assertEqual(delphi_sources.HERE, INDEXER)
         self.assertEqual(delphi_sources.ROOT, INDEXER.parent)
         self.assertEqual(delphi_sources.CACHE, INDEXER.parent / ".cache")
@@ -162,6 +174,9 @@ class TestDelphiLibrary(unittest.TestCase):
             "assert len(S.SOURCES) >= 20\n"
             "assert S.detect('https://arxiv.org/abs/2611.11049')[0].name == 'arxiv'\n"
             "assert S.detect('https://hexagonmath.org/abs/2612.01650')[0].name == 'hexagon'\n"
+            "import delphi.manifests as DM, delphi.missions as DMI\n"
+            "assert DM.parse_lakefile_toml('[[require]]\\nname = \"foo\"\\ngit = \"https://github.com/a/b\"\\n')[0]['name'] == 'foo'\n"
+            "assert callable(DMI.parse_mission_manifest)\n"
         )
         res = subprocess.run(
             [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(INDEXER)!r})\n{probe}"],

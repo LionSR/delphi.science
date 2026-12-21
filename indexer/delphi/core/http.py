@@ -45,7 +45,7 @@ HOST_DELAY = {"arxiv.org": 0.45, "api.openalex.org": 0.12}
 
 
 def _cc_facade() -> Any:
-    return sys.modules.get("citation_common")
+    return sys.modules.get("delphi.common") or sys.modules.get("citation_common")
 
 
 def _host_sem(url: str) -> threading.Semaphore:

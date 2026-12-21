@@ -5,14 +5,14 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Iterable
 
-from hygiene_passes.author_aliases import (
+from delphi.hygiene.author_aliases import (
     AuthorAliasEdge,
     _extract_distinctive_title_tokens,
     _name_tokens,
     _strip_particles,
     build_author_aliases,
 )
-from work_grouping.matching import record_gh_slug_and_owner
+from delphi.works.matching import record_gh_slug_and_owner
 
 AI_CITATIONS_SOURCES = [
     "openai-math", "hexagon", "palomar", "app", "cogentic",

@@ -7,7 +7,7 @@ from collections import defaultdict
 from typing import Any
 
 import citation_common as CC
-from work_grouping.matching import norm_title, person_author_match, record_gh_slug_and_owner
+from delphi.works.matching import norm_title, person_author_match, record_gh_slug_and_owner
 
 _OPENALEX_URL_RE = re.compile(r"^https?://openalex\.org/W", re.I)
 

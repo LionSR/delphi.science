@@ -7,6 +7,8 @@ Layered architecture:
   - `delphi.sources`   — source adapters (arXiv, GitHub, Zenodo, Hexagon, Palomar, aiXiv, physics/math catalogs).
   - `delphi.citations` — bibliographic extraction, in-memory resolution, repository dependent
     discovery, Zenodo citers, and citation-graph maintenance.
+  - `delphi.works`     — canonical multi-representation work grouping and equivalence edges.
+  - `delphi.hygiene`   — graph-wide citation/count drift repair and canonical author aliasing.
   - `delphi.index`     — DeepSeek classification, linked-response curation, problem/repo/paper
     consolidation, and static index build.
   - `delphi.ai_ack`    — llm-zoo AI model catalog and 3-state AI disclosure extraction.

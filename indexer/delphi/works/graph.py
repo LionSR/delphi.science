@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 import citation_common as CC
-from work_grouping.edges import (
+from delphi.works.edges import (
     PAPER_SOURCES,
     _detect_umbrellas_and_citations,
     _edges_companion_repos,
@@ -15,7 +15,7 @@ from work_grouping.edges import (
     _edges_lab_announcements,
     _normalize_live_records,
 )
-from work_grouping.matching import LinkEvidence, WorkGroup
+from delphi.works.matching import LinkEvidence, WorkGroup
 
 # Deterministic priority for choosing the canonical primary record_id (= work_id) of a work.
 WORK_PRIMARY_PRIORITY: dict[str, int] = {

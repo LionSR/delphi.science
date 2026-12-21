@@ -12,9 +12,9 @@ if str(INDEXER) not in sys.path:
 
 import citation_common as CC
 import hygiene as H
-from hygiene_passes import author_aliases as HAA
-from hygiene_passes import authors as HAU
-from hygiene_passes import citations as HCIT
+from delphi.hygiene import author_aliases as HAA
+from delphi.hygiene import authors as HAU
+from delphi.hygiene import citations as HCIT
 
 
 class HygieneTests(unittest.TestCase):

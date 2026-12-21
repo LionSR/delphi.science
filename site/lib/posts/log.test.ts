@@ -79,6 +79,26 @@ describe('the log query', () => {
 		assert.deepEqual((await log(db, null, {}, { limit: 3 })).entries.map((e) => e.path), [paths.elsewhere, paths.own, paths.remark]);
 	});
 
+	test('a filtered page merges records, mentions and replies in cursor order', async () => {
+		const q = 'cat:math.NT OR (cat:quant-ph NOT kind:comment)';
+		const latest = await log(db, null, {}, { q, limit: 3 });
+		assert.deepEqual(
+			latest.entries.map((e) => e.path),
+			[paths.answer, paths.question, paths.review],
+		);
+		const older = await log(db, null, {}, { q, before: latest.entries.at(-1)!.seq, limit: 3 });
+		assert.deepEqual(
+			older.entries.map((e) => e.path),
+			[NT.id, QP.id],
+		);
+		const next = await log(db, null, {}, { any: ['cat:math.NT', 'cat:quant-ph'], q: 'NOT kind:comment', since: older.since, limit: 2 });
+		assert.deepEqual(
+			next.entries.map((e) => e.path),
+			[paths.review, paths.question],
+		);
+		assert.equal(next.since, latest.entries[1].seq);
+	});
+
 	test('section is a boolean predicate on public topics and composes with other log terms', async () => {
 		const methods = ['question', 'answer', 'remark', 'own'];
 		assert.deepEqual(await found('section:methods'), methods);

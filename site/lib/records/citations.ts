@@ -405,24 +405,32 @@ export async function citationsWithHistory(
 			        p.proposed_by, p.agent, p.status, p.verification, p.created_at
 			 FROM open_index.citation_proposals p
 			 LEFT JOIN open_index.records r ON r.id = p.citing_id
-			 WHERE p.cited_id = $1 AND p.status = 'pending'
+			 WHERE p.cited_id IN (SELECT open_index.work_member_ids($1)) AND p.status = 'pending'
 			 ORDER BY p.created_at DESC
 			 LIMIT 20`,
 			[id],
 		),
 		db.query<RawReproduction>(
-			`SELECT rep.id, rep.target_id, rep.source_record_id, sr.title AS source_title,
-			        rep.library_id, lr.title AS library_title, rep.artifact_url, rep.coverage,
-			        rep.outcome, rep.discrepancy, rep.compute, rep.runtime, rep.metrics,
-			        rep.source_kind, rep.submitted_by, rep.agent, rep.verified, rep.updated_at
-			 FROM open_index.reproductions rep
-			 LEFT JOIN open_index.records sr ON sr.id = rep.source_record_id
-			 LEFT JOIN open_index.records lr ON lr.id = rep.library_id
-			 WHERE rep.target_id = $1
-			 ORDER BY rep.verified DESC,
-			          CASE rep.outcome WHEN 'reproduced' THEN 0 WHEN 'discrepancy' THEN 1 WHEN 'partial' THEN 2 ELSE 3 END,
-			          (rep.compute <> '' OR rep.runtime <> '') DESC,
-			          rep.updated_at DESC
+			`SELECT id, target_id, source_record_id, source_title, library_id, library_title,
+			        artifact_url, coverage, outcome, discrepancy, compute, runtime, metrics,
+			        source_kind, submitted_by, agent, verified, updated_at
+			 FROM (
+			   SELECT DISTINCT ON (coalesce(rep.source_record_id, ''), rep.artifact_url)
+			          rep.id, rep.target_id, rep.source_record_id, sr.title AS source_title,
+			          rep.library_id, lr.title AS library_title, rep.artifact_url, rep.coverage,
+			          rep.outcome, rep.discrepancy, rep.compute, rep.runtime, rep.metrics,
+			          rep.source_kind, rep.submitted_by, rep.agent, rep.verified, rep.updated_at
+			   FROM open_index.reproductions rep
+			   LEFT JOIN open_index.records sr ON sr.id = rep.source_record_id
+			   LEFT JOIN open_index.records lr ON lr.id = rep.library_id
+			   WHERE rep.target_id IN (SELECT open_index.work_member_ids($1))
+			   ORDER BY coalesce(rep.source_record_id, ''), rep.artifact_url,
+			            (rep.target_id = $1) DESC, rep.verified DESC, rep.updated_at DESC
+			 ) dedup
+			 ORDER BY verified DESC,
+			          CASE outcome WHEN 'reproduced' THEN 0 WHEN 'discrepancy' THEN 1 WHEN 'partial' THEN 2 ELSE 3 END,
+			          (compute <> '' OR runtime <> '') DESC,
+			          updated_at DESC
 			 LIMIT 30`,
 			[id],
 		),

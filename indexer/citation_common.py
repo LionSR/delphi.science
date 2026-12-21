@@ -988,10 +988,13 @@ _CIT_CONFLICT_SQL = {
 
 
 def _normalize_citation_row(row: dict[str, Any]) -> dict[str, Any]:
+    citing_key = str(row["citing_key"] or "").strip()
+    if re.match(r"^https?://openalex\.org/W\d+", citing_key, re.I):
+        citing_key = f"openalex/{oa_short(citing_key)}"
     return {
-        "citing_key": row["citing_key"],
+        "citing_key": citing_key,
         "citing_id": row.get("citing_id"),
-        "citing_source": row.get("citing_source") or row["citing_key"].split("/", 1)[0],
+        "citing_source": row.get("citing_source") or citing_key.split("/", 1)[0],
         "cited_id": row["cited_id"],
         "relation": row.get("relation") or "cites",
         "same_group": bool(row.get("same_group", False)),

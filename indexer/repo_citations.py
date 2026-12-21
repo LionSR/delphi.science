@@ -1565,6 +1565,8 @@ def _migrate_record_edges(conn: Any, src_id: str, dst_id: str, dst_source: str) 
 
 _DERIVED_RECORD_FIELDS = frozenset({
     "score", "reactions", "comments", "reviews", "citations", "mentions", "discussed", "disputed", "external_citations",
+    # Legacy deprecated record fields from earlier builds that are no longer in the Record schema.
+    "ai_model_ids", "ai_providers", "ai_acknowledgement",
 })
 
 

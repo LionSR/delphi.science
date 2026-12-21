@@ -91,7 +91,9 @@ jobs:
           python3 indexer/arxiv_citations.py discover --days 14 --workers 6
           python3 indexer/citations.py index-citing-arxiv --limit 50
           python3 indexer/citations.py index-cited-ai --min-citations 2 --limit 50
+          python3 indexer/hygiene.py --apply --phase citations
           python3 indexer/works.py --apply
+          python3 indexer/hygiene.py --apply --phase counts,authors
 
       - name: Report attempted classification failure
         if: steps.label.outcome == 'failure'

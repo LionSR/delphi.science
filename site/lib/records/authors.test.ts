@@ -59,21 +59,67 @@ describe('author citation profiles', () => {
 	});
 
 	test('normalizes person names and classifies entities in SQL', async () => {
-		assert.deepEqual(parseAuthorNames('Lovelace, Ada; Alan Turing'), ['Ada Lovelace', 'Alan Turing']);
+		assert.deepEqual(parseAuthorNames('Lovelace, Ada; Alan Turing; Michael Reale, Ph.D.; John Smith, Jr.'), [
+			'Ada Lovelace', 'Alan Turing', 'Michael Reale', 'John Smith Jr.',
+		]);
 		assert.equal(authorKey('José Álvarez'), 'jose-alvarez');
-		const rows = (await db.query<{ name: string; key: string; kind: string }>(
-			`SELECT name, open_index.author_key(name) AS key, open_index.author_kind(name) AS kind
-			 FROM (VALUES ('Lovelace, Ada'), ('A.-A. Le Blanc'), ('José Álvarez'), ('OpenAI'),
-			              ('Example Collaboration'), ('The Formal Conjectures Authors'), ('Anonymous')) AS x(name)`,
+		const rows = (await db.query<{ name: string; clean: string; key: string; kind: string }>(
+			`SELECT name, open_index.normalize_author_name(name) AS clean,
+			        open_index.author_key(name) AS key, open_index.author_kind(name) AS kind
+			 FROM (VALUES
+			   ('Lovelace, Ada'),
+			   ('A.-A. Le Blanc'),
+			   ('José Álvarez'),
+			   ('Michael Reale, Ph.D.'),
+			   ('John Smith, Jr.'),
+			   ('Daniel Spector (NTNU, Taipei)'),
+			   ('with AI assistance Kevin Buehler (GitHub: Kbuehler17)'),
+			   ('Eonwoo Yoo (yooeonwoo)'),
+			   ('Qiyuan (Alex) Gu'),
+			   ('László Székelyhidi,'),
+			   ('Dr. András Pongrácz'),
+			   ('Jarosław Buczy{ń}ski'),
+			   ('Andrew Granville with Claude'),
+			   ('Jonathan 𝑓(n) Reed'),
+			   ('Codex (OpenAI)'),
+			   ('OpenAI Codex'),
+			   ('Claude'),
+			   ('Claude Duhr'),
+			   ('Jiangdong Ai'),
+			   ('leanprover-community'),
+			   ('Nous Research'),
+			   ('OpenAI'),
+			   ('Example Collaboration'),
+			   ('The Formal Conjectures Authors'),
+			   ('Anonymous')
+			 ) AS x(name)`,
 		)).rows;
 		assert.deepEqual(rows, [
-			{ name: 'Lovelace, Ada', key: 'ada-lovelace', kind: 'person' },
-			{ name: 'A.-A. Le Blanc', key: 'a-a-le-blanc', kind: 'person' },
-			{ name: 'José Álvarez', key: 'jose-alvarez', kind: 'person' },
-			{ name: 'OpenAI', key: 'openai', kind: 'organization' },
-			{ name: 'Example Collaboration', key: 'example-collaboration', kind: 'organization' },
-			{ name: 'The Formal Conjectures Authors', key: 'the-formal-conjectures-authors', kind: 'organization' },
-			{ name: 'Anonymous', key: 'anonymous', kind: 'unknown' },
+			{ name: 'Lovelace, Ada', clean: 'Ada Lovelace', key: 'ada-lovelace', kind: 'person' },
+			{ name: 'A.-A. Le Blanc', clean: 'A.-A. Le Blanc', key: 'a-a-le-blanc', kind: 'person' },
+			{ name: 'José Álvarez', clean: 'José Álvarez', key: 'jose-alvarez', kind: 'person' },
+			{ name: 'Michael Reale, Ph.D.', clean: 'Michael Reale', key: 'michael-reale', kind: 'person' },
+			{ name: 'John Smith, Jr.', clean: 'John Smith Jr.', key: 'john-smith-jr', kind: 'person' },
+			{ name: 'Daniel Spector (NTNU, Taipei)', clean: 'Daniel Spector', key: 'daniel-spector', kind: 'person' },
+			{ name: 'with AI assistance Kevin Buehler (GitHub: Kbuehler17)', clean: 'Kevin Buehler', key: 'kevin-buehler', kind: 'person' },
+			{ name: 'Eonwoo Yoo (yooeonwoo)', clean: 'Eonwoo Yoo', key: 'eonwoo-yoo', kind: 'person' },
+			{ name: 'Qiyuan (Alex) Gu', clean: 'Qiyuan Gu', key: 'qiyuan-gu', kind: 'person' },
+			{ name: 'László Székelyhidi,', clean: 'László Székelyhidi', key: 'laszlo-szekelyhidi', kind: 'person' },
+			{ name: 'Dr. András Pongrácz', clean: 'András Pongrácz', key: 'andras-pongracz', kind: 'person' },
+			{ name: 'Jarosław Buczy{ń}ski', clean: 'Jarosław Buczyński', key: 'jarosław-buczynski', kind: 'person' },
+			{ name: 'Andrew Granville with Claude', clean: 'Andrew Granville', key: 'andrew-granville', kind: 'person' },
+			{ name: 'Jonathan 𝑓(n) Reed', clean: 'Jonathan 𝑓(n) Reed', key: 'jonathan-f-n-reed', kind: 'person' },
+			{ name: 'Codex (OpenAI)', clean: 'Codex (OpenAI)', key: 'codex-openai', kind: 'software-agent' },
+			{ name: 'OpenAI Codex', clean: 'OpenAI Codex', key: 'openai-codex', kind: 'software-agent' },
+			{ name: 'Claude', clean: 'Claude', key: 'claude', kind: 'software-agent' },
+			{ name: 'Claude Duhr', clean: 'Claude Duhr', key: 'claude-duhr', kind: 'person' },
+			{ name: 'Jiangdong Ai', clean: 'Jiangdong Ai', key: 'jiangdong-ai', kind: 'person' },
+			{ name: 'leanprover-community', clean: 'leanprover-community', key: 'leanprover-community', kind: 'organization' },
+			{ name: 'Nous Research', clean: 'Nous Research', key: 'nous-research', kind: 'organization' },
+			{ name: 'OpenAI', clean: 'OpenAI', key: 'openai', kind: 'organization' },
+			{ name: 'Example Collaboration', clean: 'Example Collaboration', key: 'example-collaboration', kind: 'organization' },
+			{ name: 'The Formal Conjectures Authors', clean: 'The Formal Conjectures Authors', key: 'the-formal-conjectures-authors', kind: 'organization' },
+			{ name: 'Anonymous', clean: 'Anonymous', key: 'anonymous', kind: 'unknown' },
 		]);
 	});
 
@@ -432,6 +478,95 @@ describe('author citation profiles', () => {
 			assert.equal(sitemapUrls.includes('https://delphi.science/authors/jane-solo'), false);
 		} finally {
 			await wdb.close();
+		}
+	});
+
+	test('resolves canonical_id author aliases across directory, profiles, coauthors, bylines, and sitemap', async () => {
+		const adb = await migratedDb();
+		try {
+			await load(adb, [
+				{ id: 'arxiv/2601.00001', source: 'arxiv', title: 'First Alias Paper', authors: ['Arthur Freitas Ramos', 'David Barros Hulak'], url: 'https://arxiv.org/abs/2601.00001', published: '2026-01-10', category: 'research' },
+				{ id: 'palomar/PALOMAR-2026-02-01-000001', source: 'palomar', title: 'Second Alias Paper', authors: ['Arthur F. Ramos', 'David B. Hulak'], url: 'https://palomar-registry.org/entry.html?id=PALOMAR-2026-02-01-000001', published: '2026-02-01', category: 'research' },
+				{ id: 'github/arthur__first-alias-paper', source: 'github', title: 'First Alias Companion Repo', authors: ['Arthur F. Ramos'], url: 'https://github.com/arthur/first-alias-paper', published: '2026-01-11', category: 'library' },
+				{ id: 'hexagon/2612.00100', source: 'hexagon', title: 'Citing Paper One', authors: ['OpenAI Codex'], url: 'https://hexagonmath.org/abs/2612.00100', published: '2026-12-01', category: 'research', origin: 'ai-generated' },
+				{ id: 'hexagon/2612.00101', source: 'hexagon', title: 'Citing Paper Two', authors: ['Codex (OpenAI)'], url: 'https://hexagonmath.org/abs/2612.00101', published: '2026-12-02', category: 'research', origin: 'ai-generated' },
+			]);
+			// Unify arxiv/2601.00001 + github/arthur__first-alias-paper as one canonical work (where both Arthur aliases appear!)
+			await adb.query("INSERT INTO open_index.works (id, title) VALUES ('arxiv/2601.00001', 'First Alias Paper')");
+			await adb.query(
+				`INSERT INTO open_index.work_records (work_id, record_id, relation) VALUES
+				   ('arxiv/2601.00001', 'arxiv/2601.00001', 'primary'),
+				   ('arxiv/2601.00001', 'github/arthur__first-alias-paper', 'code')`,
+			);
+			// Point alias rows to canonical rows
+			await adb.query(
+				`UPDATE open_index.authors alias
+				 SET canonical_id = canon.id
+				 FROM open_index.authors canon
+				 WHERE (alias.key = 'arthur-f-ramos' AND canon.key = 'arthur-freitas-ramos')
+				    OR (alias.key = 'david-b-hulak' AND canon.key = 'david-barros-hulak')
+				    OR (alias.key = 'codex-openai' AND canon.key = 'openai-codex')`,
+			);
+			await adb.query(
+				`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, extractor, cited_at) VALUES
+				   ('hexagon/2612.00100', 'hexagon/2612.00100', 'hexagon', 'arxiv/2601.00001', 'cites', false, true, 'hexagon_api', '2026-12-01'),
+				   ('hexagon/2612.00101', 'hexagon/2612.00101', 'hexagon', 'arxiv/2601.00001', 'cites', false, true, 'hexagon_api', '2026-12-02'),
+				   ('hexagon/2612.00100', 'hexagon/2612.00100', 'hexagon', 'palomar/PALOMAR-2026-02-01-000001', 'cites', false, true, 'hexagon_api', '2026-12-01')`,
+			);
+
+			// Profile lookup by canonical key OR alias key resolves identically to canonical key
+			const arthur = await authorProfile(adb, 'arthur-freitas-ramos');
+			const viaAlias = await authorProfileWithSources(adb, 'arthur-f-ramos');
+			assert.ok(arthur);
+			assert.deepEqual(viaAlias?.profile, arthur);
+			assert.deepEqual(viaAlias?.monthlyBySource, { hexagon: { '2026-12': 3 } });
+			assert.equal(arthur.key, 'arthur-freitas-ramos');
+			assert.equal(arthur.name, 'Arthur Freitas Ramos');
+			assert.equal(arthur.citations, 3);
+			assert.equal(arthur.workCount, 2);
+			assert.equal(arthur.aiWorks, 2); // unified work (with GitHub code) + Palomar work
+			assert.equal(arthur.hIndex, 1);
+			// Co-author deduplicates David Barros Hulak + David B. Hulak into 1 entry with 2 works (and never lists Arthur himself)
+			assert.deepEqual(arthur.coauthors, [{ key: 'david-barros-hulak', name: 'David Barros Hulak', works: 2 }]);
+
+			// Directory matches profile and finds canonical author when searching by alias name
+			const dir = await authorDirectory(adb, { sort: 'citations' });
+			assert.deepEqual(dir.profiles.map((p) => [p.key, p.name, p.citations, p.workCount, p.aiWorks]), [
+				['arthur-freitas-ramos', 'Arthur Freitas Ramos', 3, 2, 2],
+				['david-barros-hulak', 'David Barros Hulak', 3, 2, 2],
+			]);
+			const byAliasQuery = await authorDirectory(adb, { q: 'Arthur F. Ramos' });
+			assert.deepEqual(byAliasQuery.profiles.map((p) => p.key), ['arthur-freitas-ramos']);
+
+			// Software-agent alias unifies outgoing citations and works under openai-codex
+			const codex = await authorProfile(adb, 'codex-openai');
+			assert.ok(codex);
+			assert.equal(codex.key, 'openai-codex');
+			assert.equal(codex.kind, 'software-agent');
+			assert.equal(codex.aiAuthor, true);
+			assert.equal(codex.aiWorks, 2);
+			assert.equal(codex.references, 3);
+			assert.deepEqual(codex.citedAuthors.map((c) => [c.key, c.citations, c.works]), [
+				['arthur-freitas-ramos', 3, 2],
+				['david-barros-hulak', 3, 2],
+			]);
+
+			// Record bylines preserve paper's printed byline while linking straight to canonical author key
+			const links = await recordAuthorLinks(adb, ['palomar/PALOMAR-2026-02-01-000001']);
+			assert.deepEqual(links.get('palomar/PALOMAR-2026-02-01-000001'), [
+				{ record_id: 'palomar/PALOMAR-2026-02-01-000001', key: 'arthur-freitas-ramos', name: 'Arthur F. Ramos', kind: 'person', position: 1 },
+				{ record_id: 'palomar/PALOMAR-2026-02-01-000001', key: 'david-barros-hulak', name: 'David B. Hulak', kind: 'person', position: 2 },
+			]);
+
+			// Sitemap emits ONLY canonical keys (never alias URLs)
+			const sitemapUrls = (await sitemapAuthors(adb, 'https://delphi.science')).map((u) => u.loc);
+			assert.deepEqual(sitemapUrls, [
+				'https://delphi.science/authors/arthur-freitas-ramos',
+				'https://delphi.science/authors/david-barros-hulak',
+				'https://delphi.science/authors/openai-codex',
+			]);
+		} finally {
+			await adb.close();
 		}
 	});
 });

@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { JsonLd } from '#app/json-ld.tsx';
 import { authorKey, authorPath, parseAuthorWorkScope, type AuthorWorkScope } from '#lib/records/authors.ts';
 import { isAiResearchSource } from '#lib/records/citations.ts';
@@ -59,6 +59,7 @@ export default async function Author({ params, searchParams }: Context) {
 	const works = parseAuthorWorkScope(one(query.works));
 	const bundle = await publicAuthorProfileWithSources(key, citingSource, works);
 	if (!bundle) notFound();
+	if (bundle.profile.key !== key) permanentRedirect(authorPath(bundle.profile.key, citingSource, works));
 	const { profile, allCitingSources, monthlyBySource, scopeCounts } = bundle;
 	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, one(query.sort), pageParam(one(query.page)));
 	const activeTag = citingSource ? source(citingSource) : null;

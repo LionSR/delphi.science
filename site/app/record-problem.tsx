@@ -61,6 +61,7 @@ export function RecordProblem({
 					{sameAs.map((sid) => {
 						const label = sid.startsWith('arxiv/') ? `arXiv:${sid.slice(6)}`
 							: sid.startsWith('hexagon/') ? `Hexagon ${sid.slice(8)}`
+							: sid.startsWith('aixiv-online/') ? `aiXiv.online ${sid.slice(13)}`
 							: sid.startsWith('palomar/') ? `${sid.slice(8)} (Palomar)`
 							: sid.startsWith('zenodo/') ? `Zenodo ${sid.slice(7)}`
 							: sid.startsWith('app/') ? `${sid.slice(4)} (APP)`

@@ -16,6 +16,7 @@
     { "name": "arxiv-hep-th-2026h1", "source": "arxiv", "query": "cat:hep-th AND submittedDate:[202601010000 TO 202606302359]", "limit": 10000 },
     { "name": "arxiv-hep-th-2026h2", "source": "arxiv", "query": "cat:hep-th AND submittedDate:[202607010000 TO 202612312359]", "limit": 10000 },
     { "name": "hexagon", "source": "hexagon", "limit": 5000 },
+    { "name": "aixiv-online", "source": "aixiv-online", "limit": 500 },
     { "name": "arxiv-math-2026-01a", "source": "arxiv", "query": "cat:math* AND submittedDate:[202601010000 TO 202601152359]", "limit": 10000 },
     { "name": "arxiv-math-2026-01b", "source": "arxiv", "query": "cat:math* AND submittedDate:[202601160000 TO 202601312359]", "limit": 10000 },
     { "name": "arxiv-math-2026-02a", "source": "arxiv", "query": "cat:math* AND submittedDate:[202602010000 TO 202602152359]", "limit": 10000 },

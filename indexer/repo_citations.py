@@ -1264,7 +1264,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
 
     resolver = C.load_resolver(sources=(
         "github", "lean", "app", "palomar", "zenodo", "doi",
-        "openai-math", "hexagon", "cogentic", "yang-mills-group", "anthropic-science", "web",
+        "openai-math", "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "web",
     ))
     repo_to_record = _build_repo_to_record(resolver)
 
@@ -1666,7 +1666,7 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
           SELECT id, source, lower(regexp_replace(trim(title), '[^[:alnum:]]+', ' ', 'g')) AS nt
           FROM open_index.records
           WHERE NOT gone AND NOT (record ? 'problem')
-            AND source IN ('app', 'arxiv', 'hexagon', 'palomar', 'zenodo')
+            AND source IN ('app', 'arxiv', 'hexagon', 'aixiv-online', 'palomar', 'zenodo')
             AND char_length(trim(title)) >= 15
         ),
         dup_titles AS (

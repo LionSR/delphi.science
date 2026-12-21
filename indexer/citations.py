@@ -497,8 +497,34 @@ def extract_repo(rec: dict[str, Any]) -> list[dict[str, Any]]:
     return SW.extract_github_repo_refs(rec)
 
 
+def extract_aixiv_online(rec: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extracts references from an aixiv-online packet's verified GitHub repo and (if no bib/tex found) its PDF bibliography."""
+    refs = SW.extract_github_repo_refs(rec)
+    has_bib = any(r.get("extractor") in ("bibtex", "tex_bibitem", "pdf_refs") for r in refs)
+    if has_bib:
+        return refs
+    pdf_url = str((rec["record"] or {}).get("pdf") or "").strip()
+    if pdf_url and (pdf_bytes := cached_bytes(pdf_url, "pdf", timeout=25)):
+        seen = {(r.get("target_id"), r.get("target_url")) for r in refs if r.get("target_id") or r.get("target_url")}
+        out = list(refs)
+        for item in parse_pdf_references(pdf_bytes):
+            tid, turl, doi = canonical_target(raw_text=item["raw_text"])
+            if (tid or turl) and (tid, turl) in seen:
+                continue
+            if tid or turl:
+                seen.add((tid, turl))
+            pf = {**item["parsed"], **({"doi": doi} if doi else {})}
+            out.append({
+                "citing_id": rec["id"], "ref_index": len(out), "raw_text": item["raw_text"], "parsed": pf,
+                "target_id": tid, "target_url": turl, "relation": "cites", "extractor": "pdf_refs",
+            })
+        return out
+    return refs
+
+
 EXTRACTORS = {
     "hexagon": extract_hexagon,
+    "aixiv-online": extract_aixiv_online,
     "palomar": extract_palomar,
     "openai-math": extract_openai_math,
     "app": extract_github_like,
@@ -623,7 +649,7 @@ class Resolver:
             if source == "openai-math" and family:
                 self.oai_by_family[family].append(rid)
             if (
-                source in ("openai-math", "hexagon", "palomar", "cogentic", "app", "yang-mills-group", "anthropic-science", "lean", "github", "web")
+                source in ("openai-math", "hexagon", "aixiv-online", "palomar", "cogentic", "app", "yang-mills-group", "anthropic-science", "lean", "github", "web")
                 and not generic_repo_title
             ):
                 ws = set(title_words(title))
@@ -865,7 +891,7 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
     # `abstract` columns on bulk arXiv / problem-list sources so Supabase's pooler stays fast and reliable.
     rich_sources = frozenset({
         "github", "lean", "app", "doi", "zenodo", "palomar", "openai-math",
-        "hexagon", "cogentic", "yang-mills-group", "anthropic-science", "web",
+        "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "web",
     })
     if sources is not None:
         src_list = list(dict.fromkeys(sources))

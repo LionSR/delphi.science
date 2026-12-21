@@ -1106,8 +1106,9 @@ PAPER_CONSOLIDATION_PRIORITY: dict[str, int] = {
     "app": 0,
     "arxiv": 1,
     "hexagon": 2,
-    "palomar": 3,
-    "zenodo": 4,
+    "aixiv-online": 3,
+    "palomar": 4,
+    "zenodo": 5,
 }
 
 

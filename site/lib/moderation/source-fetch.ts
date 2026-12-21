@@ -27,7 +27,7 @@ const MAX_REDIRECTS = 2;
 const CREDENTIAL = /oik_[a-f0-9]{48}/i;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const NOT_WEB_HOSTS = ['github.com', 'api.github.com', 'raw.githubusercontent.com', 'docs.google.com', 'drive.google.com', 'doi.org', 'arxiv.org', 'zenodo.org', 'x.com', 'twitter.com'];
-const BLOCKED_HOSTS = ['vixra.org', 'aixiv.science', 'clawxiv.org', 'jaigp.org'];
+const BLOCKED_HOSTS = ['vixra.org', 'aixiv.science', 'clawxiv.org', 'jaigp.org', 'airr.science', 'evidencepress.org'];
 export const isBlockedHost = (host: string) => BLOCKED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 
 const TOO_LARGE = 'The public response exceeds the source byte limit.';

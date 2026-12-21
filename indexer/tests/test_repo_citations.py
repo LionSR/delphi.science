@@ -158,6 +158,8 @@ preferred-citation:
             ("jcreinhold/lean-fmt", "Code formatter and linter for Lean 4", ["lean4"]),
             ("anurudhp/aoc2022", "Advent of Code 2022 solutions: Lean4", ["lean4"]),
             ("LucaBlanchi/lucablanchi.it", "Static Astro site. Use Node.js 22.12.0 or newer.", []),
+            ("lluiseriksson/additive-bases-laplace-fourier", "Machine-verified bounds in Lean 4", ["lean4", "math"]),
+            ("ipitchford/airy-edge-replica-moments", "Evidence package for Airy edge replica moments", ["mathematics"]),
         ]
         for repo, desc, topics in blocked_cases:
             self.assertTrue(
@@ -188,6 +190,10 @@ preferred-citation:
             dict(title="English Title", authors=["Иванов, Иван"]),
             dict(title="PSIXOMOTOR RIVOJLANTIRIŞ JARAYONIDA TARBIYAÇINING PEDAGOGIK FAOLIYATI", authors=["Author"]),
             dict(title="Prime Harmonics and the Riemann Hypothesis", authors=["Ursachi, Andrei"]),
+            dict(title="Exact Spectral Bounds", authors=["Eriksson, Lluis"]),
+            dict(title="Douglas-Rachford Exact Thresholds", authors=["Aphonic Drift"]),
+            dict(title="Some Deposit", authors=["Someone"], summary="Published on airr.science and archived here."),
+            dict(title="Another Deposit", authors=["Someone"], summary="Replay package from evidencepress.org/releases/x"),
             dict(title="P = NP", authors=["Someone"]),
             dict(title="Post Einstein's General Relativity-Quantum Mechanics Unification 100 Conjectures Across All Fields", authors=["Someone"]),
             dict(title="Future-dated upload", authors=["Someone"], published="2026-12-30", today="2026-12-20"),

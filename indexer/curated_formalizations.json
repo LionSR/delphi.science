@@ -20,6 +20,7 @@
     "LionSR/QICLean": {
       "source_record_id": "github/LionSR__QICLean",
       "toolchain": "Lean v4.37.0-rc2",
+      "audit_url": "https://sirui-lu.com/QICLean/paper-gaps/",
       "evidence": ["github", "nightly-ci"]
     },
     "LionSR/FTQCLean": {
@@ -259,6 +260,19 @@
       "artifact_label": "Examples/Wielandt/PauliWielandt.lean",
       "coverage": "Quantum Wielandt inequality and tight cyclic/Pauli separation examples (0 sorries, 0 custom axioms)",
       "goal_titles": ["threePauliTensor_qIndex_lt_iIndex"]
+    },
+    {
+      "repo": "LionSR/QICLean",
+      "target_id": "hexagon/2612.03328",
+      "file": "QICLean/ManyBody/Entropy/GibbsMarkov/GlobalMarkov.lean",
+      "artifact_label": "GibbsMarkov/GlobalMarkov.lean",
+      "coverage": "Theorems 1–3 & Proposition 1: global Markov property of quantum Gibbs states, arbitrary-state CMI bound, and Markov entropy decomposition free-energy gap (0 sorries, 0 custom axioms)",
+      "goal_titles": [
+        "ManyBody.GlobalMarkov.gibbsState_conditionalMutualInformation_le (Theorem 1)",
+        "ManyBody.GlobalMarkov.conditionalMutualInformation_le_relativeEntropy_add (Theorem 2)",
+        "ManyBody.GlobalMarkov.med_freeEnergy_gap_le (Theorem 3)",
+        "ManyBody.GlobalMarkov.med_freeEnergy_gap_le_sinh_integral (Proposition 1)"
+      ]
     },
     {
       "repo": "LionSR/QICLean",

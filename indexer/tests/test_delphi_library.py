@@ -1,0 +1,98 @@
+"""Unit tests for the `delphi` Python library layout, DB-free `delphi.core` imports, and `citation_common` facade."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+from unittest import mock
+
+INDEXER = Path(__file__).resolve().parents[1]
+if str(INDEXER) not in sys.path:
+    sys.path.insert(0, str(INDEXER))
+
+import citation_common as CC  # noqa: E402
+import delphi  # noqa: E402
+import delphi.core as core  # noqa: E402
+import delphi.core.constants as core_constants  # noqa: E402
+import delphi.core.http as core_http  # noqa: E402
+
+
+class TestDelphiLibrary(unittest.TestCase):
+    def test_pyproject_declares_delphi_package_with_zero_core_deps(self) -> None:
+        pyproject = tomllib.loads((INDEXER / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(pyproject["project"]["name"], "delphi-index")
+        self.assertEqual(pyproject["project"]["dependencies"], [])
+        self.assertIn("db", pyproject["project"]["optional-dependencies"])
+        self.assertIn("delphi*", pyproject["tool"]["setuptools"]["packages"]["find"]["include"])
+
+    def test_paths_match_indexer_and_repo_root(self) -> None:
+        self.assertEqual(core.HERE, INDEXER)
+        self.assertEqual(core.ROOT, INDEXER.parent)
+        self.assertEqual(CC.HERE, INDEXER)
+        self.assertEqual(CC.ROOT, INDEXER.parent)
+
+    def test_delphi_core_imports_without_psycopg_store_or_sources(self) -> None:
+        # Verify `delphi.core` is genuinely standalone (pure stdlib, no DB/site runtime required).
+        probe = (
+            "import sys\n"
+            "for blocked in ('psycopg', 'store', 'sources', 'yaml', 'pypdf'):\n"
+            "    sys.modules[blocked] = None\n"
+            "import delphi\n"
+            "from delphi.core import canonical_target, normalize_doi, normalize_orcid, parse_bibtex, openalex_citing_key, UnionFind\n"
+            "assert canonical_target(raw_text='See arXiv:2611.11049 and https://github.com/LionSR/TNLean')[0] == 'github/LionSR__TNLean'\n"
+            "assert canonical_target(url='https://arxiv.org/abs/2611.11049v2')[0] == 'arxiv/2611.11049'\n"
+            "assert normalize_doi('https://doi.org/10.48550/arXiv.2611.11049') == '10.48550/arxiv.2611.11049'\n"
+            "assert normalize_orcid('0000-0002-1825-0097') == 'https://orcid.org/0000-0002-1825-0097'\n"
+            "assert len(parse_bibtex('@article{k, title={Test}}')) == 1\n"
+            "assert openalex_citing_key({'doi': 'https://doi.org/10.48550/arxiv.2611.11049'})[0] == 'arxiv/2611.11049'\n"
+            "uf = UnionFind(['b', 'a']); uf.union('a', 'b'); assert uf.find('b') == 'a'\n"
+            "print(delphi.__version__)\n"
+        )
+        res = subprocess.run(
+            [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(INDEXER)!r})\n{probe}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(res.stdout.strip(), delphi.__version__)
+
+    def test_empty_blocklist_venue_pattern_never_matches(self) -> None:
+        pat = core_constants._compile_venue_pattern([])
+        self.assertIsNone(pat.search("Normal research paper title"))
+        self.assertIsNone(pat.search(""))
+
+    def test_citation_common_facade_forwards_gh_token_and_cached_bytes(self) -> None:
+        orig_tok = CC.GH_TOKEN
+        try:
+            CC.GH_TOKEN = "ghp_facade_test"
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(core_http.urllib.request, "urlopen") as m_open:
+                class _Resp:
+                    def __enter__(self) -> "_Resp":
+                        return self
+
+                    def __exit__(self, *_a: object) -> None:
+                        return None
+
+                    def read(self) -> bytes:
+                        return json.dumps({"ok": True}).encode()
+
+                m_open.return_value = _Resp()
+                data = CC.cached_json("https://api.github.com/repos/LionSR/TNLean", "test", cache_root=Path(tmp))
+                self.assertEqual(data, {"ok": True})
+                req = m_open.call_args.args[0]
+                self.assertEqual(req.get_header("Authorization"), "Bearer ghp_facade_test")
+        finally:
+            CC.GH_TOKEN = orig_tok
+
+        with mock.patch.object(CC, "cached_bytes", return_value=b'{"patched": 1}') as m_cb:
+            self.assertEqual(CC.cached_json("https://example.org/data.json", "test"), {"patched": 1})
+            m_cb.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

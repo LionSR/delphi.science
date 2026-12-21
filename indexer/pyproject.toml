@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "delphi-index"
+version = "0.1.0"
+description = "Scientific research indexing, bibliographic parsing, citation resolution, and graph hygiene library for Delphi.science."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+db = ["psycopg[binary]>=3.3,<4"]
+parsers = ["pyyaml>=6.0,<7", "pypdf>=7.0,<8"]
+all = ["psycopg[binary]>=3.3,<4", "pyyaml>=6.0,<7", "pypdf>=7.0,<8"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["delphi*"]

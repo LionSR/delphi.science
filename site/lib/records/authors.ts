@@ -106,7 +106,10 @@ export type AuthorProfile = {
 	citedAuthors: CitedAuthorSummary[];
 };
 
-export type AuthorSummary = Pick<AuthorProfile, 'key' | 'name' | 'kind' | 'aiAuthor' | 'workCount' | 'aiWorks' | 'citations' | 'hIndex' | 'i10Index' | 'citingSources'>;
+export type AuthorSummary = Pick<
+	AuthorProfile,
+	'key' | 'name' | 'kind' | 'aiAuthor' | 'workCount' | 'aiWorks' | 'citations' | 'hIndex' | 'i10Index' | 'citingSources' | 'monthly'
+>;
 export type AuthorDirectoryKind = '' | 'ai' | 'person' | 'organization';
 export type AuthorDirectoryOptions = {
 	q?: string;
@@ -162,6 +165,7 @@ type AuthorSummaryRow = {
 	h_index: number;
 	i10_index: number;
 	citing_sources: Record<string, number>;
+	monthly: Record<string, number>;
 };
 
 const DIRECTORY_SORT: Record<string, string> = {
@@ -180,10 +184,12 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 	const order = DIRECTORY_SORT[options.sort ?? ''] ?? DIRECTORY_SORT.citations;
 	const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 50)));
 	async function read(page: number) {
-		const result = (await d.query<{ total: number; profiles: AuthorSummaryRow[] }>(
-			`WITH ${aiCitationsCte('$1')},
+		const result = (
+			await d.query<{ total: number; profiles: AuthorSummaryRow[] }>(
+				`WITH ${aiCitationsCte('$1')},
 			 filtered AS (
-			   SELECT r.id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name, ai.citing_source, count(*)::int AS n
+			   SELECT r.id, a.id AS author_id, a.key, a.kind, ra.byline AS author_name,
+			          ai.citing_source, to_char(ai.cited_at, 'YYYY-MM') AS month, count(*)::int AS n
 			   FROM ai_citations ai
 			   JOIN open_index.records r ON r.id = ai.cited_id
 			   JOIN open_index.record_authors ra ON ra.record_id = r.id
@@ -197,7 +203,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			       OR ($6 = 'person' AND a.kind = 'person' AND NOT (a.key = ANY($7)))
 			       OR ($6 = 'organization' AND a.kind = 'organization' AND NOT (a.key = ANY($7)))
 			     )
-			   GROUP BY r.id, a.id, a.key, a.kind, ra.byline, ai.citing_source
+			   GROUP BY r.id, a.id, a.key, a.kind, ra.byline, ai.citing_source, to_char(ai.cited_at, 'YYYY-MM')
 			 ),
 			 works AS (SELECT author_id, key, kind, id, sum(n)::int AS citations FROM filtered GROUP BY author_id, key, kind, id),
 			 ranked_works AS (
@@ -234,23 +240,33 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			 source_counts AS (SELECT author_id, citing_source, sum(n)::int AS n FROM filtered GROUP BY author_id, citing_source),
 			 sources AS (SELECT author_id, jsonb_object_agg(citing_source, n) AS citing_sources FROM source_counts GROUP BY author_id),
 			 matching AS (
-			   SELECT s.key, s.kind, s.citations, s.work_count,
+			   SELECT s.author_id, s.key, s.kind, s.citations, s.work_count,
 			          coalesce(ac.ai_works, 0)::int AS ai_works,
 			          s.h_index, s.i10_index, n.name, sources.citing_sources
 			   FROM filtered_stats s
 			   LEFT JOIN authored_counts ac ON ac.author_id = s.author_id
 			   JOIN names n ON n.author_id = s.author_id
 			   JOIN sources ON sources.author_id = s.author_id
+			 ),
+			 page AS (SELECT * FROM matching ORDER BY ${order} LIMIT $4 OFFSET $5),
+			 months AS (
+			   SELECT author_id, jsonb_object_agg(month, n) AS monthly FROM (
+			     SELECT f.author_id, f.month, sum(f.n)::int AS n
+			     FROM filtered f JOIN page USING (author_id) WHERE f.month IS NOT NULL
+			     GROUP BY f.author_id, f.month
+			   ) monthly_counts GROUP BY author_id
 			 )
 			 SELECT (SELECT count(*)::int FROM matching) AS total,
 			        coalesce((
 			          SELECT jsonb_agg(jsonb_build_object(
 			            'key', key, 'kind', kind, 'name', name, 'work_count', work_count, 'ai_works', ai_works,
-			            'citations', citations, 'h_index', h_index, 'i10_index', i10_index, 'citing_sources', citing_sources
-			          )) FROM (SELECT * FROM matching ORDER BY ${order} LIMIT $4 OFFSET $5) page
+			            'citations', citations, 'h_index', h_index, 'i10_index', i10_index, 'citing_sources', citing_sources,
+			            'monthly', coalesce(monthly, '{}'::jsonb)
+			          ) ORDER BY ${order}) FROM page LEFT JOIN months USING (author_id)
 			        ), '[]'::jsonb) AS profiles`,
-			[AI_CITATIONS_SOURCES, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST],
-		)).rows[0];
+				[AI_CITATIONS_SOURCES, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST],
+			)
+		).rows[0];
 		const profiles: AuthorSummary[] = result.profiles.map((person) => ({
 			key: person.key,
 			kind: person.kind,
@@ -262,6 +278,7 @@ export async function authorDirectory(d: Db, options: AuthorDirectoryOptions = {
 			hIndex: Number(person.h_index),
 			i10Index: Number(person.i10_index),
 			citingSources: person.citing_sources,
+			monthly: person.monthly,
 		}));
 		const total = Number(result.total);
 		return { profiles, total, pages: Math.max(1, Math.ceil(total / limit)) };

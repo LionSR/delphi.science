@@ -8,6 +8,8 @@ import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageM
 import { recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
+import { yearEnding } from '../../activity/months.ts';
+import { hasComparison, MonthBars } from '../../activity/month-bars.tsx';
 
 export const dynamic = 'force-dynamic';
 type Context = {
@@ -133,6 +135,7 @@ export default async function Author({ params, searchParams }: Context) {
 	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, one(query.sort), pageParam(one(query.page)));
 	const activeTag = citingSource ? source(citingSource) : null;
 	const impactSources = Object.entries(allCitingSources).sort((a, b) => b[1] - a[1]);
+	const months = yearEnding(new Date().toISOString().slice(0, 7));
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
 
@@ -246,6 +249,7 @@ export default async function Author({ params, searchParams }: Context) {
 										<a className="cite-metric" href={`${recordPath(work.id)}#citations`} aria-label={`${work.citations} AI citations to ${work.title}`}>
 											Cited by <strong>{n(work.citations)}</strong>
 										</a>
+										{hasComparison(months, work.monthly) && <MonthBars months={months} counts={work.monthly} label="AI citations" />}
 										<span className="author-source-line">
 											{Object.entries(work.citingSources).sort((a, b) => b[1] - a[1]).map(([src, count]) => <span key={src}>{source(src).name} <span className="n">{n(count)}</span></span>)}
 										</span>

@@ -51,9 +51,8 @@ export async function publicSubmissions() {
 	return { sources: history.sources, weekly: submissions(history, direct) };
 }
 
-export const publicAuthorDirectory = cachedPublic(
-	'public-author-directory-v7', 300, AUTHORS,
-	async (options: AuthorDirectoryOptions) => authorDirectory(await db(), options),
+export const publicAuthorDirectory = cachedPublic('public-author-directory-v8', 300, AUTHORS, async (options: AuthorDirectoryOptions) =>
+	authorDirectory(await db(), options),
 );
 
 const cachedAuthorProfile = cachedPublic(

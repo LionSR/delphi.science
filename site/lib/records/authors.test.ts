@@ -211,6 +211,7 @@ describe('author citation profiles', () => {
 			assert.equal(profile.workCount, summary.workCount);
 			assert.equal(profile.aiWorks, summary.aiWorks);
 			assert.deepEqual(profile.citingSources, summary.citingSources);
+			assert.deepEqual(profile.monthly, summary.monthly);
 			assert.equal(profile.works.reduce((sum, w) => sum + w.citations, 0), profile.citations);
 			assert.equal(Object.values(profile.citingSources).reduce((sum, c) => sum + c, 0), profile.citations);
 			assert.equal(Object.values(profile.monthly).reduce((sum, c) => sum + c, 0), profile.citations);
@@ -253,6 +254,7 @@ describe('author citation profiles', () => {
 		const hexagon = await authorDirectory(db, { source: 'hexagon', kind: 'person' });
 		assert.equal(hexagon.total, 1);
 		assert.deepEqual(hexagon.profiles[0].citingSources, { hexagon: 1 });
+		assert.deepEqual(hexagon.profiles[0].monthly, { '2026-12': 1 });
 		assert.equal((await authorDirectory(db, { source: 'unknown' })).total, 0);
 	});
 

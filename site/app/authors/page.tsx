@@ -7,8 +7,18 @@ import { source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorControls } from './author-controls.tsx';
 import { n, one } from './profile-parts.tsx';
+import { monthLabel, yearEnding } from '../activity/months.ts';
+import { hasComparison, MonthBars } from '../activity/month-bars.tsx';
+import styles from './directory.module.css';
 
 export const dynamic = 'force-dynamic';
+const metrics = [
+	['citations', 'AI citations'],
+	['hIndex', 'AI h-index'],
+	['i10Index', 'AI i10-index'],
+	['workCount', 'Cited works'],
+	['aiWorks', 'AI & formal works'],
+] as const;
 
 type Params = Promise<{
 	q?: string | string[];
@@ -43,18 +53,36 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 	const availableSources = await publicAuthorSources();
 	const activeSource = availableSources.includes(requestedSource) ? requestedSource : '';
 	const requestedKind = one(params.kind);
-	const kind: AuthorDirectoryKind = requestedKind === 'ai' || requestedKind === 'person' || requestedKind === 'organization' ? requestedKind : '';
+	const kind: AuthorDirectoryKind =
+		requestedKind === 'ai' || requestedKind === 'person' || requestedKind === 'organization' ? requestedKind : '';
 	const requestedSort = one(params.sort);
 	const sort = SORTS.includes(requestedSort) ? requestedSort : 'citations';
-	const { profiles: shown, total, page, pages } = await publicAuthorDirectory({
-		q, source: activeSource, kind, sort, page: pageParam(one(params.page)), limit: PAGE_SIZE,
+	const {
+		profiles: shown,
+		total,
+		page,
+		pages,
+	} = await publicAuthorDirectory({
+		q,
+		source: activeSource,
+		kind,
+		sort,
+		page: pageParam(one(params.page)),
+		limit: PAGE_SIZE,
 	});
 	const activeTag = activeSource ? source(activeSource) : null;
+	const months = yearEnding(new Date().toISOString().slice(0, 7));
+	const history = shown.some((person) => hasComparison(months, person.monthly));
 
 	return (
 		<article className="authors-directory">
 			<JsonLd data={authorDirectoryJsonLd(shown)} />
-			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }])} />
+			<JsonLd
+				data={breadcrumbJsonLd([
+					{ name: 'Home', path: '/' },
+					{ name: 'Authors', path: '/authors' },
+				])}
+			/>
 			<h1>Authors</h1>
 			<p className="lead">People and organizations cited by indexed AI research.</p>
 			<AuthorControls
@@ -64,54 +92,90 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 				kind={kind}
 				sort={sort}
 			/>
-			<div className="results-heading author-results-heading">
-				<p className="count" role="status">{n(total)} {total === 1 ? 'author' : 'authors'}{activeTag ? ` cited by ${activeTag.name}` : ''}</p>
-				{(q || activeSource || kind) && <a href="/authors">Clear filters</a>}
-			</div>
-			{shown.length ? (
-				<ol className="author-rankings" start={(page - 1) * PAGE_SIZE + 1}>
-					{shown.map((person) => {
-						const sources = Object.entries(person.citingSources).sort((a, b) => b[1] - a[1]);
-						const href = authorPath(person.key, activeSource);
-						return (
-							<li key={person.key} className="author-ranking">
-								<div className="author-ranking-main">
-									<div className="author-name-line">
-										<a className="author-ranking-name" href={href}>{person.name}</a>
-										{person.aiAuthor ? (
-											<span className="author-tag accent">AI</span>
-										) : person.kind !== 'person' && (
-											<span className="author-tag">org</span>
+			<div className={styles.directory}>
+				<div className={`results-heading ${styles.heading}`}>
+					<p className="count" role="status">
+						{n(total)} {total === 1 ? 'author' : 'authors'}
+						{activeTag ? ` cited by ${activeTag.name}` : ''}
+						{(q || activeSource || kind) && (
+							<>
+								{' '}
+								· <a href="/authors">Clear filters</a>
+							</>
+						)}
+					</p>
+					{history && <span title="Monthly AI citations on each author’s own scale, ending this month">12 months</span>}
+					{shown.length > 0 &&
+						metrics.map(([key, label]) => (
+							<span className={styles.column} key={key} aria-hidden="true">
+								{label}
+							</span>
+						))}
+				</div>
+				{shown.length ? (
+					<ol className="author-rankings" start={(page - 1) * PAGE_SIZE + 1}>
+						{shown.map((person) => {
+							const sources = Object.entries(person.citingSources).sort((a, b) => b[1] - a[1]);
+							const href = authorPath(person.key, activeSource);
+							const activeMonths = months.filter((month) => person.monthly[month]);
+							return (
+								<li key={person.key} className="author-ranking">
+									<div className={styles.identity}>
+										<div className="author-name-line">
+											<a className="author-ranking-name" href={href}>
+												{person.name}
+											</a>
+											{person.aiAuthor ? (
+												<span className="author-tag accent">AI</span>
+											) : (
+												person.kind !== 'person' && <span className="author-tag">org</span>
+											)}
+										</div>
+										{sources.length > 0 && (
+											<p className="author-source-line">
+												{sources.map(([src, count], index) => (
+													<span key={src}>
+														{index === 0 ? 'Cited by ' : ''}
+														{source(src).name} <span className="n">{n(count)}</span>
+													</span>
+												))}
+											</p>
 										)}
 									</div>
-									{sources.length > 0 && (
-										<p className="author-source-line">
-											{sources.map(([src, count], index) => (
-												<span key={src}>
-													{index === 0 ? 'Cited by ' : '· '}
-													{source(src).name} <span className="n">{n(count)}</span>
-												</span>
-											))}
-										</p>
+									{history && (
+										<div className={styles.history}>
+											{activeMonths.length > 1 ? (
+												<MonthBars months={months} counts={person.monthly} label="AI citations" />
+											) : activeMonths.length === 1 ? (
+												<time dateTime={activeMonths[0]}>{monthLabel(activeMonths[0])} only</time>
+											) : null}
+										</div>
 									)}
-								</div>
-								<dl className="author-row-metrics">
-									<div><dt>AI citations</dt><dd>{n(person.citations)}</dd></div>
-									<div><dt>AI h-index</dt><dd>{n(person.hIndex)}</dd></div>
-									<div><dt>AI i10-index</dt><dd>{n(person.i10Index)}</dd></div>
-									<div><dt>Cited works</dt><dd>{n(person.workCount)}</dd></div>
-									<div><dt>AI &amp; formal works</dt><dd className={person.aiWorks ? undefined : 'is-zero'}>{person.aiWorks ? n(person.aiWorks) : <span aria-label="0">—</span>}</dd></div>
-								</dl>
-							</li>
-						);
-					})}
-				</ol>
-			) : (
-				<div className="author-empty">
-					<h2>No matching authors</h2>
-					<p>Try another name or filter.</p>
-				</div>
-			)}
+									<dl className="author-row-metrics">
+										{metrics.map(([key, label]) => (
+											<div key={key}>
+												<dt>{label}</dt>
+												<dd>
+													{key === 'aiWorks' && !person[key] ? (
+														<span aria-label="0">—</span>
+													) : (
+														n(person[key])
+													)}
+												</dd>
+											</div>
+										))}
+									</dl>
+								</li>
+							);
+						})}
+					</ol>
+				) : (
+					<div className="author-empty">
+						<h2>No matching authors</h2>
+						<p>Try another name or filter.</p>
+					</div>
+				)}
+			</div>
 			<Pager page={page} pages={pages} path="/authors" params={{ q, source: activeSource, kind, sort }} />
 		</article>
 	);

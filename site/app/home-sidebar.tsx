@@ -3,7 +3,8 @@
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import type { SourceHistory } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
-import { monthLabel, monthlyValues, yearEnding } from './activity/months.ts';
+import { yearEnding } from './activity/months.ts';
+import { MonthBars } from './activity/month-bars.tsx';
 
 export type SubjectItem = { key: string; name: string; n: number };
 
@@ -53,20 +54,11 @@ function SourceList({ rows, months, active }: { rows: SourceHistory[]; months: s
 		<ul className="sidebar-list source-list">
 			{rows.map((row) => {
 				const tag = source(row.source);
-				const values = monthlyValues(row, months);
-				const max = Math.max(...values);
-				const bar = (v: number, i: number) => `M${2 + i * 4} 16v-${((16 * v) / max).toFixed(2)}`;
 				return (
 					<li key={row.source}>
 						<a href={tag.href} title={tag.title} aria-current={active === `source:${row.source}` ? 'page' : undefined}>
 							<span>{tag.name}</span>
-							{max > 0 && (
-								<svg viewBox="0 0 48 16" strokeWidth="2.7" aria-hidden="true">
-									<title>{months.map((key, i) => `${monthLabel(key)} ${fmt(values[i])}`).join(' · ')}</title>
-									<path stroke="currentColor" d={values.slice(0, -1).map(bar).join('')} />
-									<path stroke="var(--accent)" d={bar(values.at(-1)!, months.length - 1)} />
-								</svg>
-							)}
+							<MonthBars months={months} counts={row.months} />
 							<span className="n">{fmt(row.n)}</span>
 						</a>
 					</li>

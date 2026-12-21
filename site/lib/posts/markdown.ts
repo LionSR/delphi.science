@@ -160,6 +160,10 @@ function namespaceMathIds(namespace: string) {
 			const id = node.properties?.id;
 			if (typeof id === 'string') ids.set(id, prefix + hex(id));
 		});
+		// Keep one drawing of each repeated glyph in this post. Only reference bare
+		// paths so a transform or style on the first occurrence cannot leak to another.
+		const glyphs = new Map<string, Record<string, unknown>>();
+		let serial = 0;
 		visit(tree, false, (node) => {
 			const props = node.properties;
 			if (!props) return;
@@ -172,6 +176,16 @@ function namespaceMathIds(namespace: string) {
 					id = decodeURIComponent(id);
 				} catch { /* keep it as written */ }
 				props[name] = `#${ids.get(id) ?? `${prefix}unresolved-${hex(id)}`}`;
+			}
+			if (node.tagName !== 'path' || typeof props.d !== 'string' || props.d.length < 64 || props.id) return;
+			const source = glyphs.get(props.d);
+			if (source) {
+				source.id ??= `${prefix}g${serial++}`;
+				node.tagName = 'use';
+				props.href = `#${source.id}`;
+				delete props.d;
+			} else if (Object.keys(props).every((key) => key === 'd' || key === 'dataC' || key === 'data-c')) {
+				glyphs.set(props.d, props);
 			}
 		});
 	};

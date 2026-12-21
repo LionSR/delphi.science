@@ -40,3 +40,17 @@ test('external UGC links get rel="ugc nofollow" while internal Delphi links stay
 	assert.match(html, /<a href="\/\/delphi\.science\/problems">same-proto<\/a>/);
 });
 
+
+test('repeated equation glyphs retain their positions and resolve within their own post', () => {
+	const draws = (postId: number) => {
+		const html = render('Given $x$ and $x+x$, evaluate $x^2+222$.', postId);
+		const definitions = new Set([...html.matchAll(/<path [^>]*id="([^"]+)"/g)].map((m) => m[1]));
+		const refs = [...html.matchAll(/<use [^>]*href="#([^"]+)"/g)].map((m) => m[1]);
+		assert.ok(refs.length && refs.every((id) => definitions.has(id)));
+		assert.match(html, /<use [^>]*transform="translate\(/);
+		return definitions;
+	};
+	const a = draws(8);
+	const b = draws(18);
+	assert.ok([...a].every((id) => !b.has(id)));
+});

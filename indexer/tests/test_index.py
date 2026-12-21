@@ -1082,6 +1082,10 @@ class RefreshKeepFields(unittest.TestCase):
         fresh_cff = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": True}
         self.assertNotIn("authors", index._refresh_keep_fields(existing, fresh_cff))
 
+    def test_source_entry_omits_none_fields(self) -> None:
+        e = S.GitHub().entry("alice__demo", url="https://github.com/alice/demo", title="Demo", mission=None)
+        self.assertNotIn("mission", e)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

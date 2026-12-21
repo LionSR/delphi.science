@@ -395,8 +395,8 @@ class Source:
         raise NotImplementedError(f"{self.name} has no harvest")
 
     def entry(self, key: str, **fields: Any) -> dict[str, Any]:
-        e = {"key": key, "source": self.name, **fields}
-        if self.origin and "origin" not in fields:
+        e = {"key": key, "source": self.name, **{k: v for k, v in fields.items() if v is not None}}
+        if self.origin and "origin" not in e:
             e["origin"] = self.origin
         if not e.get("title"):
             raise SourceError(f"{self.name}:{key} has no title")

@@ -11,10 +11,10 @@ Keeps Delphi's citation and author tables invariant across daily harvests:
      compute high-precision canonical_id aliases (ORCID, software agents, middle-initial
      variants, East Asian order reversals), and prune orphaned open_index.authors rows.
 
-Core modules live in `indexer/hygiene_passes/`:
-  - `hygiene_passes.author_aliases` — pure author alias graph construction & canonical winner selection
-  - `hygiene_passes.citations`      — citation-graph key/link hygiene & count drift refresh
-  - `hygiene_passes.authors`        — DB-facing author resync, alias sync, and orphan pruning
+Core modules live in `delphi.hygiene`:
+  - `delphi.hygiene.author_aliases` — pure author alias graph construction & canonical winner selection
+  - `delphi.hygiene.citations`      — citation-graph key/link hygiene & count drift refresh
+  - `delphi.hygiene.authors`        — DB-facing author resync, alias sync, and orphan pruning
 
 Usage:
     python3 indexer/hygiene.py --dry-run
@@ -35,7 +35,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import store  # noqa: E402
-from hygiene_passes.author_aliases import (  # noqa: E402
+from delphi.hygiene.author_aliases import (  # noqa: E402
     AuthorAliasEdge,
     _NAME_PARTICLES,
     _TITLE_STOP,
@@ -54,7 +54,7 @@ from hygiene_passes.author_aliases import (  # noqa: E402
     _strip_particles,
     build_author_aliases,
 )
-from hygiene_passes.authors import (  # noqa: E402
+from delphi.hygiene.authors import (  # noqa: E402
     AI_CITATIONS_SOURCES,
     _resync_dirty_record_authors,
     apply_author_aliases,
@@ -62,7 +62,7 @@ from hygiene_passes.authors import (  # noqa: E402
     prune_orphan_authors,
     sync_author_hygiene,
 )
-from hygiene_passes.citations import (  # noqa: E402
+from delphi.hygiene.citations import (  # noqa: E402
     _backfill_live_citing_ids,
     _fix_openalex_url_keys,
     _follow_merged_into,

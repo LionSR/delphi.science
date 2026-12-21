@@ -7,7 +7,7 @@ from collections import defaultdict
 from typing import Any
 
 import citation_common as CC
-from work_grouping.matching import (
+from delphi.works.matching import (
     _SLUG_STOP,
     _ascii_lower,
     _distinctive_slug_tokens,

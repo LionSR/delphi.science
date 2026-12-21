@@ -5,18 +5,18 @@
 - `authors`        — DB-facing author resync, alias input fetching/application, and orphan pruning
 """
 
-from hygiene_passes.author_aliases import (
+from delphi.hygiene.author_aliases import (
     AuthorAliasEdge,
     build_author_aliases,
 )
-from hygiene_passes.authors import (
+from delphi.hygiene.authors import (
     AI_CITATIONS_SOURCES,
     apply_author_aliases,
     fetch_author_alias_inputs,
     prune_orphan_authors,
     sync_author_hygiene,
 )
-from hygiene_passes.citations import (
+from delphi.hygiene.citations import (
     sync_citation_counts,
     sync_citation_hygiene,
 )

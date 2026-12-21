@@ -5,17 +5,17 @@
 - `graph`    — Union-Find component assembly (`build_work_groups`) and Postgres I/O
 """
 
-from work_grouping.edges import (
+from delphi.works.edges import (
     PAPER_SOURCES,
     SAME_SOURCE_DUP_SOURCES,
 )
-from work_grouping.graph import (
+from delphi.works.graph import (
     WORK_PRIMARY_PRIORITY,
     apply_work_groups,
     build_work_groups,
     fetch_inputs,
 )
-from work_grouping.matching import (
+from delphi.works.matching import (
     LinkEvidence,
     WorkGroup,
     count_shared_person_authors,

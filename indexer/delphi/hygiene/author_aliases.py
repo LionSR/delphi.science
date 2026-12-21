@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
 import citation_common as CC
-from work_grouping.matching import _ascii_lower, norm_title
+from delphi.works.matching import _ascii_lower, norm_title
 
 _NAME_PARTICLES = frozenset({
     "de", "da", "do", "dos", "das", "del", "della", "di", "du", "la", "le", "van", "von", "der", "den",

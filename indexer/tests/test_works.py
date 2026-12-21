@@ -11,9 +11,9 @@ if str(INDEXER) not in sys.path:
     sys.path.insert(0, str(INDEXER))
 
 import works as W
-from work_grouping import edges as WE
-from work_grouping import graph as WG
-from work_grouping import matching as WM
+from delphi.works import edges as WE
+from delphi.works import graph as WG
+from delphi.works import matching as WM
 
 
 class WorkGroupingTests(unittest.TestCase):

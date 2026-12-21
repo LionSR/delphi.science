@@ -6,10 +6,10 @@ of the same underlying research work (preprint + companion GitHub repository / L
 formalization / lab announcement / cross-venue mirror) while preserving multi-work umbrella
 repositories and third-party formalizations as distinct works.
 
-Core modules live in `indexer/work_grouping/`:
-  - `work_grouping.matching` — pure title, slug, and person-level author matching
-  - `work_grouping.edges`    — live-record normalization, umbrella detection, and edge passes
-  - `work_grouping.graph`    — component assembly (`build_work_groups`) and Postgres I/O
+Core modules live in `delphi.works`:
+  - `delphi.works.matching` — pure title, slug, and person-level author matching
+  - `delphi.works.edges`    — live-record normalization, umbrella detection, and edge passes
+  - `delphi.works.graph`    — component assembly (`build_work_groups`) and Postgres I/O
 
 Usage:
     python3 indexer/works.py --dry-run
@@ -29,7 +29,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 import store  # noqa: E402
-from work_grouping.edges import (  # noqa: E402
+from delphi.works.edges import (  # noqa: E402
     PAPER_SOURCES,
     SAME_SOURCE_DUP_SOURCES,
     _detect_umbrellas_and_citations,
@@ -41,7 +41,7 @@ from work_grouping.edges import (  # noqa: E402
     _normalize_live_records,
     _same_author_same_source,
 )
-from work_grouping.graph import (  # noqa: E402
+from delphi.works.graph import (  # noqa: E402
     WORK_PRIMARY_PRIORITY,
     _UnionFind,
     _assemble_work_groups,
@@ -51,7 +51,7 @@ from work_grouping.graph import (  # noqa: E402
     build_work_groups,
     fetch_inputs,
 )
-from work_grouping.matching import (  # noqa: E402
+from delphi.works.matching import (  # noqa: E402
     LinkEvidence,
     WorkGroup,
     _ascii_lower,

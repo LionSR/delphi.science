@@ -147,6 +147,17 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIs(taxonomy, delphi_taxonomy)
         self.assertIs(store, delphi_store)
 
+    def test_delphi_hygiene_and_works_subpackages_export_expected_symbols(self) -> None:
+        import delphi.hygiene as DH
+        import delphi.works as DW
+        import hygiene as H
+        import works as W
+
+        self.assertIs(DH.build_author_aliases, H.build_author_aliases)
+        self.assertIs(DH.sync_citation_hygiene, H.sync_citation_hygiene)
+        self.assertIs(DW.build_work_groups, W.build_work_groups)
+        self.assertIs(DW.person_author_match, W.person_author_match)
+
 
 if __name__ == "__main__":
     unittest.main()

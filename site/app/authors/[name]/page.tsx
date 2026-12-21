@@ -25,7 +25,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const sourceLabel = citingSource ? source(citingSource).name : 'indexed AI research';
 	const description = profile.citations > 0 || profile.kind === 'person'
 		? `${profile.name}: ${n(profile.citations)} AI citations from ${sourceLabel}, AI h-index ${profile.hIndex}, across ${n(profile.workCount)} cited works.`
-		: `${profile.name}: ${n(profile.aiWorks)} AI works, ${n(profile.references)} references, ${n(profile.citedAuthorCount)} cited authors.`;
+		: `${profile.name}: ${n(profile.aiWorks)} AI & formal works, ${n(profile.references)} references, ${n(profile.citedAuthorCount)} cited authors.`;
 	return pageMetadata({
 		title: profile.name,
 		description,
@@ -139,7 +139,7 @@ export default async function Author({ params, searchParams }: Context) {
 					<div><dt>AI i10-index</dt><dd>{n(profile.i10Index)}</dd></div>
 					<div><dt>Cited works</dt><dd>{n(profile.workCount)}</dd></div>
 					{profile.aiWorks > 0 && (
-						<div><dt>AI works</dt><dd>{n(profile.aiWorks)}</dd></div>
+						<div><dt>AI &amp; formal works</dt><dd>{n(profile.aiWorks)}</dd></div>
 					)}
 				</dl>
 				<CitationChart monthly={profile.monthly} />

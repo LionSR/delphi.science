@@ -431,6 +431,7 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .author-row-metrics > div { min-width: 3rem; text-align: right; }
 .author-row-metrics dt { color: var(--muted); font-size: 0.72rem; white-space: nowrap; }
 .author-row-metrics dd { margin: 0; font-size: 1.02rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.author-row-metrics dd.is-zero { color: var(--subtle); font-weight: 400; }
 .author-empty { margin-top: 1rem; padding: 1rem; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
 .author-empty h2 { margin: 0; font-size: 1.05rem; }
 .author-empty p { margin: 0.35rem 0 0; color: var(--muted); font-size: var(--small); }

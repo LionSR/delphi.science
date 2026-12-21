@@ -100,7 +100,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 									<div><dt>AI h-index</dt><dd>{n(person.hIndex)}</dd></div>
 									<div><dt>AI i10-index</dt><dd>{n(person.i10Index)}</dd></div>
 									<div><dt>Cited works</dt><dd>{n(person.workCount)}</dd></div>
-									<div><dt>AI works</dt><dd>{n(person.aiWorks)}</dd></div>
+									<div><dt>AI &amp; formal works</dt><dd className={person.aiWorks ? undefined : 'is-zero'}>{person.aiWorks ? n(person.aiWorks) : <span aria-label="0">—</span>}</dd></div>
 								</dl>
 							</li>
 						);

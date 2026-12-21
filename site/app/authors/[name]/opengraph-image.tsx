@@ -50,7 +50,7 @@ export default async function AuthorOpenGraphImage({ params }: { params: Promise
 				{ label: 'Cited works', value: fmt(profile.workCount) },
 			]
 			: [
-				{ label: 'AI works', value: fmt(profile.aiWorks) },
+				{ label: 'AI & formal works', value: fmt(profile.aiWorks) },
 				{ label: 'AI citations', value: fmt(profile.citations) },
 				{ label: 'References', value: fmt(profile.references) },
 				{ label: 'Cited authors', value: fmt(profile.citedAuthorCount) },

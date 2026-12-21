@@ -22,11 +22,29 @@ function outcomePillClass(rep: ReproductionReport): string {
 	return 'pill muted';
 }
 
+function formalMetric(rep: ReproductionReport, key: string): string {
+	const m = rep.metrics as Record<string, unknown> | null | undefined;
+	const v = m?.[key];
+	return typeof v === 'string' ? v.trim() : '';
+}
+
+/** Author-linked Lean formalization that Delphi has not checked (indexer/lean_links.py, status "linked"). */
+function isLinkedFormalization(rep: ReproductionReport): boolean {
+	return formalMetric(rep, 'status') === 'linked';
+}
+
+/** Link text for a formal report's artifact: a Prove2me mission, a Palomar entry, or Lean source files. */
+function formalArtifactLabel(rep: ReproductionReport, formal: NonNullable<ReturnType<typeof formalVerificationInfo>>): string {
+	if (formal.missionId) return `${formal.platformLabel} mission`;
+	return formalMetric(rep, 'artifact_label') || `${formal.platformLabel} formalization`;
+}
+
 function outcomeLabel(rep: ReproductionReport): string {
 	const formal = formalVerificationInfo(rep);
 	if (formal) {
 		if (isFormalDisproof(rep)) return 'disproved';
-		if (rep.outcome === 'reproduced') return 'proved';
+		if (isLinkedFormalization(rep)) return 'linked';
+		if (rep.outcome === 'reproduced') return formal.missionId ? 'proved' : 'formalized';
 		return rep.outcome;
 	}
 	if (rep.outcome === 'reproduced') return 'full match';
@@ -187,7 +205,7 @@ export function ReproductionList({
 						{(src || rep.artifact_url || compute) && (
 							<p className="meta">
 								{src}
-								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">{formal ? `${formal.platformLabel} mission` : 'Benchmark report'}</a> : null}
+								{rep.artifact_url ? <a className="external" href={rep.artifact_url} rel="external">{formal ? formalArtifactLabel(rep, formal) : 'Benchmark report'}</a> : null}
 								{compute ? <span>{compute}</span> : null}
 							</p>
 						)}
@@ -353,7 +371,10 @@ export function RecordReproductionsSection({
 	}
 
 	const formalCount = reproductions.filter((r) => Boolean(formalVerificationInfo(r))).length;
-	const reproHeading = formalCount === reproductions.length
+	const linkedOnly = reproductions.length > 0 && reproductions.every(isLinkedFormalization);
+	const reproHeading = linkedOnly
+		? (reproductions.length === 1 ? 'Lean formalization' : `Lean formalizations (${reproductions.length})`)
+		: formalCount === reproductions.length
 		? (reproductions.length === 1 ? 'Formal verification' : `Formal verifications (${reproductions.length})`)
 		: formalCount > 0
 			? `Verifications & reproductions (${reproductions.length})`

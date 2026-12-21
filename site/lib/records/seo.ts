@@ -25,7 +25,7 @@ const DIVISIONS = new Map((taxonomy.divisions as { key: string; name: string }[]
 const SUBJECT_NAMES = taxonomy.names as Record<string, string>;
 
 const SCHOLARLY_INSTITUTION_SOURCES = new Set([
-	'arxiv', 'openai-math', 'anthropic-science', 'cogentic', 'yang-mills-group', 'app', 'hexagon', 'palomar', 'zenodo',
+	'arxiv', 'openai-math', 'anthropic-science', 'cogentic', 'yang-mills-group', 'app', 'hexagon', 'aixiv-online', 'palomar', 'zenodo',
 ]);
 
 /** Shared Metadata builder for standard public pages (consistent canonicals, OpenGraph, Twitter cards, robots). */

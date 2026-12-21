@@ -61,6 +61,8 @@ class Detect(unittest.TestCase):
         "https://arxiv.org/abs/1706.03762v7": ("arxiv", "1706.03762"),
         "10.5281/zenodo.123456": ("zenodo", "123456"),
         "hexagon:2609.00104": ("hexagon", "2609.00104"),
+        "https://aixiv.online/abs/2612.07844": ("aixiv-online", "2612.07844"),
+        "aixiv-online:2612.07844": ("aixiv-online", "2612.07844"),
         "10.1038/nature14539": ("doi", "10.1038__nature14539"),
         "https://huggingface.co/datasets/openai/gsm8k": ("huggingface", "datasets__openai__gsm8k"),
         "PALOMAR-2026-10-23-000018": ("palomar", "PALOMAR-2026-10-23-000018"),
@@ -113,6 +115,52 @@ class Detect(unittest.TestCase):
         ]:
             with self.subTest(url=url), self.assertRaises(ValueError):
                 S.detect(url)
+
+    def test_aixiv_online_high_signal_filter_and_entry(self) -> None:
+        adapter = S.AiXivOnline()
+        good_repo = {
+            "aixiv_id": "2612.07844",
+            "url": "https://aixiv.online/abs/2612.07844",
+            "pdf_url": "https://aixiv.online/pdf/2612.07844",
+            "title": "Universality in line-sum systems",
+            "abstract": "Sharp thresholds with companion Lean declarations.",
+            "authors": ["Tae Coshida"],
+            "primary_category": "math.CO",
+            "categories": ["math.CO", "math.OC"],
+            "published": "2026-12-21",
+            "updated_at": "2026-12-21",
+            "latest_version": "v2",
+            "kind": "native",
+            "withdrawn": False,
+            "listed": True,
+            "repository": {"url": "https://github.com/taecoshida/mathematical-discoveries", "verified": True},
+            "ai_process": {"models": "OpenAI GPT, Google Gemini, Lean 4.37.1, Python", "contribution_level": "ai-authored"},
+            "reproduction_status": "unverified",
+            "editors_pick": False,
+        }
+        good_repro = {**good_repo, "aixiv_id": "2612.07800", "repository": None, "reproduction_status": "independently reproduced"}
+        good_pick = {**good_repo, "aixiv_id": "2612.07801", "repository": None, "editors_pick": True}
+        skip_mirror = {**good_repo, "aixiv_id": "2612.07802", "kind": "imported"}
+        skip_no_signal = {**good_repo, "aixiv_id": "2612.07803", "repository": None}
+        skip_unverified_repo = {**good_repo, "aixiv_id": "2612.07804", "repository": {"url": "https://github.com/u/r", "verified": False}}
+        skip_blocked = {**good_repo, "aixiv_id": "2612.07805", "repository": {"url": "https://github.com/lluiseriksson/paper", "verified": True}}
+
+        self.assertTrue(adapter._is_high_signal_native(good_repo))
+        self.assertTrue(adapter._is_high_signal_native(good_repro))
+        self.assertTrue(adapter._is_high_signal_native(good_pick))
+        self.assertFalse(adapter._is_high_signal_native(skip_mirror))
+        self.assertFalse(adapter._is_high_signal_native(skip_no_signal))
+        self.assertFalse(adapter._is_high_signal_native(skip_unverified_repo))
+        self.assertFalse(adapter._is_high_signal_native(skip_blocked))
+
+        entry = adapter._entry(good_repo)
+        self.assertEqual(entry["source"], "aixiv-online")
+        self.assertEqual(entry["key"], "2612.07844")
+        self.assertEqual(entry["repo"], "https://github.com/taecoshida/mathematical-discoveries")
+        self.assertEqual(entry["version"], 2)
+        self.assertEqual(entry["origin"], "ai-generated")
+        self.assertTrue(entry["formalized"])
+        self.assertEqual(entry["ai_models"], ["OpenAI GPT", "Google Gemini"])
 
     def test_zenodo_harvest_paginates_up_to_the_limit(self) -> None:
         records = [{

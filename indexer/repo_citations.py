@@ -1264,7 +1264,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
 
     resolver = C.load_resolver(sources=(
         "github", "lean", "app", "palomar", "zenodo", "doi",
-        "openai-math", "hexagon", "cogentic", "yang-mills-group", "anthropic-science", "web",
+        "openai-math", "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "web",
     ))
     repo_to_record = _build_repo_to_record(resolver)
 
@@ -1387,10 +1387,6 @@ def _gh_graphql(query: str, token: str) -> dict[str, Any]:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
-def _has_stars_column(conn: Any) -> bool:
-    return store.has_column(conn, "records", "stars")
-
-
 def cmd_sync_stars(args: argparse.Namespace) -> int:
     """Batch-syncs GitHub star counts via GraphQL for github, standalone lean, app, and single-repo palomar records."""
     token = C.github_token()
@@ -1398,7 +1394,7 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
         print("Error: GITHUB_TOKEN / GH_TOKEN / gh auth required for GraphQL star sync.", file=sys.stderr)
         return 1
     c = store.conn()
-    has_col = _has_stars_column(c)
+    has_col = store.has_column(c, "records", "stars")
     if has_col:
         rows = c.execute(
             """
@@ -1670,7 +1666,7 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
           SELECT id, source, lower(regexp_replace(trim(title), '[^[:alnum:]]+', ' ', 'g')) AS nt
           FROM open_index.records
           WHERE NOT gone AND NOT (record ? 'problem')
-            AND source IN ('app', 'arxiv', 'hexagon', 'palomar', 'zenodo')
+            AND source IN ('app', 'arxiv', 'hexagon', 'aixiv-online', 'palomar', 'zenodo')
             AND char_length(trim(title)) >= 15
         ),
         dup_titles AS (

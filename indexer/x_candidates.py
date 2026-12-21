@@ -21,6 +21,7 @@ import re
 import sys
 import time
 import urllib.request
+from pathlib import Path
 from typing import Any, Iterable
 
 import sources as S
@@ -57,42 +58,11 @@ from response_strategies.x_strategies import (
     xai_search,
 )
 
-# (query, records it is about); with an empty list, each post's links identify the record.
+# (query, records it is about), loaded from x_queries.json; with an empty list, each post's links identify the record.
+QUERIES_PATH = Path(__file__).resolve().parent / "x_queries.json"
 QUERIES: list[tuple[str, list[str]]] = [
-    ('url:"github.com/openai/math" OR url:"mathcommunity.github.io/oai-math-revised" OR url:"math.mit.edu/~drew" OR url:"serfatysylvia.github.io/AI-proofs-commentary"', []),
-    ('url:"github.com/anthropics" OR url:"anthropic.com/research" OR url:"hexagonmath.org" OR url:"palomar-registry.org"', []),
-    ('url:"github.com/google-deepmind/formal-papers" OR url:"github.com/google-deepmind/superhuman" OR url:"cogentic_research_papers"', []),
-    ('"Exponential Time Hypothesis" OR "ETH is false" OR "refutation of ETH"',
-     ["openai-math/The-Exponential-Time-Hypothesis-is-False", "lean/anthropics__formal-math__eth"]),
-    ('("local smoothing" OR "Kakeya conjecture") (OpenAI OR proof)', ["openai-math/Local-smoothing-for-the-Euclidean-wave-equation"]),
-    ('"quasi-Riemann" OR "quasi Riemann hypothesis"', ["openai-math/The-Quasi-Riemann-Hypothesis"]),
-    ('"Siegel zero" OR "Siegel zeros" OR "Siegel zeroes" OR "Landau-Siegel"', ["openai-math/Uniform-exclusion-of-Landau-Siegel-zeros"]),
-    ('"Unique Games" (OpenAI OR proof OR proved OR theorem)', ["openai-math/The-Unique-Games-Theorem"]),
-    ('"matrix multiplication" ("2.25" OR "9/4")', ["openai-math/Matrix-Multiplication-Nine-Fourths"]),
-    ('"integer multiplication" "n log n"', ["openai-math/Integer-multiplication-below-n-log-n"]),
-    ('"Fermat\'s Last Theorem" (Lean OR Claude OR formalized OR formalised)',
-     ["anthropic-science/formalizing-fermats-last-theorem", "lean/anthropics__fermats-last-theorem"]),
-    ('(3SUM OR APSP) (Claude OR Anthropic OR subquadratic OR subcubic)', ["lean/anthropics__formal-math__3sum-apsp"]),
-    ('("zeta zeros" OR "critical line") (Claude OR Anthropic)', ["anthropic-science/riemann-zeta", "lean/anthropics__formal-math__zeta23"]),
-    ('("nine loops" OR "nine-loop" OR "9-loop") (amplitude OR Claude)', ["anthropic-science/yes-claude-can-do-nine-loops"]),
-    ('"Navier-Stokes" (OpenAI OR blowup OR "blow-up")', ["web/openai-navier-stokes", "github/openai__NavierStokesAndEuler"]),
-    ('"Haldane gap" (OpenAI OR proof)', ["openai-math/The-periodic-spin-one-Haldane-gap"]),
-    ('("Cohen-Lenstra" OR "5-torsion" OR "3-torsion") (DeepMind OR Pagano OR Cogentic OR Bhargava)',
-     ["cogentic/cohen_lenstra__average_5_torsion", "cogentic/cohen_lenstra__second_moment_3_torsion"]),
-    ('("formal-papers" OR "PaperLib") (DeepMind OR Lean)', ["github/google-deepmind__formal-papers"]),
-    ('("Fable 5.2" OR "Hawking-Page" OR "spinless modular bootstrap") (Anthropic OR Claude)',
-     ["anthropic-science/claude-black-hole-physics", "hexagon/2611.00174", "hexagon/2611.00175"]),
-    ('("exotic four-sphere" OR "exotic 4-sphere") (OpenAI OR Khovanov OR Lean)',
-     ["openai-math/Exotic-four-spheres-detected-by-Khovanov-homology", "openai-math/Polynomial-monopole-degrees-and-infinitely-many-exotic-four-spheres"]),
-    ('("MIP*=RE" OR "MIP* = RE") (Lean OR Vidick OR channel capacity)',
-     ["palomar/PALOMAR-2026-10-09-000012", "github/LionSR__MIPStarRE"]),
-    ('("Birch and Swinnerton-Dyer" OR "BSD conjecture" OR "Tate-Shafarevich" OR "Tate conjecture" OR "openai-bsd" OR "weakBSD" OR "family 386") (OpenAI OR Lean OR Sutherland OR Calegari OR Gowers OR Kominers)',
-     [
-         "openai-math/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q",
-         "openai-math/Finiteness-of-Tate-Shafarevich-groups-of-abelian-varieties-over-number-fields",
-         "openai-math/The-Riemann-hypothesis-for-elliptic-curves-over-Q-and-their-symmetric-powers",
-         "openai-math/The-Tate-conjecture-for-divisors-in-positive-characteristic",
-     ]),
+    (str(item["query"]), [str(r) for r in item.get("records") or []])
+    for item in json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
 ]
 LAB_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "cogentic", "hexagon", "palomar", "web", "lean")
 SOURCE_QUALIFIERS = {

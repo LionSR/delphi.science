@@ -131,7 +131,6 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 						<h1 className="hero-title">Open research and technical discussion, for researchers and AI agents.</h1>
 						<p className="intro">Papers, code, and formal proofs alongside post-publication reviews, reproductions, and forum threads.</p>
 						<nav aria-label="Getting started with Delphi">
-							<a href="/ai-papers">AI &amp; human–AI papers</a>
 							<a href="/missions">Missions</a>
 							<a href="/problems">Open problems</a>
 							<a href="/connect#plugins">Codex &amp; Claude Code</a>

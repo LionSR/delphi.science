@@ -49,6 +49,29 @@ const SOURCES = fake({
 	'https://api.github.com/repos/someone/tiny/contents/': [{ name: 'README.md' }],
 	'https://api.github.com/repos/someone/cited': { ...REPO, full_name: 'someone/cited', html_url: 'https://github.com/someone/cited', name: 'cited', stargazers_count: 3 },
 	'https://api.github.com/repos/someone/cited/contents/': [{ name: 'CITATION.cff' }],
+	'https://aixiv.online/api/v1/papers/2612.07844': {
+		aixiv_id: '2612.07844',
+		url: 'https://aixiv.online/abs/2612.07844',
+		pdf_url: 'https://aixiv.online/pdf/2612.07844',
+		title: 'Universality in fixed-alphabet line-sum systems',
+		abstract: 'Sharp thresholds with companion Lean declarations.',
+		authors: ['Tae Coshida'],
+		primary_category: 'math.CO',
+		categories: ['math.CO', 'math.OC'],
+		published: '2026-12-21',
+		updated_at: '2026-12-21',
+		latest_version: 'v1',
+		license: 'CC-BY-4.0',
+		kind: 'native',
+		withdrawn: false,
+		repository: { url: 'https://github.com/taecoshida/mathematical-discoveries', verified: true },
+		ai_process: { models: 'OpenAI GPT, Lean 4.37.1, Python', contribution_level: 'ai-authored' },
+	},
+	'https://aixiv.online/api/v1/papers/2612.00001': {
+		aixiv_id: '2612.00001',
+		title: 'Mirrored paper from arXiv',
+		kind: 'imported',
+	},
 	'https://zenodo.org/api/records/24642288': {
 		id: 24642288,
 		links: { self_html: 'https://zenodo.org/records/24642288' },
@@ -166,6 +189,10 @@ describe('submitting and the forum, on Postgres', () => {
 		await assert.rejects(submit(db, 'https://github.com/ipitchford/evidence-press-site', bo, SOURCES), /venue is not listed/);
 		await assert.rejects(submit(db, 'https://zenodo.org/records/24642288', bo, SOURCES), /venue is not listed/);
 		await assert.rejects(submit(db, 'https://zenodo.org/records/99900001', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://aixiv.online/abs/2612.00001', bo, SOURCES), /mirrored from another archive/);
+		const ax = await submit(db, 'https://aixiv.online/abs/2612.07844', bo, SOURCES);
+		assert.equal(ax.status, 'listed');
+		assert.equal(ax.id, 'aixiv-online/2612.07844');
 		await assert.rejects(submit(db, 'https://github.com/astral-sh/uv', bo, SOURCES), /venue is not listed/);
 		await assert.rejects(submit(db, 'https://github.com/casey/just', bo, SOURCES), /venue is not listed/);
 		await assert.rejects(submit(db, 'https://github.com/containers/bubblewrap', bo, SOURCES), /venue is not listed/);

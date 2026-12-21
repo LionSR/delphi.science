@@ -51,10 +51,23 @@ def _expand_measurements(text: str, measurements: Any) -> str:
 
 
 def _clean(text: Any, limit: int = 0) -> str:
-    s = re.sub(r"\s+", " ", str(text or "")).strip()
-    if limit and len(s) > limit:
-        s = s[: limit - 1].rstrip() + "…"
-    return s
+    return CC.clean_text(text, limit)
+
+
+def _dedup_refs(refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Deduplicates extracted reference rows by (target, relation) and assigns sequential ref_index values."""
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for r in refs:
+        rk = (
+            (r.get("target_id") or r.get("target_url") or r.get("raw_text", "")[:120]).lower(),
+            r.get("relation") or "reproduces",
+        )
+        if not rk[0] or rk in seen:
+            continue
+        seen.add(rk)
+        out.append({**r, "ref_index": len(out)})
+    return out
 
 
 def _clean_markdown(text: Any, measurements: Any = None, limit: int = 0) -> str:
@@ -528,17 +541,7 @@ def parse_benchmark_paper_yaml(
     if len(tail) >= 3:
         page_keys.add(tail)
     page_map = {k: list(dict.fromkeys(arxiv_ids)) for k in page_keys if arxiv_ids}
-    # Deduplicate references across all manifest/benchmark files and assign sequential repository-wide ref_index values.
-    dedup_refs: list[dict[str, Any]] = []
-    seen_ref: set[tuple[str, str]] = set()
-    for r in refs:
-        rk = ((r.get("target_id") or r.get("target_url") or r.get("raw_text", "")[:120]).lower(), r.get("relation") or "reproduces")
-        if not rk[0] or rk in seen_ref:
-            continue
-        seen_ref.add(rk)
-        dedup_refs.append({**r, "ref_index": len(dedup_refs)})
-
-    return reports, dedup_refs, page_map
+    return reports, _dedup_refs(refs), page_map
 
 
 def parse_benchmark_queue_yaml(
@@ -872,14 +875,4 @@ def discover_repo_reproductions(
                         if v not in page_map[k]:
                             page_map[k].append(v)
 
-    # Deduplicate references across all manifest/benchmark files and assign sequential repository-wide ref_index values.
-    dedup_refs: list[dict[str, Any]] = []
-    seen_ref: set[tuple[str, str]] = set()
-    for r in refs:
-        rk = ((r.get("target_id") or r.get("target_url") or r.get("raw_text", "")[:120]).lower(), r.get("relation") or "reproduces")
-        if not rk[0] or rk in seen_ref:
-            continue
-        seen_ref.add(rk)
-        dedup_refs.append({**r, "ref_index": len(dedup_refs)})
-
-    return reports, dedup_refs, page_map
+    return reports, _dedup_refs(refs), page_map

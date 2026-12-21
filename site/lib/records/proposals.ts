@@ -318,7 +318,7 @@ export async function verifyEvidence(
 		['github_repo', citedRepo ? new RegExp(`(?<![a-z0-9_.-])github\\.com/${escapeRe(citedRepo)}(?:\\.git)?(?![a-z0-9_.-])`, 'i') : null],
 		['url', citedUrl ? new RegExp(`(?<![a-z0-9])${escapeRe(citedUrl)}(?:v\\d+)?(?![a-z0-9_.-])`, 'i') : null],
 		['record_id', new RegExp(`(?<![a-z0-9/_.-])${escapeRe(cited.id.toLowerCase())}(?![a-z0-9_.-])`, 'i')],
-		['arxiv_or_id', ['arxiv', 'hexagon', 'palomar', 'app'].includes(cited.source) && citedSuffix.length >= 8
+		['arxiv_or_id', ['arxiv', 'hexagon', 'aixiv-online', 'palomar', 'app'].includes(cited.source) && citedSuffix.length >= 8
 			? new RegExp(`(?<![a-z0-9])${escapeRe(citedSuffix)}(?:v\\d+)?(?![a-z0-9])`, 'i')
 			: null],
 	];

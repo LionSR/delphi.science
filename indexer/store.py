@@ -176,3 +176,82 @@ def upsert_record(cur: Any, item: dict[str, Any], *, update: bool = False) -> No
         f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}",
         vals,
     )
+
+
+def patch_record_json(cur: Any, record_id: str, patch: dict[str, Any]) -> bool:
+    """Merges top-level JSONB keys into both open_index.records and open_index.entries (idempotent on entries)."""
+    if not patch:
+        return False
+    payload = Jsonb(patch)
+    cur.execute(
+        "UPDATE open_index.records SET record = record || %s::jsonb WHERE id = %s",
+        [payload, record_id],
+    )
+    updated = cur.rowcount > 0
+    cur.execute(
+        """
+        UPDATE open_index.entries
+        SET entry = entry || %s::jsonb, version = version + 1, updated_at = now()
+        WHERE id = %s AND NOT (entry @> %s::jsonb)
+        """,
+        [payload, record_id, payload],
+    )
+    return updated
+
+
+def add_record_formalization(cur: Any, record_id: str, artifact_url: str, *, mark_verified: bool = False) -> bool:
+    """Monotonically sets formalized/verified and appends artifact_url to formalizations[] in records and entries."""
+    cur.execute(
+        """
+        UPDATE open_index.records
+        SET formalized = true,
+            verified = verified OR %s,
+            record = jsonb_set(
+              record || jsonb_build_object('formalized', true)
+                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
+              '{formalizations}',
+              CASE
+                WHEN jsonb_typeof(record->'formalizations') = 'array'
+                     AND (record->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+                  THEN record->'formalizations'
+                WHEN jsonb_typeof(record->'formalizations') = 'array'
+                  THEN (record->'formalizations') || to_jsonb(ARRAY[%s]::text[])
+                ELSE to_jsonb(ARRAY[%s]::text[])
+              END
+            )
+        WHERE id = %s
+        """,
+        [mark_verified, mark_verified, artifact_url, artifact_url, artifact_url, record_id],
+    )
+    updated = cur.rowcount > 0
+    cur.execute(
+        """
+        UPDATE open_index.entries
+        SET entry = jsonb_set(
+              entry || jsonb_build_object('formalized', true)
+                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
+              '{formalizations}',
+              CASE
+                WHEN jsonb_typeof(entry->'formalizations') = 'array'
+                     AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+                  THEN entry->'formalizations'
+                WHEN jsonb_typeof(entry->'formalizations') = 'array'
+                  THEN (entry->'formalizations') || to_jsonb(ARRAY[%s]::text[])
+                ELSE to_jsonb(ARRAY[%s]::text[])
+              END
+            ),
+            version = version + 1,
+            updated_at = now()
+        WHERE id = %s
+          AND (
+            coalesce((entry->>'formalized')::boolean, false) IS NOT TRUE
+            OR (%s AND coalesce((entry->>'verified')::boolean, false) IS NOT TRUE)
+            OR NOT (
+              jsonb_typeof(entry->'formalizations') = 'array'
+              AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+            )
+          )
+        """,
+        [mark_verified, artifact_url, artifact_url, artifact_url, record_id, mark_verified, artifact_url],
+    )
+    return updated

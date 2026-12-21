@@ -78,6 +78,7 @@ export function PublicationSortForm({
 function shortSameAs(sid: string): string {
 	if (sid.startsWith('arxiv/')) return `arXiv:${sid.slice(6)}`;
 	if (sid.startsWith('hexagon/')) return `Hexagon ${sid.slice(8)}`;
+	if (sid.startsWith('aixiv-online/')) return `aiXiv.online ${sid.slice(13)}`;
 	if (sid.startsWith('palomar/')) return 'Palomar';
 	if (sid.startsWith('zenodo/')) return `Zenodo ${sid.slice(7)}`;
 	if (sid.startsWith('github/')) return `GitHub: ${sid.slice(7).replace('__', '/')}`;

@@ -9,12 +9,11 @@ import { MonthBars } from './activity/month-bars.tsx';
 export type SubjectItem = { key: string; name: string; n: number };
 
 const PRIMARY_SOURCES = new Set([
-	'arxiv', 'hexagon', 'palomar', 'github', 'openai-math', 'zenodo',
+	'arxiv', 'hexagon', 'aixiv-online', 'palomar', 'github', 'openai-math', 'zenodo',
 	'anthropic-science', 'cogentic', 'app', 'lean', 'yang-mills-group',
 ]);
 
 const VIEWS: { label: string; href: string; match?: string[] }[] = [
-	{ label: 'AI & human–AI papers', href: '/ai-papers' },
 	{ label: 'Citation network', href: '/activity' },
 	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
 	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },

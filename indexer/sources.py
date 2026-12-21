@@ -46,7 +46,7 @@ class SourceError(Exception):
 
 _last_hit: dict[str, float] = {}
 DELAY = {"data.palomar-registry.org": 0.1, "www.anthropic.com": 1.0, "export.arxiv.org": 3.0, "arxiv.org": 1.0, "hexagonmath.org": 0.5,
-         "www.openproblemgarden.org": 0.5, "api.semanticscholar.org": 1.5, "api.stackexchange.com": 1.0, "api.openalex.org": 0.12,
+         "aixiv.online": 0.5, "www.openproblemgarden.org": 0.5, "api.semanticscholar.org": 1.5, "api.stackexchange.com": 1.0, "api.openalex.org": 0.12,
          "api.x.ai": 0.5}
 TOKEN: str | None = None  # GitHub token, set by index.py
 
@@ -2260,6 +2260,143 @@ class Hexagon(Source):
                 return
 
 
+class AiXivOnline(Source):
+    """aixiv.online: open archive for AI-assisted research packets (paper + verifiable repo + agent process).
+
+    Harvests strictly high-signal native submissions (skipping mirrored arXiv/Hexagon/Zenodo records):
+    requires a verified public repository, editorial pick, or independent reproduction.
+    """
+
+    name, label = "aixiv-online", "aiXiv.online"
+    API = "https://aixiv.online/api/v1/papers"
+    patterns = [
+        r"^(?:https?://)?(?:www\.)?aixiv\.online/(?:abs|pdf|api/v1/papers)/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?/?$",
+        r"^aixiv-online:(\d{4}\.\d{4,5})(?:v\d+)?$",
+    ]
+    _NON_AI_TOOLS = re.compile(
+        r"^(?:python|lean(?:\s|$)|mathlib(?:\s|$)|julia|mathematica|sage|sagemath|rust|c\+\+|coq|isabelle)",
+        re.I,
+    )
+
+    @classmethod
+    def _is_reproduced(cls, p: dict[str, Any]) -> bool:
+        st = str(p.get("reproduction_status") or "").strip().lower()
+        return bool(st) and st not in {"none", "unverified", "unreproduced", "claimed"} and not st.startswith("no ")
+
+    @classmethod
+    def _is_high_signal_native(cls, p: dict[str, Any]) -> bool:
+        if p.get("kind") != "native" or p.get("withdrawn") or p.get("listed") is False:
+            return False
+        meta_text = " ; ".join([
+            *(clean(a) for a in (p.get("authors") or []) if clean(a)),
+            clean(p.get("title")),
+            clean(p.get("abstract")),
+        ])
+        if BLOCKED_VENUE_META_RE.search(meta_text):
+            return False
+        repo = p.get("repository") if isinstance(p.get("repository"), dict) else {}
+        repo_url = str(repo.get("url") or "").strip()
+        if repo_url and blocked(repo_url):
+            return False
+        has_verified_repo = bool(repo_url and repo.get("verified") is True and re.match(r"^https?://", repo_url, re.I))
+        return has_verified_repo or bool(p.get("editors_pick")) or cls._is_reproduced(p)
+
+    def _entry(self, p: dict[str, Any]) -> dict[str, Any]:
+        aid = re.sub(r"v\d+$", "", str(p.get("aixiv_id") or "").strip(), flags=re.I)
+        repo = p.get("repository") if isinstance(p.get("repository"), dict) else {}
+        repo_url = str(repo.get("url") or "").strip()
+        if not (repo_url and re.match(r"^https?://", repo_url, re.I) and not blocked(repo_url)):
+            repo_url = ""
+        proc = p.get("ai_process") if isinstance(p.get("ai_process"), dict) else {}
+        raw_models = [clean(x) for x in str(proc.get("models") or "").split(",") if clean(x)]
+        ai_models = [m for m in raw_models if not self._NON_AI_TOOLS.match(m)][:10]
+        has_lean = any(re.search(r"\blean\b", m, re.I) for m in raw_models) or bool(p.get("lean_formalization"))
+        contrib = clean(proc.get("contribution_level"))
+        is_ai_gen = contrib.lower() in {"ai-authored", "ai-discovered", "ai-derived"}
+        ver_m = re.search(r"(\d+)", str(p.get("latest_version") or ""))
+        tags = list(dict.fromkeys([
+            *(clean(c) for c in (p.get("categories") or []) if clean(c)),
+            *([f"msc:{clean(p.get('msc_class'))}"] if clean(p.get("msc_class")) else []),
+        ]))[:12]
+        return self.entry(
+            aid,
+            url=clean(p.get("url")) or f"https://aixiv.online/abs/{aid}",
+            pdf=clean(p.get("pdf_url")) or f"https://aixiv.online/pdf/{aid}",
+            repo=repo_url,
+            title=clean(p.get("title")),
+            authors=[clean(a) for a in (p.get("authors") or []) if clean(a)],
+            summary=trim(p.get("abstract")),
+            domain=clean(p.get("primary_category")),
+            tags=tags,
+            published=iso_date(p.get("published")),
+            updated=iso_date(p.get("updated_at")),
+            version=int(ver_m[1]) if ver_m else None,
+            license=clean(p.get("license")),
+            ai_models=ai_models,
+            authorship=contrib,
+            **({"origin": "ai-generated"} if is_ai_gen else {}),
+            formalized=has_lean,
+            withdrawn=bool(p.get("withdrawn")),
+        )
+
+    def fetch(self, key: str) -> dict[str, Any]:
+        p = get_json(f"{self.API}/{urllib.parse.quote(key)}")
+        if not isinstance(p, dict) or not p.get("aixiv_id"):
+            raise NotFound(f"aixiv-online/{key}")
+        if p.get("kind") != "native":
+            raise ValueError(f"aixiv-online/{key} is mirrored from another archive; submit the original link instead")
+        meta_text = " ; ".join([
+            *(clean(a) for a in (p.get("authors") or []) if clean(a)),
+            clean(p.get("title")),
+            clean(p.get("abstract")),
+        ])
+        repo = p.get("repository") if isinstance(p.get("repository"), dict) else {}
+        repo_url = str(repo.get("url") or "").strip()
+        if BLOCKED_VENUE_META_RE.search(meta_text) or (repo_url and blocked(repo_url)):
+            raise ValueError(f"not taken: aixiv-online/{key} belongs to a venue this index does not list")
+        return self._entry(p)
+
+    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
+        """Yields high-signal native aiXiv.online papers (verified repo, editors' pick, or reproduced)."""
+        seen: set[str] = set()
+        yielded = 0
+        # 1. Independently reproduced native papers first.
+        try:
+            rep_page = get_json(f"{self.API}?reproduced=1&limit=100", max_age=3600)
+            for p in rep_page.get("papers") or []:
+                aid = re.sub(r"v\d+$", "", str(p.get("aixiv_id") or "").strip(), flags=re.I)
+                if not aid or aid in seen or not self._is_high_signal_native(p):
+                    continue
+                seen.add(aid)
+                yield self._entry(p)
+                yielded += 1
+                if yielded >= limit:
+                    return
+        except (SourceError, NotFound):
+            pass
+
+        # 2. Paginate native submissions (newest first), keeping verified-repo / editors-pick / reproduced packets.
+        offset = 0
+        max_scan = max(limit * 10, 2000)
+        while offset < max_scan and yielded < limit:
+            page = get_json(f"{self.API}?kind=native&limit=100&offset={offset}", max_age=3600)
+            batch = page.get("papers") or []
+            if not batch:
+                return
+            for p in batch:
+                aid = re.sub(r"v\d+$", "", str(p.get("aixiv_id") or "").strip(), flags=re.I)
+                if not aid or aid in seen or not self._is_high_signal_native(p):
+                    continue
+                seen.add(aid)
+                yield self._entry(p)
+                yielded += 1
+                if yielded >= limit:
+                    return
+            if len(batch) < 100:
+                return
+            offset += len(batch)
+
+
 class Doi(Source):
     """Any DOI, resolved through doi.org content negotiation (Crossref, DataCite, …)."""
 
@@ -2329,13 +2466,15 @@ class Web(Source):
 
 
 # The first adapter that matches wins, so specific ones come before GitHub, DOI and Web.
-SOURCES: list[Source] = [OpenAIMath(), Palomar(), AnthropicScience(), Cogentic(), YangMillsGroup(), Hexagon(), ArXiv(), Zenodo(), HuggingFace(), Formalization(), FormalConjectures(), OpenQuantumProblems(), TNLeanProblems(), Qiqc(), IqoqiOqp(), PhysicsCommons(), PhysicsOpenProblems(), IampArchive(), OpenProblemGarden(), UnsolvedMath(), GitHub(), Doi(), Web()]
+SOURCES: list[Source] = [OpenAIMath(), Palomar(), AnthropicScience(), Cogentic(), YangMillsGroup(), Hexagon(), AiXivOnline(), ArXiv(), Zenodo(), HuggingFace(), Formalization(), FormalConjectures(), OpenQuantumProblems(), TNLeanProblems(), Qiqc(), IqoqiOqp(), PhysicsCommons(), PhysicsOpenProblems(), IampArchive(), OpenProblemGarden(), UnsolvedMath(), GitHub(), Doi(), Web()]
 BY_NAME = {s.name: s for s in SOURCES}
 
 
-# Venues whose listings are mostly pseudoscience or single-author AI paper factories. They are rejected, even as plain web pages.
-BLOCKED_HOSTS = ("vixra.org", "aixiv.science", "clawxiv.org", "jaigp.org", "airr.science", "evidencepress.org")
-BLOCKED_GH_OWNERS = frozenset({"lluiseriksson", "ipitchford"})
+# Venues whose listings are mostly pseudoscience or single-author AI paper factories (shared via site/lib/records/blocklist.json).
+_BLOCKLIST = json.loads((ROOT / "site" / "lib" / "records" / "blocklist.json").read_text(encoding="utf-8"))
+BLOCKED_HOSTS: tuple[str, ...] = tuple(_BLOCKLIST["hosts"])
+BLOCKED_GH_OWNERS: frozenset[str] = frozenset(_BLOCKLIST["venue_github_owners"])
+BLOCKED_VENUE_META_RE = re.compile(r"\b(?:" + "|".join(_BLOCKLIST["venue_metadata_patterns"]) + r")\b", re.I)
 _BLOCKED_GH_RE = re.compile(
     r"^(?:https?://)?(?:www\.)?github\.com/([\w.-]+)/[\w.-]+(?:\.git)?(?:[/?#].*)?$|"
     r"^(?!10\.\d)([\w.-]+)/[\w.-]+$",

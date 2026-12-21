@@ -36,7 +36,7 @@ CACHE = ROOT / ".cache" / "citations"
 # ---- Canonical source & relation registries ----
 
 DEFAULT_SOURCES = (
-    "hexagon", "palomar", "openai-math", "app", "cogentic",
+    "hexagon", "aixiv-online", "palomar", "openai-math", "app", "cogentic",
     "yang-mills-group", "anthropic-science", "zenodo", "github", "lean",
 )
 PROBLEM_LIST_SOURCES = frozenset({
@@ -48,11 +48,11 @@ VALID_RELATIONS = ("cites", "formalizes", "adapts", "extends", "uses", "reproduc
 VALID_OUTCOMES = frozenset({"reproduced", "partial", "discrepancy", "failed"})
 
 AI_CITED_SOURCES = (
-    "openai-math", "hexagon", "palomar", "app", "cogentic",
+    "openai-math", "hexagon", "aixiv-online", "palomar", "app", "cogentic",
     "yang-mills-group", "anthropic-science", "lean", "github",
 )
 AI_TARGET_SOURCES: frozenset[str] = frozenset({
-    "openai-math", "hexagon", "palomar", "anthropic-science",
+    "openai-math", "hexagon", "aixiv-online", "palomar", "anthropic-science",
     "cogentic", "yang-mills-group", "app", "lean", "web",
 })
 
@@ -117,42 +117,11 @@ LEAN_INFRA_REPOS: frozenset[str] = frozenset({
 })
 LEAN_STDLIB_REPOS = LEAN_INFRA_REPOS
 
-# General developer tooling, packaging, container, runtime, and build-system organizations and repos
-# that research READMEs frequently mention but that should not be indexed as research libraries.
-DEV_INFRA_OWNERS: frozenset[str] = frozenset({
-    "astral-sh", "containers", "pypa", "pytest-dev", "pre-commit", "actions",
-    "docker", "moby", "nixos", "homebrew", "bazelbuild", "rust-lang", "nodejs",
-    "withastro", "vercel", "oven-sh", "denoland", "prefix-dev", "conda", "mamba-org",
-    "python-poetry", "jqlang", "ninja-build", "mesonbuild",
-    # Single-author AI paper factories (AIRR.SCIENCE & Evidence Press).
-    "lluiseriksson", "ipitchford",
-})
-DEV_INFRA_REPOS: frozenset[str] = frozenset({
-    "casey/just",
-    "zouuup/landrun",
-    "ulfjack/ryu",
-    "kitware/cmake",
-    "psf/black",
-    "python/mypy",
-    "tox-dev/tox",
-    "wntrblm/nox",
-    "git/git",
-    "cli/cli",
-    "burntsushi/ripgrep",
-    "sharkdp/fd",
-    "sharkdp/bat",
-    "junegunn/fzf",
-    "neovim/neovim",
-    "microsoft/vscode",
-    "microsoft/typescript",
-    "vitejs/vite",
-    "facebook/react",
-    "sphinx-doc/sphinx",
-    "squidfunk/mkdocs-material",
-    "mkdocs/mkdocs",
-    "jongwony/epistemic-protocols",
-    "lucablanchi/lucablanchi.it",
-})
+# General developer tooling, packaging, container, runtime, build-system, and blocked paper-factory
+# organizations/repos (shared with site/lib/records/resolve.ts via site/lib/records/blocklist.json).
+_BLOCKLIST = json.loads((ROOT / "site" / "lib" / "records" / "blocklist.json").read_text(encoding="utf-8"))
+DEV_INFRA_OWNERS: frozenset[str] = frozenset(_BLOCKLIST["dev_infra_owners"]) | frozenset(_BLOCKLIST["venue_github_owners"])
+DEV_INFRA_REPOS: frozenset[str] = frozenset(_BLOCKLIST["dev_infra_repos"])
 
 RESEARCH_REPO_TOPICS: frozenset[str] = frozenset({
     "math", "mathematics", "physics", "quantum", "formal-verification", "formalization",
@@ -268,7 +237,7 @@ ZENODO_SUSPICIOUS_RE = re.compile(
     re.I,
 )
 ZENODO_BLOCKED_VENUE_RE = re.compile(
-    r"\b(?:airr\.science|evidencepress\.org|lluis\s+eriksson|eriksson,\s*lluis|aphonic\s+drift)\b",
+    r"\b(?:" + "|".join(_BLOCKLIST["venue_metadata_patterns"]) + r")\b",
     re.I,
 )
 SKIP_README_HOSTS = (
@@ -288,6 +257,7 @@ ARXIV_URL_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s,;}\])>\"']+)", re.I)
 URL_RE = re.compile(r"https?://[^\s<>\"'}\])]+")
 HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
+AIXIV_ONLINE_RE = re.compile(r"\b(?:aixiv-online[:\s]+|aixiv\.online/(?:abs|pdf|api/v1/papers)/)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 PALOMAR_RE = re.compile(r"\b(PALOMAR-\d{4}-\d{2}-\d{2}-\d{6})\b")
 APP_RE = re.compile(r"\b(APP-\d{6}-\d{4})\b")
 FC_LEAN_RE = re.compile(r"FormalConjectures/([A-Za-z0-9_./-]+?)\.lean")
@@ -323,6 +293,7 @@ _HOST_RATE_LOCKS: dict[str, threading.Lock] = {}
 _HOST_LAST: dict[str, float] = {}
 HOST_CONCURRENCY = {
     "hexagonmath.org": 4,
+    "aixiv.online": 4,
     "data.palomar-registry.org": 6,
     "api.github.com": 6,
     "api.openalex.org": 5,
@@ -446,6 +417,14 @@ def cached_text(
 
 
 # ---- Normalization, repo identity & author overlap ----
+
+
+def clean_text(value: Any, limit: int = 0) -> str:
+    """Collapses whitespace to single spaces and optionally truncates with an ellipsis."""
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if limit and len(text) > limit:
+        return text[: limit - 1].rstrip() + "…"
+    return text
 
 
 def strip_ver(s: str) -> str:
@@ -724,6 +703,9 @@ def canonical_target(
     if m := HEX_RE.search(raw_text):
         hid = strip_ver(m[1])
         return f"hexagon/{hid}", f"https://hexagonmath.org/abs/{hid}", norm_doi
+    if m := AIXIV_ONLINE_RE.search(raw_text):
+        aid = strip_ver(m[1])
+        return f"aixiv-online/{aid}", f"https://aixiv.online/abs/{aid}", norm_doi
     if m := ARXIV_RE.search(raw_text):
         aid = strip_ver(m[1])
         return f"arxiv/{aid}", f"https://arxiv.org/abs/{aid}", norm_doi
@@ -1055,3 +1037,96 @@ def upsert_citations(
                 raise
             time.sleep(1.5 * (attempt + 1))
     return len(payload)
+
+
+# ---- Unified open_index.reproductions SQL persistence ----
+
+_REPRO_UPSERT_SQL = """
+INSERT INTO open_index.reproductions
+  (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
+   compute, runtime, metrics, source_kind, verified)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
+DO UPDATE SET
+  library_id  = excluded.library_id,
+  coverage    = excluded.coverage,
+  outcome     = excluded.outcome,
+  discrepancy = excluded.discrepancy,
+  compute     = excluded.compute,
+  runtime     = excluded.runtime,
+  metrics     = excluded.metrics,
+  verified    = excluded.verified,
+  updated_at  = now()
+"""
+
+
+def upsert_reproductions(
+    rows: list[dict[str, Any]],
+    *,
+    cursor: Any = None,
+    dry_run: bool = False,
+) -> int:
+    """Schema-consistent upsert into open_index.reproductions for repo manifests and external verifiers."""
+    if not rows:
+        return 0
+    if dry_run:
+        return len(rows)
+
+    def _run(cur: Any) -> None:
+        for rep in rows:
+            cur.execute(
+                _REPRO_UPSERT_SQL,
+                [
+                    rep["target_id"],
+                    rep.get("source_record_id"),
+                    rep.get("library_id"),
+                    rep["artifact_url"],
+                    str(rep.get("coverage") or ""),
+                    rep["outcome"],
+                    str(rep.get("discrepancy") or ""),
+                    str(rep.get("compute") or ""),
+                    str(rep.get("runtime") or ""),
+                    Jsonb(rep.get("metrics") or {}),
+                    str(rep.get("source_kind") or "manifest"),
+                    bool(rep.get("verified", False)),
+                ],
+            )
+
+    if cursor is not None:
+        _run(cursor)
+    else:
+        with store.conn().cursor() as cur:
+            _run(cur)
+    return len(rows)
+
+
+def prune_manifest_reproductions(
+    *,
+    keep_keys: Iterable[tuple[str, str]],
+    cursor: Any,
+    source_record_id: str | None = None,
+    platform: str | None = None,
+) -> int:
+    """Removes stale manifest rows in open_index.reproductions for one source repository or external platform."""
+    if bool(source_record_id) == bool(platform):
+        raise ValueError("pass exactly one of source_record_id or platform")
+    keep = [f"{tid}\t{url}" for tid, url in keep_keys]
+    if source_record_id:
+        cursor.execute(
+            """
+            DELETE FROM open_index.reproductions
+            WHERE source_record_id = %s AND source_kind = 'manifest'
+              AND NOT ((target_id || E'\\t' || artifact_url) = ANY(%s))
+            """,
+            [source_record_id, keep],
+        )
+    else:
+        cursor.execute(
+            """
+            DELETE FROM open_index.reproductions
+            WHERE source_kind = 'manifest' AND metrics->>'platform' = %s
+              AND NOT ((target_id || E'\\t' || artifact_url) = ANY(%s))
+            """,
+            [platform, keep],
+        )
+    return int(cursor.rowcount or 0)

@@ -1,0 +1,140 @@
+[
+	{
+		"query": "url:\"github.com/openai/math\" OR url:\"mathcommunity.github.io/oai-math-revised\" OR url:\"math.mit.edu/~drew\" OR url:\"serfatysylvia.github.io/AI-proofs-commentary\"",
+		"records": []
+	},
+	{
+		"query": "url:\"github.com/anthropics\" OR url:\"anthropic.com/research\" OR url:\"hexagonmath.org\" OR url:\"palomar-registry.org\"",
+		"records": []
+	},
+	{
+		"query": "url:\"github.com/google-deepmind/formal-papers\" OR url:\"github.com/google-deepmind/superhuman\" OR url:\"cogentic_research_papers\"",
+		"records": []
+	},
+	{
+		"query": "\"Exponential Time Hypothesis\" OR \"ETH is false\" OR \"refutation of ETH\"",
+		"records": [
+			"openai-math/The-Exponential-Time-Hypothesis-is-False",
+			"lean/anthropics__formal-math__eth"
+		]
+	},
+	{
+		"query": "(\"local smoothing\" OR \"Kakeya conjecture\") (OpenAI OR proof)",
+		"records": [
+			"openai-math/Local-smoothing-for-the-Euclidean-wave-equation"
+		]
+	},
+	{
+		"query": "\"quasi-Riemann\" OR \"quasi Riemann hypothesis\"",
+		"records": [
+			"openai-math/The-Quasi-Riemann-Hypothesis"
+		]
+	},
+	{
+		"query": "\"Siegel zero\" OR \"Siegel zeros\" OR \"Siegel zeroes\" OR \"Landau-Siegel\"",
+		"records": [
+			"openai-math/Uniform-exclusion-of-Landau-Siegel-zeros"
+		]
+	},
+	{
+		"query": "\"Unique Games\" (OpenAI OR proof OR proved OR theorem)",
+		"records": [
+			"openai-math/The-Unique-Games-Theorem"
+		]
+	},
+	{
+		"query": "\"matrix multiplication\" (\"2.25\" OR \"9/4\")",
+		"records": [
+			"openai-math/Matrix-Multiplication-Nine-Fourths"
+		]
+	},
+	{
+		"query": "\"integer multiplication\" \"n log n\"",
+		"records": [
+			"openai-math/Integer-multiplication-below-n-log-n"
+		]
+	},
+	{
+		"query": "\"Fermat's Last Theorem\" (Lean OR Claude OR formalized OR formalised)",
+		"records": [
+			"anthropic-science/formalizing-fermats-last-theorem",
+			"lean/anthropics__fermats-last-theorem"
+		]
+	},
+	{
+		"query": "(3SUM OR APSP) (Claude OR Anthropic OR subquadratic OR subcubic)",
+		"records": [
+			"lean/anthropics__formal-math__3sum-apsp"
+		]
+	},
+	{
+		"query": "(\"zeta zeros\" OR \"critical line\") (Claude OR Anthropic)",
+		"records": [
+			"anthropic-science/riemann-zeta",
+			"lean/anthropics__formal-math__zeta23"
+		]
+	},
+	{
+		"query": "(\"nine loops\" OR \"nine-loop\" OR \"9-loop\") (amplitude OR Claude)",
+		"records": [
+			"anthropic-science/yes-claude-can-do-nine-loops"
+		]
+	},
+	{
+		"query": "\"Navier-Stokes\" (OpenAI OR blowup OR \"blow-up\")",
+		"records": [
+			"web/openai-navier-stokes",
+			"github/openai__NavierStokesAndEuler"
+		]
+	},
+	{
+		"query": "\"Haldane gap\" (OpenAI OR proof)",
+		"records": [
+			"openai-math/The-periodic-spin-one-Haldane-gap"
+		]
+	},
+	{
+		"query": "(\"Cohen-Lenstra\" OR \"5-torsion\" OR \"3-torsion\") (DeepMind OR Pagano OR Cogentic OR Bhargava)",
+		"records": [
+			"cogentic/cohen_lenstra__average_5_torsion",
+			"cogentic/cohen_lenstra__second_moment_3_torsion"
+		]
+	},
+	{
+		"query": "(\"formal-papers\" OR \"PaperLib\") (DeepMind OR Lean)",
+		"records": [
+			"github/google-deepmind__formal-papers"
+		]
+	},
+	{
+		"query": "(\"Fable 5.2\" OR \"Hawking-Page\" OR \"spinless modular bootstrap\") (Anthropic OR Claude)",
+		"records": [
+			"anthropic-science/claude-black-hole-physics",
+			"hexagon/2611.00174",
+			"hexagon/2611.00175"
+		]
+	},
+	{
+		"query": "(\"exotic four-sphere\" OR \"exotic 4-sphere\") (OpenAI OR Khovanov OR Lean)",
+		"records": [
+			"openai-math/Exotic-four-spheres-detected-by-Khovanov-homology",
+			"openai-math/Polynomial-monopole-degrees-and-infinitely-many-exotic-four-spheres"
+		]
+	},
+	{
+		"query": "(\"MIP*=RE\" OR \"MIP* = RE\") (Lean OR Vidick OR channel capacity)",
+		"records": [
+			"palomar/PALOMAR-2026-10-09-000012",
+			"github/LionSR__MIPStarRE"
+		]
+	},
+	{
+		"query": "(\"Birch and Swinnerton-Dyer\" OR \"BSD conjecture\" OR \"Tate-Shafarevich\" OR \"Tate conjecture\" OR \"openai-bsd\" OR \"weakBSD\" OR \"family 386\") (OpenAI OR Lean OR Sutherland OR Calegari OR Gowers OR Kominers)",
+		"records": [
+			"openai-math/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q",
+			"openai-math/Finiteness-of-Tate-Shafarevich-groups-of-abelian-varieties-over-number-fields",
+			"openai-math/The-Riemann-hypothesis-for-elliptic-curves-over-Q-and-their-symmetric-powers",
+			"openai-math/The-Tate-conjecture-for-divisors-in-positive-characteristic"
+		]
+	}
+]

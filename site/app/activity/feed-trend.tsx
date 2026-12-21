@@ -1,10 +1,12 @@
-import { Suspense } from 'react';
-import { publicPublicationWeeks } from '#lib/records/public.ts';
+import type { ActivitySeries } from '#lib/records/activity.ts';
 import { n } from './format.ts';
 import { Sparkline } from './sparkline.tsx';
 
-async function Publications({ source }: { source: string }) {
-	const row = (await publicPublicationWeeks()).find((r) => r.source === source);
+/** Only the full index and single-source feeds have corresponding publication figures. */
+export function FeedTrend({ q, published }: { q: string; published: ActivitySeries[] }) {
+	const filter = q.trim().toLowerCase();
+	const source = filter ? /^source:([a-z0-9_-]+)$/.exec(filter)?.[1] : '';
+	const row = published.find((r) => r.source === source);
 	if (!row) return null;
 	const query = source ? `?source=${encodeURIComponent(source)}` : '';
 	return (
@@ -16,17 +18,5 @@ async function Publications({ source }: { source: string }) {
 			<Sparkline weeks={row.weeks} />
 			{n(row.weeks.at(-1)!)} published in 7 days
 		</a>
-	);
-}
-
-/** Show a trend only when its scope matches the record count beside it. */
-export function FeedTrend({ q }: { q: string }) {
-	const query = q.trim().toLowerCase();
-	const source = query ? /^source:([a-z0-9_-]+)$/.exec(query)?.[1] : '';
-	if (source === undefined) return null;
-	return (
-		<Suspense fallback={null}>
-			<Publications source={source} />
-		</Suspense>
 	);
 }

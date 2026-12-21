@@ -171,7 +171,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 									)}
 									{spanLabel && <> · {spanLabel}</>}
 									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam, span })}>Clear</a></>}
-									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} />}
+									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>
 								<HomeOrder q={q} sort={sort} span={span} />
 							</div>

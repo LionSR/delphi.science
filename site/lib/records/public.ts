@@ -25,12 +25,15 @@ export async function publicSearch(q: string, options: SearchOptions = {}) {
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
-const publicHistory = cachedPublic('source-history-v1', 300, RECORDS, async (until: string) => sourceHistory(await db(), until));
+// A backfill can change an older period while a reader is viewing it. Stamp each dataset when
+// it is counted, inside the cache, and give the figures the same refresh interval as search.
+const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
+const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
 const publicDivisions = cachedPublic('record-divisions-v1', 300, RECORDS, async () => divisionCounts(await db()));
 
 export async function publicRecordFilters() {
-	const [{ sources, until }, divisions] = await Promise.all([publicHistory(today()), publicDivisions()]);
-	return { sources, until, divisions };
+	const [history, divisions] = await Promise.all([publicHistory(today()), publicDivisions()]);
+	return { ...history.value, divisions };
 }
 
 const cachedAiPaperSections = cachedPublic('public-discovery-sections-v2', 60, RECORDS, async (limit: number) => aiPaperSections(await db(), limit));
@@ -42,13 +45,17 @@ export const publicMissions = (limit = 80) => cachedMissions(limit);
 const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
 export const publicProblems = (limit = 12) => cachedProblems(limit);
 
-export const publicCitationNetwork = cachedPublic('citation-network-v2', 300, RECORDS, async () => citationNetwork(await db()));
-const publicDirect = cachedPublic('direct-submissions-v1', 300, RECORDS, async (until: string) => directCounts(await db(), until));
-export const publicPublicationWeeks = async () => (await publicHistory(today())).published;
-export async function publicSubmissions() {
+const publicCitationNetwork = cachedPublic('citation-network-v3', 60, RECORDS, async () => counted(citationNetwork(await db())));
+const publicDirect = cachedPublic('direct-submissions-v2', 60, RECORDS, async (until: string) => counted(directCounts(await db(), until)));
+export async function publicActivity() {
 	const until = today();
-	const [history, direct] = await Promise.all([publicHistory(until), publicDirect(until)]);
-	return { sources: history.sources, weekly: submissions(history, direct) };
+	const [citations, history, direct] = await Promise.all([publicCitationNetwork(), publicHistory(until), publicDirect(until)]);
+	return {
+		network: citations.value,
+		sources: history.value.sources,
+		weekly: submissions(history.value, direct.value),
+		countedAt: [citations.at, history.at, direct.at],
+	};
 }
 
 export const publicAuthorDirectory = cachedPublic('public-author-directory-v10', 300, AUTHORS, async (options: AuthorDirectoryOptions) =>

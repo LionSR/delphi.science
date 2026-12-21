@@ -1,5 +1,5 @@
 import { JsonLd } from '#app/json-ld.tsx';
-import { publicCitationNetwork, publicSubmissions } from '#lib/records/public.ts';
+import { publicActivity } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { Network } from './network.tsx';
 import { Monthly } from './monthly.tsx';
@@ -17,11 +17,11 @@ export const metadata = pageMetadata({
 type Params = Promise<{ by?: string | string[]; source?: string | string[] }>;
 
 export default async function Activity({ searchParams }: { searchParams: Params }) {
-	const [network, { sources, weekly }, { by, source }] = await Promise.all([
-		publicCitationNetwork(),
-		publicSubmissions(),
-		searchParams,
-	]);
+	const [{ network, sources, weekly, countedAt }, { by, source }] = await Promise.all([publicActivity(), searchParams]);
+	const timestamp = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).formatRange(
+		Math.min(...countedAt),
+		Math.max(...countedAt),
+	);
 	const initial = by === 'direct' ? by : 'published';
 	const focus = weekly[initial].find((row) => row.source === source)?.source;
 	return (
@@ -32,12 +32,16 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 					{ name: 'Citations and submissions', path: '/activity' },
 				])}
 			/>
+			<p className={styles.dateline}>
+				<span>Stats · {timestamp} UTC</span>
+				<span>Earlier totals can change as Delphi indexes older work.</span>
+			</p>
 			<section id="citations" aria-labelledby="network-title">
 				<div className={styles.heading}>
 					<h1 id="network-title">Citation network</h1>
 					<nav aria-label="More activity">
 						<a href="#monthly">Records by month ↓</a>
-						<a href="#submissions">Weekly submissions ↓</a>
+						<a href="#submissions">Week by week ↓</a>
 					</nav>
 				</div>
 				<Network network={network} />
@@ -45,13 +49,13 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 			<section id="monthly" aria-labelledby="months-title">
 				<div className={styles.heading}>
 					<h2 id="months-title">Records by month</h2>
-					<a href="#submissions">Weekly submissions ↓</a>
+					<a href="#submissions">Week by week ↓</a>
 				</div>
 				<Monthly sources={sources} current={weekly.until.slice(0, 7)} />
 			</section>
 			<section id="submissions" aria-labelledby="weekly-title">
 				<div className={styles.heading}>
-					<h2 id="weekly-title">Weekly submissions</h2>
+					<h2 id="weekly-title">Week by week</h2>
 					<a href="#citations">Citation network ↑</a>
 				</div>
 				<Weekly data={weekly} initial={initial} focus={focus} />

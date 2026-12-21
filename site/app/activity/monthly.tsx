@@ -128,7 +128,7 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 			</table>
 			<p className={styles.note}>
 				Each row scales from zero to its own peak. Dots mark empty months. Select a count in the last column to see the
-				records. Dates come from the original publication or release.
+				records. Dates come from the original publication, registration or repository creation.
 				{undated > 0 && ` The chart excludes ${count(undated, 'record')} without a date.`}
 			</p>
 		</>

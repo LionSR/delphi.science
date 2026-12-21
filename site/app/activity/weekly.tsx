@@ -113,7 +113,7 @@ const views = {
 	published: {
 		label: 'Publication date',
 		verb: 'published',
-		note: 'Older imports count in their original week of publication or release.',
+		note: 'Older imports count in the week the source published the work or created the repository.',
 	},
 	direct: {
 		label: 'Direct submissions',

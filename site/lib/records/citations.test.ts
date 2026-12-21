@@ -4,6 +4,7 @@ import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
 import { citationNetwork } from './activity.ts';
+import { recordAuthorLinks } from './authors.ts';
 import {
 	citationsOf,
 	citationsWithHistory,
@@ -101,6 +102,11 @@ describe('citations schema and sorting', () => {
 		assert.deepEqual(citingHex.results.map((r) => r.id).sort(), ['hexagon/2612.04969', 'palomar/PALOMAR-2026-12-20-000113']);
 		const citedByPal = await search(db, 'cited_by:palomar/PALOMAR-2026-12-20-000113');
 		assert.deepEqual(citedByPal.results.map((r) => r.id).sort(), ['hexagon/2612.03822', 'openai-math/Example-Result']);
+		const external = await search(db, 'cited_by:arxiv/2612.99999');
+		assert.deepEqual(
+			external.results.map((r) => r.id),
+			['hexagon/2612.03822'],
+		);
 		assert.ok(QUERY_HELP.length <= 700, `QUERY_HELP length ${QUERY_HELP.length} exceeds 700`);
 
 		// citationsOf returns deduplicated incoming and outgoing edges with authors and exact totals for record page rendering.
@@ -488,6 +494,16 @@ describe('citations schema and sorting', () => {
 			// cites:<id> finds works citing any representation and excludes intra-work companion.
 			const citingLeanQit = await search(wdb, 'cites:arxiv/2607.09632', { sort: 'cited' });
 			assert.deepEqual(citingLeanQit.results.map((r) => r.id).sort(), ['arxiv/2609.19814', 'hexagon/2612.01016']);
+			// A citation to the companion alone should surface the paper, its code and the paper's author.
+			const neighbors = await search(wdb, 'cited_by:hexagon/2612.01016', { sort: 'newest' });
+			assert.deepEqual(neighbors.results.map((r) => r.id), ['arxiv/2607.09632', 'github/QuAIR__Lean-QIT']);
+			const primary = await search(wdb, 'cited_by:github/Citer__Repo', { sort: 'cited' });
+			assert.deepEqual(primary.results.map((r) => r.id), ['arxiv/2607.09632']);
+			await wdb.query("UPDATE open_index.records SET authors = 'Other Author' WHERE id = 'github/QuAIR__Lean-QIT'");
+			await wdb.query("UPDATE open_index.citations SET eligible = false WHERE citing_id = 'github/Citer__Repo'");
+			const links = await recordAuthorLinks(wdb, ['arxiv/2607.09632', 'arxiv/2609.19814']);
+			assert.equal(links.get('arxiv/2607.09632')?.[0].has_profile, true);
+			assert.equal(links.get('arxiv/2609.19814')?.[0].has_profile, false);
 		} finally {
 			await wdb.close();
 		}

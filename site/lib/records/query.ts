@@ -246,19 +246,32 @@ export class Compiler {
 	private citationFilter(field: 'cites' | 'cited_by', rawValue: string): string {
 		const val = rawValue.trim();
 		const low = val.toLowerCase();
+		if (val.includes('/')) {
+			// Resolve the requested work once, then expand only its graph neighbors. A correlated
+			// work_member_ids(r.id) here would run for every candidate in the entire index.
+			const target = this.p(val);
+			const incoming = field === 'cites';
+			const neighbor = incoming ? 'wc.citing_work_id' : 'wc.cited_work_id';
+			const match = incoming
+				? 'wc.cited_id = ANY(t.ids) AND wc.citing_id IS NOT NULL'
+				: '(wc.citing_id = ANY(t.ids) OR (wc.citing_id IS NULL AND wc.citing_key = ANY(t.ids)))';
+			return `r.id = ANY(ARRAY(
+				WITH target AS (SELECT ARRAY(SELECT open_index.work_member_ids(${target})) AS ids),
+				neighbors AS (
+					SELECT DISTINCT ${neighbor} AS work_id
+					FROM open_index.work_citations wc CROSS JOIN target t
+					WHERE wc.eligible AND ${match}
+				)
+				SELECT work_id FROM neighbors
+				UNION ALL
+				SELECT wr.record_id FROM neighbors n JOIN open_index.work_records wr ON wr.work_id = n.work_id
+			))`;
+		}
 		if (field === 'cites') {
-			if (val.includes('/')) {
-				const p = this.p(val);
-				return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.citing_id IN (SELECT open_index.work_member_ids(r.id)) AND c.cited_id IN (SELECT open_index.work_member_ids(${p})) AND open_index.canonical_work_id(r.id) <> open_index.canonical_work_id(${p}) AND c.eligible)`;
-			}
 			if (low === 'ai') {
 				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND (t.source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}) OR t.origin = 'ai-generated'))`;
 			}
 			return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND t.source = ${this.p(low)})`;
-		}
-		if (val.includes('/')) {
-			const p = this.p(val);
-			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id IN (SELECT open_index.work_member_ids(r.id)) AND coalesce(c.citing_id, c.citing_key) IN (SELECT open_index.work_member_ids(${p})) AND open_index.canonical_work_id(r.id) <> open_index.canonical_work_id(${p}) AND c.eligible)`;
 		}
 		if (low === 'ai') {
 			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ANY(${this.p([...AI_RESEARCH_SOURCE_LIST])}))`;
@@ -283,9 +296,10 @@ export class Compiler {
 		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
 		if (f === 'model' || f === 'ai') {
 			const resolved = resolveModelQuery(v);
-			if (resolved.kind === 'provider') return `(${this.p(resolved.id)} = ANY(r.ai_providers))`;
-			if (resolved.kind === 'model' && resolved.id === 'texra') return `(${this.p(resolved.id)} = ANY(r.ai_model_ids) OR ${TEXRA_DISCLOSURE})`;
-			if (resolved.kind === 'model' || resolved.kind === 'family') return `(${this.p(resolved.id)} = ANY(r.ai_model_ids))`;
+			if (resolved.kind === 'provider') return `r.ai_providers @> ARRAY[${this.p(resolved.id)}]::text[]`;
+			if (resolved.kind === 'model' && resolved.id === 'texra')
+				return `(r.ai_model_ids @> ARRAY[${this.p(resolved.id)}]::text[] OR ${TEXRA_DISCLOSURE})`;
+			if (resolved.kind === 'model' || resolved.kind === 'family') return `r.ai_model_ids @> ARRAY[${this.p(resolved.id)}]::text[]`;
 			const like = `%${resolved.raw.toLowerCase()}%`;
 			return `(EXISTS (SELECT 1 FROM unnest(r.ai_model_ids) mid WHERE mid LIKE ${this.p(like)}) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(r.record->'ai_models', '[]'::jsonb)) m WHERE lower(m) LIKE ${this.p(like)}))`;
 		}
@@ -351,14 +365,14 @@ const recent = (days: number): Ranked => (where) => ({
 					AND ${UPVOTE})::int
 				FROM open_index.records r WHERE r.discussed > 0
 			) x GROUP BY id HAVING sum(points) <> 0),`,
-	hot: `SELECT r.*, h.points FROM open_index.records r JOIN hot h ON h.id = r.id WHERE ${where}`,
+	hot: `SELECT r.id, r.published, h.points FROM open_index.records r JOIN hot h ON h.id = r.id WHERE ${where}`,
 	cold: 'NOT EXISTS (SELECT 1 FROM hot WHERE hot.id = r.id)',
 });
 
 // Filtered inline (partial indexes records_cited / records_stars / records_mentioned) rather than as a CTE, which
 // can scan every record of a broad filter while the table has no statistics.
 const byColumn = (col: string): Ranked => (where) => ({
-	hot: `SELECT r.*, r.${col} AS points FROM open_index.records r WHERE r.${col} > 0 AND ${where}`,
+	hot: `SELECT r.id, r.published, r.${col} AS points FROM open_index.records r WHERE r.${col} > 0 AND ${where}`,
 	cold: `r.${col} <= 0`,
 });
 
@@ -377,13 +391,19 @@ const ORDER: Record<string, string> = {
 
 function rankedSql(ranked: Ranked, where: string, n: number, served: string): string {
 	const { with: ctes = '', hot, cold } = ranked(where);
+	// Each branch can contribute at most offset + limit rows. Keep only the sort keys
+	// until the page is known, so a deep link never builds JSON for the skipped rows.
+	const take = `LIMIT $${n + 1}::int + $${n + 2}::int`;
+	const order = 'points DESC, published DESC NULLS LAST, id';
 	return `WITH ${ctes}
 		cand AS (
-			${hot}
+			(${hot} ORDER BY ${order} ${take})
 			UNION ALL
-			(SELECT r.*, 0 FROM open_index.records r WHERE ${where} AND ${cold}
-			 ORDER BY r.published DESC NULLS LAST, r.id LIMIT $${n + 1}::int + $${n + 2}::int))
-		SELECT ${served} AS record FROM cand r ORDER BY r.points DESC, r.published DESC NULLS LAST, r.id LIMIT $${n + 1} OFFSET $${n + 2}`;
+			(SELECT r.id, r.published, 0 FROM open_index.records r WHERE ${where} AND ${cold}
+			 ORDER BY r.published DESC NULLS LAST, r.id ${take})),
+		page AS (SELECT * FROM cand ORDER BY ${order} LIMIT $${n + 1} OFFSET $${n + 2})
+		SELECT ${served} AS record FROM page p JOIN open_index.records r ON r.id = p.id
+		ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 }
 
 export async function search(db: Db, q: string, opts: SearchOptions = {}) {
@@ -437,7 +457,11 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	} else if (RANKED[sort]) {
 		sql = rankedSql(RANKED[sort], where, n, served);
 	} else {
-		sql = `SELECT ${served} AS record FROM open_index.records r WHERE ${where} ORDER BY ${ORDER[sort] ?? ORDER.newest} LIMIT $${n + 1} OFFSET $${n + 2}`;
+		const order = ORDER[sort] ?? ORDER.newest;
+		sql = `SELECT ${served} AS record FROM (
+			SELECT r.id FROM open_index.records r WHERE ${where}
+			ORDER BY ${order} LIMIT $${n + 1} OFFSET $${n + 2}
+		) p JOIN open_index.records r ON r.id = p.id ORDER BY ${order}`;
 	}
 	all.push(start.limit, start.offset);
 	// Count the matches in parallel with the page query, unless the cursor already holds the total.

@@ -842,7 +842,9 @@ export async function recordAuthorLinks(d: Db, recordIds: string[]): Promise<Map
 		     JOIN open_index.record_authors ra2 ON ra2.author_id = ea.id
 		     JOIN open_index.records r2 ON r2.id = ra2.record_id AND NOT r2.gone
 		     LEFT JOIN open_index.work_records wr ON wr.record_id = r2.id
-		     JOIN open_index.work_citations wc ON wc.cited_work_id = coalesce(wr.work_id, r2.id)
+		     -- Look up citations by indexed record ID, including any companion of this work.
+		     LEFT JOIN open_index.work_records member ON member.work_id = wr.work_id
+		     JOIN open_index.work_citations wc ON wc.cited_id = coalesce(member.record_id, r2.id)
 		     WHERE (ea.id = pe.entity_id OR ea.canonical_id = pe.entity_id)
 		       AND wc.eligible
 		       AND wc.citing_source = ANY($2)

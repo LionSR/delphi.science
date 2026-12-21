@@ -649,14 +649,14 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
                 if src in rich_sources:
                     batch = c.execute(
                         """
-                        SELECT id, source, url, title, authors, family, published,
-                               coalesce(record->>'doi', ''), coalesce(record->>'repo', ''),
-                               CASE WHEN source IN ('github', 'lean', 'app', 'openai-math', 'web')
-                                    THEN coalesce(left(abstract, 240), '') ELSE '' END,
-                               coalesce(record->>'repo_owner', ''),
-                               coalesce(record->>'pdf', '')
-                        FROM open_index.records
-                        WHERE source = %s
+                        SELECT r.id, r.source, r.url, r.title, r.authors, r.family, r.published,
+                               coalesce(f.doi, ''), coalesce(f.repo, ''),
+                               CASE WHEN r.source IN ('github', 'lean', 'app', 'openai-math', 'web')
+                                    THEN left(r.abstract, 240) ELSE '' END,
+                               coalesce(f.repo_owner, ''), coalesce(f.pdf, '')
+                        FROM open_index.records r
+                        LEFT JOIN open_index.record_resources f ON f.id = r.id
+                        WHERE r.source = %s
                         """,
                         [src],
                     ).fetchall()

@@ -179,6 +179,23 @@ describe('submitting and the forum, on Postgres', () => {
 		assert.deepEqual((await db.query('SELECT repo FROM open_index.record_resources WHERE id = $1', [id])).rows, []);
 	});
 
+	test('a DOI lookup follows edits and keeps independent resource links', async () => {
+		const item = { id: 'app/APP-3', source: 'app', url: 'https://agenticpapers.app/papers/APP-3/', title: 'Linked article' };
+		const links = { repo_owner: 'Example', same_as: ['web/other'], pdf: 'https://example.org/article.pdf' };
+		const lookup = async (doi: string) =>
+			(await db.query('SELECT id FROM open_index.record_resources WHERE lower(doi) = ANY($1)', [[doi]])).rows;
+		await load(db, [{ ...item, ...links, doi: '10.1234/OLD' }]);
+		assert.deepEqual(await lookup('10.1234/old'), [{ id: item.id }]);
+		await load(db, [{ ...item, ...links, doi: '10.1234/NEW' }]);
+		assert.deepEqual(await lookup('10.1234/old'), []);
+		assert.deepEqual(await lookup('10.1234/new'), [{ id: item.id }]);
+		await load(db, [{ ...item, ...links }]);
+		assert.deepEqual(await lookup('10.1234/new'), []);
+		assert.deepEqual((await db.query('SELECT repo_owner, same_as, pdf FROM open_index.record_resources WHERE id = $1', [item.id])).rows, [
+			links,
+		]);
+	});
+
 	test('distinct web URLs sharing a readable slug do not collide on submit', async () => {
 		const page = (title: string) => new TextEncoder().encode(
 			`<html><head><title>${title}</title><meta name="description" content="Summary of ${title}."></head></html>`,

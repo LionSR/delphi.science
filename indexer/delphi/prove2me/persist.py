@@ -18,13 +18,13 @@ def _record_linked_prove2me_missions(c: Any) -> dict[str, list[str]]:
     by_mission: dict[str, list[str]] = {}
     rows = c.execute(
         """
-        SELECT r.id, elem
-        FROM open_index.records r,
-             LATERAL jsonb_array_elements_text(
-               CASE WHEN jsonb_typeof(r.record->'formalizations') = 'array'
-                 THEN r.record->'formalizations' ELSE '[]'::jsonb END
-             ) AS elem
-        WHERE NOT r.gone AND r.record ? 'formalizations' AND elem ILIKE '%prove2.me/missions/%'
+        SELECT f.id, elem
+        FROM open_index.record_resources f
+        JOIN open_index.records r ON r.id = f.id
+        CROSS JOIN LATERAL jsonb_array_elements_text(
+          CASE WHEN jsonb_typeof(f.formalizations) = 'array' THEN f.formalizations ELSE '[]'::jsonb END
+        ) AS elem
+        WHERE NOT r.gone AND f.formalizations IS NOT NULL AND elem ILIKE '%prove2.me/missions/%'
         """
     ).fetchall()
     for record_id, url in rows:

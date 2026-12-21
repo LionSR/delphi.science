@@ -101,7 +101,7 @@ export function PublicationSortForm({
 	);
 }
 
-export function PublicationCard({ work, impact }: { work: SortableWork; impact?: ReactNode }) {
+export function PublicationCard({ work, impact, sharedLogos }: { work: SortableWork; impact?: ReactNode; sharedLogos?: boolean }) {
 	const tag = source(work.source);
 	const hasAi = Boolean(work.aiProviders?.length || work.aiDisclosure === 'explicit_none' || work.aiDisclosure === 'declared');
 	return (
@@ -112,6 +112,7 @@ export function PublicationCard({ work, impact }: { work: SortableWork; impact?:
 					{work.authors.length > 0 && <span className="authors-names">{work.authors.join(', ')}</span>}
 					{hasAi && (
 						<ModelLogoBadges
+							sharedLogos={sharedLogos}
 							record={{
 								ai_providers: work.aiProviders,
 								ai_model_ids: work.aiModelIds,

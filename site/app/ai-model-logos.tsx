@@ -64,11 +64,13 @@ function AckQuoteAndMeta({ ack }: { ack?: AiAcknowledgement }) {
 /** Compact lab logo + model version chips (or "No AI declared" chip) shown beside paper author rows. */
 export function ModelLogoBadges({
 	record,
+	sharedLogos = false,
 	showNames = false,
 	showVersions = true,
 	max = 4,
 }: {
 	record: Record<string, unknown>;
+	sharedLogos?: boolean;
 	showNames?: boolean;
 	showVersions?: boolean;
 	max?: number;
@@ -140,7 +142,7 @@ export function ModelLogoBadges({
 						title={title}
 						aria-label={`${accessibleName} papers`}
 					>
-						<ProviderLogo provider={prov} size={13} />
+						<ProviderLogo provider={prov} size={13} shared={sharedLogos} />
 						{labelText && <span className="model-chip-label">{labelText}</span>}
 					</a>
 				);

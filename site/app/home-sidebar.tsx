@@ -171,7 +171,7 @@ export function HomeSidebarContent({
 									>
 										<span className="sidebar-model-label">
 											<span className={`sidebar-model-icon ai-color-${row.provider}`}>
-												<ProviderLogo provider={row.provider} size={13} />
+												<ProviderLogo shared provider={row.provider} size={13} />
 											</span>
 											<span>{info.name}</span>
 										</span>
@@ -195,7 +195,7 @@ export function HomeSidebarContent({
 										>
 											<span className="sidebar-model-label">
 												<span className={`sidebar-model-icon ai-color-${m.provider}`}>
-													<ProviderLogo provider={m.provider} size={12} />
+													<ProviderLogo shared provider={m.provider} size={12} />
 												</span>
 												<span className="sidebar-version-name">{m.label}</span>
 											</span>

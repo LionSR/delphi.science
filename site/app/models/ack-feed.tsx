@@ -54,7 +54,7 @@ export function AcknowledgementFeed({
 							</a>
 							<p className="authors">
 								{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
-								<ModelLogoBadges record={item.badgeRecord} showNames={item.showNames} />
+								<ModelLogoBadges sharedLogos record={item.badgeRecord} showNames={item.showNames} />
 							</p>
 							<p className="meta">
 								<a className="tag" href={tag.href}>

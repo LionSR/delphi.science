@@ -12,6 +12,7 @@ import { date, original, recordPath, source, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
+import { ProviderLogoDefinitions } from './provider-logos.tsx';
 import { Hero } from './logo.tsx';
 import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
@@ -139,6 +140,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 				<h1 className="sr-only">{filterTitle || (trimmedQ ? `Search: ${trimmedQ}` : 'Delphi research index')}</h1>
 			)}
 
+			<ProviderLogoDefinitions />
 			<div className="home-layout">
 				<form action="/" className="search-bar">
 					{span && <input type="hidden" name="span" value={span} />}
@@ -206,6 +208,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 									<RecordAuthors
 										authors={Array.isArray(r.authors) ? r.authors : []}
 										limit={CARD_AUTHOR_LIMIT}
+										sharedLogos
 										links={card?.byline}
 										record={r}
 									/>

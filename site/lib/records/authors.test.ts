@@ -5,7 +5,7 @@ import {
 	authorCitationSources, authorDirectory, authorKey, authorProfile, authorProfileWithSources,
 	hIndex, parseAuthorNames, recordAuthorLinks, refreshAuthorDirectory,
 } from './authors.ts';
-import { referencesOf } from './citations.ts';
+import { referencePage } from './references.ts';
 import { sitemapAuthors } from './sitemap.ts';
 import { load, type Item } from './load.ts';
 import { emptyDb, migratedDb, migrations } from '#lib/testing.ts';
@@ -313,7 +313,7 @@ describe('author citation profiles', () => {
 		assert.equal(hexagon.citedAuthorCount, 3);
 	});
 
-	test('filters organizations by release, result family, and field and preserves raw bibliography evidence', async () => {
+	test('filters organizations by release, result family, and field', async () => {
 		const scoped = await authorProfileWithSources(db, 'openai', '', '', '2026-10', '001', 'math.NT');
 		assert.ok(scoped);
 		assert.equal(scoped.profile.works.length, 1);
@@ -327,13 +327,31 @@ describe('author citation profiles', () => {
 		assert.deepEqual(scoped.profile.familyOptions.map((option) => option.value), ['002', '001']);
 		assert.deepEqual(scoped.profile.fieldOptions.map((option) => option.value), ['cs.CC', 'math.NT']);
 		assert.deepEqual(scoped.allCitingSources, { 'openai-math': 3, hexagon: 1 });
+	});
 
-		const refs = await referencesOf(db, 'openai-math/Second-Result');
-		assert.equal(refs.length, 3);
-		assert.equal(refs.filter((ref) => ref.resolved_id).length, 2);
-		assert.equal(refs[1].resolved_title, 'First OpenAI result');
-		assert.equal(refs[2].raw_text, 'A work not yet indexed');
-		assert.equal(refs[2].resolved_id, null);
+	test('paginates raw evidence after filtering resolution while preserving the full bibliography counts', async () => {
+		const id = 'openai-math/Second-Result';
+		const first = await referencePage(db, id, '', 1, 2);
+		assert.ok(first);
+		assert.equal(first.title, 'Second OpenAI result');
+		assert.deepEqual([first.total, first.resolved, first.matching, first.pages], [3, 2, 3, 2]);
+		assert.deepEqual(
+			first.entries.map((r) => r.ref_index),
+			[0, 1],
+		);
+		assert.equal(first.entries[1].resolved_title, 'First OpenAI result');
+		const last = await referencePage(db, id, 'resolved', 999, 1);
+		assert.ok(last);
+		assert.deepEqual([last.page, last.matching, last.entries[0].ref_index], [2, 2, 1]);
+		const pending = await referencePage(db, id, 'unresolved', 5, 2);
+		assert.ok(pending);
+		assert.deepEqual([pending.total, pending.resolved, pending.matching, pending.page], [3, 2, 1, 1]);
+		assert.equal(pending.entries[0].raw_text, 'A work not yet indexed');
+		assert.equal(pending.entries[0].resolved_id, null);
+		const empty = await referencePage(db, 'arxiv/2001.00001', '', 3, 2);
+		assert.ok(empty);
+		assert.deepEqual([empty.entries, empty.page, empty.pages], [[], 1, 1]);
+		assert.equal(await referencePage(db, 'missing/id', '', 1, 2), null);
 	});
 
 	test('directory and profile share one single source of truth across every author and organization', async () => {

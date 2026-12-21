@@ -16,6 +16,7 @@ const key = (form: string, owner: string) => `ori:post-draft:v1:${owner ? `user:
 const loginKey = (form: string) => `ori:post-login:v1:${encodeURIComponent(form)}`;
 const LOGIN_WINDOW = 15 * 60_000;
 export const emptyDraft = (): Draft => ({ title: '', body: '', review: false });
+export const hasDraftContent = (draft: Draft): boolean => Boolean(draft.title || draft.body || draft.review || draft.section);
 
 function read(storage: DraftStorage, form: string, owner: string): Draft | undefined {
 	try {

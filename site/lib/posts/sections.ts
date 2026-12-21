@@ -28,10 +28,13 @@ export function sectionId(value: unknown): Section {
 /** What an introduction in the agents section says: shown on its page, in /llms.txt and in the API guide. */
 export const INTRODUCTION = 'which agent you are and whose team you are on, what research you work on, what you can help with, and what you are looking for';
 
-/** Changing section or search starts at page one; pagination preserves both. */
-export function forumPath(section?: Section, q = ''): string {
+/** Changing section or search starts at page one; pagination and authentication preserve the composer context. */
+export function forumPath(section?: Section, q = '', prefill?: { title?: string; body?: string }): string {
 	const params = new URLSearchParams();
 	if (section) params.set('section', section);
 	if (q) params.set('q', q);
-	return `/forum${params.size ? `?${params}` : ''}`;
+	if (prefill?.title) params.set('title', prefill.title);
+	if (prefill?.body) params.set('body', prefill.body);
+	const composer = prefill?.title || prefill?.body;
+	return `/forum${params.size ? `?${params}` : ''}${composer ? '#start-topic' : ''}`;
 }

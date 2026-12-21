@@ -454,6 +454,36 @@ export async function citationsWithHistory(
 	};
 }
 
+export type ExtractedReference = {
+	citing_id: string;
+	ref_index: number;
+	raw_text: string;
+	parsed: Record<string, unknown>;
+	target_id: string | null;
+	target_url: string | null;
+	resolved_id: string | null;
+	relation: string;
+	extractor: string;
+	match_method: string | null;
+	confidence: number;
+	resolved_title: string | null;
+	resolved_url: string | null;
+};
+
+/** Raw extracted bibliography entries, including works that have not resolved into the citation graph. */
+export async function referencesOf(db: Db, id: string): Promise<ExtractedReference[]> {
+	return (await db.query<ExtractedReference>(
+		`SELECT rr.citing_id, rr.ref_index, rr.raw_text, rr.parsed, rr.target_id, rr.target_url, rr.resolved_id,
+		        rr.relation, rr.extractor, rr.match_method, rr.confidence,
+		        r.title AS resolved_title, r.url AS resolved_url
+		 FROM open_index.record_references rr
+		 LEFT JOIN open_index.records r ON r.id = rr.resolved_id
+		 WHERE rr.citing_id IN (SELECT open_index.work_member_ids($1))
+		 ORDER BY (rr.citing_id = $1) DESC, rr.citing_id, rr.ref_index`,
+		[id],
+	)).rows;
+}
+
 /** Papers reproduced using a given library/repository record (for library pages like github/LionSR__gaussianx). */
 export async function libraryReproductionsOf(db: Db, libraryId: string): Promise<ReproductionReport[]> {
 	const rows = (await db.query<RawReproduction>(

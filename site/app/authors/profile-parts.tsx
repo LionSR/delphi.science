@@ -15,6 +15,10 @@ export type SortableWork = {
 	source: string;
 	subject: string;
 	published: string;
+	family?: string;
+	familyTitle?: string;
+	referenceCount?: number;
+	resolvedReferenceCount?: number;
 	sameAs?: string[];
 	aiProviders?: string[];
 	aiModelIds?: string[];
@@ -54,17 +58,56 @@ export function PublicationSortForm({
 	sort,
 	citingSource,
 	works,
+	releaseOptions = [],
+	familyOptions = [],
+	fieldOptions = [],
+	activeRelease = '',
+	activeFamily = '',
+	activeField = '',
 }: {
 	action: string;
 	id: string;
 	sort: string;
 	citingSource?: string;
 	works?: string;
+	releaseOptions?: { value: string; label: string }[];
+	familyOptions?: { value: string; label: string }[];
+	fieldOptions?: { value: string; label: string }[];
+	activeRelease?: string;
+	activeFamily?: string;
+	activeField?: string;
 }) {
 	return (
 		<form action={action} method="get" className="author-publication-sort">
 			{citingSource && <input type="hidden" name="source" value={citingSource} />}
 			{works && <input type="hidden" name="works" value={works} />}
+			{releaseOptions.length > 0 && (
+				<>
+					<label htmlFor={`${id}-release`}>Release</label>
+					<select id={`${id}-release`} name="release" defaultValue={activeRelease}>
+						<option value="">All releases</option>
+						{releaseOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+					</select>
+				</>
+			)}
+			{familyOptions.length > 0 && (
+				<>
+					<label htmlFor={`${id}-family`}>Result family</label>
+					<select id={`${id}-family`} name="family" defaultValue={activeFamily}>
+						<option value="">All families</option>
+						{familyOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+					</select>
+				</>
+			)}
+			{fieldOptions.length > 0 && (
+				<>
+					<label htmlFor={`${id}-field`}>Field</label>
+					<select id={`${id}-field`} name="field" defaultValue={activeField}>
+						<option value="">All fields</option>
+						{fieldOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+					</select>
+				</>
+			)}
 			<label htmlFor={id}>Sort</label>
 			<select id={id} name="sort" defaultValue={sort}>
 				{SORT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -101,6 +144,11 @@ export function PublicationCard({ work, impact }: { work: SortableWork; impact?:
 				{work.sameAs?.slice(0, 2).map((sid) => <span key={sid} className="pill muted">{formatSameAsLabel(sid, true)}</span>)}
 			</p>
 			{impact}
+			{work.referenceCount ? (
+				<p className="meta reference-card-link">
+					<a href={`${recordPath(work.id)}/references`}>{work.referenceCount.toLocaleString('en')} bibliography {work.referenceCount === 1 ? 'entry' : 'entries'} ({(work.resolvedReferenceCount ?? 0).toLocaleString('en')} resolved)</a>
+				</p>
+			) : null}
 		</li>
 	);
 }

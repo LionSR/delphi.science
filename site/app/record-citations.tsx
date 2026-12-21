@@ -104,6 +104,9 @@ export function RecordCitationsSection({
 	} = citData;
 	return (
 		<section id="citations" className="record-section" aria-label="Citations">
+			{totalExtractedRefs > 0 && (
+				<p className="count"><a href={`${back}/references`}>View all {totalExtractedRefs.toLocaleString('en')} extracted bibliography {totalExtractedRefs === 1 ? 'entry' : 'entries'}</a>, including unresolved references.</p>
+			)}
 			{citedBy.length > 0 && (
 				<>
 					<h2>

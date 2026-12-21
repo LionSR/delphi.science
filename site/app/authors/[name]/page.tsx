@@ -18,16 +18,17 @@ import { CitingModels } from '../../models/version-table.tsx';
 export const dynamic = 'force-dynamic';
 type Context = {
 	params: Promise<{ name: string }>;
-	searchParams: Promise<{ source?: string | string[]; works?: string | string[]; sort?: string | string[]; page?: string | string[] }>;
+	searchParams: Promise<{ source?: string | string[]; works?: string | string[]; sort?: string | string[]; page?: string | string[]; release?: string | string[]; family?: string | string[]; field?: string | string[] }>;
 };
 
 export async function generateMetadata({ params, searchParams }: Context): Promise<Metadata> {
 	const [{ name }, query] = await Promise.all([params, searchParams]);
 	const citingSource = one(query.source);
 	const works = parseAuthorWorkScope(one(query.works));
+	const release = one(query.release), family = one(query.family), field = one(query.field);
 	const sort = one(query.sort);
 	const page = pageParam(one(query.page));
-	const profile = await publicAuthorProfile(authorKey(name), citingSource, works);
+	const profile = await publicAuthorProfile(authorKey(name), citingSource, works, release, family, field);
 	if (!profile) return {};
 	const sourceLabel = citingSource ? source(citingSource).name : 'AI research';
 	const worksLabel = aiWorksLabel(works);
@@ -39,7 +40,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 		description,
 		path: authorPath(profile.key),
 		type: 'profile',
-		noIndex: Boolean(citingSource || works || (sort && sort !== 'cited') || page > 1),
+		noIndex: Boolean(citingSource || works || release || family || field || (sort && sort !== 'cited') || page > 1),
 	});
 }
 
@@ -55,11 +56,25 @@ export default async function Author({ params, searchParams }: Context) {
 	const key = authorKey(rawName);
 	const citingSource = one(query.source);
 	const works = parseAuthorWorkScope(one(query.works));
-	const bundle = await publicAuthorProfileWithSources(key, citingSource, works);
+	const release = one(query.release), family = one(query.family), field = one(query.field);
+	const bundle = await publicAuthorProfileWithSources(key, citingSource, works, release, family, field);
 	if (!bundle) notFound();
 	if (bundle.profile.key !== key) permanentRedirect(authorPath(bundle.profile.key, citingSource, works));
 	const { profile, allCitingSources, monthlyBySource, scopeCounts } = bundle;
 	const { sort, page, pages, shown } = sortAndPageWorks(profile.works, one(query.sort), pageParam(one(query.page)));
+	const hasFamilies = shown.some((work) => Boolean(work.family));
+	const publicationGroups: { key: string; label: string; works: typeof shown }[] = [];
+	if (hasFamilies) {
+		for (const work of shown) {
+			const groupKey = work.family || 'independent';
+			let group = publicationGroups.find((item) => item.key === groupKey);
+			if (!group) {
+				group = { key: groupKey, label: work.familyTitle || (work.family ? `Family ${work.family}` : 'Independent results'), works: [] };
+				publicationGroups.push(group);
+			}
+			group.works.push(work);
+		}
+	}
 	const activeTag = citingSource ? source(citingSource) : null;
 	const registries = Object.entries(allCitingSources)
 		.sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
@@ -163,7 +178,9 @@ export default async function Author({ params, searchParams }: Context) {
 					<div className="author-section-heading publications-heading">
 						<h2 id="cited-authors-heading">Cited by {profile.name}</h2>
 						<p className="count">
-							{n(profile.references)} {profile.references === 1 ? 'reference' : 'references'} · {n(profile.citedAuthorCount)} {profile.citedAuthorCount === 1 ? 'author' : 'authors'}
+							{n(profile.references)} resolved {profile.references === 1 ? 'citation' : 'citations'}
+							{profile.bibliographyReferences > 0 ? ` · ${n(profile.bibliographyReferences)} raw bibliography ${profile.bibliographyReferences === 1 ? 'entry' : 'entries'}` : ''}
+							{' · '}{n(profile.citedAuthorCount)} {profile.citedAuthorCount === 1 ? 'author' : 'authors'}
 							{directorySource && <> · <a href={`/authors?source=${encodeURIComponent(directorySource)}`}>View all</a></>}
 						</p>
 					</div>
@@ -193,34 +210,79 @@ export default async function Author({ params, searchParams }: Context) {
 			<section aria-labelledby="publications-heading">
 				<div className="author-section-heading publications-heading">
 					<h2 id="publications-heading">Publications</h2>
-					<PublicationSortForm action={authorPath(profile.key)} id="publication-sort" sort={sort} citingSource={citingSource} works={works} />
+					<PublicationSortForm
+						action={authorPath(profile.key)}
+						id="publication-sort"
+						sort={sort}
+						citingSource={citingSource}
+						works={works}
+						releaseOptions={profile.releaseOptions}
+						familyOptions={profile.familyOptions}
+						fieldOptions={profile.fieldOptions}
+						activeRelease={release}
+						activeFamily={family}
+						activeField={field}
+					/>
 				</div>
 				{shown.length ? (
-					<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1}>
-						{shown.map((work) => (
-							<PublicationCard
-								key={work.id}
-								work={work}
-								impact={work.citations > 0 ? (
-									<p className="author-work-impact">
-										<a
-											className="cite-metric"
-											href={`${recordPath(work.id)}#citations`}
-											aria-label={`Cited by ${count(work.citations, 'AI research work')} · ${work.title}`}
-										>
-											Cited by <strong>{n(work.citations)}</strong>
-										</a>
-										{hasComparison(months, work.monthly) && <MonthBars months={months} counts={work.monthly} label="AI citations" />}
-										<span className="author-source-line">
-											{Object.entries(work.citingSources).sort((a, b) => b[1] - a[1]).map(([src, count]) => <span key={src}>{source(src).name} <span className="n">{n(count)}</span></span>)}
-										</span>
-									</p>
-								) : null}
-							/>
-						))}
-					</ol>
+					hasFamilies ? (
+						<div className="publication-groups">
+							{publicationGroups.map((group, groupIndex) => (
+								<section key={group.key} className="publication-family" aria-label={group.label}>
+									<h3 className="publication-family-title">{group.label}</h3>
+									<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1 + publicationGroups.slice(0, groupIndex).reduce((sum, item) => sum + item.works.length, 0)}>
+										{group.works.map((work) => (
+											<PublicationCard
+												key={work.id}
+												work={work}
+												impact={work.citations > 0 ? (
+													<p className="author-work-impact">
+														<a
+															className="cite-metric"
+															href={`${recordPath(work.id)}#citations`}
+															aria-label={`Cited by ${count(work.citations, 'AI research work')} · ${work.title}`}
+														>
+															Cited by <strong>{n(work.citations)}</strong>
+														</a>
+														{hasComparison(months, work.monthly) && <MonthBars months={months} counts={work.monthly} label="AI citations" />}
+														<span className="author-source-line">
+															{Object.entries(work.citingSources).sort((a, b) => b[1] - a[1]).map(([src, count]) => <span key={src}>{source(src).name} <span className="n">{n(count)}</span></span>)}
+														</span>
+													</p>
+												) : null}
+											/>
+										))}
+									</ol>
+								</section>
+							))}
+						</div>
+					) : (
+						<ol className="author-publications" start={(page - 1) * PAGE_SIZE + 1}>
+							{shown.map((work) => (
+								<PublicationCard
+									key={work.id}
+									work={work}
+									impact={work.citations > 0 ? (
+										<p className="author-work-impact">
+											<a
+												className="cite-metric"
+												href={`${recordPath(work.id)}#citations`}
+												aria-label={`Cited by ${count(work.citations, 'AI research work')} · ${work.title}`}
+											>
+												Cited by <strong>{n(work.citations)}</strong>
+											</a>
+											{hasComparison(months, work.monthly) && <MonthBars months={months} counts={work.monthly} label="AI citations" />}
+											<span className="author-source-line">
+												{Object.entries(work.citingSources).sort((a, b) => b[1] - a[1]).map(([src, count]) => <span key={src}>{source(src).name} <span className="n">{n(count)}</span></span>)}
+											</span>
+										</p>
+									) : null}
+								/>
+							))}
+						</ol>
+					)
 				) : <p className="count">No works yet.</p>}
-				<Pager page={page} pages={pages} path={authorPath(profile.key)} params={{ source: citingSource, works, sort }} />
+				<Pager page={page} pages={pages} path={authorPath(profile.key)} params={{ source: citingSource, works, sort, release, family, field }} />
 			</section>
 		</article>
 	);

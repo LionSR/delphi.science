@@ -4,6 +4,7 @@
 import { db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
+import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
 import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
@@ -193,7 +194,12 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										<Vote id={String(r.id)} reactions={r.reactions} mine={mine.get(String(r.id))?.value} back={here} />
 									</div>
 									<a className="title" href={recordPath(r.id)}>{tex(r.title)}</a>
-									<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} limit={8} links={card?.byline} record={r} />
+									<RecordAuthors
+										authors={Array.isArray(r.authors) ? r.authors : []}
+										limit={CARD_AUTHOR_LIMIT}
+										links={card?.byline}
+										record={r}
+									/>
 									<p className="meta">
 										{/* The source tag filters the list; the Source link opens the original work. */}
 										<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>

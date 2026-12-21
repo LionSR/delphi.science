@@ -4,12 +4,24 @@ import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { migratedDb } from '#lib/testing.ts';
 import { load, type Item } from './load.ts';
+import { feedCards } from './cards.ts';
+import { recordAuthorLinks, refreshAuthorDirectory } from './authors.ts';
 import { getRecordPage } from './detail.ts';
 import { QUERY_HELP, search } from './query.ts';
 import { citationsOf, recordCitationFields } from './citations.ts';
 import {
-	claimTaskHref, discrepancyEntries, formatFormalizationLink, formalVerificationInfo, forumClaimsByRecordIds, isFormalDisproof, listMissions,
-	missionIdsIn, missionTasksForRecord, reproBadges, reproductionSummaryByIds, scoreCode, scoreMeaning, summarizeReproductions,
+	claimTaskHref,
+	discrepancyEntries,
+	formatFormalizationLink,
+	formalVerificationInfo,
+	forumClaimsByRecordIds,
+	isFormalDisproof,
+	listMissions,
+	missionTasksForRecord,
+	reproBadges,
+	scoreCode,
+	scoreMeaning,
+	summarizeReproductions,
 	taskPaperLink,
 } from './missions.ts';
 import { homeMetadata } from './seo.ts';
@@ -144,6 +156,31 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		);
 	});
 
+	test('cards keep the first eight printed authors and their live links through a directory refresh', async () => {
+		const id = 'arxiv/2612.77772';
+		const authors = [
+			'OpenAI',
+			'Ada Lovelace',
+			'Alan Turing',
+			'Claude',
+			'Leonhard Euler',
+			'Google',
+			'Emmy Noether',
+			'Grace Hopper',
+			'Hermann Weyl',
+		];
+		await load(db, [{ id, source: 'arxiv', title: 'Large byline', url: 'https://arxiv.org/abs/2612.77772', authors }]);
+		try {
+			const expected = (await recordAuthorLinks(db, [id])).get(id)!.slice(0, 8);
+			const read = async () => new Map(await feedCards(db, [id, id])).get(id)?.byline;
+			assert.deepEqual(await read(), expected);
+			await refreshAuthorDirectory(db);
+			assert.deepEqual(await read(), expected);
+		} finally {
+			await db.query('DELETE FROM open_index.records WHERE id = $1', [id]);
+		}
+	});
+
 	test('is:mission, is:reproduced, is:discrepancy filters and QUERY_HELP length cap', async () => {
 		assert.ok(QUERY_HELP.length <= 700, `QUERY_HELP length ${QUERY_HELP.length} exceeds 700`);
 
@@ -193,11 +230,15 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.equal(paperCits.reproductions[0].outcome, 'discrepancy');
 
 		// Batch badge helpers for search cards (including outcome-matched reproducing library labels)
-		const summaries = await reproductionSummaryByIds(db, ['arxiv/1707.05902', 'arxiv/1305.4577']);
-		assert.equal(summaries.get('arxiv/1707.05902')?.discrepancy, 1);
-		assert.deepEqual(summaries.get('arxiv/1707.05902')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['discrepancy'] }]);
-		assert.equal(summaries.get('arxiv/1305.4577')?.reproduced, 1);
-		assert.deepEqual(summaries.get('arxiv/1305.4577')?.libraries, [{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['reproduced'] }]);
+		const cards = new Map(await feedCards(db, ['github/LionSR__gaussianx', 'arxiv/1707.05902', 'arxiv/1305.4577']));
+		assert.equal(cards.get('arxiv/1707.05902')?.repro?.discrepancy, 1);
+		assert.deepEqual(cards.get('arxiv/1707.05902')?.repro?.libraries, [
+			{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['discrepancy'] },
+		]);
+		assert.equal(cards.get('arxiv/1305.4577')?.repro?.reproduced, 1);
+		assert.deepEqual(cards.get('arxiv/1305.4577')?.repro?.libraries, [
+			{ id: 'github/LionSR__gaussianx', label: 'gaussianx', outcomes: ['reproduced'] },
+		]);
 
 		// Per-paper open follow-up mission tasks attach directly onto target paper records with live forum claims.
 		assert.equal((await getRecordPage(db, 'arxiv/1305.4577'))?.has_tasks, true);
@@ -210,8 +251,8 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.deepEqual(shiTasks.map((t) => [t.mission_id, t.task.id, t.claims.length]), [
 			['github/LionSR__gaussianx', 'polaron-linewidths', 0],
 		]);
-		const mIds = await missionIdsIn(db, ['github/LionSR__gaussianx', 'arxiv/1707.05902']);
-		assert.deepEqual([...mIds], ['github/LionSR__gaussianx']);
+		assert.equal(cards.get('github/LionSR__gaussianx')?.isMission, true);
+		assert.equal(cards.get('arxiv/1707.05902')?.isMission, false);
 
 		const claims = await forumClaimsByRecordIds(db, ['arxiv/1305.4577']);
 		assert.equal(claims.get('arxiv/1305.4577')?.length, 1);
@@ -316,7 +357,7 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			   ($1, 'app/APP-261217-0000', 'app/APP-261217-0000', 'https://example.org/err', 'Fig. 3', 'discrepancy', 'Factor of 2', '', '', 'community', false)`,
 			[mixedId],
 		);
-		const summary = (await reproductionSummaryByIds(db, [mixedId])).get(mixedId);
+		const summary = new Map(await feedCards(db, [mixedId])).get(mixedId)?.repro;
 		assert.ok(summary);
 		assert.equal(summary.reproduced, 1);
 		assert.equal(summary.discrepancy, 1);
@@ -392,7 +433,7 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			 VALUES ($1, NULL, NULL, 'https://prove2.me/missions/m-1', '1/1 goals disproved in Lean 4', 'discrepancy', 'Disproved in Lean 4: Lemma 2', '', '', $2::jsonb, 'manifest', true)`,
 			[formalId, JSON.stringify(prove2Metrics)],
 		);
-		const formalSum = (await reproductionSummaryByIds(db, [formalId])).get(formalId);
+		const formalSum = new Map(await feedCards(db, [formalId])).get(formalId)?.repro;
 		assert.ok(formalSum);
 		assert.equal(formalSum.formalDisproved, 1);
 		assert.deepEqual(formalSum.libraries, [{ id: 'prove2me', label: 'Prove2me', outcomes: ['discrepancy'], kind: 'formal' }]);
@@ -529,7 +570,7 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			 VALUES ($1, NULL, NULL, 'https://example.org/community-check', 'Table 2 mismatch', 'discrepancy', 'Table 2 differs by 15%', '', '', '{}'::jsonb, 'community', false)`,
 			[provedId],
 		);
-		const mixedSum = (await reproductionSummaryByIds(db, [provedId])).get(provedId);
+		const mixedSum = new Map(await feedCards(db, [provedId])).get(provedId)?.repro;
 		assert.ok(mixedSum);
 		const mixedCits = await citationsOf(db, provedId);
 		assert.deepEqual(summarizeReproductions(mixedCits.reproductions), mixedSum);

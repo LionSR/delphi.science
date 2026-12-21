@@ -773,25 +773,38 @@ const BYLINES = `SELECT ra.record_id,
 
 // A null answer asks the page to use recordAuthorLinks. Keep the full graph join out of
 // the common request plan, but never trust a directory with pending graph changes.
-export const CURRENT_BYLINE = `CASE WHEN EXISTS (SELECT FROM open_index.author_directory_state WHERE sources = $2)
+function currentBylines(rows: string) {
+	return `CASE WHEN EXISTS (SELECT FROM open_index.author_directory_state WHERE sources = $2)
 	AND NOT EXISTS (SELECT FROM open_index.author_directory_changes)
-	THEN (SELECT coalesce(json_agg(links ORDER BY links.position), '[]'::json) FROM (
+	THEN (SELECT coalesce(json_agg(links ORDER BY links.record_id, links.position), '[]'::json) FROM (
 		SELECT b.record_id, b.key, b.name, b.kind, b.position,
 		       (b.kind IN ('organization', 'software-agent') OR (b.kind = 'person' AND EXISTS (
 		         SELECT FROM open_index.author_directory_stats d
 		         WHERE d.scope = '' AND d.source = '' AND d.author_id = b.entity_id
 		       ))) AS has_profile
-		FROM (${BYLINES} WHERE ra.record_id = $1) b
+		FROM (${rows}) b
 	) links) END`;
+}
+
+export const CURRENT_BYLINE = currentBylines(`${BYLINES} WHERE ra.record_id = $1`);
+
+// Only the first eight names appear on a card. Limit each byline before
+// checking profiles so a collaboration of thousands still costs eight lookups.
+export const CARD_AUTHOR_LIMIT = 8;
+const CARD_BYLINES = `
+    SELECT byline.* FROM unnest($1::text[]) AS target(id)
+    CROSS JOIN LATERAL (
+        ${BYLINES} WHERE ra.record_id = target.id ORDER BY ra.position LIMIT ${CARD_AUTHOR_LIMIT}
+    ) byline`;
+export const CURRENT_CARD_BYLINES = currentBylines(CARD_BYLINES);
 
 /** Structured bylines for a batch of record ids, ordered as they appear on each work, with live-profile availability. */
-export async function recordAuthorLinks(d: Db, recordIds: string[]): Promise<Map<string, RecordAuthorLink[]>> {
-	const out = new Map<string, RecordAuthorLink[]>();
-	if (!recordIds.length) return out;
-	const rows = (await d.query<RecordAuthorLink>(
-		`WITH bylines AS (
-		   ${BYLINES}
-		   WHERE ra.record_id = ANY($1)
+export async function recordAuthorLinks(d: Db, recordIds: string[], view: 'full' | 'card' = 'full'): Promise<Map<string, RecordAuthorLink[]>> {
+	if (!recordIds.length) return new Map();
+	const rows = (
+		await d.query<RecordAuthorLink>(
+			`WITH bylines AS (
+		   ${view === 'card' ? CARD_BYLINES : `${BYLINES} WHERE ra.record_id = ANY($1)`}
 		 ),
 		 person_entities AS (
 		   SELECT DISTINCT entity_id FROM bylines WHERE kind = 'person'
@@ -818,8 +831,14 @@ export async function recordAuthorLinks(d: Db, recordIds: string[]): Promise<Map
 		 FROM bylines b
 		 LEFT JOIN cited_persons cp ON cp.entity_id = b.entity_id
 		 ORDER BY b.record_id, b.position`,
-		[recordIds, AI_CITATIONS_SOURCES],
-	)).rows;
+			[recordIds, AI_CITATIONS_SOURCES],
+		)
+	).rows;
+	return groupAuthorLinks(rows);
+}
+
+export function groupAuthorLinks(rows: RecordAuthorLink[]) {
+	const out = new Map<string, RecordAuthorLink[]>();
 	for (const row of rows) {
 		const links = out.get(row.record_id) ?? [];
 		links.push(row);

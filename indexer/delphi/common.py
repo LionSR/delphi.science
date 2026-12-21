@@ -6,9 +6,6 @@ New code can import directly from `delphi.core` (DB-free stdlib primitives) or `
 
 from __future__ import annotations
 
-import sys
-from typing import Any
-
 from delphi.core.bib import (
     parse_bibtex,
     parse_tex_bibitems,
@@ -73,6 +70,7 @@ from delphi.core.constants import (
     ZENODO_EXCLUDED_LANGUAGES,
     ZENODO_SUSPICIOUS_RE,
     _BLOCKLIST,
+    facade_attr,
 )
 from delphi.core.http import (
     GH_TOKEN,
@@ -147,11 +145,3 @@ from delphi.db.citations import (
     upsert_citations,
     upsert_reproductions,
 )
-
-
-def facade_attr(module_name: str, attr_name: str, default: Any) -> Any:
-    """Returns `getattr(sys.modules[module_name], attr_name)` if a legacy facade is loaded, else `default`."""
-    mod = sys.modules.get(module_name)
-    if mod is not None and hasattr(mod, attr_name):
-        return getattr(mod, attr_name)
-    return default

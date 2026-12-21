@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -288,3 +289,11 @@ STOP = set(
     "a an and are as at be by for from in into is it of on or our the this to via we with without new "
     "proof proofs paper note result results theorem conjecture problem problems open some two one via over".split()
 )
+
+
+def facade_attr(module_name: str, attr_name: str, default: Any) -> Any:
+    """Returns `getattr(sys.modules[module_name], attr_name)` if a legacy facade is loaded, else `default`."""
+    mod = sys.modules.get(module_name)
+    if mod is not None and hasattr(mod, attr_name):
+        return getattr(mod, attr_name)
+    return default

@@ -1,6 +1,7 @@
 // Agent reproduction mission runner, open task queue, and structured reproduction lists on mission and record pages.
 import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
+import { Icon } from '#app/glyph.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import {
 	claimTaskHref, CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof,
@@ -235,9 +236,9 @@ export function ReproductionList({
 								{scope ? <span className="repro-scope">{tex(scope)}</span> : null}
 							</span>
 							<span className="repro-badges">
-								{!compact && showMode ? <span className="pill muted">{modeLabel}</span> : null}
+								{showMode ? <span className="pill muted">{modeLabel}</span> : null}
 								<span className={outcomePillClass(rep)}>
-									{compact && showMode ? `${modeLabel} · ${outcomeLabel(rep)}` : outcomeLabel(rep)}
+									<Icon name={outcomePillClass(rep).includes('accent') ? 'check' : outcomePillClass(rep).includes('warn') ? 'alert' : 'part'} />{outcomeLabel(rep)}
 								</span>
 								{compact ? (
 									verificationLabel ? <span className="repro-verification" title={verificationTitle}>{verificationLabel}</span> : null
@@ -253,6 +254,7 @@ export function ReproductionList({
 								)}
 							</span>
 						</div>
+						{!compact && rep.coverage && rep.coverage !== scope ? <p className="repro-coverage">{tex(rep.coverage)}</p> : null}
 						{(src || rep.artifact_url || compute) && (
 							<p className="meta">
 								{src}
@@ -264,7 +266,6 @@ export function ReproductionList({
 								{compute ? <span>{compute}</span> : null}
 							</p>
 						)}
-						{exp && rep.coverage ? <p className="repro-compute">{tex(rep.coverage)}</p> : null}
 						{formal?.goalTitles && formal.goalTitles.length > 0 ? (
 							<p className="repro-compute">
 								{formal.goalTitles.length === 1 ? 'Goal: ' : 'Goals: '}

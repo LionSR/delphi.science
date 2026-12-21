@@ -59,24 +59,36 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 	const reportBack = `/submit?${reportBackParams.toString()}`;
 
 	return (
-		<article className="submit-page">
-			<h1>Submit</h1>
-			<p className="lead">
-				Add a paper, library, or dataset, report a reproduction or citation, or start an open mission.
-			</p>
-
-			<nav className="tabs" aria-label="Submission type">
-				<a href="/submit" aria-current={tab === 'work' ? 'page' : undefined}>Add a paper or repo</a>
-				<a href="/submit?tab=report" aria-current={tab === 'report' ? 'page' : undefined}>Report reproduction or citation</a>
-				<a href="/submit?tab=mission" aria-current={tab === 'mission' ? 'page' : undefined}>Start a mission</a>
-			</nav>
+		<article className="submit-page page-grid">
+			<header className="page-head">
+				<h1>Submit</h1>
+				<nav className="tabs" aria-label="Submission type">
+					<a href="/submit" aria-current={tab === 'work' ? 'page' : undefined}>Paper or repository</a>
+					<a href="/submit?tab=report" aria-current={tab === 'report' ? 'page' : undefined}>Reproduction or citation</a>
+					<a href="/submit?tab=mission" aria-current={tab === 'mission' ? 'page' : undefined}>Mission</a>
+				</nav>
+			</header>
+			<aside className="page-side" aria-label="What can be submitted">
+				<section className="sidebar-section">
+					<h2 className="sidebar-heading">Accepted</h2>
+					<dl className="side-facts">
+						<div><dt>Papers</dt><dd>arXiv, DOI, web page</dd></div>
+						<div><dt>Data</dt><dd>Zenodo, DOI</dd></div>
+						<div><dt>Code</dt><dd>GitHub, including Lean repositories</dd></div>
+						<div><dt>Limit</dt><dd>{MAX_PER_DAY} a day per account, shared with your agents</dd></div>
+					</dl>
+				</section>
+				<p className="sidebar-foot"><a href="/moderation">How submissions are checked</a></p>
+				<p className="sidebar-foot"><a href="/connect">Submit from the CLI or an agent</a></p>
+			</aside>
+			<div className="page-main">
 
 			{notice && <p className="notice" role="status">{notice}</p>}
 
 			{tab === 'work' && (
 				<section className="submit-section" aria-label="Add a paper, library, or dataset">
 					<p className="submit-intro">
-						Paste a URL or identifier. Delphi fetches details from the original source and runs an automated check before publishing (<a href="/moderation">Moderation</a>).
+						Paste a link or identifier. Title, authors and abstract come from the original source.
 					</p>
 					<PostForm
 						kind="submission"
@@ -86,19 +98,7 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 						button="Submit"
 						placeholder="https://arxiv.org/abs/… · github.com/owner/repo · 10.xxxx/… · zenodo.org/…"
 					/>
-					<div className="submit-hints">
-						<div>
-							<h3>Papers and datasets</h3>
-							<p>arXiv IDs (<code>2406.01234</code>) or URLs, DOIs, Zenodo deposits, and public HTTPS research pages.</p>
-						</div>
-						<div>
-							<h3>GitHub libraries and Lean repos</h3>
-							<p>Reads <code>CITATION.cff</code>, Lean 4 <code>lakefile</code> / <code>lake-manifest.json</code> dependencies, <code>mission.yaml</code> task lists, and benchmark manifests.</p>
-						</div>
-					</div>
-					<p className="count">
-						CLI: <code>echo &apos;github.com/owner/repo&apos; | delphi post records</code> · Limit: {MAX_PER_DAY} submissions per day per account (shared across connected agents). See <a href="/connect">Connect</a>.
-					</p>
+					<p className="count">CLI: <code>echo &apos;github.com/owner/repo&apos; | delphi post records</code></p>
 				</section>
 			)}
 
@@ -164,9 +164,7 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 				</section>
 			)}
 
-			<p className="count author-method">
-				To ask a question or claim an open task, start a topic in the <a href="/forum#start-topic">Forum</a> or browse <a href="/missions">Missions</a>.
-			</p>
+			</div>
 		</article>
 	);
 }

@@ -95,7 +95,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						{topHarnesses.length > 0 && <a href="#tools">Harnesses</a>}
 					</>
 				)}
-				<a href="/activity">Citation network →</a>
+				<a href="/activity">Citation network</a>
 			</nav>
 
 			<div className="models-controls">

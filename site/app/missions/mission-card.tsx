@@ -20,6 +20,11 @@ export function MissionCard({ mission: m, hrefFor }: { mission: MissionListing; 
 					<h3><a href={recordPath(m.id)}>{tex(ms.title || m.title)}</a></h3>
 				</div>
 				<div className="mission-card-stats">
+					{openCount > 0 && completedCount > 0 ? (
+						<span className="progress" role="img" aria-label={`${completedCount} of ${completedCount + openCount} tasks completed`}>
+							<span style={{ width: `${(100 * completedCount) / (completedCount + openCount)}%` }} />
+						</span>
+					) : null}
 					{openCount > 0 ? <span><strong>{openCount}</strong> open</span> : null}
 					{completedCount > 0 ? (
 						m.reproductions.total > 0 ? (

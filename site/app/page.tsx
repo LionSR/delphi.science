@@ -5,10 +5,10 @@ import { db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
 import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
-import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
+import { publicFeedCards, publicLatestResponses, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, original, recordPath, source, tally, tex } from '#lib/view.ts';
+import { date, recordPath, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
@@ -18,6 +18,9 @@ import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
+import { SourceLink } from './source-link.tsx';
+import { Stance } from './stance.tsx';
+import { PageSide } from './page-side.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
@@ -94,7 +97,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const showWelcome = isLanding && !person;
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
-	const [found, filters, saved] = await Promise.all([
+	const [found, filters, saved, responses] = await Promise.all([
 		publicSearch(q, { sort, span, page, limit: PAGE_SIZE, forFeed: true }).then(
 			(res) => ({ res, error: '' }),
 			(e) => {
@@ -104,6 +107,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		),
 		publicRecordFilters(),
 		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
+		isLanding ? publicLatestResponses() : [],
 	]);
 	const { sources, divisions, providers, topModels } = filters;
 	// The subjects the index really covers: a division with under 1% of the classified records is not offered as a filter.
@@ -119,6 +123,9 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const here = pageHref('/', { q, sort: sortParam, span }, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
+	// Plain words must all match; offer the search in which any one is enough.
+	const words = trimmedQ.split(/\s+/);
+	const anyWord = words.length > 1 && words.every((w) => /^[\p{L}\p{N}-]+$/u.test(w) && !/^(?:AND|OR|NOT|ANDNOT)$/.test(w)) ? words.join(' OR ') : '';
 	const spanLabel = span ? timeSpanLabel(span) : '';
 	const sidebarProps = { q, subjects, sources, until: filters.until, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
 
@@ -155,17 +162,33 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<button>Search</button>
 				</form>
 
-				<aside className="home-sidebar" aria-label="Browse subjects and sources">
-					<details className="mobile-browse">
-						<summary aria-controls="browse-filters">Subjects and sources</summary>
-					</details>
-					<div id="browse-filters">
-						<HomeSidebarContent {...sidebarProps} />
-					</div>
-				</aside>
+				<PageSide className="home-sidebar" label="Browse subjects and sources" summary="Subjects and sources">
+					<HomeSidebarContent {...sidebarProps} />
+				</PageSide>
 
 				<div className="home-feed">
 					{(error || notice) && <p className="count">{error || notice}</p>}
+
+					{responses.length > 0 && (
+						<section className="latest" aria-labelledby="latest-heading">
+							<div className="section-heading">
+								<h2 id="latest-heading">Latest responses</h2>
+								<a href="/?q=is%3Adiscussed&sort=responded">All</a>
+							</div>
+							<ol className="works">
+								{responses.map((l) => (
+									<li key={l.id}>
+										<a className="work-title" href={l.record ? recordPath(l.record) : l.url} rel={l.record ? undefined : 'external'}>{tex(l.title)}</a>
+										<p className="meta">
+											{l.author && <span>{l.author}</span>}
+											{l.date && <time dateTime={l.date}>{date(l.date)}</time>}
+										</p>
+										<p className="latest-work"><Stance stance={l.stance} /> <a href={`${recordPath(l.id)}#discussed`}>{tex(l.work)}</a></p>
+									</li>
+								))}
+							</ol>
+						</section>
+					)}
 
 					{res && (
 						<>
@@ -190,10 +213,21 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 						</>
 					)}
 
+					{res?.total === 0 && (
+						<div className="no-results">
+							<p>No works match{spanLabel && ` in the ${spanLabel.toLowerCase()}`}.</p>
+							<p className="read-links">
+								{span && <a href={pageHref('/', { q, sort: sortParam })}>Search all time</a>}
+								{anyWord && <a href={pageHref('/', { q: anyWord })}>Match any of the words</a>}
+								<a href="/submit">Submit a missing work</a>
+							</p>
+						</div>
+					)}
+
 					<ol>
 						{res?.results.map((r) => {
 							const card = cards.get(String(r.id));
-							const from = original(r), tag = source(r.source), cited = Number(r.citations ?? 0), stars = Number(r.stars ?? 0);
+							const cited = Number(r.citations ?? 0), stars = Number(r.stars ?? 0);
 							return (
 								<li key={String(r.id)} className="item">
 									<div className="item-metrics">
@@ -215,11 +249,9 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										record={r}
 									/>
 									<p className="meta">
-										{/* The source tag filters the list; the Source link opens the original work. */}
-										<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
-										{from && <a className="external" href={from.href} rel="external" title={from.href}>Source: {from.host}</a>}
+										<SourceLink record={r} />
 										{r.published ? <time dateTime={String(r.published)}>{date(r.published)}</time> : null}
-										{r.subject ? <code>{String(r.subject)}</code> : null}
+										{r.subject ? <span>{String(r.subject)}</span> : null}
 										<RecordBadges
 											record={r}
 											repro={card?.repro}

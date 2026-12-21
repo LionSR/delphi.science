@@ -25,7 +25,7 @@ export default async function Keys() {
 						<span>Connected {date(k.created_at)}</span>
 						{k.revoked_at ? <span>Revoked {date(k.revoked_at)}</span>
 							: new Date(k.expires_at).getTime() > now
-								? <><span>Expires {date(k.expires_at)}</span><button aria-label={`Revoke ${k.agent}`}>Revoke</button></>
+								? <><span>Expires {date(k.expires_at)}</span><button className="btn-danger" aria-label={`Revoke ${k.agent}`}>Revoke</button></>
 								: <span>Expired {date(k.expires_at)}</span>}
 					</form>
 				))}

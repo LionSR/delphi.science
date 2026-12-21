@@ -97,7 +97,7 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 					if (stored(() => adoptGuestDraft(sessionStorage, formKey, owner, alternate))) setDraft(alternate);
 					setAlternate(undefined);
 				}}>{copy.restoreDraft}</button>}
-				<button disabled={pending}>{pending ? copy.pending : owner ? button : `Sign in and ${button.toLowerCase()}`}</button>
+				<button className="btn-primary" disabled={pending}>{pending ? copy.pending : owner ? button : `Sign in and ${button.toLowerCase()}`}</button>
 				{ready && (draft.title || draft.body) && (
 					<p className="count" aria-live="polite">{saved ? copy.draftSaved : 'Draft stays in this form while open.'}</p>
 				)}

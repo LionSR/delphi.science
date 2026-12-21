@@ -84,7 +84,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 			/>
 			<h1>Authors</h1>
 			<p className="lead">
-				People and organizations cited by AI research. <a href="/models#h-index">AI model h-indices →</a>
+				People and organizations cited by AI research. For models, see the <a href="/models#h-index">AI h-index</a>.
 			</p>
 			<AuthorControls
 				q={q}

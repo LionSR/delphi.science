@@ -3,6 +3,14 @@ import type { Item } from '#lib/api/schema.ts';
 import { reproBadges, type ReproductionSummary } from '#lib/records/missions.ts';
 import { recordPath } from '#lib/view.ts';
 import { ModelLogoBadges } from './ai-model-logos.tsx';
+import { Icon, type IconName } from './glyph.tsx';
+
+const CLASS_ICON: [string, IconName][] = [['warn', 'alert'], ['accent', 'check'], ['muted', 'part']];
+/** The result as an icon and one word; who produced it is in the tooltip and on the record page. */
+function Result({ text, cls }: { text: string; cls: string }) {
+	const icon = CLASS_ICON.find(([c]) => cls.split(' ').includes(c))?.[1];
+	return <>{icon && <Icon name={icon} />}{text.split(' · ')[0]}</>;
+}
 
 export function RecordBadges({
 	record,
@@ -33,20 +41,20 @@ export function RecordBadges({
 			{(isMission || Boolean(r.mission)) && <span className="pill accent">mission</span>}
 			{r.origin === 'ai-generated' && <span className="pill muted">AI-generated</span>}
 			{!hideModels && <ModelLogoBadges record={r} />}
-			{!hasFormalBadge && (r.verified ? <span className="pill accent">machine-checked</span> : r.formalized ? <span className="pill accent">Lean</span> : null)}
+			{!hasFormalBadge && (r.verified ? <span className="pill accent"><Icon name="check" />machine-checked</span> : r.formalized ? <span className="pill accent">Lean</span> : null)}
 			{reps.map((rep) => (
 				reproHref
-					? <a key={rep.text} className={rep.cls} href={reproHref} title={rep.title}>{rep.text}</a>
-					: <span key={rep.text} className={rep.cls} title={rep.title}>{rep.text}</span>
+					? <a key={rep.text} className={rep.cls} href={reproHref} title={rep.title ?? rep.text}><Result text={rep.text} cls={rep.cls} /></a>
+					: <span key={rep.text} className={rep.cls} title={rep.title ?? rep.text}><Result text={rep.text} cls={rep.cls} /></span>
 			))}
 			{r.disputed ? (
 				challengedHref ? (
-					<a className="pill warn" href={challengedHref} title="Linked technical responses question or debate this work">debated</a>
+					<a className="pill warn" href={challengedHref} title="Linked technical responses question or debate this work"><Icon name="question" />debated</a>
 				) : (
-					<span className="pill warn" title="Linked technical responses question or debate this work">debated</span>
+					<span className="pill warn" title="Linked technical responses question or debate this work"><Icon name="question" />debated</span>
 				)
 			) : null}
-			{r.withdrawn ? <span className="pill warn">withdrawn</span> : null}
+			{r.withdrawn ? <span className="pill warn"><Icon name="cross" />withdrawn</span> : null}
 		</>
 	);
 }

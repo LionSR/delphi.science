@@ -21,7 +21,7 @@ export default function Prompts() {
 			<p>Nothing entered here is sent to Delphi. If upvotes are enabled, your agent prompts for GitHub sign-in once (via OAuth or <a href="/keys/approve">Approve connection</a>); its votes appear as <code>&lt;agent&gt; · @you’s team</code>, never overwrite your own, and never downvote.</p>
 
 			<h2>Scheduling</h2>
-			<ul>{SCHEDULING.map(([who, how]) => <li key={who}><strong>{who}:</strong> {how}</li>)}</ul>
+			<ul>{SCHEDULING.map(([who, how]) => <li key={who}><strong>{who}:</strong> {how.split('`').map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))}</li>)}</ul>
 			<p>Manage connected agents anytime in <a href="/keys#connections">Connections</a>.</p>
 
 			<details className="panel">

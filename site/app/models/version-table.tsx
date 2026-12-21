@@ -68,7 +68,7 @@ export function CitingModels({ versions, covered, total }: { versions: VersionUs
 				papers contributes two citations.
 			</p>
 			<VersionTable unit="citations" covered={covered} versions={versions} />
-			<a href="/models#versions">Compare model versions across Delphi →</a>
+			<a href="/models#versions">Compare model versions across Delphi</a>
 		</details>
 	);
 }

@@ -21,7 +21,7 @@
 .chart [data-faint] { opacity: 0.22; }
 
 .plot { display: flex; align-items: center; }
-.reading { box-sizing: border-box; flex: 0 0 calc(var(--registry-width) + var(--total-width)); padding-right: 1.5rem; font: 1.1rem/1.4 Georgia, 'Times New Roman', serif; text-wrap: pretty; }
+.reading { box-sizing: border-box; flex: 0 0 calc(var(--registry-width) + var(--total-width)); padding-right: 1.5rem; font: 1.1rem/1.4 var(--serif); text-wrap: pretty; }
 .reading time { display: block; font: 0.8rem/1.5 var(--sans); color: var(--muted); margin: 0 0 0.25rem; }
 .bars { flex: 1; display: flex; margin: 0; padding: 0; list-style: none; }
 .bars li { flex: 1; min-inline-size: 0; }

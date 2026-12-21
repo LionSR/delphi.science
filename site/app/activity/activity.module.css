@@ -1,4 +1,4 @@
-.activity { --serif: Georgia, 'Times New Roman', serif; --quiet: color-mix(in srgb, var(--muted) 43%, var(--bg)); font-variant-numeric: tabular-nums; }
+.activity { --quiet: color-mix(in srgb, var(--muted) 43%, var(--bg)); font-variant-numeric: tabular-nums; }
 .activity section { scroll-margin-block-start: 1.5rem; }
 .activity section + section { margin-top: 2rem; border-top: 1px solid var(--rule); }
 .dateline { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0.85rem 0 0; color: var(--muted); font-size: var(--small); }
@@ -7,14 +7,14 @@
 .axis { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.3rem 1rem; }
 .heading { margin: 1.9rem 0 0.45rem; }
 .heading nav { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
-.heading :is(h1, h2) { font: normal 2.25rem/1.14 var(--serif); letter-spacing: -0.03em; margin: 0; }
+.heading :is(h1, h2) { margin: 0; }
 .heading a,
 .finding a { font-size: var(--small); text-decoration: none; }
 .activity a:hover,
 .activity summary:hover,
 .activity button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 0.2em; }
 .activity :where(button) { background: none; border: 0; border-radius: 0; padding: 0; color: inherit; transition: none; }
-.lead { font: 1.15rem/1.5 var(--serif); margin: 0.4rem 0; text-wrap: pretty; }
+.lead { font: var(--title)/1.5 var(--serif); margin: 0.4rem 0; text-wrap: pretty; }
 .activity button:hover:not(:disabled) { background: transparent; }
 .lead strong { font-weight: 600; }
 .note,

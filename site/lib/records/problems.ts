@@ -105,7 +105,7 @@ export function problemsJsonLd(data: ProblemsHubData) {
 	return collectionPageJsonLd({
 		id: `${SITE}/problems#collection`,
 		additionalType: 'https://schema.org/DataCatalog',
-		name: `Open math and physics problems · ${NAME}`,
+		name: `Open problems · ${NAME}`,
 		description: `Open and solved problems across mathematics, quantum physics, and Lean formalization catalogs on ${NAME}.`,
 		path: '/problems',
 		items: [...unique.values()].map((r) => ({ name: r.title, path: recordPath(r.id) })),
@@ -137,7 +137,7 @@ ${section.records.map((r) => {
 		return lines.join('\n');
 	}).join('\n') || 'No matching problems are currently indexed.'}`).join('\n\n');
 
-	return `# Open math and physics problems — ${NAME}
+	return `# Open problems · ${NAME}
 
 > Searchable index of open conjectures, physics problems, and Lean-formalized problem catalogs on ${NAME}.
 

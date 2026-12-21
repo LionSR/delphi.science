@@ -1,7 +1,7 @@
 // Page helpers: where a record stands, its source tag, and where to read the original.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { original, reception, source, tally } from './view.ts';
+import { formatSameAsLabel, original, reception, source, tally } from './view.ts';
 
 test('tally uses singular and plural nouns for responses, reviews, comments, and mentions', () => {
 	assert.equal(tally({ score: 2, discussed: 1, reviews: 1, comments: 1, mentions: 1 }), 'score 2 · 1 response · 1 review · 1 comment · mentioned by 1 person');
@@ -33,4 +33,14 @@ test('the original is the record url, shown without scheme or www. and with its 
 	assert.equal(shown.label.length, 60);
 	assert.ok(shown.label.endsWith('…'));
 	for (const r of [{}, { url: '' }, { url: 'ftp://x.org/a' }, { url: 42 }]) assert.equal(original(r), null);
+});
+
+test('formatSameAsLabel formats cross-listed record IDs consistently in full and compact forms', () => {
+	assert.equal(formatSameAsLabel('arxiv/2610.20058'), 'arXiv:2610.20058');
+	assert.equal(formatSameAsLabel('palomar/PALOMAR-1'), 'PALOMAR-1 (Palomar)');
+	assert.equal(formatSameAsLabel('palomar/PALOMAR-1', true), 'Palomar');
+	assert.equal(formatSameAsLabel('app/APP-1'), 'APP-1 (APP)');
+	assert.equal(formatSameAsLabel('app/APP-1', true), 'APP');
+	assert.equal(formatSameAsLabel('github/org__repo'), 'GitHub: org/repo');
+	assert.equal(formatSameAsLabel('lean/a__b'), 'Lean: a/b');
 });

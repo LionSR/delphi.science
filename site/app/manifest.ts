@@ -1,10 +1,9 @@
 import type { MetadataRoute } from 'next';
-import { DESCRIPTION } from '#lib/agent-discovery.ts';
-import { NAME } from '#lib/view.ts';
+import { DESCRIPTION, SITE_TITLE } from '#lib/agent-discovery.ts';
 
 export default function manifest(): MetadataRoute.Manifest {
 	return {
-		name: `${NAME} — AI and human–AI paper discovery`,
+		name: SITE_TITLE,
 		short_name: 'Delphi',
 		description: DESCRIPTION,
 		start_url: '/',

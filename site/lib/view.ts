@@ -65,6 +65,19 @@ export const STANCES: Record<string, string> = stances.stances;
 /** "refutes (…), questions (…), …", for the API docs. */
 export const STANCE_LIST = Object.entries(STANCES).map(([s, d]) => `${s} (${d})`).join(', ');
 
+/** Human-readable label for a cross-listed record ID (`same_as[]`). */
+export function formatSameAsLabel(sid: string, compact = false): string {
+	if (sid.startsWith('arxiv/')) return `arXiv:${sid.slice(6)}`;
+	if (sid.startsWith('hexagon/')) return `Hexagon ${sid.slice(8)}`;
+	if (sid.startsWith('aixiv-online/')) return `aiXiv.online ${sid.slice(13)}`;
+	if (sid.startsWith('palomar/')) return compact ? 'Palomar' : `${sid.slice(8)} (Palomar)`;
+	if (sid.startsWith('zenodo/')) return `Zenodo ${sid.slice(7)}`;
+	if (sid.startsWith('app/')) return compact ? 'APP' : `${sid.slice(4)} (APP)`;
+	if (sid.startsWith('github/')) return `GitHub: ${sid.slice(7).replace('__', '/')}`;
+	if (sid.startsWith('lean/')) return `Lean: ${sid.slice(5).replaceAll('__', '/')}`;
+	return sid;
+}
+
 /** s cut to at most n characters at a word boundary, with an ellipsis if cut. */
 export const truncate = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…');
 

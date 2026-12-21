@@ -4,6 +4,7 @@ import stances from './stances.json' with { type: 'json' };
 import type { Db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
+import { READABLE } from '#lib/posts/visibility.ts';
 import { idPath, truncate } from '#lib/view.ts';
 import { AI_RESEARCH_SOURCE_LIST, recordCitationFields } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
@@ -23,8 +24,14 @@ const EXACT: Record<string, string> = { source: 'source', src: 'source', categor
 
 // A public question that names a problem and has an accepted answer settles its served status, not its stored source metadata.
 const SOLVED_IN_FORUM = `EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
-	WHERE t.accepted_id IS NOT NULL AND m.record_id = r.id)`;
+	WHERE t.accepted_id IS NOT NULL AND ${READABLE('t.space_id', 'NULL')} AND m.record_id = r.id)`;
 const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.record->'problem'->>'status' END)`;
+export const PROBLEMS = `(SELECT r.*, ${SOLVED_IN_FORUM} AS accepted FROM open_index.record_problems r)`;
+// Keep the stored status visible to the planner so it can estimate the number of matches before a citation join.
+export const PROBLEM_FILTER = {
+	open: "(r.status = 'open' AND NOT r.accepted)",
+	solved: "(r.status = 'solved' OR r.accepted)",
+};
 
 // These predicates depend only on the columns in open_index.record_filter.
 const FILTER_FLAGS: Record<string, [sql: string, meaning: string]> = {
@@ -121,7 +128,7 @@ export const SERVED = `(r.record - 'stars') || jsonb_build_object('score', r.sco
 	|| CASE WHEN r.record ? 'problem' AND ${SOLVED_IN_FORUM} THEN jsonb_build_object('problem', r.record->'problem' || jsonb_build_object('status', 'solved')) ELSE '{}'::jsonb END
 	|| CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
 
-const COMPACT_SERVED = `(SELECT coalesce(jsonb_object_agg(field.key, field.value), '{}'::jsonb)
+export const COMPACT_SERVED = `(SELECT coalesce(jsonb_object_agg(field.key, field.value), '{}'::jsonb)
 	FROM jsonb_each(${SERVED}) field
 	WHERE field.key = ANY (ARRAY[${[...COMPACT, 'summary'].map((key) => `'${key}'`).join(', ')}]::text[])
 	AND field.value <> 'null'::jsonb AND field.value <> '""'::jsonb
@@ -362,12 +369,40 @@ function supportsSearchDocuments(t: Tree): boolean {
 	return ['', 'all', 'au', 'author', 'source', 'src', 'category', 'published', 'date', 'id'].includes(t.field);
 }
 
-export function compile(q: string) {
-	const c = new Compiler();
+// The problem table omits other papers. A positive problem constraint must
+// hold on every alternative, and every filter must be available on that table.
+function requiresProblem(t: Tree): boolean {
+	if (!('op' in t)) return t.field === 'is' && ['problem', 'open', 'solved'].includes(t.value.toLowerCase());
+	if (t.op === 'NOT') return false;
+	return t.op === 'AND' ? t.kids.some(requiresProblem) : t.kids.every(requiresProblem);
+}
+
+function supportsProblems(t: Tree): boolean {
+	if ('op' in t) return t.kids.every(supportsProblems);
+	if (t.field === 'is') return ['problem', 'open', 'solved', 'formalized', 'verified', 'gone', 'app'].includes(t.value.toLowerCase());
+	if (t.field === 'cat' || t.field === 'domain') return isSubjectCode(subjectNamed(t.value) ?? t.value);
+	return ['source', 'src', 'category', 'published', 'date', 'id'].includes(t.field);
+}
+
+export class ProblemCompiler extends Compiler {
+	override leaf(t: Leaf, positive: boolean): string {
+		if (t.field === 'is') {
+			const kind = t.value.toLowerCase();
+			if (kind === 'problem') return 'true';
+			if (kind === 'open' || kind === 'solved') return PROBLEM_FILTER[kind];
+		}
+		return super.leaf(t, positive);
+	}
+}
+
+export function compile(q: string, allowProblems = false) {
 	const tree = parse(q);
+	const problems = allowProblems && requiresProblem(tree) && supportsProblems(tree);
+	const c = problems ? new ProblemCompiler() : new Compiler();
 	const where = c.tree(tree);
 	return {
 		where,
+		problems,
 		params: c.params,
 		ranks: c.ranks,
 		grouped: supportsFilterCounts(tree),
@@ -507,7 +542,10 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	const start = pageStart(opts, SEARCH_PAGE);
 	// An empty query lists everything. When ranking by citations without an explicit source/category/id filter,
 	// collapse secondary work representations so the same underlying work never appears twice in the feed.
-	const compiled = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[], grouped: true, documents: false };
+	const allowProblems = !opts.embedding && ['newest', 'oldest', 'relevance', 'cited'].includes(sort);
+	const compiled = q.trim()
+		? compile(q, allowProblems)
+		: { where: 'true', params: [] as unknown[], ranks: [] as string[], grouped: true, documents: false, problems: false };
 	const dedupCited = sort === 'cited' && !/(?:^|[\s(])(?:source|src|category|id):/i.test(q);
 	let where = dedupCited
 		? `(${compiled.where}) AND r.id NOT IN (SELECT record_id FROM open_index.work_records WHERE work_id <> record_id)`
@@ -552,6 +590,13 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 				ORDER BY ${keywordOrder('points')} LIMIT $${n + 1} OFFSET $${n + 2}
 			) p JOIN open_index.records r ON r.id = p.id ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 		}
+	} else if (compiled.problems && sort === 'cited') {
+		// Only positive counts need to join before the page is selected.
+		sql = `SELECT ${served} AS record FROM (
+			SELECT r.id, r.published, coalesce(c.citations_count, 0) AS points FROM ${PROBLEMS} r
+			LEFT JOIN open_index.records c ON c.id = r.id AND c.citations_count > 0
+			WHERE ${where} ORDER BY points DESC, r.published DESC NULLS LAST, r.id LIMIT $${n + 1} OFFSET $${n + 2}
+		) p JOIN open_index.records r ON r.id = p.id ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 	} else if (RANKED[sort]) {
 		const page = RANKED[sort](where, `$${n + 1}::bigint`, `$${n + 2}::bigint`);
 		sql = `SELECT ${served} AS record FROM (${page}) p JOIN open_index.records r ON r.id = p.id
@@ -559,7 +604,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	} else {
 		const order = ORDER[sort] ?? ORDER.newest;
 		sql = `SELECT ${served} AS record FROM (
-			SELECT r.id FROM open_index.records r WHERE ${where}
+			SELECT r.id FROM ${compiled.problems ? PROBLEMS : 'open_index.records'} r WHERE ${where}
 			ORDER BY ${order} LIMIT $${n + 1} OFFSET $${n + 2}
 		) p JOIN open_index.records r ON r.id = p.id ORDER BY ${order}`;
 	}
@@ -568,7 +613,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	const countSql =
 		compiled.grouped && !cutoff
 			? groupedCount(compiled.where, dedupCited)
-			: `SELECT count(*)::int AS n FROM ${keywordSource(documents)} r WHERE ${where}`;
+			: `SELECT count(*)::int AS n FROM ${compiled.problems ? PROBLEMS : keywordSource(documents)} r WHERE ${where}`;
 	const [rows, total] = await Promise.all([
 		db.query<{ record: Record<string, unknown> }>(sql, all).then((r) => r.rows),
 		knownTotal ?? db.query<{ n: number }>(countSql, params).then((r) => Number(r.rows[0].n)),

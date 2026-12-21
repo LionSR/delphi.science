@@ -5,6 +5,7 @@ import { mcpServerCard } from './api/mcp-card.ts';
 import { VERBS } from './api/openapi.ts';
 import { aiPapersMarkdown, missionsMarkdown } from './records/discovery.ts';
 import { problemsHub, problemsJsonLd, problemsMarkdown } from './records/problems.ts';
+import { search } from './records/query.ts';
 import { load } from './records/load.ts';
 import { migratedDb } from './testing.ts';
 import { SITE } from './view.ts';
@@ -133,6 +134,20 @@ test('problemsHub aggregates problem catalogs and renders JSON-LD and Markdown',
 		const ld = problemsJsonLd(data);
 		assert.equal(ld['@type'], 'CollectionPage');
 		assert.equal((ld.mainEntity as { numberOfItems: number }).numberOfItems, 2);
+		const page = await problemsHub(db, 1);
+		for (const section of page.sections) {
+			const result = await search(db, section.query, { sort: section.sort, limit: 1 });
+			assert.deepEqual([section.total, section.records], [result.total, result.results]);
+		}
+		await db.query(
+			`UPDATE open_index.records SET record = jsonb_set(record, '{problem,status}', '"solved"') WHERE id = 'formal-conjectures/Demo'`,
+		);
+		await db.query("UPDATE open_index.records SET record = record - 'problem' WHERE id = 'iqoqi-oqp/demo-open'");
+		assert.deepEqual((await problemsHub(db)).counts, { total: 1, open: 0, solved: 1, formalized: 1 });
+		assert.equal((await search(db, 'is:open OR source:iqoqi-oqp')).total, 1);
+		assert.equal((await search(db, 'NOT is:problem')).total, 1);
+		await db.query("DELETE FROM open_index.records WHERE id = 'formal-conjectures/Demo'");
+		assert.equal((await search(db, 'is:problem')).total, 0);
 	} finally {
 		await db.close();
 	}

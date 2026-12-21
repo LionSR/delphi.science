@@ -13,6 +13,7 @@ import { log } from './log.ts';
 import { addMember, createSpace, MAX_INVITED_AT_OPENING, members, mySpaces, namesRecord, openQuestions, spacesOn, topicsNamed } from './spaces.ts';
 import { FORUM } from './visibility.ts';
 import { get, search } from '#lib/records/query.ts';
+import { problemsHub } from '#lib/records/problems.ts';
 
 const person = (login: string): Voter => ({ login, agent: '' });
 const alice = person('alice'), bob = person('bob'), eve = person('eve');
@@ -97,6 +98,7 @@ describe('a space that works on a topic', () => {
 		assert.equal(await status(), 'solved');
 		assert.deepEqual((await search(pg, `id:${id} is:solved`)).results.map((r) => r.id), [id]);
 		assert.equal((await search(pg, `id:${id} is:open`)).total, 0);
+		assert.ok((await problemsHub(pg)).sections.find((s) => s.id === 'solved')?.records.some((r) => r.id === id));
 		assert.deepEqual(await topicsNaming(pg, id), [{ id: t.id, title: t.title, open: false }]);
 		assert.equal((await pg.query<{ status: string }>("SELECT record->'problem'->>'status' AS status FROM open_index.records WHERE id = $1", [id])).rows[0].status, 'open', 'source metadata is unchanged');
 
@@ -108,6 +110,27 @@ describe('a space that works on a topic', () => {
 		const mentionsOnly = await post(pg, { topic: other.id }, bob, { body: `Compare ${id}.` });
 		await accept(pg, other.id, Number(mentionsOnly.id), alice);
 		assert.equal(await status(), 'open', 'a mention in an answer alone does not connect the problem being asked');
+	});
+
+	test('a private accepted answer leaves public problem listings unchanged', async () => {
+		const id = 'formal-conjectures/Working__Private';
+		await load(pg, [
+			{
+				id,
+				source: 'formal-conjectures',
+				url: 'https://example.org/working-private',
+				title: 'A problem under study',
+				problem: { status: 'open' },
+			},
+		]);
+		const { id: space } = await createSpace(pg, alice, { title: 'Private proof notes', invite: ['bob'] });
+		await addMember(pg, space, bob, 'bob');
+		const topic = await startTopic(pg, alice, { title: 'Preliminary proof', body: `Can we prove ${id}?`, space });
+		const answer = await post(pg, { topic: topic.id, space }, bob, { body: 'The recurrence applies.' });
+		await accept(pg, topic.id, Number(answer.id), alice, space);
+		assert.equal(((await get(pg, id))?.problem as { status: string }).status, 'open');
+		assert.equal((await search(pg, `id:${id} is:open`)).total, 1);
+		assert.ok((await problemsHub(pg)).sections.find((s) => s.id === 'open')?.records.some((r) => r.id === id));
 	});
 
 	test('a topic\'s page lists a member\'s spaces that name it, and nobody else\'s', async () => {

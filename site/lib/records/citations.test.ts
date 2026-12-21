@@ -3,7 +3,16 @@ import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { get, QUERY_HELP, search } from './query.ts';
-import { citationsOf, externalCitingLabel, externalCitingUrl, libraryReproductionsOf, recordCitationFields, shortAuthors, visibleCitationContext } from './citations.ts';
+import {
+	citationsOf,
+	citationsWithHistory,
+	externalCitingLabel,
+	externalCitingUrl,
+	libraryReproductionsOf,
+	recordCitationFields,
+	shortAuthors,
+	visibleCitationContext,
+} from './citations.ts';
 import { evidenceFetchTargets, isDivergedFork, isEvidenceAnchoredToCiting, proposeCitation, reviewProposal, verifyEvidence, type EvidenceFetcher } from './proposals.ts';
 import { parseCitationCff } from './resolve.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
@@ -98,6 +107,12 @@ describe('citations schema and sorting', () => {
 		assert.equal(hexCits.citedBy.length, 3);
 		assert.equal(hexCits.totalCitedBy, 3);
 		assert.equal(hexCits.independentCitedBy, 3);
+		assert.deepEqual((await citationsWithHistory(db, 'hexagon/2612.03822')).independentByDay, {
+			'2026-12-18': 1,
+			'2026-12-19': 1,
+			'2026-12-20': 1,
+		});
+		assert.deepEqual((await citationsWithHistory(db, 'openai-math/Example-Result')).independentByDay, { '2026-12-20': 1 });
 		assert.equal(hexCits.arxivCitedBy, 1);
 		assert.equal(hexCits.citedBy[0].citing_key, 'arxiv/2612.99999');
 		assert.equal(hexCits.totalCites, 0);

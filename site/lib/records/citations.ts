@@ -100,6 +100,8 @@ export type RecordCitations = {
 
 const MAX_SHOWN = 50;
 
+export type RecordCitationHistory = RecordCitations & { independentByDay: Record<string, number> };
+
 export const AI_RESEARCH_SOURCE_LIST = [
 	'openai-math', 'hexagon', 'palomar', 'app', 'cogentic',
 	'yang-mills-group', 'anthropic-science', 'lean', 'github',
@@ -222,9 +224,21 @@ export async function citationsOf(
 	sort: CitationSort = 'important',
 	preloadedExternal?: ExternalCitations | null,
 ): Promise<RecordCitations> {
-	const incomingOrder = sort === 'newest'
-		? 'eligible DESC, same_group ASC, sort_date DESC NULLS LAST, citing_citations DESC, citing_ext_citations DESC, citing_stars DESC, citing_key'
-		: `eligible DESC, same_group ASC,
+	const { independentByDay, ...citations } = await citationsWithHistory(db, id, sort, preloadedExternal);
+	return citations;
+}
+
+/** The record page also plots dated, independent citing works. Count before limiting or sorting the visible list. */
+export async function citationsWithHistory(
+	db: Db,
+	id: string,
+	sort: CitationSort = 'important',
+	preloadedExternal?: ExternalCitations | null,
+): Promise<RecordCitationHistory> {
+	const incomingOrder =
+		sort === 'newest'
+			? 'eligible DESC, same_group ASC, sort_date DESC NULLS LAST, citing_citations DESC, citing_ext_citations DESC, citing_stars DESC, citing_key'
+			: `eligible DESC, same_group ASC,
 		   citing_citations DESC, citing_ext_citations DESC, citing_stars DESC,
 		   (citing_source IN ('arxiv', 'doi')) DESC,
 		   (citing_id IS NOT NULL) DESC,
@@ -272,15 +286,29 @@ export async function citationsOf(
 			 LIMIT $2`,
 			[id, MAX_SHOWN],
 		),
-		db.query<{ total: number; indep: number; arxiv: number; scholarly: number; software: number; reproduction: number }>(
+		db.query<{
+			total: number;
+			indep: number;
+			arxiv: number;
+			scholarly: number;
+			software: number;
+			reproduction: number;
+			days: Record<string, number> | null;
+		}>(
 			`WITH per_work AS (
 			   SELECT DISTINCT ON (c.citing_key)
-			          c.citing_key, c.citing_source, c.relation, c.same_group, c.eligible
+			          c.citing_key, c.citing_source, c.relation, c.same_group,
+			          coalesce(c.cited_at, r.published) AS cited_at
 			   FROM open_index.citations c
+			   LEFT JOIN open_index.records r ON r.id = c.citing_id
 			   WHERE c.cited_id = $1 AND c.eligible
-			   ORDER BY c.citing_key, c.same_group ASC, (c.relation = 'cites') ASC
+			   ORDER BY c.citing_key, c.same_group ASC, (c.relation = 'cites') ASC, coalesce(c.cited_at, r.published) DESC NULLS LAST
+			 ), daily AS (
+			   SELECT to_char(cited_at, 'YYYY-MM-DD') AS day, count(*)::int AS n
+			   FROM per_work WHERE NOT same_group AND cited_at IS NOT NULL GROUP BY 1
 			 )
 			 SELECT count(*)::int AS total,
+			        (SELECT jsonb_object_agg(day, n) FROM daily) AS days,
 			        count(*) FILTER (WHERE NOT same_group)::int AS indep,
 			        count(*) FILTER (WHERE NOT same_group AND citing_source IN ('arxiv', 'doi'))::int AS arxiv,
 			        count(*) FILTER (WHERE NOT same_group AND relation <> 'reproduces'
@@ -340,6 +368,7 @@ export async function citationsOf(
 		cites: outgoing.rows,
 		totalCitedBy: Number(counts?.total ?? 0),
 		independentCitedBy: Number(counts?.indep ?? 0),
+		independentByDay: counts?.days ?? {},
 		arxivCitedBy: Number(counts?.arxiv ?? 0),
 		scholarlyCitedBy: Number(counts?.scholarly ?? 0),
 		softwareCitedBy: Number(counts?.software ?? 0),

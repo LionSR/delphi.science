@@ -11,7 +11,7 @@ import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { get } from '#lib/records/query.ts';
-import { citationsOf, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
+import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { recordAuthorLinks } from '#lib/records/authors.ts';
 import { me } from '#lib/accounts/session.ts';
@@ -51,8 +51,12 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
 	const [thread, voters, who, shared, asked, citData, libRepros, bylines, paperTasks] = await Promise.all([
-		comments(d, id), votes(d, id), me(), artifacts(d, id), topicsNaming(d, id),
-		citationsOf(d, id, csort, (r.external_citations as ExternalCitations | null | undefined) ?? null),
+		comments(d, id),
+		votes(d, id),
+		me(),
+		artifacts(d, id),
+		topicsNaming(d, id),
+		citationsWithHistory(d, id, csort, (r.external_citations as ExternalCitations | null | undefined) ?? null),
 		r.source === 'github' || r.source === 'app' ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		recordAuthorLinks(d, [id]),
 		missionTasksForRecord(d, id),

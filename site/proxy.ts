@@ -13,8 +13,16 @@ export function proxy(request: NextRequest) {
 	if (request.method !== 'GET' && request.method !== 'HEAD') return NextResponse.next();
 
 	const { pathname, search } = request.nextUrl;
-	const route = resolvePublicRoute(pathname, search);
 	const navigation = request.headers.has('rsc') || request.nextUrl.searchParams.has('_rsc');
+	// A bare, anonymous Spaces link always goes to sign-in. Skip generating the
+	// page layout for the redirect. Sessions and prefilled forms stay with /ws.
+	if (pathname === '/ws') {
+		if (navigation || search || request.headers.has('cookie') || request.headers.has('authorization')) return NextResponse.next();
+		return NextResponse.redirect(new URL('/auth/github?next=%2Fws', request.url), {
+			headers: { 'Cache-Control': 'private, no-store' },
+		});
+	}
+	const route = resolvePublicRoute(pathname, search);
 	const format = navigation ? 'html' : negotiateFormat(request.headers.get('accept'));
 	const target = format === 'text' ? route.text : format === 'json' ? route.json : undefined;
 
@@ -36,7 +44,7 @@ export const config = {
 			],
 		},
 		{
-			source: '/:page(ai-papers|about|connect|forum|missions|moderation|p2p|privacy|problems|prompts|submit|support|terms)',
+			source: '/:page(ai-papers|about|connect|forum|missions|moderation|p2p|privacy|problems|prompts|submit|support|terms|ws)',
 			missing: [
 				{ type: 'header', key: 'rsc' },
 				{ type: 'query', key: '_rsc' },

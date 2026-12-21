@@ -1,9 +1,11 @@
 """Delphi.science scientific-indexing library.
 
 Layered architecture:
-  - `delphi.core` — DB-free stdlib primitives (constants, cached HTTP client, identity &
+  - `delphi.core`      — DB-free stdlib primitives (constants, cached HTTP client, identity &
     repository filters, BibTeX/TeX parsers, OpenAlex helpers, `UnionFind`).
-  - `delphi.db`   — Postgres persistence helpers for citations and reproductions.
+  - `delphi.citations` — bibliographic extraction, in-memory resolution, repository dependent
+    discovery, Zenodo citers, and citation-graph maintenance.
+  - `delphi.db`        — Postgres persistence helpers for citations and reproductions.
 """
 
 from __future__ import annotations

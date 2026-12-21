@@ -12,7 +12,7 @@ from typing import Any, Callable
 import citation_common as CC
 import sources as S
 import store
-from repo_cit.discover import upsert_external_citations
+from delphi.citations.repo_discover import upsert_external_citations
 
 # OpenAlex source for Zenodo deposits. Filter on the primary location, which is how the
 # 2026-12-20 backfill was collected (https://openalex.org/S4306400562).

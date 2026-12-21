@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Extracts bibliographic references and builds the citation graph in open_index.record_references and open_index.citations.
 
-Core pipeline modules live in `indexer/citation_pipeline/`:
-  - `citation_pipeline.extractors`  — per-source reference extractors and cached HTTP helpers
-  - `citation_pipeline.resolver`    — `Resolver` in-memory matching index and `load_resolver`
-  - `citation_pipeline.storage`     — shared-README guards, citation row builders, batch upserts
-  - `citation_pipeline.llm_resolve` — unresolved inspection and DeepSeek Flash disambiguation
+Core pipeline modules live in `delphi.citations`:
+  - `delphi.citations.extractors`  — per-source reference extractors and cached HTTP helpers
+  - `delphi.citations.resolver`    — `Resolver` in-memory matching index and `load_resolver`
+  - `delphi.citations.storage`     — shared-README guards, citation row builders, batch upserts
+  - `delphi.citations.llm_resolve` — unresolved inspection and DeepSeek Flash disambiguation
 
 Usage:
     python3 indexer/citations.py extract [--sources hexagon,palomar,openai-math,zenodo] [--fraction 0.2 | --limit N] [--dry-run]
@@ -27,7 +27,7 @@ from typing import Any, Iterable
 from psycopg.types.json import Jsonb
 
 import citation_common as CC
-import citation_pipeline.extractors as _extractors
+import delphi.citations.extractors as _extractors
 import software_citations as SW
 import sources as S
 import store
@@ -72,7 +72,7 @@ from citation_common import (
     surnames,
     title_words,
 )
-from citation_pipeline.extractors import (
+from delphi.citations.extractors import (
     EXTRACTORS,
     GH_TOKEN,
     cached_bytes,
@@ -89,12 +89,12 @@ from citation_pipeline.extractors import (
     parse_pdf_references,
     parse_reference_text,
 )
-from citation_pipeline.llm_resolve import (
+from delphi.citations.llm_resolve import (
     RESOLVE_PROMPT,
     cmd_inspect_unresolved,
     cmd_resolve_llm,
 )
-from citation_pipeline.resolver import (
+from delphi.citations.resolver import (
     _BARE_URL_SKIP_HOSTS,
     _OAI_LEAN_MODULE_MAP,
     _OAI_LEAN_PATH_RE,
@@ -104,7 +104,7 @@ from citation_pipeline.resolver import (
     _url_lookup_keys,
     load_resolver,
 )
-from citation_pipeline.storage import (
+from delphi.citations.storage import (
     build_citation_row,
     is_shared_readme_ref,
     load_shared_github_repos,

@@ -5,11 +5,11 @@ Built to make standalone GitHub repositories and Lean 4 libraries (e.g. TNLean, 
 NPTEnt, RigorousNN, PrimeNumberTheoremAnd, TauCeti, PhysLib, AreaLaw2D) first-class nodes in
 Delphi's citation graph (`open_index.record_references` and `open_index.citations`).
 
-Core modules live in `indexer/repo_cit/`:
-  - `repo_cit.extract`       — single-pass forward reference extraction for github / lean / app repos
-  - `repo_cit.discover`      — reverse dependent & citation discovery (GitHub Code Search, OpenAlex, Zenodo)
-  - `repo_cit.zenodo_citers` — Zenodo deposits citing indexed arXiv formalization / gap papers
-  - `repo_cit.maintenance`   — GraphQL star sync and idempotent record/citation consolidation
+Core modules live in `delphi.citations`:
+  - `delphi.citations.repo_extract`  — single-pass forward reference extraction for github / lean / app repos
+  - `delphi.citations.repo_discover` — reverse dependent & citation discovery (GitHub Code Search, OpenAlex, Zenodo)
+  - `delphi.citations.zenodo_citers` — Zenodo deposits citing indexed arXiv formalization / gap papers
+  - `delphi.citations.maintenance`   — GraphQL star sync and idempotent record/citation consolidation
 
 Usage:
     python3 indexer/repo_citations.py discover [--ids github/LionSR__TNLean,github/LionSR__QICLean] [--owner LionSR] [--dry-run]
@@ -54,7 +54,7 @@ parse_lake_manifest = RP.parse_lake_manifest_refs
 parse_lakefile = RP.parse_lakefile_refs
 parse_notice_attributions = RP.parse_notice_attributions
 
-from repo_cit.discover import (  # noqa: E402
+from delphi.citations.repo_discover import (  # noqa: E402
     _build_repo_to_record,
     _date_before_repo,
     _enrich_indexed_citing_ids,
@@ -71,14 +71,14 @@ from repo_cit.discover import (  # noqa: E402
     gh_code_search,
     upsert_external_citations,
 )
-from repo_cit.extract import (  # noqa: E402
+from delphi.citations.repo_extract import (  # noqa: E402
     NOTICE_FILE_RE,
     _attach_evidence,
     _extract_fork_ref,
     extract_repo_references,
     is_notice_path,
 )
-from repo_cit.maintenance import (  # noqa: E402
+from delphi.citations.maintenance import (  # noqa: E402
     _DERIVED_RECORD_FIELDS,
     _gh_graphql,
     _migrate_record_edges,
@@ -86,7 +86,7 @@ from repo_cit.maintenance import (  # noqa: E402
     cmd_consolidate,
     cmd_sync_stars,
 )
-from repo_cit.zenodo_citers import (  # noqa: E402
+from delphi.citations.zenodo_citers import (  # noqa: E402
     OPENALEX_WORKS,
     OPENALEX_ZENODO_SOURCE,
     ZENODO_CITER_DOMAINS,

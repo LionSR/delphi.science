@@ -388,7 +388,12 @@ export async function authorProfileWithSources(
 	key: string,
 	source = '',
 	works: AuthorWorkScope = '',
-): Promise<{ profile: AuthorProfile; allCitingSources: Record<string, number>; scopeCounts: AuthorScopeCounts } | null> {
+): Promise<{
+	profile: AuthorProfile;
+	allCitingSources: Record<string, number>;
+	monthlyBySource: Record<string, Record<string, number>>;
+	scopeCounts: AuthorScopeCounts;
+} | null> {
 	const scope = parseAuthorWorkScope(works);
 	const entity = (await d.query<EntityRow>(
 		"SELECT id, key, name, kind FROM open_index.authors WHERE key = $1 AND kind <> 'unknown'",
@@ -632,6 +637,8 @@ export async function authorProfileWithSources(
 		});
 	}
 
+	// Retain the source/month intersection while the filtered, deduplicated work pairs are still available.
+	const monthlyBySource: Record<string, Record<string, number>> = {};
 	for (const row of citationRows) {
 		if (source && row.citing_source !== source) continue;
 		const work = worksById.get(row.id);
@@ -640,6 +647,7 @@ export async function authorProfileWithSources(
 		work.citations += count;
 		addCount(work.citingSources, row.citing_source, count);
 		if (row.month) {
+			addCount((monthlyBySource[row.citing_source] ??= {}), row.month, count);
 			addCount(work.monthly, row.month, count);
 			addCount(work.yearly, Number(row.month.slice(0, 4)), count);
 		}
@@ -715,7 +723,7 @@ export async function authorProfileWithSources(
 			works: Number(author.works),
 		})),
 	};
-	return { profile, allCitingSources, scopeCounts };
+	return { profile, allCitingSources, monthlyBySource, scopeCounts };
 }
 
 export async function authorProfile(d: Db, key: string, source = '', works: AuthorWorkScope = ''): Promise<AuthorProfile | null> {

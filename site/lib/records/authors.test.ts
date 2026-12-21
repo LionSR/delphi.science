@@ -96,6 +96,32 @@ describe('author citation profiles', () => {
 		assert.equal((await recordAuthorLinks(db, ['arxiv/2001.00003'])).size, 0);
 	});
 
+	test('registry stacks retain the month of distinct citing works and omit undated citations', async () => {
+		await db.query(`INSERT INTO open_index.citations
+			(citing_key, citing_source, cited_id, relation, eligible, extractor, cited_at) VALUES
+			('github/test__example', 'github', 'arxiv/2001.00001', 'uses', true, 'github_readme', '2026-11-18'),
+			('github/test__undated', 'github', 'arxiv/2001.00001', 'uses', true, 'github_readme', NULL)`);
+		try {
+			const bundle = await authorProfileWithSources(db, 'openai');
+			assert.ok(bundle);
+			for (const [month, total] of Object.entries(bundle.profile.monthly)) {
+				assert.equal(
+					Object.values(bundle.monthlyBySource).reduce((sum, dates) => sum + (dates[month] ?? 0), 0),
+					total,
+				);
+			}
+			assert.deepEqual(bundle.monthlyBySource, {
+				'openai-math': { '2026-10': 1, '2026-11': 2 },
+				github: { '2026-11': 1 },
+				hexagon: { '2026-12': 1 },
+			});
+			assert.equal(bundle.allCitingSources.github, 2);
+			assert.equal(bundle.profile.citations, 6);
+		} finally {
+			await db.query("DELETE FROM open_index.citations WHERE citing_key IN ('github/test__example', 'github/test__undated')");
+		}
+	});
+
 	test('computes h-index from per-work citation counts', () => {
 		assert.equal(hIndex([10, 8, 8, 2, 1]), 3);
 		assert.equal(hIndex([4, 4, 4, 4]), 4);
@@ -179,6 +205,7 @@ describe('author citation profiles', () => {
 		assert.equal(filtered.profile.aiWorks, 2);
 		assert.deepEqual(filtered.profile.works.map((w) => w.id), ['arxiv/2001.00001']);
 		assert.deepEqual(filtered.allCitingSources, { 'openai-math': 3, hexagon: 1 });
+		assert.deepEqual(filtered.monthlyBySource, { hexagon: { '2026-12': 1 } });
 
 		// Uncited organizations still resolve with their authored works and outgoing references.
 		const hexagon = await authorProfile(db, 'hexagon');
@@ -311,6 +338,7 @@ describe('author citation profiles', () => {
 			assert.deepEqual(openaiAi.profile.works.map((w) => w.id), ['openai-math/First-Result', 'openai-math/Second-Result']);
 			assert.deepEqual(openaiAi.scopeCounts, { all: 4, nonArxiv: 1, aiGenerated: 1 });
 			assert.deepEqual(openaiAi.allCitingSources, { 'openai-math': 1 });
+			assert.deepEqual(openaiAi.monthlyBySource, { 'openai-math': { '2026-11': 1 } });
 		} finally {
 			await db.query("DELETE FROM open_index.citations WHERE cited_id = 'github/turing__lean-notes'");
 		}

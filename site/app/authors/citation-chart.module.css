@@ -21,8 +21,8 @@
 .chart [data-faint] { opacity: 0.22; }
 
 .plot { display: flex; align-items: center; }
-.reading { box-sizing: border-box; flex: 0 0 calc(var(--registry-width) + var(--total-width)); padding-right: 1.5rem; font: var(--title)/1.5 var(--serif); text-wrap: pretty; }
-.reading time { display: block; font: var(--tiny)/1.5 var(--sans); color: var(--muted); margin: 0 0 0.25rem; }
+.reading { box-sizing: border-box; flex: 0 0 calc(var(--registry-width) + var(--total-width)); padding-right: 1.5rem; font: var(--title)/var(--lead) var(--serif); text-wrap: pretty; }
+.reading time { display: block; font: var(--tiny)/var(--lead) var(--sans); color: var(--muted); margin: 0 0 0.25rem; }
 .bars { flex: 1; display: flex; margin: 0; padding: 0; list-style: none; }
 .bars li { flex: 1; min-inline-size: 0; }
 .bars .bar { width: 100%; display: grid; grid-template-rows: 1.45rem 6.5rem 1.5rem; padding: 0; border: 0; border-radius: 0; color: inherit; text-align: center; font: inherit; }

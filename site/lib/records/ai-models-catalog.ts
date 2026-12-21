@@ -293,7 +293,7 @@ export function recordAiDisclosure(record: Record<string, unknown>): AiDisclosur
 	return '';
 }
 
-/** True when a record should display AI model logos or an explicit "No AI declared" chip beside its author row. */
+/** True when a record should display AI model logos or an explicit "States no AI use" chip beside its author row. */
 export function hasAuthorRowAiBadge(record: Record<string, unknown>): boolean {
 	const state = recordAiDisclosure(record);
 	return state === 'declared' || state === 'explicit_none';

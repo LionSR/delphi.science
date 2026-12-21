@@ -22,7 +22,7 @@ export function ProviderBars({
 				<div>
 					<h2 id="lab-adoption-heading">Works by provider</h2>
 					<p className="count">
-						Solid: the only provider named. Lighter: named with others.
+						Solid: works that name only this provider. Lighter: works that also name others.
 					</p>
 				</div>
 			</div>
@@ -51,9 +51,11 @@ export function ProviderBars({
 								<strong>{fmt(row.total)}</strong>
 								<span className="lab-bar-pct">{percent(row.total / totalPapers)}</span>
 								<span className="lab-bar-detail">
-									{row.multi > 0 ? `${fmt(row.multi)} multi-lab` : 'solo'}
-									{row.arxiv > 0 && activeSource === 'all' ? ` · ${fmt(row.arxiv)} arXiv` : ''}
-									{row.formalized > 0 ? ` · ${fmt(row.formalized)} Lean` : ''}
+									{[
+										row.multi > 0 && `${fmt(row.multi)} with others`,
+										row.arxiv > 0 && activeSource === 'all' && `${fmt(row.arxiv)} on arXiv`,
+										row.formalized > 0 && `${fmt(row.formalized)} in Lean`,
+									].filter(Boolean).join(', ')}
 								</span>
 							</div>
 						</li>
@@ -96,17 +98,17 @@ export function CoUsageMatrix({
 				<div>
 					<h2 id="cousage-heading">Providers named together</h2>
 					<p className="count">
-						Diagonal: the only provider named.
+						On the diagonal, works that name only one provider.
 					</p>
 				</div>
 			</div>
 			<div className="cousage-grid">
 				<div className="table-wrap">
-					<table className="co-matrix" aria-label="AI lab co-usage matrix">
+					<table className="co-matrix" aria-label="Works that name each pair of providers">
 						<thead>
 							<tr>
 								<th scope="col">
-									<span className="sr-only">Lab</span>
+									<span className="sr-only">Provider</span>
 								</th>
 								{coUsage.labs.map((lab) => (
 									<th key={lab} scope="col" title={providerInfo(lab).name} aria-label={providerInfo(lab).name}>
@@ -142,11 +144,11 @@ export function CoUsageMatrix({
 												}
 											>
 												{isDiag ? (
-													<span title={`${providerInfo(rowLab).name} alone · ${fmt(count)} works`}>{fmt(count)}</span>
+													<span title={`Only ${providerInfo(rowLab).name}: ${fmt(count)} works`}>{fmt(count)}</span>
 												) : count > 0 ? (
 													<a
 														href={searchHref(`model:${rowLab} model:${colLab}`)}
-														title={`${providerInfo(rowLab).name} + ${providerInfo(colLab).name} · ${fmt(count)} works`}
+														title={`${providerInfo(rowLab).name} and ${providerInfo(colLab).name}: ${fmt(count)} works`}
 													>
 														{fmt(count)}
 													</a>
@@ -164,7 +166,7 @@ export function CoUsageMatrix({
 
 				{coUsage.topCombos.length > 0 && (
 					<div className="combo-panel">
-						<h3>Only these providers</h3>
+						<h3>Exactly these providers</h3>
 						<ol className="combo-list">
 							{coUsage.topCombos.map((combo) => (
 								<li key={combo.providers.join('+')}>
@@ -228,14 +230,14 @@ export function ProviderBreakdown({ labs, rows }: { labs: string[]; rows: Segmen
 						<div
 							className="subject-stack"
 							role="img"
-							aria-label={`${row.name} · ${row.segments.map((s) => s.name + ' ' + fmt(s.n)).join(', ')}`}
+							aria-label={`${row.name}: ${row.segments.map((s) => s.name + ' ' + fmt(s.n)).join(', ')}`}
 						>
 							{row.segments.map(({ id, name, n }) => (
 								<span
 									key={id}
 									className={`subject-seg ai-bg-${id}`}
 									style={{ width: `${(100 * n) / row.mentions}%` }}
-									title={`${row.name} · ${name} ${fmt(n)} (${percent(n / row.mentions)})`}
+									title={`${row.name}, ${name}: ${fmt(n)} (${percent(n / row.mentions)})`}
 								/>
 							))}
 						</div>

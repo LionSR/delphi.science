@@ -66,7 +66,7 @@ function AckQuoteAndMeta({ ack }: { ack?: AiAcknowledgement }) {
 	);
 }
 
-/** Compact lab logo + model version chips (or "No AI declared" chip) shown beside paper author rows. */
+/** Compact lab logo + model version chips (or "States no AI use" chip) shown beside paper author rows. */
 export function ModelLogoBadges({
 	record,
 	sharedLogos = false,
@@ -85,16 +85,16 @@ export function ModelLogoBadges({
 	const ack = record.ai_acknowledgement as AiAcknowledgement | undefined;
 
 	if (disclosure === 'explicit_none' && !providers.length) {
-		const quotePreview = ack?.quote ? ` · “${ack.quote.slice(0, 180)}${ack.quote.length > 180 ? '…' : ''}”` : '';
+		const quotePreview = ack?.quote ? `: “${ack.quote.slice(0, 180)}${ack.quote.length > 180 ? '…' : ''}”` : '';
 		return (
-			<span className="model-logos" aria-label="AI declaration: no AI declared">
+			<span className="model-logos" aria-label="AI declaration: states no AI use">
 				<a
 					href="/?q=is%3Ano-ai-declared"
 					className="model-chip model-chip-no-ai has-version"
-					title={`Author declared no AI was used${quotePreview}`}
+					title={`The authors state that no AI was used${quotePreview}`}
 				>
 					<NoAiMark size={12} />
-					<span className="model-chip-label">No AI declared</span>
+					<span className="model-chip-label">States no AI use</span>
 				</a>
 			</span>
 		);
@@ -103,14 +103,14 @@ export function ModelLogoBadges({
 	if (!providers.length) {
 		if (disclosure !== 'declared') return null;
 		return (
-			<span className="model-logos" aria-label="AI declaration: AI assistance declared">
+			<span className="model-logos" aria-label="AI declaration: declares AI use">
 				<a
 					href="/?q=is%3Aai-declared"
 					className="model-chip model-chip-other has-version"
-					title="Author declared AI assistance"
+					title="The authors declare AI use"
 				>
 					<ProviderLogo provider="other" size={12} />
-					<span className="model-chip-label">AI declared</span>
+					<span className="model-chip-label">Declares AI use</span>
 				</a>
 			</span>
 		);
@@ -123,13 +123,13 @@ export function ModelLogoBadges({
 	return (
 		<span
 			className="model-logos"
-			aria-label={`AI models: ${providers.map((p) => bestVersionByProvider.get(p)?.label ?? (p === 'other' ? 'AI declared' : providerInfo(p).short)).join(', ')}`}
+			aria-label={`AI models: ${providers.map((p) => bestVersionByProvider.get(p)?.label ?? (p === 'other' ? 'Declares AI use' : providerInfo(p).short)).join(', ')}`}
 		>
 			{shown.map((prov) => {
 				const info = providerInfo(prov);
 				const best = showVersions ? bestVersionByProvider.get(prov) : undefined;
-				const labelText = best ? cardVersionText(best) : prov === 'other' ? 'AI declared' : showNames ? info.short : '';
-				const name = best?.label ?? (prov === 'other' ? 'AI declared' : info.name);
+				const labelText = best ? cardVersionText(best) : prov === 'other' ? 'Declares AI use' : showNames ? info.short : '';
+				const name = best?.label ?? (prov === 'other' ? 'Declares AI use' : info.name);
 				const accessibleName = labelText && !name.includes(labelText) ? `${labelText} (${name})` : name;
 				const queryToken = best ? `model:${best.id}` : prov === 'other' ? 'is:ai-declared' : `model:${prov}`;
 				const detail = allNames.length ? ` · ${allNames.slice(0, 5).join(', ')}` : '';
@@ -137,7 +137,7 @@ export function ModelLogoBadges({
 				const title = best
 					? `${best.label} (${info.name})${detail}${hint}`
 					: prov === 'other'
-						? `AI assistance declared${hint}`
+						? `Declares AI use${hint}`
 						: `${info.name}${detail}${hint}`;
 				return (
 					<a
@@ -145,7 +145,7 @@ export function ModelLogoBadges({
 						href={`/?q=${encodeURIComponent(queryToken)}`}
 						className={`model-chip model-chip-${prov}${labelText ? (showNames ? ' with-name' : ' has-version') : ''}`}
 						title={title}
-						aria-label={`${accessibleName} papers`}
+						aria-label={`Works: ${accessibleName}`}
 					>
 						<ProviderLogo provider={prov} size={13} shared={sharedLogos} />
 						{labelText && <span className="model-chip-label">{labelText}</span>}
@@ -153,7 +153,7 @@ export function ModelLogoBadges({
 				);
 			})}
 			{extra > 0 && (
-				<span className="model-chip-more" title={`${extra} more AI ${extra === 1 ? 'lab' : 'labs'}`}>
+				<span className="model-chip-more" title={`${extra} more AI ${extra === 1 ? 'provider' : 'providers'}`}>
 					+{extra}
 				</span>
 			)}
@@ -171,25 +171,25 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 		return (
 			<p id="ai-disclosure" className="meta ai-disclosure-note">
 				<span>AI declaration</span>
-				<span>None found in checked full text</span>
-				<a href="/?q=is%3Ano-ai-disclosure">Browse checked papers</a>
+				<span>None found in the full text</span>
+				<a href="/?q=is%3Ano-ai-disclosure">Other works with none found</a>
 			</p>
 		);
 	}
 
 	if (disclosure === 'explicit_none' && !providers.length) {
 		return (
-			<section id="ai-disclosure" className="ai-ack-box ai-ack-none" aria-label="AI declaration: no AI declared">
+			<section id="ai-disclosure" className="ai-ack-box ai-ack-none" aria-label="AI declaration: states no AI use">
 				<div className="ai-ack-head">
 					<span className="ai-ack-kicker">AI declaration</span>
 					<span className="ai-ack-links">
-						<a href="/?q=is%3Ano-ai-declared">All no-AI declarations</a> · <a href="/models">AI models</a>
+						<a href="/?q=is%3Ano-ai-declared">All works that state no AI use</a> · <a href="/models">AI models</a>
 					</span>
 				</div>
 				<div className="ai-ack-providers">
 					<a href="/?q=is%3Ano-ai-declared" className="model-chip model-chip-no-ai with-name">
 						<NoAiMark size={13} />
-						<span>Author declared: no AI used</span>
+						<span>The authors state that no AI was used</span>
 					</a>
 				</div>
 				<AckQuoteAndMeta ack={ack} />

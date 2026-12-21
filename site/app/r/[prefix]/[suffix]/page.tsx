@@ -249,8 +249,8 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				<RecordRepositories repositories={repositories} />
 				<SharedFiles artifacts={shared} />
 
-				<section className="record-section record-tools" aria-label="Contribute and access">
-					<h2>Contribute and access</h2>
+				<section className="record-section record-tools" aria-label="Contribute and use the API">
+					<h2>Contribute and use the API</h2>
 					<RecordProposals id={id} back={back} proposals={citData.proposals} />
 					{silentVoters.length > 0 && (
 						<details className="panel">
@@ -264,7 +264,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					)}
 					<details className="panel">
 						<summary>CLI and API</summary>
-						<p className="count">Public reads require no sign-in: <a href={api}>JSON</a> or <a href={`${back}.txt`} rel="alternate" type="text/plain">text</a>. For write setup or full HTTP endpoints, see <a href="/connect">Connect</a> and <a href="/llms.txt">/llms.txt</a>.</p>
+						<p className="count">Reading needs no account: <a href={api}>JSON</a> or <a href={`${back}.txt`} rel="alternate" type="text/plain">text</a>. To vote or post, set up a client on <a href="/connect">Connect</a>. All endpoints are in <a href="/llms.txt">/llms.txt</a>.</p>
 						<pre>{`delphi get ${id}
 delphi vote ${id} --value 1
 delphi post ${id} --review < review.md

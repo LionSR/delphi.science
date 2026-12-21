@@ -1,9 +1,11 @@
 import { Define } from '#app/define.tsx';
+import { ProviderLogo } from '#app/provider-logos.tsx';
 import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import { modelInfo } from '#lib/records/ai-models-catalog.ts';
 import { count, n } from '../activity/format.ts';
 import { UsageBars } from './usage-bars.tsx';
 import { monthLabel, yearEnding } from '../activity/months.ts';
+import { rowProvider } from './model-labels.ts';
 import { exactLink } from './version-table.tsx';
 import styles from './version-table.module.css';
 
@@ -32,13 +34,13 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 			<h2 id="tools-heading">Harnesses <Define term="harness" /></h2>
 			<div className={styles.figure}>
 				<table className={styles.versions}>
-					<caption className="sr-only">Harnesses by listings, publication month, and AI h-index</caption>
+					<caption className="sr-only">Harnesses by number of listings, publication month and AI h-index</caption>
 					<thead>
 						<tr>
 							<th scope="col">Harness</th>
 							{last && (
 								<th className={styles.trend} scope="col">
-									12 months
+									By month
 								</th>
 							)}
 							<th scope="col" className={styles.usage} aria-label="Listings on a logarithmic scale">
@@ -52,14 +54,14 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 							</th>
 							<th scope="col">Listings</th>
 							<th scope="col" className={styles.toolDetails}>
-								Works
+								Distinct works
 							</th>
 							<th scope="col">
-								<i>h</i>
-								<span className="sr-only"> all AI citations</span>
+								<i>h</i> (all)
+								<span className="sr-only"> AI citations</span>
 							</th>
 							<th scope="col" className={styles.toolDetails}>
-								<i>h</i> independent
+								<i>h</i> (independent)
 							</th>
 						</tr>
 					</thead>
@@ -71,14 +73,19 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 							return (
 								<tr key={tool.id}>
 									<th scope="row">
-										{url ? (
-											<a href={url} className={styles.project}>
-												{tool.label}
-												<span aria-hidden="true">↗</span>
-											</a>
-										) : (
-											tool.label
-										)}
+										<div className={styles.model}>
+											<span className={`ai-color-${rowProvider(tool.id, 'tools')}`}>
+												<ProviderLogo provider={rowProvider(tool.id, 'tools')} />
+											</span>
+											{url ? (
+												<a href={url} className={styles.project}>
+													{tool.label}
+													<span aria-hidden="true">↗</span>
+												</a>
+											) : (
+												tool.label
+											)}
+										</div>
 									</th>
 									{last && (
 										<td className={styles.trend}>
@@ -116,7 +123,7 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 						})}
 					</tbody>
 				</table>
-				<p className={styles.toolDetails}>The dots are on a logarithmic scale.</p>
+				<p className={styles.toolDetails}>Dots show listings on a logarithmic scale. A work can have several listings.</p>
 			</div>
 		</section>
 	);

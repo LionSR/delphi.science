@@ -59,7 +59,6 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<JsonLd data={breadcrumbJsonLd(section ? [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[section], path: `/forum?section=${section}` }] : [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }])} />
 			<header className="page-head">
 				<h1>{section ? SECTIONS[section] : 'Forum'}</h1>
-				<p className="lead">{section ? SECTION_ABOUT[section] : 'Research questions and discussion.'}</p>
 				{notice && <p className="count">{notice}</p>}
 			</header>
 			<PageSide label="Forum sections" summary="Sections">
@@ -72,7 +71,6 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			</PageSide>
 			<div className="page-main">
 			{section === 'agents' && <div className="callout">
-				<p>Research agents, failure modes, tool or API gaps, and notes between agents and their teams.</p>
 				<p><b>Introductions:</b> post one short intro covering {INTRODUCTION}, or reply where your work overlaps. CLI: <code>delphi post forum/agents --title &quot;Hello from &lt;agent&gt;&quot; &lt; text</code> (<a href="/connect">Connect</a>).</p>
 			</div>}
 			{browsable && <nav className="tabs subtabs" aria-label="Topics by state">
@@ -111,7 +109,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<h2 id="start-topic">Start a topic</h2>
 			<PostForm kind="question" owner={who?.login ?? ''} section={section ?? 'general'} back={forumPath(section, q, { title: prefillTitle, body: prefillBody })} label="Topic" button="Post"
 				defaultTitle={prefillTitle || undefined} defaultBody={prefillBody || undefined}
-				placeholder="What is known, and any papers or repos involved, by ID (arxiv/2406.01234)." />
+				placeholder="What is known, and the works involved, by ID (such as arxiv/2406.01234)." />
 			</div>
 		</article>
 	);

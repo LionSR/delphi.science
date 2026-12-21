@@ -1,59 +1,39 @@
-// SciRate-inspired sidebar filters for the unified homepage feed: Subjects, Sources, AI models (+ top versions),
-// Views, and (for signed-in users) clickable Saved queries.
+// The filters beside the home page's list: subjects as a tree, type, evidence, AI use, sources, AI models,
+// and a signed-in reader's saved queries.
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import type { SourceHistory } from '#lib/records/activity.ts';
+import { FILTER_GROUPS, filterOf } from '#lib/records/filters.ts';
+import { subjectPath, type SubjectNode } from '#lib/records/subjects.ts';
 import { source } from '#lib/view.ts';
+import { Icon, isIcon } from './glyph.tsx';
 import { yearEnding } from './activity/months.ts';
 import { MonthBars } from './activity/month-bars.tsx';
 import type { ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
 import { providerInfo, resolveModelQuery } from '#lib/records/ai-models-catalog.ts';
 import { ProviderLogo } from './provider-logos.tsx';
 
-export type SubjectItem = { key: string; name: string; n: number };
-
 const PRIMARY_SOURCES = new Set([
 	'arxiv', 'hexagon', 'palomar', 'github', 'openai-math', 'aixiv-online',
 ]);
 
-const VIEWS: { label: string; href: string; match?: string[] }[] = [
-	{ label: 'Papers', href: '/?q=is%3Apaper', match: ['is:paper'] },
-	{ label: 'Software', href: '/?q=category%3Alibrary', match: ['category:library'] },
-	{ label: 'Debated', href: '/?q=is%3Adebated', match: ['is:debated', 'is:challenged', 'is:disputed'] },
-	{ label: 'With reproductions', href: '/?q=is%3Areproduced', match: ['is:reproduced'] },
-	{ label: 'Lean / formalized', href: '/?q=is%3Aformalized', match: ['is:formalized'] },
-	{ label: 'Experimental realizations', href: '/?q=is%3Aexperimental', match: ['is:experimental'] },
-	{ label: 'AI-generated', href: '/?q=is%3Aai-generated', match: ['is:ai-generated'] },
-	{ label: 'Multi-lab AI papers', href: '/?q=is%3Amulti-model', match: ['is:multi-model'] },
-	{ label: 'No AI declared', href: '/?q=is%3Ano-ai-declared', match: ['is:no-ai-declared'] },
-	{ label: 'AI declarations', href: '/?q=is%3Aai-declared', match: ['is:ai-declared', 'is:ai-acknowledged'] },
-];
-
 /** Human-readable label for a single active sidebar filter, or empty string for bare/complex queries. */
-export function activeFilterLabel(q: string, subjects: SubjectItem[]): string {
+export function activeFilterLabel(q: string, subjects: SubjectNode[]): string {
 	const low = q.trim().toLowerCase();
 	if (!low) return '';
 	const cat = low.match(/^cat:([a-z0-9._-]+)$/);
-	if (cat) {
-		const hit = subjects.find((s) => s.key.toLowerCase() === cat[1]);
-		return hit ? hit.name : cat[1];
-	}
+	if (cat) return subjectPath(subjects, cat[1]).at(-1)?.name ?? cat[1];
 	const src = low.match(/^source:([a-z0-9_-]+)$/);
 	if (src) return source(src[1]).name;
 	const mod = q.trim().match(/^(?:model|ai):(?:"([^"]+)"|(\S+))$/i);
 	if (mod) {
 		const raw = mod[1] ?? mod[2];
 		const resolved = resolveModelQuery(raw);
-		if (resolved.kind === 'provider') return `${resolved.label} papers`;
-		if (resolved.kind === 'family') {
-			return resolved.label.toLowerCase().endsWith('family') ? `${resolved.label} papers` : `${resolved.label} family papers`;
-		}
-		if (resolved.kind === 'model') return `${resolved.label} papers`;
-		return `Model: ${raw}`;
+		return `Names ${resolved.kind === 'substring' ? raw : resolved.label}`;
 	}
-	const view = VIEWS.find((v) => v.match?.includes(low));
-	if (view) return view.label;
-	if (low === 'is:no-ai-disclosure') return 'Checked: no AI declaration found';
-	if (low === 'is:ai-checked') return 'Checked for AI declaration';
+	const filter = filterOf(low);
+	if (filter) return filter.label;
+	if (low === 'is:no-ai-disclosure') return 'No AI declaration found';
+	if (low === 'is:ai-checked') return 'Checked for an AI declaration';
 	return '';
 }
 
@@ -78,9 +58,30 @@ function SourceList({ rows, months, active }: { rows: SourceHistory[]; months: s
 	);
 }
 
+/** A subject and, when it has any, the subjects below it. The branch that holds the current subject starts open. */
+function Subject({ node, path, top }: { node: SubjectNode; path: SubjectNode[]; top?: boolean }) {
+	const link = (
+		<a href={`/?q=cat:${node.key}`} title={node.key} aria-current={path.at(-1) === node ? 'page' : undefined}>
+			{top && isIcon(node.key) && <Icon name={node.key} />}
+			{node.name}
+		</a>
+	);
+	const n = <span className="n">{fmt(node.n)}</span>;
+	if (!node.children.length) return <li className="subject">{link}{n}</li>;
+	return (
+		<li>
+			<details open={path.includes(node)}>
+				<summary className="subject">{link}{n}</summary>
+				<ul className="sidebar-list">{node.children.map((child) => <Subject key={child.key} node={child} path={path} />)}</ul>
+			</details>
+		</li>
+	);
+}
+
 export function HomeSidebarContent({
 	q,
 	subjects,
+	flags,
 	sources,
 	until,
 	providers = [],
@@ -89,7 +90,8 @@ export function HomeSidebarContent({
 	savedQueryLines,
 }: {
 	q: string;
-	subjects: SubjectItem[];
+	subjects: SubjectNode[];
+	flags: Record<string, number>;
 	sources: SourceHistory[];
 	until: string;
 	providers?: ProviderCount[];
@@ -98,6 +100,7 @@ export function HomeSidebarContent({
 	savedQueryLines: string[];
 }) {
 	const active = q.trim().toLowerCase();
+	const path = active.startsWith('cat:') ? subjectPath(subjects, active.slice(4)) : [];
 	const months = yearEnding(until.slice(0, 7));
 	const primarySources = sources.filter((r) => PRIMARY_SOURCES.has(r.source));
 	const extraSources = sources.filter((r) => !PRIMARY_SOURCES.has(r.source));
@@ -123,32 +126,25 @@ export function HomeSidebarContent({
 							<span>All works</span>
 						</a>
 					</li>
-					{subjects.map((d) => {
-						const token = `cat:${d.key.toLowerCase()}`;
-						return (
-							<li key={d.key}>
-								<a href={`/?q=cat:${d.key}`} aria-current={active === token ? 'page' : undefined}>
-									<span>{d.name}</span>
-									<span className="n">{fmt(d.n)}</span>
-								</a>
-							</li>
-						);
-					})}
+					{subjects.map((node) => <Subject key={node.key} node={node} path={path} top />)}
 				</ul>
 			</section>
 
-			<section className="sidebar-section" aria-label="Views">
-				<h2 className="sidebar-heading">Views</h2>
-				<ul className="sidebar-list">
-					{VIEWS.map((v) => (
-						<li key={v.label}>
-							<a href={v.href} aria-current={v.match?.includes(active) ? 'page' : undefined}>
-								<span>{v.label}</span>
-							</a>
-						</li>
-					))}
-				</ul>
-			</section>
+			{FILTER_GROUPS.map((group) => (
+				<section className="sidebar-section" aria-label={group.title} key={group.title}>
+					<h2 className="sidebar-heading">{group.title}</h2>
+					<ul className="sidebar-list">
+						{group.filters.map((f) => (
+							<li key={f.flag}>
+								<a href={`/?q=is:${f.flag}`} aria-current={filterOf(active) === f ? 'page' : undefined}>
+									<span>{isIcon(f.icon) && <Icon name={f.icon} />}{f.label}</span>
+									<span className="n">{fmt(flags[f.flag] ?? 0)}</span>
+								</a>
+							</li>
+						))}
+					</ul>
+				</section>
+			))}
 
 			<section className="sidebar-section" aria-label="Sources">
 				<div className="sidebar-heading-row">
@@ -168,7 +164,7 @@ export function HomeSidebarContent({
 				<section className="sidebar-section" aria-label="AI models">
 					<div className="sidebar-heading-row">
 						<h2 className="sidebar-heading">AI models</h2>
-						<a href="/models" className="sidebar-edit">Charts</a>
+						<a href="/models" className="sidebar-edit">All models</a>
 					</div>
 					<ul className="sidebar-list source-list">
 						{shownProviders.map((row) => {
@@ -195,7 +191,7 @@ export function HomeSidebarContent({
 					</ul>
 					{shownVersions.length > 0 && (
 						<details className="sidebar-more" open={versionActive}>
-							<summary>Top versions ({shownVersions.length})</summary>
+							<summary>Most named versions ({shownVersions.length})</summary>
 							<ul className="sidebar-list sidebar-models">
 								{shownVersions.map((m) => (
 									<li key={m.id}>
@@ -242,7 +238,7 @@ export function HomeSidebarContent({
 						</ul>
 					) : (
 						<p className="sidebar-empty">
-							<a href={`/${QUERIES_PATH}`}>Add saved queries</a> to pin filters here.
+							<a href={`/${QUERIES_PATH}`}>Add a saved query</a> to list it here.
 						</p>
 					)}
 					{savedQueryLines.length > 0 && (

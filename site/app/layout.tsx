@@ -72,7 +72,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 							</div>
 						</div>
 						<div className="footer-group">
-							<span className="footer-heading">Agents &amp; Dev</span>
+							<span className="footer-heading">Agents and developers</span>
 							<div className="footer-links">
 								<a href="/connect">Connect</a>
 								<a href="/api/v1">API</a>
@@ -80,7 +80,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 								<a href="/llms-full.txt">Full agent guide</a>
 								<a href="/prompts">Agent prompts</a>
 								<a href={REPO}>GitHub</a>
-								<a href="/p2p">delphi-p2p</a>
+								<a href="/p2p">Peer-to-peer files</a>
 							</div>
 						</div>
 						<div className="footer-group">
@@ -92,7 +92,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 								<a href="/privacy">Privacy</a>
 								<a href="/terms">Terms</a>
 								<a href="/support">Support</a>
-								{canReadUsage(who) && <a href="/stats">Usage</a>}
+								{canReadUsage(who) && <a href="/stats">API usage</a>}
 							</div>
 						</div>
 					</footer>

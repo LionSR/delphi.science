@@ -34,8 +34,8 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 	if (!layer)
 		return (
 			<section className="record-section" id="adoption">
-				<h2>Adoption over time</h2>
-				<p>No dated declarations for this selection.</p>
+				<h2>Model use over time</h2>
+				<p>No work in this selection has a publication date.</p>
 			</section>
 		);
 	const dataSet = adoptionSeries(data, layer, family);
@@ -44,7 +44,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 	const lookUp = layer === 'versions' ? 'version' : layer === 'providers' ? 'provider' : 'harness';
 	const chosen = series.some((line) => line.id === include) ? include : '';
 	const denominator =
-		layer === 'versions' ? (family ? 'a specific ' + familyName(family) + ' version' : 'a specific model version') : 'AI';
+		layer === 'versions' ? (family ? 'name a ' + familyName(family) + ' version' : 'name a model version') : 'declare AI use';
 	function reset() {
 		setInclude('');
 		setCompare(false);
@@ -53,9 +53,9 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 
 	return (
 		<section className="record-section" id="adoption" aria-labelledby="timeline-heading">
-			<h2 id="timeline-heading">Adoption over time <Define term="month" /></h2>
+			<h2 id="timeline-heading">Model use over time <Define term="month" /></h2>
 			<div className={styles.controls}>
-				<div role="group" aria-label="Compare declarations by">
+				<div role="group" aria-label="Compare works by">
 					{available.map((key) => (
 						<button
 							type="button"
@@ -106,7 +106,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 				)}
 				{chosen && ranked.length > 1 && (
 					<button type="button" aria-pressed={compare} onClick={() => setCompare(!compare)}>
-						{compare ? 'Show alone' : 'Compare'}
+						{compare ? 'Show alone' : 'Compare with others'}
 					</button>
 				)}
 				{dates.length > 1 && (
@@ -133,7 +133,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 						Works
 					</button>
 					<button type="button" aria-pressed={share} onClick={() => setShare(true)}>
-						Share %
+						Share
 					</button>
 				</div>
 			</div>
@@ -147,9 +147,9 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 					initialFocus={chosen}
 				/>
 			) : (
-				<p className="count">No dated {lookUp} declarations in this period.</p>
+				<p className="count">No work published in this period names a {lookUp}.</p>
 			)}
-			{share && <p className={styles.note}>Share of the works each month that name {denominator}.</p>}
+			{share && <p className={styles.note}>Share of the works each month that {denominator}.</p>}
 		</section>
 	);
 }
@@ -306,7 +306,7 @@ function Timeline({
 					})}
 				</svg>
 			) : (
-				<p className="count">Only one publication month is available.</p>
+				<p className="count">All of these works were published in one month.</p>
 			)}
 			<figcaption className="trend-readout" aria-live="polite">
 				<div className="trend-month">
@@ -323,7 +323,7 @@ function Timeline({
 						→
 					</button>
 					<span>
-						{count(total, 'work')} {layer === 'versions' ? 'with a version' : 'naming AI'}
+						{count(total, 'work')} {layer === 'versions' ? 'naming a version' : 'declaring AI use'}
 					</span>
 				</div>
 				{solo ? (

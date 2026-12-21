@@ -99,7 +99,7 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 				}}>{copy.restoreDraft}</button>}
 				<button className="btn-primary" disabled={pending}>{pending ? copy.pending : owner ? button : `Sign in and ${button.toLowerCase()}`}</button>
 				{ready && (draft.title || draft.body) && (
-					<p className="count" aria-live="polite">{saved ? copy.draftSaved : 'Draft stays in this form while open.'}</p>
+					<p className="count" aria-live="polite">{saved ? copy.draftSaved : 'Your draft is kept only while this page is open.'}</p>
 				)}
 			</fieldset>
 		</form>

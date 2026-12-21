@@ -25,10 +25,10 @@ export function MissionCard({ mission: m, hrefFor }: { mission: MissionListing; 
 							<span style={{ width: `${(100 * completedCount) / (completedCount + openCount)}%` }} />
 						</span>
 					) : null}
-					{openCount > 0 ? <span><strong>{openCount}</strong> open</span> : null}
+					{openCount > 0 ? <span><strong>{openCount}</strong> open {openCount === 1 ? 'task' : 'tasks'}</span> : null}
 					{completedCount > 0 ? (
 						m.reproductions.total > 0 ? (
-							<a href={hrefFor({ library: m.id, outcome: 'all' }, '#reports')}><strong>{m.reproductions.total}</strong> tracked</a>
+							<a href={hrefFor({ library: m.id, outcome: 'all' }, '#reports')}><strong>{m.reproductions.total}</strong> {m.reproductions.total === 1 ? 'report' : 'reports'}</a>
 						) : (
 							<span><strong>{completedCount}</strong> completed</span>
 						)
@@ -56,7 +56,7 @@ export function MissionCard({ mission: m, hrefFor }: { mission: MissionListing; 
 			<div className="mission-disclosures">
 				<details className="mission-disclosure">
 					<summary>
-						<span>Run with your agent</span>
+						<span>Prompt for your agent</span>
 						{ms.skill ? <span className="mission-disclosure-hint">{ms.skill}</span> : null}
 					</summary>
 					<CopyBlock text={defaultMissionPrompt({ id: m.id, repo: m.repo, url: m.url, mission: ms, site: SITE })} label={`Copy prompt for ${m.id}`} />

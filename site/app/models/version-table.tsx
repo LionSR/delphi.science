@@ -46,14 +46,14 @@ export function CitingModels({ versions, covered, total }: { versions: VersionUs
 	return (
 		<details className={styles.panel}>
 			<summary>
-				AI models in citing works{' '}
+				AI models named by citing works{' '}
 				<span>
-					· {n(covered)} of {count(total, 'citation')} with a version
+					({n(covered)} of {count(total, 'citation')} name a version)
 				</span>
 			</summary>
-			<p id="citing-models">Share of the {count(covered, 'citation')} from works that name a version.</p>
+			<p id="citing-models">Shares are of the {count(covered, 'citation')} from works that name a model version.</p>
 			<VersionTable unit="citations" covered={covered} versions={versions} />
-			<a href="/models#versions">Compare model versions across Delphi</a>
+			<a href="/models#versions">Model versions in all works</a>
 		</details>
 	);
 }

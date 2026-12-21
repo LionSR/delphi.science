@@ -134,7 +134,6 @@ export function VersioningDiagram() {
 				<text x="708" y="118" textAnchor="end" fontSize="10" fontFamily="var(--mono)" fill="var(--subtle)">9e02…</text>
 				<text x="450" y="143" fontSize="11" fontWeight="600" fill="var(--accent)">✓ 1 pass <tspan fontWeight="400" fill="var(--muted)">· does not replace v2</tspan></text>
 			</svg>
-			<figcaption>Each check applies to one snapshot hash and counts once per key. Forks do not replace the current version.</figcaption>
 		</figure>
 	);
 }

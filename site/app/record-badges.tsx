@@ -35,13 +35,13 @@ export function RecordBadges({
 	const hasFormalBadge = reps.some((b) => b.formal);
 	return (
 		<>
-			{problem?.claimed_solved ? <span className="pill warn">claimed solved</span> : problem?.status === 'solved' ? solutionHref ? <a className="pill accent" href={solutionHref} title={solution?.title ? `Solution: ${solution.title}` : 'Open solution'}>solved</a> : <span className="pill accent">solved</span> : problem?.status ? <span className="pill">{problem.status} problem</span> : problem ? <span className="pill muted">problem</span> : null}
-			{r.category === 'library' && <span className="pill muted">library</span>}
-			{r.category === 'dataset' && <span className="pill muted">dataset</span>}
+			{problem?.claimed_solved ? <span className="pill warn">claimed solved</span> : problem?.status === 'solved' ? solutionHref ? <a className="pill accent" href={solutionHref} title={solution?.title ? `Solution: ${solution.title}` : 'Open solution'}>solved</a> : <span className="pill accent">solved</span> : problem?.status ? <span className="pill"><Icon name="problem" />{problem.status} problem</span> : problem ? <span className="pill muted">problem</span> : null}
+			{r.category === 'library' && <span className="pill muted"><Icon name="code" />library</span>}
+			{r.category === 'dataset' && <span className="pill muted"><Icon name="data" />dataset</span>}
 			{(isMission || Boolean(r.mission)) && <span className="pill accent">mission</span>}
-			{r.origin === 'ai-generated' && <span className="pill muted">AI-generated</span>}
+			{r.origin === 'ai-generated' && <span className="pill muted"><Icon name="chip" />AI-generated</span>}
 			{!hideModels && <ModelLogoBadges record={r} />}
-			{!hasFormalBadge && (r.verified ? <span className="pill accent"><Icon name="check" />machine-checked</span> : r.formalized ? <span className="pill accent">Lean</span> : null)}
+			{!hasFormalBadge && (r.verified ? <span className="pill accent"><Icon name="check" />machine-checked</span> : r.formalized ? <span className="pill accent"><Icon name="lean" />Lean</span> : null)}
 			{reps.map((rep) => (
 				reproHref
 					? <a key={rep.text} className={rep.cls} href={reproHref} title={rep.title ?? rep.text}><Result text={rep.text} cls={rep.cls} /></a>

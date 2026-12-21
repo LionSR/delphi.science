@@ -31,14 +31,13 @@ export default async function ProblemsPage() {
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Open problems', path: '/problems' }])} />
 			<header className="page-head">
 				<h1>Open problems</h1>
-				<p className="lead">Open conjectures, physics problems and Lean 4 statements, with partial results and discussion.</p>
 			</header>
 			<PageSide label="Problem catalogs" summary="Catalogs">
 				<SideList title="Problems" links={[
 					{ href: '/?q=is%3Aproblem', label: 'All', n: counts.total },
 					{ href: '/?q=is%3Aproblem+is%3Aopen', label: 'Open', n: counts.open },
 					{ href: '/?q=is%3Aproblem+is%3Asolved', label: 'Solved', n: counts.solved },
-					{ href: '/?q=is%3Aproblem+is%3Aformalized', label: 'In Lean', n: counts.formalized },
+					{ href: '/?q=is%3Aproblem+is%3Aformalized', label: 'Stated in Lean', n: counts.formalized },
 				]} />
 				{catalogs.length > 0 && (
 					<SideList title="Catalogs" links={catalogs.map((c) => ({
@@ -57,9 +56,8 @@ export default async function ProblemsPage() {
 				return (
 					<section id={section.id} key={section.id}>
 						<h2>{section.title}</h2>
-						<p className="count">{section.description}</p>
 						<p className="meta">
-							<a href={`/?${qs}`}>All {section.total.toLocaleString('en')} matches</a>
+							<a href={`/?${qs}`}>All {section.total.toLocaleString('en')} problems</a>
 						<a href={`/api/v1/find?${qs}`}>JSON</a>
 						<a href={`/log.atom?${qs}`}>Atom</a>
 						</p>
@@ -69,7 +67,8 @@ export default async function ProblemsPage() {
 									const prob = record.problem as { statement?: string } | undefined;
 									const body = prob?.statement || record.summary;
 									return (
-										<li className="item" key={String(record.id)}>
+										<li className="item item-wide" key={String(record.id)}>
+											<div>
 											<a className="title" href={recordPath(record.id)}>{tex(record.title)}</a>
 											<p className="meta">
 												<SourceLink record={record} />
@@ -77,6 +76,7 @@ export default async function ProblemsPage() {
 												{record.subject ? <span>{String(record.subject)}</span> : null}
 												<RecordBadges record={record} />
 											</p>
+											</div>
 											{body ? <p className="excerpt">{excerpt(String(body))}</p> : null}
 										</li>
 									);

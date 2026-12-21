@@ -1,4 +1,4 @@
-// /models: AI lab, model version, and tool usage across indexed sources.
+// /models: AI provider, model version, and harness usage across indexed sources.
 import type { Metadata } from 'next';
 import { ProviderLogoDefinitions } from '#app/provider-logos.tsx';
 import { Define } from '#app/define.tsx';
@@ -7,7 +7,7 @@ import { publicModelAnalytics } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { NAME, source } from '#lib/view.ts';
-import { n as fmt, percent } from '../activity/format.ts';
+import { n as fmt } from '../activity/format.ts';
 import { AcknowledgementFeed } from './ack-feed.tsx';
 import { DisclosureSummary } from './disclosure-summary.tsx';
 import { Harnesses } from './harnesses.tsx';
@@ -86,7 +86,6 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 			/>
 
 			<h1>AI models</h1>
-			<p className="lead">AI models and harnesses named in papers, repositories, and formalizations.</p>
 
 			<div className="models-controls">
 				<form className="models-filters" action="/models" aria-label="Filter AI model statistics">
@@ -94,7 +93,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						<option value="all">All sources</option>
 						{availableSources.map((s) => (
 							<option key={s.source} value={s.source}>
-								{source(s.source).name} · {fmt(s.n)}
+								{source(s.source).name} ({fmt(s.n)})
 							</option>
 						))}
 					</select>
@@ -102,7 +101,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 						<option value="all">All fields</option>
 						{availableDivisions.map((d) => (
 							<option key={d.division} value={d.division}>
-								{DIVISION_NAMES.get(d.division) ?? d.division} · {fmt(d.n)}
+								{DIVISION_NAMES.get(d.division) ?? d.division} ({fmt(d.n)})
 							</option>
 						))}
 					</select>
@@ -114,29 +113,20 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 			<dl className="author-metrics citation-metrics" aria-label="AI model summary">
 				<div>
-					<dt>AI declared</dt>
+					<dt>Works that declare AI use</dt>
 					<dd>
 						<a href={searchHref('is:ai-declared')}>{fmt(disclosure.declared)}</a>
 					</dd>
 				</div>
 				<div>
-					<dt>With a version</dt>
+					<dt>Works naming a model version</dt>
 					<dd>{totals.papers ? <a href="#versions">{fmt(totals.versionedRecords)}</a> : 0}</dd>
 				</div>
 				<div>
-					<dt>Distinct versions</dt>
-					<dd>{fmt(totals.distinctVersions)}</dd>
-				</div>
-				<div>
-					<dt>Multiple providers</dt>
+					<dt>Works naming two or more providers</dt>
 					<dd>
 						<a href={searchHref('is:multi-model')}>{fmt(totals.multiLabPapers)}</a>
-						{totals.papers > 0 && <span className="kpi-sub"> ({percent(totals.multiLabPapers / totals.papers)})</span>}
 					</dd>
-				</div>
-				<div>
-					<dt>With quotes</dt>
-					<dd>{fmt(totals.withQuote)}</dd>
 				</div>
 			</dl>
 
@@ -153,17 +143,13 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				<>
 					<section className="record-section" id="versions" aria-labelledby="specific-models-heading">
 						<h2 id="specific-models-heading">Model versions <Define term="share" /></h2>
-						<p className="count">
-							{totals.versionedRecords === 0 ? (
-								'This selection names only providers, harnesses, or unversioned models.'
-							) : totals.papers === 1 ? (
-								'This work names a specific model version.'
-							) : (
-								<>
-									{fmt(totals.versionedRecords)} of {fmt(totals.papers)} works name a version.
-								</>
-							)}
-						</p>
+						{totals.versionedRecords !== 1 && (
+							<p className="count">
+								{totals.versionedRecords === 0
+									? 'No work in this selection names a model version.'
+									: `Shares are of the ${fmt(totals.versionedRecords)} works that name a model version.`}
+							</p>
+						)}
 						<VersionTable
 							unit="works"
 							covered={totals.versionedRecords}
@@ -194,7 +180,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 					{activeSource === 'all' && registries.length > 1 && (
 						<section className="record-section" aria-labelledby="registries-heading">
-							<h2 id="registries-heading">By source</h2>
+							<h2 id="registries-heading">Providers by source</h2>
 							<ProviderBreakdown
 								labs={stackedLabs}
 								rows={registries.map((reg) => ({
@@ -209,7 +195,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 					{subjects.length > 0 && (
 						<section className="record-section" aria-labelledby="subjects-heading">
-							<h2 id="subjects-heading">By research field</h2>
+							<h2 id="subjects-heading">Providers by research field</h2>
 							<ProviderBreakdown
 								labs={stackedLabs}
 								rows={subjects.map((sub) => ({
@@ -248,9 +234,9 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 			<AcknowledgementFeed
 				headingId="recent-no-ai-heading"
-				title="Recent “no AI” declarations"
+				title="Recent works that state no AI use"
 				moreHref={searchHref('is:no-ai-declared')}
-				moreLabel={`Browse all ${fmt(disclosure.explicitNone)}`}
+				moreLabel={`All ${fmt(disclosure.explicitNone)} works`}
 				items={disclosure.recentExplicitNone.map((item) => ({
 					id: item.id,
 					title: item.title,

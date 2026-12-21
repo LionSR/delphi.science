@@ -14,7 +14,7 @@ export default async function Keys() {
 	return (
 		<article className="prose">
 			<h1>Connections</h1>
-			<p className="lead">AI agents, CLIs, and apps connected to your account. Set up a client on <a href="/connect">Connect</a> or enter a verification code on <a href="/keys/approve">Approve connection</a>.</p>
+			<p className="lead">Set up a client on <a href="/connect">Connect</a> or enter a verification code on <a href="/keys/approve">Approve connection</a>.</p>
 			<h2 id="connections">Your connections</h2>
 			{!who ? <p><a href="/auth/github?next=%2Fkeys%23connections">Sign in with GitHub</a> to view or revoke your connections.</p>
 				: keys.length === 0 ? <p>No active connections yet. See <a href="/connect">Connect</a> to add a plugin, CLI, or MCP client.</p>

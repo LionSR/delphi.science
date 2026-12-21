@@ -12,8 +12,8 @@ export function DisclosureSummary({
 }) {
 	if (!(disclosure.checked > 0 && (disclosure.explicitNone > 0 || disclosure.noneFound > 0))) return null;
 	const states = [
-		{ id: 'declared', label: 'AI declared', query: 'is:ai-declared', n: disclosure.declared },
-		{ id: 'explicit-none', label: 'No AI declared', query: 'is:no-ai-declared', n: disclosure.explicitNone },
+		{ id: 'declared', label: 'Declares AI use', query: 'is:ai-declared', n: disclosure.declared },
+		{ id: 'explicit-none', label: 'States no AI use', query: 'is:no-ai-declared', n: disclosure.explicitNone },
 		{ id: 'none-found', label: 'No declaration found', query: 'is:no-ai-disclosure', n: disclosure.noneFound },
 	];
 	return (
@@ -21,7 +21,7 @@ export function DisclosureSummary({
 			<div className="disclosure-card-head">
 				<span className="ai-ack-kicker">AI declarations <Define term="ai-declaration" /></span>
 				<a href={searchHref('is:ai-checked')} className="count">
-					{fmt(disclosure.checked)} checked works
+					{fmt(disclosure.checked)} works checked
 				</a>
 			</div>
 			<div className="disclosure-bar">
@@ -32,7 +32,7 @@ export function DisclosureSummary({
 							key={state.id}
 							tabIndex={-1}
 							href={searchHref(state.query)}
-							title={state.label + ' · ' + fmt(state.n)}
+							title={state.label + ': ' + fmt(state.n)}
 							aria-label={state.label}
 							className={'disclosure-seg disclosure-seg-' + state.id}
 							style={{ width: (100 * state.n) / disclosure.checked + '%' }}

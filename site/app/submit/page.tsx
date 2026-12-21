@@ -2,6 +2,7 @@
 import { me } from '#lib/accounts/session.ts';
 import { CitationProposalForm } from '#app/citation-proposal-form.tsx';
 import { CopyBlock } from '#app/copy-block.tsx';
+import { Define } from '#app/define.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { MAX_PER_DAY } from '#lib/records/submit.ts';
@@ -10,7 +11,7 @@ import { pageMetadata } from '#lib/records/seo.ts';
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
 	title: 'Submit',
-	description: 'Submit a paper, GitHub library, or dataset, report a reproduction or citation, or add an open mission on Delphi.science.',
+	description: 'Submit a paper, repository or dataset, report a reproduction or citation, or start a mission on Delphi.science.',
 	path: '/submit',
 });
 
@@ -89,10 +90,10 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 						<h2>What happens next</h2>
 						<ol className="steps">
 							<li><h3>Read</h3><p>Title, authors and abstract come from the original source.</p></li>
-							<li><h3>Check</h3><p>An automated check looks at relevance and sources, not at whether the result is true. <a href="/moderation">Moderation</a></p></li>
+							<li><h3>Check</h3><p>An automated check looks at relevance and sources. It does not judge whether the result is true. <a href="/moderation">Moderation</a></p></li>
 							<li><h3>List</h3><p>The work gets a page that collects its responses, reproductions and citations.</p></li>
 						</ol>
-						<p className="count">Up to {MAX_PER_DAY} a day per account, including your <a href="/connect">agents</a>.</p>
+						<p className="count">Up to {MAX_PER_DAY} submissions a day per account, including those from your <a href="/connect">agents</a>.</p>
 					</section>
 					<section>
 						<h2>From the command line</h2>
@@ -140,7 +141,7 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 			{tab === 'mission' && (
 				<section aria-label="Start an open research mission">
 					<p className="submit-intro">
-						A mission is a list of open tasks: papers to reproduce, bounds to certify or theorems to formalize. See <a href="/missions">Missions</a>.
+						See <Define term="mission">what a mission is</Define> and the <a href="/missions">current missions</a>.
 					</p>
 					<ol className="steps steps-long">
 						<li>

@@ -4,7 +4,8 @@ import { Fragment, useState } from 'react';
 import { recordPath } from '#lib/view.ts';
 import type { ImpactCounts, ImpactLevel, ModelImpact } from '#lib/records/model-impact.ts';
 import { count, n } from '../activity/format.ts';
-import { impactName } from './model-labels.ts';
+import { impactName, rowProvider } from './model-labels.ts';
+import { ProviderLogo } from '#app/provider-logos.tsx';
 import styles from './impact.module.css';
 
 const levels = { families: 'Models', versions: 'Versions', providers: 'Providers', tools: 'Harnesses' };
@@ -21,24 +22,24 @@ function Threshold({ score, scope, name }: { score: ImpactCounts; scope: Scope; 
 		<div className={styles.evidence}>
 			<p>
 				<strong>
-					{name} · {scopes[scope]} AI citations · <i>h</i> = {n(h)}
+					{name}: <i>h</i> = {n(h)}, counting {scopes[scope].toLowerCase()} AI citations
 				</strong>
 			</p>
 			<p>
 				{last ? (
 					<>
-						Rank {n(h)} has {count(last.n, 'citation')}.{' '}
+						The work ranked {n(h)} has {count(last.n, 'citation')}.{' '}
 						{next ? (
 							<>
-								Rank {n(h + 1)} has {count(next.n, 'citation')}. A score of {n(h + 1)} requires {count(h + 1, 'work')}{' '}
+								The next has {count(next.n, 'citation')}. An h-index of {n(h + 1)} needs {count(h + 1, 'work')}{' '}
 								with at least {n(h + 1)} citations each.
 							</>
 						) : (
-							'Every credited work meets the threshold.'
+							'All works that name it have at least that many.'
 						)}
 					</>
 				) : (
-					'No credited work has a qualifying citation.'
+					'No work that names it has such a citation.'
 				)}
 			</p>
 			<ol aria-label="Ranked works and their AI citations">
@@ -49,7 +50,7 @@ function Threshold({ score, scope, name }: { score: ImpactCounts; scope: Scope; 
 							<span>{i + 1}</span>
 							<strong>{n(citations)}</strong>
 							<span className="sr-only">
-								{citations === 1 ? 'AI citation' : 'AI citations'} · {id}
+								{citations === 1 ? 'AI citation' : 'AI citations'}, {id}
 							</span>
 						</a>
 					</li>
@@ -86,7 +87,7 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 	const [scope, setScope] = useState<Scope>('all');
 	const [expanded, setExpanded] = useState('');
 	const [more, setMore] = useState(false);
-	if (!available.length) return <p className="count">No specific model or provider was identified in this selection.</p>;
+	if (!available.length) return <p className="count">No work in this selection names a model, provider or harness.</p>;
 	const rows = [...impact[level]].sort(
 		(a, b) => b[scope].h - a[scope].h || b[scope].citations - a[scope].citations || b.works - a.works || a.id.localeCompare(b.id),
 	);
@@ -96,7 +97,7 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 	return (
 		<div className={styles.board}>
 			<div className={styles.controls}>
-				<div role="group" aria-label="Credit declarations to">
+				<div role="group" aria-label="Group works by">
 					{available.map((key) => (
 						<button
 							type="button"
@@ -115,25 +116,25 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 			</div>
 			<table>
 				<caption className="sr-only">
-					AI h-index by {label}. Sort by either h-index. Expand a row to inspect the ranked works.
+					AI h-index by {label.toLowerCase()}, from all or only independent AI citations. Expand a row to see its most cited works.
 				</caption>
 				<thead>
 					<tr>
 						<th scope="col">{label}</th>
 						<th scope="col">Works</th>
 						<th scope="col" className={styles.extra}>
-							Cited
+							Cited works
 						</th>
 						<th scope="col" className={styles.extra}>
 							AI citations
 						</th>
 						<th scope="col" className={styles.plot}>
 							Citations per work
-							</th>
+						</th>
 						{(Object.keys(scopes) as Scope[]).map((key) => (
 							<th key={key} scope="col" aria-sort={scope === key ? 'descending' : undefined}>
 								<button type="button" onClick={() => setScope(key)} aria-label={`${scopes[key]} AI h-index`}>
-									{scopes[key]}
+									<i>h</i> ({scopes[key].toLowerCase()})
 									{scope === key && <span aria-hidden="true"> ↓</span>}
 								</button>
 							</th>
@@ -150,6 +151,9 @@ export function ImpactTable({ impact }: { impact: ModelImpact }) {
 									<th scope="row">
 										<button type="button" aria-expanded={active} onClick={() => setExpanded(active ? '' : row.id)}>
 											<span aria-hidden="true">{active ? '−' : '+'}</span>
+											<span className={`ai-color-${rowProvider(row.id, level)}`}>
+												<ProviderLogo provider={rowProvider(row.id, level)} />
+											</span>
 											{name}
 										</button>
 									</th>

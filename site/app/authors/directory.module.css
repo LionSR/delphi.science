@@ -25,5 +25,5 @@
 	.identity p { margin: 0; }
 	.directory dl { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; align-items: end; }
 	.directory dl > div { text-align: left; min-width: 0; }
-	.directory dt { line-height: 1.25; white-space: normal; text-wrap: balance; }
+	.directory dt { white-space: normal; text-wrap: balance; --leading: 1.3; }
 }

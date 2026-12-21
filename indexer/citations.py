@@ -80,6 +80,7 @@ from external_citations import (
     citing_arxiv_id_from_key,
     cmd_backfill_formalized_arxiv,
     cmd_index_cited_ai,
+    cmd_index_cited_arxiv,
     cmd_index_citing_arxiv,
     cmd_sync_openalex,
     cmd_verify_proposals,
@@ -549,6 +550,31 @@ _BARE_URL_SKIP_HOSTS = frozenset({
     "data.palomar-registry.org", "agenticpapers.app",
 })
 
+# Deterministic 1-to-1 OpenAI Math Lean module / ComparatorChallenge path segments -> canonical openai-math record IDs.
+_OAI_LEAN_MODULE_MAP: dict[str, str] = {
+    "extendedriemannhypothesis": "openai-math/The-extended-Riemann-hypothesis-for-Dedekind-zeta-functions",
+    "beal": "openai-math/Beals-conjecture-and-primes-of-order-three",
+    "vojta": "openai-math/Vojtas-conjecture-and-strong-Bombieri-Lang",
+    "effectivevojta": "openai-math/Vojtas-conjecture-and-strong-Bombieri-Lang",
+    "abc": "openai-math/The-abc-conjecture",
+    "sharphigherabc": "openai-math/The-abc-conjecture",
+    "schanuel": "openai-math/Schanuels-conjecture",
+    "vpvnp": "openai-math/VP-and-VNP-are-different",
+    "sunflower": "openai-math/An-exponential-bound-for-sunflowers",
+    "matrixexponent": "openai-math/The-matrix-multiplication-exponent-is-nine-fourths",
+    "euclideanramsey": "openai-math/A-classification-of-finite-Euclidean-Ramsey-configurations",
+    "progressions": "openai-math/Quasipolynomial-Bounds-for-Arithmetic-Progressions",
+}
+_OAI_LEAN_PATH_RE = re.compile(
+    r"(?:github\.com/openai/math/(?:blob|tree)/[^/\s]+/lean/(?:OAI|ComparatorChallenges)/([A-Za-z0-9_./-]+)"
+    r"|\bOAI\.([A-Za-z0-9_.]+))",
+    re.I,
+)
+
+
+def _split_camel(text: str) -> str:
+    return re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", text)
+
 
 def _url_lookup_keys(url: str | None) -> list[str]:
     """Canonical identity keys for URL lookup, cleaning LaTeX tails and tolerating www. prefixes."""
@@ -835,6 +861,22 @@ class Resolver:
             return re.sub(r"(?m)^\s*%.*$", "", raw)
         return raw
 
+    def _resolve_openai_math_lean(self, raw: str, urls: list[str], citing: str) -> str | None:
+        blob = " ".join([*urls, raw])
+        blob_low = blob.lower()
+        found_ids: set[str] = set()
+        for m in _OAI_LEAN_PATH_RE.finditer(blob):
+            path_part = (m[1] or m[2] or "").strip()
+            for seg in re.split(r"[/.]+", path_part):
+                tok = seg.removesuffix(".lean").lower()
+                if tok == "schanuel" and ("p-adic" in blob_low or "padic" in blob_low):
+                    cand = self.canonical_id("openai-math/The-p-adic-Schanuel-conjecture")
+                else:
+                    cand = self.canonical_id(_OAI_LEAN_MODULE_MAP.get(tok))
+                if cand and cand != citing:
+                    found_ids.add(cand)
+        return next(iter(found_ids)) if len(found_ids) == 1 else None
+
     def resolve_one(self, ref: dict[str, Any]) -> tuple[str | None, str | None, float]:
         citing = ref["citing_id"]
         tid = ref.get("target_id")
@@ -898,7 +940,7 @@ class Resolver:
             if len(hits) == 1:
                 return hits[0], "title_exact", 0.95
 
-        # 5. Repo-root / AI-source high-confidence match (OpenAI Math slug/family/title, Hexagon, Palomar, Cogentic)
+        # 5. Repo-root / AI-source high-confidence match (OpenAI Math slug/Lean-module/family/title, Hexagon, Palomar, Cogentic)
         raw_low = raw_folded_low
         if tid == "github/openai__math" or "openai" in raw_low:
             # Direct hyphenated slug match (e.g. "OpenAI, The-Mumford-Tate-conjecture-for-abelian-varieties")
@@ -906,6 +948,9 @@ class Resolver:
                 cand_id = f"openai-math/{tok}"
                 if cand_id in self.by_id and cand_id != citing:
                     return cand_id, "slug", 0.98
+            # Commit-pinned openai/math Lean module or ComparatorChallenge file path
+            if lean_hit := self._resolve_openai_math_lean(raw, all_urls, citing):
+                return lean_hit, "url", 0.96
             # OpenAI Math family/project number (e.g. lean/docs/385.md or "family 385")
             if fm := OAI_FAMILY_RE.search(raw):
                 fam = fm[1] or fm[2]
@@ -914,7 +959,8 @@ class Resolver:
                     return fam_hits[0], "family", 0.95
                 if len(fam_hits) > 1:
                     # Multi-paper family: require strong IDF title coverage + clear margin so we never pick an arbitrary sibling.
-                    have = set(title_words(f"{cand_title} {raw}"))
+                    expanded = _split_camel(f"{cand_title} {raw} {' '.join(all_urls)}")
+                    have = set(title_words(expanded))
                     scored = []
                     for h in fam_hits:
                         ws = set(title_words(self.by_id[h]["title"]))
@@ -1946,6 +1992,11 @@ def parser() -> argparse.ArgumentParser:
     ia.add_argument("--limit", type=int, default=100)
     ia.add_argument("--dry-run", action="store_true")
 
+    iar = sub.add_parser("index-cited-arxiv", help="auto-index unindexed arXiv papers heavily cited by indexed works")
+    iar.add_argument("--min-citations", type=int, default=5)
+    iar.add_argument("--limit", type=int, default=500)
+    iar.add_argument("--dry-run", action="store_true")
+
     sub.add_parser("stats", help="summarize citation graph and top cited records")
     return ap
 
@@ -1973,6 +2024,10 @@ def main(argv: Iterable[str] | None = None) -> int:
         return cmd_backfill_formalized_arxiv(args)
     if args.cmd == "index-citing-arxiv":
         return cmd_index_citing_arxiv(args)
+    if args.cmd == "index-cited-ai":
+        return cmd_index_cited_ai(args)
+    if args.cmd == "index-cited-arxiv":
+        return cmd_index_cited_arxiv(args)
     if args.cmd == "index-cited-ai":
         return cmd_index_cited_ai(args)
     return cmd_stats(args)

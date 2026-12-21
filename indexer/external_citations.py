@@ -267,7 +267,7 @@ def promotable_ai_target(target_id: str) -> tuple[str, str] | None:
         return None
     if src == "github":
         repo = key.replace("__", "/", 1).lower()
-        if repo in SW.LEAN_STDLIB_REPOS or repo in MONOREPO_ROOTS:
+        if not CC.norm_gh_repo(repo) or repo in SW.LEAN_STDLIB_REPOS or repo in MONOREPO_ROOTS or CC.is_non_research_infra(repo):
             return None
     return (src, key) if src in S.BY_NAME else None
 
@@ -813,6 +813,12 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
     return 0
 
 
+_PROMOTABLE_AI_SOURCES = [
+    "hexagon", "palomar", "openai-math", "cogentic",
+    "yang-mills-group", "anthropic-science", "zenodo", "github",
+]
+
+
 def cmd_index_cited_ai(args: argparse.Namespace) -> int:
     """Auto-indexes unindexed AI/formal/software targets cited by records (including normal papers), then resolves those edges."""
     import citations as C
@@ -823,29 +829,88 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
         """
         SELECT target_id, count(DISTINCT citing_id)::int AS n_citing
         FROM open_index.record_references
-        WHERE resolved_id IS NULL AND target_id IS NOT NULL
+        WHERE resolved_id IS NULL
+          AND target_id IS NOT NULL
+          AND split_part(target_id, '/', 1) = ANY(%s)
         GROUP BY target_id
         HAVING count(DISTINCT citing_id) >= %s
         ORDER BY n_citing DESC, target_id
         LIMIT %s
         """,
-        [args.min_citations, args.limit],
+        [_PROMOTABLE_AI_SOURCES, args.min_citations, args.limit * 2],
     ).fetchall()
-    candidates = [(tid, n, pair) for tid, n in rows if (pair := promotable_ai_target(tid))]
+    candidates = [(tid, n, pair) for tid, n in rows if (pair := promotable_ai_target(tid))][: args.limit]
     print(f"Found {len(candidates)} unindexed AI/formal/software targets cited >= {args.min_citations} time(s).", flush=True)
     if not candidates:
         return 0
+    existing_same = {
+        r[0]
+        for r in c.execute(
+            """
+            SELECT elem
+            FROM open_index.records r,
+                 LATERAL jsonb_array_elements_text(
+                   CASE WHEN jsonb_typeof(r.record->'same_as') = 'array'
+                     THEN r.record->'same_as' ELSE '[]'::jsonb END
+                 ) AS elem
+            WHERE NOT r.gone
+            """
+        ).fetchall()
+    }
     day = S.today()
-    added = failed = 0
+    added = aliased = failed = skipped = 0
     for tid, n_citing, (src, key) in candidates:
-        if c.execute("SELECT 1 FROM open_index.records WHERE id = %s", [tid]).fetchone():
+        if tid in existing_same or c.execute("SELECT 1 FROM open_index.records WHERE id = %s", [tid]).fetchone():
             continue
         try:
-            entry = {**S.BY_NAME[src].fetch(key), "added": day, "added_by": "harvest:cited-ai", "refreshed": day}
+            raw = S.BY_NAME[src].fetch(key)
         except (S.NotFound, S.SourceError) as err:
             print(f"  skip {tid}: {err}", file=sys.stderr)
             failed += 1
             continue
+        if src == "github":
+            repo_slug = raw["key"].replace("__", "/", 1)
+            owner_part, repo_part = repo_slug.split("/", 1)
+            if (
+                repo_slug.lower() in MONOREPO_ROOTS
+                or repo_slug.lower() in SW.LEAN_STDLIB_REPOS
+                or owner_part.lower() == repo_part.lower()
+                or CC.is_non_research_github_repo(
+                    repo_slug,
+                    title=str(raw.get("title") or ""),
+                    description=str(raw.get("summary") or ""),
+                    topics=raw.get("tags") or (),
+                    has_citation_cff=bool(raw.get("citation_cff")),
+                )
+            ):
+                skipped += 1
+                print(f"  skip {tid} -> {repo_slug}: non-research/monorepo/profile GitHub repo", flush=True)
+                continue
+        canon_id = f"{src}/{raw['key']}"
+        if canon_id != tid:
+            raw["same_as"] = list(dict.fromkeys([*(raw.get("same_as") or []), tid]))
+            # If the redirected canonical record is already indexed, just attach the old ID as a same_as alias.
+            if existing_loaded := store.get(canon_id):
+                if args.dry_run:
+                    print(f"  [dry-run] would alias {tid} -> {canon_id} (cited by {n_citing})")
+                    aliased += 1
+                    continue
+                ref, ex_entry = existing_loaded
+                new_same = list(dict.fromkeys([*(ex_entry.get("same_as") or []), tid]))
+                if ex_entry.get("same_as") != new_same:
+                    import schema as S_
+                    entry_props = set(S_.SPEC["components"]["schemas"]["Entry"]["properties"])
+                    clean_ex = {k: v for k, v in {**ex_entry, "same_as": new_same}.items() if k in entry_props}
+                    store.save(ref, clean_ex)
+                    with c.cursor() as cur:
+                        row_rec = cur.execute("SELECT record FROM open_index.records WHERE id = %s", [canon_id]).fetchone()
+                        if row_rec:
+                            rec_copy = {**dict(row_rec[0]), "same_as": new_same}
+                            store.upsert_record(cur, rec_copy, update=True)
+                    aliased += 1
+                    print(f"  ~ aliased {tid} -> {canon_id} (cited by {n_citing})", flush=True)
+                continue
+        entry = {**raw, "added": day, "added_by": "harvest:cited-ai", "refreshed": day}
         item = I.to_item(entry)
         if not item:
             continue
@@ -857,8 +922,40 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
             _upsert_promoted_entry(cur, entry, item)
         added += 1
         print(f"  + indexed {item['id']} (cited by {n_citing}) — {item['title'][:70]}", flush=True)
-    if added and not args.dry_run:
+    if (added or aliased) and not args.dry_run:
         C.cmd_resolve(argparse.Namespace(dry_run=False))
     mode = "[dry-run] " if args.dry_run else ""
-    print(f"{mode}Done: {added} cited AI/formal targets indexed, {failed} failed.")
+    print(f"{mode}Done: {added} cited AI/formal targets indexed, {aliased} redirected aliases added, {skipped} filtered, {failed} failed.")
+    return 0
+
+
+def cmd_index_cited_arxiv(args: argparse.Namespace) -> int:
+    """Auto-indexes unindexed arXiv papers heavily cited in open_index.record_references, then resolves those edges."""
+    import citations as C
+
+    c = store.conn()
+    min_cites = max(1, int(getattr(args, "min_citations", 5) or 5))
+    limit = max(1, int(getattr(args, "limit", 500) or 500))
+    dry_run = bool(getattr(args, "dry_run", False))
+    rows = c.execute(
+        """
+        SELECT target_id, count(DISTINCT citing_id)::int AS n_citing
+        FROM open_index.record_references
+        WHERE resolved_id IS NULL AND target_id LIKE 'arxiv/%%'
+        GROUP BY target_id
+        HAVING count(DISTINCT citing_id) >= %s
+        ORDER BY n_citing DESC, target_id
+        LIMIT %s
+        """,
+        [min_cites, limit],
+    ).fetchall()
+    aids = [aid for tid, _ in rows if (aid := citing_arxiv_id_from_key(tid))]
+    print(f"Found {len(aids)} unindexed arXiv targets cited >= {min_cites} time(s).", flush=True)
+    if not aids:
+        return 0
+    promoted = promote_arxiv_targets(c, aids, added_by="harvest:cited-arxiv", dry_run=dry_run)
+    mode = "[dry-run] " if dry_run else ""
+    print(f"{mode}Promoted {len(promoted)} cited arXiv papers.", flush=True)
+    if promoted and not dry_run:
+        C.cmd_resolve(argparse.Namespace(dry_run=False))
     return 0

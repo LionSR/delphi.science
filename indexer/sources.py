@@ -562,11 +562,20 @@ def _parse_mission_manifest(text: str) -> dict[str, Any]:
     return M.parse_mission_manifest(text)
 
 
+_NON_REPO_GH_OWNERS = frozenset({
+    "topics", "orgs", "users", "settings", "features", "marketplace", "sponsors", "apps",
+    "codespaces", "user-attachments", "notifications", "pulls", "issues", "explore", "login", "signup",
+})
+
+
 class GitHub(Source):
     name, label = "github", "GitHub"
     patterns = [r"^(?:https?://)?github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/.*)?$", r"^(?!10\.\d)([\w.-]+/[\w.-]+)$"]
 
     def key_of(self, m: re.Match[str]) -> str:
+        owner = m.group(1).split("/", 1)[0].lower()
+        if owner in _NON_REPO_GH_OWNERS:
+            return ""
         return m.group(1).replace("/", "__")
 
     def fetch(self, key: str) -> dict[str, Any]:

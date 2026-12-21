@@ -70,6 +70,8 @@ export type AuthorWork = {
 	subject: string;
 	published: string;
 	sameAs?: string[];
+	aiProviders?: string[];
+	aiModelIds?: string[];
 	citations: number;
 	citingSources: Record<string, number>;
 	yearly: Record<number, number>;
@@ -379,6 +381,8 @@ type AuthoredWorkRow = {
 	is_ai_work: boolean;
 	is_ai_generated: boolean;
 	member_sources: string[] | null;
+	ai_providers: string[] | null;
+	ai_model_ids: string[] | null;
 	author_name: string;
 	primary_authors: WorkAuthor[] | null;
 	work_authors: WorkAuthor[] | null;
@@ -453,7 +457,8 @@ export async function authorProfileWithSources(
 			 primary_rec AS (
 			   SELECT DISTINCT ON (wm.work_id)
 			          wm.work_id, mr.id, mr.title, mr.url, mr.source, mr.origin, mr.subject,
-			          mr.published, mr.record->'same_as' AS same_as
+			          mr.published, mr.record->'same_as' AS same_as,
+			          mr.ai_providers, mr.record->'ai_model_ids' AS ai_model_ids
 			   FROM work_members wm
 			   JOIN open_index.records mr ON mr.id = wm.record_id AND NOT mr.gone
 			   ORDER BY wm.work_id, (mr.id = wm.work_id) DESC, mr.id
@@ -461,6 +466,8 @@ export async function authorProfileWithSources(
 			 SELECT aw.work_id, p.id, p.title, p.url, p.source, p.origin, p.subject,
 			        to_char(p.published, 'YYYY-MM-DD') AS published,
 			        p.same_as,
+			        p.ai_providers,
+			        p.ai_model_ids,
 			        wm.companion_ids,
 			        wm.is_ai_work,
 			        wm.is_ai_generated,
@@ -649,6 +656,8 @@ export async function authorProfileWithSources(
 			...(Array.isArray(row.companion_ids) ? row.companion_ids : []),
 		].filter((x): x is string => typeof x === 'string' && Boolean(x) && x !== row.id);
 		const sameAs = [...new Set(sameAsRaw)];
+		const aiProviders = Array.isArray(row.ai_providers) ? row.ai_providers.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
+		const aiModelIds = Array.isArray(row.ai_model_ids) ? row.ai_model_ids.filter((x): x is string => typeof x === 'string' && Boolean(x)) : [];
 		worksById.set(row.work_id, {
 			id: row.id,
 			title: row.title,
@@ -658,6 +667,8 @@ export async function authorProfileWithSources(
 			subject: row.subject,
 			published: row.published ?? '',
 			...(sameAs.length ? { sameAs } : {}),
+			...(aiProviders.length ? { aiProviders } : {}),
+			...(aiModelIds.length ? { aiModelIds } : {}),
 			citations: 0,
 			citingSources: {},
 			yearly: {},

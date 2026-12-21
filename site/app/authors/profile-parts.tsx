@@ -1,5 +1,6 @@
 // Shared formatting, sorting, breadcrumb, and publication-list UI for /authors and /authors/[name].
 import type { ReactNode } from 'react';
+import { ModelLogoBadges } from '#app/ai-model-logos.tsx';
 import { PAGE_SIZE } from '#lib/pager.ts';
 import { recordPath, source, tex } from '#lib/view.ts';
 
@@ -14,6 +15,8 @@ export type SortableWork = {
 	subject: string;
 	published: string;
 	sameAs?: string[];
+	aiProviders?: string[];
+	aiModelIds?: string[];
 	citations: number;
 };
 
@@ -97,6 +100,7 @@ export function PublicationCard({ work, impact }: { work: SortableWork; impact?:
 				{work.published ? <time dateTime={work.published}>{work.published.slice(0, 4)}</time> : <span>Undated</span>}
 				{work.subject && <code>{work.subject}</code>}
 				{work.sameAs?.slice(0, 2).map((sid) => <span key={sid} className="pill muted">{shortSameAs(sid)}</span>)}
+				{work.aiProviders?.length ? <ModelLogoBadges record={{ ai_providers: work.aiProviders, ai_model_ids: work.aiModelIds }} /> : null}
 			</p>
 			{impact}
 		</li>

@@ -6,6 +6,7 @@ import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
 import { truncate } from '#lib/view.ts';
 import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
+import { resolveModelQuery } from './ai-models.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
 
@@ -22,7 +23,7 @@ const EXACT: Record<string, string> = { source: 'source', src: 'source', categor
 
 // A public question that names a problem and has an accepted answer settles its served status, not its stored source metadata.
 const SOLVED_IN_FORUM = `EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
-	WHERE t.space_id = 'forum' AND t.accepted_id IS NOT NULL AND m.record_id = r.id)`;
+	WHERE t.accepted_id IS NOT NULL AND m.record_id = r.id)`;
 const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.record->'problem'->>'status' END)`;
 
 const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
@@ -31,6 +32,8 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	withdrawn: ['r.withdrawn', 'withdrawn at its source'],
 	'agent-ready': ['r.agent_ready', 'ships instructions for agents, on agenticpapers.app'],
 	'ai-generated': ["r.origin = 'ai-generated'", 'the source says AI made it'],
+	'ai-acknowledged': ['cardinality(r.ai_providers) > 0', 'acknowledges or declares an AI model'],
+	'multi-model': ['cardinality(r.ai_providers) >= 2', 'acknowledges two or more AI labs'],
 	app: ["r.source = 'app'", 'from agenticpapers.app'],
 	gone: ['r.gone', 'its source no longer serves it'],
 	problem: ["r.record ? 'problem'", 'a research problem or conjecture, not a paper'],
@@ -82,14 +85,15 @@ export const SEARCH_PAGE = pageSize('Results', 100, 20);
 // The query language as the docs describe it (OpenAPI, /api/v1, /llms.txt, MCP).
 const IS: Record<string, string> = Object.fromEntries(Object.entries(IS_FLAGS).map(([k, [, meaning]]) => [k, meaning]));
 export const QUERY_FIELDS: Record<string, string> = {
-	'ti au abs all': 'title, author, abstract, or all text (bare words search all)',
-	cat: 'arXiv subject/division (cat:math, cat:quant-ph) or quoted name',
-	'source category origin family id': 'exact values (e.g. source:openai-math)',
-	'cites cited_by': 'records citing/cited by an id, source, or ai',
+	'ti au abs all': 'title, author, abstract, or all text',
+	cat: 'subject/division (cat:math, cat:quant-ph) or quoted name',
+	'source category origin family id': 'exact values (source:openai-math)',
+	model: 'AI lab/version (model:openai, model:claude-opus-5.5, model:gpt-6)',
+	'cites cited_by': 'citations by id, source, or ai',
 	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
 	published: 'published:[2026-10-01 TO *], published:2026-09',
 };
-export const OPERATORS = 'AND, OR, ANDNOT, NOT (uppercase), parentheses, "quoted phrases", word* prefixes; adjacent terms are ANDed';
+export const OPERATORS = 'AND, OR, ANDNOT, NOT, (), "phrases", word*; adjacent terms AND';
 const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(' ');
 /** One paragraph, under the 700 characters tool importers allow a parameter. */
 export const QUERY_HELP = `arXiv-style query. ${Object.entries(QUERY_FIELDS).map(([f, about]) =>
@@ -97,11 +101,12 @@ export const QUERY_HELP = `arXiv-style query. ${Object.entries(QUERY_FIELDS).map
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
 export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most cited in comments: how many people\'s comments name the record by id, then the newest; not linked posts, which count in score), responded (the newest expert response first, whatever its stance).';
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
-	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
+	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
 // The stored record plus its live counts, forum-solved problem status, and optional external scholarly citation summary.
 const SERVED = `(r.record - 'stars') || jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
 	|| CASE WHEN r.stars > 0 THEN jsonb_build_object('stars', r.stars) ELSE '{}'::jsonb END
+	|| CASE WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_providers', to_jsonb(r.ai_providers)) ELSE '{}'::jsonb END
 	|| CASE WHEN r.record ? 'problem' AND ${SOLVED_IN_FORUM} THEN jsonb_build_object('problem', r.record->'problem' || jsonb_build_object('status', 'solved')) ELSE '{}'::jsonb END
 	|| CASE WHEN r.external_citations IS NOT NULL THEN jsonb_build_object('external_citations', r.external_citations) ELSE '{}'::jsonb END`;
 
@@ -189,7 +194,7 @@ function date(s: string, end: boolean): string | null {
 
 
 // The fields suggested when a query uses an unknown one.
-export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'is', 'published', 'cites', 'cited_by'].sort();
+export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'is', 'published', 'cites', 'cited_by', 'model', 'ai'].sort();
 
 /** Compiles a parsed query to SQL over the records table, aliased r. A subclass adds fields of its own by
  * overriding leaf (lib/posts/log.ts does, for the log's events). */
@@ -269,6 +274,13 @@ export class Compiler {
 		}
 		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
 		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
+		if (f === 'model' || f === 'ai') {
+			const resolved = resolveModelQuery(v);
+			if (resolved.kind === 'provider') return `(${this.p(resolved.id)} = ANY(r.ai_providers))`;
+			if (resolved.kind === 'model' || resolved.kind === 'family') return `(${this.p(resolved.id)} = ANY(r.ai_model_ids))`;
+			const like = `%${resolved.raw.toLowerCase()}%`;
+			return `(EXISTS (SELECT 1 FROM unnest(r.ai_model_ids) mid WHERE mid LIKE ${this.p(like)}) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(r.record->'ai_models', '[]'::jsonb)) m WHERE lower(m) LIKE ${this.p(like)}))`;
+		}
 		if (f === 'is') {
 			const low = v.toLowerCase();
 			const flag = IS_FLAGS[low === 'debated' || low === 'challenged' ? 'disputed' : low];

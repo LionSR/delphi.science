@@ -532,6 +532,13 @@ const core = {
 				} } },
 				compute: { type: 'string' }, runtime: { type: 'string' }, verified: { type: 'boolean' },
 			} },
+			AiAcknowledgement: { type: 'object', additionalProperties: false, required: ['source'], properties: {
+				quote: { type: 'string', description: 'Verbatim excerpt from the paper or deposit acknowledging AI model use.' },
+				section: { type: 'string', description: 'Section or heading where the AI acknowledgement appears.' },
+				source: { type: 'string', minLength: 1, description: 'Extraction provenance (e.g. arxiv_html, arxiv_tex, hexagon_provenance, hexagon_tools, palomar, readme, pdf, venue, web).' },
+				url: { type: 'string', description: 'Direct URL where the acknowledgement was observed.' },
+				extracted_at: { type: 'string', format: 'date' },
+			} },
 			RecordCitations: { type: 'object', required: ['id', 'citedBy', 'cites', 'totalCitedBy', 'independentCitedBy', 'arxivCitedBy', 'scholarlyCitedBy', 'softwareCitedBy', 'reproductionCitedBy', 'totalCites'], properties: {
 				id: { type: 'string' },
 				citedBy: { type: 'array', items: { type: 'object' } },
@@ -563,6 +570,9 @@ const core = {
 					fork_of: { type: 'string' }, repo_owner: { type: 'string' }, reproduction_manifest: { type: 'string' }, mission: { $ref: '#/components/schemas/Mission' },
 					version: { type: 'integer' }, commit: { type: 'string' }, trust: { type: 'string' }, verified: { type: 'boolean' },
 					reviewer_models: { type: 'array', items: { type: 'string' } }, ai_models: { type: 'array', items: { type: 'string' } },
+					ai_providers: { type: 'array', items: { type: 'string' } },
+					ai_model_ids: { type: 'array', items: { type: 'string' } },
+					ai_acknowledgement: { $ref: '#/components/schemas/AiAcknowledgement' },
 					family: { type: 'string' }, family_title: { type: 'string' }, formalized: { type: 'boolean' },
 					formalizes: { type: 'array', items: { $ref: '#/components/schemas/Formalizes' } }, formalizations: { type: 'array', items: { type: 'string' } },
 					authorship: { type: 'string' }, human_understanding: { type: 'string', enum: ['none', 'some', 'all'] },
@@ -591,7 +601,10 @@ const core = {
 				origin: { type: 'string', description: 'ai-generated when declared AI-authored by the source.' },
 				authorship: { type: 'string', description: 'Hexagon declared authorship (human, mixed, no-human-author-claimed).' },
 				human_understanding: { type: 'string', enum: ['none', 'some', 'all'], description: 'Hexagon declared level of human understanding.' },
-				ai_models: { type: 'array', items: { type: 'string' }, description: 'AI models and tools declared by the source.' },
+				ai_models: { type: 'array', items: { type: 'string' }, description: 'AI models and tools declared by the source or acknowledged in the paper.' },
+				ai_providers: { type: 'array', items: { type: 'string' }, description: 'Canonical AI provider slugs (e.g. openai, anthropic, google, deepseek, xai, harmonic).' },
+				ai_model_ids: { type: 'array', items: { type: 'string' }, description: 'Canonical versioned model and harness IDs synced from llm-zoo (e.g. gpt-6.3-astra, claude-opus-5.5, gemini-4-neon, codex).' },
+				ai_acknowledgement: { $ref: '#/components/schemas/AiAcknowledgement', description: 'Extracted AI acknowledgement excerpt and provenance.' },
 				family: { type: 'string', description: 'Shared identifier across versions of the same manuscript (family: in queries).' }, family_title: { type: 'string' },
 				agent_ready: { type: 'boolean', description: 'Whether the record or repository ships agent instructions.' },
 				citation_cff: { type: 'boolean', description: 'Whether the repository provides a CITATION.cff file.' },
@@ -814,7 +827,6 @@ const MODERATED = 'Text is moderated before it is published: a refusal returns t
 const verbPaths = {
 	'/api/v1/find': {
 		get: {
-			// A token is optional: with one, in=forum also finds the topics of the caller's private spaces (lib/posts/spaces.ts).
 			operationId: 'search', security: [{}, ...signedIn],
 			summary: 'Search',
 			description: `${searchOp.summary} Returns one page of records with page URL and discussed response count; pass fields=full or get a record for its full discussion[]. ${COVERS} An empty q lists records newest first; q "is:discussed" with sort=responded lists the records with the newest expert responses, each with latest_response. With in=forum it searches the research forum's topics instead, by plain words.`,
@@ -840,8 +852,7 @@ const verbPaths = {
 	},
 	'/api/v1/log': {
 		get: {
-			// A token is optional: to:@me and by:@me name the caller, and with one the log also holds the posts of the caller's
-			// private spaces and the invitations sent to them (lib/posts/spaces.ts).
+			// A token is optional: to:@me and by:@me name the caller.
 			operationId: 'log', security: [{}, ...signedIn],
 			summary: 'Follow new records and posts',
 			description: `List what happened on ${NAME} itself, one line each, in the order it happened: records entering the index, and posts (comments and reviews on records, forum questions, answers and comments). Each line: seq, kind, path, parent, author, time, score, subject, the text cut short, and the records a post names. path narrows it to one record's thread, one source, the forum, or one topic; q narrows it by a query, so a saved query is a feed (q "cat:quant-ph" is new quant-ph records and the discussion about them) and q "to:@me" is the signed-in person's inbox (the only use that needs sign-in). Without since, the newest first; with since, what came after that seq, oldest first, so it can be followed: keep the reply's since and send it next time. Empty when there is nothing. (Responses linked from elsewhere are in a record's discussion[], from get.)`,

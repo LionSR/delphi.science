@@ -178,8 +178,12 @@ def add(url: str, by: str, dry_run: bool) -> int:
 def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | None = None) -> int:
     config = json.loads((HERE / "harvest.json").read_text())
     jobs = [job for job in config["jobs"] if (not only or job["source"] == only) and job.get("enabled", True)]
+    if query is not None and not jobs and only:
+        if only not in S.BY_NAME:
+            raise SystemExit(f"unknown source {only!r}")
+        jobs = [{"name": f"{only}-query", "source": only}]
     if query is not None and len(jobs) != 1:
-        raise SystemExit("--query requires exactly one enabled harvest job; select one with --source")
+        raise SystemExit("--query requires one source with at most one enabled harvest job")
     known = store.ids()
     repos = app_repos()
     total = 0
@@ -758,6 +762,7 @@ def reception(record: str | None, draft: bool, text: str | None, reviewed_by: st
 PASSTHROUGH = ("source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref",
                "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
                "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
+               "ai_providers", "ai_model_ids", "ai_acknowledgement",
                "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json")
 PREFIXES = json.loads((ROOT / "site" / "lib" / "records" / "prefixes.json").read_text())["prefixes"]
 # An X post's text is shown by X's own embed, so it is never served.
@@ -955,12 +960,12 @@ def merge_palomar_into_github(gh: dict[str, Any], pals: list[dict[str, Any]]) ->
     out["formalized"] = True
     if any(p.get("verified") for p in pals_ordered):
         out["verified"] = True
-    for field in ("trust", "authorship", "human_understanding", "subject", "division", "domain"):
+    for field in ("trust", "authorship", "human_understanding", "subject", "division", "domain", "ai_acknowledgement"):
         if not out.get(field):
             val = next((p.get(field) for p in pals_ordered if p.get(field)), None)
             if val:
                 out[field] = val
-    for list_field in ("ai_models", "formalizations"):
+    for list_field in ("ai_models", "ai_providers", "ai_model_ids", "formalizations"):
         vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for p in pals_ordered for x in (p.get(list_field) or []))]))
         if vals:
             out[list_field] = vals
@@ -1122,12 +1127,12 @@ def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> 
     if not out.get("origin") and any(d.get("origin") == "ai-generated" for d in ordered):
         out["origin"] = "ai-generated"
     for field in ("subject", "division", "domain", "pdf", "doi", "journal_ref", "repo", "trust",
-                  "authorship", "human_understanding", "mission"):
+                  "authorship", "human_understanding", "mission", "ai_acknowledgement"):
         if not out.get(field):
             val = next((d.get(field) for d in ordered if d.get(field)), None)
             if val:
                 out[field] = val
-    for list_field in ("ai_models", "formalizations"):
+    for list_field in ("ai_models", "ai_providers", "ai_model_ids", "formalizations"):
         vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for d in ordered for x in (d.get(list_field) or []))]))
         if vals:
             out[list_field] = vals

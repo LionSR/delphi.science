@@ -2,20 +2,24 @@
 import type { Item } from '#lib/api/schema.ts';
 import { reproBadges, type ReproductionSummary } from '#lib/records/missions.ts';
 import { recordPath } from '#lib/view.ts';
+import { ModelLogoBadges } from './ai-model-logos.tsx';
 
 export function RecordBadges({
-	record: r,
+	record,
 	repro,
 	reproHref,
 	challengedHref,
 	isMission,
+	hideModels,
 }: {
 	record: Record<string, unknown>;
 	repro?: ReproductionSummary;
 	reproHref?: string;
 	challengedHref?: string;
 	isMission?: boolean;
+	hideModels?: boolean;
 }) {
+	const r = record;
 	const problem = r.problem as Item['problem'];
 	const solution = (r.discussion as Item['discussion'] | undefined)?.find((d) => d.stance === 'solves');
 	const solutionHref = solution?.record ? recordPath(solution.record) : solution?.url;
@@ -27,6 +31,7 @@ export function RecordBadges({
 			{r.category === 'library' && <span className="pill muted">library</span>}
 			{(isMission || Boolean(r.mission)) && <span className="pill accent">mission</span>}
 			{r.origin === 'ai-generated' && <span className="pill muted">AI-generated</span>}
+			{!hideModels && <ModelLogoBadges record={r} />}
 			{!hasFormalBadge && (r.verified ? <span className="pill accent">machine-checked</span> : r.formalized ? <span className="pill accent">Lean</span> : null)}
 			{reps.map((rep) => (
 				reproHref

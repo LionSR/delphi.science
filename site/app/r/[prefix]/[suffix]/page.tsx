@@ -5,7 +5,6 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { cache } from 'react';
 import { comments } from '#lib/posts/comments.ts';
 import { topicsNaming } from '#lib/posts/forum.ts';
-import { spacesOn } from '#lib/posts/spaces.ts';
 import { newInThread } from '#lib/accounts/queries.ts';
 import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
@@ -20,6 +19,7 @@ import { publicNames } from '#lib/accounts/people.ts';
 import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
 import { SharedFiles } from '#app/shared-files.tsx';
+import { RecordAiModels } from '#app/ai-model-logos.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
 import { RecordMetrics } from '#app/record-metrics.tsx';
@@ -59,15 +59,10 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	]);
 	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
 	const mission = r.mission as MissionData | undefined;
-	// The reader's own spaces that name this record, plus forum threads (with opening bodies) naming this mission for task claim matching.
-	const [spaces, missionClaimsMap] = await Promise.all([
-		who ? spacesOn(d, who.login, id) : Promise.resolve([]),
-		mission?.tasks?.length ? forumClaimsByRecordIds(d, [id]) : Promise.resolve(new Map()),
-	]);
+	// Forum threads (with opening bodies) naming this mission for task claim matching.
+	const missionClaimsMap = mission?.tasks?.length ? await forumClaimsByRecordIds(d, [id]) : new Map();
 	const missionTopics = missionClaimsMap.get(id) ?? [];
 	const reproSummary = summarizeReproductions(reproductions);
-	// A new space's form, filled in to say what it works on: the record's id in its description is the only tie between them.
-	const workOn = `/ws?${new URLSearchParams({ title: String(r.title), about: `Working on [${id}](${recordPath(id)}).` })}#open`;
 	const stands = reception(r);
 	const owner = who?.login ?? '';
 	const mine = who ? voters.find((v) => v.voter === who.login) : undefined;
@@ -168,6 +163,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				</ul>
 			)}
 			{(problem?.statement || r.summary) ? <p className="abstract">{tex(problem?.statement || r.summary)}</p> : null}
+			<RecordAiModels record={r} />
 			{(r.pdf || r.repo || r.doi) ? (
 				<p className="meta publication-meta">
 					{r.pdf ? <a href={String(r.pdf)}>PDF</a> : null}
@@ -207,13 +203,6 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					{asked.map((t) => <a key={t.id} href={`/forum/${t.id}`}>{tex(t.title)} ({t.open ? 'open' : 'answered'})</a>)}
 				</p>
 			)}
-			{spaces.length > 0 && (
-				<p className="count">Your linked private {spaces.length === 1 ? 'space' : 'spaces'}:{' '}
-					{spaces.map((s, i) => <span key={s.id}>{i > 0 && ', '}<a href={`/ws/${s.id}`}>{s.title}</a></span>)}
-					{' '}(only visible to space members).</p>
-			)}
-			{r.problem ? <p className="count">To work on this problem privately first, <a href={workOn}>open a private space</a>.</p> : null}
-
 			<RecordMissionSection id={id} record={r} libRepros={libRepros} missionTopics={missionTopics} />
 			<RecordReproductionsSection reproductions={reproductions} openTasks={paperTasks} />
 			<RecordCitationsSection id={id} back={back} citData={citData} sort={csort} />

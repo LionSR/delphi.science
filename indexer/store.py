@@ -145,11 +145,18 @@ def has_column(cur: Any, table: str, column: str) -> bool:
     ).fetchone())
 
 
-def _record_row(item: dict[str, Any], include_stars: bool) -> list[Any]:
+def _record_row(
+    item: dict[str, Any],
+    include_stars: bool,
+    include_ai_providers: bool = False,
+    include_ai_model_ids: bool = False,
+) -> list[Any]:
     rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
     content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
     pub = item.get("published") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(item.get("published") or "")) else None
     stars = max(0, int(item.get("stars") or 0))
+    providers = [str(p) for p in (item.get("ai_providers") or []) if p]
+    model_ids = [str(m) for m in (item.get("ai_model_ids") or []) if m]
     return [
         item["id"], item["source"], item["url"], item["title"],
         "; ".join(str(a) for a in (item.get("authors") or [])), str(item.get("summary") or ""),
@@ -158,7 +165,10 @@ def _record_row(item: dict[str, Any], include_stars: bool) -> list[Any]:
         item.get("category") or "research", item.get("origin") or "", item.get("family") or "",
         bool(item.get("agent_ready")), bool(item.get("formalized")), bool(item.get("verified")),
         bool(item.get("withdrawn")), bool(item.get("gone")),
-        *([stars] if include_stars else []), Jsonb(item), content_hash,
+        *([stars] if include_stars else []),
+        *([providers] if include_ai_providers else []),
+        *([model_ids] if include_ai_model_ids else []),
+        Jsonb(item), content_hash,
     ]
 
 
@@ -167,10 +177,15 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
     if not items:
         return
     include_stars = has_column(cur, "records", "stars")
+    include_ai_providers = has_column(cur, "records", "ai_providers")
+    include_ai_model_ids = has_column(cur, "records", "ai_model_ids")
     cols = [
         "id", "source", "url", "title", "authors", "abstract", "tags", "subject", "division", "domain", "published",
         "category", "origin", "family", "agent_ready", "formalized", "verified", "withdrawn", "gone",
-        *(["stars"] if include_stars else []), "record", "content_hash",
+        *(["stars"] if include_stars else []),
+        *(["ai_providers"] if include_ai_providers else []),
+        *(["ai_model_ids"] if include_ai_model_ids else []),
+        "record", "content_hash",
     ]
     conflict = (
         "DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id")
@@ -178,7 +193,7 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
     )
     placeholders = ", ".join(["%s"] * len(cols))
     sql = f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}"
-    rows = [_record_row(item, include_stars) for item in items]
+    rows = [_record_row(item, include_stars, include_ai_providers, include_ai_model_ids) for item in items]
     if hasattr(cur, "executemany"):
         cur.executemany(sql, rows)
     elif hasattr(cur, "cursor"):

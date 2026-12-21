@@ -813,8 +813,7 @@ class TestZenodoCiters(unittest.TestCase):
             "source": "palomar",
             "url": "https://palomar-registry.org/entry.html?id=PALOMAR-2026-12-20-000070",
             "title": "Legacy entry",
-            "ai_model_ids": ["gpt-5"],
-            "ai_providers": ["openai"],
+            "legacy_extra_field": True,
         }
         valid_entry = {
             "key": "2612.07844",

@@ -30,7 +30,7 @@ export default async function AiPapers() {
 			<h1>AI and human–AI papers</h1>
 			<p className="lead">{AGENT_DESCRIPTION}</p>
 			<p>Browse current records, open their original sources, or follow a query in JSON, plain text, or Atom. Public search and reading need no account.</p>
-			<p className="meta"><a href="/ai-papers.txt" rel="alternate" type="text/plain">Plain-text collection</a> · <a href="/problems">Open problems</a> · <a href="/missions">Missions</a> · <a href="/authors">AI-cited authors</a> · <a href="/llms.txt">Agent guide</a> · <a href="/api/v1">API guide</a></p>
+			<p className="meta"><a href="/models">AI model charts</a> · <a href="/ai-papers.txt" rel="alternate" type="text/plain">Plain-text collection</a> · <a href="/problems">Open problems</a> · <a href="/missions">Missions</a> · <a href="/authors">AI-cited authors</a> · <a href="/llms.txt">Agent guide</a> · <a href="/api/v1">API guide</a></p>
 
 			<nav className="option-grid" aria-label="AI paper discovery queries">
 				{sections.map((section) => (

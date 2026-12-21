@@ -5,6 +5,7 @@ import {
 	type AuthorDirectoryOptions, type AuthorWorkScope,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
+import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { listMissions } from './missions.ts';
 import { problemsHub } from './problems.ts';
 import { divisionCounts, search, sourceCounts, type SearchOptions } from './query.ts';
@@ -23,11 +24,20 @@ export async function publicSearch(q: string, options: SearchOptions = {}) {
 	return options.embedding ? search(await db(), q, options) : cachedSearch(q, options);
 }
 
-export const publicRecordFilters = cachedPublic('public-record-filters-v1', 300, RECORDS, async () => {
+export const publicRecordFilters = cachedPublic('public-record-filters-v3', 300, RECORDS, async () => {
 	const d = await db();
-	const [sources, divisions] = await Promise.all([sourceCounts(d), divisionCounts(d)]);
-	return { sources, divisions };
+	const [sources, divisions, providers, topModels] = await Promise.all([
+		sourceCounts(d), divisionCounts(d), providerCounts(d), topModelCounts(d, 10),
+	]);
+	return { sources, divisions, providers, topModels };
 });
+
+const cachedModelAnalytics = cachedPublic(
+	'public-model-analytics-v3', 300, RECORDS,
+	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
+);
+export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
+	cachedModelAnalytics(opts.source || 'all', opts.division || 'all');
 
 const cachedAiPaperSections = cachedPublic('public-discovery-sections-v2', 60, RECORDS, async (limit: number) => aiPaperSections(await db(), limit));
 export const publicAiPaperSections = (limit = 12) => cachedAiPaperSections(limit);

@@ -1,0 +1,310 @@
+"""Offline unit tests for indexer/ai_acknowledgements.py (V2 llm-zoo versioned catalog)."""
+
+from __future__ import annotations
+
+import hashlib
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import ai_acknowledgements as AA  # noqa: E402
+
+
+class TestDeclaredModelNormalization(unittest.TestCase):
+    def test_strips_non_ai_software_and_normalizes_models(self) -> None:
+        provs, mids, mods = AA.normalize_declared_models([
+            "Python",
+            "SymPy",
+            "SageMath",
+            "Lean 4",
+            "Mathlib",
+            "python-flint with Arb",
+            "GPT-6 Astra (ChatGPT Pro mode)",
+            "Claude Opus 5.5 (effort max: this pdfLaTeX form)",
+            "Gemini 4 Neon (extra high effort)",
+            "Codex",
+        ])
+        self.assertEqual(provs, ["openai", "anthropic", "google"])
+        self.assertIn("gpt-6-astra", mids)
+        self.assertIn("claude-opus-5.5", mids)
+        self.assertIn("gemini-4-neon", mids)
+        self.assertIn("codex", mids)
+        self.assertIn("GPT-6 Astra", mods)
+        self.assertIn("Claude Opus 5.5", mods)
+        self.assertIn("Gemini 4 Neon", mods)
+        self.assertIn("Codex", mods)
+        for tool in ("Python", "SymPy", "SageMath", "Lean 4", "Mathlib"):
+            self.assertNotIn(tool, mods)
+
+    def test_llm_zoo_aliases_and_versions(self) -> None:
+        provs, mids, mods = AA.normalize_declared_models([
+            "claude-opus-5-5",
+            "Astra 6.3",
+            "Gemini Neon 4",
+            "GLM-5.4",
+            "MiniMax-M4",
+            "Kimi K3.1 Pro",
+            "Qwen 4 Max",
+            "Muse Spark 1.3",
+            "o3-pro",
+        ])
+        self.assertEqual(
+            provs,
+            ["openai", "anthropic", "google", "moonshot", "alibaba", "glm", "minimax", "meta"],
+        )
+        for expected in (
+            "claude-opus-5.5",
+            "gpt-6.3-astra",
+            "gemini-4-neon",
+            "glm-5.4",
+            "minimax-m4",
+            "kimi-k3.1-pro",
+            "qwen4-max",
+            "muse-spark-1.3",
+            "o3-pro",
+        ):
+            self.assertIn(expected, mids)
+        self.assertNotIn("o3", mids)
+        self.assertNotIn("gpt-6-astra", mids)
+        self.assertIn("GPT-6.3 Astra", mods)
+        self.assertIn("Claude Opus 5.5", mods)
+        self.assertIn("GLM-5.4", mods)
+
+    def test_expand_index_model_ids_adds_parent_families(self) -> None:
+        expanded = AA.expand_index_model_ids(["gpt-6.3-astra", "claude-opus-5.5", "codex"])
+        self.assertIn("gpt-6.3-astra", expanded)
+        self.assertIn("gpt-6", expanded)
+        self.assertIn("claude-opus-5.5", expanded)
+        self.assertIn("claude-opus", expanded)
+        self.assertIn("codex", expanded)
+
+    def test_drops_generic_other_when_real_lab_present(self) -> None:
+        provs, mids, _ = AA.normalize_declared_models(["GPT-6.2 Astra", "Cursor", "Python"])
+        self.assertEqual(provs, ["openai"])
+        self.assertIn("gpt-6.2-astra", mids)
+        self.assertIn("cursor", mids)
+
+    def test_keeps_other_when_only_harness_present(self) -> None:
+        provs, mids, mods = AA.normalize_declared_models(["Cursor", "Bolzano"])
+        self.assertEqual(provs, ["other"])
+        self.assertEqual(mids, ["bolzano", "cursor"])
+        self.assertEqual(mods, ["Bolzano", "Cursor"])
+
+
+class TestFreeTextExtraction(unittest.TestCase):
+    def test_arxiv_html_use_of_ai_section(self) -> None:
+        page = """
+        <!DOCTYPE html><html><body>
+        <article>
+          <h2>1 Introduction</h2>
+          <p>We study spectral gaps.</p>
+          <h2>Use of AI</h2>
+          <p>The authors used the large language models GPT-6 Astra and GPT-6.1 Sol from OpenAI
+          and Claude Opus 5.5 and Claude Fable 5.1 from Anthropic in preparing this paper.
+          The authors verified every proof.</p>
+          <section class="ltx_bibliography">
+            <h2>References</h2>
+            <ul class="ltx_biblist">
+              <li class="ltx_bibitem">DeepSeek-R1 technical report and Gemini 4 benchmark.</li>
+            </ul>
+          </section>
+        </article>
+        </body></html>
+        """
+        sections = AA.html_to_sections(page)
+        hit = AA.extract_from_sections(sections)
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_providers"], ["openai", "anthropic"])
+        self.assertIn("gpt-6-astra", hit["ai_model_ids"])
+        self.assertIn("gpt-6.1-sol", hit["ai_model_ids"])
+        self.assertIn("claude-opus-5.5", hit["ai_model_ids"])
+        self.assertIn("claude-fable-5.1", hit["ai_model_ids"])
+        self.assertIn("GPT-6 Astra", hit["ai_models"])
+        self.assertIn("Claude Opus 5.5", hit["ai_models"])
+        self.assertNotIn("deepseek", hit["ai_providers"])
+        self.assertNotIn("google", hit["ai_providers"])
+        self.assertIn("GPT-6 Astra", hit["quote"])
+
+    def test_free_text_human_aliases_and_specific_versions(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>We used Anthropic's Opus 5.5, OpenAI's o3-pro and Astra 6.3, plus Gemini Neon 4
+        and Zhipu's GLM-5.4 via Claude Code for formalization assistance.</p>
+        </body></html>
+        """
+        hit = AA.extract_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_providers"], ["openai", "anthropic", "google", "glm"])
+        for mid in ("claude-opus-5.5", "claude-code", "o3-pro", "gpt-6.3-astra", "gemini-4-neon", "glm-5.4"):
+            self.assertIn(mid, hit["ai_model_ids"])
+        self.assertNotIn("o3", hit["ai_model_ids"])
+        self.assertNotIn("claude", hit["ai_model_ids"])
+
+    def test_rejects_person_name_collisions_for_claude(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>We thank Claude Shannon's foundational work, Claude Chevalley, Jean-Claude,
+        Claude Cohen-Tannoudji, and our colleague Claude for helpful discussions on quantum optics.</p>
+        </body></html>
+        """
+        hit = AA.extract_from_sections(AA.html_to_sections(page))
+        self.assertIsNone(hit)
+
+    def test_accepts_bare_claude_with_ai_context_in_ack(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>We thank Anthropic's Claude and OpenAI's Codex for assistance with the Lean 4 formalization.</p>
+        </body></html>
+        """
+        hit = AA.extract_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_providers"], ["openai", "anthropic"])
+        self.assertIn("codex", hit["ai_model_ids"])
+        self.assertIn("claude", hit["ai_model_ids"])
+
+    def test_rejects_gemini_observatory_and_greek_aristotle(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>Based on observations obtained at the international Gemini Observatory (Gemini North and Gemini-S).
+        As Aristotle argued in his Physics, motion requires a mover. We also consulted the Codex Leicester.
+        Our estimator achieves the minimax theorem bound and improves the generalized linear model (GLM) loss.</p>
+        </body></html>
+        """
+        hit = AA.extract_from_sections(AA.html_to_sections(page))
+        self.assertIsNone(hit)
+
+    def test_accepts_harmonic_aristotle_with_lean(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>Parts of the Lean 4 formalization were completed with the help of Aristotle (Harmonic).</p>
+        </body></html>
+        """
+        hit = AA.extract_from_sections(AA.html_to_sections(page))
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_providers"], ["harmonic"])
+        self.assertEqual(hit["ai_model_ids"], ["aristotle"])
+        self.assertEqual(hit["ai_models"], ["Aristotle"])
+
+    def test_rejects_explicit_negation_and_funding_only(self) -> None:
+        page = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>This work was funded by a Google Research Scholar Award and an OpenAI grant.
+        No generative AI, ChatGPT, Claude, or Gemini tools were used in preparing this paper.</p>
+        </body></html>
+        """
+        hit = AA.extract_from_sections(AA.html_to_sections(page))
+        self.assertIsNone(hit)
+
+    def test_rejects_ml_benchmark_evaluation_in_body(self) -> None:
+        page = """
+        <html><body>
+        <h2>3 Experiments</h2>
+        <p>We evaluate GPT-4o, Claude 3.5 Sonnet, and Gemini 2.5 Pro on our math benchmark.
+        Our method outperforms GPT-4o by 4.2 points.</p>
+        </body></html>
+        """
+        hit = AA.extract_from_sections(AA.html_to_sections(page), is_ml_paper=True)
+        self.assertIsNone(hit)
+
+    def test_tex_source_extraction_strips_bibliography(self) -> None:
+        tex = r"""
+        \section{Introduction}
+        Main theorem.
+        \begin{acknowledgements}
+        We used Gemini 4 Neon and DeepSeek-R1 to check intermediate algebraic steps.
+        \end{acknowledgements}
+        \begin{thebibliography}{9}
+        \bibitem{x} OpenAI, GPT-4 Technical Report, 2023.
+        \end{thebibliography}
+        """
+        hit = AA.extract_from_sections(AA.tex_to_sections(tex))
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_providers"], ["google", "deepseek"])
+        self.assertIn("gemini-4-neon", hit["ai_model_ids"])
+        self.assertIn("deepseek-r1", hit["ai_model_ids"])
+        self.assertNotIn("openai", hit["ai_providers"])
+
+    def test_palomar_ignores_reviewer_models(self) -> None:
+        pal_cache = {
+            "PALOMAR-2026-11-12-000007": {
+                "id": "PALOMAR-2026-11-12-000007",
+                "abstract": "A Lean 4 formalization of Hilton-Zhao's graph theorem.",
+                "review": {"reviewer_models": ["codex:gpt-6-sol"]},
+            }
+        }
+        rec = {"id": "palomar/PALOMAR-2026-11-12-000007", "source": "palomar", "url": "https://example.com"}
+        res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache=pal_cache, allow_network=False)
+        self.assertIsNone(res)
+
+    def test_exact_case_github_and_palomar_readme_cache_lookup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_root = Path(tmp)
+            gh_dir = cache_root / "github-files"
+            gh_dir.mkdir(parents=True, exist_ok=True)
+            raw_url = "https://raw.githubusercontent.com/AndrewVSutherland/Alpoge-Claude/abc123/README.md"
+            key = hashlib.sha256(raw_url.encode("utf-8")).hexdigest()[:24]
+            (gh_dir / key).write_text(
+                "# Formalization\n\nThis Lean 4 proof was built with Claude Opus 5.5 and Claude Code.\n",
+                encoding="utf-8",
+            )
+            pal_cache = {
+                "PALOMAR-2026-12-01-000042": {
+                    "id": "PALOMAR-2026-12-01-000042",
+                    "abstract": "A formal proof in Lean 4.",
+                    "source": {
+                        "repository": "https://github.com/AndrewVSutherland/Alpoge-Claude",
+                        "commit": "abc123",
+                    },
+                }
+            }
+            rec = {"id": "palomar/PALOMAR-2026-12-01-000042", "source": "palomar", "url": "https://example.com"}
+            with mock.patch.object(AA.CC, "CACHE", cache_root):
+                res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache=pal_cache, allow_network=False)
+            self.assertIsNotNone(res)
+            assert res is not None
+            self.assertEqual(res["ai_providers"], ["anthropic"])
+            self.assertIn("claude-opus-5.5", res["ai_model_ids"])
+            self.assertIn("claude-code", res["ai_model_ids"])
+            self.assertEqual(res["ai_acknowledgement"]["source"], "readme")
+
+    def test_hexagon_provenance_fallback_when_tools_empty(self) -> None:
+        hex_cache = {
+            "2610.00334": {
+                "identifier": "2610.00334",
+                "tools": [],
+                "provenance": (
+                    "Text declaration: Primarily AI-generated.\n"
+                    "Additional provenance: The research was directed by the author with substantial assistance "
+                    "from GPT-6 Astra (OpenAI). OpenAI Codex assisted packaging."
+                ),
+            }
+        }
+        rec = {"id": "hexagon/2610.00334", "source": "hexagon", "url": "https://hexagonmath.org/abs/2610.00334"}
+        res = AA.extract_for_non_arxiv_record(rec, hex_cache=hex_cache, pal_cache={}, allow_network=False)
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_providers"], ["openai"])
+        self.assertIn("gpt-6-astra", res["ai_model_ids"])
+        self.assertIn("codex", res["ai_model_ids"])
+        self.assertIn("GPT-6 Astra", res["ai_models"])
+        self.assertIn("Codex", res["ai_models"])
+        self.assertEqual(res["ai_acknowledgement"]["source"], "hexagon_provenance")
+
+
+if __name__ == "__main__":
+    unittest.main()

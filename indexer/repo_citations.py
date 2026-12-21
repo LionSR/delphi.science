@@ -1650,7 +1650,7 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
             patch = {
                 k: rec_clean[k]
                 for k in ("title", "authors", "summary", "tags", "formalized", "verified", "trust",
-                          "ai_models", "formalizes", "formalizations", "authorship", "human_understanding", "same_as")
+                          "ai_models", "ai_providers", "ai_model_ids", "ai_acknowledgement", "formalizes", "formalizations", "authorship", "human_understanding", "same_as")
                 if k in rec_clean and rec_clean[k]
             }
             if rec_clean.get("discussion"):
@@ -1720,7 +1720,7 @@ def cmd_consolidate(args: argparse.Namespace) -> int:
                 k: rec_clean[k]
                 for k in ("domain", "pdf", "doi", "journal_ref", "repo", "origin",
                           "formalized", "verified", "agent_ready", "trust", "authorship", "human_understanding",
-                          "mission", "tags", "ai_models", "formalizes", "formalizations", "same_as", "summary")
+                          "mission", "tags", "ai_models", "ai_providers", "ai_model_ids", "ai_acknowledgement", "formalizes", "formalizations", "same_as", "summary")
                 if k in rec_clean and rec_clean[k]
             }
             if rec_clean.get("discussion"):

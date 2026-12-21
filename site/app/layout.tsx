@@ -1,4 +1,3 @@
-import Script from 'next/script';
 import type { ReactNode } from 'react';
 import { AccountNavigation } from '#lib/accounts/navigation.ts';
 import { me } from '#lib/accounts/session.ts';
@@ -9,6 +8,7 @@ import { NAME, SITE } from '#lib/view.ts';
 import { JsonLd } from './json-ld.tsx';
 import { signOut } from './actions.ts';
 import { PageViews } from './analytics.tsx';
+import { MathJax } from './mathjax.tsx';
 import { Logo } from './logo.tsx';
 import './globals.css';
 
@@ -20,16 +20,6 @@ export const metadata = {
 	openGraph: { type: 'website', siteName: NAME, title: SITE_TITLE, description: DESCRIPTION, url: '/' },
 	twitter: { card: 'summary_large_image', title: SITE_TITLE, description: DESCRIPTION },
 };
-
-// Titles and abstracts use inline TeX ($…$); GitHub's $`…`$ is rewritten to $…$ before rendering.
-const MATHJAX = `window.MathJax = {
- loader: { load: ['ui/safe'] },
- tex: { inlineMath: [['$', '$'], ['\\\\(', '\\\\)']], processEscapes: true },
- options: { ignoreHtmlClass: 'tex2jax_ignore|mathjax_ignore', safeOptions: {
-  allow: { URLs: 'safe', classes: 'none', cssIDs: 'none', styles: 'none' },
-  safeProtocols: { http: true, https: true, file: false, javascript: false, data: false }
- } }
-};`;
 
 export default async function Layout({ children }: { children: ReactNode }) {
 	const who = await me();
@@ -88,8 +78,7 @@ export default async function Layout({ children }: { children: ReactNode }) {
 					</footer>
 				</main>
 				{process.env.ORI_WEB_ANALYTICS_ENABLED === 'true' && process.env.VERCEL_ENV === 'production' && <PageViews />}
-				<Script id="mathjax-config" strategy="afterInteractive">{MATHJAX}</Script>
-				<Script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js" strategy="afterInteractive" />
+				<MathJax />
 			</body>
 		</html>
 	);

@@ -625,6 +625,82 @@ class TestProve2me(unittest.TestCase):
         self.assertEqual(captured_cits[0]["relation"], "adapts")
         self.assertTrue(captured_cits[0]["same_group"])
 
+    def test_persist_reports_upserts_repros_and_patches_records_and_entries(self) -> None:
+        from psycopg.types.json import Jsonb
+
+        class _Res:
+            def __init__(self, rows: list[Any]) -> None:
+                self._rows = rows
+
+            def fetchall(self) -> list[Any]:
+                return self._rows
+
+        class _Cur:
+            def __init__(self) -> None:
+                self.repro_batches: list[list[Any]] = []
+                self.entry_batches: list[list[Any]] = []
+                self.record_batches: list[list[Any]] = []
+                self.rowcount = 1
+
+            def __enter__(self) -> _Cur:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def execute(self, sql: str, params: list[Any]) -> None:
+                if "INSERT INTO open_index.reproductions" in sql:
+                    self.repro_batches.append(list(params))
+                elif "UPDATE open_index.entries" in sql:
+                    self.entry_batches.append(list(params))
+                elif "UPDATE open_index.records" in sql:
+                    self.record_batches.append(list(params))
+
+        entry = {
+            "key": "2601.00001",
+            "source": "arxiv",
+            "title": "A formally proved theorem",
+            "url": "https://arxiv.org/abs/2601.00001",
+            "authors": ["A. Author"],
+            "added": "2026-01-02",
+        }
+        rec = {
+            "id": "arxiv/2601.00001",
+            "source": "arxiv",
+            "title": "A formally proved theorem",
+            "url": "https://arxiv.org/abs/2601.00001",
+            "formalizations": ["https://prove2.me/missions/Test_Mission?invite=1"],
+        }
+
+        class _Conn:
+            def __init__(self) -> None:
+                self.cur = _Cur()
+
+            def execute(self, sql: str, params: Any = None) -> _Res:
+                if "FROM open_index.reproductions" in sql:
+                    return _Res([])
+                if "FROM open_index.entries" in sql:
+                    return _Res([("arxiv/2601.00001", 3, entry)])
+                if "FROM open_index.records" in sql:
+                    return _Res([("arxiv/2601.00001", False, False, rec)])
+                return _Res([])
+
+            def cursor(self) -> _Cur:
+                return self.cur
+
+        rep = P.public_match_to_reproduction_report(
+            "arxiv/2601.00001",
+            {"id": "m-1", "name": "Test Mission", "url": "https://prove2.me/missions/Test_Mission"},
+            {"url": "https://prove2.me/missions/Test_Mission", "outcome": "proved", "goal_statuses": ["PROVED"], "goals": ["Main"]},
+        )
+        conn = _Conn()
+        synced, rec_p, ent_p = P._persist_reports(conn, [rep], dry_run=False)
+        self.assertEqual((synced, rec_p, ent_p), (1, 1, 1))
+        self.assertIsInstance(conn.cur.repro_batches[0][5][0], Jsonb)
+        self.assertEqual(conn.cur.record_batches[0][2][0].obj["formalizations"], ["https://prove2.me/missions/Test_Mission"])
+        self.assertTrue(conn.cur.record_batches[0][2][0].obj["verified"])
+        self.assertTrue(conn.cur.entry_batches[0][2][0].obj["formalized"])
+
 
 if __name__ == "__main__":
     unittest.main()

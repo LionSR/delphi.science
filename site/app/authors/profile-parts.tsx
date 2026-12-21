@@ -1,8 +1,9 @@
 // Shared formatting, sorting, breadcrumb, and publication-list UI for /authors and /authors/[name].
 import type { ReactNode } from 'react';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { ModelLogoBadges } from '#app/ai-model-logos.tsx';
 import { PAGE_SIZE } from '#lib/pager.ts';
-import { recordPath, source, tex } from '#lib/view.ts';
+import { formatSameAsLabel, recordPath, source, tex } from '#lib/view.ts';
 
 export const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : '';
 export const n = (value: number) => value.toLocaleString('en');
@@ -42,15 +43,7 @@ export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { nam
 	if (citingSource) params.set('source', citingSource);
 	if (works) params.set('works', works);
 	const qs = params.toString();
-	return (
-		<nav className="breadcrumbs" aria-label="Breadcrumb">
-			<a href="/">Home</a>
-			<span aria-hidden="true">/</span>
-			<a href={`/authors${qs ? `?${qs}` : ''}`}>Authors</a>
-			<span aria-hidden="true">/</span>
-			<span aria-current="page">{name}</span>
-		</nav>
-	);
+	return <Breadcrumbs items={[{ label: 'Authors', href: `/authors${qs ? `?${qs}` : ''}` }, { label: name }]} />;
 }
 
 const SORT_OPTIONS = [['cited', 'Citations'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title']] as const;
@@ -81,17 +74,6 @@ export function PublicationSortForm({
 	);
 }
 
-function shortSameAs(sid: string): string {
-	if (sid.startsWith('arxiv/')) return `arXiv:${sid.slice(6)}`;
-	if (sid.startsWith('hexagon/')) return `Hexagon ${sid.slice(8)}`;
-	if (sid.startsWith('aixiv-online/')) return `aiXiv.online ${sid.slice(13)}`;
-	if (sid.startsWith('palomar/')) return 'Palomar';
-	if (sid.startsWith('zenodo/')) return `Zenodo ${sid.slice(7)}`;
-	if (sid.startsWith('github/')) return `GitHub: ${sid.slice(7).replace('__', '/')}`;
-	if (sid.startsWith('lean/')) return `Lean: ${sid.slice(5).replaceAll('__', '/')}`;
-	return sid;
-}
-
 export function PublicationCard({ work, impact }: { work: SortableWork; impact?: ReactNode }) {
 	const tag = source(work.source);
 	const hasAi = Boolean(work.aiProviders?.length || work.aiDisclosure === 'explicit_none' || work.aiDisclosure === 'declared');
@@ -116,7 +98,7 @@ export function PublicationCard({ work, impact }: { work: SortableWork; impact?:
 				<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
 				{work.published ? <time dateTime={work.published}>{work.published.slice(0, 4)}</time> : <span>Undated</span>}
 				{work.subject && <code>{work.subject}</code>}
-				{work.sameAs?.slice(0, 2).map((sid) => <span key={sid} className="pill muted">{shortSameAs(sid)}</span>)}
+				{work.sameAs?.slice(0, 2).map((sid) => <span key={sid} className="pill muted">{formatSameAsLabel(sid, true)}</span>)}
 			</p>
 			{impact}
 		</li>

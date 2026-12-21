@@ -100,7 +100,7 @@ export function missionsMarkdown(data: MissionsPayload): string {
 			`- Delphi record: ${SITE}${recordPath(m.id)}`,
 		];
 		if (m.repo || m.url) lines.push(`- Repository / source: ${m.repo || m.url}`);
-		if (ms.queue_url) lines.push(`- Upstream queue: ${ms.queue_url}`);
+		if (ms.queue_url) lines.push(`- Task list: ${ms.queue_url}`);
 		if (ms.skill) lines.push(`- Repository skill: ${ms.skill}`);
 		if (ms.summary) lines.push(`- Summary: ${truncate(oneLine(ms.summary), 300)}`);
 		if (tasks.length) {
@@ -143,9 +143,9 @@ export function missionsMarkdown(data: MissionsPayload): string {
 		...(counts.disproved > 0 ? [`Formal disproofs: ${counts.disproved}`] : []),
 	];
 
-	return `# Missions and reproductions — ${NAME}
+	return `# Missions · ${NAME}
 
-> Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.
+> Open reproduction, certification, and formalization tasks, plus verification and discrepancy reports on ${NAME}.
 
 ${countParts.join(' | ')}
 Web view: ${SITE}/missions | JSON API: ${SITE}/api/v1/missions | Agent guide: ${SITE}/llms.txt
@@ -154,7 +154,7 @@ Web view: ${SITE}/missions | JSON API: ${SITE}/api/v1/missions | Agent guide: ${
 
 ${missionLines || 'No active missions indexed yet.'}
 
-## Reproductions, formal verifications, and discrepancies
+## Verification and reproduction reports
 
 ${reproLines || 'No reproduction reports indexed yet.'}
 

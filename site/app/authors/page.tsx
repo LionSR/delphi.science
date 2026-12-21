@@ -9,6 +9,7 @@ import { AuthorControls } from './author-controls.tsx';
 import { n, one } from './profile-parts.tsx';
 import { monthLabel, yearEnding } from '../activity/months.ts';
 import { hasComparison, MonthBars } from '../activity/month-bars.tsx';
+import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from './scope-labels.ts';
 import styles from './directory.module.css';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ function authorMetrics(works: AuthorWorkScope) {
 		['hIndex', 'AI h-index'],
 		['i10Index', 'AI i10-index'],
 		['workCount', 'Cited works'],
-		['aiWorks', works === 'ai-generated' ? 'AI-generated works' : 'AI and formal works'],
+		['aiWorks', aiWorksLabel(works)],
 	] as const;
 }
 
@@ -30,11 +31,6 @@ type Params = Promise<{
 	sort?: string | string[];
 	page?: string | string[];
 }>;
-
-const WORK_SCOPE_LABELS: Record<Exclude<AuthorWorkScope, ''>, string> = {
-	'non-arxiv': 'non-arXiv (AI and formal) works',
-	'ai-generated': 'AI-generated works',
-};
 
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
 	const params = await searchParams;
@@ -111,7 +107,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 				<div className={`results-heading ${styles.heading}`}>
 					<p className="count" role="status">
 						{n(total)} {total === 1 ? 'author' : 'authors'}
-						{works ? ` · ${WORK_SCOPE_LABELS[works]}` : ''}
+						{works ? ` · ${AUTHOR_WORK_SCOPE_LABELS[works]}` : ''}
 						{activeTag ? ` · cited by ${activeTag.name}` : ''}
 						{(q || activeSource || kind || works) && (
 							<>

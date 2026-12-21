@@ -1,6 +1,6 @@
 // /submit: unified contribution hub — index a paper/library/dataset, attach a verified reproduction or citation, or register an open mission.
 import { me } from '#lib/accounts/session.ts';
-import { submitCitationProposal } from '#app/actions.ts';
+import { CitationProposalForm } from '#app/citation-proposal-form.tsx';
 import { CopyBlock } from '#app/copy-block.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
@@ -109,57 +109,20 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 						Evidence from a merged PR, committed file, or mission page on the citing repo is verified automatically.
 					</p>
 					{who ? (
-						<form action={submitCitationProposal} className="proposal-form submit-report-form">
-							<input type="hidden" name="back" value="/submit?tab=report" />
-							<div className="profile-edit-grid">
-								<label>
-									Target paper ID
-									<input name="cited_id" required defaultValue={target} placeholder="e.g. arxiv/1707.05902" />
-								</label>
-								<label>
-									Citing library or paper ID
-									<input name="citing_id" required defaultValue={citing} placeholder="e.g. github/LionSR__gaussianx" />
-								</label>
-								<label>
-									Relation
-									<select name="relation" defaultValue={reportRelation}>
-										{CITATION_RELATIONS.map((rel) => <option key={rel} value={rel}>{rel}</option>)}
-									</select>
-								</label>
-								<label>
-									Reproduction outcome
-									<select name="outcome" defaultValue={reportOutcome}>
-										<option value="">(not a reproduction)</option>
-										{REPRODUCTION_OUTCOMES.map((o) => <option key={o} value={o}>{o}</option>)}
-									</select>
-								</label>
-								<label className="full">
-									Evidence URL (merged PR, committed file, or report on the citing repo)
-									<input name="evidence_url" type="url" defaultValue={evidence} placeholder="https://github.com/owner/repo/blob/main/docs/benchmarks/paper.yml or /pull/123" />
-								</label>
-								<label>
-									Coverage
-									<input name="coverage" defaultValue={coverage} placeholder="e.g. Figs. 1–6, Table I" />
-								</label>
-								<label>
-									Compute and hardware
-									<input name="compute" defaultValue={compute} placeholder="e.g. 1x A100, float64" />
-								</label>
-								<label>
-									Runtime
-									<input name="runtime" defaultValue={runtime} placeholder="e.g. 12m" />
-								</label>
-								<label>
-									Discrepancy or errata
-									<input name="discrepancy" defaultValue={discrepancy} placeholder="Optional: sign error, missing factor, numerical mismatch" />
-								</label>
-								<label className="full">
-									Supporting note
-									<textarea name="note" rows={2} defaultValue={note} placeholder="Brief technical summary of what was checked or cited." />
-								</label>
-							</div>
-							<button className="btn-primary">Submit for verification</button>
-						</form>
+						<CitationProposalForm
+							back="/submit?tab=report"
+							className="proposal-form submit-report-form"
+							defaultTarget={target}
+							defaultCiting={citing}
+							defaultRelation={reportRelation}
+							defaultOutcome={reportOutcome}
+							defaultEvidence={evidence}
+							defaultCoverage={coverage}
+							defaultCompute={compute}
+							defaultRuntime={runtime}
+							defaultDiscrepancy={discrepancy}
+							defaultNote={note}
+						/>
 					) : (
 						<div className="submit-signin">
 							<p>Sign in with GitHub to submit a reproduction, discrepancy, or citation.</p>

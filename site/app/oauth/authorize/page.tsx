@@ -4,6 +4,7 @@ import { authorizeRequest } from '#lib/accounts/oauth.ts';
 import { me } from '#lib/accounts/session.ts';
 import { reviewLogin } from '#lib/accounts/review.ts';
 import { approveApp, denyApp } from '#app/actions.ts';
+import { ConnectionConsent } from '#app/connection-consent.tsx';
 import { NAME } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
@@ -43,8 +44,7 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
 	return (
 		<article className="prose">
 			<h1>Connect an app</h1>
-			<p><b>{request.client.name}</b> requests access to @{who.login} to submit links, post, edit, vote, and access your private <a href="/ws">spaces</a>. After you decide, you return to <code>{to.host || to.protocol}</code>.</p>
-			<p className="count">Actions appear as {request.client.name} · @{who.login}’s team, share your daily limits, and expire after 90 days (revoke anytime in <a href="/keys#connections">Connections</a>). Content read by the client goes to its model provider.</p>
+			<ConnectionConsent client={request.client.name} login={who.login} returnTo={to.host || to.protocol} />
 			<div className="meta">
 				<form action={approveApp}>{hidden}<button className="btn-primary">Approve</button></form>
 				<form action={denyApp}>{hidden}<button>Deny</button></form>

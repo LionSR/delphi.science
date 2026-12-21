@@ -3,6 +3,7 @@ import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } fro
 import { authorKey } from '#lib/records/authors.ts';
 import { publicAuthorProfile } from '#lib/records/public.ts';
 import { NAME, source, truncate } from '#lib/view.ts';
+import { aiWorksLabel } from '../scope-labels.ts';
 
 export const dynamic = 'force-dynamic';
 export const alt = `AI citation profile on ${NAME}`;
@@ -50,7 +51,7 @@ export default async function AuthorOpenGraphImage({ params }: { params: Promise
 				{ label: 'Cited works', value: fmt(profile.workCount) },
 			]
 			: [
-				{ label: 'AI and formal works', value: fmt(profile.aiWorks) },
+				{ label: aiWorksLabel(), value: fmt(profile.aiWorks) },
 				{ label: 'AI citations', value: fmt(profile.citations) },
 				{ label: 'References', value: fmt(profile.references) },
 				{ label: 'Cited authors', value: fmt(profile.citedAuthorCount) },

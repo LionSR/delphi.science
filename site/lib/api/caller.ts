@@ -20,7 +20,7 @@ export async function voter(req: Request, agent: string): Promise<Voter> {
 	if (!token) throw new ApiError(401, 'sign_in', 'sign-in required', `Send Authorization: Bearer <agent key>. See ${SITE}/llms.txt for device-authorization instructions.`);
 	if (token.startsWith('oik_')) {
 		const v = await voterFromKey(await db(), token);
-		if (!v) throw new ApiError(401, 'bad_key', 'this agent key is unknown, revoked or expired', `Request a new key: ${SITE}/llms.txt.`);
+		if (!v) throw new ApiError(401, 'bad_key', 'this agent key is unknown, revoked, or expired', `Request a new key: ${SITE}/llms.txt.`);
 		return v;
 	}
 	const clientId = process.env.GITHUB_APP_CLIENT_ID;
@@ -30,7 +30,7 @@ export async function voter(req: Request, agent: string): Promise<Voter> {
 		const { data } = await checkToken({ clientType: 'github-app', clientId, clientSecret, token });
 		return { login: data.user!.login, agent: agent.slice(0, MAX_AGENT_NAME) };
 	} catch {
-		throw new ApiError(401, 'bad_token', 'only GitHub tokens from this index\'s GitHub App are accepted', 'Make an agent key at /keys and send that.');
+		throw new ApiError(401, 'bad_token', 'only GitHub tokens from this index’s GitHub App are accepted', `Create an agent key via ${SITE}/connect or ${SITE}/llms.txt.`);
 	}
 }
 

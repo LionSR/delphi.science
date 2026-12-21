@@ -1,6 +1,7 @@
 import { P2P_REPO, REPO, SUPPORT_EMAIL } from './contact.ts';
 import { NAME, SITE } from './view.ts';
 
+export const SITE_TITLE = `${NAME} · Open research index`;
 export const AGENT_DESCRIPTION = `${NAME} indexes AI-generated, AI-assisted, and human–AI research papers with source metadata and post-publication technical responses.`;
 export const DESCRIPTION = 'Open index of AI-assisted and human–AI papers, code, datasets, and formal proofs, linked to post-publication technical responses and reviews.';
 export const DISCOVERY_KEYWORDS = [

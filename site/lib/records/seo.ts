@@ -1,7 +1,7 @@
 // Next.js Metadata builders (OpenGraph, Twitter cards, canonicals, Highwire Press & Dublin Core scholarly tags).
 // Schema.org JSON-LD builders live in ./json-ld.ts and are re-exported here for callers.
 import type { Metadata } from 'next';
-import { DESCRIPTION } from '#lib/agent-discovery.ts';
+import { DESCRIPTION, SITE_TITLE } from '#lib/agent-discovery.ts';
 import type { Item } from '#lib/api/schema.ts';
 import { SECTIONS } from '#lib/posts/sections.ts';
 import { idPath, NAME, recordPath, SITE, source } from '#lib/view.ts';
@@ -203,11 +203,10 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	const atomHref = `/log.atom${q ? `?q=${encodeURIComponent(q)}` : ''}`;
 
 	if (!q) {
-		const title = `${NAME} · Open research index`;
 		return {
 			alternates: { canonical: '/', types: { 'application/atom+xml': atomHref } },
-			openGraph: { type: 'website', siteName: NAME, title, description: DESCRIPTION, url: '/' },
-			twitter: { card: 'summary_large_image', title, description: DESCRIPTION },
+			openGraph: { type: 'website', siteName: NAME, title: SITE_TITLE, description: DESCRIPTION, url: '/' },
+			twitter: { card: 'summary_large_image', title: SITE_TITLE, description: DESCRIPTION },
 			robots: { index: !sort && !span && pageNum === 1, follow: true },
 		};
 	}

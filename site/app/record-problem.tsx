@@ -2,7 +2,7 @@
 import type { Item } from '#lib/api/schema.ts';
 import { externalCitingUrl } from '#lib/records/citations.ts';
 import { formatFormalizationLink } from '#lib/records/missions.ts';
-import { date, identifierUrl, recordPath, tex } from '#lib/view.ts';
+import { date, formatSameAsLabel, identifierUrl, recordPath, tex } from '#lib/view.ts';
 
 export function RecordProblem({
 	recordSource,
@@ -39,7 +39,7 @@ export function RecordProblem({
 					{problem.benchmark ? <span>{problem.benchmark} task; scores do not settle the problem</span> : null}
 				</p>
 			) : null}
-			{problem?.target ? <p className="count"><strong>Verification target or checker scope:</strong> {tex(problem.target)}</p> : null}
+			{problem?.target ? <p className="count"><strong>Verification scope:</strong> {tex(problem.target)}</p> : null}
 			{problem?.variants?.length ? (
 				<section className="record-section" aria-label="Remaining questions and variants">
 					<h2>Remaining questions and variants</h2>
@@ -63,13 +63,7 @@ export function RecordProblem({
 				<p className="meta">
 					<span>Also indexed as</span>
 					{sameAs.map((sid) => {
-						const label = sid.startsWith('arxiv/') ? `arXiv:${sid.slice(6)}`
-							: sid.startsWith('hexagon/') ? `Hexagon ${sid.slice(8)}`
-							: sid.startsWith('aixiv-online/') ? `aiXiv.online ${sid.slice(13)}`
-							: sid.startsWith('palomar/') ? `${sid.slice(8)} (Palomar)`
-							: sid.startsWith('zenodo/') ? `Zenodo ${sid.slice(7)}`
-							: sid.startsWith('app/') ? `${sid.slice(4)} (APP)`
-							: sid;
+						const label = formatSameAsLabel(sid);
 						const href = externalCitingUrl(sid);
 						return href
 							? <a key={sid} className="external" href={href} rel="external">{label}</a>
@@ -79,7 +73,7 @@ export function RecordProblem({
 			)}
 			{formalizes.length > 0 && (
 				<p className="meta">
-					<span>{problem ? 'Posed in' : recordSource === 'github' ? 'Companion paper / formalizes' : 'Formalizes'}</span>
+					<span>{problem ? 'Posed in' : recordSource === 'github' ? 'Companion paper' : 'Formalizes'}</span>
 					{formalizes.map((f) => <a key={f.identifier} href={f.record ? recordPath(f.record) : identifierUrl(f.identifier)}>{tex(f.title || f.identifier)}</a>)}
 				</p>
 			)}
@@ -104,7 +98,7 @@ export function RecordProblem({
 			})()}
 			{visibleFormalizations.length > 0 && (
 				<p className="meta">
-					<span>{problem ? 'Formal proofs of its statements' : 'Lean formalizations'}</span>
+					<span>Lean formalizations</span>
 					{visibleFormalizations.map((u) => {
 						const { label } = formatFormalizationLink(u);
 						return <a key={u} className="external" href={u} rel="external" title={u}>{label}</a>;

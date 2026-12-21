@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import {
-	claimTaskHref, CONFIDENCE_MEANING, discrepancyEntries, formalVerificationInfo, isFormalDisproof,
+	claimTaskHref, CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, formalVerificationInfo, isFormalDisproof,
 	matchTaskClaims, reproductionPaperStatus, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskPaperLink,
 	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask,
 } from '#lib/records/missions.ts';
@@ -279,13 +279,13 @@ export function RecordMissionSection({
 	if (!showRunner && libRepros.length === 0) return null;
 	const tasks = mission?.tasks ?? [];
 	const openCount = mission?.stats?.open_tasks ?? tasks.length ?? mission?.queue?.length ?? 0;
-	const defaultPrompt = mission?.prompt || [
-		`Use ${String(record.repo || record.url)} (${id}) to reproduce or optimize a paper on my machine.`,
-		mission?.skill ? `Read the repository skill at ${mission.skill} first.` : 'Read AGENTS.md / README.md in the repository first.',
-		mission?.queue?.length ? `Open target queue: ${mission.queue.slice(0, 8).join(', ')}.` : 'Pick a target paper (or one of my own prior papers).',
-		`Before running, check ${SITE}/missions (or Delphi CLI / MCP) for existing partial reproductions, forum claims, and known errata on the target paper.`,
-		'Run the computation, open a PR (or APP release), and submit the structured coverage, discrepancy, and compute report back to Delphi.',
-	].join('\n');
+	const defaultPrompt = defaultMissionPrompt({
+		id,
+		repo: typeof record.repo === 'string' ? record.repo : null,
+		url: String(record.url ?? ''),
+		mission,
+		site: SITE,
+	});
 
 	return (
 		<section id="mission" className="record-section" aria-label="Reproduction workflow">

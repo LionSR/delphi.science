@@ -2,6 +2,7 @@
 
 import type { ChangeEvent } from 'react';
 import type { AuthorDirectoryKind, AuthorWorkScope } from '#lib/records/authors.ts';
+import { aiWorksLabel } from './scope-labels.ts';
 
 type SourceOption = { value: string; label: string };
 
@@ -23,7 +24,7 @@ export function AuthorControls({
 	const submitForm = (event: ChangeEvent<HTMLSelectElement | HTMLInputElement>) => {
 		event.currentTarget.form?.requestSubmit();
 	};
-	const worksSortLabel = works === 'ai-generated' ? 'AI-generated works' : 'AI & formal works';
+	const worksSortLabel = aiWorksLabel(works);
 	return (
 		<form
 			key={`${q}\0${activeSource}\0${kind}\0${works}\0${sort}`}

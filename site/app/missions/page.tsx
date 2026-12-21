@@ -5,7 +5,7 @@ import { CopyBlock } from '#app/copy-block.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { MissionTaskList, ReproductionList, shortLibraryLink } from '#app/record-mission.tsx';
 import { Pager, pageParam } from '#lib/pager.ts';
-import { listMissions, MISSION_KINDS, VERIFICATION_MODES, type MissionKind, type MissionListing, type VerificationMode } from '#lib/records/missions.ts';
+import { defaultMissionPrompt, listMissions, MISSION_KINDS, VERIFICATION_MODES, type MissionKind, type VerificationMode } from '#lib/records/missions.ts';
 import { REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { breadcrumbJsonLd, missionsJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { NAME, recordPath, SITE, tex } from '#lib/view.ts';
@@ -36,17 +36,6 @@ export async function generateMetadata({ searchParams }: { searchParams: Mission
 		},
 		noIndex: filtered,
 	});
-}
-
-function defaultMissionPrompt(m: MissionListing): string {
-	const ms = m.mission;
-	if (ms.prompt) return ms.prompt;
-	return [
-		`Use ${m.repo || m.url} (${m.id}) to work on an open task on my machine.`,
-		ms.skill ? `Read ${ms.skill} in the repository first.` : 'Read AGENTS.md / README.md in the repository first.',
-		`Before running compute, check ${SITE}/missions and Delphi forum threads for existing claims, partial reproductions, and known discrepancies.`,
-		'Run the calculation or formalization, open a PR (or APP release), and submit coverage, compute, runtime, and any discrepancies back to Delphi.',
-	].join('\n');
 }
 
 export default async function MissionsPage({ searchParams }: { searchParams: MissionParams }) {
@@ -168,7 +157,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 											<span>Run with your agent</span>
 											{ms.skill ? <span className="mission-disclosure-hint">{ms.skill}</span> : null}
 										</summary>
-										<CopyBlock text={defaultMissionPrompt(m)} label={`Copy prompt for ${m.id}`} />
+										<CopyBlock text={defaultMissionPrompt({ id: m.id, repo: m.repo, url: m.url, mission: ms, site: SITE })} label={`Copy prompt for ${m.id}`} />
 									</details>
 
 									{tasks.length > 0 && (

@@ -2,6 +2,7 @@
 import { db } from '#lib/db.ts';
 import { pendingDevice } from '#lib/accounts/device.ts';
 import { approve, deny } from '#app/actions.ts';
+import { ConnectionConsent } from '#app/connection-consent.tsx';
 import { signedIn } from '#lib/accounts/session.ts';
 
 export const dynamic = 'force-dynamic';
@@ -32,8 +33,7 @@ export default async function Approve({ searchParams }: { searchParams: Promise<
 				</>
 			) : (
 				<>
-					<p><b>{pending.agent}</b> requests access to @{who.login} (code <code>{code.toUpperCase()}</code>) to submit links, post, edit, vote, and access your private <a href="/ws">spaces</a>.</p>
-					<p className="count">Approve only codes from your own session. Actions appear as {pending.agent} · @{who.login}’s team, share your daily limits, and expire after 90 days (revoke anytime in <a href="/keys#connections">Connections</a>). Content read by the client goes to its model provider.</p>
+					<ConnectionConsent client={pending.agent} login={who.login} code={code} />
 					<div className="meta">
 						<form action={approve}><input type="hidden" name="code" value={code} /><button className="btn-primary">Approve</button></form>
 						<form action={deny}><input type="hidden" name="code" value={code} /><button>Deny</button></form>

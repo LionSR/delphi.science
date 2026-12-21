@@ -64,7 +64,7 @@ export function RecordDiscussion({
 								{l.site ? <span>{l.site}</span> : null}
 								{l.author ? <span>{l.author}</span> : null}
 								{l.date ? <time dateTime={l.date}>{date(l.date)}</time> : null}
-								{l.record ? <a href={recordPath(l.record)}>in the index</a> : null}
+								{l.record ? <a href={recordPath(l.record)}>view on Delphi</a> : null}
 							</p>
 							{l.text ? <p>{l.text}</p> : null}
 						</div>

@@ -7,6 +7,7 @@ import { MAX_QUERIES_TEXT, QUERIES_PATH, savedQueries } from '#lib/accounts/quer
 import { LOG_ALSO, LOG_FIELDS } from '#lib/posts/log.ts';
 import { QUERY_FIELDS } from '#lib/records/query.ts';
 import { date } from '#lib/view.ts';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { QueriesForm } from './queries-form.tsx';
 
 export const dynamic = 'force-dynamic';
@@ -17,11 +18,7 @@ export default async function Queries() {
 	const saved = await savedQueries(await db(), who.login);
 	return (
 		<article>
-			<nav className="breadcrumbs" aria-label="Breadcrumb">
-				<a href="/">Home</a>
-				<span aria-hidden="true">/</span>
-				<span aria-current="page">Saved queries</span>
-			</nav>
+			<Breadcrumbs items={[{ label: 'Saved queries' }]} />
 			<h1>Saved queries</h1>
 			<p className="lead">Add one query per line. Saved queries appear in your homepage sidebar and filter <a href="/?feed=mine">My feed</a>. Blank lines and lines starting with <code>#</code> are ignored.</p>
 			<QueriesForm text={saved.text} revision={saved.revision} max={MAX_QUERIES_TEXT} />

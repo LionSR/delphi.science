@@ -135,11 +135,13 @@ from ai_ack.persist import (
 )
 from ai_ack.registries import (
     GH_CASE_RE,
+    GITHUB_AI_BOT_MODELS,
     ML_DOMAINS,
     cached_github_texts as _cached_github_texts,
     extract_for_non_arxiv_record,
     extract_hexagon_cached_map as _extract_hexagon_cached_map,
     extract_palomar_cached_map as _extract_palomar_cached_map,
+    github_ai_coauthors as _github_ai_coauthors,
     github_repo_exact_case as _github_repo_exact_case,
     hexagon_tool_strings as _hexagon_tool_strings,
 )

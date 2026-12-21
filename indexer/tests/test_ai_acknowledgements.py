@@ -1046,5 +1046,121 @@ class TestRound3RecallAndBisection(unittest.TestCase):
         self.assertEqual(len(calls), 4)
 
 
+class TestGitHubAICoauthors(unittest.TestCase):
+    def test_maps_only_recognized_ai_bot_contributors(self) -> None:
+        import ai_ack.registries as AA_REG
+
+        contributors = [
+            {"login": "claude[bot]", "type": "Bot", "contributions": 12},
+            {"login": "chatgpt-codex-connector[bot]", "type": "Bot", "contributions": 3},
+            {"login": "dependabot[bot]", "type": "Bot", "contributions": 100},
+            {"login": "copilot-swe-agent[bot]", "type": "User", "contributions": 8},
+            {"login": "researcher", "type": "User", "contributions": 50},
+        ]
+        rec = {
+            "id": "github/example__proof",
+            "source": "github",
+            "url": "https://github.com/example/proof",
+            "repo": "https://github.com/example/proof",
+        }
+        with (
+            mock.patch.object(AA_REG, "cached_github_texts", return_value=[]),
+            mock.patch.object(AA_REG.CC, "cached_json", return_value=contributors) as fetch,
+        ):
+            res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=True)
+
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["openai", "anthropic"])
+        self.assertEqual(res["ai_model_ids"], ["codex", "claude-code"])
+        self.assertEqual(res["ai_models"], ["Codex", "Claude Code"])
+        self.assertEqual(res["ai_acknowledgement"]["source"], "github_contributors")
+        self.assertEqual(res["ai_acknowledgement"]["url"], "https://github.com/example/proof/graphs/contributors")
+        self.assertIn("claude[bot] (Claude Code, 12 contributions)", res["ai_acknowledgement"]["quote"])
+        self.assertNotIn("dependabot", res["ai_acknowledgement"]["quote"])
+        fetch.assert_called_once_with(
+            "https://api.github.com/repos/example/proof/contributors?per_page=100",
+            "gh-contributors",
+            timeout=15,
+            cache_root=AA._ai_cache(),
+            user_agent=AA_REG.S.USER_AGENT,
+        )
+
+    def test_reads_contributor_cache_in_offline_mode(self) -> None:
+        import hashlib
+        import ai_ack.registries as AA_REG
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_root = Path(tmp)
+            url = "https://api.github.com/repos/example/proof/contributors?per_page=100"
+            key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
+            cache_dir = cache_root / "gh-contributors"
+            cache_dir.mkdir(parents=True)
+            (cache_dir / key).write_text(
+                '[{"login":"cursor[bot]","type":"Bot","contributions":1}]',
+                encoding="utf-8",
+            )
+            with (
+                mock.patch.object(AA_REG, "ai_cache", return_value=cache_root),
+                mock.patch.object(AA_REG.CC, "cached_json") as fetch,
+            ):
+                hit = AA._github_ai_coauthors(["example/proof"], allow_network=False)
+
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_model_ids"], ["cursor"])
+        self.assertIn("cursor[bot] (Cursor, 1 contribution)", hit["ai_acknowledgement"]["quote"])
+        fetch.assert_not_called()
+
+    def test_combines_readme_models_and_prefers_readme_provenance(self) -> None:
+        import ai_ack.registries as AA_REG
+
+        rec = {
+            "id": "github/example__proof",
+            "source": "github",
+            "url": "https://github.com/example/proof",
+        }
+        readme_url = "https://raw.githubusercontent.com/example/proof/main/README.md"
+        contributors = [{"login": "codex[bot]", "type": "Bot", "contributions": 2}]
+        with (
+            mock.patch.object(
+                AA_REG,
+                "cached_github_texts",
+                return_value=[("# Proof\n\nBuilt with Claude Code.\n", readme_url)],
+            ),
+            mock.patch.object(AA_REG.CC, "cached_json", return_value=contributors),
+        ):
+            res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=True)
+
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_model_ids"], ["codex", "claude-code"])
+        self.assertEqual(res["ai_acknowledgement"]["source"], "readme")
+        bot_only = {
+            "ai_disclosure": "declared",
+            "ai_model_ids": ["codex"],
+            "ai_acknowledgement": {
+                "source": "github_contributors",
+                "quote": "codex[bot] (Codex, 2 contributions).",
+            },
+        }
+        merged, changed = AA._merge_ai_payload(bot_only, res)
+        self.assertTrue(changed)
+        self.assertEqual(merged["ai_acknowledgement"]["source"], "readme")
+
+    def test_ignores_non_ai_bots(self) -> None:
+        import ai_ack.registries as AA_REG
+
+        with mock.patch.object(
+            AA_REG.CC,
+            "cached_json",
+            return_value=[{"login": "dependabot[bot]", "type": "Bot", "contributions": 20}],
+        ):
+            hit = AA._github_ai_coauthors(["example/proof"], allow_network=True)
+        self.assertIsNone(hit)
+
+
 if __name__ == "__main__":
     unittest.main()

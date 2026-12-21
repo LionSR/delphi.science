@@ -51,14 +51,22 @@ ARXIV_PAGE = 500
 # A Lean mention strong enough to stand on its own (bare "lean" is also an ordinary English word).
 STRONG_LEAN_RE = re.compile(
     r"\blean\s?4\b|\bmathlib4?\b|\blean\s+(?:formali[sz]ation|formali[sz]ed|proof|proofs|code|project|"
-    r"repository|development|verification|verified|files?|source|library)\b|\b(?:formali[sz]ed|formali[sz]ation|"
-    r"verified|checked|proved|proven)\s+(?:\w+\s+){0,3}in\s+lean\b|\blean\s+(?:theorem\s+)?prover\b",
+    r"repository|development|verification|verified|files?|sources?|library|certificates?|encodings?)\b|"
+    r"\b(?:formali[sz]ed|formali[sz]ation|verified|checked|proved|proven)\s+(?:\w+\s+){0,3}in\s+lean\b|"
+    r"\blean\s+(?:theorem\s+)?prover\b",
+    re.I,
+)
+DECLARED_LEAN_RE = re.compile(
+    r"\blean\s?4?\s+(?:formali[sz]ation|verification|proofs?|sources?|files?|certificates?|encodings?|checks)\b|"
+    r"\b(?:formali[sz]ed|formali[sz]ation|verified|checked|proved|proven)\s+(?:\w+\s+){0,3}in\s+lean\b|"
+    r"\bwe\s+(?:\w+\s+){0,3}formali[sz]\w*\s+(?:\w+\s+){0,3}in\s+lean\b|"
+    r"\bmachine[- ]checked\s+(?:\w+\s+){0,3}in\s+lean\b",
     re.I,
 )
 ANY_LEAN_RE = re.compile(r"\blean\b|\bmathlib\b", re.I)
 REPO_URL_RE = re.compile(
     r"(?:https?://)?(?:www\.)?(github\.com|gitlab\.com|codeberg\.org)/"
-    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)((?:/(?:-/)?(?:tree|blob)/[^\s,;)\]}>\"']+)?)",
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)((?:/(?:-/)?(?:tree|blob|pull|commit|commits)/[^\s,;)\]}>\"']+)?)",
     re.I,
 )
 ANCILLARY_RE = re.compile(r"\bancillary\b|\banc/", re.I)
@@ -89,19 +97,27 @@ def _clean(value: Any, limit: int = 240) -> str:
 _strip_version = CC.strip_arxiv_version
 
 
-def extract_artifacts(text: str, arxiv_id: str = "") -> list[dict[str, Any]]:
-    """Finds Lean formalization artifacts (repository URLs, arXiv ancillary files) in an arXiv comment/abstract."""
+def extract_artifacts(text: str, arxiv_id: str = "", *, context: str = "") -> list[dict[str, Any]]:
+    """Finds Lean formalization artifacts (repository URLs, arXiv ancillary files) in an arXiv comment/abstract.
+
+    Each artifact carries `strong=True` when the text or supplied paper context has an unambiguous Lean mention;
+    callers confirm weak ones (bare "Lean") against the repository's language statistics before trusting them.
+    """
     text = str(text or "")
-    if not ANY_LEAN_RE.search(text):
+    context = str(context or text)
+    if not ANY_LEAN_RE.search(context):
         return []
-    strong = bool(STRONG_LEAN_RE.search(text))
+    strong = bool(STRONG_LEAN_RE.search(context))
+    declared = bool(DECLARED_LEAN_RE.search(context))
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for m in REPO_URL_RE.finditer(text):
         host, owner, name, sub = m.group(1).lower(), m.group(2), m.group(3), m.group(4) or ""
         name = re.sub(r"\.git$", "", name.rstrip("."))
         sub = sub.rstrip(".")
-        if not name or owner.lower() in SKIP_OWNERS or f"{owner}/{name}".lower() in SKIP_REPOS:
+        slug = f"{owner}/{name}".lower()
+        proof_subpath = bool(re.search(r"^/(?:pull|commit|commits)/", sub, re.I))
+        if not name or owner.lower() in SKIP_OWNERS or (slug in SKIP_REPOS and not proof_subpath):
             continue
         platform = host.split(".", 1)[0]
         key = f"{platform}:{owner.lower()}/{name.lower()}"
@@ -114,8 +130,10 @@ def extract_artifacts(text: str, arxiv_id: str = "") -> list[dict[str, Any]]:
             "url": f"https://{host}/{owner}/{name}{sub}",
             "key": key,
             "strong": strong,
+            "declared": declared,
         })
-    if arxiv_id and strong and ANCILLARY_RE.search(text):
+    ancillary_sources = bool(STRONG_LEAN_RE.search(text) or re.search(r"\bsources?\b", text, re.I))
+    if arxiv_id and strong and ancillary_sources and ANCILLARY_RE.search(text):
         aid = _strip_version(arxiv_id)
         out.append({
             "platform": "arxiv-anc",
@@ -123,6 +141,7 @@ def extract_artifacts(text: str, arxiv_id: str = "") -> list[dict[str, Any]]:
             "url": f"https://arxiv.org/src/{aid}/anc",
             "key": f"arxiv-anc:{aid}",
             "strong": True,
+            "declared": declared,
         })
     return out
 
@@ -217,8 +236,9 @@ def comment_evidence(entries: Iterable[dict[str, str]], *, lean_check=github_is_
         tid = f"arxiv/{e['id']}"
         if tid in SKIP_TARGET_IDS:
             continue
+        context = "\n".join(e.get(field) or "" for field in ("title", "comment", "summary"))
         for field in ("comment", "summary"):
-            for art in extract_artifacts(e.get(field) or "", e["id"] if field == "comment" else ""):
+            for art in extract_artifacts(e.get(field) or "", e["id"], context=context):
                 pending.append((e, art, field))
     gh_repos = sorted({a["repo"] for _, a, _ in pending if a["platform"] == "github"})
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -227,7 +247,7 @@ def comment_evidence(entries: Iterable[dict[str, str]], *, lean_check=github_is_
     seen: set[tuple[str, str]] = set()
     for e, art, field in pending:
         confirmed = lean_by_repo.get(art["repo"]) if art["platform"] == "github" else None
-        if confirmed is False or (confirmed is None and not art["strong"]):
+        if not art["declared"] and (confirmed is False or (confirmed is None and not art["strong"])):
             continue
         tid = f"arxiv/{e['id']}"
         if (tid, art["key"]) in seen:

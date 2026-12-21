@@ -27,6 +27,18 @@ from .extract import (
 
 ML_DOMAINS = frozenset({"cs.CL", "cs.AI", "cs.LG", "cs.IR", "cs.CV", "cs.MA", "cs.SE", "cs.HC", "stat.ML"})
 GH_CASE_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$)", re.I)
+GITHUB_AI_BOT_MODELS = {
+    "claude[bot]": "claude-code",
+    "claude-code[bot]": "claude-code",
+    "codex[bot]": "codex",
+    "chatgpt-codex[bot]": "codex",
+    "chatgpt-codex-connector[bot]": "codex",
+    "copilot[bot]": "github-copilot",
+    "copilot-swe-agent[bot]": "github-copilot",
+    "github-copilot[bot]": "github-copilot",
+    "cursor[bot]": "cursor",
+    "cursor-agent[bot]": "cursor",
+}
 
 _NONE_FOUND: dict[str, Any] = {
     "ai_disclosure": "none_found",
@@ -164,6 +176,68 @@ def cached_github_texts(
             if found:
                 break
     return found
+
+
+def github_ai_coauthors(
+    repo_slugs: list[str],
+    *,
+    allow_network: bool,
+) -> dict[str, Any] | None:
+    """Finds recognized AI coding assistants among a repository's GitHub Bot contributors."""
+    seen: set[str] = set()
+    for slug in repo_slugs:
+        if not slug or slug.lower() in seen:
+            continue
+        seen.add(slug.lower())
+        api_url = f"https://api.github.com/repos/{slug}/contributors?per_page=100"
+        if allow_network:
+            data = CC.cached_json(
+                api_url,
+                "gh-contributors",
+                timeout=15,
+                cache_root=ai_cache(),
+                user_agent=S.USER_AGENT,
+            )
+        else:
+            key = hashlib.sha256(api_url.encode("utf-8")).hexdigest()[:24]
+            cached = ai_cache() / "gh-contributors" / key
+            try:
+                data = json.loads(cached.read_bytes()) if cached.exists() else None
+            except (OSError, json.JSONDecodeError):
+                data = None
+        if not isinstance(data, list):
+            continue
+
+        found: list[tuple[str, str, int]] = []
+        for contributor in data:
+            if not isinstance(contributor, dict) or contributor.get("type") != "Bot":
+                continue
+            login = str(contributor.get("login") or "")
+            model_id = GITHUB_AI_BOT_MODELS.get(login.lower())
+            if not model_id:
+                continue
+            contributions = contributor.get("contributions")
+            found.append((login, model_id, contributions if isinstance(contributions, int) else 0))
+        if not found:
+            continue
+
+        details = []
+        for login, model_id, contributions in found:
+            label = MODEL_BY_ID[model_id]["label"]
+            noun = "contribution" if contributions == 1 else "contributions"
+            count = f", {contributions} {noun}" if contributions else ""
+            details.append(f"{login} ({label}{count})")
+        return {
+            "ai_model_ids": [model_id for _, model_id, _ in found],
+            "ai_acknowledgement": {
+                "source": "github_contributors",
+                "section": "GitHub contributors",
+                "quote": "AI coding assistants with GitHub Bot contributor accounts: " + "; ".join(details) + ".",
+                "url": f"https://github.com/{slug}/graphs/contributors",
+                "extracted_at": today_iso(),
+            },
+        }
+    return None
 
 
 def _extract_hexagon(
@@ -487,6 +561,40 @@ def _extract_palomar(
         texts.extend((h or "README", b) for h, b in markdown_to_sections(md))
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
+    coauthors = github_ai_coauthors(slugs, allow_network=allow_network)
+    if hit and hit["ai_disclosure"] == "declared":
+        provs, mids, labels = ids_to_providers_and_labels([
+            *hit["ai_model_ids"],
+            *((coauthors or {}).get("ai_model_ids") or []),
+        ])
+        if not provs:
+            provs = hit["ai_providers"]
+        from_palomar = not readme_url or hit["section"].startswith("Palomar")
+        return _make_payload(
+            disclosure="declared",
+            providers=provs,
+            model_ids=mids,
+            models=labels,
+            source="palomar" if from_palomar else "readme",
+            section=hit["section"],
+            quote=hit["quote"],
+            url=str(rec.get("url") or "") if from_palomar else readme_url,
+            extracted_at=today,
+        )
+    if coauthors:
+        provs, mids, labels = ids_to_providers_and_labels(coauthors["ai_model_ids"])
+        ack = coauthors["ai_acknowledgement"]
+        return _make_payload(
+            disclosure="declared",
+            providers=provs,
+            model_ids=mids,
+            models=labels,
+            source=ack["source"],
+            section=ack["section"],
+            quote=ack["quote"],
+            url=ack["url"],
+            extracted_at=ack["extracted_at"],
+        )
     if not hit:
         return None
     if hit["ai_disclosure"] == "none_found":
@@ -533,13 +641,17 @@ def _extract_repo_record(
         texts.extend(markdown_to_sections(md))
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
-    if hit and hit["ai_disclosure"] == "declared":
+    declared_hit = hit is not None and hit["ai_disclosure"] == "declared"
+    if declared_hit:
         mids.extend(hit["ai_model_ids"])
+    coauthors = github_ai_coauthors(slugs, allow_network=allow_network)
+    if coauthors:
+        mids.extend(coauthors["ai_model_ids"])
     provs, mids, labels = ids_to_providers_and_labels(mids)
     fallback_url = readme_url or str(rec.get("repo") or rec.get("url") or "")
 
     if not provs:
-        if hit and hit["ai_disclosure"] == "declared":
+        if declared_hit:
             provs = hit["ai_providers"]
         elif hit and hit["ai_disclosure"] == "explicit_none":
             return _make_payload(
@@ -555,7 +667,20 @@ def _extract_repo_record(
         else:
             return None
 
-    declared_hit = hit is not None and hit["ai_disclosure"] == "declared"
+    if coauthors and not declared_hit:
+        ack = coauthors["ai_acknowledgement"]
+        return _make_payload(
+            disclosure="declared",
+            providers=provs,
+            model_ids=mids,
+            models=labels,
+            source=ack["source"],
+            section=ack["section"],
+            quote=ack["quote"],
+            url=ack["url"],
+            extracted_at=ack["extracted_at"],
+        )
+
     return _make_payload(
         disclosure="declared",
         providers=provs,

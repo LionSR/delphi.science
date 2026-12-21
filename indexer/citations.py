@@ -27,6 +27,7 @@ from typing import Any, Iterable
 from psycopg.types.json import Jsonb
 
 import citation_common as CC
+import citation_pipeline.extractors as _extractors
 import software_citations as SW
 import sources as S
 import store
@@ -144,6 +145,7 @@ from software_citations import (
 def cmd_extract(args: argparse.Namespace) -> int:
     global GH_TOKEN
     GH_TOKEN = github_token()
+    _extractors.GH_TOKEN = GH_TOKEN
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     unknown = [s for s in sources if s not in EXTRACTORS]
     if unknown:
@@ -624,4 +626,5 @@ def main(argv: Iterable[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("citations", sys.modules[__name__])
     sys.exit(main())

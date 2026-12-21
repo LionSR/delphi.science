@@ -8,6 +8,7 @@ import re
 import sys
 import urllib.parse
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 import citation_common as CC
@@ -27,13 +28,22 @@ GH_TOKEN: str | None = None
 
 
 def _facade() -> Any:
-    return sys.modules.get("citations")
+    mod = sys.modules.get("citations")
+    if mod is not None:
+        return mod
+    main_mod = sys.modules.get("__main__")
+    main_file = getattr(main_mod, "__file__", None) if main_mod is not None else None
+    if main_file and Path(str(main_file)).name == "citations.py":
+        return main_mod
+    return None
 
 
 def cached_bytes(url: str, bucket: str, timeout: int = 15, retries: int = 4) -> bytes | None:
     """Fetches a URL with persistent disk caching under .cache/citations/<bucket>/, per-host concurrency cap, and retry."""
     fac = _facade()
-    token = getattr(fac, "GH_TOKEN", GH_TOKEN) if fac is not None else GH_TOKEN
+    token = getattr(fac, "GH_TOKEN", None) if fac is not None else None
+    if token is None:
+        token = GH_TOKEN
     return CC.cached_bytes(url, bucket, timeout=timeout, retries=retries, token=token)
 
 

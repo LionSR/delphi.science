@@ -668,6 +668,38 @@ class TestSharedReadmeGuard(unittest.TestCase):
             )
         )
 
+    def test_cached_bytes_forwards_gh_token_from_main_facade(self) -> None:
+        import types
+        from unittest import mock
+
+        import citation_common as CC
+        import citation_pipeline.extractors as EX
+
+        fake_main = types.SimpleNamespace(__file__=str(Path(C.__file__).resolve()), GH_TOKEN="ghp_main_tok")
+        orig_citations = sys.modules.get("citations")
+        orig_main = sys.modules.get("__main__")
+        orig_ex_tok = EX.GH_TOKEN
+        try:
+            sys.modules.pop("citations", None)
+            sys.modules["__main__"] = fake_main  # type: ignore[assignment]
+            EX.GH_TOKEN = None
+            with mock.patch.object(CC, "cached_bytes", return_value=b"ok") as m:
+                self.assertEqual(EX.cached_bytes("https://api.github.com/repos/openai/math", "github-tree"), b"ok")
+                self.assertEqual(m.call_args.kwargs["token"], "ghp_main_tok")
+
+            # Fallback to extractor module token if facade GH_TOKEN is None
+            fake_main.GH_TOKEN = None
+            EX.GH_TOKEN = "ghp_ext_tok"
+            with mock.patch.object(CC, "cached_bytes", return_value=b"ok") as m:
+                self.assertEqual(EX.cached_bytes("https://api.github.com/repos/openai/math", "github-tree"), b"ok")
+                self.assertEqual(m.call_args.kwargs["token"], "ghp_ext_tok")
+        finally:
+            if orig_citations is not None:
+                sys.modules["citations"] = orig_citations
+            if orig_main is not None:
+                sys.modules["__main__"] = orig_main
+            EX.GH_TOKEN = orig_ex_tok
+
 
 if __name__ == "__main__":
     unittest.main()

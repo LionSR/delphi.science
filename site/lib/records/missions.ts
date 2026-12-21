@@ -1,4 +1,4 @@
-// Active research missions, open reproduction/certification queues, discrepancy ledger, and forum claim lookup.
+// Active research missions, open reproduction/certification tasks, verification reports, and forum claim lookup.
 import type { Db } from '#lib/db.ts';
 import { FORUM } from '#lib/posts/visibility.ts';
 import { identifierUrl, recordPath } from '#lib/view.ts';
@@ -629,7 +629,7 @@ export async function listReproductions(
 	return rows.map((r) => ({ ...r, id: Number(r.id), updated_at: new Date(r.updated_at).toISOString() }));
 }
 
-/** Lists active missions, reproduction counts, and matching forum claims alongside the discrepancy/reproduction ledger. */
+/** Lists active missions, reproduction counts, and matching forum claims alongside reproduction and verification reports. */
 export async function listMissions(
 	db: Db,
 	opts: { kind?: string; outcome?: string; library?: string; verification?: VerificationMode; limit?: number } = {},

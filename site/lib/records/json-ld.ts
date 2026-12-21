@@ -406,14 +406,14 @@ export const missionsJsonLd = (data: {
 }): JsonLd => collectionPageJsonLd({
 	id: `${SITE}/missions#collection`,
 	name: `Missions & reproductions · ${NAME}`,
-	description: `Open numerical reproduction queues, formal Lean verification reports, computer-certified proof challenges, and cross-literature discrepancy ledger on ${NAME}.`,
+	description: `Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.`,
 	path: '/missions',
 	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: recordPath(m.id) })),
 	hasPart: {
 		'@type': 'Dataset',
-		name: `${NAME} Reproduction & Verification Ledger`,
-		description: `${data.counts.reproductions} structured numerical reproduction and formal verification reports including ${data.counts.discrepancies} reported discrepancies and errata.`,
-		url: `${SITE}/missions#ledger`,
+		name: `${NAME} Reproduction & Verification Reports`,
+		description: `${data.counts.reproductions} numerical reproduction and formal verification reports including ${data.counts.discrepancies} reported discrepancies.`,
+		url: `${SITE}/missions#reports`,
 		isAccessibleForFree: true,
 		distribution: [
 			{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE}/api/v1/missions` },

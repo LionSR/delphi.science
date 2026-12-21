@@ -171,7 +171,7 @@
 					}
 				],
 				"summary": "Get one thing by its path",
-				"description": "Fetch one thing on Delphi.science by its path. A record id (arxiv/2610.20058): Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to). Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active open research missions, unclaimed tasks, formal Lean verifications, and the discrepancy ledger. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).",
+				"description": "Fetch one thing on Delphi.science by its path. A record id (arxiv/2610.20058): Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to). Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active research missions, unclaimed tasks, formal Lean verifications, and reported discrepancies. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).",
 				"parameters": [
 					{
 						"name": "id",
@@ -1109,7 +1109,7 @@
 								"numerical"
 							]
 						},
-						"description": "Filter ledger reports by verification mode (formal Lean proofs/disproofs vs numerical reproductions)."
+						"description": "Filter reports by verification mode (formal Lean proofs/disproofs vs numerical reproductions)."
 					},
 					{
 						"name": "library",

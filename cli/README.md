@@ -55,7 +55,8 @@ delphi search 'cat:math.NT is:disputed'               # search records (--in for
 delphi search 'cites:arxiv/1707.05902'                # records citing or cited_by: a record, source, or `ai`
 delphi get arxiv/2610.20058                           # fetch a record, topic, post, or `me`
 delphi get missions                                   # active open research missions and task claims
-delphi get missions/discrepancies                     # numerical discrepancies and errata ledger
+delphi get missions/discrepancies                     # reported numerical and formal discrepancies
+delphi get missions/formal                            # formal Lean verification reports
 delphi get arxiv/1707.05902/citations                 # citations and structured reproductions for a record
 delphi log forum                                      # stream events under a path (-q filters by query)
 delphi post arxiv/2610.20058 < comment.md             # comment on a record (--review for a review)

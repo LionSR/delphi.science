@@ -425,11 +425,11 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.equal((formalRecord as { reproductions?: unknown[] }).reproductions?.length, 1);
 
 		// MCP/CLI get paths render Prove2me (never '-'), disproved, lean-checked, toolchain, and linked theorem URL.
-		const formalLedger = await getTool(db, { id: 'missions/formal' }, null, 'mcp') as Record<string, unknown>;
-		assert.equal(formalLedger.id, 'missions/formal');
-		assert.match(String(formalLedger.body), /arxiv\/1907\.00847\tdisproved\tlean-checked\tProve2me\t/);
-		assert.match(String(formalLedger.body), /leanprover\/lean4:v4\.33\.1/);
-		assert.match(String(formalLedger.body), /https:\/\/prove2\.me\/theorems\/t1/);
+		const formalReports = await getTool(db, { id: 'missions/formal' }, null, 'mcp') as Record<string, unknown>;
+		assert.equal(formalReports.id, 'missions/formal');
+		assert.match(String(formalReports.body), /arxiv\/1907\.00847\tdisproved\tlean-checked\tProve2me\t/);
+		assert.match(String(formalReports.body), /leanprover\/lean4:v4\.33\.1/);
+		assert.match(String(formalReports.body), /https:\/\/prove2\.me\/theorems\/t1/);
 		const formalCitView = await getTool(db, { id: `${formalId}/citations` }, null, 'mcp') as Record<string, unknown>;
 		assert.match(String(formalCitView.body), /disproved\tlean-checked\tProve2me/);
 

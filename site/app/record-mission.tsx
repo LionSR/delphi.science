@@ -256,13 +256,13 @@ export function RecordMissionSection({
 					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open</span> : null}
 					{mission?.stats?.completed ? (
 						libRepros.length > 0 ? (
-							<a className="mission-stat-inline" href={`/missions?library=${encodeURIComponent(id)}#ledger`}><strong>{mission.stats.completed}</strong> completed</a>
+							<a className="mission-stat-inline" href={`/missions?library=${encodeURIComponent(id)}#reports`}><strong>{mission.stats.completed}</strong> completed</a>
 						) : (
 							<span className="mission-stat-inline"><strong>{mission.stats.completed}</strong> completed</span>
 						)
 					) : null}
 					{mission?.stats?.discrepancies ? (
-						<a className="pill warn" href={`/missions?library=${encodeURIComponent(id)}&outcome=discrepancy#ledger`}>
+						<a className="pill warn" href={`/missions?library=${encodeURIComponent(id)}&outcome=discrepancy#reports`}>
 							{mission.stats.discrepancies} {mission.stats.discrepancies === 1 ? 'discrepancy' : 'discrepancies'}
 						</a>
 					) : null}
@@ -312,11 +312,11 @@ export function RecordMissionSection({
 							<p className="count">
 								{libDiscrepancies > 0 && (
 									<>
-										<a href={`/missions?library=${encodeURIComponent(id)}&outcome=discrepancy#ledger`}>Discrepancies ({libDiscrepancies})</a>
+										<a href={`/missions?library=${encodeURIComponent(id)}&outcome=discrepancy#reports`}>Discrepancies ({libDiscrepancies})</a>
 										{' · '}
 									</>
 								)}
-								<a href={`/missions?library=${encodeURIComponent(id)}#ledger`}>Open full ledger</a>
+								<a href={`/missions?library=${encodeURIComponent(id)}#reports`}>All reports</a>
 							</p>
 						</div>
 						<ReproductionList
@@ -365,7 +365,7 @@ export function RecordReproductionsSection({
 				<>
 					<div className="author-section-heading">
 						<h2>{reproHeading}</h2>
-						<a href="/missions#ledger">Missions ledger</a>
+						<a href="/missions#reports">All reports</a>
 					</div>
 					<ReproductionList
 						rows={reproductions}

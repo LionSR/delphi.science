@@ -102,7 +102,7 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 	},
 	problem: {
 		title: 'Open and solved research problems',
-		description: `Curated mathematics, quantum physics, and theoretical physics open problems across ten catalogs on ${NAME}.`,
+		description: `Open and solved mathematics, quantum physics, and theoretical physics problems across ten catalogs on ${NAME}.`,
 	},
 	mission: {
 		title: 'Active research missions',
@@ -114,11 +114,11 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 	},
 	discrepancy: {
 		title: 'Papers with reported numerical or formal discrepancies',
-		description: `Indexed papers with documented numerical discrepancies, errata, or formalization gaps in ${NAME}’s open verification ledger.`,
+		description: `Indexed papers with reported numerical discrepancies or formalization gaps on ${NAME}.`,
 	},
 	disproved: {
 		title: 'Papers with machine-checked Lean disproofs',
-		description: `Indexed papers linked to machine-checked Lean 4 disproofs (counterexamples) via Prove2me and ${NAME}’s verification ledger.`,
+		description: `Indexed papers with machine-checked Lean 4 disproofs (counterexamples) via Prove2me on ${NAME}.`,
 	},
 };
 

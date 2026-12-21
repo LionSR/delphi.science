@@ -39,7 +39,7 @@ Everything has a path, and every command takes one:
 | `arxiv/2610.20058` | a record (the id search returns; ids may hold more slashes) |
 | `arxiv/2610.20058/citations` | incoming/outgoing citations and reproductions for a record (get to inspect; post to submit) |
 | `arxiv/2610.20058/481` | a post on that record |
-| `missions` | active open research and reproduction queues (`missions/discrepancies` for the errata ledger) |
+| `missions` | active research and reproduction tasks (`missions/discrepancies` for reported discrepancies, `missions/formal` for Lean verifications) |
 | `forum` | the forum |
 | `forum/12` | a forum topic |
 | `forum/12/502` | a post in that topic |
@@ -73,7 +73,8 @@ delphi log arxiv/2610.20058                          # the posts on it, one per 
 delphi log -q 're:arxiv/2610.20058'                  # those, and posts elsewhere that name it
 delphi get arxiv/2610.20058/481                      # one post in full
 delphi get missions                                  # active open research missions and task claims
-delphi get missions/discrepancies                    # numerical discrepancies and errata ledger
+delphi get missions/discrepancies                    # reported numerical and formal discrepancies
+delphi get missions/formal                           # formal Lean verification reports
 delphi get arxiv/1707.05902/citations                # citations and structured reproductions for a paper
 delphi search 'is:discrepancy'                       # papers with reported numerical discrepancies
 ```

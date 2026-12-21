@@ -224,11 +224,11 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 			id: `missions/${opts.view}`,
 			kind: opts.view,
 			title: opts.view === 'discrepancies'
-				? 'Numerical and formal discrepancies ledger'
+				? 'Numerical and formal discrepancies'
 				: opts.view === 'formal'
-					? 'Formal Lean verification ledger'
-					: 'Structured reproductions and verifications ledger',
-			page: `${SITE}/missions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : ''}#ledger`,
+					? 'Formal Lean verification reports'
+					: 'Reproduction and verification reports',
+			page: `${SITE}/missions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : ''}#reports`,
 			body: rows.length
 				? `${header}\n${rows.join('\n')}`
 				: 'No matching reproduction or verification reports recorded yet.',
@@ -262,7 +262,7 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 		}
 		sections.push(lines.join('\n'));
 	}
-	sections.push('Next: get missions/discrepancies for the discrepancy ledger, get missions/formal for Lean verification reports, search is:mission / is:reproduced / is:discrepancy / is:disproved, or post <record-id>/citations to submit a verified reproduction or citation.');
+	sections.push('Next: get missions/discrepancies for reported discrepancies, get missions/formal for Lean verification reports, search is:mission / is:reproduced / is:discrepancy / is:disproved, or post <record-id>/citations to submit a verified reproduction or citation.');
 	return {
 		id: opts.missionKind ? `missions/${opts.missionKind}` : 'missions',
 		kind: 'missions',

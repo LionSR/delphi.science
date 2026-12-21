@@ -1,4 +1,4 @@
-// GET /api/v1/missions: active research missions (open reproduction & certification queues) and discrepancy ledger.
+// GET /api/v1/missions: active research missions and reproduction/verification reports.
 import { db } from '#lib/db.ts';
 import { operation } from '#lib/api/operation.ts';
 import { FORUM } from '#lib/api/cache.ts';

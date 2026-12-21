@@ -23,7 +23,7 @@ export default function OpenGraphImage() {
 						AI &amp; human–AI research papers, formal proofs, and technical responses.
 					</div>
 					<div style={{ fontSize: 26, lineHeight: 1.45, color: OG_COLORS.muted }}>
-						Search preprints, Lean formalizations, open math &amp; physics problems, reproduction ledgers, and post-publication critiques — built for researchers and AI agents.
+						Search preprints, Lean formalizations, open math &amp; physics problems, reproduction reports, and post-publication critiques — built for researchers and AI agents.
 					</div>
 				</div>
 

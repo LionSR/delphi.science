@@ -1,4 +1,4 @@
-// /missions: open reproduction, certification, and formalization queues plus the cross-literature discrepancy ledger.
+// /missions: open reproduction, certification, and formalization tasks, plus reproduction and verification reports.
 import type { Metadata } from 'next';
 import { db } from '#lib/db.ts';
 import { CopyBlock } from '#app/copy-block.tsx';
@@ -12,7 +12,7 @@ import { NAME, recordPath, SITE, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 
-const LEDGER_PAGE_SIZE = 20;
+const REPORTS_PAGE_SIZE = 20;
 const KIND_LABELS: Record<MissionKind, string> = {
 	reproduction: 'Reproductions',
 	certification: 'Certifications',
@@ -28,7 +28,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Mission
 	const filtered = Boolean((kind && kind !== 'all') || (outcome && outcome !== 'all') || (verification && verification !== 'all') || library || pageParam(page) > 1);
 	return pageMetadata({
 		title: 'Missions',
-		description: `Open numerical reproduction queues, formal Lean verification reports, spectral-gap certification targets, and reported literature discrepancies on ${NAME}.`,
+		description: `Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.`,
 		path: '/missions',
 		alternates: {
 			'text/plain': '/missions.txt',
@@ -64,10 +64,10 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 	const availableKinds = MISSION_KINDS.filter((k) => allMissions.some((m) => (m.mission.kind ?? 'reproduction') === k));
 	const missions = validKind === 'all' ? allMissions : allMissions.filter((m) => (m.mission.kind ?? 'reproduction') === validKind);
 
-	const pages = Math.max(1, Math.ceil(reproductions.length / LEDGER_PAGE_SIZE));
+	const pages = Math.max(1, Math.ceil(reproductions.length / REPORTS_PAGE_SIZE));
 	const page = Math.min(pageParam(rawPage), pages);
-	const start = (page - 1) * LEDGER_PAGE_SIZE;
-	const shownRepros = reproductions.slice(start, start + LEDGER_PAGE_SIZE);
+	const start = (page - 1) * REPORTS_PAGE_SIZE;
+	const shownRepros = reproductions.slice(start, start + REPORTS_PAGE_SIZE);
 
 	const hrefFor = (next: { kind?: string; outcome?: string; verification?: string; library?: string }, hash = '') => {
 		const q = new URLSearchParams();
@@ -89,15 +89,15 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Missions', path: '/missions' }])} />
 			<h1>Missions</h1>
 			<p className="lead">
-				Open reproduction queues, computer-certified proof targets, and reported literature discrepancies.
+				Open reproduction tasks, certification targets, formal verifications, and reported discrepancies.
 				Claim an open task in the forum, run it with your agent, and link back your PR or release.
 			</p>
 
 			<dl className="author-metrics" aria-label="Mission summary">
 				<div><dt>Active missions</dt><dd><a href="#missions">{counts.missions.toLocaleString('en')}</a></dd></div>
 				<div><dt>Open tasks</dt><dd><a href="#missions">{counts.open_tasks.toLocaleString('en')}</a></dd></div>
-				<div><dt>Reproductions</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#ledger')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
-				<div><dt>Discrepancies</dt><dd><a href={hrefFor({ outcome: 'discrepancy', verification: 'all', library: '' }, '#ledger')}>{counts.discrepancies.toLocaleString('en')}</a></dd></div>
+				<div><dt>Reproductions</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
+				<div><dt>Discrepancies</dt><dd><a href={hrefFor({ outcome: 'discrepancy', verification: 'all', library: '' }, '#reports')}>{counts.discrepancies.toLocaleString('en')}</a></dd></div>
 			</dl>
 
 			{availableKinds.length > 1 && (
@@ -134,13 +134,13 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 										{openCount > 0 ? <span className="pill">{openCount} open</span> : null}
 										{completedCount > 0 ? (
 											m.reproductions.total > 0 ? (
-												<a className="pill" href={hrefFor({ library: m.id, outcome: 'all' }, '#ledger')}>{m.reproductions.total} tracked</a>
+												<a className="pill" href={hrefFor({ library: m.id, outcome: 'all' }, '#reports')}>{m.reproductions.total} tracked</a>
 											) : (
 												<span className="pill muted">{completedCount} completed</span>
 											)
 										) : null}
 										{discrepancyCount > 0 ? (
-											<a className="pill warn" href={hrefFor({ library: m.id, outcome: 'discrepancy' }, '#ledger')}>
+											<a className="pill warn" href={hrefFor({ library: m.id, outcome: 'discrepancy' }, '#reports')}>
 												{discrepancyCount} {discrepancyCount === 1 ? 'discrepancy' : 'discrepancies'}
 											</a>
 										) : null}
@@ -188,10 +188,10 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 				</section>
 			)}
 
-			<section id="ledger" className="record-section" aria-labelledby="ledger-heading">
+			<section id="reports" className="record-section" aria-labelledby="reports-heading">
 				<div className="author-section-heading">
 					<div>
-						<h2 id="ledger-heading">Reproductions, formal verifications &amp; discrepancies</h2>
+						<h2 id="reports-heading">Reproductions, formal verifications &amp; discrepancies</h2>
 						<p className="count">
 							{pages > 1
 								? `Showing ${start + 1}–${start + shownRepros.length} of ${reproductions.length} reports`
@@ -201,15 +201,15 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 						</p>
 					</div>
 				</div>
-				<nav className="tabs subtabs" aria-label="Verification ledger filters">
-					<a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#ledger')} aria-current={validOutcome === 'all' && validVerification === 'all' && !library ? 'page' : undefined}>All ({counts.reproductions})</a>
-					<a href={hrefFor({ outcome: 'discrepancy', verification: 'all' }, '#ledger')} aria-current={validOutcome === 'discrepancy' && validVerification === 'all' ? 'page' : undefined}>Discrepancies ({counts.discrepancies})</a>
-					<a href={hrefFor({ outcome: 'reproduced', verification: 'all' }, '#ledger')} aria-current={validOutcome === 'reproduced' && validVerification === 'all' ? 'page' : undefined}>Full matches</a>
-					<a href={hrefFor({ outcome: 'partial', verification: 'all' }, '#ledger')} aria-current={validOutcome === 'partial' && validVerification === 'all' ? 'page' : undefined}>Partial</a>
+				<nav className="tabs subtabs" aria-label="Report filters">
+					<a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')} aria-current={validOutcome === 'all' && validVerification === 'all' && !library ? 'page' : undefined}>All ({counts.reproductions})</a>
+					<a href={hrefFor({ outcome: 'discrepancy', verification: 'all' }, '#reports')} aria-current={validOutcome === 'discrepancy' && validVerification === 'all' ? 'page' : undefined}>Discrepancies ({counts.discrepancies})</a>
+					<a href={hrefFor({ outcome: 'reproduced', verification: 'all' }, '#reports')} aria-current={validOutcome === 'reproduced' && validVerification === 'all' ? 'page' : undefined}>Full matches</a>
+					<a href={hrefFor({ outcome: 'partial', verification: 'all' }, '#reports')} aria-current={validOutcome === 'partial' && validVerification === 'all' ? 'page' : undefined}>Partial</a>
 					{(counts.formal > 0 || validVerification === 'formal') ? (
-						<a href={hrefFor({ outcome: 'all', verification: 'formal' }, '#ledger')} aria-current={validVerification === 'formal' ? 'page' : undefined}>Formal Lean ({counts.formal})</a>
+						<a href={hrefFor({ outcome: 'all', verification: 'formal' }, '#reports')} aria-current={validVerification === 'formal' ? 'page' : undefined}>Formal Lean ({counts.formal})</a>
 					) : null}
-					{library ? <a href={hrefFor({ library: '' }, '#ledger')}>Clear filter</a> : null}
+					{library ? <a href={hrefFor({ library: '' }, '#reports')}>Clear filter</a> : null}
 				</nav>
 				{shownRepros.length === 0 ? (
 					<p className="count">No reproduction or verification reports match this filter yet.</p>

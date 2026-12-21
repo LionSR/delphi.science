@@ -106,7 +106,7 @@ export function problemsJsonLd(data: ProblemsHubData) {
 		id: `${SITE}/problems#collection`,
 		additionalType: 'https://schema.org/DataCatalog',
 		name: `Open math and physics problems · ${NAME}`,
-		description: `Curated open and solved problems across ${data.catalogs.length || 10} mathematics, quantum physics, and Lean formalization catalogs on ${NAME}.`,
+		description: `Open and solved problems across ${data.catalogs.length || 10} mathematics, quantum physics, and Lean formalization catalogs on ${NAME}.`,
 		path: '/problems',
 		items: [...unique.values()].map((r) => ({ name: r.title, path: recordPath(r.id) })),
 	});

@@ -137,15 +137,15 @@ export function missionsMarkdown(data: MissionsPayload): string {
 	const countParts = [
 		`Active missions: ${counts.missions}`,
 		`Open tasks: ${counts.open_tasks}`,
-		`Structured reproductions: ${counts.reproductions}`,
-		`Discrepancies / errata: ${counts.discrepancies}`,
+		`Reproductions: ${counts.reproductions}`,
+		`Discrepancies: ${counts.discrepancies}`,
 		...(counts.formal > 0 ? [`Formal Lean verifications: ${counts.formal}`] : []),
 		...(counts.disproved > 0 ? [`Formal disproofs: ${counts.disproved}`] : []),
 	];
 
 	return `# Missions & reproductions — ${NAME}
 
-> Open numerical reproduction queues, formal Lean verification reports, computer-certified proof challenges, and cross-literature discrepancy reports on ${NAME}.
+> Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.
 
 ${countParts.join(' | ')}
 Web view: ${SITE}/missions | JSON API: ${SITE}/api/v1/missions | Agent guide: ${SITE}/llms.txt

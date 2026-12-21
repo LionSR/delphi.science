@@ -100,7 +100,7 @@ const core = {
 				parameters: [
 					{ name: 'kind', in: 'query', schema: { type: 'string', enum: ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] }, description: 'Filter missions by kind.' },
 					{ name: 'outcome', in: 'query', schema: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] }, description: 'Filter reproduction and verification reports by outcome (e.g. discrepancy, reproduced, partial).' },
-					{ name: 'verification', in: 'query', schema: { type: 'string', enum: ['formal', 'numerical'] }, description: 'Filter ledger reports by verification mode (formal Lean proofs/disproofs vs numerical reproductions).' },
+					{ name: 'verification', in: 'query', schema: { type: 'string', enum: ['formal', 'numerical'] }, description: 'Filter reports by verification mode (formal Lean proofs/disproofs vs numerical reproductions).' },
 					{ name: 'library', in: 'query', schema: { type: 'string' }, description: 'Filter reproductions to a specific library record ID or external verification platform slug (e.g. prove2me).' },
 					{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, description: 'Maximum reproduction rows returned.' },
 				],
@@ -833,7 +833,7 @@ const verbPaths = {
 		get: {
 			operationId: 'get', security: [{}, ...signedIn],
 			summary: 'Get one thing by its path',
-			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active open research missions, unclaimed tasks, formal Lean verifications, and the discrepancy ledger. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
+			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active research missions, unclaimed tasks, formal Lean verifications, and reported discrepancies. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
 			parameters: [pathId('What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, forum/<n>, a post path, or me).')],
 			responses: { 200: json('The record, citations, missions, topic, post or account', 'PathItem'), 400: err, 401: err, 404: err },
 		},

@@ -23,15 +23,15 @@ export const MCP_RESOURCES = [
 	{
 		name: 'missions',
 		uri: 'delphi://missions',
-		title: 'Missions and reproduction ledger',
-		description: 'Active open reproduction, certification, and formalization queues alongside numerical discrepancies.',
+		title: 'Missions and reproduction reports',
+		description: 'Open reproduction, certification, and formalization tasks alongside reported discrepancies and Lean verifications.',
 		mimeType: 'text/markdown',
 	},
 	{
 		name: 'problems',
 		uri: 'delphi://problems',
 		title: 'Open math and physics problems',
-		description: 'Curated open and solved conjectures across mathematics, quantum physics, and Lean formalization catalogs.',
+		description: 'Open and solved conjectures across mathematics, quantum physics, and Lean formalization catalogs.',
 		mimeType: 'text/markdown',
 	},
 ] as const;
@@ -46,7 +46,7 @@ export const MCP_PROMPTS = [
 	{
 		name: 'check-paper-reception',
 		title: 'Check post-publication reception of a paper',
-		description: 'Audit a paper or preprint on Delphi for expert responses, withdrawals, Lean formalizations, and reproduction/discrepancy reports.',
+		description: 'Check a paper or preprint on Delphi for expert responses, withdrawals, Lean formalizations, and reproduction or discrepancy reports.',
 		arguments: [{ name: 'query', description: 'Paper title, arXiv ID, Delphi record ID, or topic keywords.', required: true }],
 	},
 	{

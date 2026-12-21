@@ -218,12 +218,14 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 				</section>
 			)}
 
-			{totals.papers === 0 ? (
+			{totals.papers === 0 && disclosure.checked === 0 && (
 				<div className="author-empty">
 					<h2>No matching records</h2>
 					<p>Clear the source or field filter above to see all records.</p>
 				</div>
-			) : (
+			)}
+
+			{totals.papers > 0 && (
 				<>
 					{/* 1. AI Lab Bar Chart */}
 					<section className="record-section" aria-labelledby="lab-adoption-heading">
@@ -619,46 +621,46 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 							</ol>
 						</section>
 					)}
-
-					{/* 8. Recent Explicit "No AI Used" Declarations */}
-					{disclosure.recentExplicitNone.length > 0 && (
-						<section className="record-section" aria-labelledby="recent-no-ai-heading">
-							<div className="author-section-heading">
-								<div>
-									<h2 id="recent-no-ai-heading">Recent explicit “no AI” declarations</h2>
-									<p className="count">
-										Papers whose authors explicitly state in the manuscript that no generative AI or LLM tools were used.
-									</p>
-								</div>
-								<p className="count"><a href={searchHref('is:no-ai-declared')}>Browse all {fmt(disclosure.explicitNone)}</a></p>
-							</div>
-							<ol className="ack-feed">
-								{disclosure.recentExplicitNone.map((item) => {
-									const tag = source(item.source);
-									return (
-										<li key={item.id} className="ack-feed-item">
-											<a className="title" href={recordPath(item.id)}>{tex(item.title)}</a>
-											<p className="authors">
-												{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
-												<ModelLogoBadges record={{ ai_disclosure: 'explicit_none', ai_acknowledgement: item.ack }} />
-											</p>
-											<p className="meta">
-												<a className="tag" href={tag.href}>{tag.name}</a>
-												{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
-												{item.subject ? <code>{item.subject}</code> : null}
-											</p>
-											{item.ack.quote && (
-												<blockquote className="ai-ack-quote">
-													<p>“{item.ack.quote}”</p>
-												</blockquote>
-											)}
-										</li>
-									);
-								})}
-							</ol>
-						</section>
-					)}
 				</>
+			)}
+
+			{/* 8. Recent Explicit "No AI Used" Declarations (rendered independently of positive-model counts) */}
+			{disclosure.recentExplicitNone.length > 0 && (
+				<section className="record-section" aria-labelledby="recent-no-ai-heading">
+					<div className="author-section-heading">
+						<div>
+							<h2 id="recent-no-ai-heading">Recent explicit “no AI” declarations</h2>
+							<p className="count">
+								Papers whose authors explicitly state in the manuscript that no generative AI or LLM tools were used.
+							</p>
+						</div>
+						<p className="count"><a href={searchHref('is:no-ai-declared')}>Browse all {fmt(disclosure.explicitNone)}</a></p>
+					</div>
+					<ol className="ack-feed">
+						{disclosure.recentExplicitNone.map((item) => {
+							const tag = source(item.source);
+							return (
+								<li key={item.id} className="ack-feed-item">
+									<a className="title" href={recordPath(item.id)}>{tex(item.title)}</a>
+									<p className="authors">
+										{item.authors.length > 0 && <span className="authors-names">{item.authors.join(', ')}</span>}
+										<ModelLogoBadges record={{ ai_disclosure: 'explicit_none', ai_acknowledgement: item.ack }} />
+									</p>
+									<p className="meta">
+										<a className="tag" href={tag.href}>{tag.name}</a>
+										{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
+										{item.subject ? <code>{item.subject}</code> : null}
+									</p>
+									{item.ack.quote && (
+										<blockquote className="ai-ack-quote">
+											<p>“{item.ack.quote}”</p>
+										</blockquote>
+									)}
+								</li>
+							);
+						})}
+					</ol>
+				</section>
 			)}
 
 			<p className="count author-method">

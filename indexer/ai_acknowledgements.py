@@ -354,6 +354,25 @@ MANUSCRIPT_PREP_RE = re.compile(
     r"the\s+authors?\s+(?:declare|confirm|state|certify)\s+that)\b",
     re.I,
 )
+NARROW_TASK_ONLY_RE = re.compile(
+    r"\b(?:to|for|in)\s+(?:construct(?:ing)?|build(?:ing)?|collect(?:ing)?|generat(?:e|ing)|creat(?:e|ing)|"
+    r"label(?:l?ing)?|annotat(?:e|ing)|clean(?:ing)?|reformat(?:ting)?|synthesiz(?:e|ing)|draw(?:ing)?|"
+    r"plot(?:ting)?|mak(?:e|ing)|render(?:ing)?|train(?:ing)?|compil(?:e|ing)|curat(?:e|ing)|translat(?:e|ing))\s+"
+    r"(?:the\s+|our\s+|any\s+|synthetic\s+)?(?:datasets?|data|figures?|plots?|images?|diagrams?|tables?|"
+    r"benchmarks?|illustrations?|schematics?|simulations?|references?|bibliography|appendi(?:x|ces))\b",
+    re.I,
+)
+WHOLE_WORK_NEGATION_SCOPE_RE = re.compile(
+    r"\b(?:at\s+any\s+(?:stage|point)|in\s+(?:preparing|writing|drafting|authoring|the\s+writing|the\s+research|"
+    r"the\s+conception|the\s+preparation)\s+of\s+(?:this|the)|"
+    r"write\s+the\s+(?:manuscript|paper|article|note|text)|writing\s+(?:of\s+)?this\s+(?:paper|manuscript|note|article|work)|"
+    r"in\s+this\s+(?:work|paper|manuscript|article|note)|for\s+this\s+(?:paper|manuscript|work|article|note)|"
+    r"of\s+this\s+(?:paper|manuscript|work|article|note)|"
+    r"developing\s+the\s+mathematical\s+ideas|any\s+discussion,?\s+calculation|"
+    r"without\s+(?:the\s+)?(?:use|assistance|help|aid)\s+of\s+(?:any\s+)?(?:generative\s+)?(?:ai|artificial\s+intelligence|llms?)|"
+    r"ai\s+was\s+not\s+used\.?)\b",
+    re.I,
+)
 GENERIC_AI_TERM_RE = re.compile(
     r"\b(?:generative\s+ai|ai\s+(?:tools?|models?|assistants?|systems?|assistance|help|technologies?)|"
     r"artificial\s+intelligence(?:\s+(?:tools?|models?|assistants?|systems?|assistance|technologies?))?|"
@@ -924,14 +943,23 @@ def extract_disclosure_from_sections(
             # Reject partial-scope negations like "Most results were obtained without AI" or "After ... generated, humans wrote without AI"
             if re.search(r"\b(?:most\s+(?:of\s+the\s+)?(?:results|proofs|sections)|after\s+[^.;]{0,80}\b(?:generated|produced|solved|proved))\b", para, re.I):
                 continue
-            neg_sents = [sent for sent in _split_sentences(para) if NEGATION_SENTENCE_RE.search(sent) and not SCOPED_EXCEPTION_RE.search(sent)]
+            neg_sents = [
+                sent for sent in _split_sentences(para)
+                if NEGATION_SENTENCE_RE.search(sent)
+                and not SCOPED_EXCEPTION_RE.search(sent)
+                and not (NARROW_TASK_ONLY_RE.search(sent) and not WHOLE_WORK_NEGATION_SCOPE_RE.search(sent))
+            ]
             if not neg_sents:
                 continue
             if tier == 3 and not any(MANUSCRIPT_PREP_RE.search(s) for s in neg_sents):
                 continue
             quote = _best_quote_by_predicate(
                 para,
-                lambda sent: bool(NEGATION_SENTENCE_RE.search(sent) and (tier < 3 or MANUSCRIPT_PREP_RE.search(sent))),
+                lambda sent: bool(
+                    NEGATION_SENTENCE_RE.search(sent)
+                    and not (NARROW_TASK_ONLY_RE.search(sent) and not WHOLE_WORK_NEGATION_SCOPE_RE.search(sent))
+                    and (tier < 3 or MANUSCRIPT_PREP_RE.search(sent))
+                ),
             )
             return {
                 "ai_disclosure": "explicit_none",
@@ -1505,12 +1533,13 @@ def extract_for_non_arxiv_record(
                 if pcached.exists():
                     praw = pcached.read_bytes()
                     if praw != b"__404__":
-                        inspected_pdf = True
                         pdf_hit = _extract_pdf_ack(praw)
-                        if pdf_hit and pdf_hit["ai_disclosure"] in ("declared", "explicit_none"):
-                            hit = pdf_hit
-                            src_kind = "pdf"
-                            break
+                        if pdf_hit is not None:
+                            inspected_pdf = True
+                            if pdf_hit["ai_disclosure"] in ("declared", "explicit_none"):
+                                hit = pdf_hit
+                                src_kind = "pdf"
+                                break
         if not hit:
             return None
         if hit["ai_disclosure"] == "none_found":
@@ -2423,6 +2452,26 @@ def cmd_resync_cached(args: argparse.Namespace) -> int:
     return 0
 
 
+def _filter_candidates_by_date(
+    candidates: Iterable[str],
+    pub_by_aid: dict[str, str],
+    *,
+    since: str = "",
+    until: str = "",
+) -> list[str]:
+    """Filters candidate arXiv IDs to [since, until) based on known published dates."""
+    out: list[str] = []
+    for aid in candidates:
+        pub = pub_by_aid.get(aid, "")
+        if pub:
+            if since and pub < since:
+                continue
+            if until and pub >= until:
+                continue
+        out.append(aid)
+    return out
+
+
 def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
     c = store.conn()
     since = args.since
@@ -2432,15 +2481,17 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
     has_discl = store.has_column(c, "records", "ai_disclosure")
     sel_discl = "ai_disclosure" if has_discl else "''"
     rows = c.execute(
-        f"SELECT id, subject, ai_model_ids, {sel_discl} FROM open_index.records WHERE source = 'arxiv' AND NOT gone"
+        f"SELECT id, subject, published, ai_model_ids, {sel_discl} FROM open_index.records WHERE source = 'arxiv' AND NOT gone"
     ).fetchall()
     subj_by_aid: dict[str, str] = {}
+    pub_by_aid: dict[str, str] = {}
     already_checked: set[str] = set()
-    for rid, subj, cur_mids, cur_discl in rows:
+    for rid, subj, pub, cur_mids, cur_discl in rows:
         if "/" not in rid:
             continue
         aid = rid.split("/", 1)[1]
         subj_by_aid[aid] = subj or ""
+        pub_by_aid[aid] = pub.isoformat()[:10] if hasattr(pub, "isoformat") else str(pub or "")[:10]
         if cur_mids or cur_discl:
             already_checked.add(aid)
     indexed_ids = set(subj_by_aid)
@@ -2490,7 +2541,12 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
                 if cached_aids:
                     print(f"  Cached arXiv citation HTML candidates: {cached_aids}", flush=True)
 
-    cand_list = sorted(candidates.keys(), reverse=True)
+    cand_keys = (
+        list(candidates.keys())
+        if args.arxiv
+        else _filter_candidates_by_date(candidates.keys(), pub_by_aid, since=since, until=args.until)
+    )
+    cand_list = sorted(cand_keys, reverse=True)
     if args.skip_existing and not args.refresh:
         cand_list = [aid for aid in cand_list if aid not in already_checked]
     if args.limit:

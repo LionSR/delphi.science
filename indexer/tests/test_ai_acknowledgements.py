@@ -461,6 +461,103 @@ class TestThreeStateAiDisclosure(unittest.TestCase):
         for i in range(len(wins) - 1):
             self.assertEqual(wins[i][1], wins[i + 1][0])
 
+    def test_rejects_narrow_task_scoped_negations_as_explicit_none(self) -> None:
+        # Methods section negating only dataset construction
+        methods_page = """
+        <html><body>
+        <h2>2 Methods</h2>
+        <p>We did not use AI to construct the dataset for this study.</p>
+        </body></html>
+        """
+        r1 = AA.extract_disclosure_from_sections(AA.html_to_sections(methods_page))
+        self.assertIsNotNone(r1)
+        assert r1 is not None
+        self.assertEqual(r1["ai_disclosure"], "none_found")
+
+        # AI disclosure section negating only figure generation
+        fig_page = """
+        <html><body>
+        <h2>AI Disclosure</h2>
+        <p>No AI tools were used to generate the figures.</p>
+        </body></html>
+        """
+        r2 = AA.extract_disclosure_from_sections(AA.html_to_sections(fig_page))
+        self.assertIsNotNone(r2)
+        assert r2 is not None
+        self.assertEqual(r2["ai_disclosure"], "none_found")
+
+        # Whole-manuscript denial that also mentions figures remains explicit_none
+        whole_page = """
+        <html><body>
+        <h2>AI Disclosure</h2>
+        <p>The author declares that no generative AI or AI-assisted technologies were used to write the manuscript or to generate figures or analytical results.</p>
+        </body></html>
+        """
+        r3 = AA.extract_disclosure_from_sections(AA.html_to_sections(whole_page))
+        self.assertIsNotNone(r3)
+        assert r3 is not None
+        self.assertEqual(r3["ai_disclosure"], "explicit_none")
+
+    def test_zenodo_unreadable_pdf_stays_unchecked_not_none_found(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_root = Path(tmp)
+            zdir = cache_root / "zenodo"
+            pdir = cache_root / "pdf"
+            zdir.mkdir(parents=True)
+            pdir.mkdir(parents=True)
+            zurl = "https://zenodo.org/api/records/1234567"
+            purl = "https://zenodo.org/api/records/1234567/files/paper.pdf/content"
+            (zdir / hashlib.sha256(zurl.encode()).hexdigest()[:24]).write_text(
+                '{"metadata":{"description":"A paper on quantum groups."},"files":[{"key":"paper.pdf","links":{"self":"' + purl + '"}}]}',
+                encoding="utf-8",
+            )
+            (pdir / hashlib.sha256(purl.encode()).hexdigest()[:24]).write_bytes(b"not a valid pdf")
+            rec = {"id": "zenodo/1234567", "source": "zenodo", "url": "https://zenodo.org/records/1234567", "summary": "A paper on quantum groups."}
+            with mock.patch.object(AA.CC, "CACHE", cache_root), mock.patch.object(AA, "_CACHE_OVERRIDE", None):
+                res = AA.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=False)
+            self.assertIsNone(res)
+
+    def test_filter_candidates_by_date_applies_since_and_until(self) -> None:
+        pub = {"2601.00001": "2026-01-15", "2607.00002": "2026-07-31", "2608.00003": "2026-08-01", "2612.00004": "2026-12-10"}
+        kept = AA._filter_candidates_by_date(pub.keys(), pub, since="2026-01-01", until="2026-08-01")
+        self.assertEqual(sorted(kept), ["2601.00001", "2607.00002"])
+
+    def test_merge_paper_duplicates_replaces_negative_ack_when_upgraded_to_declared(self) -> None:
+        import index as IDX
+
+        canonical = {
+            "id": "arxiv/2612.10001",
+            "source": "arxiv",
+            "title": "Sample Theorem",
+            "ai_disclosure": "explicit_none",
+            "ai_acknowledgement": {"source": "arxiv_html", "quote": "No AI was used."},
+        }
+        dup = {
+            "id": "hexagon/2612.10001",
+            "source": "hexagon",
+            "title": "Sample Theorem",
+            "ai_disclosure": "declared",
+            "ai_providers": ["openai"],
+            "ai_model_ids": ["chatgpt"],
+            "ai_models": ["ChatGPT"],
+            "ai_acknowledgement": {"source": "hexagon_provenance", "quote": "We used ChatGPT for lemmas."},
+        }
+        merged = IDX.merge_paper_duplicates(canonical, [dup])
+        self.assertEqual(merged["ai_disclosure"], "declared")
+        self.assertEqual(merged["ai_providers"], ["openai"])
+        self.assertEqual(merged["ai_acknowledgement"]["quote"], "We used ChatGPT for lemmas.")
+
+        # And if the declared duplicate has no ack, drop the stale negative ack rather than keeping a contradiction
+        dup_no_ack = {k: v for k, v in dup.items() if k != "ai_acknowledgement"}
+        merged2 = IDX.merge_paper_duplicates(canonical, [dup_no_ack])
+        self.assertEqual(merged2["ai_disclosure"], "declared")
+        self.assertNotIn("ai_acknowledgement", merged2)
+
+        # Same check for merge_palomar_into_github
+        merged_gh = IDX.merge_palomar_into_github(canonical, [dup])
+        self.assertEqual(merged_gh["ai_disclosure"], "declared")
+        self.assertEqual(merged_gh["ai_acknowledgement"]["quote"], "We used ChatGPT for lemmas.")
+
     def test_body_non_manuscript_negation_does_not_false_positive_explicit_none(self) -> None:
         page = """
         <html><body>

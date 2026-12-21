@@ -7,11 +7,11 @@ import {
 	TEXRA_USE_RE,
 	type AiAcknowledgement,
 } from './ai-models-catalog.ts';
+import { FILTER_COUNTS } from './filter-counts.ts';
 import { versionUsage, type VersionUsage } from './model-usage.ts';
 import { impactCte, impactSources, modelImpact, type Credit, type ModelImpact } from './model-impact.ts';
 
-export const TEXRA_DISCLOSURE = `(cardinality(r.ai_providers) > 0 AND
-	coalesce(r.record->'ai_acknowledgement'->>'quote','') ~* '${TEXRA_USE_RE.source}')`;
+export const TEXRA_DISCLOSURE = `(cardinality(r.ai_providers) > 0 AND strpos(lower(r.quote), 'texra') > 0 AND r.quote ~* '${TEXRA_USE_RE.source}')`;
 
 export type ProviderCount = { provider: string; n: number; months: Record<string, number> };
 export type TopModelCount = {
@@ -161,9 +161,13 @@ export async function providerCounts(db: Db): Promise<ProviderCount[]> {
 			SELECT provider, sum(n)::int AS n,
 			       coalesce(jsonb_object_agg(month, n) FILTER (WHERE month IS NOT NULL), '{}') AS months
 			FROM (
-				SELECT p AS provider, to_char(r.published, 'YYYY-MM') AS month, count(*)::int AS n
-				FROM open_index.records r, unnest(r.ai_providers) AS p
-				WHERE NOT r.gone AND cardinality(r.ai_providers) > 0
+				SELECT p AS provider, month, sum(uses)::int AS n
+				FROM (
+					SELECT ai_providers, to_char(published, 'YYYY-MM') AS month, count(*) AS uses
+					FROM open_index.record_ai_usage
+					WHERE NOT gone AND cardinality(ai_providers) > 0
+					GROUP BY 1, 2
+				) AS groups, unnest(groups.ai_providers) AS p
 				GROUP BY 1, 2
 			) AS by_month
 			GROUP BY provider
@@ -190,8 +194,8 @@ export async function topModelCounts(db: Db, limit = 10): Promise<TopModelCount[
 				`
 			SELECT m.model_id, m.label, m.provider, m.version, m.kind, count(*)::int AS n
 			FROM open_index.record_ai_models m
-			JOIN open_index.records r ON r.id = m.record_id
-			WHERE NOT r.gone AND m.version <> '' AND m.kind = 'model'
+			WHERE m.version <> '' AND m.kind = 'model'
+			  AND m.record_id NOT IN (SELECT id FROM open_index.records WHERE gone)
 			GROUP BY m.model_id, m.label, m.provider, m.version, m.kind
 			ORDER BY n DESC, m.model_id ASC
 			LIMIT $1
@@ -395,8 +399,8 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 			db
 				.query<{ source: string; n: number }>(
 					`
-				SELECT source, count(*) FILTER (WHERE $1 = '' OR division = $1)::int AS n
-				FROM open_index.records
+				SELECT source, coalesce(sum(n) FILTER (WHERE $1 = '' OR division = $1), 0)::int AS n
+				FROM ${FILTER_COUNTS} r
 				WHERE NOT gone AND cardinality(ai_providers) > 0
 				GROUP BY source ORDER BY n DESC, source
 			`,
@@ -406,8 +410,8 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 			db
 				.query<{ division: string; n: number }>(
 					`
-				SELECT division, count(*) FILTER (WHERE $1 = '' OR source = $1)::int AS n
-				FROM open_index.records
+				SELECT division, coalesce(sum(n) FILTER (WHERE $1 = '' OR source = $1), 0)::int AS n
+				FROM ${FILTER_COUNTS} r
 				WHERE NOT gone AND cardinality(ai_providers) > 0 AND division <> ''
 				GROUP BY division ORDER BY n DESC, division
 			`,
@@ -431,8 +435,8 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 					r.source, r.published, r.division, r.subject, r.formalized, r.ai_providers,
 					coalesce(m.versions, '{}') AS versions, coalesce(m.unversioned, '{}') AS unversioned,
 					coalesce(m.tools, '{}') AS tools, ${TEXRA_DISCLOSURE} AS texra,
-					(coalesce(r.record->'ai_acknowledgement'->>'quote', '') <> '') AS has_quote
-				FROM open_index.records r
+					(r.quote <> '') AS has_quote
+				FROM open_index.record_ai_usage r
 				LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
 				LEFT JOIN impact i ON i.cited_work_id = coalesce(wr.work_id, r.id)
 				LEFT JOIN models m ON m.record_id = r.id
@@ -479,8 +483,8 @@ export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): 
 						WHEN r.ai_disclosure = 'declared' OR cardinality(r.ai_providers) > 0 THEN 'declared'
 						ELSE r.ai_disclosure
 					END AS state,
-					count(*)::int AS n
-				FROM open_index.records r
+					sum(n)::int AS n
+				FROM ${FILTER_COUNTS} r
 				WHERE ${scopeWhere} AND (r.ai_disclosure <> '' OR cardinality(r.ai_providers) > 0)
 				GROUP BY 1
 			`,

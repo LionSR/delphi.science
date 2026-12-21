@@ -8,6 +8,7 @@ import { READABLE } from '#lib/posts/visibility.ts';
 import { idPath, truncate } from '#lib/view.ts';
 import { AI_RESEARCH_SOURCE_LIST, recordCitationFields } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
+import { FILTER_COUNTS, groupedCount } from './filter-counts.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
 
@@ -318,10 +319,17 @@ export class Compiler {
 			const resolved = resolveModelQuery(v);
 			if (resolved.kind === 'provider') return `r.ai_providers @> ARRAY[${this.p(resolved.id)}]::text[]`;
 			if (resolved.kind === 'model' && resolved.id === 'texra')
-				return `(r.ai_model_ids @> ARRAY[${this.p(resolved.id)}]::text[] OR ${TEXRA_DISCLOSURE})`;
+				return `(r.ai_model_ids @> ARRAY[${this.p(resolved.id)}]::text[] OR r.id = ANY(ARRAY(
+					SELECT r.id FROM open_index.record_ai_usage r WHERE ${TEXRA_DISCLOSURE}
+				)))`;
 			if (resolved.kind === 'model' || resolved.kind === 'family') return `r.ai_model_ids @> ARRAY[${this.p(resolved.id)}]::text[]`;
-			const like = `%${resolved.raw.toLowerCase()}%`;
-			return `(EXISTS (SELECT 1 FROM unnest(r.ai_model_ids) mid WHERE mid LIKE ${this.p(like)}) OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(r.record->'ai_models', '[]'::jsonb)) m WHERE lower(m) LIKE ${this.p(like)}))`;
+			const like = this.p(`%${resolved.raw.toLowerCase()}%`);
+			// Resolve a non-catalog name once, including original labels without a normalized ID.
+			return `r.id = ANY(ARRAY(
+				SELECT u.id FROM open_index.record_ai_usage u
+				WHERE EXISTS (SELECT 1 FROM unnest(u.ai_model_ids) mid WHERE mid LIKE ${like})
+				   OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(u.raw_models) m WHERE lower(m) LIKE ${like})
+			))`;
 		}
 		if (f === 'is') {
 			const low = v.toLowerCase();
@@ -408,19 +416,6 @@ export function compile(q: string, allowProblems = false) {
 		grouped: supportsFilterCounts(tree),
 		documents: c.ranks.length > 0 && supportsSearchDocuments(tree),
 	};
-}
-
-const FILTER_COUNTS = '(SELECT (facets).*, n FROM open_index.record_filter_counts)';
-
-// Work membership can change independently of the records. Subtract the matching
-// secondary representations from the same snapshot, only in the collapsed view.
-function groupedCount(where: string, collapse: boolean) {
-	const secondary = collapse
-		? `- (SELECT count(*) FROM open_index.work_records w
-		       JOIN open_index.records r ON r.id = w.record_id
-		       WHERE w.work_id <> w.record_id AND (${where}))`
-		: '';
-	return `SELECT (coalesce(sum(r.n), 0) ${secondary})::int AS n FROM ${FILTER_COUNTS} r WHERE ${where}`;
 }
 
 // ---- Running ----

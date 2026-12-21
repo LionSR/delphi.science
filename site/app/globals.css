@@ -377,7 +377,8 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 .repro-head .title a { color: var(--ink); text-decoration: none; }
 .repro-head .title a:hover { color: var(--accent); text-decoration: underline; }
 .repro-scope { font-size: var(--small); color: var(--muted); }
-.repro-badges { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.3rem; flex: none; }
+.repro-badges { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 0.3rem 0.45rem; flex: none; }
+.repro-verification { color: var(--subtle); font-size: 0.75rem; }
 .repro-findings { list-style: none; margin: 0.45rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.28rem; font-size: var(--small); max-width: 68ch; }
 .repro-findings li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.28rem 0.4rem; line-height: 1.45; }
 .repro-findings li a { color: var(--ink); text-decoration: none; }
@@ -391,6 +392,10 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 .repro-compute { margin: 0.25rem 0 0; font-size: 0.78rem; color: var(--subtle); max-width: 68ch; }
 
 /* Missions */
+.missions-page .author-metrics { gap: 0.75rem 1rem; margin: 1rem 0 1.75rem; padding: 0.75rem 0; border-block: 1px solid var(--rule); }
+.missions-page .author-metrics > div { padding: 0; border: 0; background: none; }
+.missions-page .author-metrics dt { font-size: 0.76rem; }
+.missions-page .author-metrics dd { font-size: 1.35rem; font-weight: 600; }
 .missions-index { margin-top: 1.5rem; }
 .missions-index .author-section-heading h2, .missions-index .author-section-heading > .count { margin: 0; }
 .missions-list { display: flex; flex-direction: column; gap: 1rem; margin-top: 0.85rem; }
@@ -400,7 +405,11 @@ ol.feed .unread-line { padding: 0.35rem 0; text-align: center; font-size: var(--
 .mission-card-title h3 { margin: 0.12rem 0 0; font-size: 1.15rem; line-height: 1.3; }
 .mission-card-title h3 a { color: var(--ink); text-decoration: none; }
 .mission-card-title h3 a:hover { color: var(--accent); text-decoration: underline; }
-.mission-card-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; font-variant-numeric: tabular-nums; }
+.mission-card-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.9rem; color: var(--muted); font-size: var(--small); font-variant-numeric: tabular-nums; }
+.mission-card-stats strong { color: var(--ink); font-weight: 600; }
+.mission-card-stats a { color: inherit; text-decoration: none; }
+.mission-card-stats a:hover { text-decoration: underline; }
+.mission-card-stats .is-warn, .mission-card-stats .is-warn strong { color: var(--warn); }
 .mission-summary { margin: 0.55rem 0 0; max-width: 66ch; font-size: 0.94rem; color: var(--muted); line-height: 1.5; }
 .mission-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 1rem; margin-top: 0.85rem; font-size: var(--small); }
 .mission-primary-link { display: inline-flex; align-items: center; min-height: 1.5rem; box-sizing: border-box; padding: 0.24rem 0.72rem; border: 1px solid var(--rule); border-radius: var(--round); background: var(--surface); color: var(--ink); font-weight: 500; text-decoration: none; transition: border-color var(--motion), background-color var(--motion), color var(--motion); }

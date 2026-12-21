@@ -180,11 +180,13 @@ export function ReproductionList({
 	renderTitle,
 	renderSource,
 	showMode = false,
+	compact = false,
 }: {
 	rows: ReproductionReport[];
 	renderTitle: (rep: ReproductionReport) => ReactNode;
 	renderSource?: (rep: ReproductionReport) => ReactNode;
 	showMode?: boolean;
+	compact?: boolean;
 }) {
 	return (
 		<ol className="repro-list">
@@ -204,6 +206,15 @@ export function ReproductionList({
 					toolchain,
 				].filter(Boolean).join(' · ');
 				const src = renderSource?.(rep);
+				const verificationLabel = compact ? [
+					rep.verified ? (formal ? 'Lean-checked' : 'verified') : '',
+					formal?.audited === true ? 'audited' : formal?.audited === false ? 'audit pending' : '',
+				].filter(Boolean).join(' · ') : '';
+				const verificationTitle = formal?.audited === true
+					? 'Mission goal statements and definitions audited for faithfulness'
+					: formal?.audited === false
+						? 'Lean 4 proof compiled; statement faithfulness audit pending'
+						: undefined;
 				return (
 					<li key={rep.id} className="repro-item">
 						<div className="repro-head">
@@ -212,14 +223,22 @@ export function ReproductionList({
 								{scope ? <span className="repro-scope">{tex(scope)}</span> : null}
 							</span>
 							<span className="repro-badges">
-								{showMode ? <span className="pill muted">{formal ? 'Lean 4' : 'Numerical'}</span> : null}
-								<span className={outcomePillClass(rep)}>{outcomeLabel(rep)}</span>
-								{rep.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
-								{formal?.audited === true ? (
-									<span className="pill" title="Mission goal statements and definitions audited for faithfulness">audited</span>
-								) : formal?.audited === false ? (
-									<span className="pill muted" title="Lean 4 proof compiled; statement faithfulness audit pending">audit pending</span>
-								) : null}
+								{!compact && showMode ? <span className="pill muted">{formal ? 'Lean 4' : 'Numerical'}</span> : null}
+								<span className={outcomePillClass(rep)}>
+									{compact && showMode ? `${formal ? 'Lean 4' : 'Numerical'} · ${outcomeLabel(rep)}` : outcomeLabel(rep)}
+								</span>
+								{compact ? (
+									verificationLabel ? <span className="repro-verification" title={verificationTitle}>{verificationLabel}</span> : null
+								) : (
+									<>
+										{rep.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
+										{formal?.audited === true ? (
+											<span className="pill" title="Mission goal statements and definitions audited for faithfulness">audited</span>
+										) : formal?.audited === false ? (
+											<span className="pill muted" title="Lean 4 proof compiled; statement faithfulness audit pending">audit pending</span>
+										) : null}
+									</>
+								)}
 							</span>
 						</div>
 						{(src || rep.artifact_url || compute) && (

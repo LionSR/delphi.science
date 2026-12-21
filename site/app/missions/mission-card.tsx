@@ -20,17 +20,17 @@ export function MissionCard({ mission: m, hrefFor }: { mission: MissionListing; 
 					<h3><a href={recordPath(m.id)}>{tex(ms.title || m.title)}</a></h3>
 				</div>
 				<div className="mission-card-stats">
-					{openCount > 0 ? <span className="pill">{openCount} open</span> : null}
+					{openCount > 0 ? <span><strong>{openCount}</strong> open</span> : null}
 					{completedCount > 0 ? (
 						m.reproductions.total > 0 ? (
-							<a className="pill" href={hrefFor({ library: m.id, outcome: 'all' }, '#reports')}>{m.reproductions.total} tracked</a>
+							<a href={hrefFor({ library: m.id, outcome: 'all' }, '#reports')}><strong>{m.reproductions.total}</strong> tracked</a>
 						) : (
-							<span className="pill muted">{completedCount} completed</span>
+							<span><strong>{completedCount}</strong> completed</span>
 						)
 					) : null}
 					{discrepancyCount > 0 ? (
-						<a className="pill warn" href={hrefFor({ library: m.id, outcome: 'discrepancy' }, '#reports')}>
-							{discrepancyCount} {discrepancyCount === 1 ? 'discrepancy' : 'discrepancies'}
+						<a className="is-warn" href={hrefFor({ library: m.id, outcome: 'discrepancy' }, '#reports')}>
+							<strong>{discrepancyCount}</strong> {discrepancyCount === 1 ? 'discrepancy' : 'discrepancies'}
 						</a>
 					) : null}
 				</div>

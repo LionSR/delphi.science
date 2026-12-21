@@ -71,6 +71,7 @@ export function MissionLedger({
 				<>
 					<ReproductionList
 						rows={shownRepros}
+						compact
 						showMode={verification === 'all' && counts.formal > 0 && counts.reproductions > counts.formal}
 						renderTitle={(rep) => <a href={recordPath(rep.target_id)}>{tex(rep.target_title || rep.target_id)}</a>}
 						renderSource={(rep) => shortLibraryLink(rep)}

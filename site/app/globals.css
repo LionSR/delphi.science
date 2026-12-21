@@ -223,6 +223,15 @@ li.item.question .answered { color: var(--accent); font-weight: 600; }
 .meta { display: flex; align-items: center; gap: 0.28rem 0.7rem; flex-wrap: wrap; margin: 0.35rem 0 0; color: var(--muted); font-size: var(--small); }
 .meta code { color: var(--ink); }
 .publication-meta { align-items: baseline; overflow-wrap: anywhere; }
+.linked-repositories { margin-top: 1.4rem; }
+.linked-repositories > h2 { margin: 0 0 0.65rem; font-size: 0.95rem; }
+.linked-repository-list { display: grid; gap: 0.9rem; margin: 0; padding: 0; list-style: none; }
+.linked-repository-heading { display: flex; align-items: baseline; gap: 0.35rem 0.55rem; flex-wrap: wrap; }
+.linked-repository-heading a { overflow-wrap: anywhere; }
+.linked-repository .meta { margin-top: 0.2rem; }
+.repository-evidence { margin-top: 0.25rem; color: var(--muted); font-size: var(--small); }
+.repository-evidence summary { width: max-content; cursor: pointer; }
+.repository-evidence p { max-width: 70ch; margin: 0.3rem 0 0; }
 /* Numbered pages under a list (lib/pager.ts) */
 .pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.25rem; margin: 2rem 0 0; font-size: var(--control-text); font-variant-numeric: tabular-nums; }
 .pager a, .pager .gap { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; min-width: var(--control); height: var(--control); padding: 0 0.65rem; border-radius: var(--round); box-sizing: border-box; }

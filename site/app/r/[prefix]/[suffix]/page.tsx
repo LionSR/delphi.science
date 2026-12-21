@@ -21,6 +21,7 @@ import { artifacts } from '#lib/p2p/claims.ts';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordAiModels } from '#app/ai-model-logos.tsx';
+import { RecordRepositories } from '#app/record-repositories.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
 import { RecordMetrics } from '#app/record-metrics.tsx';
@@ -88,6 +89,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const formalizedBy = (r.formalized_by ?? []) as NonNullable<Item['formalized_by']>;
 	const formalizes = (r.formalizes ?? []) as NonNullable<Item['formalizes']>;
 	const formalizations = (r.formalizations ?? []) as NonNullable<Item['formalizations']>;
+	const repositories = (r.repositories ?? []) as NonNullable<Item['repositories']>;
 	// Label for a reception link: its author, site, or host.
 	const cite = (url: string) => {
 		const l = links.find((x) => x.url === url);
@@ -177,6 +179,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<span>{tex(r.journal_ref)}</span>
 				</p>
 			) : null}
+			<RecordRepositories repositories={repositories} />
 
 			<RecordProblem
 				recordSource={String(r.source)}

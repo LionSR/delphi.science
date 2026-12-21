@@ -37,7 +37,7 @@ export function extractArxivId(record: Item, id: string): string | undefined {
 	return undefined;
 }
 
-export const isScholarlyRecord = (record: Item) => record.source !== 'github' && record.category !== 'library';
+export const isScholarlyRecord = (record: Item) => record.source !== 'github' && record.category !== 'library' && record.category !== 'dataset';
 
 export function recordDescription(record: Item): string {
 	const stands = reception(record)?.text;
@@ -136,6 +136,7 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 	const summary = recordDescription(record);
 	const abstract = cleanSnippet(record.problem?.statement ?? record.summary ?? '', 2000) || summary;
 	const scholarly = isScholarlyRecord(record);
+	const dataset = record.category === 'dataset';
 	const authors = authorLinks.length
 		? authorLinks.map((author) => ({
 			'@type': author.kind === 'organization' ? 'Organization' : 'Person',
@@ -259,13 +260,13 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 
 	return {
 		'@context': 'https://schema.org',
-		'@type': scholarly ? 'ScholarlyArticle' : 'SoftwareSourceCode',
+		'@type': dataset ? 'Dataset' : scholarly ? 'ScholarlyArticle' : 'SoftwareSourceCode',
 		'@id': `${SITE}${path}#work`,
 		identifier,
 		name: record.title,
 		headline: record.title,
 		description: summary,
-		...(scholarly ? { abstract } : { codeRepository: record.repo ?? record.url }),
+		...(dataset || scholarly ? { abstract } : { codeRepository: record.repo ?? record.url }),
 		url: `${SITE}${path}`,
 		mainEntityOfPage: `${SITE}${path}`,
 		sameAs,

@@ -91,6 +91,13 @@ test('research software uses SoftwareSourceCode structured data', () => {
 	assert.equal('abstract' in data, false);
 });
 
+test('datasets use Dataset structured data', () => {
+	const data = recordJsonLd({ ...paper, source: 'zenodo', category: 'dataset', url: 'https://zenodo.org/records/12345' }, 'zenodo/12345');
+	assert.equal(data['@type'], 'Dataset');
+	assert.ok('abstract' in data);
+	assert.equal('codeRepository' in data, false);
+});
+
 test('homepage metadata deduplicates feed=global and non-default sorts while indexing curated filters', () => {
 	const root = homeMetadata({});
 	assert.equal(root.alternates?.canonical, '/');

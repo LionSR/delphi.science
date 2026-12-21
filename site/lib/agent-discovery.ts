@@ -44,6 +44,10 @@ export const DISCOVERY_QUERIES = {
 		id: 'libraries', title: 'Lean libraries and research repositories', query: 'category:library', sort: 'cited',
 		description: 'Lean 4 libraries and research repositories, ranked by independent citations (sort=cited) or GitHub stars (sort=stars).',
 	},
+	datasets: {
+		id: 'datasets', title: 'Research datasets', query: 'category:dataset', sort: 'newest',
+		description: 'Datasets linked from papers and indexed from research repositories.',
+	},
 	openProblems: {
 		id: 'open-problems', title: 'Open math and physics problems', query: 'is:problem is:open', sort: 'newest',
 		description: 'Open conjectures and problems from Formal Conjectures, UnsolvedMath, Open Problem Garden, IQOQI Vienna, Physics Commons, Open Quantum Problems, TNLean, and other catalogs.',
@@ -71,6 +75,7 @@ export const AI_DISCOVERY = {
 		agent_ready: DISCOVERY_QUERIES.agentReady.query,
 		with_responses: `${DISCOVERY_QUERIES.discussed.query}, with sort=responded`,
 		libraries: `${DISCOVERY_QUERIES.libraries.query}, with sort=cited or sort=stars`,
+		datasets: DISCOVERY_QUERIES.datasets.query,
 		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (add is:solved for settled problems)`,
 		missions: 'is:mission (open reproduction and certification tasks), is:reproduced, is:discrepancy, is:disproved, is:prove2me',
 	},
@@ -88,6 +93,7 @@ Browse [${SITE}/ai-papers](${SITE}/ai-papers) (or [plain text](${SITE}/ai-papers
 - **Agent-ready research:** \`${DISCOVERY_QUERIES.agentReady.query}\` finds papers and repositories with instructions for agents.
 - **Technical responses:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated papers with the newest linked responses. Add \`is:debated\` (alias \`is:disputed\`) for refutations and open questions.
 - **Lean libraries and code repositories:** \`${DISCOVERY_QUERIES.libraries.query}\` with \`sort=cited\` or \`sort=stars\` lists Lean 4 libraries and research repositories.
+- **Research datasets:** \`${DISCOVERY_QUERIES.datasets.query}\` lists indexed datasets, including artifacts linked from their papers.
 - **Open math and physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across problem catalogs (\`is:problem is:solved\` for settled problems), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).
 - **Missions, reproductions, and discrepancies:** \`is:mission\`, \`is:reproduced\`, \`is:prove2me\` (Lean 4 proofs on Prove2Me), \`is:discrepancy\`, and \`is:disproved\` (Lean disproofs via Prove2Me), or browse [${SITE}/missions](${SITE}/missions) ([plain text](${SITE}/missions.txt), [JSON](${SITE}/api/v1/missions)).
 - **AI citation graph and author profiles:** use \`cites:<id|source|ai>\` and \`cited_by:<id|source|ai>\`, inspect \`GET /api/v1/records/<id>/citations\`, or browse [${SITE}/authors](${SITE}/authors) for researchers and organizations cited by AI research.

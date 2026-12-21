@@ -77,6 +77,42 @@ test('filter totals track changing records and collapse alternate works only for
 	}
 });
 
+test('keyword rankings track edits, publication ties and deletions, including mixed filters', async () => {
+	const db = await migratedDb();
+	try {
+		const item = (id: string, published: string): Item => ({
+			id,
+			published,
+			source: 'arxiv',
+			category: 'research',
+			url: `https://arxiv.org/abs/${id.slice(6)}`,
+			title: 'Spectral lattice',
+			authors: ['Exampleson'],
+			division: 'math',
+			subject: 'math.NT',
+		});
+		const a = item('arxiv/2401.00001', '2024-01-02');
+		const b = item('arxiv/2401.00002', '2024-01-03');
+		const ids = async (q: string) => {
+			const found = await search(db, q, { limit: 10 }, (query) => topMatches(db, query));
+			assert.equal(found.total, found.results.length, q);
+			return found.results.map((r) => r.id);
+		};
+		await load(db, [a, b]);
+		assert.deepEqual(await ids('"spectral lattice" cat:math published:2024'), [b.id, a.id]);
+		await load(db, [{ ...a, published: b.published, verified: true }]);
+		assert.deepEqual(await ids('lattic* source:arxiv'), [a.id, b.id]);
+		assert.deepEqual(await ids('lattice ANDNOT (is:verified OR title:quantum)'), [b.id]);
+		await load(db, [{ ...b, title: 'Graph polynomials', authors: ['Exampleton'], tags: ['Shadows'] }]);
+		assert.deepEqual(await ids('lattice OR au:Exampleson'), [a.id]);
+		assert.deepEqual(await ids('shadows au:Exampleton'), [b.id]);
+		await db.query('DELETE FROM open_index.records WHERE id = $1', [b.id]);
+		assert.deepEqual(await ids('shadows OR au:Exampleton'), []);
+	} finally {
+		await db.close();
+	}
+});
+
 describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' }, () => {
 	let db: PGlite;
 	let items: Item[] = [];

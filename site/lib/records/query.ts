@@ -354,11 +354,25 @@ function supportsFilterCounts(t: Tree): boolean {
 	}
 }
 
+// Check every branch, including exclusions. A single filter that needs a
+// different column sends the entire query to the original records table.
+function supportsSearchDocuments(t: Tree): boolean {
+	if ('op' in t) return t.kids.every(supportsSearchDocuments);
+	if (t.field === 'cat' || t.field === 'domain') return isSubjectCode(subjectNamed(t.value) ?? t.value);
+	return ['', 'all', 'au', 'author', 'source', 'src', 'category', 'published', 'date', 'id'].includes(t.field);
+}
+
 export function compile(q: string) {
 	const c = new Compiler();
 	const tree = parse(q);
 	const where = c.tree(tree);
-	return { where, params: c.params, ranks: c.ranks, grouped: supportsFilterCounts(tree) };
+	return {
+		where,
+		params: c.params,
+		ranks: c.ranks,
+		grouped: supportsFilterCounts(tree),
+		documents: c.ranks.length > 0 && supportsSearchDocuments(tree),
+	};
 }
 
 const FILTER_COUNTS = '(SELECT (facets).*, n FROM open_index.record_filter_counts)';
@@ -454,22 +468,26 @@ const ORDER: Record<string, string> = {
 	responded: 'r.responded DESC NULLS LAST, r.published DESC NULLS LAST, r.id',
 };
 
-type KeywordQuery = { where: string; rank: string; params: unknown[] };
+type KeywordQuery = { where: string; rank: string; params: unknown[]; documents: boolean };
 type KeywordPage = { ids: string[]; total: number };
 const TOP_MATCHES = 200;
 const keywordOrder = (rank: string) => `${rank} DESC, r.published DESC NULLS LAST, r.id`;
+const keywordSource = (documents: boolean) => (documents ? 'open_index.record_search_documents' : 'open_index.records');
 
 /** Search pages of different sizes and formats share the expensive full-text ranking.
  * Only the ordering and count are reusable. Read the selected records and flags at request time. */
-export async function topMatches(db: Db, { where, rank, params }: KeywordQuery): Promise<KeywordPage> {
-	const [hits, count] = await Promise.all([
-		db.query<{ id: string }>(
-			`SELECT r.id FROM open_index.records r WHERE ${where} ORDER BY ${keywordOrder(rank)} LIMIT ${TOP_MATCHES}`,
-			params,
-		),
-		db.query<{ n: number }>(`SELECT count(*)::int AS n FROM open_index.records r WHERE ${where}`, params),
-	]);
-	return { ids: hits.rows.map((r) => r.id), total: Number(count.rows[0].n) };
+export async function topMatches(db: Db, { where, rank, params, documents }: KeywordQuery): Promise<KeywordPage> {
+	// Compute rank once. Materialize only keys and scores so the exact count
+	// shares the scan without carrying search vectors through a window function.
+	const { rows } = await db.query<KeywordPage>(
+		`WITH hits AS MATERIALIZED (
+		   SELECT r.id, r.published, ${rank} AS points FROM ${keywordSource(documents)} r WHERE ${where}
+		 )
+		 SELECT ARRAY(SELECT r.id FROM hits r ORDER BY ${keywordOrder('r.points')} LIMIT ${TOP_MATCHES}) AS ids,
+		        count(*)::int AS total FROM hits`,
+		params,
+	);
+	return rows[0];
 }
 
 export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked?: (query: KeywordQuery) => Promise<KeywordPage>) {
@@ -489,7 +507,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	const start = pageStart(opts, SEARCH_PAGE);
 	// An empty query lists everything. When ranking by citations without an explicit source/category/id filter,
 	// collapse secondary work representations so the same underlying work never appears twice in the feed.
-	const compiled = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[], grouped: true };
+	const compiled = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[], grouped: true, documents: false };
 	const dedupCited = sort === 'cited' && !/(?:^|[\s(])(?:source|src|category|id):/i.test(q);
 	let where = dedupCited
 		? `(${compiled.where}) AND r.id NOT IN (SELECT record_id FROM open_index.work_records WHERE work_id <> record_id)`
@@ -504,6 +522,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	let sql: string;
 	let all = [...params];
 	let knownTotal = start.total;
+	const documents = sort === 'relevance' && !opts.embedding && compiled.documents;
 	if (sort === 'relevance' && (ranks.length || opts.embedding)) {
 		const rank = ranks.length ? `ts_rank_cd(r.all_tsv, ${ranks.map((x) => `(${x})`).join(' || ')})` : '0';
 		if (opts.embedding) {
@@ -520,7 +539,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 				      FROM kw FULL JOIN vec ON kw.id = vec.id) s ON s.id = r.id
 				ORDER BY s.score DESC, r.published DESC NULLS LAST LIMIT $${n + 2} OFFSET $${n + 3}`;
 		} else if (ranked && start.offset + start.limit <= TOP_MATCHES) {
-			const hits = await ranked({ where, rank, params });
+			const hits = await ranked({ where, rank, params, documents });
 			knownTotal ??= hits.total;
 			all = [hits.ids];
 			sql = `SELECT ${served} AS record FROM (
@@ -528,7 +547,10 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 				ORDER BY pos LIMIT $2 OFFSET $3
 			) p JOIN open_index.records r ON r.id = p.id ORDER BY p.pos`;
 		} else {
-			sql = `SELECT ${served} AS record FROM open_index.records r WHERE ${where} ORDER BY ${keywordOrder(rank)} LIMIT $${n + 1} OFFSET $${n + 2}`;
+			sql = `SELECT ${served} AS record FROM (
+				SELECT r.id, r.published, ${rank} AS points FROM ${keywordSource(documents)} r WHERE ${where}
+				ORDER BY ${keywordOrder('points')} LIMIT $${n + 1} OFFSET $${n + 2}
+			) p JOIN open_index.records r ON r.id = p.id ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 		}
 	} else if (RANKED[sort]) {
 		const page = RANKED[sort](where, `$${n + 1}::bigint`, `$${n + 2}::bigint`);
@@ -546,7 +568,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	const countSql =
 		compiled.grouped && !cutoff
 			? groupedCount(compiled.where, dedupCited)
-			: `SELECT count(*)::int AS n FROM open_index.records r WHERE ${where}`;
+			: `SELECT count(*)::int AS n FROM ${keywordSource(documents)} r WHERE ${where}`;
 	const [rows, total] = await Promise.all([
 		db.query<{ record: Record<string, unknown> }>(sql, all).then((r) => r.rows),
 		knownTotal ?? db.query<{ n: number }>(countSql, params).then((r) => Number(r.rows[0].n)),

@@ -80,6 +80,24 @@ describe('citations schema and sorting', () => {
 		assert.equal(ranked.results[0].citations, 3);
 		assert.equal(ranked.results[1].citations, 1);
 
+		// The first page crosses into uncited work. The next one must skip both the cited
+		// records and the one uncited record already returned.
+		const first = await search(db, '', { sort: 'cited', limit: 3 });
+		const next = await search(db, '', { sort: 'cited', limit: 3, cursor: first.next_cursor });
+		assert.deepEqual(
+			[...first.results, ...next.results].map((r) => r.id),
+			[
+				'hexagon/2612.03822',
+				'openai-math/Example-Result',
+				'palomar/PALOMAR-2026-12-20-000113',
+				'hexagon/2612.04969',
+				'openai-math/Followup-Result',
+				'github/LionSR__TNLean',
+			],
+		);
+		assert.equal(next.next_cursor, null);
+		assert.equal((await search(db, '', { sort: 'cited', limit: 3, page: 3 })).count, 0);
+
 		// is:cited filters to records with independent citations only.
 		const onlyCited = await search(db, 'is:cited', { sort: 'cited' });
 		assert.equal(onlyCited.total, 2);

@@ -350,13 +350,15 @@ const LINK_DATE = "coalesce(nullif(d->>'date', ''), d->>'added')";
 if (!stances.upvoting.every((s) => /^[a-z]+$/.test(s))) throw new Error('stances.json: every stance is a lowercase word');
 const UPVOTE = `(${stances.unlabelled_upvotes ? "d->>'stance' IS NULL OR " : ''}d->>'stance' IN (${stances.upvoting.map((s) => `'${s}'`).join(', ')}))`;
 
-// day/week/month rank by net votes plus upvoting links in the window; mentions ranks by comment mentions.
-// Few records have either, so only those records (hot) are ranked. The rest (cold) follow in published
-// order, and are read only as far as the page needs.
-type Ranked = (where: string) => { with?: string; hot: string; cold: string };
+// Rank only the keys needed for this page. Fetch the record JSON after pagination.
+const RANK_ORDER = 'points DESC, published DESC NULLS LAST, id';
+type Ranked = (where: string, limit: string, offset: string) => string;
 
-const recent = (days: number): Ranked => (where) => ({
-	with: `hot AS (
+// Votes can be negative, so merge the zero-point records between positive and negative scores.
+const recent =
+	(days: number): Ranked =>
+	(where, limit, offset) => `
+		WITH hot AS (
 			SELECT id, sum(points)::int AS points FROM (
 				SELECT v.record_id AS id, v.value AS points FROM open_index.votes v WHERE v.at > now() - interval '${days} days'
 				UNION ALL
@@ -364,17 +366,31 @@ const recent = (days: number): Ranked => (where) => ({
 					WHERE ${LINK_DATE}::date > current_date - ${days}
 					AND ${UPVOTE})::int
 				FROM open_index.records r WHERE r.discussed > 0
-			) x GROUP BY id HAVING sum(points) <> 0),`,
-	hot: `SELECT r.id, r.published, h.points FROM open_index.records r JOIN hot h ON h.id = r.id WHERE ${where}`,
-	cold: 'NOT EXISTS (SELECT 1 FROM hot WHERE hot.id = r.id)',
-});
+			) x GROUP BY id HAVING sum(points) <> 0),
+		cand AS (
+			(SELECT r.id, r.published, h.points FROM open_index.records r JOIN hot h ON h.id = r.id WHERE ${where}
+			 ORDER BY ${RANK_ORDER} LIMIT ${limit} + ${offset})
+			UNION ALL
+			(SELECT r.id, r.published, 0 FROM open_index.records r WHERE ${where} AND NOT EXISTS (SELECT 1 FROM hot WHERE hot.id = r.id)
+			 ORDER BY r.published DESC NULLS LAST, r.id LIMIT ${limit} + ${offset}))
+		SELECT * FROM cand ORDER BY ${RANK_ORDER} LIMIT ${limit} OFFSET ${offset}`;
 
-// Filtered inline (partial indexes records_cited / records_stars / records_mentioned) rather than as a CTE, which
-// can scan every record of a broad filter while the table has no statistics.
-const byColumn = (col: string): Ranked => (where) => ({
-	hot: `SELECT r.id, r.published, r.${col} AS points FROM open_index.records r WHERE r.${col} > 0 AND ${where}`,
-	cold: `r.${col} <= 0`,
-});
+// Read positive counts from the partial index. If they fill the page, the second LIMIT is zero.
+// Otherwise we can skip all positive IDs in the publication index without fetching skipped rows.
+// The outer LIMIT tells the planner how few keys will reach the join despite the computed limits.
+const byColumn =
+	(col: string): Ranked =>
+	(where, limit, offset) => `
+		WITH positive AS (
+			SELECT r.id, r.published, r.${col} AS points FROM open_index.records r WHERE r.${col} > 0 AND ${where}
+			ORDER BY ${RANK_ORDER} LIMIT ${limit} + ${offset})
+		(SELECT * FROM positive ORDER BY ${RANK_ORDER} LIMIT ${limit} OFFSET ${offset})
+		UNION ALL
+		(SELECT r.id, r.published, 0 FROM open_index.records r WHERE ${where} AND r.id NOT IN (SELECT id FROM positive)
+		 ORDER BY r.published DESC NULLS LAST, r.id
+		 LIMIT (SELECT least(${limit}, ${limit} + ${offset} - count(*)) FROM positive)
+		 OFFSET (SELECT greatest(0, ${offset} - count(*)) FROM positive))
+		LIMIT ${limit}`;
 
 const RANKED: Record<string, Ranked> = {
 	day: recent(1), week: recent(7), month: recent(30),
@@ -388,23 +404,6 @@ const ORDER: Record<string, string> = {
 	score: '(r.score + r.upvoting) DESC, r.published DESC NULLS LAST, r.id',
 	responded: 'r.responded DESC NULLS LAST, r.published DESC NULLS LAST, r.id',
 };
-
-function rankedSql(ranked: Ranked, where: string, n: number, served: string): string {
-	const { with: ctes = '', hot, cold } = ranked(where);
-	// Each branch can contribute at most offset + limit rows. Keep only the sort keys
-	// until the page is known, so a deep link never builds JSON for the skipped rows.
-	const take = `LIMIT $${n + 1}::int + $${n + 2}::int`;
-	const order = 'points DESC, published DESC NULLS LAST, id';
-	return `WITH ${ctes}
-		cand AS (
-			(${hot} ORDER BY ${order} ${take})
-			UNION ALL
-			(SELECT r.id, r.published, 0 FROM open_index.records r WHERE ${where} AND ${cold}
-			 ORDER BY r.published DESC NULLS LAST, r.id ${take})),
-		page AS (SELECT * FROM cand ORDER BY ${order} LIMIT $${n + 1} OFFSET $${n + 2})
-		SELECT ${served} AS record FROM page p JOIN open_index.records r ON r.id = p.id
-		ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
-}
 
 export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	const t0 = performance.now();
@@ -425,7 +424,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 	const compiled = q.trim() ? compile(q) : { where: 'true', params: [] as unknown[], ranks: [] as string[] };
 	const dedupCited = sort === 'cited' && !/(?:^|[\s(])(?:source|src|category|id):/i.test(q);
 	let where = dedupCited
-		? `(${compiled.where}) AND NOT EXISTS (SELECT 1 FROM open_index.work_records wr WHERE wr.record_id = r.id AND wr.work_id <> r.id)`
+		? `(${compiled.where}) AND r.id NOT IN (SELECT record_id FROM open_index.work_records WHERE work_id <> record_id)`
 		: compiled.where;
 	const { params, ranks } = compiled;
 	const cutoff = spanCutoffDate(span);
@@ -455,7 +454,9 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}) {
 			sql = `SELECT ${served} AS record FROM open_index.records r WHERE ${where} ORDER BY ${rank} DESC, r.published DESC NULLS LAST LIMIT $${n + 1} OFFSET $${n + 2}`;
 		}
 	} else if (RANKED[sort]) {
-		sql = rankedSql(RANKED[sort], where, n, served);
+		const page = RANKED[sort](where, `$${n + 1}::bigint`, `$${n + 2}::bigint`);
+		sql = `SELECT ${served} AS record FROM (${page}) p JOIN open_index.records r ON r.id = p.id
+			ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 	} else {
 		const order = ORDER[sort] ?? ORDER.newest;
 		sql = `SELECT ${served} AS record FROM (

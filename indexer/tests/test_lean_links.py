@@ -304,18 +304,79 @@ review:
         self.assertEqual(rep_lp["artifact_url"], "https://github.com/LeanPool/lean-pool/tree/main/LeanPool/ABCConjecture")
 
     def test_curated_manifest_is_valid_and_unique(self) -> None:
-        import json
+        import formal_curated as FCUR
 
-        data = json.loads(L.CURATED_MANIFEST.read_text(encoding="utf-8"))
-        self.assertGreaterEqual(len(data), 40)
+        data = FCUR.load_curated_reports()
+        self.assertGreaterEqual(len(data), 50)
         seen: set[tuple[str, str]] = set()
         for item in data:
             self.assertIn("target_id", item)
             self.assertIn("artifact_url", item)
             self.assertTrue(item["artifact_url"].startswith("https://"))
+            self.assertEqual(item["metrics"]["kind"], "formal")
+            self.assertEqual(item["metrics"]["sync"], FCUR.CURATED_SYNC_TAG)
             key = (item["target_id"], item["artifact_url"])
             self.assertNotIn(key, seen)
             seen.add(key)
+
+        with self.assertRaises(ValueError):
+            FCUR.expand_curated_manifest({"repos": {}, "links": [{"repo": "missing/repo", "target_id": "arxiv/1", "file": "A.lean", "coverage": "x"}]})
+
+    def test_resolve_yaml_targets_shared_across_corpora(self) -> None:
+        import formal_corpora as FC
+
+        indexed = {"arxiv/2601.00032", "openai-math/The-abc-conjecture", "arxiv/2501.99999"}
+        doi_to_id = {"10.1234/example": "arxiv/2501.99999"}
+        self.assertEqual(
+            FC.resolve_yaml_targets("arxiv/2601.00032v2", "", indexed, doi_to_id, allow_arxiv_dir=True),
+            ["arxiv/2601.00032"],
+        )
+        yaml_txt = """
+sources:
+  - title: "The abc conjecture"
+    id: "https://github.com/openai/math/blob/abc/preprints/The-abc-conjecture-December-11-2026/paper.pdf"
+    relationship: "formalizes"
+  - title: "DOI paper"
+    id: "https://doi.org/10.1234/example"
+    relationship: "formalizes"
+  - title: "Background"
+    id: "https://arxiv.org/abs/2601.00032"
+    relationship: "background"
+  - title: "Mathlib"
+    id: "https://arxiv.org/abs/1910.09336"
+    relationship: "formalizes"
+"""
+        self.assertEqual(
+            FC.resolve_yaml_targets("LeanPool/Test", yaml_txt, indexed, doi_to_id, allow_arxiv_dir=False),
+            ["arxiv/2501.99999", "openai-math/The-abc-conjecture"],
+        )
+
+    def test_store_add_record_formalizations_dedupes_and_batches(self) -> None:
+        import store
+
+        calls: list[tuple[str, list]] = []
+
+        class _FakeCur:
+            rowcount = 2
+
+            def execute(self, sql: str, params: list) -> None:
+                calls.append((sql, list(params)))
+
+        updated = store.add_record_formalizations(
+            _FakeCur(),
+            [
+                ("arxiv/1", "https://example.org/a", False),
+                ("arxiv/1", "https://example.org/a", True),
+                ("arxiv/2", "https://example.org/b", False),
+            ],
+        )
+        self.assertEqual(updated, 2)
+        self.assertEqual(len(calls), 2)
+        # Deduped to 2 pairs and monotonically kept True for arxiv/1
+        rids, urls, vers = calls[0][1]
+        self.assertEqual(rids, ["arxiv/1", "arxiv/2"])
+        self.assertEqual(urls, ["https://example.org/a", "https://example.org/b"])
+        self.assertEqual(vers, [True, False])
 
 
 if __name__ == "__main__":

@@ -1,101 +1,188 @@
-[
-  {
-    "target_id": "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/PEPS/AreaLaw/AreaLawTheorem.lean",
-    "coverage": "Theorem 1.1 & Corollary 1.2: uniform 2D area law on finite domains of Z × Z with explicit closed-form constant (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
-      "repo": "LionSR/TNLean",
-      "artifact_label": "AreaLawTheorem.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
+{
+  "repos": {
+    "LionSR/TNLean": {
+      "source_record_id": "github/LionSR__TNLean",
       "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
+      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
+      "evidence": ["github", "nightly-ci"]
+    },
+    "AxiomMath/AreaLaw2D": {
+      "source_record_id": "github/AxiomMath__AreaLaw2D",
+      "toolchain": "Lean v4.33.0",
+      "audit_url": "https://github.com/AxiomMath/AreaLaw2D/blob/main/docs/StatementAudit.md",
+      "evidence": ["github", "comparator"]
+    },
+    "LionSR/NPTEnt": {
+      "source_record_id": "github/LionSR__NPTEnt",
+      "toolchain": "Lean v4.36.0-rc1",
+      "evidence": ["github", "nightly-ci"]
+    },
+    "LionSR/QICLean": {
+      "source_record_id": "github/LionSR__QICLean",
+      "toolchain": "Lean v4.37.0-rc2",
+      "evidence": ["github", "nightly-ci"]
+    },
+    "LionSR/FTQCLean": {
+      "source_record_id": "github/LionSR__FTQCLean",
+      "toolchain": "Lean v4.37.0-rc2",
+      "audit_url": "https://github.com/LionSR/FTQCLean/tree/main/docs/paper-gaps",
+      "evidence": ["github", "ci"]
+    },
+    "LionSR/LGTLean": {
+      "source_record_id": "github/LionSR__LGTLean",
+      "toolchain": "Lean v4.36.0-rc1",
+      "evidence": ["github", "ci"]
+    },
+    "LionSR/RigorousNN": {
+      "source_record_id": "github/LionSR__RigorousNN",
+      "toolchain": "Lean v4.36.0-rc1",
+      "evidence": ["github", "nightly-ci"]
+    },
+    "LionSR/LDT-comparator": {
+      "source_record_id": "github/LionSR__LDT-comparator",
+      "toolchain": "Lean v4.32.0",
+      "audit_url": "https://sirui-lu.com/MIPStarRE/paper-gaps/",
+      "evidence": ["github", "comparator"]
+    },
+    "LionSR/MIPStarRE": {
+      "source_record_id": "github/LionSR__MIPStarRE",
+      "toolchain": "Lean v4.35.0-rc2",
+      "audit_url": "https://sirui-lu.com/MIPStarRE/paper-gaps/",
+      "evidence": ["github", "nightly-ci"]
+    },
+    "AxiomMath/MMP": {
+      "source_record_id": "github/AxiomMath__MMP",
+      "toolchain": "Lean v4.36.0",
+      "evidence": ["github", "ci"]
+    },
+    "AxiomMath/dead-ends": {
+      "source_record_id": "github/AxiomMath__dead-ends",
+      "toolchain": "Lean v4.26.0",
+      "evidence": ["github"]
+    },
+    "AxiomMath/PartitionPolynomial": {
+      "source_record_id": "github/AxiomMath__PartitionPolynomial",
+      "toolchain": "Lean v4.28.0",
+      "evidence": ["github", "comparator"]
+    },
+    "AxiomMath/RogersRamanujan": {
+      "source_record_id": "github/AxiomMath__RogersRamanujan",
+      "toolchain": "Lean v4.36.0",
+      "evidence": ["github"]
+    },
+    "AxiomMath/fel-polynomial": {
+      "source_record_id": "github/AxiomMath__fel-polynomial",
+      "toolchain": "Lean v4.34.0-rc2",
+      "evidence": ["github", "comparator", "formalization-yaml"]
+    },
+    "AxiomMath/parity-differential": {
+      "source_record_id": "github/AxiomMath__parity-differential",
+      "toolchain": "Lean v4.34.0-rc2",
+      "evidence": ["github", "comparator", "formalization-yaml"]
+    },
+    "AxiomMath/partial-regularity": {
+      "source_record_id": "github/AxiomMath__partial-regularity",
+      "toolchain": "Lean v4.34.0-rc2",
+      "evidence": ["github", "comparator", "formalization-yaml"]
+    },
+    "AxiomMath/lattice-triangle": {
+      "source_record_id": "github/AxiomMath__lattice-triangle",
+      "toolchain": "Lean v4.34.0-rc2",
+      "evidence": ["github", "comparator", "formalization-yaml"]
+    },
+    "AxiomMath/RiemannJensen": {
+      "source_record_id": "github/AxiomMath__RiemannJensen",
+      "toolchain": "Lean v4.36.0",
+      "evidence": ["github", "comparator", "formalization-yaml"]
+    },
+    "leanprover-community/riemann-hypothesis": {
+      "source_record_id": "github/leanprover-community__riemann-hypothesis",
+      "toolchain": "Lean v4.38.0-rc2",
+      "evidence": ["github", "comparator"]
+    },
+    "lsernau/grh-lean": {
+      "source_record_id": "github/lsernau__grh-lean",
+      "toolchain": "Lean v4.35.0",
+      "evidence": ["github", "comparator"]
+    },
+    "openai/NavierStokesAndEuler": {
+      "source_record_id": "github/openai__NavierStokesAndEuler",
+      "toolchain": "Lean v4.34.0-rc2",
+      "evidence": ["github", "comparator", "formalization-yaml"]
+    },
+    "anthropics/fermats-last-theorem": {
+      "source_record_id": "lean/anthropics__fermats-last-theorem",
+      "toolchain": "Lean v4.33.1",
+      "evidence": ["github", "comparator"]
+    },
+    "anthropics/formal-math/zeta23": {
+      "repo": "anthropics/formal-math",
+      "source_record_id": "lean/anthropics__formal-math__zeta23",
+      "platform_label": "anthropics/formal-math/zeta23",
+      "toolchain": "Lean v4.33.0-rc2",
+      "audit_url": "https://github.com/anthropics/formal-math/blob/main/zeta23/AUDIT.md",
+      "evidence": ["github", "comparator", "formalization-yaml"]
+    },
+    "anthropics/formal-math/eth": {
+      "repo": "anthropics/formal-math",
+      "source_record_id": "github/anthropics__formal-math",
+      "platform_label": "anthropics/formal-math/eth",
+      "toolchain": "Lean v4.33.1",
+      "audit_url": "https://github.com/anthropics/formal-math/blob/main/eth/proof/PaperIndex.lean",
+      "evidence": ["github", "comparator"]
+    },
+    "kim-em/erdos-unit-distance-comparator": {
+      "source_record_id": "github/kim-em__erdos-unit-distance-comparator",
+      "branch": "master",
+      "toolchain": "Lean v4.37.1",
+      "evidence": ["github", "comparator", "formalization-yaml"]
+    },
+    "kim-em/erdos-unit-distance": {
+      "source_record_id": "github/kim-em__erdos-unit-distance",
+      "branch": "master",
+      "evidence": ["github", "formalization-yaml"]
+    }
+  },
+  "links": [
+    {
+      "repo": "LionSR/TNLean",
+      "target_id": "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap",
+      "file": "TNLean/PEPS/AreaLaw/AreaLawTheorem.lean",
+      "artifact_label": "AreaLawTheorem.lean",
+      "coverage": "Theorem 1.1 & Corollary 1.2: uniform 2D area law on finite domains of Z × Z with explicit closed-form constant (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "TNLean.PEPS.AreaLaw.uniformAreaLaw (Theorem 1.1, explicit constant)",
         "TNLean.PEPS.AreaLaw.uniformAreaLaw_vertex_boundary_bounds (Corollary 1.2)"
       ]
-    }
-  },
-  {
-    "target_id": "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap",
-    "source_record_id": "github/AxiomMath__AreaLaw2D",
-    "library_id": "github/AxiomMath__AreaLaw2D",
-    "artifact_url": "https://github.com/AxiomMath/AreaLaw2D/blob/main/OpenAI/Statements.lean",
-    "coverage": "Theorem 1.1, Corollary 1.2, Lemmas 2.1/3.1/3.2/11.1 & Props 3.3/4.3/9.6/10.2/11.2: comparator-checked Lean 4 proof (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/AreaLaw2D",
+    },
+    {
       "repo": "AxiomMath/AreaLaw2D",
+      "target_id": "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap",
+      "file": "OpenAI/Statements.lean",
       "artifact_label": "OpenAI/Statements.lean",
-      "audit_url": "https://github.com/AxiomMath/AreaLaw2D/blob/main/docs/StatementAudit.md",
-      "toolchain": "Lean v4.33.0",
-      "evidence": ["github", "comparator"],
+      "coverage": "Theorem 1.1, Corollary 1.2, Lemmas 2.1/3.1/3.2/11.1 & Props 3.3/4.3/9.6/10.2/11.2: comparator-checked Lean 4 proof (0 sorries, standard axioms)",
       "goal_titles": [
         "AreaLaw.areaLaw (Theorem 1.1, comparator-checked)",
         "AreaLaw.areaLawCorollary (Corollary 1.2)"
       ]
-    }
-  },
-  {
-    "target_id": "openai-math/Polynomial-PEPS-approximation-of-gapped-square-grid-ground-states",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/PEPS/Approximation/PolynomialPEPSTheorem.lean",
-    "coverage": "Theorem 1.1 & Corollary 1.2: polynomial-bond-dimension PEPS approximation of gapped 2D square-grid ground states (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
+    },
+    {
       "repo": "LionSR/TNLean",
+      "target_id": "openai-math/Polynomial-PEPS-approximation-of-gapped-square-grid-ground-states",
+      "file": "TNLean/PEPS/Approximation/PolynomialPEPSTheorem.lean",
       "artifact_label": "PolynomialPEPSTheorem.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Theorem 1.1 & Corollary 1.2: polynomial-bond-dimension PEPS approximation of gapped 2D square-grid ground states (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "TNLean.PEPS.Approximation.polynomialPEPS_approximation (Theorem 1.1)",
         "TNLean.PEPS.Approximation.polynomialPEPS_approximation_corollary (Corollary 1.2)"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/2611.34921",
-    "source_record_id": "github/LionSR__NPTEnt",
-    "library_id": "github/LionSR__NPTEnt",
-    "artifact_url": "https://github.com/LionSR/NPTEnt/blob/main/NPTEnt/Main.lean",
-    "coverage": "Complete Lean 4 proof of NPT bound entanglement existence, finite-copy undistillability, superadditivity, and non-convexity (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/NPTEnt",
+    },
+    {
       "repo": "LionSR/NPTEnt",
+      "target_id": "arxiv/2611.34921",
+      "file": "NPTEnt/Main.lean",
       "artifact_label": "NPTEnt/Main.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Complete Lean 4 proof of NPT bound entanglement existence, finite-copy undistillability, superadditivity, and non-convexity (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "npt_bound_entangled",
         "appendixA_certificate",
@@ -103,1236 +190,473 @@
         "npt_distillableEntanglement_superadditive",
         "npt_distillableEntanglement_nonconvex"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/0705.2024",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/MPS/AreaLaw/ProjectorFactorization/MainTheorem.lean",
-    "coverage": "Hastings 1D area law for gapped local Hamiltonians via projector factorization (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
+    },
+    {
       "repo": "LionSR/TNLean",
+      "target_id": "arxiv/0705.2024",
+      "file": "TNLean/MPS/AreaLaw/ProjectorFactorization/MainTheorem.lean",
       "artifact_label": "ProjectorFactorization/MainTheorem.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Hastings 1D area law for gapped local Hamiltonians via projector factorization (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "regionEntropy_prefix_le_of_windowClaim",
         "maxEntropyBound_le"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1301.1162",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/MPS/AreaLaw/GroundStateAlgorithm/QueryProgram/TheoremOne.lean",
-    "coverage": "AKLV improved 1D area law via Chebyshev AGSP and sub-exponential ground-state algorithm (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
+    },
+    {
       "repo": "LionSR/TNLean",
+      "target_id": "arxiv/1301.1162",
+      "file": "TNLean/MPS/AreaLaw/GroundStateAlgorithm/QueryProgram/TheoremOne.lean",
       "artifact_label": "GroundStateAlgorithm/QueryProgram/TheoremOne.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
-      "goal_titles": [
-        "exists_theorem_one_of_valid"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/1602.08828",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/MPS/AreaLaw/LowEnergyAlgorithm/QueryProgram/LDTreeProgramSpec.lean",
-    "coverage": "ALVV rigorous RG algorithms and area laws for 1D frustration-free, degenerate-ground, and low-density eigenstates (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
+      "coverage": "AKLV improved 1D area law via Chebyshev AGSP and sub-exponential ground-state algorithm (0 sorries, 0 custom axioms)",
+      "goal_titles": ["exists_theorem_one_of_valid"]
+    },
+    {
       "repo": "LionSR/TNLean",
+      "target_id": "arxiv/1602.08828",
+      "file": "TNLean/MPS/AreaLaw/LowEnergyAlgorithm/QueryProgram/LDTreeProgramSpec.lean",
       "artifact_label": "LowEnergyAlgorithm/QueryProgram/LDTreeProgramSpec.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "ALVV rigorous RG algorithms and area laws for 1D frustration-free, degenerate-ground, and low-density eigenstates (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "exists_ldAlgorithmProgram_honest_oracle_spec",
         "exists_ffAlgorithmProgram_honest_oracle_spec",
         "exists_dgAlgorithmProgram_honest_oracle_spec"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1804.04964",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/PEPS/FundamentalTheorem/Normal/NormalFundamentalTheorem.lean",
-    "coverage": "Fundamental theorem of normal PEPS: two vertex-injective normal PEPS generating the same state are gauge-related (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
+    },
+    {
       "repo": "LionSR/TNLean",
+      "target_id": "arxiv/1804.04964",
+      "file": "TNLean/PEPS/FundamentalTheorem/Normal/NormalFundamentalTheorem.lean",
       "artifact_label": "NormalFundamentalTheorem.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
-      "goal_titles": [
-        "PEPS.fundamentalTheorem_normalPEPS_of_vertexInjective"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2307.01696",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/MPS/Preparation/Normal/DepthLogBound.lean",
-    "coverage": "Log-depth unitary circuit preparation of normal matrix product states to polynomial accuracy (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
+      "coverage": "Fundamental theorem of normal PEPS: two vertex-injective normal PEPS generating the same state are gauge-related (0 sorries, 0 custom axioms)",
+      "goal_titles": ["PEPS.fundamentalTheorem_normalPEPS_of_vertexInjective"]
+    },
+    {
       "repo": "LionSR/TNLean",
+      "target_id": "arxiv/2307.01696",
+      "file": "TNLean/MPS/Preparation/Normal/DepthLogBound.lean",
       "artifact_label": "Preparation/Normal/DepthLogBound.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Log-depth unitary circuit preparation of normal matrix product states to polynomial accuracy (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "exists_isPreparedInDepth_le_log_of_dvd",
         "exists_isPreparedInDepth_allLengthPolynomialState"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/quant-ph/0608197",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/MPS/FundamentalTheorem/Arbitrary/Proportional.lean",
-    "coverage": "Canonical form and fundamental theorem of matrix product state representations (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
+    },
+    {
       "repo": "LionSR/TNLean",
+      "target_id": "arxiv/quant-ph/0608197",
+      "file": "TNLean/MPS/FundamentalTheorem/Arbitrary/Proportional.lean",
       "artifact_label": "FundamentalTheorem/Arbitrary/Proportional.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Canonical form and fundamental theorem of matrix product state representations (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "forall_exists_isGaugeRelated_smul_of_eventuallyNonzeroProportionalMPV₂",
         "exists_equiv_isGaugeRelated_smul_of_eventually_mpv_eq_pow_mul"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/0909.5347",
-    "source_record_id": "github/LionSR__TNLean",
-    "library_id": "github/LionSR__TNLean",
-    "artifact_url": "https://github.com/LionSR/TNLean/blob/main/TNLean/MPS/Examples/Wielandt/PauliWielandt.lean",
-    "coverage": "Quantum Wielandt inequality and tight cyclic/Pauli separation examples (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/TNLean",
+    },
+    {
       "repo": "LionSR/TNLean",
+      "target_id": "arxiv/0909.5347",
+      "file": "TNLean/MPS/Examples/Wielandt/PauliWielandt.lean",
       "artifact_label": "Examples/Wielandt/PauliWielandt.lean",
-      "audit_url": "https://sirui-lu.com/TNLean/paper-gaps/",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
-      "goal_titles": [
-        "threePauliTensor_qIndex_lt_iIndex"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/quant-ph/0304007",
-    "source_record_id": "github/LionSR__QICLean",
-    "library_id": "github/LionSR__QICLean",
-    "artifact_url": "https://github.com/LionSR/QICLean/blob/main/QICLean/Entropy/Recovery/SSAEqualityPetzRecovery.lean",
-    "coverage": "Hayden–Jozsa–Petz–Winter structure of states saturating strong subadditivity via Petz recovery (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/QICLean",
+      "coverage": "Quantum Wielandt inequality and tight cyclic/Pauli separation examples (0 sorries, 0 custom axioms)",
+      "goal_titles": ["threePauliTensor_qIndex_lt_iIndex"]
+    },
+    {
       "repo": "LionSR/QICLean",
+      "target_id": "arxiv/quant-ph/0304007",
+      "file": "QICLean/Entropy/Recovery/SSAEqualityPetzRecovery.lean",
       "artifact_label": "SSAEqualityPetzRecovery.lean",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Hayden–Jozsa–Petz–Winter structure of states saturating strong subadditivity via Petz recovery (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "Matrix.idTensor_partialTraceRightPetzChannel_traceC_ABC_eq_of_isSSAEquality",
         "Matrix.partialTraceRightPetzMap_product_marginal_recovery_of_isSSAEquality"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1004.4389",
-    "source_record_id": "github/LionSR__QICLean",
-    "library_id": "github/LionSR__QICLean",
-    "artifact_url": "https://github.com/LionSR/QICLean/blob/main/QICLean/Probability/Concentration/MatrixBernstein.lean",
-    "coverage": "Tropp matrix Bernstein concentration inequalities for sums of independent random matrices (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/QICLean",
+    },
+    {
       "repo": "LionSR/QICLean",
+      "target_id": "arxiv/1004.4389",
+      "file": "QICLean/Probability/Concentration/MatrixBernstein.lean",
       "artifact_label": "MatrixBernstein.lean",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Tropp matrix Bernstein concentration inequalities for sums of independent random matrices (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "measureReal_le_norm_sum_le",
         "measureReal_le_norm_average_sub_le"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1310.2984",
-    "source_record_id": "github/LionSR__FTQCLean",
-    "library_id": "github/LionSR__FTQCLean",
-    "artifact_url": "https://github.com/LionSR/FTQCLean/blob/main/FTQCLean/FT/HGPConstantOverheadMain.lean",
-    "coverage": "Gottesman constant-overhead fault-tolerant quantum computation via hypergraph-product LDPC codes (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/FTQCLean",
+    },
+    {
       "repo": "LionSR/FTQCLean",
+      "target_id": "arxiv/1310.2984",
+      "file": "FTQCLean/FT/HGPConstantOverheadMain.lean",
       "artifact_label": "HGPConstantOverheadMain.lean",
-      "audit_url": "https://github.com/LionSR/FTQCLean/tree/main/docs/paper-gaps",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "ci"],
-      "goal_titles": [
-        "SingleShotCSS.hgp_constant_overhead_main"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/quant-ph/9906129",
-    "source_record_id": "github/LionSR__FTQCLean",
-    "library_id": "github/LionSR__FTQCLean",
-    "artifact_url": "https://github.com/LionSR/FTQCLean/blob/main/FTQCLean/FT/AharonovBenOr/QuditPolynomialThreshold.lean",
-    "coverage": "Aharonov–Ben-Or threshold theorem for fault-tolerant quantum computation with qudit polynomial codes (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/FTQCLean",
+      "coverage": "Gottesman constant-overhead fault-tolerant quantum computation via hypergraph-product LDPC codes (0 sorries, 0 custom axioms)",
+      "goal_titles": ["SingleShotCSS.hgp_constant_overhead_main"]
+    },
+    {
       "repo": "LionSR/FTQCLean",
+      "target_id": "arxiv/quant-ph/9906129",
+      "file": "FTQCLean/FT/AharonovBenOr/QuditPolynomialThreshold.lean",
       "artifact_label": "QuditPolynomialThreshold.lean",
-      "audit_url": "https://github.com/LionSR/FTQCLean/tree/main/docs/paper-gaps",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "ci"],
-      "goal_titles": [
-        "zmod_statDist_out_le"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/quant-ph/0406196",
-    "source_record_id": "github/LionSR__FTQCLean",
-    "library_id": "github/LionSR__FTQCLean",
-    "artifact_url": "https://github.com/LionSR/FTQCLean/blob/main/FTQCLean/Clifford/TableauSim.lean",
-    "coverage": "Aaronson–Gottesman CHP stabilizer tableau simulator and Gottesman–Knill theorem with explicit cost bounds (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/FTQCLean",
+      "coverage": "Aharonov–Ben-Or threshold theorem for fault-tolerant quantum computation with qudit polynomial codes (0 sorries, 0 custom axioms)",
+      "goal_titles": ["zmod_statDist_out_le"]
+    },
+    {
       "repo": "LionSR/FTQCLean",
+      "target_id": "arxiv/quant-ph/0406196",
+      "file": "FTQCLean/Clifford/TableauSim.lean",
       "artifact_label": "TableauSim.lean",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "ci"],
-      "goal_titles": [
-        "gottesman_knill",
-        "sim_eq_tabSim",
-        "tabSim_cost_le"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/quant-ph/0410199",
-    "source_record_id": "github/LionSR__FTQCLean",
-    "library_id": "github/LionSR__FTQCLean",
-    "artifact_url": "https://github.com/LionSR/FTQCLean/blob/main/FTQCLean/Codes/Quantum/KnillC4C6.lean",
-    "coverage": "Knill C4/C6 concatenated error-detecting quantum code architecture and fault-tolerant gadgets (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/FTQCLean",
+      "audit_url": null,
+      "coverage": "Aaronson–Gottesman CHP stabilizer tableau simulator and Gottesman–Knill theorem with explicit cost bounds (0 sorries, 0 custom axioms)",
+      "goal_titles": ["gottesman_knill", "sim_eq_tabSim", "tabSim_cost_le"]
+    },
+    {
       "repo": "LionSR/FTQCLean",
+      "target_id": "arxiv/quant-ph/0410199",
+      "file": "FTQCLean/Codes/Quantum/KnillC4C6.lean",
       "artifact_label": "KnillC4C6.lean",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "ci"],
-      "goal_titles": [
-        "mem_hat_of_mem_dual_of_block"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/quant-ph/0504218",
-    "source_record_id": "github/LionSR__FTQCLean",
-    "library_id": "github/LionSR__FTQCLean",
-    "artifact_url": "https://github.com/LionSR/FTQCLean/blob/main/FTQCLean/FT/ThresholdTheorem.lean",
-    "coverage": "Aliferis–Gottesman–Preskill concatenated distance-3 exRec level reduction and accuracy threshold theorem (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/FTQCLean",
+      "audit_url": null,
+      "coverage": "Knill C4/C6 concatenated error-detecting quantum code architecture and fault-tolerant gadgets (0 sorries, 0 custom axioms)",
+      "goal_titles": ["mem_hat_of_mem_dual_of_block"]
+    },
+    {
       "repo": "LionSR/FTQCLean",
+      "target_id": "arxiv/quant-ph/0504218",
+      "file": "FTQCLean/FT/ThresholdTheorem.lean",
       "artifact_label": "ThresholdTheorem.lean",
-      "audit_url": "https://github.com/LionSR/FTQCLean/tree/main/docs/paper-gaps",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "ci"],
-      "goal_titles": [
-        "ConcatThreshold.threshold_exists_level"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/quant-ph/0703264",
-    "source_record_id": "github/LionSR__FTQCLean",
-    "library_id": "github/LionSR__FTQCLean",
-    "artifact_url": "https://github.com/LionSR/FTQCLean/blob/main/FTQCLean/FT/ThresholdTheorem.lean",
-    "coverage": "Aliferis–Gottesman–Preskill accuracy threshold and composable total-variation error decay (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/FTQCLean",
+      "coverage": "Aliferis–Gottesman–Preskill concatenated distance-3 exRec level reduction and accuracy threshold theorem (0 sorries, 0 custom axioms)",
+      "goal_titles": ["ConcatThreshold.threshold_exists_level"]
+    },
+    {
       "repo": "LionSR/FTQCLean",
+      "target_id": "arxiv/quant-ph/0703264",
+      "file": "FTQCLean/FT/ThresholdTheorem.lean",
       "artifact_label": "ThresholdTheorem.lean",
-      "audit_url": "https://github.com/LionSR/FTQCLean/tree/main/docs/paper-gaps",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "ci"],
-      "goal_titles": [
-        "surfaceCode_qicCircuit_decoded_tv_tendsto_zero"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2406.17653",
-    "source_record_id": "github/LionSR__FTQCLean",
-    "library_id": "github/LionSR__FTQCLean",
-    "artifact_url": "https://github.com/LionSR/FTQCLean/blob/main/FTQCLean/FT/AFT.lean",
-    "coverage": "Zhou et al. Algorithmic Fault Tolerance (SI Def 5, Lemmas 8–9, Theorems 10–11) with surface-code and heralded-erasure threshold instantiation (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/FTQCLean",
+      "coverage": "Aliferis–Gottesman–Preskill accuracy threshold and composable total-variation error decay (0 sorries, 0 custom axioms)",
+      "goal_titles": ["surfaceCode_qicCircuit_decoded_tv_tendsto_zero"]
+    },
+    {
       "repo": "LionSR/FTQCLean",
+      "target_id": "arxiv/2406.17653",
+      "file": "FTQCLean/FT/AFT.lean",
       "artifact_label": "FT/AFT.lean",
-      "audit_url": "https://github.com/LionSR/FTQCLean/tree/main/docs/paper-gaps",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "ci"],
+      "coverage": "Zhou et al. Algorithmic Fault Tolerance (SI Def 5, Lemmas 8–9, Theorems 10–11) with surface-code and heralded-erasure threshold instantiation (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "prob_logicalFail_erasure_le_vol",
         "surfaceCode_aft_erasure_threshold",
         "surfaceCode_aft_erasure_tendsto_zero"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/2508.08246",
-    "source_record_id": "github/LionSR__FTQCLean",
-    "library_id": "github/LionSR__FTQCLean",
-    "artifact_url": "https://github.com/LionSR/FTQCLean/blob/main/FTQCLean/FT/Counting/Peierls.lean",
-    "coverage": "He–Nguyen–Pattison composable statistical-distance fault-tolerance framework and Peierls percolation thresholds for LDPC CSS codes (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/FTQCLean",
+    },
+    {
       "repo": "LionSR/FTQCLean",
+      "target_id": "arxiv/2508.08246",
+      "file": "FTQCLean/FT/Counting/Peierls.lean",
       "artifact_label": "FT/Counting/Peierls.lean",
-      "audit_url": "https://github.com/LionSR/FTQCLean/tree/main/docs/paper-gaps",
-      "toolchain": "Lean v4.37.0-rc2",
-      "evidence": ["github", "ci"],
+      "coverage": "He–Nguyen–Pattison composable statistical-distance fault-tolerance framework and Peierls percolation thresholds for LDPC CSS codes (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "prob_xLogicalFail_le_of_ldpc",
         "prob_zLogicalFail_le_of_ldpc"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1407.1025",
-    "source_record_id": "github/LionSR__LGTLean",
-    "library_id": "github/LionSR__LGTLean",
-    "artifact_url": "https://github.com/LionSR/LGTLean/blob/main/LGTLean/Examples/Z2Square/TorusGroundSpace.lean",
-    "coverage": "Z2 gauge–Higgs CNOT gauging, toric-code limit ground space (dim 4 on torus), and checkerboard PEPS basis (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/LGTLean",
+    },
+    {
       "repo": "LionSR/LGTLean",
+      "target_id": "arxiv/1407.1025",
+      "file": "LGTLean/Examples/Z2Square/TorusGroundSpace.lean",
       "artifact_label": "Z2Square/TorusGroundSpace.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "ci"],
+      "coverage": "Z2 gauge–Higgs CNOT gauging, toric-code limit ground space (dim 4 on torus), and checkerboard PEPS basis (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "LGT.Z2.finrank_toricCodeGroundSpace",
         "LGT.Z2.tHooftLoop_toricCodeGroundBasis",
         "LGT.Z2.checkerboardGroundBasis"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1511.08426",
-    "source_record_id": "github/LionSR__LGTLean",
-    "library_id": "github/LionSR__LGTLean",
-    "artifact_url": "https://github.com/LionSR/LGTLean/blob/main/LGTLean/Examples/PEPS/RepresentationBasis.lean",
-    "coverage": "Gauge-invariant PEPS in the representation basis and Clebsch–Gordan vertex tensors on arbitrary lattices (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/LGTLean",
+    },
+    {
       "repo": "LionSR/LGTLean",
+      "target_id": "arxiv/1511.08426",
+      "file": "LGTLean/Examples/PEPS/RepresentationBasis.lean",
       "artifact_label": "PEPS/RepresentationBasis.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "ci"],
-      "goal_titles": [
-        "LGT.PEPS.RepBasis.gpeps_twirl_invariant"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/1409.3085",
-    "source_record_id": "github/LionSR__LGTLean",
-    "library_id": "github/LionSR__LGTLean",
-    "artifact_url": "https://github.com/LionSR/LGTLean/blob/main/LGTLean/Models/PureGauge/QuantumDoubleTorus.lean",
-    "coverage": "Kogut–Susskind Hamiltonian gauge invariance, group-element/flux/SU(2) links, Wilson loops, and quantum-double ground spaces (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/LGTLean",
+      "coverage": "Gauge-invariant PEPS in the representation basis and Clebsch–Gordan vertex tensors on arbitrary lattices (0 sorries, 0 custom axioms)",
+      "goal_titles": ["LGT.PEPS.RepBasis.gpeps_twirl_invariant"]
+    },
+    {
       "repo": "LionSR/LGTLean",
+      "target_id": "arxiv/1409.3085",
+      "file": "LGTLean/Models/PureGauge/QuantumDoubleTorus.lean",
       "artifact_label": "PureGauge/QuantumDoubleTorus.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "ci"],
+      "coverage": "Kogut–Susskind Hamiltonian gauge invariance, group-element/flux/SU(2) links, Wilson loops, and quantum-double ground spaces (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "LGT.GaugeSystem.KogutSusskind.commute_gauge_hamiltonian",
         "LGT.GroupElement.quantumDoubleGroundSpace_eq_physical_inf_eigenspace_magneticHamiltonian"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1708.00362",
-    "source_record_id": "github/LionSR__LGTLean",
-    "library_id": "github/LionSR__LGTLean",
-    "artifact_url": "https://github.com/LionSR/LGTLean/blob/main/LGTLean/States/LocalSymmetry.lean",
-    "coverage": "Theorems 1–3 & canonical-form block structure classifying matrix product states with a local gauge symmetry (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/LGTLean",
+    },
+    {
       "repo": "LionSR/LGTLean",
+      "target_id": "arxiv/1708.00362",
+      "file": "LGTLean/States/LocalSymmetry.lean",
       "artifact_label": "States/LocalSymmetry.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "ci"],
+      "coverage": "Theorems 1–3 & canonical-form block structure classifying matrix product states with a local gauge symmetry (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "LGT.MPS.twisted_eq_of_site_invariant",
         "LGT.MPS.exists_unitary_projectiveRepresentation_of_gauge_invariant",
         "LGT.MPS.exists_unitary_projectiveRepresentation_of_matter_gauge_invariant"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1805.05347",
-    "source_record_id": "github/LionSR__LGTLean",
-    "library_id": "github/LionSR__LGTLean",
-    "artifact_url": "https://github.com/LionSR/LGTLean/blob/main/LGTLean/Models/FluxMatter/TorusFermionElimination.lean",
-    "coverage": "Exact elimination of fermionic matter fields in lattice gauge theories via commuting local vertex unitaries (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/LGTLean",
+    },
+    {
       "repo": "LionSR/LGTLean",
+      "target_id": "arxiv/1805.05347",
+      "file": "LGTLean/Models/FluxMatter/TorusFermionElimination.lean",
       "artifact_label": "FluxMatter/TorusFermionElimination.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "ci"],
+      "coverage": "Exact elimination of fermionic matter fields in lattice gauge theories via commuting local vertex unitaries (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "LGT.FermionElimination.plaquette_transform",
         "LGT.FermionElimination.meson_transform"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/2103.10293",
-    "source_record_id": "github/LionSR__RigorousNN",
-    "library_id": "github/LionSR__RigorousNN",
-    "artifact_url": "https://github.com/LionSR/RigorousNN/blob/main/RigorousNN/NTC/TensorContraction.lean",
-    "coverage": "Sharir–Shashua–Carleo log-space softplus neural tensor contractions, parallel O(log N)-depth MPS compilation, and volume-law separation (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/RigorousNN",
+    },
+    {
       "repo": "LionSR/RigorousNN",
+      "target_id": "arxiv/2103.10293",
+      "file": "RigorousNN/NTC/TensorContraction.lean",
       "artifact_label": "NTC/TensorContraction.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Sharir–Shashua–Carleo log-space softplus neural tensor contractions, parallel O(log N)-depth MPS compilation, and volume-law separation (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "splitComplexOutBound_mpsParCircuit_le",
         "softplus_nqs_volumeLaw_beats_mps"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1701.05039",
-    "source_record_id": "github/LionSR__RigorousNN",
-    "library_id": "github/LionSR__RigorousNN",
-    "artifact_url": "https://github.com/LionSR/RigorousNN/blob/main/RigorousNN/DBM/GroundState.lean",
-    "coverage": "Gao–Duan efficient deep Boltzmann machine representations of quantum circuits and gapped local Hamiltonian ground states (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/RigorousNN",
+    },
+    {
       "repo": "LionSR/RigorousNN",
+      "target_id": "arxiv/1701.05039",
+      "file": "RigorousNN/DBM/GroundState.lean",
       "artifact_label": "DBM/GroundState.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Gao–Duan efficient deep Boltzmann machine representations of quantum circuits and gapped local Hamiltonian ground states (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "gapped_localHamiltonian_groundState_dbm",
         "quantumCircuit_to_dbm"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1710.04045",
-    "source_record_id": "github/LionSR__RigorousNN",
-    "library_id": "github/LionSR__RigorousNN",
-    "artifact_url": "https://github.com/LionSR/RigorousNN/blob/main/RigorousNN/SBS/Hierarchy.lean",
-    "coverage": "Exact hierarchy inclusions from entangled plaquette states (EPS) and string-bond states (SBS) into deep Boltzmann machines (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/RigorousNN",
+    },
+    {
       "repo": "LionSR/RigorousNN",
+      "target_id": "arxiv/1710.04045",
+      "file": "RigorousNN/SBS/Hierarchy.lean",
       "artifact_label": "SBS/Hierarchy.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "nightly-ci"],
-      "goal_titles": [
-        "eps_to_dbm",
-        "sbs_to_dbm"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/1802.09558",
-    "source_record_id": "github/LionSR__RigorousNN",
-    "library_id": "github/LionSR__RigorousNN",
-    "artifact_url": "https://github.com/LionSR/RigorousNN/blob/main/RigorousNN/ConstructiveDBM/Strang.lean",
-    "coverage": "Constructive Strang-splitting deep Boltzmann machines for transverse-field Ising ground states with explicit error bounds (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/RigorousNN",
+      "coverage": "Exact hierarchy inclusions from entangled plaquette states (EPS) and string-bond states (SBS) into deep Boltzmann machines (0 sorries, 0 custom axioms)",
+      "goal_titles": ["eps_to_dbm", "sbs_to_dbm"]
+    },
+    {
       "repo": "LionSR/RigorousNN",
+      "target_id": "arxiv/1802.09558",
+      "file": "RigorousNN/ConstructiveDBM/Strang.lean",
       "artifact_label": "ConstructiveDBM/Strang.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "nightly-ci"],
+      "coverage": "Constructive Strang-splitting deep Boltzmann machines for transverse-field Ising ground states with explicit error bounds (0 sorries, 0 custom axioms)",
       "goal_titles": [
         "tfi_groundState_constructive_dbm",
         "tfi_strang_error_le"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/1810.02352",
-    "source_record_id": "github/LionSR__RigorousNN",
-    "library_id": "github/LionSR__RigorousNN",
-    "artifact_url": "https://github.com/LionSR/RigorousNN/blob/main/RigorousNN/Stabilizer/Clifford.lean",
-    "coverage": "Exact restricted Boltzmann machine representations of stabilizer and Clifford-circuit states (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/RigorousNN",
+    },
+    {
       "repo": "LionSR/RigorousNN",
+      "target_id": "arxiv/1810.02352",
+      "file": "RigorousNN/Stabilizer/Clifford.lean",
       "artifact_label": "Stabilizer/Clifford.lean",
-      "toolchain": "Lean v4.36.0-rc1",
-      "evidence": ["github", "nightly-ci"],
-      "goal_titles": [
-        "cliffordCircuit_has_exact_rbm"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2009.12982",
-    "source_record_id": "github/LionSR__LDT-comparator",
-    "library_id": "github/LionSR__LDT-comparator",
-    "artifact_url": "https://github.com/LionSR/LDT-comparator/blob/main/Challenge.lean",
-    "coverage": "Self-contained comparator + nanoda kernel verification of thm:main-formal (MIPStarRE.LDT.Test.mainFormal; 0 sorries, standard axioms only)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/LDT-comparator",
+      "coverage": "Exact restricted Boltzmann machine representations of stabilizer and Clifford-circuit states (0 sorries, 0 custom axioms)",
+      "goal_titles": ["cliffordCircuit_has_exact_rbm"]
+    },
+    {
       "repo": "LionSR/LDT-comparator",
+      "target_id": "arxiv/2009.12982",
+      "file": "Challenge.lean",
       "artifact_label": "Challenge.lean (comparator)",
-      "audit_url": "https://sirui-lu.com/MIPStarRE/paper-gaps/",
-      "toolchain": "Lean v4.32.0",
-      "evidence": ["github", "comparator"],
-      "goal_titles": [
-        "MIPStarRE.LDT.Test.mainFormal (thm:main-formal, comparator-checked)"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2009.12982",
-    "source_record_id": "github/LionSR__MIPStarRE",
-    "library_id": "github/LionSR__MIPStarRE",
-    "artifact_url": "https://github.com/LionSR/MIPStarRE/blob/main/MIPStarRE/LDT/Test/MainTheorem/MainFormal.lean",
-    "coverage": "Full Lean 4 proof library for quantum soundness of the classical low individual degree test (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/MIPStarRE",
+      "coverage": "Self-contained comparator + nanoda kernel verification of thm:main-formal (MIPStarRE.LDT.Test.mainFormal; 0 sorries, standard axioms only)",
+      "goal_titles": ["MIPStarRE.LDT.Test.mainFormal (thm:main-formal, comparator-checked)"]
+    },
+    {
       "repo": "LionSR/MIPStarRE",
+      "target_id": "arxiv/2009.12982",
+      "file": "MIPStarRE/LDT/Test/MainTheorem/MainFormal.lean",
       "artifact_label": "MainFormal.lean",
-      "audit_url": "https://sirui-lu.com/MIPStarRE/paper-gaps/",
-      "toolchain": "Lean v4.35.0-rc2",
-      "evidence": ["github", "nightly-ci"],
-      "goal_titles": [
-        "MIPStarRE.LDT.Test.mainFormal"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2609.19814",
-    "source_record_id": "github/LionSR__LDT-comparator",
-    "library_id": "github/LionSR__LDT-comparator",
-    "artifact_url": "https://github.com/LionSR/LDT-comparator/blob/main/Challenge.lean",
-    "coverage": "Companion comparator + nanoda verification artifact for MIPStarRE.LDT.Test.mainFormal (0 sorries, standard axioms only)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/LDT-comparator",
+      "coverage": "Full Lean 4 proof library for quantum soundness of the classical low individual degree test (0 sorries, 0 custom axioms)",
+      "goal_titles": ["MIPStarRE.LDT.Test.mainFormal"]
+    },
+    {
       "repo": "LionSR/LDT-comparator",
+      "target_id": "arxiv/2609.19814",
+      "file": "Challenge.lean",
       "artifact_label": "Challenge.lean (comparator)",
-      "audit_url": "https://sirui-lu.com/MIPStarRE/paper-gaps/",
-      "toolchain": "Lean v4.32.0",
-      "evidence": ["github", "comparator"],
-      "goal_titles": [
-        "MIPStarRE.LDT.Test.mainFormal"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2609.19814",
-    "source_record_id": "github/LionSR__MIPStarRE",
-    "library_id": "github/LionSR__MIPStarRE",
-    "artifact_url": "https://github.com/LionSR/MIPStarRE/blob/main/MIPStarRE/LDT/Test/MainTheorem/MainFormal.lean",
-    "coverage": "Companion Lean 4 formalization library for MIPStarRE.LDT.Test.mainFormal (0 sorries, 0 custom axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "LionSR/MIPStarRE",
+      "coverage": "Companion comparator + nanoda verification artifact for MIPStarRE.LDT.Test.mainFormal (0 sorries, standard axioms only)",
+      "goal_titles": ["MIPStarRE.LDT.Test.mainFormal"]
+    },
+    {
       "repo": "LionSR/MIPStarRE",
+      "target_id": "arxiv/2609.19814",
+      "file": "MIPStarRE/LDT/Test/MainTheorem/MainFormal.lean",
       "artifact_label": "MainFormal.lean",
-      "audit_url": "https://sirui-lu.com/MIPStarRE/paper-gaps/",
-      "toolchain": "Lean v4.35.0-rc2",
-      "evidence": ["github", "nightly-ci"],
-      "goal_titles": [
-        "MIPStarRE.LDT.Test.mainFormal"
-      ]
-    }
-  },
-  {
-    "target_id": "openai-math/Termination-for-projective-log-canonical-fourfolds-with-rational-boundary",
-    "source_record_id": "github/AxiomMath__MMP",
-    "library_id": "github/AxiomMath__MMP",
-    "artifact_url": "https://github.com/AxiomMath/MMP/blob/main/MMP/AlgebraicGeometry/MMP/Fourfold/AlgClosed/Termination.lean",
-    "coverage": "Complete Lean 4 proof of fourfold MMP termination and maximal program endpoints for projective log canonical fourfolds (0 sorries, 0 native_decide, 0 added axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/MMP",
+      "coverage": "Companion Lean 4 formalization library for MIPStarRE.LDT.Test.mainFormal (0 sorries, 0 custom axioms)",
+      "goal_titles": ["MIPStarRE.LDT.Test.mainFormal"]
+    },
+    {
       "repo": "AxiomMath/MMP",
+      "target_id": "openai-math/Termination-for-projective-log-canonical-fourfolds-with-rational-boundary",
+      "file": "MMP/AlgebraicGeometry/MMP/Fourfold/AlgClosed/Termination.lean",
       "artifact_label": "Fourfold/AlgClosed/Termination.lean",
-      "toolchain": "Lean v4.36.0",
-      "evidence": ["github", "ci"],
+      "coverage": "Complete Lean 4 proof of fourfold MMP termination and maximal program endpoints for projective log canonical fourfolds (0 sorries, 0 native_decide, 0 added axioms)",
       "goal_titles": [
         "MMP.Fourfold.Program.n_ne_top_of_isAlgClosed",
         "MMP.Fourfold.Program.IsMaximal.isNefOnCurves_or_isMoriFibreSpace"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/2602.05095",
-    "source_record_id": "github/AxiomMath__dead-ends",
-    "library_id": "github/AxiomMath__dead-ends",
-    "artifact_url": "https://github.com/AxiomMath/dead-ends/blob/main/Deadends/solution.lean",
-    "coverage": "AxiomProver Lean 4 proof of asymptotic density formula for base-b square-free digit-walk dead ends (0 sorries)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/dead-ends",
+    },
+    {
       "repo": "AxiomMath/dead-ends",
+      "target_id": "arxiv/2602.05095",
+      "file": "Deadends/solution.lean",
       "artifact_label": "Deadends/solution.lean",
-      "toolchain": "Lean v4.26.0",
-      "evidence": ["github"],
+      "coverage": "AxiomProver Lean 4 proof of asymptotic density formula for base-b square-free digit-walk dead ends (0 sorries)",
       "goal_titles": [
         "baseBDeadEnd_density_formula",
         "explicitDensityFormula_correct"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/2605.21718",
-    "source_record_id": "github/AxiomMath__PartitionPolynomial",
-    "library_id": "github/AxiomMath__PartitionPolynomial",
-    "artifact_url": "https://github.com/AxiomMath/PartitionPolynomial/blob/main/PartitionPolynomial/Conjecture2/solution.lean",
-    "coverage": "AxiomProver comparator-checked Lean 4 proofs of Conjectures 2, 5, 7, 8, 9, and 10 on reciprocals of partition polynomials",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/PartitionPolynomial",
+    },
+    {
       "repo": "AxiomMath/PartitionPolynomial",
+      "target_id": "arxiv/2605.21718",
+      "file": "PartitionPolynomial/Conjecture2/solution.lean",
       "artifact_label": "Conjecture2/solution.lean (comparator)",
-      "toolchain": "Lean v4.28.0",
-      "evidence": ["github", "comparator"],
-      "goal_titles": [
-        "Conjecture 2, 5, 7, 8, 9, 10 (comparator-checked)"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2607.01544",
-    "source_record_id": "github/AxiomMath__RogersRamanujan",
-    "library_id": "github/AxiomMath__RogersRamanujan",
-    "artifact_url": "https://github.com/AxiomMath/RogersRamanujan/blob/main/RogersRamanujan/NumberTheory/QTheory/RogersRamanujan.lean",
-    "coverage": "Lean 4 formalization of the Rogers–Ramanujan identities, Jacobi triple product, and Euler pentagonal number theorem (0 sorries)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/RogersRamanujan",
+      "coverage": "AxiomProver comparator-checked Lean 4 proofs of Conjectures 2, 5, 7, 8, 9, and 10 on reciprocals of partition polynomials",
+      "goal_titles": ["Conjecture 2, 5, 7, 8, 9, 10 (comparator-checked)"]
+    },
+    {
       "repo": "AxiomMath/RogersRamanujan",
+      "target_id": "arxiv/2607.01544",
+      "file": "RogersRamanujan/NumberTheory/QTheory/RogersRamanujan.lean",
       "artifact_label": "QTheory/RogersRamanujan.lean",
-      "toolchain": "Lean v4.36.0",
-      "evidence": ["github"],
-      "goal_titles": [
-        "first_rogers_ramanujan",
-        "second_rogers_ramanujan"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2602.03716",
-    "source_record_id": "github/AxiomMath__fel-polynomial",
-    "library_id": "github/AxiomMath__fel-polynomial",
-    "artifact_url": "https://github.com/AxiomMath/fel-polynomial/blob/main/FelConjecture/solution.lean",
-    "coverage": "AxiomProver comparator-checked Lean 4 proof of Fel's conjecture on syzygies of numerical semigroups (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/fel-polynomial",
+      "coverage": "Lean 4 formalization of the Rogers–Ramanujan identities, Jacobi triple product, and Euler pentagonal number theorem (0 sorries)",
+      "goal_titles": ["first_rogers_ramanujan", "second_rogers_ramanujan"]
+    },
+    {
       "repo": "AxiomMath/fel-polynomial",
+      "target_id": "arxiv/2602.03716",
+      "file": "FelConjecture/solution.lean",
       "artifact_label": "FelConjecture/solution.lean",
-      "toolchain": "Lean v4.34.0-rc2",
-      "evidence": ["github", "comparator", "formalization-yaml"],
+      "coverage": "AxiomProver comparator-checked Lean 4 proof of Fel's conjecture on syzygies of numerical semigroups (0 sorries, standard axioms)",
       "goal_titles": [
         "NumericalSemigroup.semigroupGapDecomposition",
         "NumericalSemigroupGenerators.numeratorIdentity"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/2602.03722",
-    "source_record_id": "github/AxiomMath__parity-differential",
-    "library_id": "github/AxiomMath__parity-differential",
-    "artifact_url": "https://github.com/AxiomMath/parity-differential/blob/main/ParityDifferential/solution.lean",
-    "coverage": "AxiomProver author-verified, comparator-checked Lean 4 proof of parity of k-differentials in genus zero and one (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/parity-differential",
+    },
+    {
       "repo": "AxiomMath/parity-differential",
+      "target_id": "arxiv/2602.03722",
+      "file": "ParityDifferential/solution.lean",
       "artifact_label": "ParityDifferential/solution.lean",
-      "toolchain": "Lean v4.34.0-rc2",
-      "evidence": ["github", "comparator", "formalization-yaml"],
-      "goal_titles": [
-        "main_theorem"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2602.05090",
-    "source_record_id": "github/AxiomMath__partial-regularity",
-    "library_id": "github/AxiomMath__partial-regularity",
-    "artifact_url": "https://github.com/AxiomMath/partial-regularity/blob/main/PartialRegularity/solution.lean",
-    "coverage": "AxiomProver comparator-checked Lean 4 proof that almost all primes are partially regular (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/partial-regularity",
+      "coverage": "AxiomProver author-verified, comparator-checked Lean 4 proof of parity of k-differentials in genus zero and one (0 sorries, standard axioms)",
+      "goal_titles": ["main_theorem"]
+    },
+    {
       "repo": "AxiomMath/partial-regularity",
+      "target_id": "arxiv/2602.05090",
+      "file": "PartialRegularity/solution.lean",
       "artifact_label": "PartialRegularity/solution.lean",
-      "toolchain": "Lean v4.34.0-rc2",
-      "evidence": ["github", "comparator", "formalization-yaml"],
+      "coverage": "AxiomProver comparator-checked Lean 4 proof that almost all primes are partially regular (0 sorries, standard axioms)",
       "goal_titles": [
         "irregular_primes_asymptotic",
         "irregularPrimes_isBigO"
       ]
-    }
-  },
-  {
-    "target_id": "arxiv/2603.23928",
-    "source_record_id": "github/AxiomMath__lattice-triangle",
-    "library_id": "github/AxiomMath__lattice-triangle",
-    "artifact_url": "https://github.com/AxiomMath/lattice-triangle/blob/main/LatticeTriangle/solution.lean",
-    "coverage": "AxiomProver author-verified, comparator-checked Lean 4 proof of the analytic engine for paucity of lattice triangles (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/lattice-triangle",
+    },
+    {
       "repo": "AxiomMath/lattice-triangle",
+      "target_id": "arxiv/2603.23928",
+      "file": "LatticeTriangle/solution.lean",
       "artifact_label": "LatticeTriangle/solution.lean",
-      "toolchain": "Lean v4.34.0-rc2",
-      "evidence": ["github", "comparator", "formalization-yaml"],
-      "goal_titles": [
-        "analyticEngine_lower_bound"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2610.38870",
-    "source_record_id": "github/AxiomMath__RiemannJensen",
-    "library_id": "github/AxiomMath__RiemannJensen",
-    "artifact_url": "https://github.com/AxiomMath/RiemannJensen/blob/main/Solution/Basic.lean",
-    "coverage": "AxiomProver author-verified, comparator-checked Lean 4 proof of Theorems 1 & 3 (asymptotic Jensen–Pólya criterion for GRH; 0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "AxiomMath/RiemannJensen",
+      "coverage": "AxiomProver author-verified, comparator-checked Lean 4 proof of the analytic engine for paucity of lattice triangles (0 sorries, standard axioms)",
+      "goal_titles": ["analyticEngine_lower_bound"]
+    },
+    {
       "repo": "AxiomMath/RiemannJensen",
+      "target_id": "arxiv/2610.38870",
+      "file": "Solution/Basic.lean",
       "artifact_label": "Solution/Basic.lean",
-      "toolchain": "Lean v4.36.0",
-      "evidence": ["github", "comparator", "formalization-yaml"],
+      "coverage": "AxiomProver author-verified, comparator-checked Lean 4 proof of Theorems 1 & 3 (asymptotic Jensen–Pólya criterion for GRH; 0 sorries, standard axioms)",
       "goal_titles": [
         "RiemannJensen.Challenge.dedekind_thm_main (Theorem 3)",
         "RiemannJensen.Challenge.riemannJensen_main (Theorem 1)",
         "RiemannJensen.Challenge.exists_isDedekindZetaContinuation"
       ]
-    }
-  },
-  {
-    "target_id": "web/alpoge-riemann-hypothesis",
-    "source_record_id": "github/leanprover-community__riemann-hypothesis",
-    "library_id": "github/leanprover-community__riemann-hypothesis",
-    "artifact_url": "https://github.com/leanprover-community/riemann-hypothesis/blob/main/Challenge.lean",
-    "coverage": "Community Lean 4 verification of the Riemann Hypothesis and Dirichlet GRH (comparator-checked, standard axioms only)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "leanprover-community/riemann-hypothesis",
+    },
+    {
       "repo": "leanprover-community/riemann-hypothesis",
+      "target_id": "web/alpoge-riemann-hypothesis",
+      "file": "Challenge.lean",
       "artifact_label": "Challenge.lean (comparator)",
-      "toolchain": "Lean v4.38.0-rc2",
-      "evidence": ["github", "comparator"],
+      "coverage": "Community Lean 4 verification of the Riemann Hypothesis and Dirichlet GRH (comparator-checked, standard axioms only)",
       "goal_titles": [
         "riemannHypothesis",
         "riemannZeta_eq_zero_re",
         "LFunction_eq_zero_re",
         "LFunction_eq_zero_re_of_isPrimitive"
       ]
-    }
-  },
-  {
-    "target_id": "web/alpoge-riemann-hypothesis",
-    "source_record_id": "github/lsernau__grh-lean",
-    "library_id": "github/lsernau__grh-lean",
-    "artifact_url": "https://github.com/lsernau/grh-lean/blob/main/grh/Challenge.lean",
-    "coverage": "Lean 4 verification of the Riemann Hypothesis and Dirichlet GRH (readable & compact editions; comparator-checked, standard axioms only)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "lsernau/grh-lean",
+    },
+    {
       "repo": "lsernau/grh-lean",
+      "target_id": "web/alpoge-riemann-hypothesis",
+      "file": "grh/Challenge.lean",
       "artifact_label": "grh/Challenge.lean (comparator)",
-      "toolchain": "Lean v4.35.0",
-      "evidence": ["github", "comparator"],
-      "goal_titles": [
-        "Riemann Hypothesis and Dirichlet GRH (comparator-checked)"
-      ]
-    }
-  },
-  {
-    "target_id": "web/openai-navier-stokes",
-    "source_record_id": "github/openai__NavierStokesAndEuler",
-    "library_id": "github/openai__NavierStokesAndEuler",
-    "artifact_url": "https://github.com/openai/NavierStokesAndEuler/blob/main/ComparatorChallenges/NavierStokes.lean",
-    "coverage": "Comparator-checked Lean 4 proof of finite-time 3D incompressible Navier–Stokes breakdown on R³ and the periodic torus (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "openai/NavierStokesAndEuler",
+      "coverage": "Lean 4 verification of the Riemann Hypothesis and Dirichlet GRH (readable & compact editions; comparator-checked, standard axioms only)",
+      "goal_titles": ["Riemann Hypothesis and Dirichlet GRH (comparator-checked)"]
+    },
+    {
       "repo": "openai/NavierStokesAndEuler",
+      "target_id": "web/openai-navier-stokes",
+      "file": "ComparatorChallenges/NavierStokes.lean",
       "artifact_label": "ComparatorChallenges/NavierStokes.lean",
-      "toolchain": "Lean v4.34.0-rc2",
-      "evidence": ["github", "comparator", "formalization-yaml"],
+      "coverage": "Comparator-checked Lean 4 proof of finite-time 3D incompressible Navier–Stokes breakdown on R³ and the periodic torus (0 sorries, standard axioms)",
       "goal_titles": [
         "NavierStokes.Comparator.navier_stokes_breakdown_R3",
         "NavierStokes.Comparator.navier_stokes_breakdown_periodic"
       ]
-    }
-  },
-  {
-    "target_id": "anthropic-science/formalizing-fermats-last-theorem",
-    "source_record_id": "lean/anthropics__fermats-last-theorem",
-    "library_id": "lean/anthropics__fermats-last-theorem",
-    "artifact_url": "https://github.com/anthropics/fermats-last-theorem/blob/main/FinalCheck.lean",
-    "coverage": "Comparator-checked Lean 4 proof of Fermat's Last Theorem across 60,475 modules (0 sorries, 0 native_decide, standard axioms enforced by #guard_msgs)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "anthropics/fermats-last-theorem",
+    },
+    {
       "repo": "anthropics/fermats-last-theorem",
+      "target_id": "anthropic-science/formalizing-fermats-last-theorem",
+      "file": "FinalCheck.lean",
       "artifact_label": "FinalCheck.lean (comparator)",
-      "toolchain": "Lean v4.33.1",
-      "evidence": ["github", "comparator"],
-      "goal_titles": [
-        "FermatLastTheorem",
-        "fermat_last_theorem"
-      ]
-    }
-  },
-  {
-    "target_id": "anthropic-science/riemann-zeta",
-    "source_record_id": "lean/anthropics__formal-math__zeta23",
-    "library_id": "lean/anthropics__formal-math__zeta23",
-    "artifact_url": "https://github.com/anthropics/formal-math/blob/main/zeta23/Solution.lean",
-    "coverage": "Comparator-checked, audited Lean 4 proof of 17 headline theorems (Theorems A–E): more than two thirds of zeta zeros are simple and on the critical line (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "anthropics/formal-math/zeta23",
-      "repo": "anthropics/formal-math",
+      "coverage": "Comparator-checked Lean 4 proof of Fermat's Last Theorem across 60,475 modules (0 sorries, 0 native_decide, standard axioms enforced by #guard_msgs)",
+      "goal_titles": ["FermatLastTheorem", "fermat_last_theorem"]
+    },
+    {
+      "repo": "anthropics/formal-math/zeta23",
+      "target_id": "anthropic-science/riemann-zeta",
+      "file": "zeta23/Solution.lean",
       "artifact_label": "zeta23/Solution.lean",
-      "audit_url": "https://github.com/anthropics/formal-math/blob/main/zeta23/AUDIT.md",
-      "toolchain": "Lean v4.33.0-rc2",
-      "evidence": ["github", "comparator", "formalization-yaml"],
-      "goal_titles": [
-        "Theorems A–E (17 headline theorems, comparator-checked)"
-      ]
-    }
-  },
-  {
-    "target_id": "arxiv/2608.13637",
-    "source_record_id": "lean/anthropics__formal-math__zeta23",
-    "library_id": "lean/anthropics__formal-math__zeta23",
-    "artifact_url": "https://github.com/anthropics/formal-math/blob/main/zeta23/Solution.lean",
-    "coverage": "Comparator-checked, audited Lean 4 proof of 17 headline theorems (Theorems A–E): more than two thirds of zeta zeros are simple and on the critical line (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "anthropics/formal-math/zeta23",
-      "repo": "anthropics/formal-math",
+      "coverage": "Comparator-checked, audited Lean 4 proof of 17 headline theorems (Theorems A–E): more than two thirds of zeta zeros are simple and on the critical line (0 sorries, standard axioms)",
+      "goal_titles": ["Theorems A–E (17 headline theorems, comparator-checked)"]
+    },
+    {
+      "repo": "anthropics/formal-math/zeta23",
+      "target_id": "arxiv/2608.13637",
+      "file": "zeta23/Solution.lean",
       "artifact_label": "zeta23/Solution.lean",
-      "audit_url": "https://github.com/anthropics/formal-math/blob/main/zeta23/AUDIT.md",
-      "toolchain": "Lean v4.33.0-rc2",
-      "evidence": ["github", "comparator", "formalization-yaml"],
-      "goal_titles": [
-        "Theorems A–E (17 headline theorems, comparator-checked)"
-      ]
-    }
-  },
-  {
-    "target_id": "hexagon/2610.00577",
-    "source_record_id": "github/anthropics__formal-math",
-    "library_id": "github/anthropics__formal-math",
-    "artifact_url": "https://github.com/anthropics/formal-math/blob/main/eth/MainResults.lean",
-    "coverage": "Comparator-checked Lean 4 proof of a 2^{o(n)}-time algorithm for 3-SAT refuting ETH (ETHIsFalse, MainTheorem; 0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "anthropics/formal-math/eth",
-      "repo": "anthropics/formal-math",
+      "coverage": "Comparator-checked, audited Lean 4 proof of 17 headline theorems (Theorems A–E): more than two thirds of zeta zeros are simple and on the critical line (0 sorries, standard axioms)",
+      "goal_titles": ["Theorems A–E (17 headline theorems, comparator-checked)"]
+    },
+    {
+      "repo": "anthropics/formal-math/eth",
+      "target_id": "hexagon/2610.00577",
+      "file": "eth/MainResults.lean",
       "artifact_label": "eth/MainResults.lean (comparator)",
-      "audit_url": "https://github.com/anthropics/formal-math/blob/main/eth/proof/PaperIndex.lean",
-      "toolchain": "Lean v4.33.1",
-      "evidence": ["github", "comparator"],
-      "goal_titles": [
-        "ETHIsFalse",
-        "MainTheorem"
-      ]
-    }
-  },
-  {
-    "target_id": "web/alpoge-unit-distance",
-    "source_record_id": "github/kim-em__erdos-unit-distance-comparator",
-    "library_id": "github/kim-em__erdos-unit-distance-comparator",
-    "artifact_url": "https://github.com/kim-em/erdos-unit-distance-comparator/blob/master/Challenge.lean",
-    "coverage": "Independent lake comparator verification of Alpöge's Erdős unit-distance exponent proof (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "kim-em/erdos-unit-distance-comparator",
+      "coverage": "Comparator-checked Lean 4 proof of a 2^{o(n)}-time algorithm for 3-SAT refuting ETH (ETHIsFalse, MainTheorem; 0 sorries, standard axioms)",
+      "goal_titles": ["ETHIsFalse", "MainTheorem"]
+    },
+    {
       "repo": "kim-em/erdos-unit-distance-comparator",
+      "target_id": "web/alpoge-unit-distance",
+      "file": "Challenge.lean",
       "artifact_label": "Challenge.lean (comparator)",
-      "toolchain": "Lean v4.37.1",
-      "evidence": ["github", "comparator", "formalization-yaml"],
-      "goal_titles": [
-        "Erdős unit-distance exponent (comparator-checked)"
-      ]
-    }
-  },
-  {
-    "target_id": "web/alpoge-unit-distance",
-    "source_record_id": "github/kim-em__erdos-unit-distance",
-    "library_id": "github/kim-em__erdos-unit-distance",
-    "artifact_url": "https://github.com/kim-em/erdos-unit-distance/blob/master/ErdosUnitDistance.lean",
-    "coverage": "Lean 4 proof library for integral points on norm-one tori and the Erdős unit-distance exponent (0 sorries, standard axioms)",
-    "outcome": "reproduced",
-    "verified": true,
-    "metrics": {
-      "kind": "formal",
-      "sync": "curated-formalization",
-      "status": "checked",
-      "audited": true,
-      "platform": "github",
-      "platform_label": "kim-em/erdos-unit-distance",
+      "coverage": "Independent lake comparator verification of Alpöge's Erdős unit-distance exponent proof (0 sorries, standard axioms)",
+      "goal_titles": ["Erdős unit-distance exponent (comparator-checked)"]
+    },
+    {
       "repo": "kim-em/erdos-unit-distance",
+      "target_id": "web/alpoge-unit-distance",
+      "file": "ErdosUnitDistance.lean",
       "artifact_label": "ErdosUnitDistance.lean",
-      "evidence": ["github", "formalization-yaml"],
-      "goal_titles": [
-        "Erdős unit-distance exponent"
-      ]
+      "coverage": "Lean 4 proof library for integral points on norm-one tori and the Erdős unit-distance exponent (0 sorries, standard axioms)",
+      "goal_titles": ["Erdős unit-distance exponent"]
     }
-  }
-]
+  ]
+}

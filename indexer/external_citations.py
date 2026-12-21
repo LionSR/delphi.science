@@ -543,8 +543,10 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
         return 0
 
     import citations as C
+    import repo_parsers as RP
 
     resolver = C.load_resolver()
+    existing_rich = CC.existing_rich_formal_pairs(c, fallback_syncs=("lean-links", "formalizes-backfill"))
 
     for src_id, src_source, src_title, src_url, src_verified, src_pub, form_list, _rec_aids in links:
         changed = False
@@ -561,6 +563,9 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                     aid = re.sub(r"v\d+$", "", m.group(1).strip(), flags=re.IGNORECASE)
                     if aid in allowed_aids and f"arxiv/{aid}" in resolved_targets:
                         tgt_id, tgt_title = resolved_targets[f"arxiv/{aid}"]
+                        if tgt_id in RP.SKIP_FORMALIZE_TARGETS:
+                            new_form.append(item_copy)
+                            continue
                         rel = str(item_copy.get("relationship") or "formalizes").strip().lower()
                         if rel not in ("formalizes", "adapts"):
                             rel = "formalizes"
@@ -653,20 +658,22 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                         "evidence": [src_source],
                         "sync": "formalizes-backfill",
                     }
-                    repro_upserted += CC.upsert_reproductions(
-                        [{
-                            "target_id": tgt_id,
-                            "source_record_id": src_id,
-                            "library_id": src_id if src_source in ("github", "lean") else None,
-                            "artifact_url": src_url,
-                            "coverage": cov[:240],
-                            "outcome": outcome,
-                            "metrics": metrics,
-                            "source_kind": "manifest",
-                            "verified": bool(mark_ver),
-                        }],
-                        cursor=cur,
-                    )
+                    if (tgt_id, src_id) not in existing_rich:
+                        repro_upserted += CC.upsert_reproductions(
+                            [{
+                                "target_id": tgt_id,
+                                "source_record_id": src_id,
+                                "library_id": src_id if src_source in ("github", "lean") else None,
+                                "artifact_url": src_url,
+                                "coverage": cov[:240],
+                                "outcome": outcome,
+                                "metrics": metrics,
+                                "source_kind": "manifest",
+                                "verified": bool(mark_ver),
+                            }],
+                            cursor=cur,
+                            only_overwrite_sync="formalizes-backfill",
+                        )
 
                     # 3. Queue citation edge with resolved group membership and preserved relationship.
                     same_grp = resolver.same_group(src_id, tgt_id)

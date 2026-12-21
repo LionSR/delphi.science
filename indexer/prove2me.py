@@ -1983,10 +1983,12 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
     else:
         with c.cursor() as cur:
             CC.upsert_reproductions(valid_reports, cursor=cur)
-            for rep in valid_reports:
-                if rep["mark_formalized"]:
-                    if store.add_record_formalization(cur, rep["target_id"], rep["artifact_url"], mark_verified=bool(rep["mark_verified"])):
-                        formal_patched += 1
+            formal_pairs = [
+                (rep["target_id"], rep["artifact_url"], bool(rep["mark_verified"]))
+                for rep in valid_reports
+                if rep["mark_formalized"]
+            ]
+            formal_patched = store.add_record_formalizations(cur, formal_pairs)
             if prune_stale and missions and not truncated and fetch_errors == 0:
                 pruned = _prune_stale_prove2me_missions(c, emitted_keys, dry_run=False)
         c.commit()

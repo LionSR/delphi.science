@@ -1162,6 +1162,49 @@ DO UPDATE SET
 """
 
 
+def _normalize_repro_row(rep: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "target_id": rep["target_id"],
+        "source_record_id": rep.get("source_record_id"),
+        "library_id": rep.get("library_id"),
+        "artifact_url": rep["artifact_url"],
+        "coverage": str(rep.get("coverage") or ""),
+        "outcome": rep["outcome"],
+        "discrepancy": str(rep.get("discrepancy") or ""),
+        "compute": str(rep.get("compute") or ""),
+        "runtime": str(rep.get("runtime") or ""),
+        "metrics": rep.get("metrics") or {},
+        "source_kind": str(rep.get("source_kind") or "manifest"),
+        "verified": bool(rep.get("verified", False)),
+    }
+
+
+def existing_rich_formal_pairs(
+    conn: Any,
+    *,
+    fallback_syncs: Iterable[str] = ("lean-links", "formalizes-backfill"),
+) -> set[tuple[str, str]]:
+    """Returns `(target_id, source_record_id)` pairs already backed by a curated/corpus formal row.
+
+    Fallback linkers (`lean-links`, `formalizes-backfill`) check this set so they never emit a
+    lower-grade duplicate pointing at a different URL (e.g. repo root vs specific theorem file).
+    """
+    excluded = ["", *[str(s) for s in fallback_syncs if s]]
+    return {
+        (tid, srid)
+        for tid, srid in conn.execute(
+            """
+            SELECT target_id, source_record_id
+            FROM open_index.reproductions
+            WHERE source_record_id IS NOT NULL
+              AND metrics->>'kind' = 'formal'
+              AND coalesce(metrics->>'sync', '') <> ALL(%s)
+            """,
+            [excluded],
+        ).fetchall()
+    }
+
+
 def upsert_reproductions(
     rows: list[dict[str, Any]],
     *,
@@ -1184,7 +1227,7 @@ def upsert_reproductions(
 
     def _run(cur: Any) -> int:
         if len(rows) == 1:
-            rep = rows[0]
+            norm = _normalize_repro_row(rows[0])
             sql = (
                 _REPRO_UPSERT_SQL
                 + "WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)\n"
@@ -1192,18 +1235,9 @@ def upsert_reproductions(
                 else _REPRO_UPSERT_SQL
             )
             params: list[Any] = [
-                rep["target_id"],
-                rep.get("source_record_id"),
-                rep.get("library_id"),
-                rep["artifact_url"],
-                str(rep.get("coverage") or ""),
-                rep["outcome"],
-                str(rep.get("discrepancy") or ""),
-                str(rep.get("compute") or ""),
-                str(rep.get("runtime") or ""),
-                Jsonb(rep.get("metrics") or {}),
-                str(rep.get("source_kind") or "manifest"),
-                bool(rep.get("verified", False)),
+                norm["target_id"], norm["source_record_id"], norm["library_id"], norm["artifact_url"],
+                norm["coverage"], norm["outcome"], norm["discrepancy"], norm["compute"],
+                norm["runtime"], Jsonb(norm["metrics"]), norm["source_kind"], norm["verified"],
             ]
             if only_overwrite_sync:
                 params.append(only_overwrite_sync)
@@ -1213,21 +1247,8 @@ def upsert_reproductions(
         # Deduplicate on the unique conflict key within the batch (Postgres rejects duplicate keys in one INSERT).
         dedup: dict[tuple[str, str, str], dict[str, Any]] = {}
         for rep in rows:
-            k = (rep["target_id"], rep.get("source_record_id") or "", rep["artifact_url"])
-            dedup[k] = {
-                "target_id": rep["target_id"],
-                "source_record_id": rep.get("source_record_id"),
-                "library_id": rep.get("library_id"),
-                "artifact_url": rep["artifact_url"],
-                "coverage": str(rep.get("coverage") or ""),
-                "outcome": rep["outcome"],
-                "discrepancy": str(rep.get("discrepancy") or ""),
-                "compute": str(rep.get("compute") or ""),
-                "runtime": str(rep.get("runtime") or ""),
-                "metrics": rep.get("metrics") or {},
-                "source_kind": str(rep.get("source_kind") or "manifest"),
-                "verified": bool(rep.get("verified", False)),
-            }
+            norm = _normalize_repro_row(rep)
+            dedup[(norm["target_id"], norm["source_record_id"] or "", norm["artifact_url"])] = norm
         payload = list(dedup.values())
         sql = (
             _REPRO_UPSERT_BATCH_SQL

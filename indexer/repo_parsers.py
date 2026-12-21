@@ -520,6 +520,7 @@ def parse_formalization_yaml_refs(text: str, *, evidence_url: str = "") -> list[
             continue
         raw = f"{title} ({ident})".strip() if title and ident else (title or ident)
         tid, turl, doi = CC.canonical_target(url=ident if ident.startswith("http") else None, raw_text=raw)
+        doi = doi or CC.normalize_doi(ident) or CC.normalize_doi(turl)
         raw_rel = S.clean(str(src.get("relationship") or ""))
         relation = _yaml_source_relation(raw_rel, role, tid)
         parsed = {k: str(src[k]) for k in ("title", "id", "type", "url", "relationship") if src.get(k)}

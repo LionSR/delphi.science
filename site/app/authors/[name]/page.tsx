@@ -29,7 +29,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const release = one(query.release), family = one(query.family), field = one(query.field);
 	const sort = one(query.sort);
 	const page = pageParam(one(query.page));
-	const profile = await publicAuthorProfile(authorKey(decodeSegment(name)), citingSource, works, release, family, field);
+	const profile = await publicAuthorProfile(authorKey(decodeSegment(name)), { source: citingSource, works, release, family, field });
 	if (!profile) return {};
 	const sourceLabel = citingSource ? source(citingSource).name : 'AI research';
 	const worksLabel = aiWorksLabel(works);
@@ -58,7 +58,7 @@ export default async function Author({ params, searchParams }: Context) {
 	const citingSource = one(query.source);
 	const works = parseAuthorWorkScope(one(query.works));
 	const release = one(query.release), family = one(query.family), field = one(query.field);
-	const bundle = await publicAuthorProfileWithSources(key, citingSource, works, release, family, field);
+	const bundle = await publicAuthorProfileWithSources(key, { source: citingSource, works, release, family, field });
 	if (!bundle) notFound();
 	if (bundle.profile.key !== key) permanentRedirect(authorPath(bundle.profile.key, citingSource, works));
 	const { profile, allCitingSources, monthlyBySource, scopeCounts } = bundle;

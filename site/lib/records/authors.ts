@@ -319,15 +319,25 @@ type OutgoingSummaryRow = {
 	cited_authors: Omit<CitedAuthorSummary, 'aiAuthor'>[];
 };
 
+export type AuthorProfileScope = {
+	source?: string;
+	works?: AuthorWorkScope;
+	release?: string;
+	family?: string;
+	field?: string;
+};
+
+function matchesAuthorWorkScope(row: Pick<AuthoredWorkRow, 'published' | 'family' | 'subject'>, scope: AuthorProfileScope): boolean {
+	return (!scope.release || (row.published ?? '').slice(0, 7) === scope.release)
+		&& (!scope.family || row.family === scope.family)
+		&& (!scope.field || row.subject === scope.field);
+}
+
 /** Loads a unified Google-Scholar-style profile for any person, organization, or software agent, plus its citing sources and per-scope citation counts. */
 export async function authorProfileWithSources(
 	d: Db,
 	key: string,
-	source = '',
-	works: AuthorWorkScope = '',
-	release = '',
-	family = '',
-	field = '',
+	scope: AuthorProfileScope = {},
 ): Promise<{
 	profile: AuthorProfile;
 	allCitingSources: Record<string, number>;
@@ -335,7 +345,8 @@ export async function authorProfileWithSources(
 	citingModels: ReturnType<typeof versionUsage>;
 	scopeCounts: AuthorScopeCounts;
 } | null> {
-	const scope = parseAuthorWorkScope(works);
+	const { source = '', release = '', family = '', field = '' } = scope;
+	const workScope = parseAuthorWorkScope(scope.works);
 	const entity = (await d.query<EntityRow>(
 		`SELECT coalesce(ca.id, a.id) AS id,
 		        coalesce(ca.key, a.key) AS key,
@@ -580,11 +591,12 @@ export async function authorProfileWithSources(
 	const scopeCounts: AuthorScopeCounts = { all: 0, nonArxiv: 0, aiGenerated: 0 };
 	const inScope = new Set<string>();
 	for (const row of workRows) {
+		if (!workScope || (workScope === 'non-arxiv' && row.is_ai_work) || (workScope === 'ai-generated' && row.is_ai_generated)) inScope.add(row.work_id);
+		if (!matchesAuthorWorkScope(row, scope)) continue;
 		const c = citesByWork.get(row.work_id) ?? 0;
 		scopeCounts.all += c;
 		if (row.is_ai_work) scopeCounts.nonArxiv += c;
 		if (row.is_ai_generated) scopeCounts.aiGenerated += c;
-		if (!scope || (scope === 'non-arxiv' && row.is_ai_work) || (scope === 'ai-generated' && row.is_ai_generated)) inScope.add(row.work_id);
 	}
 
 	const allCitingSources: Record<string, number> = {};
@@ -605,10 +617,7 @@ export async function authorProfileWithSources(
 	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[]; isAiWork: boolean; isAiGenerated: boolean; memberSources: string[] };
 	const worksById = new Map<string, WorkBucket>();
 	for (const row of workRows) {
-		if (!inScope.has(row.work_id)) continue;
-		if (release && (row.published ?? '').slice(0, 7) !== release) continue;
-		if (family && row.family !== family) continue;
-		if (field && row.subject !== field) continue;
+		if (!inScope.has(row.work_id) || !matchesAuthorWorkScope(row, scope)) continue;
 		const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
 		const sameAsRaw = [
 			...(Array.isArray(row.same_as) ? row.same_as : []),
@@ -664,7 +673,7 @@ export async function authorProfileWithSources(
 
 	const allWorks = [...worksById.values()];
 	const citedWorks = allWorks.filter((work) => work.citations > 0);
-	const aiWorkCount = allWorks.filter((work) => (scope === 'ai-generated' ? work.isAiGenerated : work.isAiWork)).length;
+	const aiWorkCount = allWorks.filter((work) => (workScope === 'ai-generated' ? work.isAiGenerated : work.isAiWork)).length;
 	const hasWorkFilter = Boolean(release || family || field);
 	if (!isOrg && !hasWorkFilter && citedWorks.length === 0) return null;
 
@@ -746,13 +755,9 @@ export async function authorProfileWithSources(
 export async function authorProfile(
 	d: Db,
 	key: string,
-	source = '',
-	works: AuthorWorkScope = '',
-	release = '',
-	family = '',
-	field = '',
+	scope: AuthorProfileScope = {},
 ): Promise<AuthorProfile | null> {
-	return (await authorProfileWithSources(d, key, source, works, release, family, field))?.profile ?? null;
+	return (await authorProfileWithSources(d, key, scope))?.profile ?? null;
 }
 
 export async function authorCitationSources(d: Db): Promise<string[]> {

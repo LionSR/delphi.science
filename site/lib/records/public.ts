@@ -8,7 +8,7 @@ import {
 	authorDirectory,
 	authorProfileWithSources,
 	type AuthorDirectoryOptions,
-	type AuthorWorkScope,
+	type AuthorProfileScope,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
 import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOptions } from './ai-models.ts';
@@ -100,12 +100,11 @@ const cachedAuthorProfileWithSources = cache(
 		'public-author-profile-sources-v15',
 		300,
 		AUTHORS,
-		async (key: string, source: string, works: AuthorWorkScope, release: string, family: string, field: string) =>
-			authorProfileWithSources(await db(), key, source, works, release, family, field),
+		async (key: string, scope: AuthorProfileScope) => authorProfileWithSources(await db(), key, scope),
 	),
 );
-export const publicAuthorProfileWithSources = (key: string, source = '', works: AuthorWorkScope = '', release = '', family = '', field = '') =>
-	cachedAuthorProfileWithSources(key, source, works, release, family, field);
+export const publicAuthorProfileWithSources = (key: string, scope: AuthorProfileScope = {}) =>
+	cachedAuthorProfileWithSources(key, scope);
 
 export const publicAuthorProfile = async (...args: Parameters<typeof publicAuthorProfileWithSources>) =>
 	(await publicAuthorProfileWithSources(...args))?.profile ?? null;

@@ -97,7 +97,7 @@ describe('author citation profiles', () => {
 				months: { '2026-10': 2 },
 			})),
 		);
-		const hexagon = await authorProfileWithSources(db, 'ada-lovelace', 'hexagon');
+		const hexagon = await authorProfileWithSources(db, 'ada-lovelace', { source: 'hexagon' });
 		assert.deepEqual(hexagon?.citingModels, { covered: 0, versions: [] });
 	});
 
@@ -325,12 +325,12 @@ describe('author citation profiles', () => {
 		]);
 		for (const cited of openai.citedAuthors) {
 			assert.ok(cited.citations >= cited.works);
-			const target = await authorProfile(db, cited.key, 'openai-math');
+			const target = await authorProfile(db, cited.key, { source: 'openai-math' });
 			assert.equal(cited.citations, target?.citations);
 		}
 
 		// Organizations can also be filtered by citing source while keeping allCitingSources intact.
-		const filtered = await authorProfileWithSources(db, 'openai', 'hexagon');
+		const filtered = await authorProfileWithSources(db, 'openai', { source: 'hexagon' });
 		assert.ok(filtered);
 		assert.equal(filtered.profile.citations, 1);
 		assert.equal(filtered.profile.workCount, 1);
@@ -349,8 +349,8 @@ describe('author citation profiles', () => {
 		assert.equal(hexagon.citedAuthorCount, 3);
 	});
 
-	test('filters organizations by release, result family, and field', async () => {
-		const scoped = await authorProfileWithSources(db, 'openai', '', '', '2026-10', '001', 'math.NT');
+	test('filters organizations by release, result family, and field and preserves raw bibliography evidence', async () => {
+		const scoped = await authorProfileWithSources(db, 'openai', { release: '2026-10', family: '001', field: 'math.NT' });
 		assert.ok(scoped);
 		assert.equal(scoped.profile.works.length, 1);
 		assert.equal(scoped.profile.works[0].id, 'openai-math/First-Result');
@@ -363,6 +363,7 @@ describe('author citation profiles', () => {
 		assert.deepEqual(scoped.profile.familyOptions.map((option) => option.value), ['002', '001']);
 		assert.deepEqual(scoped.profile.fieldOptions.map((option) => option.value), ['cs.CC', 'math.NT']);
 		assert.deepEqual(scoped.allCitingSources, { 'openai-math': 3, hexagon: 1 });
+		assert.deepEqual(scoped.scopeCounts, { all: 1, nonArxiv: 1, aiGenerated: 1 });
 	});
 
 	test('paginates raw evidence after filtering resolution while preserving the full bibliography counts', async () => {
@@ -484,19 +485,19 @@ describe('author citation profiles', () => {
 
 	test('filters profiles and citation years to one AI source', async () => {
 		assert.deepEqual(await authorCitationSources(db), ['hexagon', 'openai-math']);
-		const openai = await authorProfile(db, 'ada-lovelace', 'openai-math');
+		const openai = await authorProfile(db, 'ada-lovelace', { source: 'openai-math' });
 		assert.ok(openai);
 		assert.equal(openai.citations, 3);
 		assert.deepEqual(openai.citingSources, { 'openai-math': 3 });
 		assert.deepEqual(openai.yearly, { 2026: 3 });
 		assert.deepEqual(openai.monthly, { '2026-10': 2, '2026-11': 1 });
-		const hexagon = await authorProfile(db, 'ada-lovelace', 'hexagon');
+		const hexagon = await authorProfile(db, 'ada-lovelace', { source: 'hexagon' });
 		assert.ok(hexagon);
 		assert.equal(hexagon.citations, 1);
 		assert.equal(hexagon.workCount, 1);
 		assert.deepEqual(hexagon.yearly, { 2026: 1 });
 		assert.deepEqual(hexagon.monthly, { '2026-12': 1 });
-		assert.equal(await authorProfile(db, 'alan-turing', 'hexagon'), null);
+		assert.equal(await authorProfile(db, 'alan-turing', { source: 'hexagon' }), null);
 	});
 
 	test('filters directory and profile metrics by non-arXiv and AI-generated work scopes', async () => {
@@ -514,7 +515,7 @@ describe('author citation profiles', () => {
 				['alan-turing', 1, 1, 1],
 			]);
 			for (const summary of nonArxiv.profiles) {
-				const bundle = await authorProfileWithSources(db, summary.key, '', 'non-arxiv');
+				const bundle = await authorProfileWithSources(db, summary.key, { works: 'non-arxiv' });
 				assert.ok(bundle);
 				assert.equal(bundle.profile.citations, summary.citations);
 				assert.equal(bundle.profile.workCount, summary.workCount);
@@ -526,7 +527,7 @@ describe('author citation profiles', () => {
 			assert.deepEqual(aiGen.profiles.map((p) => [p.key, p.citations, p.workCount, p.aiWorks]), [
 				['openai', 1, 1, 2],
 			]);
-			const openaiAi = await authorProfileWithSources(db, 'openai', '', 'ai-generated');
+			const openaiAi = await authorProfileWithSources(db, 'openai', { works: 'ai-generated' });
 			assert.ok(openaiAi);
 			assert.equal(openaiAi.profile.citations, 1);
 			assert.equal(openaiAi.profile.workCount, 1);

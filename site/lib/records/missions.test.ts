@@ -5,13 +5,14 @@ import type { PGlite } from '@electric-sql/pglite';
 import { migratedDb } from '#lib/testing.ts';
 import { load, type Item } from './load.ts';
 import { QUERY_HELP, search } from './query.ts';
-import { citationsOf } from './citations.ts';
+import { citationsOf, recordCitationFields } from './citations.ts';
 import {
-	claimTaskHref, discrepancyEntries, formalVerificationInfo, forumClaimsByRecordIds, isFormalDisproof, listMissions,
+	claimTaskHref, discrepancyEntries, formatFormalizationLink, formalVerificationInfo, forumClaimsByRecordIds, isFormalDisproof, listMissions,
 	missionIdsIn, missionTasksForRecord, reproductionSummaryByIds, scoreCode, scoreMeaning, summarizeReproductions,
 	taskPaperLink,
 } from './missions.ts';
 import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
+import { check } from '#lib/api/schema.ts';
 import { startTopic } from '#lib/posts/forum.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
 
@@ -387,5 +388,55 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.deepEqual(summarizeReproductions(formalCits.reproductions), formalSum);
 		assert.equal(formalVerificationInfo(formalCits.reproductions[0])?.platformLabel, 'Prove2me');
 		assert.equal(isFormalDisproof(formalCits.reproductions[0]), true);
+
+		// Search is:disproved finds machine-checked Lean disproofs and excludes purely numerical discrepancies.
+		const disproved = await search(db, 'is:disproved');
+		assert.deepEqual(disproved.results.map((r) => r.id), [formalId]);
+
+		// listMissions filters by verification mode (formal vs numerical) and external platform slug (prove2me).
+		const formalOnly = await listMissions(db, { verification: 'formal' });
+		assert.equal(formalOnly.counts.formal, 1);
+		assert.equal(formalOnly.counts.disproved, 1);
+		assert.deepEqual(formalOnly.reproductions.map((r) => r.target_id), [formalId]);
+		const prove2Lib = await listMissions(db, { library: 'prove2me' });
+		assert.deepEqual(prove2Lib.reproductions.map((r) => r.target_id), [formalId]);
+		const numOnly = await listMissions(db, { verification: 'numerical' });
+		assert.ok(numOnly.reproductions.every((r) => r.target_id !== formalId));
+
+		// REST/MCP recordCitationFields exposes formal kind, platform, toolchain, disproved flag, and linked discrepancies.
+		const fields = await recordCitationFields(db, formalId);
+		assert.equal(fields.reproductions?.length, 1);
+		assert.deepEqual(fields.reproductions?.[0], {
+			kind: 'formal',
+			platform: 'prove2me',
+			toolchain: 'leanprover/lean4:v4.33.1',
+			disproved: true,
+			artifact_url: 'https://prove2.me/missions/m-1',
+			coverage: '1/1 goals disproved in Lean 4',
+			outcome: 'discrepancy',
+			discrepancy: 'Disproved in Lean 4: Lemma 2',
+			discrepancies: [{ id: 'disproved-t1', title: 'Disproved in Lean 4: Lemma 2', url: 'https://prove2.me/theorems/t1' }],
+			verified: true,
+		});
+		// Verify both formal Record and MissionsResponse fit the strict closed OpenAPI schemas.
+		check('MissionsResponse', formalOnly, 'listMissions(formal)');
+		const formalRecord = await getTool(db, { id: formalId }, null, 'rest');
+		check('PathItem', formalRecord, 'get(formalRecord)');
+		assert.equal((formalRecord as { reproductions?: unknown[] }).reproductions?.length, 1);
+
+		// MCP/CLI get paths render Prove2me (never '-'), disproved, lean-checked, toolchain, and linked theorem URL.
+		const formalLedger = await getTool(db, { id: 'missions/formal' }, null, 'mcp') as Record<string, unknown>;
+		assert.equal(formalLedger.id, 'missions/formal');
+		assert.match(String(formalLedger.body), /arxiv\/1907\.00847\tdisproved\tlean-checked\tProve2me\t/);
+		assert.match(String(formalLedger.body), /leanprover\/lean4:v4\.33\.1/);
+		assert.match(String(formalLedger.body), /https:\/\/prove2\.me\/theorems\/t1/);
+		const formalCitView = await getTool(db, { id: `${formalId}/citations` }, null, 'mcp') as Record<string, unknown>;
+		assert.match(String(formalCitView.body), /disproved\tlean-checked\tProve2me/);
+
+		// formatFormalizationLink gives readable labels for Prove2me, Palomar, Mathlib, and GitHub links.
+		assert.deepEqual(formatFormalizationLink('https://prove2.me/missions/abc-123'), { label: 'Prove2me mission', platform: 'prove2me' });
+		assert.deepEqual(formatFormalizationLink('https://data.palomar-registry.org/entry/1'), { label: 'Palomar', platform: 'palomar' });
+		assert.deepEqual(formatFormalizationLink('https://github.com/leanprover-community/mathlib4/blob/master/Foo.lean'), { label: 'Mathlib', platform: 'mathlib' });
+		assert.deepEqual(formatFormalizationLink('https://github.com/LionSR/gaussianx'), { label: 'LionSR/gaussianx', platform: 'github' });
 	});
 });

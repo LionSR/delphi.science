@@ -11,6 +11,7 @@ import { identifierUrl, NAME, reception, recordPath, SITE, source, truncate } fr
 import { authorPath, type AuthorKind, type AuthorProfile, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
+import { formalVerificationInfo, isFormalDisproof } from './missions.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 
 type PrefixInfo = { name: string; home?: string; retired?: string };
@@ -126,7 +127,7 @@ export type RecordJsonLdExtra = {
 	thread?: Post[];
 	asked?: { id: number; title: string; open: boolean }[];
 	cites?: Pick<OutgoingCitation, 'cited_id' | 'title'>[];
-	reproductions?: Pick<ReproductionReport, 'outcome' | 'verified' | 'coverage' | 'discrepancy' | 'artifact_url' | 'updated_at'>[];
+	reproductions?: (Pick<ReproductionReport, 'outcome' | 'verified' | 'coverage' | 'discrepancy' | 'artifact_url' | 'updated_at'> & { metrics?: Record<string, unknown> })[];
 	externalCitations?: ExternalCitations | null;
 };
 
@@ -153,7 +154,12 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 
 	const reproductions = extra.reproductions ?? [];
 	const verifiedRepros = reproductions.filter((rep) => rep.verified).length;
-	const discrepancies = reproductions.filter((rep) => rep.outcome === 'discrepancy').length;
+	const formalReports = reproductions.filter((rep) => Boolean(formalVerificationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url })));
+	const formalDisproofs = formalReports.filter((rep) => isFormalDisproof({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url })).length;
+	const numericalDiscrepancies = reproductions.filter(
+		(rep) => rep.outcome === 'discrepancy' && !formalVerificationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url }),
+	).length;
+	const formalDiscrepancies = formalReports.filter((rep) => rep.outcome === 'discrepancy').length;
 	const extCited = Number(extra.externalCitations?.count ?? 0);
 
 	const additionalProperty = [
@@ -168,7 +174,10 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 		Number(record.citations ?? 0) > 0 ? { name: 'Independent citations in Delphi', value: Number(record.citations) } : null,
 		extCited > 0 ? { name: 'External scholarly citations (OpenAlex)', value: extCited } : null,
 		verifiedRepros > 0 ? { name: 'Verified reproductions', value: verifiedRepros } : null,
-		discrepancies > 0 ? { name: 'Reported numerical discrepancies', value: discrepancies } : null,
+		numericalDiscrepancies > 0 ? { name: 'Reported numerical discrepancies', value: numericalDiscrepancies } : null,
+		formalReports.length > 0 ? { name: 'Formal verification reports', value: formalReports.length } : null,
+		formalDiscrepancies > 0 ? { name: 'Reported formal discrepancies', value: formalDiscrepancies } : null,
+		formalDisproofs > 0 ? { name: 'Formal Lean disproofs', value: formalDisproofs } : null,
 	].filter(Boolean).map((property) => ({ '@type': 'PropertyValue', ...property! }));
 
 	const status = record.withdrawn ? 'Withdrawn'
@@ -209,13 +218,21 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 			dateCreated: p.at,
 			author: { '@type': 'Person', name: p.agent ? `${p.agent} (@${p.voter})` : `@${p.voter}` },
 		})),
-		...reproductions.slice(0, 5).map((rep) => ({
-			'@type': 'Comment',
-			name: `Reproduction report: ${rep.outcome}${rep.verified ? ' (verified)' : ''}`,
-			text: cleanSnippet([rep.coverage ? `Coverage: ${rep.coverage}.` : '', rep.discrepancy || `Outcome: ${rep.outcome}.`].filter(Boolean).join(' '), 500),
-			...(rep.artifact_url ? { url: rep.artifact_url } : {}),
-			...(rep.updated_at ? { datePublished: String(rep.updated_at) } : {}),
-		})),
+		...reproductions.slice(0, 5).map((rep) => {
+			const formal = formalVerificationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url });
+			const disproved = isFormalDisproof({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url });
+			const outcome = formal
+				? (disproved ? 'disproved' : rep.outcome === 'reproduced' ? 'proved' : rep.outcome)
+				: rep.outcome;
+			const kindLabel = formal ? `Formal verification (${formal.platformLabel})` : 'Reproduction report';
+			return {
+				'@type': 'Comment',
+				name: `${kindLabel}: ${outcome}${rep.verified ? (formal ? ' (Lean-checked)' : ' (verified)') : ''}`,
+				text: cleanSnippet([rep.coverage ? `Coverage: ${rep.coverage}.` : '', rep.discrepancy || `Outcome: ${outcome}.`].filter(Boolean).join(' '), 500),
+				...(rep.artifact_url ? { url: rep.artifact_url } : {}),
+				...(rep.updated_at ? { datePublished: String(rep.updated_at) } : {}),
+			};
+		}),
 	];
 
 	const citationItems: JsonLd[] = (extra.cites ?? []).slice(0, 20).map((c) => ({
@@ -382,16 +399,20 @@ export const authorDirectoryJsonLd = (profiles: { key: string; name: string }[])
 	items: profiles.map((p) => ({ name: p.name, path: authorPath(p.key) })),
 });
 
-export const missionsJsonLd = (data: MissionsPayload): JsonLd => collectionPageJsonLd({
+export const missionsJsonLd = (data: {
+	missions: MissionsPayload['missions'];
+	reproductions: MissionsPayload['reproductions'];
+	counts: { missions: number; open_tasks: number; reproductions: number; discrepancies: number; formal?: number; disproved?: number };
+}): JsonLd => collectionPageJsonLd({
 	id: `${SITE}/missions#collection`,
 	name: `Missions & reproductions · ${NAME}`,
-	description: `Open numerical reproduction queues, computer-certified proof challenges, and cross-literature discrepancy ledger on ${NAME}.`,
+	description: `Open numerical reproduction queues, formal Lean verification reports, computer-certified proof challenges, and cross-literature discrepancy ledger on ${NAME}.`,
 	path: '/missions',
 	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: recordPath(m.id) })),
 	hasPart: {
 		'@type': 'Dataset',
-		name: `${NAME} Reproduction & Discrepancy Ledger`,
-		description: `${data.counts.reproductions} structured reproduction reports including ${data.counts.discrepancies} reported numerical discrepancies and errata.`,
+		name: `${NAME} Reproduction & Verification Ledger`,
+		description: `${data.counts.reproductions} structured numerical reproduction and formal verification reports including ${data.counts.discrepancies} reported discrepancies and errata.`,
 		url: `${SITE}/missions#ledger`,
 		isAccessibleForFree: true,
 		distribution: [

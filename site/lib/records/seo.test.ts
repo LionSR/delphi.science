@@ -70,6 +70,17 @@ test('paper structured data preserves AI provenance, organization links, respons
 	assert.ok(Array.isArray(data.citation) && data.citation.length === 1);
 	assert.equal((data.citation[0] as { url: string }).url, `${SITE}/r/arxiv/2501.00001`);
 	assert.equal((data.publisher as { name: string }).name, 'agenticpapers.app');
+
+	const formalLd = recordJsonLd(paper, paper.id, [], {
+		reproductions: [{
+			outcome: 'discrepancy', verified: true, coverage: '1/1 goals disproved in Lean 4',
+			discrepancy: 'Disproved in Lean 4: Lemma 2', artifact_url: 'https://prove2.me/missions/m-1',
+			updated_at: '2026-12-21T00:00:00Z',
+			metrics: { kind: 'formal', platform: 'prove2me', platform_label: 'Prove2me', mission_status: 'Disproved' },
+		}],
+	});
+	assert.ok(formalLd.additionalProperty?.some((p) => p.name === 'Formal Lean disproofs' && p.value === 1));
+	assert.match(String((formalLd.comment as { name?: string }[])?.[0]?.name), /Formal verification \(Prove2me\): disproved \(Lean-checked\)/);
 });
 
 test('research software uses SoftwareSourceCode structured data', () => {

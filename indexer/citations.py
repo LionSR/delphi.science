@@ -1640,6 +1640,7 @@ def parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("sync-prove2me", help="sync public Prove2me Lean 4 formal-verification missions into open_index.reproductions")
     sp.add_argument("--limit", type=int, default=200)
     sp.add_argument("--with-history", action="store_true", help="also fetch milestone edit histories for statement-mismatch notes")
+    sp.add_argument("--index-targets", action="store_true", help="also promote unindexed arXiv target papers referenced by Prove2me missions")
     sp.add_argument("--dry-run", action="store_true")
 
     ic = sub.add_parser("index-citing-arxiv", help="auto-index human arXiv papers (any category) that cite indexed AI/formal/code works")

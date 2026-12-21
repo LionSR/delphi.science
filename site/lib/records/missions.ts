@@ -11,6 +11,16 @@ const BARE_ARXIV_RE = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)
 export const MISSION_KINDS = ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] as const;
 export type MissionKind = (typeof MISSION_KINDS)[number];
 
+export const VERIFICATION_MODES = ['formal', 'numerical'] as const;
+export type VerificationMode = (typeof VERIFICATION_MODES)[number];
+
+/** Shared SQL predicate for a machine-checked formal Lean disproof on table alias `rep`. */
+export const FORMAL_DISPROOF_SQL = `(rep.metrics->>'kind' = 'formal' AND (
+  rep.metrics->>'mission_status' = 'Disproved'
+  OR coalesce((rep.metrics->'goals'->>'disproved')::int, 0) > 0
+  OR coalesce((rep.metrics->'milestones'->>'disproved')::int, 0) > 0
+))`;
+
 export type MissionTask = {
 	id: string;
 	title?: string;
@@ -313,6 +323,28 @@ export function shortLibraryLabel(title: string | null | undefined, id: string |
 	return fallback;
 }
 
+/** Human-readable label for a formalization URL stored in `record.formalizations[]`. */
+export function formatFormalizationLink(rawUrl: string): { label: string; platform?: string } {
+	const url = rawUrl.trim();
+	if (/^https?:\/\/(?:www\.)?prove2\.me\/missions\/[^/?#]+/i.test(url)) {
+		return { label: 'Prove2me mission', platform: 'prove2me' };
+	}
+	if (/^https?:\/\/(?:www\.)?prove2\.me\/theorems\/[^/?#]+/i.test(url)) {
+		return { label: 'Prove2me theorem', platform: 'prove2me' };
+	}
+	if (/^https?:\/\/(?:data\.)?palomar-registry\.org\//i.test(url)) {
+		return { label: 'Palomar', platform: 'palomar' };
+	}
+	const gh = url.match(/^https?:\/\/(?:www\.)?github\.com\/([^/?#]+)\/([^/?#]+)/i);
+	if (gh) {
+		if (gh[1].toLowerCase() === 'leanprover-community' && gh[2].toLowerCase() === 'mathlib4') {
+			return { label: 'Mathlib', platform: 'mathlib' };
+		}
+		return { label: `${gh[1]}/${gh[2]}`, platform: 'github' };
+	}
+	return { label: url.replace(/^https?:\/\/(www\.)?/, '').split('/').slice(0, 3).join('/') };
+}
+
 export type ForumClaim = {
 	id: number;
 	title: string;
@@ -404,11 +436,7 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		        count(*) FILTER (WHERE rep.outcome = 'discrepancy')::int AS discrepancy,
 		        count(*) FILTER (WHERE rep.outcome = 'failed')::int AS failed,
 		        count(*) FILTER (WHERE rep.verified)::int AS verified,
-		        count(*) FILTER (WHERE rep.metrics->>'kind' = 'formal' AND (
-		          rep.metrics->>'mission_status' = 'Disproved'
-		          OR coalesce((rep.metrics->'goals'->>'disproved')::int, 0) > 0
-		          OR coalesce((rep.metrics->'milestones'->>'disproved')::int, 0) > 0
-		        ))::int AS formal_disproved,
+		        count(*) FILTER (WHERE ${FORMAL_DISPROOF_SQL})::int AS formal_disproved,
 		        count(*) FILTER (WHERE rep.outcome = 'discrepancy'
 		                           AND (lower(coalesce(rep.metrics->>'paper_status', '')) = 'unconfirmed'
 		                                OR (CASE WHEN jsonb_typeof(rep.metrics->'tags') = 'array' THEN rep.metrics->'tags' ELSE '[]'::jsonb END) ? 'unconfirmed'))::int AS unconfirmed,
@@ -561,10 +589,10 @@ export async function forumClaimsByRecordIds(db: Db, ids: string[]): Promise<Map
 
 type RawReproduction = Omit<ReproductionReport, 'id' | 'updated_at'> & { id: string | number; updated_at: string | Date };
 
-/** Lists structured reproductions & discrepancies across the index, filterable by outcome or library. */
+/** Lists structured reproductions & formal verifications across the index, filterable by outcome, library/platform, or mode. */
 export async function listReproductions(
 	db: Db,
-	opts: { outcome?: string; library?: string; limit?: number } = {},
+	opts: { outcome?: string; library?: string; verification?: VerificationMode; limit?: number } = {},
 ): Promise<ReproductionReport[]> {
 	const conds: string[] = [];
 	const params: unknown[] = [];
@@ -574,7 +602,12 @@ export async function listReproductions(
 	}
 	if (opts.library) {
 		params.push(opts.library);
-		conds.push(`(rep.library_id = $${params.length} OR rep.source_record_id = $${params.length})`);
+		conds.push(`(rep.library_id = $${params.length} OR rep.source_record_id = $${params.length} OR rep.metrics->>'platform' = $${params.length})`);
+	}
+	if (opts.verification === 'formal') {
+		conds.push(`rep.metrics->>'kind' = 'formal'`);
+	} else if (opts.verification === 'numerical') {
+		conds.push(`coalesce(rep.metrics->>'kind', 'numerical') <> 'formal'`);
 	}
 	const limit = Math.min(Math.max(Number(opts.limit ?? 50) || 50, 1), 100);
 	params.push(limit);
@@ -599,7 +632,7 @@ export async function listReproductions(
 /** Lists active missions, reproduction counts, and matching forum claims alongside the discrepancy/reproduction ledger. */
 export async function listMissions(
 	db: Db,
-	opts: { kind?: string; outcome?: string; library?: string; limit?: number } = {},
+	opts: { kind?: string; outcome?: string; library?: string; verification?: VerificationMode; limit?: number } = {},
 ) {
 	const params: unknown[] = [];
 	let kindSql = '';
@@ -638,11 +671,14 @@ export async function listMissions(
 			 WHERE coalesce(library_id, source_record_id) IS NOT NULL
 			 GROUP BY 1`,
 		).then((r) => r.rows),
-		listReproductions(db, { outcome: opts.outcome, library: opts.library, limit: opts.limit }),
-		db.query<{ total: number; discrepancies: number }>(
-			`SELECT count(*)::int AS total, count(*) FILTER (WHERE outcome = 'discrepancy')::int AS discrepancies
-			 FROM open_index.reproductions`,
-		).then((r) => r.rows[0] ?? { total: 0, discrepancies: 0 }),
+		listReproductions(db, { outcome: opts.outcome, library: opts.library, verification: opts.verification, limit: opts.limit }),
+		db.query<{ total: number; discrepancies: number; formal: number; disproved: number }>(
+			`SELECT count(*)::int AS total,
+			        count(*) FILTER (WHERE rep.outcome = 'discrepancy')::int AS discrepancies,
+			        count(*) FILTER (WHERE rep.metrics->>'kind' = 'formal')::int AS formal,
+			        count(*) FILTER (WHERE ${FORMAL_DISPROOF_SQL})::int AS disproved
+			 FROM open_index.reproductions rep`,
+		).then((r) => r.rows[0] ?? { total: 0, discrepancies: 0, formal: 0, disproved: 0 }),
 	]);
 
 	const byLib = new Map<string, ReproductionSummary>();
@@ -690,6 +726,8 @@ export async function listMissions(
 			open_tasks: openTasks,
 			reproductions: Number(totalCounts.total),
 			discrepancies: Number(totalCounts.discrepancies),
+			formal: Number(totalCounts.formal),
+			disproved: Number(totalCounts.disproved),
 		},
 	};
 }

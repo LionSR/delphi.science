@@ -85,14 +85,28 @@ test('plain-text collection and mission mirrors include rich metadata for agents
 			id: 1, target_id: 'arxiv/2501.00001', target_title: 'Target Paper', library_id: 'github/org__repo', library_title: 'Repo',
 			source_record_id: null, source_title: null, submitted_by: 'alice', outcome: 'discrepancy', verified: true,
 			coverage: 'Table 2', discrepancy: 'Sign flip in Eq. 4', compute: '1x A100', runtime: '2m', artifact_url: 'https://example.org/pr/1',
-			updated_at: '2026-12-10T00:00:00Z',
+			metrics: {}, updated_at: '2026-12-10T00:00:00Z',
+		} as never, {
+			id: 2, target_id: 'arxiv/1907.00847', target_title: 'Sensitivity Paper', library_id: null, library_title: null,
+			source_record_id: null, source_title: null, submitted_by: '', outcome: 'discrepancy', verified: true,
+			coverage: '1/1 goals disproved in Lean 4', discrepancy: 'Disproved in Lean 4: Lemma 2', compute: '', runtime: '',
+			artifact_url: 'https://prove2.me/missions/m-1',
+			metrics: {
+				kind: 'formal', platform: 'prove2me', platform_label: 'Prove2me', mission_status: 'Disproved',
+				toolchain: 'leanprover/lean4:v4.33.1',
+				discrepancies: [{ id: 'disproved-t1', title: 'Disproved in Lean 4: Lemma 2', url: 'https://prove2.me/theorems/t1' }],
+			},
+			updated_at: '2026-12-11T00:00:00Z',
 		} as never],
-		counts: { missions: 1, open_tasks: 1, reproductions: 1, discrepancies: 1 },
+		counts: { missions: 1, open_tasks: 1, reproductions: 2, discrepancies: 2, formal: 1, disproved: 1 },
 	});
 	assert.match(missionsMd, /### Spectral Gap Mission \(github\/org__repo\)/);
 	assert.match(missionsMd, /`task-1`: Model A \[target: arxiv\/2501\.00001\] \(claimed\/discussed in forum\/9\)/);
 	assert.match(missionsMd, /discrepancy \(verified\)/);
 	assert.match(missionsMd, /Sign flip in Eq\. 4/);
+	assert.match(missionsMd, /disproved \(Lean-checked\) via Prove2me/);
+	assert.match(missionsMd, /toolchain: leanprover\/lean4:v4\.33\.1/);
+	assert.match(missionsMd, /\[Disproved in Lean 4: Lemma 2\]\(https:\/\/prove2\.me\/theorems\/t1\)/);
 });
 
 test('problemsHub aggregates problem catalogs and renders JSON-LD and Markdown', async () => {

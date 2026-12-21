@@ -352,12 +352,19 @@ export function RecordReproductionsSection({
 		group.claims.set(item.task.id, item.claims);
 	}
 
+	const formalCount = reproductions.filter((r) => Boolean(formalVerificationInfo(r))).length;
+	const reproHeading = formalCount === reproductions.length
+		? (reproductions.length === 1 ? 'Formal verification' : `Formal verifications (${reproductions.length})`)
+		: formalCount > 0
+			? `Verifications & reproductions (${reproductions.length})`
+			: (reproductions.length === 1 ? 'Reproduction' : `Reproductions (${reproductions.length})`);
+
 	return (
 		<section id="reproductions" className="record-section" aria-label="Reproductions and open follow-up tasks">
 			{reproductions.length > 0 && (
 				<>
 					<div className="author-section-heading">
-						<h2>{reproductions.length === 1 ? 'Reproduction' : `Reproductions (${reproductions.length})`}</h2>
+						<h2>{reproHeading}</h2>
 						<a href="/missions#ledger">Missions ledger</a>
 					</div>
 					<ReproductionList

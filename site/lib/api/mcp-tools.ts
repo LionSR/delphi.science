@@ -6,8 +6,8 @@
 // whatever it reads, so a private space's topics and posts reach its members and nobody else; to anyone else its
 // paths answer as paths that name nothing.
 import { compact, get, search, SORTS } from '#lib/records/query.ts';
-import { citationsOf, externalCitingLabel, recordCitationFields } from '#lib/records/citations.ts';
-import { listMissions, type MissionKind } from '#lib/records/missions.ts';
+import { citationsOf, externalCitingLabel, recordCitationFields, type ReproductionReport } from '#lib/records/citations.ts';
+import { discrepancyEntries, formalVerificationInfo, isFormalDisproof, listMissions, scoreCode, type MissionKind } from '#lib/records/missions.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
 import { NotFoundError, QueryError } from '#lib/errors.ts';
@@ -181,37 +181,69 @@ async function getMembers(db: Db, id: string, who: Caller, login?: string) {
 	return { id: `ws/${id}/members/${m.login}`, kind: m.accepted_at ? 'member' : 'invitation', title: s.title, voter: m.invited_by, agent: m.agent, at: m.at, body: memberLine(id, m) };
 }
 
-async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reproductions'; missionKind?: MissionKind }) {
-	if (opts.view === 'discrepancies' || opts.view === 'reproductions') {
+function formatReproductionRow(r: ReproductionReport, includeTarget: boolean): string {
+	const formal = formalVerificationInfo(r);
+	const disproved = isFormalDisproof(r);
+	const outcome = formal
+		? (disproved ? 'disproved' : r.outcome === 'reproduced' ? 'proved' : r.outcome)
+		: r.outcome;
+	const status = r.verified ? (formal ? 'lean-checked' : 'verified') : 'unverified';
+	const source = r.library_id ?? r.source_record_id ?? formal?.platformLabel ?? '-';
+	const compute = [
+		r.compute,
+		r.runtime,
+		formal?.toolchain ? `${formal.toolchain}${formal.mathlibRev ? ` (${formal.mathlibRev.slice(0, 7)})` : ''}` : '',
+	].filter(Boolean).join(' / ') || '-';
+	const entries = discrepancyEntries(r);
+	const discText = entries.length
+		? entries.map((d) => {
+			const tag = scoreCode(d.severity, d.confidence);
+			const title = tag ? `[${tag}] ${d.title}` : d.title;
+			return d.url && d.url !== r.artifact_url ? `${title} (${d.url})` : title;
+		}).join('; ')
+		: (r.discrepancy || '-');
+	return includeTarget
+		? tabbed(r.target_id, outcome, status, source, r.coverage || '-', compute, discText, r.artifact_url || '-')
+		: tabbed(outcome, status, source, r.coverage || '-', compute, discText, r.artifact_url || '-');
+}
+
+async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reproductions' | 'formal'; missionKind?: MissionKind }) {
+	if (opts.view === 'discrepancies' || opts.view === 'reproductions' || opts.view === 'formal') {
 		const outcome = opts.view === 'discrepancies' ? 'discrepancy' : undefined;
-		const data = await listMissions(db, { outcome, limit: 100 });
-		const rows = data.reproductions.map((r) => tabbed(
-			r.target_id,
-			r.outcome,
-			r.verified ? 'verified' : 'unverified',
-			r.library_id ?? r.source_record_id ?? '-',
-			r.coverage || '-',
-			[r.compute, r.runtime].filter(Boolean).join(' / ') || '-',
-			r.discrepancy || '-',
-			r.artifact_url || '-',
-		));
-		const header = opts.view === 'discrepancies'
-			? `Discrepancies (${data.reproductions.length} of ${data.counts.discrepancies} total): target\toutcome\tstatus\tlibrary\tcoverage\tcompute\tdiscrepancy\tartifact`
-			: `Reproductions (${data.reproductions.length} of ${data.counts.reproductions} total): target\toutcome\tstatus\tlibrary\tcoverage\tcompute\tdiscrepancy\tartifact`;
+		const verification = opts.view === 'formal' ? 'formal' : undefined;
+		const data = await listMissions(db, { outcome, verification, limit: 100 });
+		const rows = data.reproductions.map((r) => formatReproductionRow(r, true));
+		const total = opts.view === 'discrepancies'
+			? data.counts.discrepancies
+			: opts.view === 'formal'
+				? data.counts.formal
+				: data.counts.reproductions;
+		const label = opts.view === 'discrepancies' ? 'Discrepancies' : opts.view === 'formal' ? 'Formal verifications' : 'Reproductions';
+		const header = `${label} (${data.reproductions.length} of ${total} total): target\toutcome\tstatus\tsource\tcoverage\tcompute\tdiscrepancy\tartifact`;
 		return {
 			id: `missions/${opts.view}`,
 			kind: opts.view,
-			title: opts.view === 'discrepancies' ? 'Numerical discrepancies and errata ledger' : 'Structured reproductions ledger',
-			page: `${SITE}/missions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : ''}#ledger`,
+			title: opts.view === 'discrepancies'
+				? 'Numerical and formal discrepancies ledger'
+				: opts.view === 'formal'
+					? 'Formal Lean verification ledger'
+					: 'Structured reproductions and verifications ledger',
+			page: `${SITE}/missions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : ''}#ledger`,
 			body: rows.length
 				? `${header}\n${rows.join('\n')}`
-				: 'No matching reproduction reports recorded yet.',
+				: 'No matching reproduction or verification reports recorded yet.',
 		};
 	}
 	const data = await listMissions(db, { kind: opts.missionKind, limit: 20 });
-	const sections: string[] = [
-		`Active missions: ${data.counts.missions} | Open tasks: ${data.counts.open_tasks} | Reproductions: ${data.counts.reproductions} | Discrepancies: ${data.counts.discrepancies}`,
+	const summaryParts = [
+		`Active missions: ${data.counts.missions}`,
+		`Open tasks: ${data.counts.open_tasks}`,
+		`Reproductions: ${data.counts.reproductions}`,
+		`Discrepancies: ${data.counts.discrepancies}`,
+		...(data.counts.formal > 0 ? [`Formal: ${data.counts.formal}`] : []),
+		...(data.counts.disproved > 0 ? [`Disproved: ${data.counts.disproved}`] : []),
 	];
+	const sections: string[] = [summaryParts.join(' | ')];
 	for (const m of data.missions) {
 		const openCount = m.mission.stats?.open_tasks ?? m.mission.tasks?.length ?? m.mission.queue?.length ?? 0;
 		const lines = [
@@ -230,7 +262,7 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 		}
 		sections.push(lines.join('\n'));
 	}
-	sections.push('Next: get missions/discrepancies for the discrepancy ledger, search is:mission / is:reproduced / is:discrepancy, or post <record-id>/citations to submit a verified reproduction or citation.');
+	sections.push('Next: get missions/discrepancies for the discrepancy ledger, get missions/formal for Lean verification reports, search is:mission / is:reproduced / is:discrepancy / is:disproved, or post <record-id>/citations to submit a verified reproduction or citation.');
 	return {
 		id: opts.missionKind ? `missions/${opts.missionKind}` : 'missions',
 		kind: 'missions',
@@ -250,15 +282,7 @@ async function getCitationsPath(db: Db, id: string) {
 		`Independent citations: ${cits.independentCitedBy} (scholarly ${cits.scholarlyCitedBy}, software ${cits.softwareCitedBy}, reproduction ${cits.reproductionCitedBy})${cits.externalCitations ? ` | OpenAlex: ${cits.externalCitations.count}` : ''} | Outgoing: ${cits.totalCites}`,
 	];
 	if (cits.reproductions.length) {
-		blocks.push(`Reproductions (${cits.reproductions.length}):\n` + cits.reproductions.map((r) => tabbed(
-			r.outcome,
-			r.verified ? 'verified' : 'unverified',
-			r.library_id ?? r.source_record_id ?? '-',
-			r.coverage || '-',
-			[r.compute, r.runtime].filter(Boolean).join(' / ') || '-',
-			r.discrepancy || '-',
-			r.artifact_url || '-',
-		)).join('\n'));
+		blocks.push(`Reproductions (${cits.reproductions.length}):\n` + cits.reproductions.map((r) => formatReproductionRow(r, false)).join('\n'));
 	}
 	if (cits.citedBy.length) {
 		blocks.push(`Cited by (${cits.totalCitedBy}):\n` + cits.citedBy.map((c) => tabbed(

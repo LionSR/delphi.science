@@ -113,8 +113,12 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		description: `Indexed papers with structured numerical or formal reproduction reports on ${NAME}.`,
 	},
 	discrepancy: {
-		title: 'Papers with reported numerical discrepancies and errata',
-		description: `Indexed papers with documented numerical discrepancies or errata in ${NAME}’s open reproduction ledger.`,
+		title: 'Papers with reported numerical or formal discrepancies',
+		description: `Indexed papers with documented numerical discrepancies, errata, or formalization gaps in ${NAME}’s open verification ledger.`,
+	},
+	disproved: {
+		title: 'Papers with machine-checked Lean disproofs',
+		description: `Indexed papers linked to machine-checked Lean 4 disproofs (counterexamples) via Prove2me and ${NAME}’s verification ledger.`,
 	},
 };
 

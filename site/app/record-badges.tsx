@@ -40,12 +40,15 @@ function reproBadge(repro: ReproductionSummary | undefined): { cls: string; text
 		}
 		const { severity, suffix, meaning } = scoreFor('discrepancy');
 		const highSeverity = (severity ?? 0) >= 4;
-		const isUnconfirmed = (repro.unconfirmed ?? 0) >= repro.discrepancy;
-		// Reserve warning styling for high-severity (S4/S5) or explicit non-unconfirmed discrepancy reports.
-		const cls = highSeverity || !isUnconfirmed ? 'pill warn' : 'pill muted';
+		const hasFormalDisproof = (repro.formalDisproved ?? 0) > 0;
+		const isUnconfirmed = !hasFormalDisproof && (repro.unconfirmed ?? 0) >= repro.discrepancy;
+		// Reserve warning styling for high-severity (S4/S5), formal disproofs, or explicit non-unconfirmed discrepancy reports.
+		const cls = highSeverity || hasFormalDisproof || !isUnconfirmed ? 'pill warn' : 'pill muted';
 		const label = isUnconfirmed && !highSeverity ? 'unconfirmed' : 'discrepancy';
 		const titleParts = [
-			isUnconfirmed ? 'Unconfirmed numerical comparison' : 'Numerical discrepancy reported',
+			hasFormalDisproof
+				? 'Numerical discrepancy and formal Lean disproof reported'
+				: isUnconfirmed ? 'Unconfirmed numerical comparison' : 'Numerical discrepancy reported',
 			meaning,
 			via ? via.slice(3) : '',
 		].filter(Boolean);

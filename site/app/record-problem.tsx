@@ -1,6 +1,7 @@
 // Problem metadata, cross-listings, and Lean formalization links on a record page.
 import type { Item } from '#lib/api/schema.ts';
 import { externalCitingUrl } from '#lib/records/citations.ts';
+import { formatFormalizationLink } from '#lib/records/missions.ts';
 import { date, identifierUrl, recordPath, tex } from '#lib/view.ts';
 
 export function RecordProblem({
@@ -99,7 +100,10 @@ export function RecordProblem({
 			{formalizations.length > 0 && (
 				<p className="meta">
 					<span>{problem ? 'Formal proofs of its statements' : 'Lean formalizations'}</span>
-					{formalizations.map((u) => <a key={u} href={u}>{u.replace(/^https?:\/\/(www\.)?/, '').split('/').slice(0, 3).join('/')}</a>)}
+					{formalizations.map((u) => {
+						const { label } = formatFormalizationLink(u);
+						return <a key={u} className="external" href={u} rel="external" title={u}>{label}</a>;
+					})}
 				</p>
 			)}
 		</>

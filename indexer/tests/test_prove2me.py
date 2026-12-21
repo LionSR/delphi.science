@@ -3,12 +3,30 @@
 
 from __future__ import annotations
 
+import io
+import json
 import sys
 import unittest
+import urllib.error
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import prove2me as P  # noqa: E402
+
+
+class _FakeResponse:
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self._raw = json.dumps(payload).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
 
 
 class TestProve2me(unittest.TestCase):
@@ -133,6 +151,76 @@ class TestProve2me(unittest.TestCase):
         self.assertFalse(reports[0]["mark_verified"])
         self.assertIn("1/2 goals proved in Lean 4", reports[0]["coverage"])
         self.assertIn("1/2 milestones completed", reports[0]["coverage"])
+
+    def test_mission_url_parsing_fallback_target_and_theorem_mathlib_enrichment(self) -> None:
+        self.assertEqual(P.mission_id_from_url("https://prove2.me/missions/abc-123/?tab=goals"), "abc-123")
+        self.assertEqual(P.mission_id_from_url("https://prove2.me/theorems/thm-1"), "")
+
+        mission = {
+            "id": "abc-123",
+            "name": "Hexagon linked mission",
+            "description": "No URL in description",
+            "status": "Proved",
+            "visibility": "public",
+            "goals": [{"theorem_id": "thm-9", "status": "Proved"}],
+        }
+        looked_up: list[str] = []
+
+        def fake_lookup(tid: str) -> dict[str, Any]:
+            looked_up.append(tid)
+            return {"id": tid, "mathlib_rev": "deadbeef1234567"}
+
+        reports = P.mission_to_reproduction_reports(
+            mission,
+            [],
+            [],
+            environments={"deadbeef1234567": {"toolchain": "leanprover/lean4:v4.34.0"}},
+            theorem_lookup=fake_lookup,
+            fallback_targets=["hexagon/2612.09999"],
+        )
+        self.assertEqual(looked_up, ["thm-9"])
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["target_id"], "hexagon/2612.09999")
+        self.assertEqual(reports[0]["metrics"]["mathlib_rev"], "deadbeef1234567")
+        self.assertEqual(reports[0]["metrics"]["toolchain"], "leanprover/lean4:v4.34.0")
+
+    def test_client_pagination_retry_and_stale_key_pruning(self) -> None:
+        calls: list[str] = []
+        sleeps: list[float] = []
+        fail_once = {"429": True}
+
+        def fake_urlopen(req: Any, timeout: int = 20) -> _FakeResponse:
+            calls.append(req.full_url)
+            if req.full_url.endswith("/agent/refresh"):
+                return _FakeResponse({"access_token": "tok-1", "expires_at": 9999999999})
+            if "/resources?" in req.full_url:
+                if fail_once["429"]:
+                    fail_once["429"] = False
+                    raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "1"}, io.BytesIO(b""))
+                if "offset=0" in req.full_url:
+                    return _FakeResponse({"resources": [{"id": f"r{i}"} for i in range(100)]})
+                return _FakeResponse({"resources": [{"id": "r100"}]})
+            if "/milestones?" in req.full_url:
+                if "offset=0" in req.full_url:
+                    return _FakeResponse({"milestones": [{"id": f"ms{i}"} for i in range(100)]})
+                return _FakeResponse({"milestones": [{"id": "ms100"}, {"id": "ms101"}]})
+            return _FakeResponse({})
+
+        client = P.Prove2meClient("pk_test", sleep_fn=sleeps.append, urlopen_fn=fake_urlopen)
+        resources = client.mission_resources("m-big")
+        milestones = client.mission_milestones("m-big")
+        self.assertEqual(len(resources), 101)
+        self.assertEqual(len(milestones), 102)
+        self.assertEqual(sleeps, [1.0])
+
+        stale = P.stale_prove2me_keys(
+            [
+                ("arxiv/1907.00847", "https://prove2.me/missions/m-1"),
+                ("arxiv/2001.00001", "https://prove2.me/missions/m-old"),
+            ],
+            {("arxiv/1907.00847", "https://prove2.me/missions/m-1")},
+        )
+        self.assertEqual(stale, [("arxiv/2001.00001", "https://prove2.me/missions/m-old")])
 
 
 if __name__ == "__main__":

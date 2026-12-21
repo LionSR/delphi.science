@@ -1,5 +1,6 @@
 // Incoming/outgoing citations, bucket breakdowns, OpenAlex external counts, pending proposals, and structured reproductions.
 import type { Db } from '#lib/db.ts';
+import { discrepancyEntries, formalVerificationInfo, isFormalDisproof } from './missions.ts';
 
 export type CitationBucket = 'scholarly' | 'software' | 'reproduction';
 export type CitationSort = 'important' | 'newest';
@@ -135,17 +136,26 @@ export async function recordCitationFields(db: Db, id: string) {
 		...(c.stars > 0 ? { stars: c.stars } : {}),
 	}));
 	const cites_ai = cites.filter((c) => isAiResearchSource(c.source));
-	const reproductions = cits.reproductions.slice(0, 15).map((r) => ({
-		...(r.source_record_id ? { source_record_id: r.source_record_id } : {}),
-		...(r.library_id ? { library_id: r.library_id } : {}),
-		artifact_url: r.artifact_url,
-		coverage: r.coverage,
-		outcome: r.outcome,
-		...(r.discrepancy ? { discrepancy: r.discrepancy } : {}),
-		...(r.compute ? { compute: r.compute } : {}),
-		...(r.runtime ? { runtime: r.runtime } : {}),
-		verified: r.verified,
-	}));
+	const reproductions = cits.reproductions.slice(0, 15).map((r) => {
+		const formal = formalVerificationInfo(r);
+		const disproved = isFormalDisproof(r);
+		const discrepancies = discrepancyEntries(r);
+		return {
+			...(r.source_record_id ? { source_record_id: r.source_record_id } : {}),
+			...(r.library_id ? { library_id: r.library_id } : {}),
+			...(formal ? { kind: 'formal' as const, platform: formal.platform } : {}),
+			...(formal?.toolchain ? { toolchain: formal.toolchain } : {}),
+			...(disproved ? { disproved: true } : {}),
+			artifact_url: r.artifact_url,
+			coverage: r.coverage,
+			outcome: r.outcome,
+			...(r.discrepancy ? { discrepancy: r.discrepancy } : {}),
+			...(discrepancies.length ? { discrepancies } : {}),
+			...(r.compute ? { compute: r.compute } : {}),
+			...(r.runtime ? { runtime: r.runtime } : {}),
+			verified: r.verified,
+		};
+	});
 	return {
 		...(cited_by.length ? { cited_by } : {}),
 		...(cites.length ? { cites } : {}),

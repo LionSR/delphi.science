@@ -96,11 +96,12 @@ const core = {
 			get: {
 				operationId: 'listMissions',
 				...open,
-				summary: 'List active research missions (open reproduction, certification, and formalization queues) alongside structured reproduction and numerical discrepancy reports.',
+				summary: 'List active research missions (open reproduction, certification, and formalization queues) alongside structured numerical reproduction and formal Lean verification reports.',
 				parameters: [
 					{ name: 'kind', in: 'query', schema: { type: 'string', enum: ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] }, description: 'Filter missions by kind.' },
-					{ name: 'outcome', in: 'query', schema: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] }, description: 'Filter reproduction reports by outcome (e.g. discrepancy, reproduced, partial).' },
-					{ name: 'library', in: 'query', schema: { type: 'string' }, description: 'Filter reproductions to a specific library/repository record ID.' },
+					{ name: 'outcome', in: 'query', schema: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] }, description: 'Filter reproduction and verification reports by outcome (e.g. discrepancy, reproduced, partial).' },
+					{ name: 'verification', in: 'query', schema: { type: 'string', enum: ['formal', 'numerical'] }, description: 'Filter ledger reports by verification mode (formal Lean proofs/disproofs vs numerical reproductions).' },
+					{ name: 'library', in: 'query', schema: { type: 'string' }, description: 'Filter reproductions to a specific library record ID or external verification platform slug (e.g. prove2me).' },
 					{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 }, description: 'Maximum reproduction rows returned.' },
 				],
 				responses: { 200: json('Active missions and structured reproductions', 'MissionsResponse'), 400: err },
@@ -510,6 +511,7 @@ const core = {
 				counts: { type: 'object', required: ['missions', 'open_tasks', 'reproductions', 'discrepancies'], properties: {
 					missions: { type: 'integer' }, open_tasks: { type: 'integer' },
 					reproductions: { type: 'integer' }, discrepancies: { type: 'integer' },
+					formal: { type: 'integer' }, disproved: { type: 'integer' },
 				} },
 			} },
 			CitationRef: { type: 'object', properties: {
@@ -518,9 +520,17 @@ const core = {
 				citations: { type: 'integer' }, stars: { type: 'integer' }, date: { type: 'string' },
 			} },
 			ReproductionEntry: { type: 'object', properties: {
-				source_record_id: { type: 'string' }, library_id: { type: 'string' }, artifact_url: { type: 'string' },
+				source_record_id: { type: 'string' }, library_id: { type: 'string' },
+				kind: { type: 'string', enum: ['numerical', 'formal'] }, platform: { type: 'string' },
+				toolchain: { type: 'string' }, disproved: { type: 'boolean' },
+				artifact_url: { type: 'string' },
 				coverage: { type: 'string' }, outcome: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] },
-				discrepancy: { type: 'string' }, compute: { type: 'string' }, runtime: { type: 'string' }, verified: { type: 'boolean' },
+				discrepancy: { type: 'string' },
+				discrepancies: { type: 'array', items: { type: 'object', required: ['title'], properties: {
+					id: { type: 'string' }, title: { type: 'string' }, url: { type: 'string' },
+					severity: { type: 'integer' }, confidence: { type: 'integer' },
+				} } },
+				compute: { type: 'string' }, runtime: { type: 'string' }, verified: { type: 'boolean' },
 			} },
 			RecordCitations: { type: 'object', required: ['id', 'citedBy', 'cites', 'totalCitedBy', 'independentCitedBy', 'arxivCitedBy', 'scholarlyCitedBy', 'softwareCitedBy', 'reproductionCitedBy', 'totalCites'], properties: {
 				id: { type: 'string' },
@@ -593,7 +603,7 @@ const core = {
 				mission: { $ref: '#/components/schemas/Mission' },
 				problem: { $ref: '#/components/schemas/Problem' }, formalized: { type: 'boolean' }, formalizes: { type: 'array', description: 'Papers or results formalized by this Lean entry.', items: { $ref: '#/components/schemas/Formalizes' } },
 				formalizations: { type: 'array', items: { type: 'string' }, description: 'Lean formalizations associated with this record.' },
-				verified: { type: 'boolean', description: 'Machine-checked in Lean (Palomar) or verified by APP.' }, trust: { type: 'string' },
+				verified: { type: 'boolean', description: 'Machine-checked in Lean (Palomar or Prove2me) or verified by APP.' }, trust: { type: 'string' },
 				withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, gone: { type: 'boolean', description: 'Upstream URL now returns 404/410.' }, stars: { type: 'integer', description: 'GitHub stars for repository-backed records (sort=stars).' },
 				same_as: { type: 'array', items: { type: 'string' }, description: 'Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record).' },
 				score: { type: 'integer' }, reactions: { type: 'object' }, comments: { type: 'integer' }, reviews: { type: 'integer' },
@@ -823,7 +833,7 @@ const verbPaths = {
 		get: {
 			operationId: 'get', security: [{}, ...signedIn],
 			summary: 'Get one thing by its path',
-			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/reproductions, missions/<kind>): active open research missions, unclaimed tasks, and the numerical discrepancy ledger. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
+			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active open research missions, unclaimed tasks, formal Lean verifications, and the discrepancy ledger. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
 			parameters: [pathId('What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, forum/<n>, a post path, or me).')],
 			responses: { 200: json('The record, citations, missions, topic, post or account', 'PathItem'), 400: err, 401: err, 404: err },
 		},

@@ -5,7 +5,7 @@ import { CopyBlock } from '#app/copy-block.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { MissionTaskList, ReproductionList, shortLibraryLink } from '#app/record-mission.tsx';
 import { Pager, pageParam } from '#lib/pager.ts';
-import { listMissions, MISSION_KINDS, type MissionKind, type MissionListing } from '#lib/records/missions.ts';
+import { listMissions, MISSION_KINDS, VERIFICATION_MODES, type MissionKind, type MissionListing, type VerificationMode } from '#lib/records/missions.ts';
 import { REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { breadcrumbJsonLd, missionsJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { NAME, recordPath, SITE, tex } from '#lib/view.ts';
@@ -21,14 +21,14 @@ const KIND_LABELS: Record<MissionKind, string> = {
 	research: 'Research',
 };
 
-type MissionParams = Promise<{ kind?: string; outcome?: string; library?: string; page?: string }>;
+type MissionParams = Promise<{ kind?: string; outcome?: string; verification?: string; library?: string; page?: string }>;
 
 export async function generateMetadata({ searchParams }: { searchParams: MissionParams }): Promise<Metadata> {
-	const { kind, outcome, library, page } = await searchParams;
-	const filtered = Boolean((kind && kind !== 'all') || (outcome && outcome !== 'all') || library || pageParam(page) > 1);
+	const { kind, outcome, verification, library, page } = await searchParams;
+	const filtered = Boolean((kind && kind !== 'all') || (outcome && outcome !== 'all') || (verification && verification !== 'all') || library || pageParam(page) > 1);
 	return pageMetadata({
 		title: 'Missions',
-		description: `Open numerical reproduction queues, spectral-gap certification targets, and reported literature discrepancies on ${NAME}.`,
+		description: `Open numerical reproduction queues, formal Lean verification reports, spectral-gap certification targets, and reported literature discrepancies on ${NAME}.`,
 		path: '/missions',
 		alternates: {
 			'text/plain': '/missions.txt',
@@ -50,11 +50,13 @@ function defaultMissionPrompt(m: MissionListing): string {
 }
 
 export default async function MissionsPage({ searchParams }: { searchParams: MissionParams }) {
-	const { kind = 'all', outcome = 'all', library = '', page: rawPage } = await searchParams;
+	const { kind = 'all', outcome = 'all', verification = 'all', library = '', page: rawPage } = await searchParams;
 	const validKind = (MISSION_KINDS as readonly string[]).includes(kind) ? (kind as MissionKind) : 'all';
 	const validOutcome = (REPRODUCTION_OUTCOMES as readonly string[]).includes(outcome) ? outcome : 'all';
+	const validVerification = (VERIFICATION_MODES as readonly string[]).includes(verification) ? (verification as VerificationMode) : 'all';
 	const data = await listMissions(await db(), {
 		outcome: validOutcome === 'all' ? undefined : validOutcome,
+		verification: validVerification === 'all' ? undefined : validVerification,
 		library: library || undefined,
 		limit: 100,
 	});
@@ -67,13 +69,15 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 	const start = (page - 1) * LEDGER_PAGE_SIZE;
 	const shownRepros = reproductions.slice(start, start + LEDGER_PAGE_SIZE);
 
-	const hrefFor = (next: { kind?: string; outcome?: string; library?: string }, hash = '') => {
+	const hrefFor = (next: { kind?: string; outcome?: string; verification?: string; library?: string }, hash = '') => {
 		const q = new URLSearchParams();
 		const k = next.kind ?? validKind;
 		const o = next.outcome ?? validOutcome;
+		const v = next.verification ?? validVerification;
 		const l = next.library ?? library;
 		if (k && k !== 'all') q.set('kind', k);
 		if (o && o !== 'all') q.set('outcome', o);
+		if (v && v !== 'all') q.set('verification', v);
 		if (l) q.set('library', l);
 		const qs = q.toString();
 		return `/missions${qs ? `?${qs}` : ''}${hash}`;
@@ -92,8 +96,8 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<dl className="author-metrics" aria-label="Mission summary">
 				<div><dt>Active missions</dt><dd><a href="#missions">{counts.missions.toLocaleString('en')}</a></dd></div>
 				<div><dt>Open tasks</dt><dd><a href="#missions">{counts.open_tasks.toLocaleString('en')}</a></dd></div>
-				<div><dt>Reproductions</dt><dd><a href={hrefFor({ outcome: 'all', library: '' }, '#ledger')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
-				<div><dt>Discrepancies</dt><dd><a href={hrefFor({ outcome: 'discrepancy', library: '' }, '#ledger')}>{counts.discrepancies.toLocaleString('en')}</a></dd></div>
+				<div><dt>Reproductions</dt><dd><a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#ledger')}>{counts.reproductions.toLocaleString('en')}</a></dd></div>
+				<div><dt>Discrepancies</dt><dd><a href={hrefFor({ outcome: 'discrepancy', verification: 'all', library: '' }, '#ledger')}>{counts.discrepancies.toLocaleString('en')}</a></dd></div>
 			</dl>
 
 			{availableKinds.length > 1 && (
@@ -187,24 +191,28 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<section id="ledger" className="record-section" aria-labelledby="ledger-heading">
 				<div className="author-section-heading">
 					<div>
-						<h2 id="ledger-heading">Reproductions &amp; discrepancies</h2>
+						<h2 id="ledger-heading">Reproductions, formal verifications &amp; discrepancies</h2>
 						<p className="count">
 							{pages > 1
 								? `Showing ${start + 1}–${start + shownRepros.length} of ${reproductions.length} reports`
 								: `${reproductions.length} ${reproductions.length === 1 ? 'report' : 'reports'}`}
+							{validVerification !== 'all' ? ` · ${validVerification}` : ''}
 							{library ? <> for <code>{library}</code></> : null}
 						</p>
 					</div>
 				</div>
-				<nav className="tabs subtabs" aria-label="Reproduction outcomes">
-					<a href={hrefFor({ outcome: 'all', library: '' }, '#ledger')} aria-current={validOutcome === 'all' && !library ? 'page' : undefined}>All ({counts.reproductions})</a>
-					<a href={hrefFor({ outcome: 'discrepancy' }, '#ledger')} aria-current={validOutcome === 'discrepancy' ? 'page' : undefined}>Discrepancies ({counts.discrepancies})</a>
-					<a href={hrefFor({ outcome: 'reproduced' }, '#ledger')} aria-current={validOutcome === 'reproduced' ? 'page' : undefined}>Full matches</a>
-					<a href={hrefFor({ outcome: 'partial' }, '#ledger')} aria-current={validOutcome === 'partial' ? 'page' : undefined}>Partial</a>
+				<nav className="tabs subtabs" aria-label="Verification ledger filters">
+					<a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#ledger')} aria-current={validOutcome === 'all' && validVerification === 'all' && !library ? 'page' : undefined}>All ({counts.reproductions})</a>
+					<a href={hrefFor({ outcome: 'discrepancy', verification: 'all' }, '#ledger')} aria-current={validOutcome === 'discrepancy' && validVerification === 'all' ? 'page' : undefined}>Discrepancies ({counts.discrepancies})</a>
+					<a href={hrefFor({ outcome: 'reproduced', verification: 'all' }, '#ledger')} aria-current={validOutcome === 'reproduced' && validVerification === 'all' ? 'page' : undefined}>Full matches</a>
+					<a href={hrefFor({ outcome: 'partial', verification: 'all' }, '#ledger')} aria-current={validOutcome === 'partial' && validVerification === 'all' ? 'page' : undefined}>Partial</a>
+					{(counts.formal > 0 || validVerification === 'formal') ? (
+						<a href={hrefFor({ outcome: 'all', verification: 'formal' }, '#ledger')} aria-current={validVerification === 'formal' ? 'page' : undefined}>Formal Lean ({counts.formal})</a>
+					) : null}
 					{library ? <a href={hrefFor({ library: '' }, '#ledger')}>Clear filter</a> : null}
 				</nav>
 				{shownRepros.length === 0 ? (
-					<p className="count">No reproduction reports match this filter yet.</p>
+					<p className="count">No reproduction or verification reports match this filter yet.</p>
 				) : (
 					<>
 						<ReproductionList
@@ -219,6 +227,7 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 							params={{
 								...(validKind !== 'all' ? { kind: validKind } : {}),
 								...(validOutcome !== 'all' ? { outcome: validOutcome } : {}),
+								...(validVerification !== 'all' ? { verification: validVerification } : {}),
 								...(library ? { library } : {}),
 							}}
 						/>
@@ -233,7 +242,8 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 				CLI <code>delphi get missions</code> ·{' '}
 				Search <a href="/?q=is%3Amission"><code>is:mission</code></a>,{' '}
 				<a href="/?q=is%3Areproduced"><code>is:reproduced</code></a>,{' '}
-				<a href="/?q=is%3Adiscrepancy"><code>is:discrepancy</code></a>.
+				<a href="/?q=is%3Adiscrepancy"><code>is:discrepancy</code></a>,{' '}
+				<a href="/?q=is%3Adisproved"><code>is:disproved</code></a>.
 			</p>
 		</article>
 	);

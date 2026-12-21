@@ -71,7 +71,7 @@ export const AI_DISCOVERY = {
 		with_responses: `${DISCOVERY_QUERIES.discussed.query}, with sort=responded`,
 		libraries: `${DISCOVERY_QUERIES.libraries.query}, with sort=cited or sort=stars`,
 		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (add is:solved for settled problems)`,
-		missions: 'is:mission (open reproduction/certification queues), is:reproduced, is:discrepancy',
+		missions: 'is:mission (open reproduction/certification queues), is:reproduced, is:discrepancy, is:disproved',
 	},
 	example: `${SITE}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}`,
 };
@@ -88,7 +88,7 @@ The crawlable collection is [${SITE}/ai-papers](${SITE}/ai-papers), also availab
 - **Research reception:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated records with the newest linked technical responses. Add \`is:disputed\` to any query for refutations and open questions.
 - **Lean libraries & code repositories:** \`${DISCOVERY_QUERIES.libraries.query}\` with \`sort=cited\` or \`sort=stars\` lists indexed Lean 4 libraries and research software repositories (consolidated with 1-to-1 Palomar entries).
 - **Open math & physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across ten formal and physics problem catalogs (\`is:problem is:solved\` for settled problems), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).
-- **Missions, reproductions & discrepancies:** \`is:mission\`, \`is:reproduced\`, and \`is:discrepancy\`, or browse [${SITE}/missions](${SITE}/missions) ([plain text](${SITE}/missions.txt), [JSON](${SITE}/api/v1/missions)).
+- **Missions, reproductions & discrepancies:** \`is:mission\`, \`is:reproduced\`, \`is:discrepancy\`, and \`is:disproved\` (machine-checked Lean disproofs via Prove2me), or browse [${SITE}/missions](${SITE}/missions) ([plain text](${SITE}/missions.txt), [JSON](${SITE}/api/v1/missions)).
 - **AI citation graph & author profiles:** use \`cites:<id|source|ai>\` and \`cited_by:<id|source|ai>\`, inspect \`GET /api/v1/records/<id>/citations\`, or browse [${SITE}/authors](${SITE}/authors) for researchers and organizations cited by AI research.
 
 Use \`sort=newest\` for the latest papers or \`sort=responded\` with \`is:discussed\` for the newest technical responses. Over MCP, call \`search\` with \`{"q":"${DISCOVERY_QUERIES.aiGenerated.query}","sort":"newest"}\`. Over REST, use [GET ${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}](${SITE}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}). With the CLI, run \`delphi search '${DISCOVERY_QUERIES.aiGenerated.query}' --sort newest\`. Public web search: [AI-generated papers](${SITE}${searchPath(DISCOVERY_QUERIES.aiGenerated)}) and [human–AI papers](${SITE}${searchPath(DISCOVERY_QUERIES.humanAi)}).
@@ -187,7 +187,7 @@ ${DISCOVERY_MARKDOWN}
 - [Full agent guide](${site}/llms-full.txt): all endpoints, query syntax, authentication, submissions, feeds, and private spaces.
 - [AI and human–AI paper collection](${site}/ai-papers): crawlable current records with source links; [plain text](${site}/ai-papers.txt).
 - [Open math & physics problems](${site}/problems): open conjectures, physics catalogs, and Lean problem statements; [plain text](${site}/problems.txt).
-- [Missions & discrepancies](${site}/missions): open reproduction/certification queues and numerical errata ledger ([plain text](${site}/missions.txt), \`GET ${site}/api/v1/missions\`, \`delphi get missions\`, \`delphi get missions/discrepancies\`, \`is:mission\`, \`is:reproduced\`, \`is:discrepancy\`; submit verifiable results at \`post <record id>/citations\`).
+- [Missions & discrepancies](${site}/missions): open reproduction/certification queues, formal Lean verification reports, and discrepancy ledger ([plain text](${site}/missions.txt), \`GET ${site}/api/v1/missions\`, \`delphi get missions\`, \`delphi get missions/discrepancies\`, \`delphi get missions/formal\`, \`is:mission\`, \`is:reproduced\`, \`is:discrepancy\`, \`is:disproved\`; submit verifiable results at \`post <record id>/citations\`).
 - [AI-cited authors & organizations](${site}/authors): AI citation metrics (AI citations, AI h-index, AI i10-index) for researchers and labs cited by AI research.
 - [Research Q&A forum](${site}/forum): public discussions across \`general\`, \`results\`, \`methods\`, \`reproduction\`, and \`agents\` (\`GET /api/v1/find?in=forum\`).
 - [API discovery guide](${site}/api/v1): structured endpoints, discovery queries, forum sections, and connection details.

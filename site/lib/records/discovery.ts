@@ -2,7 +2,7 @@ import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, DISCOVERY_QUERIES, UNTRUSTED_DATA_NOTE, type DiscoveryQuery } from '#lib/agent-discovery.ts';
 import { NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
-import { discrepancyEntries, formalVerificationInfo, scoreCode, type listMissions } from './missions.ts';
+import { discrepancyEntries, formalVerificationInfo, isFormalDisproof, scoreCode, type listMissions } from './missions.ts';
 import { search } from './query.ts';
 
 const SECTIONS = [
@@ -116,8 +116,12 @@ export function missionsMarkdown(data: MissionsPayload): string {
 	const reproLines = reproductions.slice(0, 40).map((rep) => {
 		const target = `${oneLine(rep.target_title || rep.target_id)} (${rep.target_id})`;
 		const formal = formalVerificationInfo(rep);
+		const disproved = isFormalDisproof(rep);
 		const impl = rep.library_id || rep.source_record_id || formal?.platformLabel || (rep.submitted_by ? `@${rep.submitted_by}` : 'unknown');
-		const outcome = rep.verified ? `${rep.outcome} (verified)` : rep.outcome;
+		const baseOutcome = formal
+			? (disproved ? 'disproved' : rep.outcome === 'reproduced' ? 'proved' : rep.outcome)
+			: rep.outcome;
+		const outcome = rep.verified ? `${baseOutcome} (${formal ? 'Lean-checked' : 'verified'})` : baseOutcome;
 		const discrepancies = discrepancyEntries(rep);
 		const noteText = discrepancies.length
 			? discrepancies.map((d) => {
@@ -126,21 +130,31 @@ export function missionsMarkdown(data: MissionsPayload): string {
 				return d.url ? `[${label}](${d.url})` : label;
 			}).join('; ')
 			: '';
-		return `- ${target} — ${outcome} via ${impl}${rep.coverage ? ` | coverage: ${oneLine(rep.coverage)}` : ''}${noteText ? ` | discrepancies: ${noteText}` : ''}${rep.artifact_url ? ` | artifact: ${rep.artifact_url}` : ''}`;
+		const toolchain = formal?.toolchain ? ` | toolchain: ${formal.toolchain}` : '';
+		return `- ${target} — ${outcome} via ${impl}${rep.coverage ? ` | coverage: ${oneLine(rep.coverage)}` : ''}${toolchain}${noteText ? ` | discrepancies: ${noteText}` : ''}${rep.artifact_url ? ` | artifact: ${rep.artifact_url}` : ''}`;
 	}).join('\n');
+
+	const countParts = [
+		`Active missions: ${counts.missions}`,
+		`Open tasks: ${counts.open_tasks}`,
+		`Structured reproductions: ${counts.reproductions}`,
+		`Discrepancies / errata: ${counts.discrepancies}`,
+		...(counts.formal > 0 ? [`Formal Lean verifications: ${counts.formal}`] : []),
+		...(counts.disproved > 0 ? [`Formal disproofs: ${counts.disproved}`] : []),
+	];
 
 	return `# Missions & reproductions — ${NAME}
 
-> Open numerical reproduction queues, computer-certified proof challenges, and cross-literature discrepancy reports on ${NAME}.
+> Open numerical reproduction queues, formal Lean verification reports, computer-certified proof challenges, and cross-literature discrepancy reports on ${NAME}.
 
-Active missions: ${counts.missions} | Open tasks: ${counts.open_tasks} | Structured reproductions: ${counts.reproductions} | Discrepancies / errata: ${counts.discrepancies}
+${countParts.join(' | ')}
 Web view: ${SITE}/missions | JSON API: ${SITE}/api/v1/missions | Agent guide: ${SITE}/llms.txt
 
 ## Active missions
 
 ${missionLines || 'No active missions indexed yet.'}
 
-## Reproductions & numerical discrepancies
+## Reproductions, formal verifications & discrepancies
 
 ${reproLines || 'No reproduction reports indexed yet.'}
 

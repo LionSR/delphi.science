@@ -10,6 +10,7 @@ export const GET = operation('listMissions', async ({ query }) => {
 	const data = await listMissions(await db(), {
 		kind: query.kind,
 		outcome: query.outcome,
+		verification: query.verification,
 		library: query.library,
 		limit: query.limit,
 	});

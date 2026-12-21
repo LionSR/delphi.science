@@ -6,6 +6,7 @@ import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
 import { truncate } from '#lib/view.ts';
 import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
+import { FORMAL_DISPROOF_SQL } from './missions.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
 
 export type Leaf = { field: string; value: string; phrase: boolean };
@@ -26,7 +27,7 @@ const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.recor
 
 const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	formalized: ['r.formalized', 'has a Lean formalization'],
-	verified: ['r.verified', 'Lean checked it at Palomar, or it passed APP verification'],
+	verified: ['r.verified', 'Lean checked it (Palomar or Prove2me), or it passed APP verification'],
 	withdrawn: ['r.withdrawn', 'withdrawn at its source'],
 	'agent-ready': ['r.agent_ready', 'ships instructions for agents, on agenticpapers.app'],
 	'ai-generated': ["r.origin = 'ai-generated'", 'the source says AI made it'],
@@ -40,8 +41,9 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	disputed: ['r.disputed', 'a response refutes or questions it'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
 	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],
-	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a structured reproduction report'],
-	discrepancy: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome = 'discrepancy')", 'has a reported numerical discrepancy or erratum'],
+	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a structured numerical reproduction or formal proof report'],
+	discrepancy: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome = 'discrepancy')", 'has a reported numerical or formal discrepancy'],
+	disproved: [`EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND ${FORMAL_DISPROOF_SQL})`, 'has a machine-checked Lean disproof'],
 };
 export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
 /** Search's page size (lib/paging.ts). */

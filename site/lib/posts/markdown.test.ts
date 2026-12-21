@@ -14,6 +14,14 @@ test('MathJax renders inline/display dollar and backslash delimiters, including 
 	assert.match(render('before \\[x^2\\] after'), /display="true"/);
 });
 
+test('equations on member pages retain distinct text alternatives in reading order', () => {
+	const html = render('Given $x^2$ and \\(y+1\\), evaluate\n\n$$\nx^2+y+1\n$$');
+	assert.deepEqual(
+		[...html.matchAll(/<svg [^>]*aria-label="([^"]+)"/g)].map((m) => m[1]),
+		['x^2', 'y+1', 'x^2+y+1'],
+	);
+});
+
 test('raw HTML and javascript: links are dropped, and images become links so no external asset is fetched', () => {
 	const html = render('A **corrected** claim. <script>alert(1)</script> [bad](javascript:alert(1)) ![plot](https://example.org/plot.png)');
 	assert.match(html, /<strong>corrected<\/strong>/);

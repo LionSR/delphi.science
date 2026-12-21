@@ -11,7 +11,7 @@ from typing import Any
 import schema
 import sources as S
 import taxonomy as TX
-from index_pipeline.common import (
+from delphi.index.common import (
     APP_INDEX,
     CATEGORIES,
     DIST,
@@ -23,14 +23,14 @@ from index_pipeline.common import (
     pick,
     rid,
 )
-from index_pipeline.consolidate import (
+from delphi.index.consolidate import (
     REVIEWED_DUPLICATES,
     consolidate_papers,
     consolidate_repos,
     crosslink,
     one_per_problem,
 )
-from index_pipeline.discuss import disputed, published_reception, reception_state
+from delphi.index.discuss import disputed, published_reception, reception_state
 
 # Entry fields served as they are; to_item adds id, tags, published, category, subject and problem status.
 PASSTHROUGH = (

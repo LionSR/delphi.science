@@ -1,4 +1,4 @@
-"""Shared paths, constants, stance config, facade lookup, and entry persistence helpers for index_pipeline."""
+"""Shared paths, constants, stance config, facade lookup, and entry persistence helpers for delphi.index."""
 
 from __future__ import annotations
 
@@ -8,10 +8,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import store
+from delphi.core.constants import HERE, ROOT
 from store import Conflict, Ref
 
-HERE = Path(__file__).resolve().parent.parent
-ROOT = HERE.parent
 DIST = ROOT / "dist"
 SITE = "https://agenticpapers.app"
 APP_INDEX = f"{SITE}/papers/index.json"

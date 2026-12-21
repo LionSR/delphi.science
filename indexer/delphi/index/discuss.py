@@ -10,7 +10,7 @@ import sys
 from typing import Any
 
 import sources as S
-from index_pipeline.common import (
+from delphi.index.common import (
     BATCH,
     DISPUTING,
     RECEPTION_CHARS,
@@ -25,7 +25,7 @@ from index_pipeline.common import (
     save,
     saved,
 )
-from index_pipeline.deepseek import LABELER_ERRORS, MODEL, ask, canned_replies, validate_labeler
+from delphi.index.deepseek import LABELER_ERRORS, MODEL, ask, canned_replies, validate_labeler
 
 KEPT = ("added", "stance")  # a link's fields set by a person, kept when the link is read again
 DESCRIBED = ("title", "author", "date")  # a web link's description; discuss --title/--author/--date give or correct it

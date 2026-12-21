@@ -7,9 +7,9 @@ import re
 import unicodedata
 from typing import Any
 
-import citation_common as _CC
+import delphi.core as _CC
 import sources as S
-from index_pipeline.common import HERE, facade
+from delphi.index.common import HERE, facade
 
 PROBLEM_LINKS = json.loads((HERE / "problem-links.json").read_text())
 REVIEWED_DUPLICATES: list[list[str]] = PROBLEM_LINKS["duplicates"]

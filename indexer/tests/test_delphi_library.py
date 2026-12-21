@@ -43,9 +43,11 @@ class TestDelphiLibrary(unittest.TestCase):
             "for blocked in ('psycopg', 'store', 'sources', 'yaml', 'pypdf'):\n"
             "    sys.modules[blocked] = None\n"
             "import delphi\n"
-            "from delphi.core import canonical_target, normalize_doi, normalize_orcid, parse_bibtex, openalex_citing_key, UnionFind\n"
+            "from delphi.core import canonical_target, division_of, is_code, normalize_doi, normalize_orcid, parse_bibtex, openalex_citing_key, schema, subject_of, taxonomy, UnionFind\n"
             "assert canonical_target(raw_text='See arXiv:2611.11049 and https://github.com/LionSR/TNLean')[0] == 'github/LionSR__TNLean'\n"
             "assert canonical_target(url='https://arxiv.org/abs/2611.11049v2')[0] == 'arxiv/2611.11049'\n"
+            "assert division_of('quant-ph') == 'physics' and is_code('math.NT') and subject_of('number theory') == 'math.NT'\n"
+            "assert schema.problems({'x': 1}, {'type': 'object', 'properties': {'x': {'type': 'integer'}}}, 't') == []\n"
             "assert normalize_doi('https://doi.org/10.48550/arXiv.2611.11049') == '10.48550/arxiv.2611.11049'\n"
             "assert normalize_orcid('0000-0002-1825-0097') == 'https://orcid.org/0000-0002-1825-0097'\n"
             "assert len(parse_bibtex('@article{k, title={Test}}')) == 1\n"
@@ -132,6 +134,18 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertTrue(callable(DR.default_registry))
         reg = DR.default_registry()
         self.assertGreater(len(reg.strategies), 5)
+
+    def test_store_schema_and_taxonomy_alias_canonical_delphi_modules(self) -> None:
+        import delphi.core.schema as delphi_schema
+        import delphi.core.taxonomy as delphi_taxonomy
+        import delphi.db.store as delphi_store
+        import schema
+        import store
+        import taxonomy
+
+        self.assertIs(schema, delphi_schema)
+        self.assertIs(taxonomy, delphi_taxonomy)
+        self.assertIs(store, delphi_store)
 
 
 if __name__ == "__main__":

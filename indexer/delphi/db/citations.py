@@ -10,10 +10,10 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-import store
 from delphi.core.constants import DEDICATED_MONOREPOS
 from delphi.core.identity import is_catalog_repo, is_non_research_infra
 from delphi.core.openalex import oa_short
+from delphi.db import store
 
 
 def unresolved_cited_github_repos(

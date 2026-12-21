@@ -71,7 +71,10 @@ export async function submit(db: Db, link: string, voter: Voter, fetcher: typeof
 	if (blocked(url)) throw new QueryError('this venue is not supported', 'Submit the work from arXiv, a journal (DOI), or Zenodo instead.');
 	await refuseKeys(db, url);
 	const hit = detect(url);
-	const known = await listed(db, hit ? `${hit.source.name}/${hit.key}` : '', url);
+	// A bare owner/repo can refer to a paper's companion. Check its URL
+	// before requesting GitHub metadata, even if it has no separate record.
+	const lookupUrl = hit?.source.name === 'github' && hit.key === url.replace('/', '__') ? `https://github.com/${url}` : url;
+	const known = await listed(db, hit ? `${hit.source.name}/${hit.key}` : '', lookupUrl);
 	if (known) return alreadyListed(known);
 	if (!hit) throw new QueryError('the site cannot read this link', SEND);
 

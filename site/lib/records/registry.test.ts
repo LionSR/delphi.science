@@ -170,9 +170,11 @@ describe('submitting and the forum, on Postgres', () => {
 		const item = { id: 'app/APP-2', source: 'app', url: 'https://agenticpapers.app/papers/APP-2/', title: 'Linked resource' };
 		const id = item.id;
 		await load(db, [{ ...item, repo: 'https://github.com/Someone/Original' }]);
-		assert.equal((await submit(db, 'https://github.com/someone/original', bo, SOURCES)).id, id);
+		const calls = SOURCES.calls;
+		assert.equal((await submit(db, 'someone/original', bo, SOURCES)).id, id);
 		await load(db, [{ ...item, repo: 'https://github.com/someone/revised' }]);
 		assert.equal((await submit(db, 'https://github.com/someone/revised', bo, SOURCES)).id, id);
+		assert.equal(SOURCES.calls, calls);
 		await load(db, [item]);
 		assert.deepEqual((await db.query('SELECT repo FROM open_index.record_resources WHERE id = $1', [id])).rows, []);
 	});

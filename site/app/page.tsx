@@ -140,18 +140,27 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			)}
 
 			<div className="home-layout">
-				<div className="home-feed">
-					<form action="/" className="search-bar">
-						{span && <input type="hidden" name="span" value={span} />}
-						<input name="q" defaultValue={q} placeholder='Search papers, authors, or models: model:"Opus 5.5", model:gpt-6, cat:math.NT' aria-label="Search" />
-						<button>Search</button>
-					</form>
+				<form action="/" className="search-bar">
+					{span && <input type="hidden" name="span" value={span} />}
+					<input
+						name="q"
+						defaultValue={q}
+						placeholder='Search papers, authors, or models: model:"Opus 5.5", model:gpt-6, cat:math.NT'
+						aria-label="Search"
+					/>
+					<button>Search</button>
+				</form>
 
+				<aside className="home-sidebar" aria-label="Browse subjects and sources">
 					<details className="mobile-browse">
-						<summary>Subjects and sources</summary>
-						<HomeSidebarContent {...sidebarProps} />
+						<summary aria-controls="browse-filters">Subjects and sources</summary>
 					</details>
+					<div id="browse-filters">
+						<HomeSidebarContent {...sidebarProps} />
+					</div>
+				</aside>
 
+				<div className="home-feed">
 					{(error || notice) && <p className="count">{error || notice}</p>}
 
 					{res && (
@@ -223,10 +232,6 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 
 					{res && <Pager page={res.page} pages={res.pages} path="/" params={{ q, sort: sortParam, span }} />}
 				</div>
-
-				<aside className="home-sidebar" aria-label="Browse subjects and sources">
-					<HomeSidebarContent {...sidebarProps} />
-				</aside>
 			</div>
 		</>
 	);

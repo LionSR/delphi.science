@@ -4,12 +4,12 @@
 Entries are stored in Postgres (open_index.entries, via store.py) keyed by <source>/<key>.
 APP papers are read from the published APP registry index at build time.
 
-Core pipeline modules live in `indexer/index_pipeline/`:
-  - `index_pipeline.common`      — shared paths, constants, stances, and entry persistence helpers
-  - `index_pipeline.deepseek`    — bounded DeepSeek client, run budget, and JSON validators
-  - `index_pipeline.discuss`     — linked-response management, stances, and reception summaries
-  - `index_pipeline.consolidate` — problem deduplication, cross-linking, and repo/paper consolidation
-  - `index_pipeline.build`       — record projection (`to_item`), `items()`, and static `dist/index.json` build
+Core pipeline modules live in `delphi.index`:
+  - `delphi.index.common`      — shared paths, constants, stances, and entry persistence helpers
+  - `delphi.index.deepseek`    — bounded DeepSeek client, run budget, and JSON validators
+  - `delphi.index.discuss`     — linked-response management, stances, and reception summaries
+  - `delphi.index.consolidate` — problem deduplication, cross-linking, and repo/paper consolidation
+  - `delphi.index.build`       — record projection (`to_item`), `items()`, and static `dist/index.json` build
 
     python3 indexer/index.py add <url or id> --dry-run  # inspect only; submit through authenticated API
     python3 indexer/index.py harvest [--source NAME] [--limit N] [--dry-run]
@@ -33,14 +33,14 @@ import sys
 import urllib.request  # noqa: F401 — kept for test monkeypatching via index.urllib.request.urlopen
 from typing import Any, Iterable
 
-import index_pipeline.deepseek as _deepseek
+import delphi.index.deepseek as _deepseek
 import schema  # noqa: F401
 import sources as S
 import store
 import taxonomy as TX
 from store import Conflict, Ref  # noqa: F401
 
-from index_pipeline.build import (
+from delphi.index.build import (
     PASSTHROUGH,
     PREFIXES,
     X_FIELDS,
@@ -56,7 +56,7 @@ from index_pipeline.build import (
     served_link,
     to_item,
 )
-from index_pipeline.common import (
+from delphi.index.common import (
     APP_INDEX,
     BATCH,
     CATEGORIES,
@@ -78,7 +78,7 @@ from index_pipeline.common import (
     save,
     saved,
 )
-from index_pipeline.consolidate import (
+from delphi.index.consolidate import (
     PAPER_CONSOLIDATION_PRIORITY,
     PROBLEM_LINKS,
     REVIEWED_DUPLICATES,
@@ -102,7 +102,7 @@ from index_pipeline.consolidate import (
     plan_repo_consolidation,
     statement_identity,
 )
-from index_pipeline.deepseek import (
+from delphi.index.deepseek import (
     DEEPSEEK,
     DISABLED,
     GENERATION_BUDGET,
@@ -126,7 +126,7 @@ from index_pipeline.deepseek import (
     parse_usd,
     validate_labeler,
 )
-from index_pipeline.discuss import (
+from delphi.index.discuss import (
     DESCRIBED,
     DISCUSSED,
     KEPT,

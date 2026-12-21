@@ -104,6 +104,18 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIs(DC.discover_github_dependents, RC.discover_github_dependents)
         self.assertIs(DC.is_notice_path, RC.is_notice_path)
 
+    def test_delphi_index_subpackage_exports_core_pipeline_symbols(self) -> None:
+        import delphi.index as DI
+        import index as I
+
+        self.assertEqual(DI.HERE, INDEXER)
+        self.assertEqual(DI.ROOT, INDEXER.parent)
+        self.assertIs(DI.GenerationBudget, I.GenerationBudget)
+        self.assertIs(DI.to_item, I.to_item)
+        self.assertIs(DI.one_per_problem, I.one_per_problem)
+        self.assertIs(DI.consolidate_repos, I.consolidate_repos)
+        self.assertIs(DI.consolidate_papers, I.consolidate_papers)
+
 
 if __name__ == "__main__":
     unittest.main()

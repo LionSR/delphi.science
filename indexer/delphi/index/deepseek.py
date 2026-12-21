@@ -14,7 +14,7 @@ from typing import Any
 
 import store
 import taxonomy as TX
-from index_pipeline.common import CATEGORIES, HERE, RECEPTION_CHARS, STANCES, facade
+from delphi.index.common import CATEGORIES, HERE, RECEPTION_CHARS, STANCES, facade
 
 DEEPSEEK = "https://api.deepseek.com/chat/completions"
 MODEL = "deepseek-flash"

@@ -11,6 +11,9 @@ if str(INDEXER) not in sys.path:
     sys.path.insert(0, str(INDEXER))
 
 import works as W
+from work_grouping import edges as WE
+from work_grouping import graph as WG
+from work_grouping import matching as WM
 
 
 class WorkGroupingTests(unittest.TestCase):
@@ -248,6 +251,109 @@ class WorkGroupingTests(unittest.TestCase):
             "palomar/PALOMAR-2026-08-20-000001",
         ):
             self.assertNotIn(singleton, all_grouped, f"{singleton} must remain a distinct work")
+
+    def test_facade_reexports_submodule_symbols(self) -> None:
+        self.assertIs(W.norm_title, WM.norm_title)
+        self.assertIs(W.norm_summary_prefix, WM.norm_summary_prefix)
+        self.assertIs(W.norm_gh_slug, WM.norm_gh_slug)
+        self.assertIs(W.record_gh_slug_and_owner, WM.record_gh_slug_and_owner)
+        self.assertIs(W.person_author_match, WM.person_author_match)
+        self.assertIs(W.count_shared_person_authors, WM.count_shared_person_authors)
+        self.assertIs(W.LinkEvidence, WM.LinkEvidence)
+        self.assertIs(W.WorkGroup, WM.WorkGroup)
+        self.assertIs(W.PAPER_SOURCES, WE.PAPER_SOURCES)
+        self.assertIs(W.SAME_SOURCE_DUP_SOURCES, WE.SAME_SOURCE_DUP_SOURCES)
+        self.assertIs(W._normalize_live_records, WE._normalize_live_records)
+        self.assertIs(W._detect_umbrellas_and_citations, WE._detect_umbrellas_and_citations)
+        self.assertIs(W.WORK_PRIMARY_PRIORITY, WG.WORK_PRIMARY_PRIORITY)
+        self.assertIs(W._assemble_work_groups, WG._assemble_work_groups)
+        self.assertIs(W.build_work_groups, WG.build_work_groups)
+        self.assertIs(W.fetch_inputs, WG.fetch_inputs)
+        self.assertIs(W.apply_work_groups, WG.apply_work_groups)
+
+    def test_decomposed_matching_helpers(self) -> None:
+        # record_gh_slug_and_owner: repo URL preferred, github/ record ID fallback
+        self.assertEqual(
+            WM.record_gh_slug_and_owner("arxiv/2607.09632", "https://github.com/QuAIR/Lean-QIT.git/"),
+            ("quair/lean-qit", "quair"),
+        )
+        self.assertEqual(
+            WM.record_gh_slug_and_owner("github/LionSR__TNLean", ""),
+            ("lionsr/tnlean", "lionsr"),
+        )
+        self.assertEqual(WM.record_gh_slug_and_owner("arxiv/2607.09632", ""), ("", ""))
+
+        # Multi-word, single-token, and handle matching helpers
+        self.assertTrue(WM._multiword_entries_match(["lin", "hanlin"], ["hanlin", "lin"]))
+        self.assertTrue(WM._multiword_entries_match(["v", "shakhmurov", "r", "shahmurov"], ["veli", "shakhmurov"]))
+        self.assertTrue(WM._multiword_entries_match(["alex", "shakhmurov"], ["alexander", "shakhmurov"]))
+        self.assertFalse(WM._multiword_entries_match(["v", "shakhmurov"], ["veli", "shakhmurov"]))
+        self.assertFalse(WM._multiword_entries_match(["hong", "liu"], ["xizhi", "liu"]))
+        self.assertTrue(WM._single_token_entry_match(["arthur"], ["arthur", "freitas", "ramos"], "arthurfreitasramos"))
+        self.assertFalse(WM._single_token_entry_match(["openai"], ["openai", "team"], "openaiteam"))
+        self.assertTrue(WM._handle_matches_entries({"liubaiying101"}, [(["baiying", "liu"], "baiyingliu")]))
+        self.assertFalse(WM._handle_matches_entries({"openai"}, [(["open", "ai"], "openai")]))
+        self.assertTrue(WM._has_distinctive_handle_overlap({"alicehandle"}, {"alicehandle"}))
+        self.assertFalse(WM._has_distinctive_handle_overlap({"short"}, {"short"}))
+        self.assertFalse(WM._has_distinctive_handle_overlap({"openai"}, {"openai"}))
+
+        # Shared author counting and slug/title helpers
+        self.assertEqual(
+            WM.count_shared_person_authors("Sirui Lu; Erickson Tjoa; J. Ignacio Cirac", "Erickson Tjoa; Lu Sirui"),
+            2,
+        )
+        self.assertEqual(WM._distinctive_slug_tokens("Lean4-QIT-Formalization-MPS"), ["qit", "mps"])
+        self.assertEqual(WM._pub_year("2026-07-10"), 2026)
+        self.assertIsNone(WM._pub_year("unknown"))
+        self.assertGreater(
+            WM._title_token_jaccard(
+                WM.norm_title("Spectral gap for frustration free spin chains"),
+                WM.norm_title("Spectral gap of frustration free spin models"),
+            ),
+            0.5,
+        )
+
+    def test_decomposed_edge_and_graph_helpers(self) -> None:
+        normalized = WE._normalize_live_records([
+            {"id": "arxiv/2607.00001", "source": "arxiv", "title": "Alpha", "authors": ["Alice A", "Bob B"]},
+            {"id": "arxiv/2607.00002", "source": "arxiv", "title": "Gone", "gone": True},
+            {"id": "problem/1", "source": "web", "title": "Open", "problem": True},
+            {"id": "github/Owner__MyRepo", "source": "github", "title": "MyRepo", "authors": "Alice A"},
+        ])
+        self.assertEqual(set(normalized), {"arxiv/2607.00001", "github/Owner__MyRepo"})
+        self.assertEqual(normalized["arxiv/2607.00001"]["authors"], "Alice A; Bob B")
+        self.assertEqual(normalized["github/Owner__MyRepo"]["gh_slug"], "owner/myrepo")
+        self.assertEqual(normalized["github/Owner__MyRepo"]["rname"], "MyRepo")
+
+        self.assertTrue(WE._is_explicit_palomar_formalization(
+            "arxiv/2602.18719",
+            {"formalizes": [{"identifier": "arXiv:2602.18719", "relationship": "formalizes"}]},
+        ))
+        self.assertFalse(WE._is_explicit_palomar_formalization(
+            "arxiv/2602.18719",
+            {"formalizes": [
+                {"identifier": "arXiv:2602.18719", "relationship": "formalizes"},
+                {"identifier": "arXiv:0808.0163", "relationship": "formalizes"},
+            ]},
+        ))
+
+        # Guardrail: _assemble_work_groups blocks merging two papers with distinct normalized titles
+        by_id = WE._normalize_live_records([
+            {"id": "arxiv/2601.00001", "source": "arxiv", "title": "First Distinct Theorem", "published": "2026-01-01"},
+            {"id": "arxiv/2601.00002", "source": "arxiv", "title": "Second Distinct Theorem", "published": "2026-01-02"},
+            {"id": "github/alice__first-code", "source": "github", "title": "First Code", "published": "2026-01-03"},
+        ])
+        groups, accepted = WG._assemble_work_groups(by_id, [
+            WM.LinkEvidence("arxiv/2601.00001", "github/alice__first-code", "repo_1to1", "alice/first-code"),
+            WM.LinkEvidence("arxiv/2601.00002", "github/alice__first-code", "companion_repo_title", "ambiguous"),
+        ])
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(groups[0].work_id, "arxiv/2601.00001")
+        self.assertEqual(dict(groups[0].members), {
+            "arxiv/2601.00001": "primary",
+            "github/alice__first-code": "code",
+        })
 
 
 if __name__ == "__main__":

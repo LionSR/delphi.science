@@ -472,9 +472,16 @@ class ArXiv(Source):
 
     def _feed(self, params: str, cache: bool = True) -> tuple[int, list[ET.Element]]:
         """The total hits and this page's entries. The API reports its own failures as an entry."""
-        root = ET.fromstring(S.get(f"https://export.arxiv.org/api/query?{params}", cache=cache))
+        url = f"https://export.arxiv.org/api/query?{params}"
+        raw = S.get(url, cache=cache)
+        try:
+            root = ET.fromstring(raw)
+        except ET.ParseError:
+            S.invalidate_cache(url)
+            raise
         entries = root.findall("a:entry", self.NS)
         if any("/api/errors" in e.findtext("a:id", "", self.NS) for e in entries):
+            S.invalidate_cache(url)
             raise SourceError(f"arXiv API error for {params}")
         total = int(root.findtext("{http://a9.com/-/spec/opensearch/1.1/}totalResults", "0"))
         return total, [e for e in entries if e.find("a:title", self.NS) is not None]
@@ -503,13 +510,13 @@ class ArXiv(Source):
             raise NotFound(f"arXiv:{key}")
         return self._entry(found[0])
 
-    def fetch_many(self, keys: list[str], batch: int = 25) -> dict[str, dict[str, Any]]:
+    def fetch_many(self, keys: list[str], batch: int = 25, *, cache: bool = True) -> dict[str, dict[str, Any]]:
         """Batch-fetches arXiv entries via comma-separated id_list (much faster than sequential fetch)."""
         out: dict[str, dict[str, Any]] = {}
         clean_keys = list(dict.fromkeys(re.sub(r"v\d+$", "", k.strip()) for k in keys if k.strip()))
         for i in range(0, len(clean_keys), batch):
             chunk = clean_keys[i : i + batch]
-            _, found = self._feed(f"id_list={urllib.parse.quote(','.join(chunk))}&max_results={len(chunk)}")
+            _, found = self._feed(f"id_list={urllib.parse.quote(','.join(chunk))}&max_results={len(chunk)}", cache=cache)
             for elem in found:
                 try:
                     item = self._entry(elem)

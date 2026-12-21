@@ -60,6 +60,14 @@ DELAY = {
 TOKEN: str | None = None  # GitHub token, set by index.py
 
 
+def cache_path(url: str, *, accept: str | None = None, data: bytes | None = None) -> Path:
+    return CACHE / hashlib.sha1(f"{accept}|{url}".encode() + (b"|" + data if data else b"")).hexdigest()
+
+
+def invalidate_cache(url: str, *, accept: str | None = None, data: bytes | None = None) -> None:
+    cache_path(url, accept=accept, data=data).unlink(missing_ok=True)
+
+
 def get(
     url: str,
     *,
@@ -71,7 +79,7 @@ def get(
 ) -> bytes:
     """The body at url; with data, the body of a POST of that JSON. Extra headers are not part of the cache key."""
     host = urllib.parse.urlsplit(url).hostname or ""
-    path = CACHE / hashlib.sha1(f"{accept}|{url}".encode() + (b"|" + data if data else b"")).hexdigest()
+    path = cache_path(url, accept=accept, data=data)
     if cache and path.exists() and time.time() - path.stat().st_mtime < max_age:
         return path.read_bytes()
     wait = DELAY.get(host, 0.2) - (time.time() - _last_hit.get(host, 0))

@@ -274,6 +274,46 @@ describe('author citation profiles', () => {
 		assert.equal(await authorProfile(db, 'alan-turing', 'hexagon'), null);
 	});
 
+	test('filters directory and profile metrics by non-arXiv and AI-generated work scopes', async () => {
+		// Cite Turing's non-arXiv GitHub/Lean work (not ai-generated) so non-arxiv and ai-generated diverge.
+		await db.query(
+			`INSERT INTO open_index.citations
+			   (citing_key, citing_id, citing_source, cited_id, relation, same_group, eligible, extractor, cited_at)
+			 VALUES
+			   ('hexagon/2612.00001', 'hexagon/2612.00001', 'hexagon', 'github/turing__lean-notes', 'uses', false, true, 'github_readme', '2026-12-06')`,
+		);
+		try {
+			const nonArxiv = await authorDirectory(db, { works: 'non-arxiv', sort: 'citations' });
+			assert.deepEqual(nonArxiv.profiles.map((p) => [p.key, p.citations, p.workCount, p.aiWorks]), [
+				['openai', 1, 1, 2],
+				['alan-turing', 1, 1, 1],
+			]);
+			for (const summary of nonArxiv.profiles) {
+				const bundle = await authorProfileWithSources(db, summary.key, '', 'non-arxiv');
+				assert.ok(bundle);
+				assert.equal(bundle.profile.citations, summary.citations);
+				assert.equal(bundle.profile.workCount, summary.workCount);
+				assert.equal(bundle.profile.aiWorks, summary.aiWorks);
+				assert.deepEqual(bundle.profile.citingSources, summary.citingSources);
+			}
+
+			const aiGen = await authorDirectory(db, { works: 'ai-generated', sort: 'citations' });
+			assert.deepEqual(aiGen.profiles.map((p) => [p.key, p.citations, p.workCount, p.aiWorks]), [
+				['openai', 1, 1, 2],
+			]);
+			const openaiAi = await authorProfileWithSources(db, 'openai', '', 'ai-generated');
+			assert.ok(openaiAi);
+			assert.equal(openaiAi.profile.citations, 1);
+			assert.equal(openaiAi.profile.workCount, 1);
+			assert.equal(openaiAi.profile.aiWorks, 2);
+			assert.deepEqual(openaiAi.profile.works.map((w) => w.id), ['openai-math/First-Result', 'openai-math/Second-Result']);
+			assert.deepEqual(openaiAi.scopeCounts, { all: 4, nonArxiv: 1, aiGenerated: 1 });
+			assert.deepEqual(openaiAi.allCitingSources, { 'openai-math': 1 });
+		} finally {
+			await db.query("DELETE FROM open_index.citations WHERE cited_id = 'github/turing__lean-notes'");
+		}
+	});
+
 	test('deduplicates multi-representation works across directory, profile, outgoing refs, and sitemap', async () => {
 		const wdb = await migratedDb();
 		try {

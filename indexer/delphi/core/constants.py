@@ -110,12 +110,14 @@ def _load_blocklist(path: Path | None = None) -> dict[str, list[str]]:
     if target.exists():
         data: dict[str, Any] = json.loads(target.read_text(encoding="utf-8"))
         return {
+            "hosts": list(data.get("hosts") or ()),
             "dev_infra_owners": list(data.get("dev_infra_owners") or ()),
             "venue_github_owners": list(data.get("venue_github_owners") or ()),
             "dev_infra_repos": list(data.get("dev_infra_repos") or ()),
             "venue_metadata_patterns": list(data.get("venue_metadata_patterns") or ()),
         }
     return {
+        "hosts": [],
         "dev_infra_owners": [],
         "venue_github_owners": [],
         "dev_infra_repos": [],

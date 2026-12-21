@@ -8,8 +8,8 @@ import re
 import urllib.parse
 from typing import Any
 
-import sources as S
-from sources import MetaParser, NotFound, SourceError, clean, iso_date, trim
+import delphi.sources as S
+from delphi.sources import MetaParser, NotFound, SourceError, clean, iso_date, trim
 
 # ---- Discussion: posts and articles about a record ----
 

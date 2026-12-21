@@ -11,9 +11,9 @@ import re
 import urllib.parse
 from typing import Any, Iterator
 
-import sources as S
-import taxonomy as TX
-from sources import MetaParser, NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
+import delphi.core.taxonomy as TX
+import delphi.sources as S
+from delphi.sources import MetaParser, NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
 
 class IqoqiOqp(Source):
     """IQOQI listing metadata plus separately authored Delphi synopses."""

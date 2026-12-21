@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { db } from '#lib/db.ts';
 import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
@@ -96,10 +97,9 @@ export async function publicActivity() {
 	};
 }
 
-export const publicAuthorDirectory = cachedPublic(
-	'public-author-directory-v11', 300, AUTHORS,
-	async (options: AuthorDirectoryOptions) => authorDirectory(await db(), options),
-);
+export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
+	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? after : undefined);
+}
 
 const cachedAuthorProfile = cachedPublic(
 	'public-author-profile-v12', 300, AUTHORS,

@@ -3,7 +3,7 @@ import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import {
 	authorCitationSources, authorDirectory, authorKey, authorProfile, authorProfileWithSources,
-	hIndex, parseAuthorNames, recordAuthorLinks,
+	hIndex, parseAuthorNames, recordAuthorLinks, refreshAuthorDirectory,
 } from './authors.ts';
 import { referencesOf } from './citations.ts';
 import { sitemapAuthors } from './sitemap.ts';
@@ -403,6 +403,29 @@ describe('author citation profiles', () => {
 		assert.deepEqual(hexagon.profiles[0].citingSources, { hexagon: 1 });
 		assert.deepEqual(hexagon.profiles[0].monthly, { '2026-12': 1 });
 		assert.equal((await authorDirectory(db, { source: 'unknown' })).total, 0);
+	});
+
+	test('directory refreshes once across filters, ignores votes and replaces removed citations after serving a complete page', async () => {
+		const directory = () => authorDirectory(db, { source: 'hexagon' });
+		const old = await directory();
+		assert.ok(old.total);
+		await db.query("UPDATE open_index.records SET score = score + 1 WHERE id = 'arxiv/2001.00001'");
+		assert.equal(await refreshAuthorDirectory(db), false);
+		const pending: (() => Promise<void>)[] = [];
+		try {
+			await db.query("UPDATE open_index.citations SET eligible = false WHERE citing_source = 'hexagon'");
+			await db.query("UPDATE open_index.author_directory_state SET refreshed_at = now() - interval '5 minutes'");
+			const snapshot = await authorDirectory(db, { source: 'hexagon' }, (work) => pending.push(work));
+			assert.deepEqual(snapshot, old);
+			await pending[0]();
+			assert.equal((await directory()).total, 0);
+			assert.ok((await authorDirectory(db, { source: 'openai-math' })).total);
+			assert.equal(await refreshAuthorDirectory(db), false);
+		} finally {
+			await db.query("UPDATE open_index.records SET score = score - 1 WHERE id = 'arxiv/2001.00001'");
+			await db.query("UPDATE open_index.citations SET eligible = true WHERE citing_source = 'hexagon'");
+		}
+		assert.deepEqual(await directory(), old);
 	});
 
 	test('filters profiles and citation years to one AI source', async () => {

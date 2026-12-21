@@ -639,5 +639,188 @@ class TestThreeStateAiDisclosure(unittest.TestCase):
         self.assertEqual(m3["ai_acknowledgement"]["quote"], "We used Claude Opus 5.5.")
 
 
+class TestRound2RecallImprovements(unittest.TestCase):
+    def test_parenthetical_claude_models_and_bare_gemini_in_acknowledgements(self) -> None:
+        # Regression: 2606.18167
+        page1 = """
+        <html><body>
+        <h2>Acknowledgment</h2>
+        <p>The author(s) acknowledge the use of Claude (Sonnet 4.6, Opus 4.6) for code generation and code presentation for a few parts of the codebase.</p>
+        </body></html>
+        """
+        r1 = AA.extract_disclosure_from_sections(AA.html_to_sections(page1))
+        self.assertIsNotNone(r1)
+        assert r1 is not None
+        self.assertEqual(r1["ai_disclosure"], "declared")
+        self.assertEqual(r1["ai_providers"], ["anthropic"])
+        self.assertIn("claude-sonnet-4.6", r1["ai_model_ids"])
+        self.assertIn("claude-opus-4.6", r1["ai_model_ids"])
+
+        # Regression: 2603.13712
+        page2 = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>We acknowledge the use of Gemini to assist in the proof of Theorem III.</p>
+        </body></html>
+        """
+        r2 = AA.extract_disclosure_from_sections(AA.html_to_sections(page2))
+        self.assertIsNotNone(r2)
+        assert r2 is not None
+        self.assertEqual(r2["ai_disclosure"], "declared")
+        self.assertEqual(r2["ai_providers"], ["google"])
+        self.assertIn("gemini", r2["ai_model_ids"])
+
+    def test_claude_anthropic_copilot_and_would_like_to_thank(self) -> None:
+        # Regression: 2602.05521
+        page1 = """
+        <html><body>
+        <h3>AI statement</h3>
+        <p>Claude Anthropic has been used to shorten the proof of Theorem 1.</p>
+        </body></html>
+        """
+        r1 = AA.extract_disclosure_from_sections(AA.html_to_sections(page1))
+        self.assertIsNotNone(r1)
+        assert r1 is not None
+        self.assertEqual(r1["ai_disclosure"], "declared")
+        self.assertEqual(r1["ai_providers"], ["anthropic"])
+
+        # Regression: 2601.20488 (Copilot editing) vs 2602.04072 (Quantum Computing Copilots)
+        page2 = """
+        <html><body>
+        <h2>Acknowledgements</h2>
+        <p>Copilot (online version "Smart", 2025) has been used for editing this paper.</p>
+        </body></html>
+        """
+        r2 = AA.extract_disclosure_from_sections(AA.html_to_sections(page2))
+        self.assertIsNotNone(r2)
+        assert r2 is not None
+        self.assertEqual(r2["ai_disclosure"], "declared")
+        self.assertIn("github-copilot", r2["ai_model_ids"])
+
+        page_non_ai = """
+        <html><body>
+        <h1>Data Verification is the Future of Quantum Computing Copilots</h1>
+        <p>We discuss quantum computing copilots for hardware calibration.</p>
+        </body></html>
+        """
+        r_non_ai = AA.extract_disclosure_from_sections(AA.html_to_sections(page_non_ai))
+        self.assertIsNotNone(r_non_ai)
+        assert r_non_ai is not None
+        self.assertEqual(r_non_ai["ai_disclosure"], "none_found")
+
+        # Regression: 2602.10141 (Igor Rivin thanking Claude Code without heading)
+        page3 = """
+        <html><body>
+        <h2>3 Closing remarks</h2>
+        <p>The author would like to thank Claude Code for the enormous help in bringing these ideas to life.</p>
+        </body></html>
+        """
+        r3 = AA.extract_disclosure_from_sections(AA.html_to_sections(page3))
+        self.assertIsNotNone(r3)
+        assert r3 is not None
+        self.assertEqual(r3["ai_disclosure"], "declared")
+        self.assertEqual(r3["ai_providers"], ["anthropic"])
+        self.assertIn("claude-code", r3["ai_model_ids"])
+
+    def test_gemini_deep_think_aletheia_and_generic_ai_variants(self) -> None:
+        # Regression: 2601.22401 (Gemini Deep Think; should ignore Discussion of other systems)
+        page_dt = """
+        <html><body>
+        <h2>1.1 A semi-autonomous effort based on Gemini Deep Think</h2>
+        <p>From December 2-9 (2025), we deployed a custom mathematics research agent built upon Gemini Deep Think, internally codenamed Aletheia at Google DeepMind.</p>
+        <h2>1.5 Discussion of other systems</h2>
+        <p>Other teams used GPT-5.2 Pro and Aristotle on separate benchmarks.</p>
+        </body></html>
+        """
+        r_dt = AA.extract_disclosure_from_sections(AA.html_to_sections(page_dt))
+        self.assertIsNotNone(r_dt)
+        assert r_dt is not None
+        self.assertEqual(r_dt["ai_disclosure"], "declared")
+        self.assertEqual(r_dt["ai_providers"], ["google"])
+        self.assertEqual(r_dt["ai_model_ids"], ["gemini-2.5-deep-think"])
+
+        # Should reject related-work citation and experiment ablation sections in tier 3
+        page_rel = """
+        <html><body>
+        <h2>LLMs in Mathematics and Science.</h2>
+        <p>Most recently, Guevara et al. [91] used a frontier LLM (GPT-5.2 Pro) to conjecture an expression.</p>
+        <h2>4 Experiments</h2>
+        <p>We remove 8/32 blocks from Llama-3.1-8B-Instruct and 12/40 blocks from Qwen3-14B.</p>
+        </body></html>
+        """
+        r_rel = AA.extract_disclosure_from_sections(AA.html_to_sections(page_rel))
+        self.assertIsNotNone(r_rel)
+        assert r_rel is not None
+        self.assertEqual(r_rel["ai_disclosure"], "none_found")
+
+        # Regressions: hyphenated Generative-AI, LLM Compliant Acknowledgement, Author Contribution Statement, AI-based tools, Use of LLMs (LLMs)
+        cases = [
+            ("Use of Generative-AI tools declaration", "The authors used generative-AI tools for language editing and/or formatting assistance."),
+            ("LLM Compliant Acknowledgement", "The author acknowledges the use of a large language model (LLM) as a writing assistant to help improve the clarity."),
+            ("Author Contribution Statement", "KEB framed the idea. Generative AI tools were used during manuscript preparation to assist with drafting."),
+            ("9 Acknowledgements", "While acknowledging use of AI tools for language polishing, I take full responsibility for the scientific content of the paper."),
+            ("Acknowledgement", "The authors thank colleagues and acknowledge the use of AI-based tools for language polishing and code debugging assistance."),
+            ("Use of large language models (LLMs):", "LLMs were used throughout this work. They assisted in drafting and editing the manuscript."),
+        ]
+        for heading, body in cases:
+            with self.subTest(heading=heading):
+                res = AA.extract_disclosure_from_sections([(heading, body)])
+                self.assertIsNotNone(res)
+                assert res is not None
+                self.assertEqual(res["ai_disclosure"], "declared")
+                self.assertEqual(res["ai_providers"], ["other"])
+
+    def test_tex_thanks_and_arxiv_comment_disclosure(self) -> None:
+        tex = r"""
+        \title{A note on graph coloring\thanks{We thank ChatGPT and Claude Opus 4.6 for assistance with proofreading.}}
+        \begin{document}
+        \section{Introduction}
+        We prove Theorem 1.
+        \end{document}
+        """
+        res = AA.extract_disclosure_from_sections(AA.tex_to_sections(tex))
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["openai", "anthropic"])
+
+        # arXiv comment upgrades a paper whose HTML had no disclosure
+        cmt_hit = AA._extract_arxiv_comment_disclosure("13 pages. Found and written up with GPT 5.6 Sol, Claude Fable 5.", is_ml=False)
+        self.assertIsNotNone(cmt_hit)
+        assert cmt_hit is not None
+        self.assertEqual(cmt_hit["ai_disclosure"], "declared")
+        self.assertEqual(cmt_hit["ai_providers"], ["openai", "anthropic"])
+
+        cmt_bench = AA._extract_arxiv_comment_disclosure("Preprint v2. 14 pages. Multi-model evaluation (Gemini, GPT-5, Claude).", is_ml=True)
+        self.assertIsNone(cmt_bench)
+
+    def test_aixiv_online_and_hexagon_origin_fallback(self) -> None:
+        rec_hex = {
+            "id": "hexagon/2612.05118",
+            "source": "hexagon",
+            "origin": "ai-generated",
+            "url": "https://hexagonmath.org/abs/2612.05118",
+        }
+        r_hex = AA.extract_for_non_arxiv_record(rec_hex, hex_cache={}, pal_cache={}, allow_network=False)
+        self.assertIsNotNone(r_hex)
+        assert r_hex is not None
+        self.assertEqual(r_hex["ai_disclosure"], "declared")
+        self.assertEqual(r_hex["ai_providers"], ["other"])
+
+        rec_aixiv = {
+            "id": "aixiv-online/2612.07486",
+            "source": "aixiv-online",
+            "origin": "ai-generated",
+            "ai_models": ["Claude Opus 5.5", "Python"],
+            "url": "https://aixiv.online/abs/2612.07486",
+        }
+        r_aixiv = AA.extract_for_non_arxiv_record(rec_aixiv, hex_cache={}, pal_cache={}, allow_network=False)
+        self.assertIsNotNone(r_aixiv)
+        assert r_aixiv is not None
+        self.assertEqual(r_aixiv["ai_disclosure"], "declared")
+        self.assertEqual(r_aixiv["ai_providers"], ["anthropic"])
+        self.assertIn("claude-opus-5.5", r_aixiv["ai_model_ids"])
+
+
 if __name__ == "__main__":
     unittest.main()

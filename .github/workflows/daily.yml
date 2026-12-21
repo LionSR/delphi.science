@@ -93,6 +93,8 @@ jobs:
           python3 indexer/arxiv_citations.py discover --days 14 --workers 6
           python3 indexer/citations.py index-citing-arxiv --limit 50
           python3 indexer/citations.py index-cited-ai --min-citations 2 --limit 50
+          python3 indexer/ai_acknowledgements.py crawl-non-arxiv --skip-checked --limit 500
+          python3 indexer/ai_acknowledgements.py crawl-arxiv --days 14 --skip-existing --max-pages 4 --workers 6
           python3 indexer/hygiene.py --apply --phase citations
           python3 indexer/works.py --apply
           python3 indexer/hygiene.py --apply --phase counts,authors

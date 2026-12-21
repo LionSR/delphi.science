@@ -178,7 +178,7 @@ FREE_SPECIAL_SPECIFIC: list[tuple[re.Pattern[str], str, str]] = []
 FREE_SPECIAL_GENERIC: list[tuple[re.Pattern[str], str, str]] = []
 FREE_TIER_RES: list[tuple[int, str, re.Pattern[str]]] = []  # (tier, context_req, combined_regex)
 BARE_CLAUDE_RE = re.compile(
-    r"(?<![A-Za-z-])\bClaude\b(?!(?:-[A-Za-z]|\s+(?!(?:Opus|Sonnet|Haiku|Fable|Mythos|Code|Science|AI|Pro|Max|Instant|API|App|Chat|Desktop|Models?|Enterprise|Team)\b)[A-Z][a-z]{2,}))"
+    r"(?<![A-Za-z-])\bClaude\b(?!(?:-[A-Za-z]|\s+(?!(?:Opus|Sonnet|Haiku|Fable|Mythos|Code|Science|AI|Anthropic|Assistant|Agent|Pro|Max|Instant|API|App|Chat|Desktop|Models?|Enterprise|Team|Research|Tools?|Web|For|Is|Was|Has|Can|Did|Helped|Assisted)\b)[A-Z][a-z]{2,}))"
 )
 BARE_GEMINI_RE = re.compile(
     r"\bGemini\b(?!\s+(?:Observatory|North|South|Telescope|Spectrograph|Planet|Multi-Object|constellation|mission|spacecraft|program)|-[NS]\b)",
@@ -254,6 +254,8 @@ def _init_catalog_matchers() -> None:
         (re.compile(r"\bHarmonic(?:'s|’s)?\s+Aristotle\b|\bAristotle\s+by\s+Harmonic\b", re.I), "aristotle", "always"),
         (re.compile(r"\bCursor\s+(?:IDE|AI|editor|agent)\b", re.I), "cursor", "always"),
         (re.compile(r"\bPerplexity\s+AI\b", re.I), "perplexity", "always"),
+        (re.compile(r"\bAnthropic(?:'s|’s)?\s+Claude\b|\bClaude\s+Anthropic\b", re.I), "claude", "always"),
+        (re.compile(r"\b(?:Microsoft\s+)?Copilot\b(?=\s*(?:\([^)]{0,60}\)\s*)?(?:(?:has\s+been\s+|was\s+)?used\b|for\s+(?:editing|coding|programming|writing|code|proofreading|debugging)|assisted|helped|agent|editor|inline|online|chat|pro\b))", re.I), "github-copilot", "always"),
         # Guard bare MiniMax / GLM against mathematical "minimax theorem" and "generalized linear model (GLM)"
         (re.compile(r"\bMiniMax(?:\s+(?:AI|models?|agent|LLM)|\.io)\b"), "minimax", "always"),
         (re.compile(r"\b(?:Zhipu(?:\s+AI)?|Z\.ai)\s+GLM\b", re.I), "glm", "always"),
@@ -300,9 +302,12 @@ FAST_MODEL_PREFILTER_RE = re.compile(
 
 AI_CONTEXT_RE = re.compile(
     r"\b(?:ai|a\.i\.|artificial\s+intelligence|llms?|large\s+language\s+models?|language\s+models?|"
-    r"generative\s+ai|ai[- ]assisted|ai[- ]generated|chatbot|coding\s+agent|ai\s+assistant|"
-    r"openai|anthropic|deepmind|chatgpt|gpt[- ]?[456]|codex|claude\s+(?:opus|sonnet|fable|mythos|code)|"
-    r"gemini\s+[234]|deepseek|grok|kimi|qwen|glm|minimax|lean\s*4?|formaliz\w*|proofread\w*|draft\w*|manuscript|typeset\w*)\b",
+    r"generative[- ]ai|ai[- ]assisted|ai[- ]generated|ai[- ]based\s+tools?|chatbot|coding\s+agent|ai\s+assistant|writing\s+assistant|"
+    r"openai|anthropic|deepmind|chatgpt|gpt[- ]?[456]|codex|claude\s*[\(\s]+(?:opus|sonnet|haiku|fable|mythos|code|anthropic|\d)|"
+    r"gemini\s+[234]|deepseek|grok|kimi|qwen|glm|minimax|lean\s*4?|formaliz\w*|proofread\w*|draft\w*|manuscript|typeset\w*|"
+    r"code\s+generation|codebase|code\s+debugging|language\s+(?:editing|polishing|refinement)|copy-?editing|"
+    r"shorten(?:ing)?\s+the\s+proof|assist(?:ed|ing|ance)?\s+(?:in|with)\s+(?:the\s+)?(?:proof|writing|editing|coding|drafting|formatting)|"
+    r"acknowledge(?:s|d|ing)?\s+(?:the\s+)?use\s+of\s+(?:claude|gemini|codex|grok|kimi|qwen|mistral|copilot))\b",
     re.I,
 )
 HARMONIC_CONTEXT_RE = re.compile(
@@ -327,18 +332,18 @@ CODEX_MANUSCRIPT_RE = re.compile(
 )
 NEGATION_SENTENCE_RE = re.compile(
     r"\b(?:"
-    r"no\s+(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|language\s+models?|chatgpt|claude|gemini|gpt|artificial\s+intelligence)[^.;]{0,110}\b(?:was|were)\s+(?:used|utilized|employed|involved|consulted)|"
-    r"(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence)(?:\s+(?:tools?|models?|systems?|technologies?|assistance))?\s+(?:was|were)\s+not\s+(?:used|utilized|employed|involved)|"
-    r"(?:we|i|the\s+authors?)\s+(?:did\s+not|have\s+not|never|do\s+not)\s+(?:use|utilize|employ|rely\s+on|consult)[^.;]{0,110}\b(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
-    r"without\s+(?:the\s+)?(?:use|assistance|help|aid|involvement)\s+of[^.;]{0,90}\b(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
-    r"without\s+using\s+(?:any\s+)?(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
-    r"not\s+(?:generated|written|drafted|assisted|authored|produced|prepared)\s+(?:in\s+(?:whole|part)\s+or\s+in\s+part\s+)?(?:by|with|using)[^.;]{0,80}\b(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
-    r"neither\s+(?:generative\s+)?(?:ai|llms?|large\s+language\s+models?)\s+nor\b[^.;]{0,80}\b(?:was|were)\s+(?:used|utilized|employed)"
+    r"no\s+(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|language\s+models?|chatgpt|claude|gemini|gpt|artificial\s+intelligence)[^.;]{0,110}\b(?:was|were)\s+(?:used|utilized|employed|involved|consulted)|"
+    r"(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence)(?:\s+(?:tools?|models?|systems?|technologies?|assistance))?\s+(?:was|were)\s+not\s+(?:used|utilized|employed|involved)|"
+    r"(?:we|i|the\s+authors?)\s+(?:did\s+not|have\s+not|never|do\s+not)\s+(?:use|utilize|employ|rely\s+on|consult)[^.;]{0,110}\b(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"without\s+(?:the\s+)?(?:use|assistance|help|aid|involvement)\s+of[^.;]{0,90}\b(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"without\s+using\s+(?:any\s+)?(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"not\s+(?:generated|written|drafted|assisted|authored|produced|prepared)\s+(?:in\s+(?:whole|part)\s+or\s+in\s+part\s+)?(?:by|with|using)[^.;]{0,80}\b(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|artificial\s+intelligence|chatgpt|claude|gemini|gpt)\b|"
+    r"neither\s+(?:generative[- ])?(?:ai|llms?|large\s+language\s+models?)\s+nor\b[^.;]{0,80}\b(?:was|were)\s+(?:used|utilized|employed)"
     r")\b",
     re.I,
 )
 AI_SECTION_NONE_RE = re.compile(
-    r"^\s*(?:none\.?|n/?a\.?|not\s+applicable\.?|no\s+(?:generative\s+)?(?:ai|a\.i\.|llms?|large\s+language\s+models?|ai\s+tools?|ai\s+assistance)\s*(?:used|utilized|employed|involved)?\.?)\s*$",
+    r"^\s*(?:none\.?|n/?a\.?|not\s+applicable\.?|no\s+(?:generative[- ])?(?:ai|a\.i\.|llms?|large\s+language\s+models?|ai\s+tools?|ai\s+assistance)\s*(?:used|utilized|employed|involved)?\.?)\s*$",
     re.I,
 )
 SCOPED_EXCEPTION_RE = re.compile(
@@ -374,37 +379,53 @@ WHOLE_WORK_NEGATION_SCOPE_RE = re.compile(
     re.I,
 )
 GENERIC_AI_TERM_RE = re.compile(
-    r"\b(?:generative\s+ai|ai\s+(?:tools?|models?|assistants?|systems?|assistance|help|technologies?)|"
+    r"\b(?:generative[- ]ai(?:\s+tools?)?|ai[- ]based\s+tools?|ai\s+(?:tools?|models?|assistants?|systems?|assistance|help|technologies?)|"
     r"artificial\s+intelligence(?:\s+(?:tools?|models?|assistants?|systems?|assistance|technologies?))?|"
     r"llms?|large\s+language\s+models?|ai[- ]assisted|llm[- ]assisted|ai|a\.i\.)\b",
     re.I,
 )
 GENERIC_AI_USAGE_RE = re.compile(
-    r"\b(?:(?:we|i|the\s+authors?)\s+(?:used|use|utilized|utilize|employed|employ|leveraged|consulted|relied\s+on|acknowledge(?:s|d)?\s+the\s+(?:exploratory\s+)?use\s+of|asked|guided|directed|prompted)\b|"
+    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:used|use|utilized|utilize|employed|employ|leveraged|consulted|relied\s+on|asked|guided|directed|prompted)\b|"
+    r"acknowledg(?:e|es|ed|ing)\s+(?:the\s+)?(?:exploratory\s+)?use\s+of\b|"
     r"(?:assisted|helped|aided|prepared|drafted|written|edited|proofread|polished|translated|typeset|coded|implemented|checked|verified|formalized)\s+(?:in\s+part\s+)?(?:by|with|using|via)\b|"
-    r"(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed)\s+(?:to|for|in|during)\b|"
+    r"(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily|extensively|widely|partially|occasionally)\s+)?(?:to|for|in|during|throughout)\b|"
     r"(?:interactions?\s+(?:between\s+[^.;]{0,50}\s+and|with)\s+(?:a\s+|an\s+|the\s+)?(?:large\s+language\s+models?|llms?|ai))\b|"
     r"with\s+the\s+(?:help|assistance|aid)\s+of\b|"
     r"(?:ai|llm)\s+assistance\s+(?:was|has\s+been)\s+used\b|"
     r"(?:all\s+)?(?:ai|llm)[- ]assisted\s+(?:code|text|content|writing|editing|language|proofs?|analyses|drafts?)\b|"
-    r"for\s+(?:proofreading|copy-?editing|language\s+editing|polishing|drafting|coding|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition|structuring\s+the\s+manuscript))\b",
+    r"(?:(?:solely|only|exclusively)\s+)?for\s+(?:proofreading|copy-?editing|language\s+(?:editing|polishing|refinement)|polishing|drafting|coding|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition|translation\s+assistance|formatting\s+assistance|structuring\s+the\s+manuscript))\b",
+    re.I,
+)
+BODY_GENERIC_SELF_DISCLOSURE_RE = re.compile(
+    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:used|utilized|employed|acknowledge(?:s|d)?\s+(?:the\s+)?use\s+of)\s+(?:a\s+|an\s+)?(?:generative[- ]ai(?:\s+tools?)?|ai[- ]based\s+tools?|ai\s+tools?|large\s+language\s+models?(?:\s*\(llms?\))?|llms?)\b[^.;]{0,90}\b(?:for|to|during|throughout)\s+(?:language|writing|editing|polishing|refinement|proofreading|formatting|drafting|translation|clarity|manuscript)|"
+    r"(?:generative[- ]ai(?:\s+tools?)?|ai[- ]based\s+tools?|ai\s+tools?|large\s+language\s+models?(?:\s*\(llms?\))?|llms?)\s+(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily)\s+)?(?:during\s+manuscript\s+preparation|throughout\s+this\s+(?:work|paper|manuscript)|(?:to\s+assist\s+with|for)\s+(?:language|writing|editing|polishing|refinement|proofreading|formatting|drafting|translation|clarity)))\b",
     re.I,
 )
 BENCHMARK_SENTENCE_RE = re.compile(
-    r"\b(?:we\s+(?:evaluate|benchmark|test|compare|probe|prompt|fine-?tune|train|distill|audit|red-?team|assess)\b|"
-    r"(?:outperforms?|underperforms?|surpasses?|compared\s+(?:with|to|against)|baseline(?:s)?\s+(?:include|such\s+as)|"
-    r"evaluation\s+on|benchmark\s+results?|accuracy\s+of|score(?:s|d)?\s+on|api\s+calls?\s+to\s+evaluate))\b",
+    r"\b(?:we\s+(?:evaluate|benchmark|test|compare|probe|prompt|fine-?tune|train|distill|audit|red-?team|assess|remove)\b|"
+    r"(?:outperforms?|underperforms?|surpasses?|compared\s+(?:with|to|against)|baseline(?:s)?\s+(?:include|such\s+as|in\s+)|"
+    r"evaluation\s+on|benchmark\s+results?|accuracy\s+of|score(?:s|d)?\s+on|api\s+calls?\s+to\s+evaluate|"
+    r"temperature\s+set\s+to|with\s+identical\s+instructions|similarity\s+scores?|"
+    r"et\s+al\.?\s*(?:\[\s*\d+\s*\]|\(\s*20\d{2}\s*\))\s+(?:used|employed|deployed|showed|found|demonstrated|introduced|conjectured)))\b",
+    re.I,
+)
+SKIP_TIER3_HEADING_RE = re.compile(
+    r"^(?:[\dA-Z.]+\s+)?(?:related\s+work|prior\s+work|background|experiments?|experimental\s+\w+|"
+    r"evaluation|benchmarks?|baselines?|discussion\s+of\s+other|llms?\s+in\s+|llm\s+and\s+prompting|"
+    r"llm-based\s+|examples?)\b",
     re.I,
 )
 USAGE_PHRASE_RE = re.compile(
-    r"\b(?:(?:we|i|the\s+authors?)\s+(?:used|utilized|employed|leveraged|consulted|relied\s+on|worked\s+with|collaborated\s+with|thank|acknowledge|are\s+grateful\s+to)\b|"
-    r"(?:assisted|helped|aided|supported|prepared|drafted|written|authored|generated|produced|created|built|developed|constructed|synthesized|proved|proven|solved|verified|checked|formalized|edited|proofread|polished|translated|typeset|coded|implemented|discovered|found|curated|directed)\s+(?:in\s+part\s+)?(?:by|with|using|via|through)\b|"
-    r"(?:papers?|proofs?|disproofs?|results?|manuscripts?|work|formalizations?|solutions?)\s+(?:by|from|attributed\s+to)\b|"
+    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:(?:would\s+like\s+to|wish(?:es)?\s+to|gratefully)\s+)?(?:used|utilized|employed|leveraged|consulted|relied\s+on|worked\s+with|collaborated\s+with|deployed|thank|thanks|acknowledge(?:s|d)?|are\s+grateful\s+to)\b|"
+    r"acknowledg(?:e|es|ed|ing)\s+(?:the\s+)?(?:exploratory\s+)?use\s+of\b|"
+    r"(?:has\s+been|have\s+been|was|were)\s+(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily)\s+)?(?:to|for|in|during|throughout)\b|"
+    r"(?:assisted|helped|aided|supported|prepared|drafted|written|authored|generated|produced|created|built|developed|constructed|synthesized|proved|proven|solved|verified|checked|formalized|edited|proofread|polished|translated|typeset|coded|implemented|discovered|found|curated|directed|conducted|performed|carried\s+out|powered)\s+(?:in\s+part\s+)?(?:by|with|using|via|through|upon)\b|"
+    r"(?:papers?|proofs?|disproofs?|results?|manuscripts?|work|formalizations?|solutions?|responses?|excerpts?)\s+(?:by|from|attributed\s+to)\b|"
     r"attributed\s+to\b|"
     r"(?:assistance|help|aid|support|contribution|input|suggestions?|feedback|collaboration)\s+(?:from|of|by)\b|"
-    r"(?:use|usage|utilization|employment|role)\s+of\s+(?:generative\s+)?(?:ai|llms?|large\s+language\s+models?|chatgpt|gpt|claude|gemini|codex|deepseek|grok|kimi|qwen|glm|minimax)|"
+    r"(?:use|usage|utilization|employment|role)\s+of\s+(?:generative[- ])?(?:ai|llms?|large\s+language\s+models?|chatgpt|gpt|claude|gemini|codex|deepseek|grok|kimi|qwen|glm|minimax|copilot)|"
     r"ai[- ]assisted|ai[- ]generated|with\s+the\s+(?:help|assistance|aid)\s+of|in\s+preparing\s+this\s+(?:paper|manuscript|work|article|note|proof)|"
-    r"for\s+(?:proofreading|copy-?editing|language\s+editing|polishing|drafting|coding|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition))\b",
+    r"for\s+(?:proofreading|copy-?editing|language\s+(?:editing|polishing|refinement)|polishing|drafting|coding|code\s+generation|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition|editing\s+this\s+paper))\b",
     re.I,
 )
 FUNDING_ONLY_RE = re.compile(
@@ -414,23 +435,24 @@ FUNDING_ONLY_RE = re.compile(
 )
 
 AI_HEADING_RE = re.compile(
-    r"^(?:(?:appendix\s+)?[IVX\dA-Z.]+[:.\s]+)?(?:acknowledg(?:e)?ments?\s*[:—–-]\s*)?(?:on\s+the\s+)?(?:"
-    r"(?:declaration\s+(?:of|on)\s+(?:the\s+)?|statement\s+(?:of|on)\s+(?:the\s+)?|disclosure\s+(?:of|on)\s+(?:the\s+)?|note\s+on\s+(?:the\s+)?|use\s+of\s+|role\s+of\s+)?"
-    r"(?:generative\s+)?(?:ai|a\.i\.|artificial\s+intelligence|llms?|large\s+language\s+models?)"
-    r"(?:\s+(?:and\s+(?:llm|ai[- ]assisted)\s+)?(?:usage|use|assistance|disclosure|statement|declaration|tools?|models?|technologies?|contributions?|acknowledg(?:e)?ments?|attribution|policy|provenance|note)){0,3}"
-    r"(?:\s+(?:in|for)\s+(?:this\s+(?:work|paper|manuscript)|the\s+(?:writing|manuscript(?:\s+preparation)?|research)\s+process))?|"
-    r"ai\s+and\s+(?:tool|software|computational)\s+disclosure"
-    r")[:.\s]*$",
+    r"^(?:(?:appendix\s+)?[IVX\dA-Z.]+[:.\s]+)?(?:(?:acknowledg(?:e)?ments?|author\s+contributions?)\s*(?:[:—–-]|and)\s*)?(?:on\s+the\s+)?(?:"
+    r"(?:declaration\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|statement\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|disclosure\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|note\s+on\s+(?:the\s+)?(?:use\s+of\s+)?|use\s+of\s+|role\s+of\s+)?"
+    r"(?:generative[- ])?(?:ai|a\.i\.|artificial\s+intelligence|llms?|large\s+language\s+models?|ai[- ]assisted)(?:\s*\((?:ai|llms?|generative[- ]ai)\))?"
+    r"(?:[- ](?:and\s+(?:llm|ai[- ]assisted)\s+)?(?:usage|use|assistance|disclosure|statement|declaration|disclaimer|methodology|preparation|tools?|models?|technologies?|contributions?|compliant\s+acknowledg(?:e)?ments?|acknowledg(?:e)?ments?|attribution|policy|provenance|note)){0,3}"
+    r"(?:\s+(?:in|for)\s+(?:this\s+(?:work|paper|manuscript)|the\s+(?:writing|manuscript(?:\s+preparation)?|research)\s+process|scientific\s+writing))?|"
+    r"(?:ai|tool)\s+and\s+(?:tool|software|computational(?:\s+resource)?)\s+disclosure"
+    r")[:.\s—–-]*$",
     re.I,
 )
 ACK_HEADING_RE = re.compile(
     r"^(?:[\dA-Z.]+\s+)?(?:"
-    r"acknowledg(?:e)?ments?(?:\s+and\s+(?:funding|disclosures?|ai\s+\w+|contributions?|declarations?))?|"
-    r"author\s+contributions?|"
+    r"acknowledg(?:e)?ments?(?:\s+and\s+(?:funding|disclosures?|ai[- ]?\w+|contributions?|declarations?))?|"
+    r"author\s+contributions?(?:\s+statement)?|"
+    r"statement\s+of\s+contributions?|"
     r"contributions?\s+and\s+(?:review\s+status|acknowledg(?:e)?ments?)|"
     r"colophon|provenance|declarations?|disclosures?|statements?\s+and\s+declarations?|"
     r"notes?\s+on\s+preparation|tools?\s+and\s+(?:methods|provenance)"
-    r")[:.\s]*$",
+    r")[:.\s—–-]*$",
     re.I,
 )
 BIB_HEADING_RE = re.compile(
@@ -665,6 +687,15 @@ def html_to_sections(page_html: str) -> list[tuple[str, str]]:
         if txt:
             sections.append(("Acknowledgements", txt))
 
+    for m in re.finditer(
+        r'<span\b[^>]*class="[^"]*ltx_role_thanks[^"]*"[^>]*>(.*?)</span>',
+        cleaned,
+        re.S | re.I,
+    ):
+        txt = S.clean(m.group(1))
+        if txt:
+            sections.append(("Acknowledgements", txt))
+
     heading_pat = re.compile(r"<(?:h[1-6])\b[^>]*>(.*?)</h[1-6]>", re.S | re.I)
     matches = list(heading_pat.finditer(cleaned))
     if not matches:
@@ -730,6 +761,14 @@ def tex_to_sections(tex: str) -> list[tuple[str, str]]:
         body = _tex_to_plain(m.group(1))
         if body:
             sections.append(("Acknowledgements", body))
+    for m in re.finditer(r"\\thanks\{((?:[^{}]|\{[^{}]*\})*)\}", s, re.S | re.I):
+        body = _tex_to_plain(m.group(1))
+        if body:
+            sections.append(("Acknowledgements", body))
+    for m in re.finditer(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", s, re.S | re.I):
+        body = _tex_to_plain(m.group(1))
+        if body:
+            sections.append(("Abstract", body))
 
     sec_pat = re.compile(r"\\(?:section|subsection|subsubsection|paragraph)\*?(?:\[[^\]]*\])?\{((?:[^{}]|\{[^{}]*\})*)\}", re.S)
     matches = list(sec_pat.finditer(s))
@@ -849,6 +888,8 @@ def extract_from_sections(
         for heading, body in sections:
             if heading and (AI_HEADING_RE.match(heading) or ACK_HEADING_RE.match(heading)):
                 continue
+            if heading and SKIP_TIER3_HEADING_RE.match(heading) and not MANUSCRIPT_PREP_RE.search(body):
+                continue
             _consider(3, heading or "Paper text", body, require_usage=True)
 
     provs, mids, labels = ids_to_providers_and_labels(all_mids)
@@ -913,6 +954,35 @@ def extract_disclosure_from_sections(
                         "ai_models": [],
                         "quote": quote,
                         "section": heading or ("AI Disclosure" if tier == 1 else "Acknowledgements"),
+                    }
+
+    # 2b. Strict manuscript-preparation generic AI self-disclosure in body sections (e.g. unheaded Author Contributions / Notes)
+    if allow_body_fallback:
+        for heading, body in sections:
+            if heading and (AI_HEADING_RE.match(heading) or ACK_HEADING_RE.match(heading)):
+                continue
+            for para in re.split(r"\n{2,}", body):
+                para = para.strip()
+                if len(para) < 20 or not FAST_NO_AI_PREFILTER_RE.search(para):
+                    continue
+                hit_sents = [
+                    sent for sent in _split_sentences(para)
+                    if BODY_GENERIC_SELF_DISCLOSURE_RE.search(sent)
+                    and not NEGATION_SENTENCE_RE.search(sent)
+                    and not BENCHMARK_SENTENCE_RE.search(sent)
+                ]
+                if hit_sents:
+                    quote = _best_quote_by_predicate(
+                        " ".join(hit_sents),
+                        lambda sent: bool(BODY_GENERIC_SELF_DISCLOSURE_RE.search(sent)),
+                    )
+                    return {
+                        "ai_disclosure": "declared",
+                        "ai_providers": ["other"],
+                        "ai_model_ids": [],
+                        "ai_models": [],
+                        "quote": quote,
+                        "section": heading or "Paper text",
                     }
 
     # 3. Explicit "no AI used" author declaration
@@ -1178,6 +1248,7 @@ def extract_for_non_arxiv_record(
     hex_cache: dict[str, dict[str, Any]],
     pal_cache: dict[str, dict[str, Any]],
     allow_network: bool = True,
+    fetch_readmes: bool = False,
 ) -> dict[str, Any] | None:
     """Computes {ai_providers, ai_model_ids, ai_models, ai_acknowledgement} across every non-arXiv registry."""
     rid = str(rec["id"])
@@ -1185,9 +1256,19 @@ def extract_for_non_arxiv_record(
     key = rid.split("/", 1)[1] if "/" in rid else rid
     today = _today()
 
-    # 1. Hexagon: structured tools[] + provenance + abstract
+    # 1. Hexagon: structured tools[] + provenance + abstract (+ live API fallback when cache misses)
     if src == "hexagon":
         work = hex_cache.get(key)
+        if work is None and allow_network:
+            data = CC.cached_json(
+                f"https://hexagonmath.org/api/v1/works/{urllib.parse.quote(key)}",
+                "hexagon-api",
+                timeout=15,
+                cache_root=_ai_cache(),
+                user_agent=S.USER_AGENT,
+            )
+            if isinstance(data, dict) and isinstance(data.get("work"), dict):
+                work = data["work"]
         raw_tools: list[str] = []
         if work:
             raw_tools.extend(_hexagon_tool_strings(work))
@@ -1272,6 +1353,20 @@ def extract_for_non_arxiv_record(
                         },
                     }
                 return {"ai_disclosure": "none_found", "ai_providers": [], "ai_model_ids": [], "ai_models": []}
+            if rec.get("origin") == "ai-generated":
+                return {
+                    "ai_disclosure": "declared",
+                    "ai_providers": ["other"],
+                    "ai_model_ids": [],
+                    "ai_models": [],
+                    "ai_acknowledgement": {
+                        "source": "hexagon_provenance",
+                        "section": "Hexagon authorship declaration",
+                        "quote": "Declared as AI-assisted or AI-generated on Hexagon.",
+                        "url": rec.get("url") or "",
+                        "extracted_at": today,
+                    },
+                }
             return None
         ack: dict[str, Any] = {"source": ack_src or "hexagon_tools", "section": section or "Hexagon tools", "url": rec.get("url") or "", "extracted_at": today}
         if quote:
@@ -1283,6 +1378,77 @@ def extract_for_non_arxiv_record(
             "ai_models": labels[:16],
             "ai_acknowledgement": {k: v for k, v in ack.items() if v},
         }
+
+    # 1b. aiXiv.online: native AI-assisted research packets (ai_models + API ai_process + repo README)
+    if src == "aixiv-online":
+        raw_models = [str(m) for m in (rec.get("ai_models") or [])]
+        proc_notes: list[tuple[str, str]] = []
+        slugs: list[str] = []
+        if allow_network:
+            adata = CC.cached_json(
+                f"https://aixiv.online/api/v1/papers/{urllib.parse.quote(key)}",
+                "aixiv-api",
+                timeout=15,
+                cache_root=_ai_cache(),
+                user_agent=S.USER_AGENT,
+            )
+            if isinstance(adata, dict):
+                proc = adata.get("ai_process") if isinstance(adata.get("ai_process"), dict) else {}
+                if proc.get("models"):
+                    raw_models.extend(x.strip() for x in str(proc["models"]).split(",") if x.strip())
+                for k_note in ("summary", "description", "notes", "workflow", "harness"):
+                    if proc.get(k_note):
+                        proc_notes.append(("aiXiv AI process", str(proc[k_note])))
+                repo_obj = adata.get("repository") if isinstance(adata.get("repository"), dict) else {}
+                if exact := _github_repo_exact_case(str(repo_obj.get("url") or "")):
+                    slugs.extend([exact, exact.lower()])
+        if exact := _github_repo_exact_case(str(rec.get("repo") or "")):
+            slugs.extend([exact, exact.lower()])
+        provs, mids, labels = normalize_declared_models(raw_models)
+        readme_url = ""
+        for md, rurl in _cached_github_texts(slugs, allow_fetch=(allow_network and fetch_readmes)):
+            if not readme_url:
+                readme_url = rurl
+            proc_notes.extend(markdown_to_sections(md))
+        if rec.get("summary"):
+            proc_notes.append(("Abstract", str(rec["summary"])))
+        hit = extract_disclosure_from_sections(proc_notes, is_ml_paper=False, allow_body_fallback=True) if proc_notes else None
+        if hit and hit["ai_disclosure"] == "declared":
+            mids = [*mids, *hit["ai_model_ids"]]
+            provs, mids, labels = ids_to_providers_and_labels(mids)
+            if not provs:
+                provs = hit["ai_providers"]
+        if provs:
+            ack = {
+                "source": "aixiv_process" if not readme_url else "readme",
+                "section": (hit["section"] if hit and hit["ai_disclosure"] == "declared" else "aiXiv.online AI process"),
+                "url": rec.get("url") or f"https://aixiv.online/abs/{key}",
+                "extracted_at": today,
+            }
+            if hit and hit["ai_disclosure"] == "declared" and hit.get("quote"):
+                ack["quote"] = hit["quote"]
+            return {
+                "ai_disclosure": "declared",
+                "ai_providers": provs,
+                "ai_model_ids": mids[:16],
+                "ai_models": labels[:16],
+                "ai_acknowledgement": {k: v for k, v in ack.items() if v},
+            }
+        if rec.get("origin") == "ai-generated":
+            return {
+                "ai_disclosure": "declared",
+                "ai_providers": ["other"],
+                "ai_model_ids": [],
+                "ai_models": [],
+                "ai_acknowledgement": {
+                    "source": "venue",
+                    "section": "aiXiv.online submission",
+                    "quote": "Declared as AI-assisted or AI-authored on aiXiv.online.",
+                    "url": rec.get("url") or f"https://aixiv.online/abs/{key}",
+                    "extracted_at": today,
+                },
+            }
+        return None
 
     # 2. OpenAI Math: entire venue is OpenAI's internal math model collection
     if src == "openai-math":
@@ -1411,7 +1577,7 @@ def extract_for_non_arxiv_record(
                 slugs.extend([exact, exact.lower()])
 
         readme_url = ""
-        for md, rurl in _cached_github_texts(slugs, branches=tuple(branches), subdir=subdir, allow_fetch=False):
+        for md, rurl in _cached_github_texts(slugs, branches=tuple(branches), subdir=subdir, allow_fetch=(allow_network and fetch_readmes)):
             if not readme_url:
                 readme_url = rurl
             for h, b in markdown_to_sections(md):
@@ -1455,7 +1621,7 @@ def extract_for_non_arxiv_record(
         if rec.get("summary"):
             texts.append(("Description", f"{rec.get('title') or ''}. {rec['summary']}"))
         readme_url = ""
-        for md, rurl in _cached_github_texts(slugs, allow_fetch=(allow_network and src in ("app", "lean"))):
+        for md, rurl in _cached_github_texts(slugs, allow_fetch=(allow_network and (fetch_readmes or src in ("app", "lean")))):
             if not readme_url:
                 readme_url = rurl
             texts.extend(markdown_to_sections(md))
@@ -1565,9 +1731,14 @@ def extract_for_non_arxiv_record(
 
 INSPIRE_ACK_QUERIES: tuple[str, ...] = (
     'ft "use of ai"',
+    'ft "use of generative ai"',
+    'ft "declaration of generative ai"',
     'ft "ai disclosure"',
+    'ft "ai statement"',
+    'ft "ai usage"',
     'ft "ai assistance"',
     'ft "ai-assisted"',
+    'ft "ai-based tools"',
     'ft "generative ai" and ft "writing process"',
     'ft "acknowledgements" and ft "generative ai"',
     'ft "acknowledgments" and ft "generative ai"',
@@ -1577,6 +1748,14 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = (
     'ft "acknowledgments" and ft "ai tools"',
     'ft "acknowledgements" and ft "llm"',
     'ft "acknowledgments" and ft "llm"',
+    'ft "acknowledgements" and ft "artificial intelligence"',
+    'ft "acknowledgments" and ft "artificial intelligence"',
+    'ft "acknowledgements" and ft "openai"',
+    'ft "acknowledgments" and ft "openai"',
+    'ft "acknowledgements" and ft "anthropic"',
+    'ft "acknowledgments" and ft "anthropic"',
+    'ft "acknowledgements" and ft "deepmind"',
+    'ft "acknowledgments" and ft "deepmind"',
     'ft "claude opus"',
     'ft "claude fable"',
     'ft "claude mythos"',
@@ -1586,14 +1765,17 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = (
     'ft "gpt-6"',
     'ft "gpt-5.5" or ft "gpt-5.6"',
     'ft "gpt-5.1" or ft "gpt-5.2" or ft "gpt-5.3" or ft "gpt-5.4"',
+    'ft "gpt-5"',
     'ft "gpt-4o" or ft "gpt-4.1" or ft "gpt-4.5"',
     'ft "o3" and ft "openai"',
+    'ft "o1" and ft "openai"',
     'ft "o3-pro" or ft "o3-mini" or ft "o4-mini" or ft "o1-pro"',
     'ft "gemini 4"',
     'ft "gemini 3" or ft "gemini 3.1" or ft "gemini 3.5"',
-    'ft "gemini 2.5" or ft "gemini 2.0" or ft "gemini pro"',
+    'ft "gemini 2.5" or ft "gemini 2.0" or ft "gemini pro" or ft "gemini deep think"',
     'ft "antigravity" and ft "gemini"',
     'ft "aristotle" and ft "lean"',
+    'ft "alphaproof" or ft "alphaevolve" or ft "axiomprover" or ft "texra"',
     'ft "deepseek-r1" or ft "deepseek-v3"',
     'ft "grok 3" or ft "grok-3" or ft "grok 4"',
     'ft "qwen 2.5" or ft "qwen 3" or ft "qwen2.5" or ft "qwen3"',
@@ -1618,14 +1800,26 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = (
     'ft "acknowledgements" and ft "kimi"',
     'ft "acknowledgments" and ft "kimi"',
     'ft "acknowledgements" and ft "glm"',
+    'ft "acknowledgments" and ft "glm"',
+    'ft "acknowledgements" and ft "minimax"',
     'ft "acknowledgments" and ft "minimax"',
     'ft "acknowledgements" and ft "copilot"',
     'ft "acknowledgments" and ft "copilot"',
+    'ft "acknowledgements" and ft "cursor"',
+    'ft "acknowledgments" and ft "cursor"',
+    'ft "acknowledgements" and ft "perplexity"',
+    'ft "acknowledgments" and ft "perplexity"',
     'ft "claude" and ft "writing"',
     'ft "chatgpt" and ft "writing"',
     'ft "gemini" and ft "writing"',
     'ft "gpt-5" and ft "writing"',
     'ft "gpt-4" and ft "writing"',
+    'ft "claude" and ft "editing"',
+    'ft "chatgpt" and ft "editing"',
+    'ft "gemini" and ft "editing"',
+    'ft "claude" and ft "proof"',
+    'ft "gemini" and ft "proof"',
+    'ft "chatgpt" and ft "proof"',
     'ft "claude" and ft "lean"',
     'ft "gemini" and ft "lean"',
     'ft "gpt-5" and ft "proof"',
@@ -1633,63 +1827,63 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = (
 )
 
 OPENALEX_ACK_QUERIES: tuple[str, ...] = (
-    '"use of ai" "claude"',
-    '"use of ai" "gpt"',
-    '"use of ai" "chatgpt"',
-    '"use of ai" "gemini"',
-    '"ai disclosure" "claude"',
-    '"ai disclosure" "gpt"',
-    '"ai disclosure" "chatgpt"',
-    '"ai disclosure" "gemini"',
-    '"ai assistance" "claude"',
-    '"ai assistance" "chatgpt"',
-    '"ai assistance" "gemini"',
-    '"generative ai" "writing process"',
-    '"claude opus"',
-    '"claude fable"',
-    '"claude sonnet" "acknowledgements"',
-    '"claude sonnet" "acknowledgments"',
-    '"claude 3.5" OR "claude 3.7" OR "claude 4"',
-    '"claude code" "acknowledgements"',
-    '"gpt-6"',
-    '"gpt-5.5" OR "gpt-5.6"',
-    '"gpt-5.1" OR "gpt-5.2" OR "gpt-5.3" OR "gpt-5.4"',
-    '"gpt-4o" "acknowledgements"',
-    '"gpt-4o" "acknowledgments"',
-    '"o3" "openai" "acknowledgements"',
-    '"gemini 4"',
-    '"gemini 3" "acknowledgements"',
-    '"gemini 2.5" "acknowledgements"',
-    '"gemini 2.5" "acknowledgments"',
-    '"codex" "acknowledgements"',
-    '"aristotle" "lean" "harmonic"',
-    '"deepseek" "acknowledgements"',
-    '"deepseek" "acknowledgments"',
-    '"grok" "acknowledgements"',
-    '"chatgpt" "acknowledgements"',
-    '"chatgpt" "acknowledgments"',
-    '"claude" "acknowledgements"',
-    '"claude" "acknowledgments"',
+    '(("use of ai" OR "ai disclosure" OR "ai statement" OR "ai assistance") AND ("claude" OR "gpt" OR "chatgpt" OR "gemini"))',
+    '(("use of generative ai" OR "declaration of generative ai") AND ("writing" OR "manuscript" OR "paper" OR "proof"))',
+    '("generative ai" AND "writing process")',
+    '("ai-assisted" AND ("proof" OR "manuscript" OR "writing" OR "lean"))',
+    '(("acknowledgements" OR "acknowledgments") AND "chatgpt")',
+    '(("acknowledgements" OR "acknowledgments") AND "claude")',
+    '(("acknowledgements" OR "acknowledgments") AND "gemini")',
+    '(("acknowledgements" OR "acknowledgments") AND "gpt-5")',
+    '(("acknowledgements" OR "acknowledgments") AND "gpt-4")',
+    '(("acknowledgements" OR "acknowledgments") AND "gpt-4o")',
+    '(("acknowledgements" OR "acknowledgments") AND "codex")',
+    '(("acknowledgements" OR "acknowledgments") AND "deepseek")',
+    '(("acknowledgements" OR "acknowledgments") AND "grok")',
+    '(("acknowledgements" OR "acknowledgments") AND "qwen")',
+    '(("acknowledgements" OR "acknowledgments") AND "kimi")',
+    '(("acknowledgements" OR "acknowledgments") AND "copilot")',
+    '(("acknowledgements" OR "acknowledgments") AND "cursor")',
+    '(("acknowledgements" OR "acknowledgments") AND "openai")',
+    '(("acknowledgements" OR "acknowledgments") AND "anthropic")',
+    '(("acknowledgements" OR "acknowledgments") AND "generative ai")',
+    '(("acknowledgements" OR "acknowledgments") AND "ai tools")',
+    '(("acknowledgements" OR "acknowledgments") AND "large language model")',
+    '("claude opus" OR "claude fable" OR "claude mythos" OR "claude sonnet" OR "claude code")',
+    '("claude 3.5" OR "claude 3.7" OR "claude 4" OR "claude 4.5" OR "claude 4.6")',
+    '("gpt-6" OR "gpt-5.5" OR "gpt-5.6")',
+    '("gpt-5.1" OR "gpt-5.2" OR "gpt-5.3" OR "gpt-5.4")',
+    '("o3-pro" OR "o3-mini" OR "o4-mini" OR "o1-pro")',
+    '("o3" AND "openai" AND ("acknowledgements" OR "acknowledgments" OR "proof"))',
+    '("gemini 4" OR "gemini 3" OR "gemini 2.5" OR "gemini deep think")',
+    '("alphaproof" OR "alphaevolve" OR "axiomprover" OR "texra")',
+    '("aristotle" AND ("lean" OR "harmonic"))',
+    '("deepseek-r1" OR "deepseek-v3" OR "grok 3" OR "grok 4" OR "qwen 3" OR "kimi k2")',
 )
 
 ARXIV_COMMENT_POSITIVE_QUERIES: tuple[str, ...] = (
-    'co:"ChatGPT"',
-    'co:"Claude"',
-    'co:"Gemini"',
-    'co:"GPT-4"',
-    'co:"GPT-5"',
-    'co:"GPT-6"',
-    'co:"AI-assisted"',
+    'co:ChatGPT',
+    'co:Claude',
+    'co:Gemini',
+    'co:GPT-4',
+    'co:GPT-5',
+    'co:GPT-6',
+    'co:AI-assisted',
     'co:"generative AI"',
+    'co:"AI assistance"',
+    'co:"AI disclosure"',
     'co:"large language model"',
-    'co:"DeepSeek"',
-    'co:"Codex"',
-    'co:"Aristotle"',
+    'co:DeepSeek',
+    'co:Codex',
+    'co:Aristotle',
+    'co:Copilot',
+    'co:Antigravity',
 )
 
 ARXIV_COMMENT_NO_AI_QUERIES: tuple[str, ...] = (
     'co:"no generative AI"',
     'co:"no AI tools"',
+    'co:"no AI"',
     'co:"without AI"',
     'co:"without the use of AI"',
 )
@@ -1803,6 +1997,7 @@ def discover_openalex_arxiv_candidates(
     mode: str = "all",
 ) -> dict[str, set[str]]:
     if not os.environ.get("OPENALEX_API_KEY", "").strip():
+        print("  OpenAlex skipped (OPENALEX_API_KEY not set)", flush=True)
         return {}
     queries: list[str] = []
     if mode in ("all", "positive"):
@@ -1841,33 +2036,54 @@ def discover_openalex_arxiv_candidates(
 def discover_arxiv_comment_candidates(
     indexed_arxiv_ids: set[str],
     *,
+    since: str = "2026-01-01",
+    until: str = "",
     max_results: int = 200,
     refresh: bool = False,
     mode: str = "all",
+    comments_out: dict[str, str] | None = None,
 ) -> dict[str, set[str]]:
-    """Queries arXiv metadata Comments (co:) across all subjects (including pure math.* and cs.*)."""
+    """Queries arXiv metadata Comments (co:) across all subjects (including pure math.* and cs.*), date-windowed."""
     queries: list[str] = []
     if mode in ("all", "positive"):
         queries.extend(ARXIV_COMMENT_POSITIVE_QUERIES)
     if mode in ("all", "no-ai"):
         queries.extend(ARXIV_COMMENT_NO_AI_QUERIES)
+    windows = _date_windows(since, until, chunk_days=124) if since else [("", "")]
     found: dict[str, set[str]] = {}
-    for qterm in queries:
-        url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode({
-            "search_query": qterm,
-            "start": 0,
-            "max_results": max_results,
-            "sortBy": "submittedDate",
-            "sortOrder": "descending",
-        })
-        xml = CC.cached_text(url, "arxiv-comments", timeout=25, refresh=refresh, cache_root=_ai_cache(), user_agent=S.USER_AGENT)
-        if not xml:
-            continue
-        for m in re.finditer(r"<id>https?://arxiv\.org/abs/([^<]+)</id>", xml):
-            aid = _strip_ver(m.group(1))
-            if aid in indexed_arxiv_ids:
+    for w_start, w_end in windows:
+        date_filter = ""
+        if w_start and w_end:
+            s_tok = w_start.replace("-", "") + "0000"
+            e_tok = (dt.date.fromisoformat(w_end) - dt.timedelta(days=1)).isoformat().replace("-", "") + "2359"
+            date_filter = f" AND submittedDate:[{s_tok} TO {e_tok}]"
+        for qterm in queries:
+            url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode({
+                "search_query": f"{qterm}{date_filter}",
+                "start": 0,
+                "max_results": max_results,
+                "sortBy": "submittedDate",
+                "sortOrder": "descending",
+            })
+            xml = CC.cached_text(url, "arxiv-comments", timeout=35, refresh=refresh, cache_root=_ai_cache(), user_agent=S.USER_AGENT)
+            if not xml:
+                continue
+            for entry_m in re.finditer(r"<entry>(.*?)</entry>", xml, re.S):
+                entry_xml = entry_m.group(1)
+                id_m = re.search(r"<id>https?://arxiv\.org/abs/([^<]+)</id>", entry_xml)
+                if not id_m:
+                    continue
+                aid = _strip_ver(id_m.group(1))
+                if aid not in indexed_arxiv_ids:
+                    continue
                 found.setdefault(aid, set()).add("arxiv_comment")
-        time.sleep(0.35)
+                if comments_out is not None and aid not in comments_out:
+                    cmt_m = re.search(r"<arxiv:comment[^>]*>(.*?)</arxiv:comment>", entry_xml, re.S)
+                    if cmt_m:
+                        cmt_txt = S.clean(cmt_m.group(1))
+                        if cmt_txt:
+                            comments_out[aid] = cmt_txt
+            time.sleep(0.35)
     return found
 
 
@@ -1943,7 +2159,7 @@ def _fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = Fa
     return ("\n\n".join(tex_parts) if tex_parts else None), url
 
 
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 
 
 def _build_arxiv_result(hit: dict[str, Any], *, source_kind: str, url: str, today: str) -> dict[str, Any]:
@@ -1970,27 +2186,57 @@ def _build_arxiv_result(hit: dict[str, Any], *, source_kind: str, url: str, toda
     }
 
 
+def _extract_arxiv_comment_disclosure(comment: str, *, is_ml: bool) -> dict[str, Any] | None:
+    """Checks an arXiv metadata Comment field for an explicit AI disclosure or explicit no-AI statement."""
+    c = S.clean(comment)
+    if not c or len(c) < 6:
+        return None
+    # Treat explicit AI-assisted / AI-disclosure arXiv comments as AI disclosure text
+    sections = [("AI Disclosure", c)] if re.search(r"\b(?:ai[- ]assisted|ai\s+assistance|developed\s+with\s+ai|written\s+(?:up\s+)?with|no\s+(?:generative[- ])?ai|without\s+(?:the\s+use\s+of\s+)?(?:generative[- ])?ai)\b", c, re.I) else [("arXiv comment", c)]
+    hit = extract_disclosure_from_sections(sections, is_ml_paper=is_ml, allow_body_fallback=True)
+    if hit and hit["ai_disclosure"] in ("declared", "explicit_none"):
+        hit["section"] = "arXiv comment"
+        return hit
+    if re.search(r"\bai[- ]assisted\s+(?:proof|paper|manuscript|formalization|research|work)\b", c, re.I) and not NEGATION_SENTENCE_RE.search(c):
+        return {
+            "ai_disclosure": "declared",
+            "ai_providers": ["other"],
+            "ai_model_ids": [],
+            "ai_models": [],
+            "quote": c[:520],
+            "section": "arXiv comment",
+        }
+    return None
+
+
 def inspect_arxiv_paper(
     arxiv_id: str,
     *,
     subject: str = "",
+    comment: str = "",
     refresh: bool = False,
     offline: bool = False,
 ) -> dict[str, Any] | None:
     parsed_dir = _ai_cache() / "parsed"
     parsed_dir.mkdir(parents=True, exist_ok=True)
     cache_file = parsed_dir / f"{arxiv_id.replace('/', '_')}.json"
+    is_ml = subject in ML_DOMAINS
+    today = _today()
+
     if not refresh and cache_file.exists():
         try:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
             if cached.get("v") == PARSER_VERSION:
-                return cached.get("result")
+                res = cached.get("result")
+                if comment and (res is None or _effective_disclosure(res) == "none_found"):
+                    cmt_hit = _extract_arxiv_comment_disclosure(comment, is_ml=is_ml)
+                    if cmt_hit:
+                        return _build_arxiv_result(cmt_hit, source_kind="arxiv_comment", url=f"https://arxiv.org/abs/{arxiv_id}", today=today)
+                return res
         except Exception:
             pass
 
-    is_ml = subject in ML_DOMAINS
     result: dict[str, Any] | None = None
-    today = _today()
 
     page_html, html_url = _fetch_arxiv_html(arxiv_id, refresh=refresh, offline=offline)
     if page_html:
@@ -2012,6 +2258,11 @@ def inspect_arxiv_paper(
             cache_file.write_text(json.dumps({"v": PARSER_VERSION, "result": result}, ensure_ascii=False), encoding="utf-8")
         except OSError:
             pass
+
+    if comment and (result is None or _effective_disclosure(result) == "none_found"):
+        cmt_hit = _extract_arxiv_comment_disclosure(comment, is_ml=is_ml)
+        if cmt_hit:
+            return _build_arxiv_result(cmt_hit, source_kind="arxiv_comment", url=f"https://arxiv.org/abs/{arxiv_id}", today=today)
     return result
 
 
@@ -2310,7 +2561,7 @@ def persist_updates(
 def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
     c = store.conn()
     sources = [s.strip() for s in args.sources.split(",") if s.strip()] if args.sources else [
-        "hexagon", "openai-math", "anthropic-science", "cogentic",
+        "hexagon", "aixiv-online", "openai-math", "anthropic-science", "cogentic",
         "yang-mills-group", "palomar", "app", "lean", "github", "zenodo",
     ]
     print("Loading local caches (hexagon, palomar)...", flush=True)
@@ -2318,11 +2569,13 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
     pal_cache = _extract_palomar_cached_map() if "palomar" in sources else {}
     print(f"  cached hexagon={len(hex_cache)}, palomar={len(pal_cache)}", flush=True)
 
+    has_discl = store.has_column(c, "records", "ai_disclosure")
+    skip_clause = " AND ai_disclosure = ''" if (getattr(args, "skip_checked", False) and has_discl) else ""
     rows = c.execute(
-        """
+        f"""
         SELECT id, source, record
         FROM open_index.records
-        WHERE source = ANY(%s) AND NOT gone AND NOT (record ? 'problem')
+        WHERE source = ANY(%s) AND NOT gone AND NOT (record ? 'problem'){skip_clause}
         ORDER BY source, id
         """ + (f" LIMIT {int(args.limit)}" if args.limit else ""),
         [sources],
@@ -2343,6 +2596,7 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
             hex_cache=hex_cache,
             pal_cache=pal_cache,
             allow_network=not args.offline,
+            fetch_readmes=bool(getattr(args, "fetch_readmes", False)),
         )
         if not payload:
             continue
@@ -2489,6 +2743,7 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
     subj_by_aid: dict[str, str] = {}
     pub_by_aid: dict[str, str] = {}
     already_checked: set[str] = set()
+    already_resolved: set[str] = set()
     for rid, subj, pub, cur_mids, cur_discl in rows:
         if "/" not in rid:
             continue
@@ -2497,10 +2752,13 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
         pub_by_aid[aid] = pub.isoformat()[:10] if hasattr(pub, "isoformat") else str(pub or "")[:10]
         if cur_mids or cur_discl:
             already_checked.add(aid)
+        if cur_mids or cur_discl in ("declared", "explicit_none"):
+            already_resolved.add(aid)
     indexed_ids = set(subj_by_aid)
     print(f"Indexed arXiv corpus: {len(indexed_ids)} papers ({len(already_checked)} already checked)", flush=True)
 
     candidates: dict[str, set[str]] = {}
+    arxiv_comments: dict[str, str] = {}
     if args.arxiv:
         for raw in args.arxiv.split(","):
             aid = _strip_ver(raw)
@@ -2522,11 +2780,11 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
         if oa:
             print(f"  OpenAlex candidates in index: {len(oa)}", flush=True)
 
-        co = discover_arxiv_comment_candidates(indexed_ids, refresh=args.refresh, mode=mode)
+        co = discover_arxiv_comment_candidates(indexed_ids, since=since, until=until, refresh=args.refresh, mode=mode, comments_out=arxiv_comments)
         for aid, via in co.items():
             candidates.setdefault(aid, set()).update(via)
         if co:
-            print(f"  arXiv comments candidates in index: {len(co)}", flush=True)
+            print(f"  arXiv comments candidates in index: {len(co)} (with comment text: {len(arxiv_comments)})", flush=True)
 
         if mode in ("all", "positive"):
             loc = discover_local_arxiv_candidates(since=since, until=until)
@@ -2551,7 +2809,7 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
     )
     cand_list = sorted(cand_keys, reverse=True)
     if args.skip_existing and not args.refresh:
-        cand_list = [aid for aid in cand_list if aid not in already_checked]
+        cand_list = [aid for aid in cand_list if aid not in already_checked or (aid in arxiv_comments and aid not in already_resolved)]
     if args.limit:
         cand_list = cand_list[: args.limit]
     print(f"Stage 2: Verifying {len(cand_list)} arXiv candidates (workers={args.workers})...", flush=True)
@@ -2565,7 +2823,7 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
     total_ew = total_rw = total_mw = 0
 
     def _work(aid: str) -> tuple[str, dict[str, Any] | None]:
-        return aid, inspect_arxiv_paper(aid, subject=subj_by_aid.get(aid, ""), refresh=args.refresh)
+        return aid, inspect_arxiv_paper(aid, subject=subj_by_aid.get(aid, ""), comment=arxiv_comments.get(aid, ""), refresh=args.refresh)
 
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         futs = [pool.submit(_work, aid) for aid in cand_list]
@@ -2656,6 +2914,8 @@ def main(argv: list[str] | None = None) -> int:
     p1 = sub.add_parser("crawl-non-arxiv", help="Crawl AI declarations & acknowledgements for all non-arXiv registries.")
     p1.add_argument("--sources", default="")
     p1.add_argument("--limit", type=int, default=0)
+    p1.add_argument("--skip-checked", action="store_true", help="Skip records that already have an ai_disclosure state.")
+    p1.add_argument("--fetch-readmes", action="store_true", help="Fetch uncached GitHub READMEs for palomar/github/aixiv-online records.")
     p1.add_argument("--offline", action="store_true")
     p1.add_argument("--refresh", action="store_true")
     p1.add_argument("--dry-run", action="store_true")

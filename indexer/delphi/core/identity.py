@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import re
+import sys
 import unicodedata
 from collections.abc import Iterable
 from datetime import date as dt_date, timedelta
@@ -397,12 +398,16 @@ def authors_overlap(
 
 
 def _detect_source_url(u: str) -> tuple[str, str] | None:
-    """Uses `sources.detect` when available in the Delphi workspace, with pure-stdlib fallback."""
-    try:
-        import sources as S
-    except ImportError:
-        S = None
-    if S is not None:
+    """Uses `delphi.sources.detect` when available, with pure-stdlib fallback."""
+    S: Any = sys.modules.get("delphi.sources")
+    if S is None and "sources" not in sys.modules:
+        try:
+            import delphi.sources as S
+        except ImportError:
+            S = None
+    elif S is None:
+        S = sys.modules.get("sources")
+    if S is not None and hasattr(S, "detect"):
         try:
             src, key = S.detect(u)
             if src.name != "web":

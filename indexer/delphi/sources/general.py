@@ -15,9 +15,9 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any, Iterator
 
-import sources as S
-import taxonomy as TX
-from sources import (
+import delphi.core.taxonomy as TX
+import delphi.sources as S
+from delphi.sources import (
     BLOCKED_HOSTS,
     BLOCKED_VENUE_META_RE,
     MetaParser,
@@ -54,7 +54,7 @@ def repo_title(name: str) -> str:
 
 def _parse_citation_cff(text: str) -> dict[str, Any]:
     """Parses a CITATION.cff (YAML) file into clean title, authors, summary, doi, license, and keywords."""
-    import repo_parsers as RP
+    import delphi.manifests as RP
     return RP.parse_citation_cff_metadata(text)
 
 
@@ -73,8 +73,8 @@ RESERVOIR_RESEARCH_KEYWORDS = frozenset({
 
 def _claimed_github_repos() -> set[str]:
     """Lowercased owner/repo slugs already canonically represented by app/* or standalone lean/* records."""
-    import citation_common as CC
-    import store
+    import delphi.core as CC
+    import delphi.db.store as store
 
     try:
         rows = store.conn().execute(
@@ -97,7 +97,7 @@ def _claimed_github_repos() -> set[str]:
 
 def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator[dict[str, Any]]:
     """Harvests Lean 4 research libraries from the official leanprover/reservoir-index tarball (1 HTTP request)."""
-    import citation_common as CC
+    import delphi.core as CC
 
     raw = S.get(RESERVOIR_TARBALL)
     pkgs: list[tuple[int, str, dict[str, Any], dict[str, Any]]] = []
@@ -177,9 +177,9 @@ def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator
 
 def _cited_github_repos(min_cites: int, limit: int, stored: set[str]) -> list[str]:
     """Finds unresolved research GitHub owner/repo slugs cited by >= min_cites distinct indexed works."""
-    import citation_common as CC
+    import delphi.db.citations as DC
 
-    rows = CC.unresolved_cited_github_repos(
+    rows = DC.unresolved_cited_github_repos(
         min_cites, limit, exclude_stored=stored, exclude_repos=_claimed_github_repos(),
     )
     return [repo for repo, _, _ in rows]
@@ -235,7 +235,7 @@ def _formalization_yaml_repos(limit: int, stored: set[str]) -> list[str]:
 
 def _parse_mission_manifest(text: str) -> dict[str, Any]:
     """Parses reproduction.yaml / mission.yaml into an OpenAPI-compliant Mission dict."""
-    import missions as M
+    import delphi.missions as M
 
     return M.parse_mission_manifest(text)
 
@@ -277,7 +277,7 @@ class GitHub(Source):
                 cff = _parse_citation_cff(S.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff"))
             except (NotFound, SourceError):
                 cff = {}
-        import missions as M
+        import delphi.missions as M
 
         def _fetch_raw(rel_path: str) -> str | None:
             try:
@@ -293,7 +293,7 @@ class GitHub(Source):
         fyaml_formalizes: list[dict[str, Any]] = []
         fyaml_models: list[str] = []
         if fyaml_txt:
-            import repo_parsers as RP
+            import delphi.manifests as RP
 
             fmeta = RP.parse_formalization_yaml_meta(fyaml_txt)
             fyaml_models = list(fmeta.get("models") or [])
@@ -327,7 +327,7 @@ class GitHub(Source):
             except (NotFound, SourceError):
                 pass
         if is_lean and not has_fyaml and readme_txt:
-            import repo_parsers as RP
+            import delphi.manifests as RP
 
             for ref in RP.extract_readme_formalizes(readme_txt, is_lean_repo=True):
                 fyaml_formalizes.append({
@@ -373,7 +373,7 @@ class GitHub(Source):
             return
         # Mode 2: Citation-driven discovery from open_index.record_references ("cited:3")
         if m := re.fullmatch(r"cited:(\d+)", q_raw):
-            import citation_common as CC
+            import delphi.core as CC
 
             repos = _cited_github_repos(min_cites=int(m[1]), limit=limit, stored=self.stored)
             for repo in repos:
@@ -396,7 +396,7 @@ class GitHub(Source):
             return
         # Mode 2b: Public GitHub repositories shipping mathlib-initiative formalization.yaml
         if q_raw == "formalization_yaml" or q_raw.startswith("formalization_yaml:"):
-            import citation_common as CC
+            import delphi.core as CC
 
             min_stars = 1
             if m := re.search(r"min_stars=(\d+)", q_raw):
@@ -439,7 +439,7 @@ class GitHub(Source):
                     continue
             return
         # Mode 4: GitHub repository search query
-        import citation_common as CC
+        import delphi.core as CC
 
         claimed = _claimed_github_repos()
         stored_low = {s.lower() for s in self.stored}
@@ -569,7 +569,7 @@ class Zenodo(Source):
         return self._entry(S.get_json(f"https://zenodo.org/api/records/{key}"), key=key)
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        import citation_common as CC
+        import delphi.core as CC
 
         yielded, page = 0, 1
         seen: set[str] = set()

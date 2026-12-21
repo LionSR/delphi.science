@@ -11,10 +11,9 @@ import tarfile
 import urllib.parse
 from typing import Any, Iterator
 
-import sources as S
-import taxonomy as TX
-from delphi.sources.general import ArXiv, GitHub, owner_name
-from sources import (
+import delphi.core.taxonomy as TX
+import delphi.sources as S
+from delphi.sources import (
     BLOCKED_VENUE_META_RE,
     MetaParser,
     NotFound,
@@ -28,6 +27,7 @@ from sources import (
     today,
     trim,
 )
+from delphi.sources.general import ArXiv, GitHub, owner_name
 
 class OpenAIMath(Source):
     """github.com/openai/math: manuscripts by an OpenAI model, grouped into result families.
@@ -241,8 +241,8 @@ class Formalization(Source):
         models = sorted({str(m) for meth in (doc.get("automation") or {}).get("methods", []) or [] for m in meth.get("models", []) or []})
         authors = [str(a) for a in proj.get("authors", []) or []]
         ai = models or [a for a in authors if AI_NAMES.search(a)]
-        import citation_common as CC
-        import repo_parsers as RP
+        import delphi.core as CC
+        import delphi.manifests as RP
 
         papers: list[dict[str, Any]] = []
         role = clean(str((doc.get("repository") or {}).get("role") or "")).lower()

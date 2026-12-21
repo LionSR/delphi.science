@@ -139,13 +139,36 @@ class TestDelphiLibrary(unittest.TestCase):
         import delphi.core.schema as delphi_schema
         import delphi.core.taxonomy as delphi_taxonomy
         import delphi.db.store as delphi_store
+        import delphi.sources as delphi_sources
         import schema
+        import sources
         import store
         import taxonomy
 
         self.assertIs(schema, delphi_schema)
         self.assertIs(taxonomy, delphi_taxonomy)
         self.assertIs(store, delphi_store)
+        self.assertIs(sources, delphi_sources)
+        self.assertEqual(delphi_sources.HERE, INDEXER)
+        self.assertEqual(delphi_sources.ROOT, INDEXER.parent)
+        self.assertEqual(delphi_sources.CACHE, INDEXER.parent / ".cache")
+
+    def test_delphi_sources_imports_standalone_without_legacy_sources_or_db(self) -> None:
+        probe = (
+            "import sys\n"
+            "for blocked in ('sources', 'store', 'psycopg', 'yaml', 'pypdf'):\n"
+            "    sys.modules[blocked] = None\n"
+            "import delphi.sources as S\n"
+            "assert len(S.SOURCES) >= 20\n"
+            "assert S.detect('https://arxiv.org/abs/2611.11049')[0].name == 'arxiv'\n"
+            "assert S.detect('https://hexagonmath.org/abs/2612.01650')[0].name == 'hexagon'\n"
+        )
+        res = subprocess.run(
+            [sys.executable, "-I", "-c", f"import sys; sys.path.insert(0, {str(INDEXER)!r})\n{probe}"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_delphi_hygiene_and_works_subpackages_export_expected_symbols(self) -> None:
         import delphi.hygiene as DH

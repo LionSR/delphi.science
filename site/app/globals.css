@@ -601,7 +601,7 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .ai-harness-pill { gap: 0.28rem; font-size: 0.75rem; }
 .ai-ack-models { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.28rem; }
 .ai-ack-quote { margin: 0.65rem 0 0; padding: 0.45rem 0.75rem; border-inline-start: 2px solid var(--rule); color: var(--ink); font-size: 0.9rem; line-height: 1.52; background: var(--bg); border-radius: 0 var(--radius) var(--radius) 0; }
-.ai-ack-quote p { margin: 0; max-width: 66ch; }
+.ai-ack-quote p { margin: 0; max-width: 66ch; overflow-wrap: anywhere; }
 .ai-ack-meta { margin-top: 0.45rem; font-size: 0.78rem; }
 .ai-disclosure-note { margin-top: 0.85rem; font-size: 0.8rem; color: var(--subtle); }
 
@@ -705,8 +705,17 @@ table.co-matrix td.is-pair a:hover { outline: 2px solid var(--accent); outline-o
 .ack-feed-item { padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 .ack-feed-item:last-child { border-bottom: 0; }
 
-@media (max-width: 820px) {
+@media (max-width: 56rem) {
 	.cousage-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 35rem) {
+	table.co-matrix { border-spacing: 1px 3px; font-size: clamp(0.72rem, 3.2vw, 0.8rem); }
+	table.co-matrix th { padding-inline: 0; }
+	table.co-matrix tbody th { padding-inline-end: 0.1rem; }
+	table.co-matrix .co-row-head { gap: 0.18rem; }
+	table.co-matrix .co-head span { display: none; }
+	table.co-matrix td { min-width: 1.5rem; height: 2rem; border: 0; }
+	table.co-matrix td.is-diag { font-size: inherit; }
 }
 @media (max-width: 640px) {
 	.lab-bar-row { grid-template-columns: auto 1fr; gap: 0.25rem; }

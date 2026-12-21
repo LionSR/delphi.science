@@ -332,7 +332,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 													<span className="sr-only">Lab</span>
 												</th>
 												{coUsage.labs.map((lab) => (
-													<th key={lab} scope="col" title={providerInfo(lab).name}>
+													<th key={lab} scope="col" title={providerInfo(lab).name} aria-label={providerInfo(lab).name}>
 														<span className={`co-head ai-color-${lab}`}>
 															<ProviderLogo provider={lab} size={14} />
 															<span>{providerInfo(lab).short}</span>
@@ -367,13 +367,13 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 																}
 															>
 																{isDiag ? (
-																	<span title={`${providerInfo(rowLab).name} solo papers: ${fmt(count)}`}>
+																	<span title={`${providerInfo(rowLab).name} alone · ${fmt(count)} records`}>
 																		{fmt(count)}
 																	</span>
 																) : count > 0 ? (
 																	<a
 																		href={searchHref(`model:${rowLab} model:${colLab}`)}
-																		title={`${providerInfo(rowLab).name} + ${providerInfo(colLab).name}: ${fmt(count)} papers`}
+																		title={`${providerInfo(rowLab).name} + ${providerInfo(colLab).name} · ${fmt(count)} records`}
 																	>
 																		{fmt(count)}
 																	</a>

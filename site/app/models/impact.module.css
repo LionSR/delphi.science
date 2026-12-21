@@ -12,6 +12,7 @@
 .board th { font-weight: 450; }
 .board thead th { color: var(--muted); vertical-align: bottom; font-size: 0.78rem; }
 .board thead th[aria-sort] button { font-weight: 650; color: var(--ink); }
+.board thead button { white-space: nowrap; }
 .board th:first-child { text-align: left; padding-left: 0; }
 .board tbody th { width: 30%; }
 .board tbody th button { display: flex; align-items: center; gap: 0.55rem; text-align: left; color: var(--ink); overflow-wrap: anywhere; width: 100%; }

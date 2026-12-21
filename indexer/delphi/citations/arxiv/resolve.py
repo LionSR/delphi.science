@@ -215,13 +215,16 @@ def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> C.Resolver:
         store_mod.conn()
         .execute(
             """
-        SELECT r.id, r.source, r.url, r.title, r.authors, r.family, r.published,
-               coalesce(f.doi, ''), coalesce(f.repo, ''),
-               left(r.abstract, 240), coalesce(f.repo_owner, '')
-        FROM open_index.records r
-        LEFT JOIN open_index.record_resources f ON f.id = r.id
-        WHERE r.source = ANY(%s) OR r.id = ANY(%s)
-        """,
+            SELECT r.id, r.source, r.url, r.title, r.authors, r.family, r.published,
+                   coalesce(f.doi, ''), coalesce(f.repo, ''),
+                   left(r.abstract, 240), coalesce(f.repo_owner, '')
+            FROM open_index.records r
+            -- Keep the source scan on the outside. The resolver uses input order for ties.
+            LEFT JOIN LATERAL (
+                SELECT doi, repo, repo_owner FROM open_index.record_resources WHERE id = r.id LIMIT 1
+            ) f ON true
+            WHERE r.source = ANY(%s) OR r.id = ANY(%s)
+            """,
             [sorted(ai_sources), citing_ids],
         )
         .fetchall()

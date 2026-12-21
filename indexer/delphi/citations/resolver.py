@@ -655,7 +655,10 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
                                     THEN left(r.abstract, 240) ELSE '' END,
                                coalesce(f.repo_owner, ''), coalesce(f.pdf, '')
                         FROM open_index.records r
-                        LEFT JOIN open_index.record_resources f ON f.id = r.id
+                        -- Keep the source scan on the outside. The resolver uses input order for ties.
+                        LEFT JOIN LATERAL (
+                            SELECT doi, repo, repo_owner, pdf FROM open_index.record_resources WHERE id = r.id LIMIT 1
+                        ) f ON true
                         WHERE r.source = %s
                         """,
                         [src],

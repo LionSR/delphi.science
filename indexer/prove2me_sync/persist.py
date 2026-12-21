@@ -24,7 +24,7 @@ def _record_linked_prove2me_missions(c: Any) -> dict[str, list[str]]:
                CASE WHEN jsonb_typeof(r.record->'formalizations') = 'array'
                  THEN r.record->'formalizations' ELSE '[]'::jsonb END
              ) AS elem
-        WHERE NOT r.gone AND elem ILIKE '%prove2.me/missions/%'
+        WHERE NOT r.gone AND r.record ? 'formalizations' AND elem ILIKE '%prove2.me/missions/%'
         """
     ).fetchall()
     for record_id, url in rows:

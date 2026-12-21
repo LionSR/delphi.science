@@ -70,6 +70,8 @@ export type ReproductionSummary = {
 	verified: number;
 	formalDisproved?: number;
 	unconfirmed?: number;
+	numerical?: Partial<Record<ReproductionReport['outcome'], number>>;
+	numericalUnconfirmed?: number;
 	maxSeverity?: number;
 	maxConfidence?: number;
 	outcomeScores?: Partial<Record<ReproductionReport['outcome'], { severity?: number; confidence?: number }>>;
@@ -306,6 +308,13 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 		mergeScorePair(entry, severity, confidence);
 	}
 	const formalDisproved = rows.filter((x) => isFormalDisproof(x)).length;
+	const numerical: Partial<Record<ReproductionReport['outcome'], number>> = {};
+	let numericalUnconfirmed = 0;
+	for (const x of rows) {
+		if (formalVerificationInfo(x)) continue;
+		numerical[x.outcome] = (numerical[x.outcome] ?? 0) + 1;
+		if (x.outcome === 'discrepancy' && reproductionPaperStatus(x) === 'unconfirmed') numericalUnconfirmed += 1;
+	}
 	const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
 	for (const [oc, pair] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }]>) {
 		if (pair.maxSeverity !== undefined || pair.maxConfidence !== undefined) {
@@ -324,6 +333,8 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 		verified: rows.filter((x) => x.verified).length,
 		...(formalDisproved > 0 ? { formalDisproved } : {}),
 		...(unconfirmed > 0 ? { unconfirmed } : {}),
+		...(Object.keys(numerical).length ? { numerical } : {}),
+		...(numericalUnconfirmed > 0 ? { numericalUnconfirmed } : {}),
 		...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
 		...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
 		...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),
@@ -388,6 +399,7 @@ function formalBadge(repro: ReproductionSummary, formalLibs: ReproductionLibrary
 function numericalBadge(repro: ReproductionSummary, numLibs: ReproductionLibrary[], hasFormal: boolean): ReproductionBadgePill | null {
 	const hasNum = (outcome: 'reproduced' | 'partial' | 'discrepancy' | 'failed') => {
 		if (matchingLibraries(numLibs, outcome).length > 0) return true;
+		if (repro.numerical) return (repro.numerical[outcome] ?? 0) > 0;
 		if (hasFormal) return false;
 		return repro[outcome] > 0;
 	};
@@ -408,7 +420,9 @@ function numericalBadge(repro: ReproductionSummary, numLibs: ReproductionLibrary
 		const via = viaLabel(matchingLibraries(numLibs, 'discrepancy'));
 		const { severity, suffix, meaning } = scoreFor('discrepancy');
 		const highSeverity = (severity ?? 0) >= 4;
-		const isUnconfirmed = (repro.unconfirmed ?? 0) >= repro.discrepancy;
+		const numDiscCount = repro.numerical?.discrepancy ?? repro.discrepancy;
+		const numUncCount = repro.numerical ? (repro.numericalUnconfirmed ?? 0) : (repro.unconfirmed ?? 0);
+		const isUnconfirmed = numDiscCount > 0 && numUncCount >= numDiscCount;
 		const cls = highSeverity || !isUnconfirmed ? 'pill warn' : 'pill muted';
 		const label = isUnconfirmed && !highSeverity ? 'unconfirmed' : 'discrepancy';
 		const titleParts = [
@@ -568,7 +582,7 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 	if (!ids.length) return map;
 	const { rows } = await db.query<{
 		target_id: string; total: number; reproduced: number; partial: number; discrepancy: number; failed: number; verified: number;
-		formal_disproved: number; unconfirmed: number;
+		formal_disproved: number; unconfirmed: number; numerical_unconfirmed: number;
 		libs: Array<{
 			id: string | null; title: string | null; outcome: ReproductionReport['outcome']; kind: string | null;
 			verified: boolean | null;
@@ -586,6 +600,10 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		        count(*) FILTER (WHERE rep.outcome = 'discrepancy'
 		                           AND (lower(coalesce(rep.metrics->>'paper_status', '')) = 'unconfirmed'
 		                                OR (CASE WHEN jsonb_typeof(rep.metrics->'tags') = 'array' THEN rep.metrics->'tags' ELSE '[]'::jsonb END) ? 'unconfirmed'))::int AS unconfirmed,
+		        count(*) FILTER (WHERE coalesce(rep.metrics->>'kind', 'numerical') <> 'formal'
+		                           AND rep.outcome = 'discrepancy'
+		                           AND (lower(coalesce(rep.metrics->>'paper_status', '')) = 'unconfirmed'
+		                                OR (CASE WHEN jsonb_typeof(rep.metrics->'tags') = 'array' THEN rep.metrics->'tags' ELSE '[]'::jsonb END) ? 'unconfirmed'))::int AS numerical_unconfirmed,
 		        jsonb_agg(
 		          jsonb_build_object(
 		            'id', coalesce(rep.library_id, rep.source_record_id, nullif(rep.metrics->>'platform', '')),
@@ -609,6 +627,7 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 		const byId = new Map<string, ReproductionLibrary>();
 		const topScore: { maxSeverity?: number; maxConfidence?: number } = {};
 		const byOutcome: Partial<Record<ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }>> = {};
+		const numerical: Partial<Record<ReproductionReport['outcome'], number>> = {};
 		for (const item of Array.isArray(r.libs) ? r.libs : []) {
 			const sev = validLevel(item?.max_severity);
 			const conf = validLevel(item?.max_confidence);
@@ -616,6 +635,9 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 			if (item?.outcome) {
 				const ocScore = byOutcome[item.outcome] ?? (byOutcome[item.outcome] = {});
 				mergeScorePair(ocScore, sev, conf);
+				if (item.kind !== 'formal') {
+					numerical[item.outcome] = (numerical[item.outcome] ?? 0) + 1;
+				}
 			}
 			if (!item?.id) continue;
 			let entry = byId.get(item.id);
@@ -646,11 +668,14 @@ export async function reproductionSummaryByIds(db: Db, ids: string[]): Promise<M
 			}
 		}
 		const unc = Number(r.unconfirmed ?? 0);
+		const numUnc = Number(r.numerical_unconfirmed ?? 0);
 		map.set(r.target_id, {
 			total: Number(r.total), reproduced: Number(r.reproduced), partial: Number(r.partial),
 			discrepancy: Number(r.discrepancy), failed: Number(r.failed), verified: Number(r.verified),
 			...(formalDisproved > 0 ? { formalDisproved } : {}),
 			...(unc > 0 ? { unconfirmed: unc } : {}),
+			...(Object.keys(numerical).length ? { numerical } : {}),
+			...(numUnc > 0 ? { numericalUnconfirmed: numUnc } : {}),
 			...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
 			...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
 			...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),

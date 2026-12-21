@@ -439,6 +439,192 @@ class TestProve2me(unittest.TestCase):
         self.assertTrue(ok_tao)
         self.assertFalse(ok_helf)
 
+    def test_long_uuid_mission_url_uses_untruncated_name_and_year_guard_blocks_predecessor(self) -> None:
+        long_name = "A" * 160 + " Final Theorem"
+        reports = P.mission_to_reproduction_reports(
+            {
+                "id": "0207574b-726e-468d-ab32-e32578652546",
+                "name": long_name,
+                "status": "Proved",
+                "visibility": "public",
+                "goals": [{"theorem_id": "t1", "status": "Proved"}],
+            },
+            [{"type": "paper", "url": "https://arxiv.org/abs/2608.06345"}],
+            [],
+        )
+        self.assertEqual(len(reports), 1)
+        self.assertNotIn("…", reports[0]["artifact_url"])
+        self.assertNotIn("%E2%80%A6", reports[0]["artifact_url"])
+        self.assertTrue(reports[0]["artifact_url"].endswith("Final_Theorem"))
+        self.assertTrue(reports[0]["metrics"]["mission_name"].endswith("…"))
+
+        empty = {"arxivs": [], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
+        ok, reason = P.verify_match(
+            {"id": "m-jepa", "name": "Platonic Representation Theorem for JEPAs (Balestriero–LeCun 2026)", "missionType": "ResearchPaper"},
+            {
+                "outcome": "proved",
+                "goal_ids": empty,
+                "primary_ids": {**empty, "arxivs": ["2405.07987"]},
+                "all_ids": {**empty, "arxivs": ["2405.07987"]},
+                "primary_text": "Builds on the Platonic Representation Hypothesis (arXiv:2405.07987).",
+                "full_text": "Builds on the Platonic Representation Hypothesis (arXiv:2405.07987).",
+            },
+            {
+                "id": "arxiv/2405.07987",
+                "source": "arxiv",
+                "title": "The Platonic Representation Hypothesis",
+                "authors": ["Minyoung Huh", "Brian Cheung", "Tongzhou Wang", "Phillip Isola"],
+                "published": "2024-05-13",
+            },
+            "detail_arxiv",
+        )
+        self.assertFalse(ok)
+        self.assertTrue(reason.startswith("mission_year_conflict:"))
+
+    def test_select_backfill_batch_advances_across_days_and_skips_freshly_cached_misses(self) -> None:
+        import datetime as dt
+        import tempfile
+
+        missions = [{"id": f"m{i}", "url": f"https://prove2.me/missions/Mission_{i}"} for i in range(10)]
+        with tempfile.TemporaryDirectory() as td:
+            cdir = Path(td)
+            day1 = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 21))
+            day2 = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 22))
+            self.assertEqual(len(day1), 4)
+            self.assertEqual(len(day2), 4)
+            self.assertNotEqual([m["id"] for m in day1], [m["id"] for m in day2])
+
+            (cdir / "mission").mkdir(parents=True, exist_ok=True)
+            for m in missions[:6]:
+                cp = P._mission_detail_cache_path(m["url"], cache_dir=cdir)
+                assert cp is not None
+                cp.write_text("{}")
+            picked = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 21))
+            self.assertEqual(sorted(m["id"] for m in picked), ["m6", "m7", "m8", "m9"])
+
+    def test_prune_stale_prove2me_missions_keeps_emitted_and_skips_empty_or_dry_run(self) -> None:
+        class _FakeResult:
+            def __init__(self, rows: list[tuple[str, str]]) -> None:
+                self._rows = rows
+
+            def fetchall(self) -> list[tuple[str, str]]:
+                return self._rows
+
+        class _FakeCur:
+            def __init__(self) -> None:
+                self.deleted: list[tuple[str, str]] = []
+                self.rowcount = 1
+
+            def __enter__(self) -> _FakeCur:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def execute(self, sql: str, params: list[Any]) -> None:
+                if "DELETE FROM open_index.reproductions" in sql:
+                    self.deleted.append((params[0], params[1]))
+
+        class _FakeConn:
+            def __init__(self) -> None:
+                self.cur = _FakeCur()
+                self.commits = 0
+
+            def execute(self, sql: str) -> _FakeResult:
+                return _FakeResult([
+                    ("arxiv/1", "https://prove2.me/missions/Active"),
+                    ("arxiv/2", "https://prove2.me/missions/Reopened"),
+                ])
+
+            def cursor(self) -> _FakeCur:
+                return self.cur
+
+            def commit(self) -> None:
+                self.commits += 1
+
+        conn = _FakeConn()
+        self.assertEqual(P._prune_stale_prove2me_missions(conn, set(), dry_run=False), 0)
+        self.assertEqual(P._prune_stale_prove2me_missions(conn, {("arxiv/1", "https://prove2.me/missions/Active")}, dry_run=True), 0)
+        pruned = P._prune_stale_prove2me_missions(conn, {("arxiv/1", "https://prove2.me/missions/Active")}, dry_run=False)
+        self.assertEqual(pruned, 1)
+        self.assertEqual(conn.cur.deleted, [("arxiv/2", "https://prove2.me/missions/Reopened")])
+        self.assertEqual(conn.commits, 1)
+
+    def test_backfill_formalized_arxiv_preserves_adapts_relationship_and_same_group(self) -> None:
+        import argparse
+        from unittest import mock
+        import citations as C
+        import external_citations as EXT
+
+        class _Res:
+            def __init__(self, rows: list[Any]) -> None:
+                self._rows = rows
+
+            def fetchall(self) -> list[Any]:
+                return self._rows
+
+        class _Cur:
+            def __init__(self) -> None:
+                self.repro_inserts: list[list[Any]] = []
+                self.record_updates: list[list[Any]] = []
+                self.rowcount = 1
+
+            def __enter__(self) -> _Cur:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def execute(self, sql: str, params: list[Any]) -> None:
+                if "INSERT INTO open_index.reproductions" in sql:
+                    self.repro_inserts.append(list(params))
+                elif "formalized_by" in sql:
+                    self.record_updates.append(list(params))
+
+        class _Conn:
+            def __init__(self) -> None:
+                self.cur = _Cur()
+
+            def execute(self, sql: str, params: Any = None) -> _Res:
+                if "r.record->'formalizes'" in sql:
+                    return _Res([(
+                        "palomar/PAL-1",
+                        "palomar",
+                        "Variant proof",
+                        "https://palomar-registry.org/entries/PAL-1",
+                        True,
+                        "2026-10-01",
+                        [{"identifier": "arXiv:2401.00001", "relationship": "adapts"}],
+                    )])
+                if "SELECT id, title FROM open_index.records" in sql:
+                    return _Res([("arxiv/2401.00001", "Original Paper")])
+                return _Res([])
+
+            def cursor(self) -> _Cur:
+                return self.cur
+
+        class _FakeResolver:
+            def same_group(self, a: str, b: str) -> bool:
+                return a == "palomar/PAL-1" and b == "arxiv/2401.00001"
+
+        conn = _Conn()
+        captured_cits: list[dict[str, Any]] = []
+        with mock.patch.object(EXT.store, "conn", return_value=conn), \
+             mock.patch.object(EXT, "promote_arxiv_targets", return_value=[]), \
+             mock.patch.object(C, "load_resolver", return_value=_FakeResolver()), \
+             mock.patch.object(EXT.CC, "upsert_citations", side_effect=lambda rows, **kw: (captured_cits.extend(rows), len(rows))[1]):
+            rc = EXT.cmd_backfill_formalized_arxiv(argparse.Namespace(limit=10, dry_run=False))
+        self.assertEqual(rc, 0)
+        # Adaptation must NOT mark original record formalized/verified, nor emit outcome='reproduced'/verified=True.
+        self.assertEqual(conn.cur.record_updates[0][:4], [False, False, False, False])
+        self.assertEqual(len(conn.cur.repro_inserts), 1)
+        self.assertEqual(conn.cur.repro_inserts[0][5], "partial")
+        self.assertFalse(conn.cur.repro_inserts[0][7])
+        # Citation edge preserves relation='adapts' and computed same_group=True.
+        self.assertEqual(len(captured_cits), 1)
+        self.assertEqual(captured_cits[0]["relation"], "adapts")
+        self.assertTrue(captured_cits[0]["same_group"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -542,10 +542,14 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
             print(f"  [dry-run] + {it['id']} — {it['title'][:75]}")
         return 0
 
+    import citations as C
+
+    resolver = C.load_resolver()
+
     for src_id, src_source, src_title, src_url, src_verified, src_pub, form_list, _rec_aids in links:
         changed = False
         new_form: list[dict[str, Any]] = []
-        matched_targets: list[tuple[str, str]] = []
+        matched_targets: list[tuple[str, str, str]] = []
         for elem in form_list:
             if not isinstance(elem, dict):
                 continue
@@ -557,9 +561,12 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                     aid = re.sub(r"v\d+$", "", m.group(1).strip(), flags=re.IGNORECASE)
                     if aid in allowed_aids and f"arxiv/{aid}" in resolved_targets:
                         tgt_id, tgt_title = resolved_targets[f"arxiv/{aid}"]
+                        rel = str(item_copy.get("relationship") or "formalizes").strip().lower()
+                        if rel not in ("formalizes", "adapts"):
+                            rel = "formalizes"
                         item_copy["record"] = tgt_id
                         item_copy.setdefault("title", tgt_title)
-                        matched_targets.append((tgt_id, tgt_title))
+                        matched_targets.append((tgt_id, tgt_title, rel))
                         changed = True
             new_form.append(item_copy)
 
@@ -573,8 +580,11 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
             crosslinked_src += 1
 
             is_formal_proof = src_source in ("palomar", "github", "lean")
-            for tgt_id, _tgt_title in matched_targets:
-                # 1. Append {id, title} to target's formalized_by[] (and formalized/verified/formalizations[] for Lean proof records).
+            for tgt_id, _tgt_title, rel in matched_targets:
+                is_direct_formalization = rel != "adapts"
+                mark_formal = is_formal_proof and is_direct_formalization
+                mark_ver = mark_formal and src_source == "palomar" and src_verified
+                # 1. Append {id, title} to target's formalized_by[] (only asserting verified for direct formalizations, not adaptations).
                 fb_obj = Jsonb([{"id": src_id, "title": src_title}])
                 cur.execute(
                     """
@@ -601,85 +611,93 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                     WHERE id = %s
                     """,
                     [
-                        is_formal_proof, is_formal_proof and src_verified,
-                        is_formal_proof, is_formal_proof and src_verified,
+                        mark_formal, mark_ver,
+                        mark_formal, mark_ver,
                         src_id, fb_obj, fb_obj, tgt_id,
                     ],
                 )
                 crosslinked_tgt += cur.rowcount
 
                 if is_formal_proof and src_url:
-                    # Also append formalization URL and persist formalized/verified in open_index.entries.
-                    mark_ver = src_source == "palomar" and src_verified
-                    cur.execute(
-                        """
-                        UPDATE open_index.records
-                        SET record = jsonb_set(
-                          record,
-                          '{formalizations}',
-                          CASE
-                            WHEN jsonb_typeof(record->'formalizations') = 'array'
-                                 AND (record->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                              THEN record->'formalizations'
-                            WHEN jsonb_typeof(record->'formalizations') = 'array'
-                              THEN (record->'formalizations') || to_jsonb(ARRAY[%s]::text[])
-                            ELSE to_jsonb(ARRAY[%s]::text[])
-                          END
-                        )
-                        WHERE id = %s
-                        """,
-                        [src_url, src_url, src_url, tgt_id],
-                    )
-                    cur.execute(
-                        """
-                        UPDATE open_index.entries
-                        SET entry = jsonb_set(
-                              entry || jsonb_build_object('formalized', true)
-                                || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
+                    # Also append formalization URL and persist formalized/verified in open_index.entries (for direct formalizations).
+                    if mark_formal:
+                        cur.execute(
+                            """
+                            UPDATE open_index.records
+                            SET record = jsonb_set(
+                              record,
                               '{formalizations}',
                               CASE
-                                WHEN jsonb_typeof(entry->'formalizations') = 'array'
-                                     AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
-                                  THEN entry->'formalizations'
-                                WHEN jsonb_typeof(entry->'formalizations') = 'array'
-                                  THEN (entry->'formalizations') || to_jsonb(ARRAY[%s]::text[])
+                                WHEN jsonb_typeof(record->'formalizations') = 'array'
+                                     AND (record->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+                                  THEN record->'formalizations'
+                                WHEN jsonb_typeof(record->'formalizations') = 'array'
+                                  THEN (record->'formalizations') || to_jsonb(ARRAY[%s]::text[])
                                 ELSE to_jsonb(ARRAY[%s]::text[])
                               END
-                            ),
-                            version = version + 1,
-                            updated_at = now()
-                        WHERE id = %s
-                          AND (
-                            coalesce((entry->>'formalized')::boolean, false) IS NOT TRUE
-                            OR (%s AND coalesce((entry->>'verified')::boolean, false) IS NOT TRUE)
-                            OR NOT (
-                              jsonb_typeof(entry->'formalizations') = 'array'
-                              AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
                             )
-                          )
-                        """,
-                        [mark_ver, src_url, src_url, src_url, tgt_id, mark_ver, src_url],
-                    )
+                            WHERE id = %s
+                            """,
+                            [src_url, src_url, src_url, tgt_id],
+                        )
+                        cur.execute(
+                            """
+                            UPDATE open_index.entries
+                            SET entry = jsonb_set(
+                                  entry || jsonb_build_object('formalized', true)
+                                    || CASE WHEN %s THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
+                                  '{formalizations}',
+                                  CASE
+                                    WHEN jsonb_typeof(entry->'formalizations') = 'array'
+                                         AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+                                      THEN entry->'formalizations'
+                                    WHEN jsonb_typeof(entry->'formalizations') = 'array'
+                                      THEN (entry->'formalizations') || to_jsonb(ARRAY[%s]::text[])
+                                    ELSE to_jsonb(ARRAY[%s]::text[])
+                                  END
+                                ),
+                                version = version + 1,
+                                updated_at = now()
+                            WHERE id = %s
+                              AND (
+                                coalesce((entry->>'formalized')::boolean, false) IS NOT TRUE
+                                OR (%s AND coalesce((entry->>'verified')::boolean, false) IS NOT TRUE)
+                                OR NOT (
+                                  jsonb_typeof(entry->'formalizations') = 'array'
+                                  AND (entry->'formalizations') @> to_jsonb(ARRAY[%s]::text[])
+                                )
+                              )
+                            """,
+                            [mark_ver, src_url, src_url, src_url, tgt_id, mark_ver, src_url],
+                        )
 
-                    # 2. Upsert formal verification row into open_index.reproductions (unified with numerical reproductions).
+                    # 2. Upsert formal verification row into open_index.reproductions (preserving adaptation vs direct proof semantics).
                     if src_source == "palomar":
                         plat = "palomar"
                         plat_label = "Palomar"
                         art_label = "Palomar entry"
-                        outcome = "reproduced" if src_verified else "partial"
-                        cov = f"Palomar entry “{src_title[:120]}”: Lean 4 proof kernel-checked at a pinned commit" if src_verified else f"Palomar entry “{src_title[:120]}”"
+                        if not is_direct_formalization:
+                            outcome = "partial"
+                            cov = f"Palomar adaptation “{src_title[:110]}” (formalizes a variant rather than the statement as written)"
+                        elif src_verified:
+                            outcome = "reproduced"
+                            cov = f"Palomar entry “{src_title[:120]}”: Lean 4 proof kernel-checked at a pinned commit"
+                        else:
+                            outcome = "partial"
+                            cov = f"Palomar entry “{src_title[:120]}”"
                     else:
                         plat = "github"
                         plat_label = src_id[7:].replace("__", "/", 1) if src_id.startswith("github/") else src_title[:60]
                         art_label = "Lean source"
                         outcome = "partial"
-                        cov = f"Lean 4 formalization in {plat_label}"
+                        cov = f"Lean 4 {'adaptation' if not is_direct_formalization else 'formalization'} in {plat_label}"
                     metrics = {
                         "kind": "formal",
                         "platform": plat,
                         "platform_label": plat_label,
                         "artifact_label": art_label,
-                        "status": "checked" if (src_source == "palomar" and src_verified) else "linked",
+                        "relationship": rel,
+                        "status": "checked" if mark_ver else ("adapted" if not is_direct_formalization else "linked"),
                         "evidence": [src_source],
                         "sync": "formalizes-backfill",
                     }
@@ -695,19 +713,20 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
                         """,
                         [
                             tgt_id, src_id, src_id if src_source in ("github", "lean") else None,
-                            src_url, cov[:240], outcome, Jsonb(metrics), bool(src_source == "palomar" and src_verified),
+                            src_url, cov[:240], outcome, Jsonb(metrics), bool(mark_ver),
                         ],
                     )
                     repro_upserted += cur.rowcount
 
-                    # 3. Queue formalizes citation edge so citation counts & graphs stay consistent.
+                    # 3. Queue citation edge with resolved group membership and preserved relationship.
+                    same_grp = resolver.same_group(src_id, tgt_id)
                     cit_rows.append({
                         "citing_key": src_id,
                         "citing_id": src_id,
                         "citing_source": src_source,
                         "cited_id": tgt_id,
-                        "relation": "formalizes",
-                        "same_group": False,
+                        "relation": rel,
+                        "same_group": same_grp,
                         "eligible": True,
                         "evidence_url": src_url,
                         "extractor": "formalizes_backfill",

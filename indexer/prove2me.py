@@ -427,9 +427,10 @@ def mission_to_reproduction_reports(
     if not targets:
         return []
 
-    mission_name = _clean(mission.get("name") or mission_id, 140)
+    raw_mission_name = str(mission.get("name") or "").strip()
+    mission_name = _clean(raw_mission_name or mission_id, 140)
     mission_status = str(mission.get("status") or "Open").strip()
-    mission_url = _mission_url(mission_id, mission_name)
+    mission_url = _mission_url(mission_id, raw_mission_name)
 
     goals = [g for g in (mission.get("goals") or []) if isinstance(g, dict) and not g.get("deprecated_at")]
     proved_goals = sum(1 for g in goals if str(g.get("status") or "") == "Proved")
@@ -923,6 +924,9 @@ def _cached_fetch_json(cache_path: Path, max_age_s: int, loader) -> Any:
     return data
 
 
+_CATALOG_INCOMPLETE = False
+
+
 def fetch_public_catalog(
     mission_types: list[str],
     *,
@@ -931,6 +935,8 @@ def fetch_public_catalog(
     max_age_s: int = 12 * 3600,
 ) -> list[dict[str, Any]]:
     """Fetches completed public missions from https://prove2.me/missions across the given mission types."""
+    global _CATALOG_INCOMPLETE
+    _CATALOG_INCOMPLETE = False
     all_missions: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
@@ -950,11 +956,13 @@ def fetch_public_catalog(
 
         first = load_page(1)
         if not first:
+            _CATALOG_INCOMPLETE = True
             print(f"[prove2me] failed to fetch page 1 for type={mtype}", file=sys.stderr)
             continue
-        total_pages = int(first.get("total_pages") or 1)
-        if limit_pages > 0:
-            total_pages = min(total_pages, limit_pages)
+        reported_pages = int(first.get("total_pages") or 1)
+        total_pages = min(reported_pages, limit_pages) if limit_pages > 0 else reported_pages
+        if limit_pages > 0 and reported_pages > limit_pages:
+            _CATALOG_INCOMPLETE = True
         print(f"[prove2me] {mtype}: {total_pages} pages to scan", flush=True)
 
         pages_data = [first]
@@ -964,6 +972,10 @@ def fetch_public_catalog(
                 for fut in concurrent.futures.as_completed(futs):
                     if res := fut.result():
                         pages_data.append(res)
+                    else:
+                        _CATALOG_INCOMPLETE = True
+        if len(pages_data) < total_pages:
+            _CATALOG_INCOMPLETE = True
 
         pages_data.sort(key=lambda d: int(d.get("page") or 0))
         for pdata in pages_data:
@@ -1190,6 +1202,25 @@ def verify_match(
 
     surnames = author_surnames(rec.get("authors") if isinstance(rec.get("authors"), list) else [])
     matched_authors = [s for s in surnames if re.search(rf"(?<![a-z]){re.escape(s)}(?![a-z])", full_low)]
+
+    # Reject explicit mission-year conflicts (e.g. "(Balestriero–LeCun 2026)" vs an older 2024 predecessor paper
+    # with unrelated authors) unless corroborated by goal_ids or a shared author surname in the mission title.
+    if not id_in_goal:
+        m_years = [int(y) for y in re.findall(r"\b(19\d{2}|20\d{2})\b", str(mission.get("name") or ""))]
+        rec_year: int | None = None
+        pub_m = re.match(r"^(19\d{2}|20\d{2})\b", str(rec.get("published") or ""))
+        if pub_m:
+            rec_year = int(pub_m.group(1))
+        elif rec_arxivs:
+            for aid in sorted(rec_arxivs):
+                if am := re.match(r"^(\d{2})\d{2}\.\d{4,5}$", aid):
+                    yy = int(am.group(1))
+                    if 7 <= yy <= 29:
+                        rec_year = 2000 + yy
+                        break
+        author_in_mname = any(re.search(rf"(?<![a-z]){re.escape(s)}(?![a-z])", mname_low) for s in surnames)
+        if m_years and rec_year is not None and not author_in_mname and all(abs(y - rec_year) >= 2 for y in m_years):
+            return False, f"mission_year_conflict:{m_years[0]}!={rec_year}"
 
     if title_exact and id_in_any:
         return True, "title+id"
@@ -1553,6 +1584,7 @@ def collect_public_reports(
     print(f"[prove2me] {len(missions)} completed missions -> {len(candidates)} candidate pairs ({len(unique_urls)} unique pages).", flush=True)
 
     details: dict[str, dict[str, Any]] = {}
+    detail_errors = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {ex.submit(fetch_mission_detail_cached, u, detail_ttl): u for u in unique_urls}
         done = 0
@@ -1561,6 +1593,8 @@ def collect_public_reports(
             done += 1
             if res := fut.result():
                 details[u] = res
+            else:
+                detail_errors += 1
             if done % 100 == 0 or done == len(unique_urls):
                 print(f"[prove2me] Verified {done}/{len(unique_urls)} mission pages...", flush=True)
 
@@ -1653,8 +1687,99 @@ def collect_public_reports(
         "by_source": by_source,
         "by_reason": by_reason,
         "promoted_arxiv": 0,
+        "complete": (
+            limit_pages == 0
+            and {"ResearchPaper", "OpenProblem"}.issubset(set(mission_types))
+            and not _CATALOG_INCOMPLETE
+            and detail_errors == 0
+            and len(missions) > 0
+        ),
     }
     return reports, stats, missions, idx
+
+
+def _mission_detail_cache_path(url: str, cache_dir: Path = CACHE_DIR) -> Path | None:
+    canon = canonical_prove2me_url(url)
+    if not canon:
+        return None
+    h = hashlib.sha1(canon.encode("utf-8")).hexdigest()[:20]
+    return cache_dir / "mission" / f"{h}.json"
+
+
+def select_backfill_batch(
+    unmatched: list[dict[str, Any]],
+    backfill_limit: int,
+    *,
+    detail_ttl: int = 24 * 3600,
+    cache_dir: Path = CACHE_DIR,
+    today: dt.date | None = None,
+) -> list[dict[str, Any]]:
+    """Selects a rotating backfill slice so permanently unmatched prefixes never starve later missions.
+
+    Prefers missions without a fresh cached detail file, and rotates deterministically by day ordinal so
+    stateless CI runs also sweep across the entire catalog over consecutive days.
+    """
+    if backfill_limit <= 0 or len(unmatched) <= backfill_limit:
+        return list(unmatched)
+    now = time.time()
+    uncached: list[dict[str, Any]] = []
+    cached: list[dict[str, Any]] = []
+    for m in unmatched:
+        cpath = _mission_detail_cache_path(str(m.get("url") or ""), cache_dir=cache_dir)
+        is_fresh = bool(detail_ttl > 0 and cpath and cpath.exists() and (now - cpath.stat().st_mtime <= detail_ttl))
+        (cached if is_fresh else uncached).append(m)
+
+    day_ord = (today or dt.date.today()).toordinal()
+
+    def _rotate(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not items:
+            return []
+        offset = (day_ord * backfill_limit) % len(items)
+        return items[offset:] + items[:offset]
+
+    ordered = _rotate(uncached) + _rotate(cached)
+    return ordered[:backfill_limit]
+
+
+def _prune_stale_prove2me_missions(
+    c: Any,
+    emitted_keys: set[tuple[str, str]],
+    *,
+    dry_run: bool = False,
+) -> int:
+    """Deletes stale Prove2Me mission reproduction rows absent from a complete, error-free sync."""
+    if dry_run or not emitted_keys:
+        return 0
+    existing = [
+        (str(r[0]), str(r[1]))
+        for r in c.execute(
+            """
+            SELECT target_id, artifact_url
+            FROM open_index.reproductions
+            WHERE source_kind = 'manifest'
+              AND metrics->>'platform' = 'prove2me'
+              AND artifact_url ILIKE '%/missions/%'
+            """
+        ).fetchall()
+    ]
+    stale = stale_prove2me_keys(existing, emitted_keys)
+    if not stale:
+        return 0
+    pruned = 0
+    with c.cursor() as cur:
+        for tid, url in stale:
+            cur.execute(
+                """
+                DELETE FROM open_index.reproductions
+                WHERE source_kind = 'manifest'
+                  AND metrics->>'platform' = 'prove2me'
+                  AND target_id = %s AND artifact_url = %s
+                """,
+                [tid, url],
+            )
+            pruned += cur.rowcount
+    c.commit()
+    return pruned
 
 
 def collect_public_backfill_reports(
@@ -1689,7 +1814,7 @@ def collect_public_backfill_reports(
             continue
         unmatched.append(m)
     if backfill_limit > 0:
-        unmatched = unmatched[:backfill_limit]
+        unmatched = select_backfill_batch(unmatched, backfill_limit, detail_ttl=detail_ttl)
     if not unmatched:
         return [], 0
 
@@ -1754,12 +1879,13 @@ def collect_public_backfill_reports(
                 "url": raw.get("url") or f"https://arxiv.org/abs/{aid}",
                 "title": raw.get("title") or "",
                 "authors": list(raw.get("authors") or []),
+                "published": raw.get("published") or "",
             }
             ok, _reason = verify_match(m, det, cand_rec, "detail_arxiv")
             if not ok:
                 continue
             r_toks = title_tokens(norm_title(cand_rec["title"]))
-            overlap = len(m_title_toks & r_toks) / max(1, min(len(m_title_toks), len(r_toks))) if (m_title_toks and r_toks) else 0.0
+            overlap = (2.0 * len(m_title_toks & r_toks)) / max(1, len(m_title_toks) + len(r_toks)) if (m_title_toks and r_toks) else 0.0
             scored.append(((1 if aid in goal_set else 0, overlap), aid))
         if not scored:
             continue
@@ -1811,12 +1937,12 @@ def collect_public_backfill_reports(
 
 
 
-def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) -> int:
-    """Syncs public Prove2me formalization missions via the authenticated REST API."""
+def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) -> tuple[set[tuple[str, str]], bool]:
+    """Syncs public Prove2me formalization missions via the authenticated REST API; returns (emitted_keys, complete)."""
     api_key = (os.environ.get("PROVE2ME_API_KEY") or "").strip()
     if not api_key:
         print("sync-prove2me: PROVE2ME_API_KEY not set; skipping.")
-        return 0
+        return set(), False
 
     import citations as C
     import external_citations as EXT
@@ -1919,37 +2045,17 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
                     if store.add_record_formalization(cur, rep["target_id"], rep["artifact_url"], mark_verified=bool(rep["mark_verified"])):
                         formal_patched += 1
             if prune_stale and missions and not truncated and fetch_errors == 0:
-                existing = [
-                    (str(r[0]), str(r[1]))
-                    for r in cur.execute(
-                        """
-                        SELECT target_id, artifact_url
-                        FROM open_index.reproductions
-                        WHERE source_kind = 'manifest' AND metrics->>'platform' = 'prove2me' AND artifact_url ILIKE '%/missions/%'
-                        """
-                    ).fetchall()
-                ]
-                stale = stale_prove2me_keys(existing, emitted_keys)
-                for tid, url in stale:
-                    cur.execute(
-                        """
-                        DELETE FROM open_index.reproductions
-                        WHERE source_kind = 'manifest'
-                          AND metrics->>'platform' = 'prove2me'
-                          AND target_id = %s AND artifact_url = %s
-                        """,
-                        [tid, url],
-                    )
-                    pruned += cur.rowcount
+                pruned = _prune_stale_prove2me_missions(c, emitted_keys, dry_run=False)
         c.commit()
 
+    api_complete = bool(missions and not truncated and fetch_errors == 0)
     print(
         f"sync-prove2me: scanned {len(missions)} public missions; "
         f"synced {synced} formal verification reports ({formal_patched} records marked formalized, "
         f"{indexed_targets} targets promoted, {pruned} stale rows pruned, "
         f"{skipped_unindexed} unindexed targets skipped)."
     )
-    return 0
+    return emitted_keys, api_complete
 
 
 def cmd_sync_prove2me(args: argparse.Namespace) -> int:
@@ -1957,6 +2063,10 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
     mode = str(getattr(args, "mode", "auto") or "auto").lower()
     dry_run = bool(getattr(args, "dry_run", False))
     api_key = (os.environ.get("PROVE2ME_API_KEY") or "").strip()
+
+    public_emitted: set[tuple[str, str]] = set()
+    public_complete = False
+    c: Any = None
 
     if mode in ("auto", "public"):
         c = store.conn()
@@ -2031,11 +2141,16 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
         total_synced += synced
         total_rec_patched += rec_p
         total_entry_patched += ent_p
+        public_emitted = {(r["target_id"], r["artifact_url"]) for r in reports if r.get("artifact_url")}
+        public_complete = bool(stats.get("complete"))
+        pruned_public = 0
+        if mode == "public" and public_complete and public_emitted:
+            pruned_public = _prune_stale_prove2me_missions(c, public_emitted, dry_run=dry_run)
         prefix = "[dry-run] " if dry_run else ""
         print(
             f"{prefix}sync-prove2me (public): scanned {stats['missions_scanned']} completed missions; "
             f"synced {synced} formal verification reports across {stats['records']} records "
-            f"({promoted_arxiv} arXiv targets promoted, {rec_p} records updated, {ent_p} entries persisted). "
+            f"({promoted_arxiv} arXiv targets promoted, {rec_p} records updated, {ent_p} entries persisted, {pruned_public} stale pruned). "
             f"Sources: {stats['by_source']}",
             flush=True,
         )
@@ -2043,10 +2158,20 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
             for rep in reports[:20]:
                 print(f"  [dry-run] {rep['target_id']} ({rep['outcome']}, aud={rep['metrics'].get('audited')}) {rep['artifact_url']}")
 
-
-    if mode == "api" or (mode == "auto" and api_key):
-        # Only prune stale mission rows in dedicated api mode so auto mode preserves public catalog matches.
-        _sync_prove2me_api(args, prune_stale=(mode == "api"))
+    if mode == "api":
+        _sync_prove2me_api(args, prune_stale=True)
+    elif mode == "auto":
+        if api_key:
+            api_emitted, api_complete = _sync_prove2me_api(args, prune_stale=False)
+            combined = public_emitted | api_emitted
+            if public_complete and api_complete and combined:
+                pruned_auto = _prune_stale_prove2me_missions(c or store.conn(), combined, dry_run=dry_run)
+                if pruned_auto:
+                    print(f"sync-prove2me (auto): pruned {pruned_auto} stale mission reports.", flush=True)
+        elif public_complete and public_emitted:
+            pruned_auto = _prune_stale_prove2me_missions(c or store.conn(), public_emitted, dry_run=dry_run)
+            if pruned_auto:
+                print(f"sync-prove2me (auto/public): pruned {pruned_auto} stale mission reports.", flush=True)
 
     return 0
 

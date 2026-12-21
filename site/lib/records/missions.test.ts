@@ -510,5 +510,18 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			libraries: [{ id: 'github', label: 'org/lean-repo', outcomes: ['partial'], kind: 'formal', unverified: true }],
 		});
 		assert.deepEqual(unverifiedLean.map((b) => b.text), ['Lean · via org/lean-repo']);
+
+		// Formal proof + unattributed numerical community discrepancy (library_id & source_record_id both null) keeps both pills.
+		await db.query(
+			`INSERT INTO open_index.reproductions
+			   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy, compute, runtime, metrics, source_kind, verified)
+			 VALUES ($1, NULL, NULL, 'https://example.org/community-check', 'Table 2 mismatch', 'discrepancy', 'Table 2 differs by 15%', '', '', '{}'::jsonb, 'community', false)`,
+			[provedId],
+		);
+		const mixedSum = (await reproductionSummaryByIds(db, [provedId])).get(provedId);
+		assert.ok(mixedSum);
+		const mixedCits = await citationsOf(db, provedId);
+		assert.deepEqual(summarizeReproductions(mixedCits.reproductions), mixedSum);
+		assert.deepEqual(reproBadges(mixedSum).map((b) => b.text), ['discrepancy', 'proved · via Prove2Me']);
 	});
 });

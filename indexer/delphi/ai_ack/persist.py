@@ -85,7 +85,11 @@ def merge_ai_payload(
         elif not old_ack.get("quote") and cand_ack.get("quote"):
             new_ack = cand_ack
         elif old_ack.get("source") in ("hexagon_tools", "metadata", "github_contributors") and cand_ack.get("source") in (
-            "arxiv_html", "arxiv_tex", "hexagon_provenance", "readme"
+            "arxiv_html", "arxiv_tex", "hexagon_provenance", "readme", "github_commits", "formalization_yaml"
+        ):
+            new_ack = cand_ack
+        elif old_ack.get("source") == "formalization_yaml" and cand_ack.get("source") in (
+            "arxiv_html", "arxiv_tex", "readme", "github_commits"
         ):
             new_ack = cand_ack
 

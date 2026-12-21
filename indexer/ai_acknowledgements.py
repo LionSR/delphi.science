@@ -139,10 +139,13 @@ from delphi.ai_ack.registries import (
     GITHUB_AI_BOT_MODELS,
     ML_DOMAINS,
     cached_github_texts as _cached_github_texts,
+    extract_commit_message_ai_models as _extract_commit_message_ai_models,
     extract_for_non_arxiv_record,
+    extract_formalization_yaml_ai as _extract_formalization_yaml_ai,
     extract_hexagon_cached_map as _extract_hexagon_cached_map,
     extract_palomar_cached_map as _extract_palomar_cached_map,
     github_ai_coauthors as _github_ai_coauthors,
+    github_ai_commit_models as _github_ai_commit_models,
     github_repo_exact_case as _github_repo_exact_case,
     hexagon_tool_strings as _hexagon_tool_strings,
 )

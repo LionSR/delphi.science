@@ -63,34 +63,6 @@ PAPER_SOURCES = (
 # Broader paper sources including Zenodo & aiXiv (used for cross-source work unification).
 ALL_PAPER_SOURCES: frozenset[str] = frozenset((*PAPER_SOURCES, "aixiv-online", "zenodo"))
 
-
-def strip_arxiv_version(aid: str) -> str:
-    """Strips a trailing `vN` revision suffix from an arXiv identifier."""
-    return re.sub(r"v\d+$", "", (aid or "").strip(), flags=re.IGNORECASE)
-
-
-class UnionFind:
-    """Path-compressed disjoint-set forest with deterministic lexicographic/numeric roots."""
-
-    def __init__(self, items: Iterable[Any]):
-        self.parent: dict[Any, Any] = {x: x for x in items}
-
-    def find(self, x: Any) -> Any:
-        while self.parent[x] != x:
-            self.parent[x] = self.parent[self.parent[x]]
-            x = self.parent[x]
-        return x
-
-    def union(self, a: Any, b: Any) -> bool:
-        ra, rb = self.find(a), self.find(b)
-        if ra == rb:
-            return False
-        if ra < rb:
-            self.parent[rb] = ra
-        else:
-            self.parent[ra] = rb
-        return True
-
 GENERIC_AUTHORS = {
     "openai", "google", "anthropic", "deepmind", "google deepmind",
     "unknown", "anonymous", "et al", "et al.",
@@ -698,6 +670,34 @@ def is_distinctive_repo_name(name: str) -> bool:
 
 def _fold_ascii(text: str) -> str:
     return "".join(ch for ch in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(ch))
+
+
+def strip_arxiv_version(aid: str) -> str:
+    """Strips a trailing `vN` revision suffix from an arXiv identifier."""
+    return re.sub(r"v\d+$", "", (aid or "").strip(), flags=re.IGNORECASE)
+
+
+class UnionFind:
+    """Path-compressed disjoint-set forest with deterministic lexicographic/numeric roots."""
+
+    def __init__(self, items: Iterable[Any]):
+        self.parent: dict[Any, Any] = {x: x for x in items}
+
+    def find(self, x: Any) -> Any:
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, a: Any, b: Any) -> bool:
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return False
+        if ra < rb:
+            self.parent[rb] = ra
+        else:
+            self.parent[ra] = rb
+        return True
 
 
 def normalize_doi(raw: str | None) -> str:

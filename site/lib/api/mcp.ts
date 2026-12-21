@@ -46,12 +46,44 @@ const inline = (s: unknown): any => {
 	return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, inline(v)]));
 };
 
-/** A zod schema for validation that reports the original JSON Schema in tools/list. */
-function schema(json: Json): z.ZodType {
+// Tool lists travel in the agent's context. Keep the output notes needed for safe
+// edits, paging and interpreting evidence. The full field guide stays in OpenAPI.
+const outputNotes = new Set([
+	'revision',
+	'accepted',
+	'created',
+	'next_cursor',
+	'since',
+	'status',
+	'claimed_solved',
+	'benchmark',
+	'evidence',
+	'verification',
+	'verified',
+	'checked',
+	'disputed',
+	'reception',
+	'ai_disclosure',
+]);
+
+function listedOutput(node: Json, field = ''): Json {
+	if (Array.isArray(node)) return node.map((item) => listedOutput(item, field));
+	if (!node || typeof node !== 'object') return node;
+	const result: Json = {};
+	for (const [key, value] of Object.entries(node)) {
+		// A field called "description" has a schema object, not an annotation string.
+		if (key === 'description' && typeof value === 'string' && !outputNotes.has(field)) continue;
+		result[key] = listedOutput(value, key);
+	}
+	return result;
+}
+
+/** Validate the full schema even if tools/list omits redundant field descriptions. */
+function schema(json: Json, listed = json): z.ZodType {
 	// Built without the top-level description: zod attaches one to a copy, which the override below would not cover.
 	const { description: _description, ...rest } = json;
 	const s = z.fromJSONSchema(rest as z.core.JSONSchema.JSONSchema);
-	s._zod.toJSONSchema = () => structuredClone(json); // a copy, because zod modifies the object it is given
+	s._zod.toJSONSchema = () => structuredClone(listed); // a copy, because zod modifies the object it is given
 	return s;
 }
 
@@ -91,10 +123,23 @@ const tools: Record<(typeof VERBS)[number], Pick<ToolDef, 'annotations' | 'work'
 	vote: { annotations: TOGGLES, work: voteTool },
 };
 
-export const TOOLS: Record<string, ToolDef> = Object.fromEntries(VERBS.map((name) => {
-	const op = operationById(name);
-	return [name, { title: op.summary, description: op.description!, inputSchema: schema(inputSchema(name)), outputSchema: schema(inline(components[op.replies[200]!])), auth: op.auth, ...tools[name] }];
-}));
+export const TOOLS: Record<string, ToolDef> = Object.fromEntries(
+	VERBS.map((name) => {
+		const op = operationById(name);
+		const output = inline(components[op.replies[200]!]);
+		return [
+			name,
+			{
+				title: op.summary,
+				description: op.description!,
+				inputSchema: schema(inputSchema(name)),
+				outputSchema: schema(output, listedOutput(output)),
+				auth: op.auth,
+				...tools[name],
+			},
+		];
+	}),
+);
 
 /** How ChatGPT learns which tools need the account linked (Apps SDK: per-tool securitySchemes). Both: usable at once,
  * and linking unlocks more. */
@@ -178,16 +223,16 @@ async function caller(req: Request, db: () => Promise<Db>): Promise<Caller | 'in
 	return (token?.startsWith('oik_') && await voterFromKey(await db(), token)) || 'invalid';
 }
 
-/** tools/list replies with each tool's securitySchemes beside its other fields, where ChatGPT reads them. */
-async function withSecuritySchemes(res: Response): Promise<Response> {
-	if (!res.headers.get('content-type')?.includes('application/json')) return res;
-	const reply = await res.json();
-	for (const message of Array.isArray(reply) ? reply : [reply]) {
-		for (const t of Array.isArray(message?.result?.tools) ? message.result.tools : []) t.securitySchemes = securitySchemes(t.name);
+/** Add ChatGPT's top-level security schemes to list results before the SDK serializes
+ * them. Each reply in a JSON-RPC batch passes through send separately. */
+class ToolTransport extends WebStandardStreamableHTTPServerTransport {
+	override send(...args: Parameters<WebStandardStreamableHTTPServerTransport['send']>) {
+		const [message] = args;
+		if ('result' in message && Array.isArray(message.result.tools)) {
+			for (const tool of message.result.tools) tool.securitySchemes = securitySchemes(tool.name);
+		}
+		return super.send(...args);
 	}
-	const headers = new Headers(res.headers);
-	headers.delete('content-length');
-	return new Response(JSON.stringify(reply), { status: res.status, headers });
 }
 
 /** Answers one POST to /mcp: a JSON-RPC message or batch, in JSON. A token that does not work is 401, so the client
@@ -199,10 +244,10 @@ export async function handle(req: Request, db: () => Promise<Db>): Promise<Respo
 			{ status: 401, headers: { 'WWW-Authenticate': challenge('invalid_token', 'The access token is unknown, revoked or expired') } });
 	}
 	const s = server(db, who);
-	const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+	const transport = new ToolTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
 	await s.connect(transport);
 	try {
-		return await withSecuritySchemes(await transport.handleRequest(req));
+		return await transport.handleRequest(req);
 	} finally {
 		await s.close();
 	}

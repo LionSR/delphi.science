@@ -49,7 +49,6 @@ export default async function Layout({ children }: { children: ReactNode }) {
 					<header>
 						<a href="/" className="name"><Logo />{NAME}</a>
 						<nav aria-label="Primary">
-							<a href="/ai-papers">AI papers</a>
 							<a href="/about">About</a>
 							<a href="/submit">Submit</a>
 							<a href="/missions">Missions</a>

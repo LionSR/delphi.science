@@ -22,18 +22,32 @@ const alreadyListed = (id: string): Submitted => ({ status: 'already_listed', id
 async function listed(db: Db, id: string, url: string) {
 	if (id.startsWith('web/')) {
 		let canonical = url;
-		try { canonical = publicWebTarget(url).canonical; } catch { /* keep raw url for lookup */ }
-		return (await db.query<{ id: string }>(
-			`SELECT id FROM open_index.entries WHERE entry->>'url' = $1 AND entry->>'merged_into' IS NULL
-			 UNION ALL (SELECT id FROM open_index.records WHERE url = $1 LIMIT 1)
+		try {
+			canonical = publicWebTarget(url).canonical;
+		} catch {
+			/* keep raw url for lookup */
+		}
+		return (
+			await db.query<{ id: string }>(
+				`SELECT id FROM open_index.entries WHERE entry->>'url' = $1 AND entry->>'merged_into' IS NULL
+			 UNION ALL SELECT id FROM open_index.records WHERE lower(url) = lower($1) AND url = $1
 			 LIMIT 1`,
-			[canonical])).rows[0]?.id;
+				[canonical],
+			)
+		).rows[0]?.id;
 	}
-	return (await db.query<{ id: string }>(
-		`SELECT id FROM open_index.entries WHERE id = $1
-		 UNION ALL (SELECT id FROM open_index.records WHERE id = $1 OR lower(url) = lower($2) OR lower(record->>'repo') = lower($2) LIMIT 1)
+	// Try exact identifiers before URL and repository aliases. A miss should
+	// cost an index lookup per key, including for a new agent submission.
+	return (
+		await db.query<{ id: string }>(
+			`SELECT id FROM open_index.entries WHERE id = $1
+		 UNION ALL SELECT id FROM open_index.records WHERE id = $1
+		 UNION ALL SELECT id FROM open_index.records WHERE lower(url) = lower($2)
+		 UNION ALL SELECT id FROM open_index.record_resources WHERE lower(repo) = lower($2)
 		 LIMIT 1`,
-		[id, url])).rows[0]?.id;
+			[id, url],
+		)
+	).rows[0]?.id;
 }
 
 async function idTaken(db: Db, id: string) {

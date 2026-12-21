@@ -1,4 +1,4 @@
-"""arXiv candidate discovery (INSPIRE-HEP, OpenAlex, arXiv comments, local abstracts) and paper inspection."""
+"""arXiv candidate discovery (INSPIRE-HEP, arXiv comments, local abstracts/cohorts) and paper inspection."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import gzip
 import hashlib
 import io
 import json
-import os
 import re
 import tarfile
 import time
@@ -18,12 +17,12 @@ import citation_common as CC
 import sources as S
 import store
 
-from .cache import INSPIRE_LIT, ai_cache, arxiv_cit_cache, effective_disclosure, today as today_iso
+from .cache import INSPIRE_LIT, ai_cache, arxiv_cit_cache, cache_root, effective_disclosure, today as today_iso
 from .catalog import NEGATION_SENTENCE_RE
-from .extract import extract_disclosure_from_sections, html_to_sections, tex_to_sections
+from .extract import extract_disclosure_from_sections, extract_pdf_ack, html_to_sections, tex_to_sections
 from .registries import ML_DOMAINS
 
-PARSER_VERSION = 4
+PARSER_VERSION = 5
 
 
 def _ack_spellings(template: str, terms: Iterable[str]) -> list[str]:
@@ -90,49 +89,15 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = tuple([
     'ft "cursor" and ft "code"',
 ])
 
-OPENALEX_ACK_QUERIES: tuple[str, ...] = (
-    '(("use of ai" OR "ai disclosure" OR "ai statement" OR "ai assistance") AND ("claude" OR "gpt" OR "chatgpt" OR "gemini"))',
-    '(("use of generative ai" OR "declaration of generative ai") AND ("writing" OR "manuscript" OR "paper" OR "proof"))',
-    '("generative ai" AND "writing process")',
-    '("ai-assisted" AND ("proof" OR "manuscript" OR "writing" OR "lean"))',
-    '(("acknowledgements" OR "acknowledgments") AND "chatgpt")',
-    '(("acknowledgements" OR "acknowledgments") AND "claude")',
-    '(("acknowledgements" OR "acknowledgments") AND "gemini")',
-    '(("acknowledgements" OR "acknowledgments") AND "gpt-5")',
-    '(("acknowledgements" OR "acknowledgments") AND "gpt-4")',
-    '(("acknowledgements" OR "acknowledgments") AND "gpt-4o")',
-    '(("acknowledgements" OR "acknowledgments") AND "codex")',
-    '(("acknowledgements" OR "acknowledgments") AND "deepseek")',
-    '(("acknowledgements" OR "acknowledgments") AND "grok")',
-    '(("acknowledgements" OR "acknowledgments") AND "qwen")',
-    '(("acknowledgements" OR "acknowledgments") AND "kimi")',
-    '(("acknowledgements" OR "acknowledgments") AND "copilot")',
-    '(("acknowledgements" OR "acknowledgments") AND "cursor")',
-    '(("acknowledgements" OR "acknowledgments") AND "openai")',
-    '(("acknowledgements" OR "acknowledgments") AND "anthropic")',
-    '(("acknowledgements" OR "acknowledgments") AND "generative ai")',
-    '(("acknowledgements" OR "acknowledgments") AND "ai tools")',
-    '(("acknowledgements" OR "acknowledgments") AND "large language model")',
-    '("claude opus" OR "claude fable" OR "claude mythos" OR "claude sonnet" OR "claude code")',
-    '("claude 3.5" OR "claude 3.7" OR "claude 4" OR "claude 4.5" OR "claude 4.6")',
-    '("gpt-6" OR "gpt-5.5" OR "gpt-5.6")',
-    '("gpt-5.1" OR "gpt-5.2" OR "gpt-5.3" OR "gpt-5.4")',
-    '("o3-pro" OR "o3-mini" OR "o4-mini" OR "o1-pro")',
-    '("o3" AND "openai" AND ("acknowledgements" OR "acknowledgments" OR "proof"))',
-    '("gemini 4" OR "gemini 3" OR "gemini 2.5" OR "gemini deep think")',
-    '("alphaproof" OR "alphaevolve" OR "axiomprover" OR "texra")',
-    '("aristotle" AND ("lean" OR "harmonic"))',
-    '("deepseek-r1" OR "deepseek-v3" OR "grok 3" OR "grok 4" OR "qwen 3" OR "kimi k2")',
-)
-
 ARXIV_COMMENT_POSITIVE_QUERIES: tuple[str, ...] = (
-    'co:ChatGPT', 'co:Claude', 'co:Gemini', 'co:GPT-4', 'co:GPT-5', 'co:GPT-6',
-    'co:AI-assisted', 'co:"generative AI"', 'co:"AI assistance"', 'co:"AI disclosure"',
-    'co:"large language model"', 'co:DeepSeek', 'co:Codex', 'co:Aristotle', 'co:Copilot', 'co:Antigravity',
+    '(co:Claude OR co:ChatGPT OR co:Gemini OR co:Codex)',
+    '(co:GPT-4 OR co:GPT-5 OR co:GPT-6 OR co:DeepSeek OR co:Aristotle OR co:Copilot OR co:Antigravity OR co:TeXRA)',
+    '(co:AI-assisted OR co:"generative AI" OR co:"AI assistance" OR co:"AI disclosure" OR co:"large language model")',
+    '(co:Claude OR co:ChatGPT OR co:Gemini OR co:GPT OR co:AI OR co:LLM OR co:Codex OR co:Aristotle OR co:TeXRA) AND cat:math.*',
 )
 
 ARXIV_COMMENT_NO_AI_QUERIES: tuple[str, ...] = (
-    'co:"no generative AI"', 'co:"no AI tools"', 'co:"no AI"', 'co:"without AI"', 'co:"without the use of AI"',
+    '(co:"no generative AI" OR co:"no AI tools" OR co:"no AI" OR co:"without AI" OR co:"without the use of AI")',
 )
 
 INSPIRE_NO_AI_QUERIES: tuple[str, ...] = (
@@ -149,15 +114,6 @@ INSPIRE_NO_AI_QUERIES: tuple[str, ...] = (
     'ft "ai was not used"',
     'ft "generative ai was not used"',
     'ft "use of ai" and ft "none"',
-)
-
-OPENALEX_NO_AI_QUERIES: tuple[str, ...] = (
-    '"no generative ai" "used"',
-    '"no ai tools" "used"',
-    '"without the use of ai" "paper"',
-    '"did not use generative ai"',
-    '"no large language models were used"',
-    '"generative ai was not used"',
 )
 
 LOCAL_ARXIV_ABSTRACT_RE = (
@@ -226,10 +182,37 @@ def discover_inspire_arxiv_candidates(
 ) -> dict[str, set[str]]:
     queries = _select_queries(mode, INSPIRE_ACK_QUERIES, INSPIRE_NO_AI_QUERIES)
     found: dict[str, set[str]] = {}
-    for w_start, w_end in date_windows(since, until, chunk_days=62):
+    cap = max(1, max_pages) * 100
+
+    def _query_window(qterm: str, w_start: str, w_end: str) -> None:
         date_clause = f"de >= {w_start} and de < {w_end}"
-        for qterm in queries:
-            for page in range(1, max_pages + 1):
+        first_params = urllib.parse.urlencode({
+            "q": f"({qterm}) and {date_clause}",
+            "size": 100,
+            "page": 1,
+            "fields": "arxiv_eprints",
+        })
+        first_data = CC.cached_json(
+            f"{INSPIRE_LIT}?{first_params}",
+            "inspire-ack",
+            timeout=20,
+            refresh=refresh,
+            cache_root=ai_cache(),
+            user_agent=S.USER_AGENT,
+        )
+        total_hits = int(((first_data or {}).get("hits") or {}).get("total") or 0)
+        d_start = dt.date.fromisoformat(w_start)
+        d_end = dt.date.fromisoformat(w_end)
+        if total_hits > cap and (d_end - d_start).days > 1:
+            mid = (d_start + dt.timedelta(days=(d_end - d_start).days // 2)).isoformat()
+            _query_window(qterm, w_start, mid)
+            _query_window(qterm, mid, w_end)
+            return
+
+        for page in range(1, max_pages + 1):
+            if page == 1:
+                data = first_data
+            else:
                 params = urllib.parse.urlencode({
                     "q": f"({qterm}) and {date_clause}",
                     "size": 100,
@@ -244,57 +227,20 @@ def discover_inspire_arxiv_candidates(
                     cache_root=ai_cache(),
                     user_agent=S.USER_AGENT,
                 )
-                hits = ((data or {}).get("hits") or {}).get("hits") or []
-                for h in hits:
-                    eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
-                    if eprints and eprints[0].get("value"):
-                        aid = strip_ver(str(eprints[0]["value"]))
-                        if aid in indexed_arxiv_ids:
-                            found.setdefault(aid, set()).add("inspire_ft")
-                if len(hits) < 100:
-                    break
-                time.sleep(0.12)
-    return found
+            hits = ((data or {}).get("hits") or {}).get("hits") or []
+            for h in hits:
+                eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
+                if eprints and eprints[0].get("value"):
+                    aid = strip_ver(str(eprints[0]["value"]))
+                    if aid in indexed_arxiv_ids:
+                        found.setdefault(aid, set()).add("inspire_ft")
+            if len(hits) < 100:
+                break
+            time.sleep(0.12)
 
-
-def discover_openalex_arxiv_candidates(
-    indexed_arxiv_ids: set[str],
-    *,
-    since: str = "2026-01-01",
-    until: str = "",
-    max_pages: int = 5,
-    refresh: bool = False,
-    mode: str = "all",
-) -> dict[str, set[str]]:
-    if not os.environ.get("OPENALEX_API_KEY", "").strip():
-        print("  OpenAlex skipped (OPENALEX_API_KEY not set)", flush=True)
-        return {}
-    queries = _select_queries(mode, OPENALEX_ACK_QUERIES, OPENALEX_NO_AI_QUERIES)
-    found: dict[str, set[str]] = {}
     for w_start, w_end in date_windows(since, until, chunk_days=62):
-        w_end_inc = (dt.date.fromisoformat(w_end) - dt.timedelta(days=1)).isoformat()
         for qterm in queries:
-            cursor = "*"
-            for _ in range(max_pages):
-                url = CC.openalex_works_url({
-                    "filter": f"fulltext.search:{qterm},locations.source.id:{CC.OPENALEX_ARXIV_SOURCE},from_publication_date:{w_start},to_publication_date:{w_end_inc}",
-                    "select": "id,doi,locations",
-                    "per-page": 200,
-                    "cursor": cursor,
-                })
-                data = CC.cached_json(url, "openalex-ack", timeout=20, refresh=refresh, cache_root=ai_cache(), user_agent=S.USER_AGENT)
-                if not isinstance(data, dict):
-                    break
-                results = data.get("results") or []
-                for w in results:
-                    aid = CC.openalex_arxiv_id(w)
-                    if aid and aid in indexed_arxiv_ids:
-                        found.setdefault(aid, set()).add("openalex_ft")
-                next_cursor = (data.get("meta") or {}).get("next_cursor")
-                if not next_cursor or len(results) < 200:
-                    break
-                cursor = next_cursor
-                time.sleep(0.12)
+            _query_window(qterm, w_start, w_end)
     return found
 
 
@@ -308,7 +254,7 @@ def discover_arxiv_comment_candidates(
     mode: str = "all",
     comments_out: dict[str, str] | None = None,
 ) -> dict[str, set[str]]:
-    """Queries arXiv metadata Comments (co:) across all subjects (including pure math.* and cs.*), date-windowed."""
+    """Queries arXiv metadata Comments (co:) across all subjects (including pure math.*), date-windowed."""
     queries = _select_queries(mode, ARXIV_COMMENT_POSITIVE_QUERIES, ARXIV_COMMENT_NO_AI_QUERIES)
     windows = date_windows(since, until, chunk_days=124) if since else [("", "")]
     found: dict[str, set[str]] = {}
@@ -326,7 +272,17 @@ def discover_arxiv_comment_candidates(
                 "sortBy": "submittedDate",
                 "sortOrder": "descending",
             })
-            xml = CC.cached_text(url, "arxiv-comments", timeout=35, refresh=refresh, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+            raw_xml = CC.cached_bytes(
+                url,
+                "arxiv-comments",
+                timeout=25,
+                retries=2,
+                refresh=refresh,
+                cache_root=ai_cache(),
+                user_agent=S.USER_AGENT,
+                delay=2.0,
+            )
+            xml = raw_xml.decode("utf-8", "replace") if raw_xml else None
             if not xml:
                 continue
             for entry_m in re.finditer(r"<entry>(.*?)</entry>", xml, re.S):
@@ -344,8 +300,74 @@ def discover_arxiv_comment_candidates(
                         cmt_txt = S.clean(cmt_m.group(1))
                         if cmt_txt:
                             comments_out[aid] = cmt_txt
-            time.sleep(0.35)
     return found
+
+
+def discover_cohort_arxiv_candidates(
+    cohort: str,
+    *,
+    since: str = "2026-01-01",
+    until: str = "",
+    division: str = "",
+    skip_existing: bool = True,
+) -> dict[str, set[str]]:
+    """Selects high-signal arXiv cohorts (formalized, discussed, or repeat AI-declaring authors)."""
+    c = store.conn()
+    has_discl = store.has_column(c, "records", "ai_disclosure")
+    params: list[Any] = [since]
+    extra_clauses: list[str] = ["(published IS NULL OR published >= %s::date)"]
+    if until:
+        extra_clauses.append("(published IS NULL OR published < %s::date)")
+        params.append(until)
+    if division:
+        extra_clauses.append("division = %s")
+        params.append(division)
+    if skip_existing and has_discl:
+        extra_clauses.append("ai_disclosure = ''")
+    where = " AND ".join(extra_clauses)
+
+    if cohort == "formalized":
+        rows = c.execute(
+            f"SELECT id FROM open_index.records WHERE source = 'arxiv' AND NOT gone AND NOT withdrawn AND formalized AND {where}",
+            params,
+        ).fetchall()
+        return {rid.split("/", 1)[1]: {"cohort_formalized"} for (rid,) in rows if "/" in rid}
+
+    if cohort == "discussed":
+        rows = c.execute(
+            f"SELECT id FROM open_index.records WHERE source = 'arxiv' AND NOT gone AND NOT withdrawn AND discussed > 0 AND {where}",
+            params,
+        ).fetchall()
+        return {rid.split("/", 1)[1]: {"cohort_discussed"} for (rid,) in rows if "/" in rid}
+
+    if cohort == "ai-authors":
+        generic = {"openai", "anthropic", "google", "google deepmind", "deepmind", "unknown", "anonymous"}
+        decl_cond = "(ai_disclosure = 'declared' OR cardinality(ai_providers) > 0)" if has_discl else "cardinality(ai_providers) > 0"
+        counts: dict[str, int] = {}
+        for (authors,) in c.execute(
+            f"SELECT record->'authors' FROM open_index.records WHERE NOT gone AND {decl_cond}"
+        ).fetchall():
+            if not isinstance(authors, list):
+                continue
+            for a in authors:
+                na = str(a or "").strip().lower()
+                if len(na) >= 6 and na not in generic:
+                    counts[na] = counts.get(na, 0) + 1
+        repeat_authors = {a for a, n in counts.items() if n >= 2}
+        if not repeat_authors:
+            return {}
+        out: dict[str, set[str]] = {}
+        for rid, authors in c.execute(
+            f"SELECT id, record->'authors' FROM open_index.records WHERE source = 'arxiv' AND NOT gone AND NOT withdrawn AND {where}",
+            params,
+        ).fetchall():
+            if "/" not in rid or not isinstance(authors, list):
+                continue
+            if any(str(a or "").strip().lower() in repeat_authors for a in authors):
+                out[rid.split("/", 1)[1]] = {"cohort_ai_authors"}
+        return out
+
+    return {}
 
 
 def discover_local_arxiv_candidates(since: str = "2026-01-01", until: str = "") -> dict[str, set[str]]:
@@ -383,7 +405,7 @@ def fetch_arxiv_html(arxiv_id: str, *, refresh: bool = False, offline: bool = Fa
     return None, url
 
 
-def fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = False) -> tuple[str | None, str]:
+def fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = False) -> tuple[str | None, str, bytes | None]:
     url = f"https://arxiv.org/e-print/{arxiv_id}"
     hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
     raw: bytes | None = None
@@ -395,8 +417,10 @@ def fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = Fal
                 break
     if raw is None and not offline:
         raw = CC.cached_bytes(url, "src", timeout=25, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=S.USER_AGENT)
-    if not raw or raw.lstrip()[:5] == b"%PDF-":
-        return None, url
+    if not raw:
+        return None, url, None
+    if raw.lstrip()[:5] == b"%PDF-":
+        return None, url, raw
 
     tex_parts: list[str] = []
     try:
@@ -416,7 +440,23 @@ def fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = Fal
             if b"\\begin" in raw or b"\\section" in raw:
                 tex_parts.append(raw.decode("utf-8", "replace"))
 
-    return ("\n\n".join(tex_parts) if tex_parts else None), url
+    return ("\n\n".join(tex_parts) if tex_parts else None), url, None
+
+
+def fetch_arxiv_pdf(arxiv_id: str, *, refresh: bool = False, offline: bool = False) -> tuple[bytes | None, str]:
+    url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
+    hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
+    for path in (ai_cache() / "pdf" / hkey, cache_root() / "pdf" / hkey):
+        if (offline or not refresh) and path.exists():
+            raw = path.read_bytes()
+            if raw != b"__404__" and raw.lstrip()[:5] == b"%PDF-":
+                return raw, url
+    if offline:
+        return None, url
+    raw = CC.cached_bytes(url, "pdf", timeout=30, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+    if raw and raw.lstrip()[:5] == b"%PDF-":
+        return raw, url
+    return None, url
 
 
 def build_arxiv_result(hit: dict[str, Any], *, source_kind: str, url: str, today: str) -> dict[str, Any]:
@@ -504,11 +544,21 @@ def inspect_arxiv_paper(
             result = build_arxiv_result(hit, source_kind="arxiv_html", url=html_url, today=today)
 
     if result is None and not page_html:
-        tex, _ = fetch_arxiv_tex(arxiv_id, refresh=refresh, offline=offline)
+        tex, _, pdf_from_eprint = fetch_arxiv_tex(arxiv_id, refresh=refresh, offline=offline)
         if tex:
             hit = extract_disclosure_from_sections(tex_to_sections(tex), is_ml_paper=is_ml, allow_body_fallback=True)
             if hit:
                 result = build_arxiv_result(hit, source_kind="arxiv_tex", url=f"https://arxiv.org/abs/{arxiv_id}", today=today)
+        elif pdf_from_eprint:
+            pdf_hit = extract_pdf_ack(pdf_from_eprint, is_ml_paper=is_ml)
+            if pdf_hit:
+                result = build_arxiv_result(pdf_hit, source_kind="arxiv_pdf", url=f"https://arxiv.org/pdf/{arxiv_id}.pdf", today=today)
+        else:
+            pdf_bytes, pdf_url = fetch_arxiv_pdf(arxiv_id, refresh=refresh, offline=offline)
+            if pdf_bytes:
+                pdf_hit = extract_pdf_ack(pdf_bytes, is_ml_paper=is_ml)
+                if pdf_hit:
+                    result = build_arxiv_result(pdf_hit, source_kind="arxiv_pdf", url=pdf_url, today=today)
 
     if not offline or page_html or result is not None:
         try:

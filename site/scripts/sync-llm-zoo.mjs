@@ -248,6 +248,22 @@ function generateAliases(provider, id, label, shortLabel, cfg) {
 				add('chatgpt 6.2');
 				add('chatgpt-6.2');
 			}
+			if (ver === '6.1' && code === 'sol') {
+				add('gpt-6.1');
+				add('gpt 6.1');
+				add('chatgpt 6.1');
+				add('chatgpt-6.1');
+			}
+			if (ver === '5.6' && code === 'sol') {
+				add('gpt-5.6');
+				add('gpt 5.6');
+				add('gpt-5.6 pro');
+				add('gpt 5.6 pro');
+				add('chatgpt 5.6');
+				add('chatgpt-5.6');
+				add('chatgpt 5.6 pro');
+				add('chatgpt-5.6 pro');
+			}
 		}
 		const mPlain = id.match(/^gpt-(\d+(?:\.\d+)?)(-pro)?$/);
 		if (mPlain) {

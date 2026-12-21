@@ -96,8 +96,8 @@ python3 indexer/repo_citations.py consolidate [--dry-run]                 # cons
 python3 indexer/repo_citations.py sync-stars [--dry-run]                  # batch-sync GitHub star counts via GraphQL (github, standalone lean, app, single-repo palomar)
 python3 indexer/repo_citations.py suggest-repos [--min-cites 5]           # list top unresolved cited GitHub repos in record_references
 python3 indexer/repo_citations.py zenodo-citers [--ids arxiv/2611.11049] [--dry-run]  # Zenodo citers of the formalization and gap class
-python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--skip-checked] [--days 14] [--fetch-readmes] [--dry-run]  # 3-state AI disclosures across non-arXiv registries
-python3 indexer/ai_acknowledgements.py crawl-arxiv [--since 2026-01-01] [--until 2026-08-01] [--mode all|positive|no-ai] [--skip-existing]  # date-windowed INSPIRE/OpenAlex/arXiv-comment AI disclosures
+python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--skip-checked] [--days 14] [--fetch-readmes] [--workers 6] [--dry-run]  # 3-state AI disclosures across non-arXiv registries
+python3 indexer/ai_acknowledgements.py crawl-arxiv [--since 2026-01-01] [--until 2026-08-01] [--mode all|positive|no-ai] [--cohort formalized|discussed|ai-authors] [--division math] [--skip-existing]  # bisected INSPIRE/arXiv-comment/PDF or cohort AI disclosures
 python3 indexer/ai_acknowledgements.py resync-cached [--workers 8] [--refresh]  # re-parse cached arXiv full text into 3-state AI disclosures
 python3 indexer/ai_acknowledgements.py stats                              # AI disclosure coverage, providers, and model versions
 X_BEARER_TOKEN=... python3 indexer/x_candidates.py [--days 4]            # query X API v2 (stdout only)
@@ -127,8 +127,8 @@ Public submissions, forum posts, record reviews, and public vote notes pass thro
 
 | Workflow / config | Purpose |
 | --- | --- |
-| `.github/workflows/daily.yml` | Daily harvest, label, refresh, link recheck, build, Postgres load, citation sync, and 14-day AI disclosure crawl (05:30 UTC) |
-| `.github/workflows/ai-disclosures-backfill.yml` | Manual `workflow_dispatch` historical AI disclosure backfill using OpenAlex (`OPENALEX_API_KEY`), INSPIRE-HEP, arXiv comments, and non-arXiv registries |
+| `.github/workflows/daily.yml` | Daily harvest, label, refresh, link recheck, build, Postgres load, citation/formalization sync, and rollups (05:30 UTC) |
+| `.github/workflows/ai-disclosures.yml` | Daily (08:15 UTC) and manual key-free AI disclosure crawl: non-arXiv registries, bisected INSPIRE-HEP, arXiv comments (`cat:math.*`), PDF fallback, and pure-math cohorts |
 | `.github/workflows/responses.yml` | Daily `indexer/candidates.py` run (04:17 UTC, 4-day window) committing deduplicated reports to `reports/responses/` |
 | `.github/workflows/test.yml` | CI test suite: builds sample index on PGlite, runs Python and site tests, and runs `tsc --noEmit` |
 | `.github/workflows/release-cli.yml` | Publishes `cli/` to npm as `delphi-science` on `cli-v*` tags via OIDC trusted publishing ([cli/PUBLISHING.md](../cli/PUBLISHING.md)) |

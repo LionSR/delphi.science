@@ -22,13 +22,12 @@ _CACHE_OVERRIDE: Path | None = (
 
 
 def cache_root() -> Path:
-    """Returns active cache root, honoring CLI overrides and test monkeypatches on `ai_acknowledgements`."""
+    """Returns active cache root, honoring CLI overrides and test monkeypatches on either `ai_acknowledgements` or `ai_ack.cache`."""
     facade = sys.modules.get("ai_acknowledgements")
     if facade is not None and hasattr(facade, "_CACHE_OVERRIDE"):
         override = getattr(facade, "_CACHE_OVERRIDE")
         if override is not None:
             return override
-        return CC.CACHE
     return _CACHE_OVERRIDE if _CACHE_OVERRIDE is not None else CC.CACHE
 
 

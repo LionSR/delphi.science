@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
 from typing import Any, Callable
 
@@ -59,19 +60,19 @@ WHOLE_WORK_NEGATION_SCOPE_RE = re.compile(
 GENERIC_AI_TERM_RE = re.compile(
     r"\b(?:generative[- ]ai(?:\s+tools?)?|ai[- ]based\s+tools?|ai\s+(?:tools?|models?|assistants?|systems?|assistance|help|technologies?)|"
     r"artificial\s+intelligence(?:\s+(?:tools?|models?|assistants?|systems?|assistance|technologies?))?|"
-    r"llms?|large\s+language\s+models?|ai[- ]assisted|llm[- ]assisted|ai|a\.i\.)\b",
+    r"llms?|large[- ]language[- ]models?|ai[- ]assisted|llm[- ]assisted|ai|a\.i\.)\b",
     re.I,
 )
 GENERIC_AI_USAGE_RE = re.compile(
-    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:used|use|utilized|utilize|employed|employ|leveraged|consulted|relied\s+on|asked|guided|directed|prompted)\b|"
+    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:used|use|utilized|utilize|employed|employ|leveraged|consulted|relied\s+on|made\s+use\s+of|asked|guided|directed|prompted)\b|"
     r"acknowledg(?:e|es|ed|ing)\s+(?:the\s+)?(?:exploratory\s+)?use\s+of\b|"
-    r"(?:assisted|helped|aided|prepared|drafted|written|edited|proofread|polished|translated|typeset|coded|implemented|checked|verified|formalized)\s+(?:in\s+part\s+)?(?:by|with|using|via)\b|"
-    r"(?:was|were|has\s+been|have\s+been)\s+(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily|extensively|widely|partially|occasionally)\s+)?(?:to|for|in|during|throughout)\b|"
-    r"(?:interactions?\s+(?:between\s+[^.;]{0,50}\s+and|with)\s+(?:a\s+|an\s+|the\s+)?(?:large\s+language\s+models?|llms?|ai))\b|"
+    r"(?:assisted|helped|aided|prepared|drafted|written|edited|proofread|polished|translated|typeset|coded|implemented|checked|verified|formalized|guided)\s+(?:in\s+part\s+)?(?:by|with|using|via)\b|"
+    r"(?:was|were|has\s+been|have\s+been|have\s+only\s+be(?:en)?)\s+(?:(?:solely|only|exclusively|primarily|extensively|widely|partially|occasionally)\s+)?(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily|extensively|widely|partially|occasionally)\s+)?(?:to|for|in|during|throughout|as\s+(?:a\s+|an\s+)?(?:research|writing|coding|editorial|proof)\s+assistants?)\b|"
+    r"(?:interactions?\s+(?:between\s+[^.;]{0,50}\s+and|with)\s+(?:a\s+|an\s+|the\s+)?(?:large[- ]language[- ]models?|llms?|ai))\b|"
     r"with\s+the\s+(?:help|assistance|aid)\s+of\b|"
     r"(?:ai|llm)\s+assistance\s+(?:was|has\s+been)\s+used\b|"
     r"(?:all\s+)?(?:ai|llm)[- ]assisted\s+(?:code|text|content|writing|editing|language|proofs?|analyses|drafts?)\b|"
-    r"(?:(?:solely|only|exclusively)\s+)?for\s+(?:proofreading|copy-?editing|language\s+(?:editing|polishing|refinement)|polishing|drafting|coding|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition|translation\s+assistance|formatting\s+assistance|structuring\s+the\s+manuscript))\b",
+    r"(?:(?:solely|only|exclusively)\s+)?for\s+(?:proofreading|copy-?editing|language\s+(?:editing|polishing|refinement|revision)|polishing|drafting|coding|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition|translation\s+assistance|formatting\s+assistance|structuring\s+the\s+manuscript))\b",
     re.I,
 )
 BODY_GENERIC_SELF_DISCLOSURE_RE = re.compile(
@@ -94,16 +95,17 @@ SKIP_TIER3_HEADING_RE = re.compile(
     re.I,
 )
 USAGE_PHRASE_RE = re.compile(
-    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:(?:would\s+like\s+to|wish(?:es)?\s+to|gratefully)\s+)?(?:used|utilized|employed|leveraged|consulted|relied\s+on|worked\s+with|collaborated\s+with|deployed|thank|thanks|acknowledge(?:s|d)?|are\s+grateful\s+to)\b|"
+    r"\b(?:(?:we|i|the\s+authors?(?:\(s\))?)\s+(?:(?:would\s+like\s+to|wish(?:es)?\s+to|gratefully)\s+)?(?:used|utilized|employed|leveraged|consulted|relied\s+on|made\s+use\s+of|worked\s+with|collaborated\s+with|deployed|thank|thanks|acknowledge(?:s|d)?|are\s+grateful\s+to)\b|"
     r"acknowledg(?:e|es|ed|ing)\s+(?:the\s+)?(?:exploratory\s+)?use\s+of\b|"
-    r"(?:has\s+been|have\s+been|was|were)\s+(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily)\s+)?(?:to|for|in|during|throughout)\b|"
-    r"(?:assisted|helped|aided|supported|prepared|drafted|written|authored|generated|produced|created|built|developed|constructed|synthesized|proved|proven|solved|verified|checked|formalized|edited|proofread|polished|translated|typeset|coded|implemented|discovered|found|curated|directed|conducted|performed|carried\s+out|powered)\s+(?:in\s+part\s+)?(?:by|with|using|via|through|upon)\b|"
+    r"(?:has\s+been|have\s+been|was|were)\s+(?:used|utilized|employed)\s+(?:(?:solely|only|exclusively|primarily)\s+)?(?:to|for|in|during|throughout|as\s+(?:a\s+|an\s+)?(?:research|writing|coding|editorial|proof)\s+assistants?)\b|"
+    r"(?:assisted|helped|aided|supported|prepared|drafted|written|authored|generated|produced|created|built|developed|constructed|synthesized|proved|proven|solved|verified|checked|formalized|edited|proofread|polished|translated|typeset|coded|implemented|discovered|found|curated|directed|conducted|performed|carried\s+out|powered)\s+(?:in\s+part\s+)?(?:by|with|using|via|through|upon|in\s+(?:the\s+)?(?:preparation|writing|drafting|proving|proof|development|editing|formalization))\b|"
+    r"(?:useful\s+)?(?:conversations?|dialogues?)\s+with\b|"
     r"(?:papers?|proofs?|disproofs?|results?|manuscripts?|work|formalizations?|solutions?|responses?|excerpts?)\s+(?:by|from|attributed\s+to)\b|"
     r"attributed\s+to\b|"
     r"(?:assistance|help|aid|support|contribution|input|suggestions?|feedback|collaboration)\s+(?:from|of|by)\b|"
-    r"(?:use|usage|utilization|employment|role)\s+of\s+(?:generative[- ])?(?:ai|llms?|large\s+language\s+models?|chatgpt|gpt|claude|gemini|codex|deepseek|grok|kimi|qwen|glm|minimax|copilot)|"
+    r"(?:use|usage|utilization|employment|role)\s+of\s+(?:generative[- ])?(?:ai|llms?|large[- ]language[- ]models?|chatgpt|gpt|claude|gemini|codex|deepseek|grok|kimi|qwen|glm|minimax|copilot)|"
     r"ai[- ]assisted|ai[- ]generated|with\s+the\s+(?:help|assistance|aid)\s+of|in\s+preparing\s+this\s+(?:paper|manuscript|work|article|note|proof)|"
-    r"for\s+(?:proofreading|copy-?editing|language\s+(?:editing|polishing|refinement)|polishing|drafting|coding|code\s+generation|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition|editing\s+this\s+paper))\b",
+    r"for\s+(?:proofreading|copy-?editing|language\s+(?:editing|polishing|refinement|revision)|polishing|drafting|coding|code\s+generation|formaliz\w*|checking\s+proofs|literature\s+search|brainstorming|exposition|editing\s+this\s+paper|symbolic\s+analysis))\b",
     re.I,
 )
 FUNDING_ONLY_RE = re.compile(
@@ -112,12 +114,12 @@ FUNDING_ONLY_RE = re.compile(
     re.I,
 )
 AI_HEADING_RE = re.compile(
-    r"^(?:(?:appendix\s+)?[IVX\dA-Z.]+[:.\s]+)?(?:(?:acknowledg(?:e)?ments?|author\s+contributions?)\s*(?:[:—–-]|and)\s*)?(?:on\s+the\s+)?(?:"
+    r"^(?:(?:appendix\s+)?[IVX\dA-Z.]+[:.\s]+)?(?:(?:acknowledg(?:e)?ments?|author\s+contributions?)\s*(?:[:—–-]|and|of)\s*)?(?:on\s+the\s+)?(?:"
     r"(?:declaration\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|statement\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|disclosure\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|note\s+on\s+(?:the\s+)?(?:use\s+of\s+)?|use\s+of\s+|role\s+of\s+)?"
-    r"(?:generative[- ])?(?:ai|a\.i\.|artificial\s+intelligence|llms?|large\s+language\s+models?|ai[- ]assisted)(?:\s*\((?:ai|llms?|generative[- ]ai)\))?"
-    r"(?:[- ](?:and\s+(?:llm|ai[- ]assisted)\s+)?(?:usage|use|assistance|disclosure|statement|declaration|disclaimer|methodology|preparation|tools?|models?|technologies?|contributions?|compliant\s+acknowledg(?:e)?ments?|acknowledg(?:e)?ments?|attribution|policy|provenance|note)){0,3}"
+    r"(?:generative[- ])?(?:ai|a\.i\.|artificial\s+intelligence|llms?|large[- ]language[- ]models?|ai[- ]assisted|ai[- ]generated)(?:\s*\((?:ai|llms?|generative[- ]ai)\))?"
+    r"(?:[- ](?:and\s+(?:llm|ai[- ]assisted)\s+)?(?:usage|use|assistance|disclosure|statement|declaration|disclaimer|methodology|preparation|content|tools?|models?|technologies?|contributions?|compliant\s+acknowledg(?:e)?ments?|acknowledg(?:e)?ments?|attribution|policy|provenance|note)){0,3}"
     r"(?:\s+(?:in|for)\s+(?:this\s+(?:work|paper|manuscript)|the\s+(?:writing|manuscript(?:\s+preparation)?|research)\s+process|scientific\s+writing))?|"
-    r"(?:ai|tool)\s+and\s+(?:tool|software|computational(?:\s+resource)?)\s+disclosure"
+    r"(?:ai|tool)\s+(?:and\s+(?:tool|software|computational(?:\s+resource)?)\s+)?disclosure(?:\s*(?:&|and)\s*code\s+availability)?"
     r")[:.\s—–-]*$",
     re.I,
 )
@@ -191,6 +193,33 @@ def strip_html_bib(page_html: str) -> str:
     return s
 
 
+_SPAN_TOKEN_RE = re.compile(r"<span\b[^>]*>|</span>", re.I)
+_LTX_P_OPEN_RE = re.compile(r'<span\b[^>]*class="[^"]*\bltx_p\b[^"]*"[^>]*>', re.I)
+
+
+def _extract_ltx_p_blocks(html_text: str) -> list[str]:
+    """Extracts complete balanced inner HTML of LaTeXML <span class='ltx_p'> blocks (e.g. framed callout boxes)."""
+    out: list[str] = []
+    pos = 0
+    while m := _LTX_P_OPEN_RE.search(html_text, pos):
+        depth = 1
+        start = m.end()
+        end = -1
+        for tok in _SPAN_TOKEN_RE.finditer(html_text, start):
+            if tok.group(0).startswith("</"):
+                depth -= 1
+                if depth == 0:
+                    end = tok.start()
+                    pos = tok.end()
+                    break
+            else:
+                depth += 1
+        if end == -1:
+            break
+        out.append(html_text[start:end])
+    return out
+
+
 def html_to_sections(page_html: str) -> list[tuple[str, str]]:
     cleaned = strip_html_bib(page_html)
     sections: list[tuple[str, str]] = []
@@ -229,6 +258,10 @@ def html_to_sections(page_html: str) -> list[tuple[str, str]]:
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cleaned)
         body_html = cleaned[start:end]
         paras = [S.clean(p) for p in re.findall(r"<p\b[^>]*>(.*?)</p>", body_html, re.S | re.I)]
+        for blk in _extract_ltx_p_blocks(body_html):
+            txt = S.clean(blk)
+            if txt:
+                paras.append(txt)
         body = "\n\n".join(p for p in paras if p) if paras else S.clean(body_html)
         if body:
             sections.append((heading, body))
@@ -241,6 +274,16 @@ def html_to_sections(page_html: str) -> list[tuple[str, str]]:
         lead = S.clean(m.group(1)).rstrip(".:")
         if AI_HEADING_RE.match(lead) or ACK_HEADING_RE.match(lead):
             rest = S.clean(m.group(2))
+            if rest:
+                sections.append((lead, rest))
+
+    for blk in _extract_ltx_p_blocks(cleaned):
+        lm = re.match(r"\s*<(?:span|b|strong)\b[^>]*>(.*?)</(?:span|b|strong)>(.*)$", blk, re.S | re.I)
+        if not lm:
+            continue
+        lead = S.clean(lm.group(1)).rstrip(".:")
+        if AI_HEADING_RE.match(lead) or ACK_HEADING_RE.match(lead):
+            rest = S.clean(lm.group(2)).lstrip(":—–- ")
             if rest:
                 sections.append((lead, rest))
 
@@ -328,10 +371,11 @@ def markdown_to_sections(md: str) -> list[tuple[str, str]]:
     return sections
 
 
-def extract_pdf_ack(pdf_bytes: bytes) -> dict[str, Any] | None:
+def extract_pdf_ack(pdf_bytes: bytes, *, is_ml_paper: bool = False) -> dict[str, Any] | None:
     """Checks the title page and last 3 pages of a PDF for explicit AI acknowledgements."""
     try:
         from pypdf import PdfReader  # type: ignore[import-not-found]
+        logging.getLogger("pypdf").setLevel(logging.ERROR)
     except ImportError:
         return None
     try:
@@ -356,7 +400,7 @@ def extract_pdf_ack(pdf_bytes: bytes) -> dict[str, Any] | None:
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
         sections.append((m.group(1).strip(), text[start:end]))
     sections.append(("PDF", text))
-    return extract_disclosure_from_sections(sections, is_ml_paper=False, allow_body_fallback=True)
+    return extract_disclosure_from_sections(sections, is_ml_paper=is_ml_paper, allow_body_fallback=True)
 
 
 def _iter_tiered_sections(

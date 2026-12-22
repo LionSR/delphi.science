@@ -6,6 +6,7 @@ import { FILTER_GROUPS, filterOf } from '#lib/records/filters.ts';
 import { subjectPath, type SubjectNode } from '#lib/records/subjects.ts';
 import { source } from '#lib/view.ts';
 import { Icon, isIcon } from './glyph.tsx';
+import { SubjectTree } from './subject-tree.tsx';
 import { yearEnding } from './activity/months.ts';
 import { MonthBars } from './activity/month-bars.tsx';
 import type { ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
@@ -58,26 +59,6 @@ function SourceList({ rows, months, active }: { rows: SourceHistory[]; months: s
 	);
 }
 
-/** A subject and, when it has any, the subjects below it. The branch that holds the current subject starts open. */
-function Subject({ node, path, top }: { node: SubjectNode; path: SubjectNode[]; top?: boolean }) {
-	const link = (
-		<a href={`/?q=cat:${node.key}`} title={node.key} aria-current={path.at(-1) === node ? 'page' : undefined}>
-			{top && isIcon(node.key) && <Icon name={node.key} />}
-			{node.name}
-		</a>
-	);
-	const n = <span className="n">{fmt(node.n)}</span>;
-	if (!node.children.length) return <li className="subject">{link}{n}</li>;
-	return (
-		<li>
-			<details open={path.includes(node)}>
-				<summary className="subject">{link}{n}</summary>
-				<ul className="sidebar-list">{node.children.map((child) => <Subject key={child.key} node={child} path={path} />)}</ul>
-			</details>
-		</li>
-	);
-}
-
 export function HomeSidebarContent({
 	q,
 	subjects,
@@ -100,7 +81,7 @@ export function HomeSidebarContent({
 	savedQueryLines: string[];
 }) {
 	const active = q.trim().toLowerCase();
-	const path = active.startsWith('cat:') ? subjectPath(subjects, active.slice(4)) : [];
+	const activeCode = active.startsWith('cat:') ? active.slice(4) : '';
 	const months = yearEnding(until.slice(0, 7));
 	const primarySources = sources.filter((r) => PRIMARY_SOURCES.has(r.source));
 	const extraSources = sources.filter((r) => !PRIMARY_SOURCES.has(r.source));
@@ -118,17 +99,18 @@ export function HomeSidebarContent({
 
 	return (
 		<div className="sidebar-sections">
-			<section className="sidebar-section" aria-label="Subjects">
-				<h2 className="sidebar-heading">Subjects</h2>
-				<ul className="sidebar-list">
+			<SubjectTree
+				subjects={subjects}
+				activeCode={activeCode}
+				hrefFor={(key) => `/?q=cat:${key}`}
+				leading={
 					<li>
 						<a href="/" aria-current={!active ? 'page' : undefined}>
 							<span>All works</span>
 						</a>
 					</li>
-					{subjects.map((node) => <Subject key={node.key} node={node} path={path} top />)}
-				</ul>
-			</section>
+				}
+			/>
 
 			{FILTER_GROUPS.map((group) => (
 				<section className="sidebar-section" aria-label={group.title} key={group.title}>

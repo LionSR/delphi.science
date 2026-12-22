@@ -3,7 +3,7 @@ import { db } from '#lib/db.ts';
 import { recordPreview } from '#lib/og-data.ts';
 import { ogOptions } from '#lib/og-options.ts';
 import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgBrand, OgCard, OgPill, type PillTone } from '#lib/og.tsx';
-import { date, joinId, NAME, source, truncate } from '#lib/view.ts';
+import { date, joinId, NAME, plainText, source, truncate } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 export const alt = `Research work on ${NAME}`;
@@ -18,7 +18,7 @@ export default async function RecordOpenGraphImage({
 	const id = joinId(await params);
 	const record = await recordPreview(await db(), id).catch(() => null);
 
-	const title = record ? truncate(String(record.title ?? id), 145) : id;
+	const title = record ? truncate(plainText(record.title) || String(record.title ?? id), 145) : id;
 	const srcName = record ? source(record.source).name : NAME;
 	const authors = record?.authors ? truncate(record.authors.join(', ') + (record.remaining ? ` +${record.remaining} more` : ''), 110) : '';
 	const published = record?.published ? date(record.published) : '';

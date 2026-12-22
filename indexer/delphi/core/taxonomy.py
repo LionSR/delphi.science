@@ -100,6 +100,34 @@ FROM_NAME = {
     "computer science": "cs.CC", "algebraic geometry": "math.AG", "probability": "math.PR",
     "high-energy-theory": "hep-th", "quantum-information": "quant-ph", "condensed-matter-physics": "cond-mat",
     "condensed-matter physics": "cond-mat", "mechanistic-interpretability": "cs.LG", "scientific-publication": "cs.DL",
+    # Physics Commons fields
+    "high-energy physics": "hep-th", "gravitation": "gr-qc", "nuclear physics": "nucl-th", "cosmology": "astro-ph.CO",
+    "quantum information": "quant-ph", "optics & photonics": "physics.optics", "atomic & molecular": "physics.atom-ph",
+    "statistical physics": "cond-mat.stat-mech", "plasma physics": "physics.plasm-ph", "soft matter": "cond-mat.soft",
+    "materials": "cond-mat.mtrl-sci", "fluid dynamics": "physics.flu-dyn", "nonlinear dynamics": "nlin.CD",
+    "biophysics": "physics.bio-ph", "interdisciplinary": "physics",
+    # Open Quantum Problems & TNLean categories
+    "mathematical qm & spectral theory": "math-ph", "quantum many-body theory": "quant-ph",
+    "mathematical quantum field theory": "math-ph", "entanglement theory": "quant-ph",
+    "nonlocality & measurement geometry": "quant-ph", "quantum channels & shannon theory": "quant-ph",
+    "quantum algorithms & complexity": "quant-ph", "computability & undecidability": "cs.LO",
+    "open systems & quantum thermodynamics": "quant-ph", "quantum foundations & operational frameworks": "quant-ph",
+    "quantum many-body physics": "quant-ph",
+    # Physics Open Problems areas
+    "density functional theory": "cond-mat.str-el", "classical statistical mechanics": "cond-mat.stat-mech",
+    "nonequilibrium statistical mechanics": "cond-mat.stat-mech", "disordered statistical mechanics": "cond-mat.dis-nn",
+    "quantum gases": "cond-mat.quant-gas", "fractional quantum hall states": "cond-mat.str-el",
+    "fractional quantum hall effect": "cond-mat.str-el", "strongly correlated electrons": "cond-mat.str-el",
+    "quantum lattice systems": "cond-mat.str-el", "frustrated magnetism": "cond-mat.str-el",
+    "quantum magnetism": "cond-mat.str-el", "disordered systems": "cond-mat.dis-nn",
+    "disordered quantum systems": "cond-mat.dis-nn", "superconductivity": "cond-mat.supr-con",
+    "critical phenomena": "cond-mat.stat-mech", "classical fluids": "physics.flu-dyn",
+    "active matter": "cond-mat.soft", "stochastic thermodynamics": "cond-mat.stat-mech",
+    "quantum nonlocality": "quant-ph", "quantum information theory": "quant-ph",
+    "topological quantum matter": "cond-mat.str-el", "interacting electron systems": "cond-mat.str-el",
+    "interacting fermions": "cond-mat.str-el", "many-electron quantum mechanics": "math-ph",
+    "electron-phonon systems": "cond-mat.str-el", "kinetic theory and transport": "cond-mat.stat-mech",
+    "finite-dimensional harmonic analysis": "math.CA", "quantum lattice bosons": "cond-mat.quant-gas",
 }
 
 # Mathematics Subject Classification areas (two digits) that sources tag problems with, mapped to codes.

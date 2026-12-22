@@ -65,7 +65,7 @@ export function AcknowledgementFeed({
 							</p>
 							{item.ack.quote && (
 								<blockquote className="ai-ack-quote">
-									<p>“{item.ack.quote}”</p>
+									<p>“{tex(item.ack.quote)}”</p>
 								</blockquote>
 							)}
 						</li>

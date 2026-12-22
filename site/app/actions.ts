@@ -211,9 +211,11 @@ export async function denyApp(form: FormData) {
 }
 
 export async function dropKey(form: FormData) {
-	const who = await signedIn('/keys');
+	const rawBack = String(form.get('back') ?? '');
+	const back = rawBack.startsWith('/') && !rawBack.startsWith('//') ? rawBack : '/keys';
+	const who = await signedIn(back);
 	await revokeAgentKey(await db(), who.login, String(form.get('hash')));
-	redirect('/keys');
+	redirect(back);
 }
 
 /** The signed-in person's own public profile fields, from their profile page. */

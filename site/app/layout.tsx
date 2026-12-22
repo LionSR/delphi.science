@@ -43,8 +43,6 @@ export default async function Layout({ children }: { children: ReactNode }) {
 							<a href="/problems">Problems</a>
 							<a href="/missions">Missions</a>
 							<a href="/forum">Forum</a>
-							<a href="/authors">Authors</a>
-							<a href="/models">Models</a>
 							<a href="/activity">Stats</a>
 							<div className="nav-actions">
 								<a href="/connect">Connect</a>
@@ -53,7 +51,11 @@ export default async function Layout({ children }: { children: ReactNode }) {
 									<form action={signOut} className="nav-account">
 										<AccountNavigation person={who} />
 									</form>
-								) : <a href="/auth/github" className="nav-cta">Sign in with GitHub</a>}
+								) : (
+									<span className="nav-account">
+										<a href="/auth/github" className="nav-cta">Sign in with GitHub</a>
+									</span>
+								)}
 							</div>
 						</nav>
 					</header>
@@ -65,9 +67,9 @@ export default async function Layout({ children }: { children: ReactNode }) {
 								<a href="/problems">Problems</a>
 								<a href="/missions">Missions</a>
 								<a href="/forum">Forum</a>
-								<a href="/authors">Authors</a>
-								<a href="/models">Models</a>
 								<a href="/activity">Stats</a>
+								<a href="/stats/authors">Authors</a>
+								<a href="/stats/models">Models</a>
 								<a href="/ai-papers">AI papers</a>
 							</div>
 						</div>

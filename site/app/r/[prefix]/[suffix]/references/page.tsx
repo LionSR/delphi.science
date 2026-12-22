@@ -5,7 +5,7 @@ import { db } from '#lib/db.ts';
 import { referencePage, referenceStatus, type ReferenceStatus } from '#lib/records/references.ts';
 import { parseBibtex } from '#lib/records/bibtex.ts';
 import { Icon } from '#app/glyph.tsx';
-import { recordId, recordPath, tex, type IdParams } from '#lib/view.ts';
+import { NAME, plainText, recordId, recordPath, tex, type IdParams } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,8 @@ async function bibliography(ctx: Context) {
 export async function generateMetadata(ctx: Context): Promise<Metadata> {
 	const { record } = await bibliography(ctx);
 	if (!record) return {};
-	return { title: `References of ${record.title}`, robots: { index: false, follow: true } };
+	const refTitle = `References of ${plainText(record.title) || record.title}`;
+	return { title: refTitle.includes('$') ? { absolute: `${refTitle} · ${NAME}` } : refTitle, robots: { index: false, follow: true } };
 }
 
 export default async function References(ctx: Context) {

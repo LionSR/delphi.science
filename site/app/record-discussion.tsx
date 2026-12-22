@@ -65,7 +65,7 @@ export function RecordResponses({ links }: { links: DiscussionLink[] }) {
 							<Stance stance={l.stance} />
 							{l.author ? <span>{l.author}</span> : null}
 						</p>
-						{l.text ? <p className="excerpt">{excerpt(l.text)}</p> : null}
+						{l.text ? <p className="excerpt">{tex(excerpt(l.text))}</p> : null}
 						</div>
 						<p className="work-facts">
 							{l.site ? <a href={l.url} rel="external">{l.site}</a> : null}

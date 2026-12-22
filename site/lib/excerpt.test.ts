@@ -11,6 +11,17 @@ test('excerpt: citation commands become […], and a cut text ends at a whole wo
 	assert.equal(excerpt(`${long}It ends here.`), `${long}It ends here.`);
 	assert.equal(excerpt('for the future of intellectual labor'), 'for the future of intellectual labor');
 	assert.equal(excerpt('The prize is \\$1m'), 'The prize is \\$1m');
+	assert.equal(excerpt(`${long}Runs in worst-case time \\[ L_q[1/2,\\sqrt{12}]…`), `${long}Runs in worst-case time…`);
+	assert.equal(excerpt(`${long}Satisfying \\(\\widetilde M = \\widetilde{M'}\\), and \\(\\Phi^4_3…`), `${long}Satisfying \\(\\widetilde M = \\widetilde{M'}\\), and…`);
+	assert.equal(excerpt('Erdős Problem #41 ($500 prize) and #1191 ($1,000 prize).'), 'Erdős Problem #41 ($500 prize) and #1191 ($1,000 prize).');
+	assert.equal(
+		excerpt('A Costas array is a permutation matrix whose displacement vectors are distinct. Order $32$ is unresolved. The…'),
+		'A Costas array is a permutation matrix whose displacement vectors are distinct. Order $32$ is unresolved.',
+	);
+	assert.equal(
+		excerpt('The interval $\\{1,\\ldots,N\\}$ is the smallest positive interval admitting the family. For positive…'),
+		'The interval $\\{1,\\ldots,N\\}$ is the smallest positive interval admitting the family.',
+	);
 });
 
 test('publishedWhen: the time in UTC when the source gives one, else the date', () => {

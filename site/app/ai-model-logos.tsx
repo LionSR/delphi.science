@@ -7,6 +7,7 @@ import {
 	type AiAcknowledgement,
 	type AiModelInfo,
 } from '#lib/records/ai-models-catalog.ts';
+import { tex } from '#lib/view.ts';
 import { NoAiMark, ProviderLogo } from './provider-logos.tsx';
 
 const ACK_SOURCE_LABELS: Record<string, string> = {
@@ -44,7 +45,7 @@ function AckQuoteAndMeta({ ack }: { ack?: AiAcknowledgement }) {
 		<>
 			{ack.quote && (
 				<blockquote className="ai-ack-quote">
-					<p>“{ack.quote}”</p>
+					<p>“{tex(ack.quote)}”</p>
 				</blockquote>
 			)}
 			{(showSection || srcLabel) && (

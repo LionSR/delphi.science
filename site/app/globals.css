@@ -273,8 +273,9 @@ li.item { display: flow-root; padding: 1rem 0; border-bottom: 1px solid var(--ru
 :is(.authors, .meta, .mission-links, .read-links, .breadcrumbs, .sidebar-foot, .section-heading, .author-section-heading) a { text-decoration: none; }
 :is(.authors, .meta, .mission-links, .read-links, .breadcrumbs, .sidebar-foot, .section-heading, .author-section-heading) a:hover { text-decoration: underline; }
 /* Title and facts in the first column, the abstract in the next two. */
-li.item.item-wide { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); column-gap: var(--gutter); }
-.item-wide .excerpt { max-width: none; margin: 0; }
+li.item.item-wide { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); column-gap: var(--gutter); align-items: start; }
+.item-wide .excerpt { max-width: none; margin: 0; font-size: var(--small); color: var(--muted); --leading: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.item-wide .excerpt mjx-container[display='true'] { display: inline; margin: 0; }
 @media (max-width: 60rem) { li.item.item-wide { grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem; } }
 li.item .authors a { color: var(--muted); }
 li.item :is(.authors, .meta) a:hover { color: var(--accent); text-decoration: underline; }
@@ -341,7 +342,11 @@ li.item .vote { float: right; margin: 0 0 0.25rem 0.75rem; }
 .record-head .authors a { color: var(--ink); }
 .record-head .authors a:hover { color: var(--accent); }
 .dateline { margin: 0.25rem 0 0; color: var(--muted); font-size: 1rem; }
-.abstract { max-width: var(--measure); font: var(--title)/var(--lead) var(--serif); margin: 1rem 0 0; text-wrap: pretty; }
+.abstract { max-width: var(--measure); margin: 1.25rem 0 0; }
+.abstract-label { margin: 0 0 0.25rem; font: 600 var(--small)/var(--lead) var(--sans); color: var(--muted); }
+.abstract p:not(.abstract-label) { margin: 0; font: 1rem/var(--lead) var(--serif); --leading: 1.55; text-wrap: pretty; }
+.abstract p:not(.abstract-label) + p { margin-top: 0.75rem; }
+.abstract mjx-container[display='true'] { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
 .read-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.25rem 0 0; }
 .read-links .btn-primary .icon { color: inherit; }
 .record-aside dl { margin: 0; }
@@ -840,6 +845,8 @@ table.co-matrix td.is-pair a:hover { outline: 2px solid var(--accent); outline-o
 .ack-feed-item { padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 .ack-feed-item:last-child { border-bottom: 0; }
 
+.page-grid.authors-directory .author-controls { grid-template-columns: 1fr; }
+.page-grid.models-page .cousage-grid { grid-template-columns: 1fr; }
 @media (max-width: 56rem) {
 	.cousage-grid { grid-template-columns: 1fr; }
 }

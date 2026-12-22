@@ -142,23 +142,74 @@ def _join_pair(m: re.Match[str]) -> str:
     return m[0]
 
 
+# Real HTML tags/comments only, never mathematical inequalities like `0 < r <= 1` or `1671/2000 < C_{13b}`.
+HTML_TAG = re.compile(
+    r"<!--[\s\S]*?-->"
+    r"|</?(?:a|abbr|b|blockquote|br|center|code|dd|del|div|dl|dt|em|font|h[1-6]|hr|i|img|ins|kbd|li|mark|math|mfrac|mi|mn|mo|mrow|msub|msup|ol|p|pre|q|s|script|section|small|span|strong|style|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul)\b[^>]*>"
+    r"|</?[a-zA-Z][a-zA-Z0-9:-]*(?:\s+[a-zA-Z_:][\w:.-]*\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))+\s*/?>",
+    re.I,
+)
+_MATH_SPAN = re.compile(r"\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$`[^`\n]+`\$|(?<!\\)\$(?!\s)[^$\n]+?(?<!\s)(?<!\\)\$(?!\d)")
+_UNCLOSED_MATH = re.compile(r"(?<!\\)(?:\$\$|\\\[|\\\(|(?<!\$)\$(?!\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w^_/\\])|\d+(?:\.\d+)?[kKmMbB]\b|\d+(?:\.\d+)?\s+(?:prize|bounty|USD|reward|dollars?)\b))")
+
+
 def clean(text: str | None) -> str:
-    """Collapse whitespace and HTML entities; drop tags and NUL characters, which Postgres text cannot hold."""
+    """Collapse whitespace and HTML entities; drop HTML tags and NUL characters, which Postgres text cannot hold."""
     text = SURROGATE_PAIR.sub(_join_pair, text or "").replace("\x00", " ")
-    text = re.sub(r"<[^>]+>", " ", text)
+    text = HTML_TAG.sub(" ", text)
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _unclosed_math_start(text: str) -> int:
+    """Index of an unclosed trailing math opener ($, $$, \\(, \\[), or -1 if math delimiters are balanced."""
+    pos = 0
+    for m in _MATH_SPAN.finditer(text):
+        # Any opener before the next matched span is unclosed.
+        gap = _UNCLOSED_MATH.search(text, pos, m.start())
+        if gap:
+            return gap.start()
+        pos = m.end()
+    tail = _UNCLOSED_MATH.search(text, pos)
+    return tail.start() if tail else -1
 
 
 def trim(text: str | None, n: int = SUMMARY_CHARS) -> str:
     text = clean(text)
-    return text if len(text) <= n else text[: n - 1].rsplit(" ", 1)[0] + "…"
+    if len(text) <= n:
+        return text
+    cut = text[: n - 1].rsplit(" ", 1)[0]
+    unclosed = _unclosed_math_start(cut)
+    if unclosed >= 0:
+        cut = cut[:unclosed].rstrip()
+    return cut + "…"
+
+
+def _strip_markdown_prose(prose: str) -> str:
+    text = re.sub(r"(^|\n)#{1,6}[ \t]+", r"\1", prose)
+    text = re.sub(r"\[([^\]]+)\]\((?:https?://|mailto:|/|#)[^)]+\)", r"\1", text)
+    text = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"\1", text)
+    text = re.sub(r"(?<![\w/.-])__(?=\S)(.+?)(?<=\S)__(?![\w/.-])", r"\1", text)
+    text = re.sub(r"(?<![\w*\\^])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"\1", text)  # *italic*, not a^* or x*y
+    text = re.sub(r"(?<!`)`([^`\n]+)`(?!`)", r"\1", text)
+    return text
 
 
 def markdown_text(markdown: str) -> str:
-    """Markdown as text for clean(): links become their text, emphasis and code marks go, and < and > in formulas stay."""
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", markdown).replace("**", "").replace("`", "")
-    text = re.sub(r"(?<![\w*\\^])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"\1", text)  # *italic*, not a^* or x*y
-    return html.escape(text, quote=False)
+    """Markdown as text for clean(): links become their text, headings/emphasis/code marks go, math stays intact."""
+    markdown = re.sub(r"```math[ \t]*\n([\s\S]*?)\n```", lambda m: f"$${m[1].strip()}$$", markdown)
+    parts: list[str] = []
+    pos = 0
+    for m in _MATH_SPAN.finditer(markdown):
+        if m.start() > pos:
+            parts.append(_strip_markdown_prose(markdown[pos : m.start()]))
+        span = m.group(0)
+        if span.startswith("$`") and span.endswith("`$"):
+            span = f"${span[2:-2]}$"
+        parts.append(span)
+        pos = m.end()
+    if pos < len(markdown):
+        parts.append(_strip_markdown_prose(markdown[pos:]))
+    return html.escape("".join(parts), quote=False)
 
 
 def readme_lead(readme: str) -> tuple[str, str]:

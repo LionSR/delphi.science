@@ -3,10 +3,12 @@ import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { SourceLink } from '#app/source-link.tsx';
+import { SubjectTree } from '#app/subject-tree.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
 import { problemsJsonLd } from '#lib/records/problems.ts';
 import { publicProblems } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
+import { subjectLabel } from '#lib/records/taxonomy.ts';
 import { date, NAME, recordPath, source, excerpt, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +26,7 @@ export const metadata: Metadata = pageMetadata({
 
 export default async function ProblemsPage() {
 	const data = await publicProblems(12);
-	const { counts, catalogs, sections } = data;
+	const { counts, catalogs, subjects, sections } = data;
 	return (
 		<article className="page-grid">
 			<JsonLd data={problemsJsonLd(data)} />
@@ -32,13 +34,18 @@ export default async function ProblemsPage() {
 			<header className="page-head">
 				<h1>Open problems</h1>
 			</header>
-			<PageSide label="Problem catalogs" summary="Catalogs">
+			<PageSide label="Problem filters" summary="Filters">
 				<SideList title="Problems" links={[
 					{ href: '/?q=is%3Aproblem', label: 'All', n: counts.total },
 					{ href: '/?q=is%3Aproblem+is%3Aopen', label: 'Open', n: counts.open },
 					{ href: '/?q=is%3Aproblem+is%3Asolved', label: 'Solved', n: counts.solved },
 					{ href: '/?q=is%3Aproblem+is%3Aformalized', label: 'Stated in Lean', n: counts.formalized },
 				]} />
+				<SubjectTree
+					title="Subjects"
+					subjects={subjects}
+					hrefFor={(key) => `/?q=${encodeURIComponent(`is:problem cat:${key}`)}`}
+				/>
 				{catalogs.length > 0 && (
 					<SideList title="Catalogs" links={catalogs.map((c) => ({
 						href: source(c.source).href, label: source(c.source).name, n: c.total,
@@ -73,11 +80,19 @@ export default async function ProblemsPage() {
 											<p className="meta">
 												<SourceLink record={record} />
 												{record.published ? <time dateTime={String(record.published)}>{date(record.published)}</time> : null}
-												{record.subject ? <span>{String(record.subject)}</span> : null}
+												{record.subject ? (
+													<a
+														className="tag"
+														href={`/?q=${encodeURIComponent(`is:problem cat:${String(record.subject)}`)}`}
+														title={subjectLabel(String(record.subject))}
+													>
+														{String(record.subject)}
+													</a>
+												) : null}
 												<RecordBadges record={record} />
 											</p>
 											</div>
-											{body ? <p className="excerpt">{excerpt(String(body))}</p> : null}
+											{body ? <p className="excerpt">{tex(excerpt(String(body)))}</p> : null}
 										</li>
 									);
 								})}

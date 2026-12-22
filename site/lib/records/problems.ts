@@ -5,6 +5,7 @@ import { pageLimit } from '#lib/paging.ts';
 import { NAME, idPath, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
 import { compact, COMPACT_SERVED, parse, ProblemCompiler, PROBLEM_FILTER, PROBLEMS, SEARCH_PAGE, type search } from './query.ts';
+import { subjectTree, type SubjectCount, type SubjectNode } from './subjects.ts';
 
 type ProblemSectionDef = {
 	id: string;
@@ -51,6 +52,7 @@ type ProblemSection = ProblemSectionDef & { records: Records; total: number };
 export type ProblemsHubData = {
 	counts: { total: number; open: number; solved: number; formalized: number };
 	catalogs: ProblemCatalogCount[];
+	subjects: SubjectNode[];
 	sections: ProblemSection[];
 };
 
@@ -69,8 +71,8 @@ export async function problemsHub(db: Db, limit = 12): Promise<ProblemsHubData> 
 	type Catalog = ProblemCatalogCount & { formalized: number };
 	type Entry = { section: number; total: number; record: Record<string, unknown> };
 	const {
-		rows: [{ counts, entries }],
-	} = await db.query<{ counts: Catalog[]; entries: Entry[] }>(
+		rows: [{ counts, subjectRows, entries }],
+	} = await db.query<{ counts: Catalog[]; subjectRows: SubjectCount[]; entries: Entry[] }>(
 		`WITH problems AS MATERIALIZED (SELECT * FROM ${PROBLEMS} p),
 		 catalogs AS (
 		   SELECT source, count(*)::int AS total,
@@ -79,8 +81,13 @@ export async function problemsHub(db: Db, limit = 12): Promise<ProblemsHubData> 
 		          count(*) FILTER (WHERE formalized)::int AS formalized
 		   FROM problems r WHERE NOT gone GROUP BY source
 		 ),
+		 subjects AS (
+		   SELECT division, subject, count(*)::int AS n
+		   FROM problems r WHERE NOT gone AND division <> '' GROUP BY 1, 2
+		 ),
 		 pages AS (${pages})
 		 SELECT coalesce((SELECT json_agg(c ORDER BY c.total DESC, c.source) FROM catalogs c), '[]') AS counts,
+		        coalesce((SELECT json_agg(s) FROM subjects s), '[]') AS "subjectRows",
 		        coalesce((SELECT json_agg(json_build_object('section', p.section, 'total', p.total, 'record', ${COMPACT_SERVED})
 		                   ORDER BY p.published DESC NULLS LAST, p.id)
 		                  FROM pages p JOIN open_index.records r ON r.id = p.id), '[]') AS entries`,
@@ -94,6 +101,7 @@ export async function problemsHub(db: Db, limit = 12): Promise<ProblemsHubData> 
 		summary.formalized += formalized;
 		return catalog;
 	});
+	const subjects = subjectTree(subjectRows);
 	const sections = PROBLEM_SECTIONS.map((def, index) => {
 		const selected = entries.filter((row) => row.section === index);
 		const records = selected.map(({ record }) => ({
@@ -102,7 +110,7 @@ export async function problemsHub(db: Db, limit = 12): Promise<ProblemsHubData> 
 		}));
 		return { ...def, total: selected[0]?.total ?? 0, records };
 	});
-	return { counts: summary, catalogs, sections };
+	return { counts: summary, catalogs, subjects, sections };
 }
 
 export function problemsJsonLd(data: ProblemsHubData) {
@@ -120,6 +128,11 @@ export function problemsJsonLd(data: ProblemsHubData) {
 const oneLine = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
 export function problemsMarkdown(data: ProblemsHubData): string {
+	const subjectLines = data.subjects.map((div) => {
+		const top = div.children.slice(0, 5).map((c) => `\`${c.key}\` (${c.n})`).join(', ');
+		return `- **${div.name}** (\`cat:${div.key}\`): ${div.n} problems${top ? ` — ${top}` : ''} — ${SITE}/?q=${encodeURIComponent(`is:problem cat:${div.key}`)}`;
+	}).join('\n');
+
 	const catalogLines = data.catalogs.map((c) =>
 		`- **${source(c.source).name}** (\`source:${c.source}\`): ${c.total} problems (${c.open} open, ${c.solved} solved) — ${SITE}${source(c.source).href}`).join('\n');
 
@@ -148,6 +161,10 @@ ${section.records.map((r) => {
 
 Total problems: ${data.counts.total} | Open: ${data.counts.open} | Solved: ${data.counts.solved} | Lean-formalized: ${data.counts.formalized}
 Web view: ${SITE}/problems | JSON search: ${SITE}/api/v1/find?q=is%3Aproblem+is%3Aopen&sort=newest | Atom: ${SITE}/log.atom?q=is%3Aproblem | Agent guide: ${SITE}/llms.txt
+
+## Subjects (arXiv categories)
+
+${subjectLines || 'No categorized problems indexed yet.'}
 
 ## Problem catalogs
 

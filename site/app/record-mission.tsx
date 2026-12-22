@@ -508,7 +508,7 @@ export function RecordReproductionsSection({
 					{[...byMission.values()].map((group) => (
 						<div key={group.missionId} className="paper-mission-tasks">
 							<p className="meta">
-								<span>Mission: <a href={recordPath(group.missionId)}><strong>{group.title}</strong></a></span>
+								<span>Mission: <a href={recordPath(group.missionId)}><strong>{tex(group.title)}</strong></a></span>
 								{group.forumTopic ? <a href={`/forum/${group.forumTopic}`}>Forum thread</a> : null}
 								<a href={`/missions#${group.missionId.replaceAll('/', '-')}`}>Mission tasks</a>
 							</p>

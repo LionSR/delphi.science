@@ -67,7 +67,7 @@ export default async function AiPapers() {
 											<RecordBadges record={record} hideModels />
 										</p>
 										</div>
-										{record.summary ? <p className="excerpt">{excerpt(String(record.summary))}</p> : null}
+										{record.summary ? <p className="excerpt">{tex(excerpt(String(record.summary)))}</p> : null}
 									</li>
 								);
 							})}

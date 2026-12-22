@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-import delphi.common as CC
+import delphi.core as CC
 
 from .client import _mission_detail_cache_path
 from .parse import _extract_identifiers, author_surnames, norm_title, strip_mission_qualifier, title_tokens

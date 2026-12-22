@@ -1,4 +1,4 @@
-"""Mission manifest and structured reproduction parsers backing `indexer/missions.py`.
+"""Mission manifest and structured reproduction parsers.
 
 - `manifest`       — core `mission.yaml` / `reproduction.yaml` parsing, task cleaning, and schema finalization
 - `benchmark_yaml` — native `docs/benchmarks/*/*.yml` paper records, note scoping, and `queue.yml` adapters

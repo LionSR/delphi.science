@@ -15,7 +15,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-import delphi.common as CC
+import delphi.core as CC
+import delphi.db.citations as citation_db
 
 CURATED_SYNC_TAG = "curated-formalization"
 CURATED_MANIFEST = CC.HERE / "curated_formalizations.json"
@@ -187,9 +188,9 @@ def sync_curated(
                         [row["target_id"], row["source_record_id"], row["artifact_url"], list(SUPERSEDED_SYNCS)],
                     )
                     superseded += cur.rowcount or 0
-            CC.upsert_reproductions(valid_reports, cursor=cur)
+            citation_db.upsert_reproductions(valid_reports, cursor=cur)
             if cit_rows:
-                CC.upsert_citations(cit_rows, mode="enrich", cursor=cur)
+                citation_db.upsert_citations(cit_rows, mode="enrich", cursor=cur)
             patched = store.add_record_formalizations(cur, formal_pairs)
             for tid in touched_targets:
                 cur.execute("SELECT open_index.refresh_citation_counts(%s)", [tid])

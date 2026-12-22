@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import atexit
-import json
 import subprocess
 import sys
 import unittest
@@ -15,8 +14,9 @@ from psycopg.types.json import Jsonb
 INDEXER = Path(__file__).resolve().parent.parent
 ROOT = INDEXER.parent
 sys.path.insert(0, str(INDEXER))
-import crossref_authors as CA  # noqa: E402
-import store  # noqa: E402
+import delphi.hygiene.crossref as CA  # noqa: E402
+from delphi.core import normalize_orcid  # noqa: E402
+import delphi.db.store as store  # noqa: E402
 
 _server: subprocess.Popen[str] | None = None
 
@@ -55,8 +55,8 @@ def database() -> None:
 
 class CrossrefPilot(unittest.TestCase):
     def test_orcid_validation_and_work_parsing(self) -> None:
-        self.assertEqual(CA.normalize_orcid("0000-0002-1825-0097"), "https://orcid.org/0000-0002-1825-0097")
-        self.assertEqual(CA.normalize_orcid("0000-0002-1825-0098"), "")
+        self.assertEqual(normalize_orcid("0000-0002-1825-0097"), "https://orcid.org/0000-0002-1825-0097")
+        self.assertEqual(normalize_orcid("0000-0002-1825-0098"), "")
         parsed = CA.parse_crossref_work(WORK, "doi/10.1234__crossref-pilot")
         self.assertEqual(parsed["doi"], "10.1234/crossref-pilot")
         self.assertEqual(parsed["is_referenced_by_count"], 42)

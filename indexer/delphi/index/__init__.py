@@ -1,7 +1,7 @@
 """Delphi.science indexing, DeepSeek classification, linked-response curation, consolidation, and static build.
 
 Submodules:
-  - `common`      — shared paths, constants, stances config, facade helper, and entry persistence helpers
+  - `common`      — shared paths, constants, stances config, and entry persistence helpers
   - `deepseek`    — bounded DeepSeek chat client, `GenerationBudget`, and JSON response validators
   - `discuss`     — linked-response management, stance proposals, and editorial reception summaries
   - `consolidate` — problem deduplication, record cross-linking, and GitHub/Palomar/paper consolidation
@@ -10,8 +10,9 @@ Submodules:
 
 from __future__ import annotations
 
-from delphi.index.build import build, dumps, items, to_item
-from delphi.index.common import CATEGORIES, DIST, HERE, ROOT, load, rid, save, saved
+from delphi.core.constants import HERE
+from delphi.index.build import dumps, items, to_item
+from delphi.index.common import CATEGORIES, DIST, ROOT, load, rid, save, saved
 from delphi.index.consolidate import (
     consolidate_papers,
     consolidate_repos,
@@ -23,7 +24,7 @@ from delphi.index.consolidate import (
     plan_repo_consolidation,
 )
 from delphi.index.deepseek import GenerationBudget, ask, chat, generation_settings, parse_usd
-from delphi.index.discuss import DISCUSSED, discuss, disputed, reception, reception_state, upvoting
+from delphi.index.discuss import DISCUSSED, disputed, reception, reception_state, upvoting
 
 __all__ = [
     "CATEGORIES",
@@ -33,12 +34,10 @@ __all__ = [
     "HERE",
     "ROOT",
     "ask",
-    "build",
     "chat",
     "consolidate_papers",
     "consolidate_repos",
     "crosslink",
-    "discuss",
     "disputed",
     "dumps",
     "generation_settings",

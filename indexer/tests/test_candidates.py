@@ -8,7 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import candidates as C  # noqa: E402
+import candidates as C
+import delphi.responses as RS
+import delphi.sources as S
 
 
 def rec(source, key, title, **kw):
@@ -27,7 +29,7 @@ WEEK = dt.date(2026, 11, 1), dt.date(2026, 11, 6)
 
 class Matching(unittest.TestCase):
     def setUp(self):
-        self.m = C.Matcher(ENTRIES)
+        self.m = RS.Matcher(ENTRIES)
 
     def test_response_matches_its_record_once_per_family(self):
         got = self.m.match("A short human proof of OpenAI's counterexample to Sidorenko's conjecture. We give a readable account.", ["openai-math"])
@@ -40,20 +42,20 @@ class Matching(unittest.TestCase):
     def test_report_lists_new_commands_named_records_first_and_survives_a_source_down(self):
         siegel = "We check the argument on exceptional characters and Siegel zeros of Dirichlet L-functions."
         woit = "https://www.math.columbia.edu/~woit/wordpress/?p=15979"
-        cands = [C.candidate("https://arxiv.org/abs/2610.00001", "Siegel zeros after OpenAI", ["A. Person"], "2026-10-20", siegel, "arXiv",
+        cands = [RS.candidate("https://arxiv.org/abs/2610.00001", "Siegel zeros after OpenAI", ["A. Person"], "2026-10-20", siegel, "arXiv",
                              full=f"Siegel zeros after OpenAI {siegel}"),
-                 C.candidate("https://arxiv.org/abs/2610.00002", "Siegel zeros again", ["B. Person"], "2026-10-21", siegel, "arXiv",
+                 RS.candidate("https://arxiv.org/abs/2610.00002", "Siegel zeros again", ["B. Person"], "2026-10-21", siegel, "arXiv",
                              full=f"OpenAI {siegel}"),
-                 C.candidate(woit, "New Morning", ["Peter Woit"], "2026-11-04", "On top of this, there's a new paper.", "Not Even Wrong",
+                 RS.candidate(woit, "New Morning", ["Peter Woit"], "2026-11-04", "On top of this, there's a new paper.", "Not Even Wrong",
                              records=["arxiv/2610.09093"], author="Peter Woit")]
         with tempfile.TemporaryDirectory() as d:
             earlier = Path(d, "2026-11-03.md")
             earlier.write_text("  `python3 index.py discuss openai-math/Siegel-zeros https://arxiv.org/abs/2610.00002`\n")
             Path(d, "2026-11-04.md").write_text("  `python3 indexer/index.py discuss hexagon/HEX-1 https://example.org/prev`\n")
             Path(d, "2026-11-06.md").write_text("  `python3 indexer/index.py discuss arxiv/2610.09093 'https://example.org/today'`\n")
-            seen = C.reported(Path(d), *WEEK)
+            seen = RS.reported(Path(d), *WEEK)
         self.assertEqual(seen, {("openai-math/Siegel-zeros", "arxiv/2610.00002"), ("hexagon/HEX-1", "https://example.org/prev")})
-        text = C.report(cands, self.m, {"arxiv/2610.09093": CRAIG}, seen, *WEEK, ["MathOverflow (down)"])
+        text = RS.report(cands, self.m, {"arxiv/2610.09093": CRAIG}, seen, *WEEK, ["MathOverflow (down)"])
         self.assertIn("python3 indexer/index.py discuss openai-math/Siegel-zeros https://arxiv.org/abs/2610.00001", text)
         self.assertNotIn("2610.00002", text)
         self.assertLess(text.index("- links `arxiv/2610.09093`"), text.index("- title "))
@@ -70,17 +72,17 @@ class Finding(unittest.TestCase):
         atom = b"""<feed xmlns="http://www.w3.org/2005/Atom"><author><name>Asaf Karagila</name></author><entry><title>Choice</title>
             <link rel="alternate" href="https://karagila.org/2026/choice/"/><published>2026-11-02T08:00:00Z</published>
             <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">See <a href="https://arxiv.org/html/2610.09093v1#S2">section 2</a>.</div></content></entry></feed>"""
-        (post,), (entry,) = C.posts(rss), C.posts(atom)
-        self.assertEqual([post["author"], post["date"], C.named(post["body"])], ["woit", "2026-11-04", ["arxiv/2611.05051", "arxiv/2610.09093", *C.linked_ids(["https://example.org/about"])]])
-        self.assertEqual([entry["link"], entry["author"], entry["date"], C.named(entry["body"])],
+        (post,), (entry,) = RS.posts(rss), RS.posts(atom)
+        self.assertEqual([post["author"], post["date"], RS.named(post["body"])], ["woit", "2026-11-04", ["arxiv/2611.05051", "arxiv/2610.09093", *RS.linked_ids(["https://example.org/about"])]])
+        self.assertEqual([entry["link"], entry["author"], entry["date"], RS.named(entry["body"])],
                          ["https://karagila.org/2026/choice/", "Asaf Karagila", "2026-11-02", ["arxiv/2610.09093"]])
 
     def test_web_links_resolve_custom_and_legacy_web_records_by_url(self):
-        self.assertEqual(C.linked_ids(["https://alpo.ge/remark.pdf#page=1"]), ["https://alpo.ge/remark.pdf"])
-        cand = C.candidate("https://blog.example.org/note", "On the proof", ["A. Author"], "2026-11-21", "Details.", "Blog",
-                           records=C.linked_ids(["https://alpo.ge/remark.pdf"]))
+        self.assertEqual(RS.linked_ids(["https://alpo.ge/remark.pdf#page=1"]), ["https://alpo.ge/remark.pdf"])
+        cand = RS.candidate("https://blog.example.org/note", "On the proof", ["A. Author"], "2026-11-21", "Details.", "Blog",
+                           records=RS.linked_ids(["https://alpo.ge/remark.pdf"]))
         web_rec = rec("web", "alpoge-riemann-hypothesis", "Proof of the Riemann Hypothesis", url="https://alpo.ge/remark.pdf")
-        text = C.report([cand], self.m if hasattr(self, "m") else C.Matcher([]), {"https://alpo.ge/remark.pdf": web_rec}, set(), *WEEK, [])
+        text = RS.report([cand], self.m if hasattr(self, "m") else RS.Matcher([]), {"https://alpo.ge/remark.pdf": web_rec}, set(), *WEEK, [])
         self.assertIn("discuss web/alpoge-riemann-hypothesis https://blog.example.org/note", text)
 
     def test_a_citing_paper_counts_when_its_abstract_names_the_cited_work_but_not_its_own(self):
@@ -88,7 +90,7 @@ class Finding(unittest.TestCase):
         witten = {"arxiv_eprints": [{"value": "2611.05051"}], "titles": [{"title": "A Note On Lattice Definition"}], "authors": [{"full_name": "Witten, Edward"}],
                   "abstracts": [{"value": "Recently, an algorithm has been described by Craig. Witten and Yonekura found the eta-invariant earlier."}],
                   "references": [ref("2610.09093", "Craig, N."), ref("1909.08775", "Witten, E.", "Yonekura, K."), ref("2610.29019", "Hsu, S.D.H.")]}
-        (got,) = C.citing([C.inspire_paper(witten), None])
+        (got,) = RS.citing([RS.inspire_paper(witten), None])
         self.assertEqual([got["url"], got["records"], got["how"]], ["https://arxiv.org/abs/2611.05051", ["arxiv/2610.09093"], "cites"])
 
     def test_zenodo_response_requires_independent_author_and_abstract_mention(self):
@@ -111,19 +113,18 @@ class Finding(unittest.TestCase):
             self.assertEqual(params, [["zenodo/200"]])
             return [target]
 
-        with patch.object(C, "live", side_effect=fake_live), patch.object(C.CG, "extract_zenodo", return_value=[ref]):
-            got = C.zenodo_candidates(*WEEK)
+        got = RS.ZenodoCitationStrategy(extract_fn=lambda _: [ref]).find(RS.SearchContext(*WEEK, live_fn=fake_live))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["url"], "https://zenodo.org/records/300")
         self.assertEqual(got[0]["records"], ["zenodo/200"])
         self.assertEqual(got[0]["where"], "Zenodo")
 
     def test_labs_include_hexagon_and_palomar_without_polluting_arxiv_query(self):
-        self.assertIn("Hexagon", C.LABS)
-        self.assertIn("Palomar", C.LABS)
-        self.assertNotIn("Hexagon", C.ARXIV_LABS)
-        self.assertNotIn("Palomar", C.ARXIV_LABS)
-        c = C.candidate("https://example.org/p", "Note", ["A"], "2026-12-15", "text", "Blog", full="A new Hexagon and Palomar result.")
+        self.assertIn("Hexagon", RS.LABS)
+        self.assertIn("Palomar", RS.LABS)
+        self.assertNotIn("Hexagon", RS.ARXIV_LABS)
+        self.assertNotIn("Palomar", RS.ARXIV_LABS)
+        c = RS.candidate("https://example.org/p", "Note", ["A"], "2026-12-15", "text", "Blog", full="A new Hexagon and Palomar result.")
         self.assertEqual(c["labs"], ["hexagon", "palomar"])
 
     def test_fetch_feed_retries_403_with_browser_headers(self):
@@ -132,15 +133,15 @@ class Finding(unittest.TestCase):
         def fake_get(url, **kw):
             calls.append(kw.get("headers"))
             if len(calls) == 1:
-                raise C.S.SourceError(f"HTTP 403 from {url}")
+                raise S.SourceError(f"HTTP 403 from {url}")
             return b"<rss/>"
 
-        with patch.object(C.S, "get", fake_get):
-            self.assertEqual(C.fetch_feed("https://haggstrom.substack.com/feed"), b"<rss/>")
-        self.assertEqual(calls, [None, C.FEED_HEADERS])
+        with patch.object(S, "get", fake_get):
+            self.assertEqual(RS.fetch_feed("https://haggstrom.substack.com/feed"), b"<rss/>")
+        self.assertEqual(calls, [None, RS.FEED_HEADERS])
 
     def test_semantic_scholar_falls_back_to_openalex_on_429(self):
-        C.new_papers.cache_clear()
+        RS.new_papers.cache_clear()
         paper = {"source": "arxiv", "key": "2612.21913", "domain": "math.NT"}
         oa_work = {
             "id": "https://openalex.org/W1",
@@ -159,19 +160,20 @@ class Finding(unittest.TestCase):
 
         def fake_get_json(url, **kw):
             if "semanticscholar.org" in url:
-                raise C.S.SourceError("HTTP 429 from s2")
+                raise S.SourceError("HTTP 429 from s2")
             if "doi%3A" in url or "doi:" in url:
                 return {"results": [oa_work]}
             return {"results": [oa_ref]}
 
-        with patch.object(C, "new_papers", return_value=(paper,)), patch.object(C.S, "get_json", fake_get_json):
-            got = C.semantic_scholar_candidates(dt.date(2026, 12, 11), dt.date(2026, 12, 14))
+        with patch.object(S, "get_json", fake_get_json):
+            got = RS.SemanticScholarStrategy().find(
+                RS.SearchContext(dt.date(2026, 12, 11), dt.date(2026, 12, 14), new_papers_fn=lambda *_: (paper,)))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["records"], ["arxiv/2610.09093"])
         self.assertEqual(got[0]["url"], "https://arxiv.org/abs/2612.21913")
 
     def test_sutherland_candidates_parses_index_and_rollover_dates(self):
-        self.assertEqual(C.parse_line_dates("(Dec 19)", dt.date(2027, 1, 2)), [dt.date(2026, 12, 19)])
+        self.assertEqual(RS.parse_line_dates("(Dec 19)", dt.date(2027, 1, 2)), [dt.date(2026, 12, 19)])
         index_html = (
             '&emsp; Verification of Lean proofs of the <a href="abc/">ABC conjecture</a> (Dec 12, 2026, updated Dec 15).<br>\n'
             '&emsp; Verification of a Lean proof of <a href="flt/">Fermat\'s Last Theorem</a> (Sep 14, 2026).<br>\n'
@@ -179,10 +181,12 @@ class Finding(unittest.TestCase):
         abc_html = "<html><head><title>The abc conjecture: verification status</title></head><body><h1>The abc conjecture</h1><p>Updated 2026-12-15. Source: openai/math family 383.</p></body></html>"
 
         def fake_get_text(url, **kw):
-            return index_html if url == C.SUTHERLAND else abc_html
+            return index_html if url == RS.SUTHERLAND else abc_html
 
-        with patch.object(C.S, "get_text", fake_get_text):
-            got = C.sutherland_candidates(dt.date(2026, 12, 12), dt.date(2026, 12, 16))
+        with patch.object(S, "get_text", fake_get_text):
+            hub: RS.Hub = {"name": "Andrew Sutherland (MIT)", "kind": "html-index", "url": RS.SUTHERLAND,
+                           "author": "Andrew Sutherland", "line_filter": "Verification of"}
+            got = RS.build_hub_strategy(hub)(dt.date(2026, 12, 12), dt.date(2026, 12, 16))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["url"], "https://math.mit.edu/~drew/abc/")
         self.assertEqual(got[0]["author"], "Andrew Sutherland")
@@ -197,16 +201,15 @@ class Finding(unittest.TestCase):
         def fake_fetch(url):
             return rss if url.endswith("/feed/") else article
 
-        with patch.object(C, "fetch_feed", fake_fetch):
-            (got,) = C.blog_candidates({"name": "Quanta", "feed": "https://example.org/feed/", "authors": {}},
-                                       dt.date(2026, 12, 15), dt.date(2026, 12, 18))
+        blog: RS.Blog = {"name": "Quanta", "feed": "https://example.org/feed/", "authors": {}}
+        (got,) = RS.BlogFeedStrategy(blog, fetch_fn=fake_fetch)(dt.date(2026, 12, 15), dt.date(2026, 12, 18))
         self.assertEqual(got["records"], ["arxiv/2612.21913"])
         self.assertIn("openai-math", got["labs"])
 
     def test_cs_cr_not_excluded_and_web_records_matchable(self):
-        self.assertNotIn("cs.CR", C.VENDOR_CATEGORIES)
-        self.assertNotIn("web", C.SKIP_SOURCES)
-        self.assertIn("arxiv", C.SKIP_SOURCES)
+        self.assertNotIn("cs.CR", RS.VENDOR_CATEGORIES)
+        self.assertNotIn("web", RS.SKIP_SOURCES)
+        self.assertIn("arxiv", RS.SKIP_SOURCES)
 
     def test_iacr_candidates_parses_recent_preprints(self):
         listing = '<a href="/2026/3212">2026/3212</a><strong>Quasi-Polynomial Quantum Algorithms</strong>'
@@ -217,8 +220,8 @@ class Finding(unittest.TestCase):
             '<p>Anthropic published a quasi-polynomial quantum algorithm; see '
             '<a href="https://hexagonmath.org/2612.02490v1">Zhang</a>.</p></body></html>'
         )
-        with patch.object(C.S, "get_text", side_effect=lambda u, **kw: listing if "search" in u else page):
-            got = C.iacr_candidates(dt.date(2026, 12, 8), dt.date(2026, 12, 10))
+        with patch.object(S, "get_text", side_effect=lambda u, **kw: listing if "search" in u else page):
+            got = RS.IacrEprintStrategy()(dt.date(2026, 12, 8), dt.date(2026, 12, 10))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["url"], "https://eprint.iacr.org/2026/3212")
         self.assertEqual(got[0]["authors"], ["Madjid G. Tehrani"])
@@ -233,8 +236,8 @@ class Finding(unittest.TestCase):
             ]
         }
         readme = "Expository rewrite of https://github.com/openai/math/tree/main/preprints/The-Unique-Games-Theorem-September-23-2026"
-        with patch.object(C.S, "get_json", return_value=search_resp), patch.object(C.S, "get_text", return_value=readme):
-            got = C.github_formalization_candidates(dt.date(2026, 12, 18), dt.date(2026, 12, 20))
+        with patch.object(S, "get_json", return_value=search_resp), patch.object(S, "get_text", return_value=readme):
+            got = RS.GitHubFormalizationStrategy()(dt.date(2026, 12, 18), dt.date(2026, 12, 20))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["url"], "https://github.com/fortnow/AI-Papers")
         self.assertIn("openai-math/The-Unique-Games-Theorem", got[0]["records"])
@@ -262,7 +265,7 @@ class Finding(unittest.TestCase):
              "Cyclic double sums", "Bob", "2026-12-20",
              "A proof in Lean.", "palomar", "uses", "github", "TauCetiProject", 150),
         ]
-        got = C._candidates_from_citation_rows(rows, max_per_target=2)
+        got = RS.candidates_from_citation_rows(rows, max_per_target=2)
         self.assertEqual([g["url"] for g in got], [
             "https://arxiv.org/abs/2612.25448",
             "https://hexagonmath.org/abs/2612.02827v1",
@@ -272,7 +275,7 @@ class Finding(unittest.TestCase):
 
     def test_commentary_hub_html_index_with_repo_and_github_repo(self):
         # 1. html-index hub backed by GitHub Pages repo under docs/ (Sylvia Serfaty pattern)
-        serfaty_hub: C.Hub = {
+        serfaty_hub: RS.Hub = {
             "name": "Sylvia Serfaty Commentary Hub",
             "kind": "html-index",
             "url": "https://serfatysylvia.github.io/AI-proofs-commentary/",
@@ -285,16 +288,16 @@ class Finding(unittest.TestCase):
             "<html><head><title>Baohua Fu · Fano contact manifolds · AI-generated proofs commentary</title></head>"
             '<body><p>Commentary on <a href="https://arxiv.org/abs/2611.01423">2611.01423</a> and OpenAI.</p></body></html>'
         )
-        with patch.object(C, "_github_recent_files", return_value={"docs/fu-fano-contact.html": "2026-12-17"}), \
-             patch.object(C.S, "get_text", side_effect=lambda u, **kw: idx_html if u.endswith("/") else sub_html):
-            got = C.commentary_hub_candidates(serfaty_hub, dt.date(2026, 12, 15), dt.date(2026, 12, 18))
+        with patch.object(S, "get_text", side_effect=lambda u, **kw: idx_html if u.endswith("/") else sub_html):
+            got = RS.build_hub_strategy(serfaty_hub, recent_files_fn=lambda *_: {"docs/fu-fano-contact.html": "2026-12-17"})(
+                dt.date(2026, 12, 15), dt.date(2026, 12, 18))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["author"], "Baohua Fu")
         self.assertEqual(got[0]["date"], "2026-12-17")
         self.assertIn("arxiv/2611.01423", got[0]["records"])
 
         # 2. github-repo commentary hub (Lance Fortnow pattern)
-        repo_hub: C.Hub = {
+        repo_hub: RS.Hub = {
             "name": "Lance Fortnow (AI-Papers)",
             "kind": "github-repo",
             "repo": "fortnow/AI-Papers",
@@ -302,10 +305,10 @@ class Finding(unittest.TestCase):
             "path_pattern": r"(?:\.md|\.tex)$",
         }
         tex = "Expository rewrite of https://github.com/openai/math/tree/main/preprints/The-Unique-Games-Theorem-September-23-2026"
-        with patch.object(C, "_github_recent_files", return_value={"unique-games-expository.tex": "2026-12-16"}), \
-             patch.object(C.S, "get_json", return_value={"default_branch": "main"}), \
-             patch.object(C.S, "get_text", return_value=tex):
-            got2 = C.commentary_hub_candidates(repo_hub, dt.date(2026, 12, 15), dt.date(2026, 12, 18))
+        with patch.object(S, "get_json", return_value={"default_branch": "main"}), \
+             patch.object(S, "get_text", return_value=tex):
+            got2 = RS.build_hub_strategy(repo_hub, recent_files_fn=lambda *_: {"unique-games-expository.tex": "2026-12-16"})(
+                dt.date(2026, 12, 15), dt.date(2026, 12, 18))
         self.assertEqual(len(got2), 1)
         self.assertEqual(got2[0]["author"], "Lance Fortnow")
         self.assertIn("openai-math/The-Unique-Games-Theorem", got2[0]["records"])
@@ -320,9 +323,8 @@ class Finding(unittest.TestCase):
             <pubDate>Thu, 17 Dec 2026 13:00:00 +0000</pubDate>
             <description><![CDATA[<p>Good morning everyone!</p>]]></description>
         </item></channel></rss>"""
-        acct: C.FediverseAccount = {"name": "Terence Tao", "feed": "https://mathstodon.xyz/@tao.rss", "author": "Terence Tao"}
-        with patch.object(C, "fetch_feed", return_value=rss):
-            got = C.fediverse_candidates(acct, dt.date(2026, 12, 15), dt.date(2026, 12, 18))
+        acct: RS.FediverseAccount = {"name": "Terence Tao", "feed": "https://mathstodon.xyz/@tao.rss", "author": "Terence Tao"}
+        got = RS.FediverseFeedStrategy(acct, fetch_fn=lambda _: rss)(dt.date(2026, 12, 15), dt.date(2026, 12, 18))
         self.assertEqual(len(got), 1)
         self.assertEqual((got[0]["where"], got[0]["author"]), ("Mathstodon", "Terence Tao"))
         self.assertEqual(got[0]["records"], ["arxiv/2612.21477"])
@@ -331,20 +333,20 @@ class Finding(unittest.TestCase):
         paper = rec("openai-math", "VP-and-VNP", "VP != VNP")
         lean = rec("lean", "anthropics__formal-math__vp-vnp", "VP != VNP in Lean",
                    formalizes=[{"identifier": "https://github.com/openai/math/tree/main/preprints/VP-and-VNP-November-23-2026"}])
-        comp = C.companion_map([paper, lean], load_db=False)
+        comp = RS.companion_map([paper, lean], load_db=False)
         self.assertEqual(comp.get("openai-math/VP-and-VNP"), ["lean/anthropics__formal-math__vp-vnp"])
-        cand = C.candidate("https://example.org/review", "Review of VP != VNP", ["Ada"], "2026-12-17", "Nice review.", "Blog",
+        cand = RS.candidate("https://example.org/review", "Review of VP != VNP", ["Ada"], "2026-12-17", "Nice review.", "Blog",
                            records=["openai-math/VP-and-VNP"])
-        text = C.report([cand], C.Matcher([]), {"openai-math/VP-and-VNP": paper}, set(), *WEEK, [],
+        text = RS.report([cand], RS.Matcher([]), {"openai-math/VP-and-VNP": paper}, set(), *WEEK, [],
                         companions=comp, records_by_id={"openai-math/VP-and-VNP": paper, "lean/anthropics__formal-math__vp-vnp": lean})
         self.assertIn("discuss openai-math/VP-and-VNP https://example.org/review", text)
         self.assertIn("companion of openai-math/VP-and-VNP `lean/anthropics__formal-math__vp-vnp`", text)
 
     def test_ecosystem_registries_include_deepmind_stackexchange_hubs_and_fediverse(self):
-        self.assertIn("DeepMind", C.LABS)
-        self.assertIn("Gemini", C.ARXIV_LABS)
-        self.assertIn("crypto.stackexchange.com", C.SE_SITES)
-        self.assertIn("quantumcomputing.stackexchange.com", C.SE_SITES)
+        self.assertIn("DeepMind", RS.LABS)
+        self.assertIn("Gemini", RS.ARXIV_LABS)
+        self.assertIn("crypto.stackexchange.com", RS.SE_SITES)
+        self.assertIn("quantumcomputing.stackexchange.com", RS.SE_SITES)
         self.assertTrue(any(h["kind"] == "html-index" for h in C.HUBS))
         self.assertTrue(any(h["kind"] == "github-repo" for h in C.HUBS))
         self.assertGreaterEqual(len(C.FEDIVERSE), 5)

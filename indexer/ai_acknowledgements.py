@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CLI entrypoint & backwards-compatible facade for AI acknowledgement and 3-state disclosure crawling.
+"""Command line for AI acknowledgement and 3-state disclosure crawling.
 
 Core logic lives in `delphi.ai_ack`:
   - `delphi.ai_ack.cache`      — cache paths, disclosure state ranking, shared config
@@ -21,133 +21,41 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
-import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-import citation_common as CC
-import sources as S
-import store
+import delphi.db.store as store
 
-# Re-export public & test-used helpers from modular `delphi.ai_ack` package.
 from delphi.ai_ack.arxiv import (
-    ARXIV_COMMENT_NO_AI_QUERIES,
-    ARXIV_COMMENT_POSITIVE_QUERIES,
-    INSPIRE_ACK_QUERIES,
-    INSPIRE_NO_AI_QUERIES,
-    LOCAL_ARXIV_ABSTRACT_RE,
-    PARSER_VERSION,
-    build_arxiv_result as _build_arxiv_result,
-    date_windows as _date_windows,
     discover_arxiv_comment_candidates,
     discover_cohort_arxiv_candidates,
     discover_inspire_arxiv_candidates,
     discover_local_arxiv_candidates,
-    extract_arxiv_comment_disclosure as _extract_arxiv_comment_disclosure,
-    fetch_arxiv_html as _fetch_arxiv_html,
-    fetch_arxiv_pdf as _fetch_arxiv_pdf,
-    fetch_arxiv_tex as _fetch_arxiv_tex,
     filter_candidates_by_date as _filter_candidates_by_date,
     inspect_arxiv_paper,
     strip_ver as _strip_ver,
 )
 from delphi.ai_ack.cache import (
-    DISCLOSURE_RANK,
-    INSPIRE_LIT,
-    ROOT,
-    TAXONOMY_PATH,
-    _CACHE_OVERRIDE,
     ai_cache as _ai_cache,
     arxiv_cit_cache as _arxiv_cit_cache,
     cache_root as _cache_root,
     effective_disclosure as _effective_disclosure,
     set_cache_root as _set_cache_root,
-    today as _today,
 )
 from delphi.ai_ack.catalog import (
-    AI_CONTEXT_RE,
-    AI_CTX_REQUIRED_ALIASES,
-    ASTRONOMY_GEMINI_RE,
-    BARE_CLAUDE_RE,
-    BARE_GEMINI_RE,
-    CODEX_MANUSCRIPT_RE,
-    DECLARED_ONLY_ALIASES,
-    DECLARED_TIER_RES,
-    EXACT_MODEL_LOOKUP,
-    FAMILIES,
-    FAST_MODEL_PREFILTER_RE,
-    FREE_SPECIAL_GENERIC,
-    FREE_SPECIAL_SPECIFIC,
-    FREE_TIER_RES,
-    GENERIC_LAB_STUBS,
-    HARMONIC_CONTEXT_RE,
-    HARMONIC_CTX_ALIASES,
-    HUMAN_CLAUDE_RE,
-    MODEL_BY_ID,
-    MODELS,
-    NEGATION_SENTENCE_RE,
-    NON_AI_TOOL_RE,
-    PROVIDER_ORDER,
-    PROVIDERS,
-    TAXONOMY,
-    VALID_PROVIDERS,
-    expand_index_model_ids,
     ids_to_providers_and_labels,
     match_free_text_models as _match_free_text_models,
     normalize_declared_models,
-    prune_subsumed_model_ids as _prune_subsumed_model_ids,
     sort_providers,
 )
-from delphi.ai_ack.extract import (
-    ACK_HEADING_RE,
-    AI_HEADING_RE,
-    AI_SECTION_NONE_RE,
-    BENCHMARK_SENTENCE_RE,
-    BIB_HEADING_RE,
-    BODY_GENERIC_SELF_DISCLOSURE_RE,
-    FAST_NO_AI_PREFILTER_RE,
-    FUNDING_ONLY_RE,
-    GENERIC_AI_TERM_RE,
-    GENERIC_AI_USAGE_RE,
-    MANUSCRIPT_PREP_RE,
-    NARROW_TASK_ONLY_RE,
-    SCOPED_EXCEPTION_RE,
-    SKIP_TIER3_HEADING_RE,
-    USAGE_PHRASE_RE,
-    WHOLE_WORK_NEGATION_SCOPE_RE,
-    best_quote as _best_quote,
-    best_quote_by_predicate as _best_quote_by_predicate,
-    extract_disclosure_from_sections,
-    extract_from_plain_text,
-    extract_from_sections,
-    extract_pdf_ack as _extract_pdf_ack,
-    html_to_sections,
-    markdown_to_sections,
-    split_sentences as _split_sentences,
-    strip_html_bib as _strip_html_bib,
-    tex_to_plain as _tex_to_plain,
-    tex_to_sections,
-)
 from delphi.ai_ack.persist import (
-    merge_ai_payload as _merge_ai_payload,
-    normalized_model_rows as _normalized_model_rows,
     persist_updates,
 )
 from delphi.ai_ack.registries import (
-    GH_CASE_RE,
-    GITHUB_AI_BOT_MODELS,
-    ML_DOMAINS,
-    cached_github_texts as _cached_github_texts,
-    extract_commit_message_ai_models as _extract_commit_message_ai_models,
     extract_for_non_arxiv_record,
-    extract_formalization_yaml_ai as _extract_formalization_yaml_ai,
     extract_hexagon_cached_map as _extract_hexagon_cached_map,
     extract_palomar_cached_map as _extract_palomar_cached_map,
-    github_ai_coauthors as _github_ai_coauthors,
-    github_ai_commit_models as _github_ai_commit_models,
-    github_repo_exact_case as _github_repo_exact_case,
-    hexagon_tool_strings as _hexagon_tool_strings,
 )
 
 DEFAULT_NON_ARXIV_SOURCES = [
@@ -573,5 +481,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.modules.setdefault("ai_acknowledgements", sys.modules[__name__])
     raise SystemExit(main())

@@ -17,71 +17,10 @@ import os
 import sys
 from typing import Iterable
 
-from delphi.datasets.extract import (
-    AVAILABILITY_RE,
-    AVAILABLE_RE,
-    CACHE,
-    CODE_RE,
-    DATA_RE,
-    HEADINGS,
-    IGNORED_GITHUB,
-    INDEXABLE_SOURCES,
-    PLATFORM_LABELS,
-    REPO_SEARCH_TERMS,
-    REPO_TEXT_RE,
-    ROOT,
-    AvailabilityParser,
-    _arxiv_id,
-    _clean,
-    _host,
-    _platform,
-    canonical_repository,
-    candidate_record_id,
-    enrich_repository_entry,
-    extract_repositories,
-    fetch_arxiv_html,
-    merge_repository_links,
-    repository_category,
-    repository_kind,
-)
 from delphi.datasets.sync import (
     cmd_extract,
     cmd_sync,
-    discover_candidates,
 )
-
-__all__ = [
-    "AVAILABILITY_RE",
-    "AVAILABLE_RE",
-    "AvailabilityParser",
-    "CACHE",
-    "CODE_RE",
-    "DATA_RE",
-    "HEADINGS",
-    "IGNORED_GITHUB",
-    "INDEXABLE_SOURCES",
-    "PLATFORM_LABELS",
-    "REPO_SEARCH_TERMS",
-    "REPO_TEXT_RE",
-    "ROOT",
-    "_arxiv_id",
-    "_clean",
-    "_host",
-    "_platform",
-    "canonical_repository",
-    "candidate_record_id",
-    "cmd_extract",
-    "cmd_sync",
-    "discover_candidates",
-    "enrich_repository_entry",
-    "extract_repositories",
-    "fetch_arxiv_html",
-    "main",
-    "merge_repository_links",
-    "parser",
-    "repository_category",
-    "repository_kind",
-]
 
 
 def parser() -> argparse.ArgumentParser:

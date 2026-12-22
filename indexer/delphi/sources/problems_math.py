@@ -7,12 +7,12 @@ import html
 import io
 import re
 import tarfile
-import urllib.parse
 from typing import Any, Callable, Iterator
 
 import delphi.core.taxonomy as TX
 import delphi.sources as S
-from delphi.sources import NotFound, SUMMARY_CHARS, Source, SourceError, clean, iso_date, markdown_text, trim
+from delphi.sources import NotFound, SUMMARY_CHARS, Source, clean, markdown_text, trim
+
 
 class FormalConjectures(Source):
     """Open problems and conjectures stated in Lean at google-deepmind/formal-conjectures, one record per file.

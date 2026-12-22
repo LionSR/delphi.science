@@ -1,14 +1,13 @@
-"""Shared paths, constants, stance config, facade lookup, and entry persistence helpers for delphi.index."""
+"""Shared paths, constants, stance config, and entry persistence helpers for delphi.index."""
 
 from __future__ import annotations
 
 import json
 import sys
-from pathlib import Path
 from typing import Any, Iterable
 
 import delphi.db.store as store
-from delphi.core.constants import HERE, ROOT
+from delphi.core.constants import ROOT
 from delphi.db.store import Conflict, Ref
 
 DIST = ROOT / "dist"
@@ -41,18 +40,6 @@ UPVOTING = set(STANCE_FILE["upvoting"])
 DISPUTING = set(STANCE_FILE["disputing"])
 
 load = store.load
-
-
-def facade() -> Any:
-    """Returns the loaded `index` facade module (including when `indexer/index.py` runs as `__main__`)."""
-    mod = sys.modules.get("index")
-    if mod is not None:
-        return mod
-    main_mod = sys.modules.get("__main__")
-    main_file = getattr(main_mod, "__file__", None) if main_mod is not None else None
-    if main_file and Path(str(main_file)).name == "index.py":
-        return main_mod
-    return None
 
 
 def _drop_empty(d: dict[str, Any]) -> dict[str, Any]:

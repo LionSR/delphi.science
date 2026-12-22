@@ -9,14 +9,12 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import delphi.citations.software as SW
-import delphi.common as CC
+import delphi.core as CC
+import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.manifests as RP
 import delphi.sources as S
-from delphi.citations.external import facade_attr
 from delphi.citations.external.arxiv_promote import (
-    MONOREPO_ROOTS,
     _PROMOTABLE_AI_SOURCES,
     _append_formalized_by_entry,
     _collect_unlinked_formalizes,
@@ -88,7 +86,6 @@ def _rewrite_formalizes_entries(
     skip_targets: set[str] | frozenset[str],
 ) -> tuple[list[dict[str, Any]], list[tuple[str, str, str]], bool]:
     """Links unlinked `arxiv:` items inside a `formalizes[]` list to resolved canonical records."""
-    cc = facade_attr("CC", CC)
     changed = False
     new_form: list[dict[str, Any]] = []
     matched_targets: list[tuple[str, str, str]] = []
@@ -99,7 +96,7 @@ def _rewrite_formalizes_entries(
         if not item_copy.get("record"):
             m = re.match(r"^arxiv:(.+)$", str(item_copy.get("identifier") or "").strip(), re.IGNORECASE)
             if m:
-                aid = cc.strip_arxiv_version(m.group(1))
+                aid = CC.strip_arxiv_version(m.group(1))
                 if aid in allowed_aids and f"arxiv/{aid}" in resolved_targets:
                     tgt_id, tgt_title = resolved_targets[f"arxiv/{aid}"]
                     if tgt_id in skip_targets:
@@ -130,10 +127,6 @@ def _apply_formalize_crosslink(
     resolver: Any,
 ) -> tuple[int, int, list[dict[str, Any]]]:
     """Writes bidirectional formalization cross-links and returns (targets_updated, repros_upserted, cit_rows)."""
-    cc = facade_attr("CC", CC)
-    store_mod = facade_attr("store", store)
-    append_fn = facade_attr("_append_formalized_by_entry", _append_formalized_by_entry)
-    build_repro = facade_attr("_build_backfill_repro_row", _build_backfill_repro_row)
 
     cur.execute(
         "UPDATE open_index.records SET record = jsonb_set(record, '{formalizes}', %s::jsonb) WHERE id = %s",
@@ -146,7 +139,7 @@ def _apply_formalize_crosslink(
         is_direct = rel != "adapts"
         mark_formal = is_formal_proof and is_direct
         mark_ver = mark_formal and src_source == "palomar" and src_verified
-        targets_updated += append_fn(
+        targets_updated += _append_formalized_by_entry(
             cur,
             target_id=tgt_id,
             src_id=src_id,
@@ -157,10 +150,10 @@ def _apply_formalize_crosslink(
         if not (is_formal_proof and src_url):
             continue
         if mark_formal:
-            store_mod.add_record_formalization(cur, tgt_id, src_url, mark_verified=bool(mark_ver))
+            store.add_record_formalization(cur, tgt_id, src_url, mark_verified=bool(mark_ver))
         if (tgt_id, src_id) not in existing_rich:
-            repros_upserted += cc.upsert_reproductions(
-                [build_repro(
+            repros_upserted += citation_db.upsert_reproductions(
+                [_build_backfill_repro_row(
                     target_id=tgt_id,
                     src_id=src_id,
                     src_source=src_source,
@@ -191,20 +184,15 @@ def _apply_formalize_crosslink(
 
 def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
     """Promotes unindexed arXiv papers named in `formalizes[]` (Palomar, GitHub Lean, Formal Conjectures) and cross-links both directions."""
-    store_mod = facade_attr("store", store)
-    cc = facade_attr("CC", CC)
-    collect_fn = facade_attr("_collect_unlinked_formalizes", _collect_unlinked_formalizes)
-    promote_fn = facade_attr("promote_arxiv_targets", promote_arxiv_targets)
-    resolve_fn = facade_attr("_resolve_arxiv_targets", _resolve_arxiv_targets)
 
-    conn = store_mod.conn()
+    conn = store.conn()
     limit = int(getattr(args, "limit", 500) or 500)
     dry_run = bool(getattr(args, "dry_run", False))
 
-    links, aids_ordered = collect_fn(conn, limit=limit)
+    links, aids_ordered = _collect_unlinked_formalizes(conn, limit=limit)
     allowed_aids = set(aids_ordered)
-    promoted = promote_fn(conn, aids_ordered, added_by="harvest:formalized-target", dry_run=dry_run)
-    resolved_targets = resolve_fn(conn, aids_ordered, promoted)
+    promoted = promote_arxiv_targets(conn, aids_ordered, added_by="harvest:formalized-target", dry_run=dry_run)
+    resolved_targets = _resolve_arxiv_targets(conn, aids_ordered, promoted)
 
     if dry_run:
         print(
@@ -217,15 +205,14 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
 
     from delphi.citations.resolver import load_resolver
 
-    rp = facade_attr("RP", RP)
-    resolver = CC.facade_attr("citations", "load_resolver", load_resolver)()
-    existing_rich = cc.existing_rich_formal_pairs(conn, fallback_syncs=("lean-links", "formalizes-backfill"))
+    resolver = load_resolver()
+    existing_rich = citation_db.existing_rich_formal_pairs(conn, fallback_syncs=("lean-links", "formalizes-backfill"))
     crosslinked_src = crosslinked_tgt = repro_upserted = cit_upserted = 0
     cit_rows: list[dict[str, Any]] = []
 
     for src_id, src_source, src_title, src_url, src_verified, src_pub, form_list, _ in links:
         new_form, matched_targets, changed = _rewrite_formalizes_entries(
-            form_list, allowed_aids, resolved_targets, rp.SKIP_FORMALIZE_TARGETS,
+            form_list, allowed_aids, resolved_targets, RP.SKIP_FORMALIZE_TARGETS,
         )
         if not changed:
             continue
@@ -249,7 +236,7 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
             cit_rows.extend(row_cits)
 
     if cit_rows:
-        cit_upserted = cc.upsert_citations(cit_rows, mode="enrich", dry_run=dry_run)
+        cit_upserted = citation_db.upsert_citations(cit_rows, mode="enrich", dry_run=dry_run)
 
     print(
         f"backfill-formalized-arxiv: promoted {len(promoted)} new arXiv papers; "
@@ -262,8 +249,7 @@ def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
 
 def _query_unindexed_citing_arxiv_keys(conn: Any, target_sources: list[str], limit: int) -> list[str]:
     """Queries unindexed citing `arxiv/<id>` keys that cite AI/formal/code works."""
-    store_mod = facade_attr("store", store)
-    elig_sql = "AND c.eligible" if store_mod.has_column(conn, "citations", "eligible") else ""
+    elig_sql = "AND c.eligible" if store.has_column(conn, "citations", "eligible") else ""
     rows = conn.execute(
         f"""
         SELECT DISTINCT c.citing_key
@@ -307,8 +293,6 @@ def _index_citing_arxiv_keys(
     """Converts fetched arXiv entries into indexed records and links their citing edges."""
     from delphi.index import to_item as _to_item
 
-    to_item_fn = CC.facade_attr("index", "to_item", _to_item)
-    upsert_entry = facade_attr("_upsert_promoted_entry", _upsert_promoted_entry)
     added = failed = 0
     for key in to_fetch_keys:
         aid = citing_arxiv_id_from_key(key)
@@ -318,7 +302,7 @@ def _index_citing_arxiv_keys(
             failed += 1
             continue
         entry = {**raw, "added": day, "added_by": "harvest:citing-ai", "refreshed": day}
-        item = to_item_fn(entry)
+        item = _to_item(entry)
         if not item:
             continue
         if dry_run:
@@ -326,7 +310,7 @@ def _index_citing_arxiv_keys(
             added += 1
             continue
         with conn.cursor() as cur:
-            upsert_entry(cur, entry, item)
+            _upsert_promoted_entry(cur, entry, item)
             cur.execute("UPDATE open_index.citations SET citing_id = %s WHERE citing_key = %s AND citing_id IS NULL", [item["id"], key])
         added += 1
         print(f"  + indexed {item['id']} ({item.get('subject') or item.get('domain') or 'arxiv'}) — {item['title'][:70]}", flush=True)
@@ -335,12 +319,9 @@ def _index_citing_arxiv_keys(
 
 def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
     """Promotes unindexed human arXiv papers that cite AI/formal/code works into open_index.entries + open_index.records."""
-    store_mod = facade_attr("store", store)
-    s_mod = facade_attr("S", S)
-    fetch_batch_fn = facade_attr("fetch_arxiv_batch", fetch_arxiv_batch)
 
     target_sources = [s.strip() for s in args.sources.split(",") if s.strip()]
-    conn = store_mod.conn()
+    conn = store.conn()
     keys = _query_unindexed_citing_arxiv_keys(conn, target_sources, args.limit)
     print(f"Found {len(keys)} unindexed arXiv papers citing AI/formal/code works.", flush=True)
     if not keys:
@@ -348,8 +329,8 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
 
     to_fetch_keys, backfilled = _partition_existing_citing_keys(conn, keys, dry_run=bool(args.dry_run))
     aids = [aid for k in to_fetch_keys if (aid := citing_arxiv_id_from_key(k))]
-    fetched = fetch_batch_fn(aids)
-    added, failed = _index_citing_arxiv_keys(conn, to_fetch_keys, fetched, day=s_mod.today(), dry_run=bool(args.dry_run))
+    fetched = fetch_arxiv_batch(aids)
+    added, failed = _index_citing_arxiv_keys(conn, to_fetch_keys, fetched, day=S.today(), dry_run=bool(args.dry_run))
     mode = "[dry-run] " if args.dry_run else ""
     print(f"{mode}Done: {added} newly indexed, {backfilled} backfilled, {failed} failed.")
     return 0
@@ -357,7 +338,6 @@ def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
 
 def _query_cited_ai_candidates(conn: Any, *, min_citations: int, limit: int) -> list[tuple[str, int, tuple[str, str]]]:
     """Queries unindexed AI/formal/software targets from `open_index.record_references`."""
-    promotable_fn = facade_attr("promotable_ai_target", promotable_ai_target)
     rows = conn.execute(
         """
         SELECT target_id, count(DISTINCT citing_id)::int AS n_citing
@@ -372,7 +352,7 @@ def _query_cited_ai_candidates(conn: Any, *, min_citations: int, limit: int) -> 
         """,
         [_PROMOTABLE_AI_SOURCES, min_citations, limit * 2],
     ).fetchall()
-    return [(tid, n, pair) for tid, n in rows if (pair := promotable_fn(tid))][:limit]
+    return [(tid, n, pair) for tid, n in rows if (pair := promotable_ai_target(tid))][:limit]
 
 
 def _load_existing_same_as(conn: Any) -> set[str]:
@@ -395,16 +375,13 @@ def _load_existing_same_as(conn: Any) -> set[str]:
 
 def _is_filtered_github_raw(raw: dict[str, Any]) -> tuple[bool, str]:
     """Returns `(should_skip, repo_slug)` for fetched GitHub metadata representing non-research/monorepo/profile repos."""
-    cc = facade_attr("CC", CC)
-    sw = facade_attr("SW", SW)
-    monorepo_roots = facade_attr("MONOREPO_ROOTS", MONOREPO_ROOTS)
     repo_slug = raw["key"].replace("__", "/", 1)
     owner_part, repo_part = repo_slug.split("/", 1)
     filtered = (
-        repo_slug.lower() in monorepo_roots
-        or repo_slug.lower() in sw.LEAN_STDLIB_REPOS
+        repo_slug.lower() in CC.MONOREPO_ROOTS
+        or repo_slug.lower() in CC.LEAN_STDLIB_REPOS
         or owner_part.lower() == repo_part.lower()
-        or cc.is_non_research_github_repo(
+        or CC.is_non_research_github_repo(
             repo_slug,
             title=str(raw.get("title") or ""),
             description=str(raw.get("summary") or ""),
@@ -424,8 +401,7 @@ def _alias_existing_canonical_record(
     dry_run: bool,
 ) -> tuple[bool, bool]:
     """If `canon_id` is already indexed, attaches `tid` to its `same_as` list. Returns `(handled, aliased)`."""
-    store_mod = facade_attr("store", store)
-    existing_loaded = store_mod.get(canon_id)
+    existing_loaded = store.get(canon_id)
     if not existing_loaded:
         return False, False
     if dry_run:
@@ -438,12 +414,12 @@ def _alias_existing_canonical_record(
 
         entry_props = set(S_.SPEC["components"]["schemas"]["Entry"]["properties"])
         clean_ex = {k: v for k, v in {**ex_entry, "same_as": new_same}.items() if k in entry_props}
-        store_mod.save(ref, clean_ex)
+        store.save(ref, clean_ex)
         with conn.cursor() as cur:
             row_rec = cur.execute("SELECT record FROM open_index.records WHERE id = %s", [canon_id]).fetchone()
             if row_rec:
                 rec_copy = {**dict(row_rec[0]), "same_as": new_same}
-                store_mod.upsert_record(cur, rec_copy, update=True)
+                store.upsert_record(cur, rec_copy, update=True)
         print(f"  ~ aliased {tid} -> {canon_id} (cited by {n_citing})", flush=True)
         return True, True
     return True, False
@@ -454,27 +430,22 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
     from delphi.citations.storage import cmd_resolve
     from delphi.index import to_item as _to_item
 
-    to_item_fn = CC.facade_attr("index", "to_item", _to_item)
-    cmd_resolve_fn = CC.facade_attr("citations", "cmd_resolve", cmd_resolve)
 
-    store_mod = facade_attr("store", store)
-    s_mod = facade_attr("S", S)
-    upsert_entry = facade_attr("_upsert_promoted_entry", _upsert_promoted_entry)
 
-    conn = store_mod.conn()
+    conn = store.conn()
     candidates = _query_cited_ai_candidates(conn, min_citations=args.min_citations, limit=args.limit)
     print(f"Found {len(candidates)} unindexed AI/formal/software targets cited >= {args.min_citations} time(s).", flush=True)
     if not candidates:
         return 0
     existing_same = _load_existing_same_as(conn)
-    day = s_mod.today()
+    day = S.today()
     added = aliased = failed = skipped = 0
     for tid, n_citing, (src, key) in candidates:
         if tid in existing_same or conn.execute("SELECT 1 FROM open_index.records WHERE id = %s", [tid]).fetchone():
             continue
         try:
-            raw = s_mod.BY_NAME[src].fetch(key)
-        except (s_mod.NotFound, s_mod.SourceError) as err:
+            raw = S.BY_NAME[src].fetch(key)
+        except (S.NotFound, S.SourceError) as err:
             print(f"  skip {tid}: {err}", file=sys.stderr)
             failed += 1
             continue
@@ -495,7 +466,7 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
                     aliased += 1
                 continue
         entry = {**raw, "added": day, "added_by": "harvest:cited-ai", "refreshed": day}
-        item = to_item_fn(entry)
+        item = _to_item(entry)
         if not item:
             continue
         if args.dry_run:
@@ -503,11 +474,11 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
             added += 1
             continue
         with conn.cursor() as cur:
-            upsert_entry(cur, entry, item)
+            _upsert_promoted_entry(cur, entry, item)
         added += 1
         print(f"  + indexed {item['id']} (cited by {n_citing}) — {item['title'][:70]}", flush=True)
     if (added or aliased) and not args.dry_run:
-        cmd_resolve_fn(argparse.Namespace(dry_run=False))
+        cmd_resolve(argparse.Namespace(dry_run=False))
     mode = "[dry-run] " if args.dry_run else ""
     print(f"{mode}Done: {added} cited AI/formal targets indexed, {aliased} redirected aliases added, {skipped} filtered, {failed} failed.")
     return 0
@@ -534,11 +505,8 @@ def cmd_index_cited_arxiv(args: argparse.Namespace) -> int:
     """Auto-indexes unindexed arXiv papers heavily cited in open_index.record_references, then resolves those edges."""
     from delphi.citations.storage import cmd_resolve
 
-    cmd_resolve_fn = CC.facade_attr("citations", "cmd_resolve", cmd_resolve)
 
-    store_mod = facade_attr("store", store)
-    promote_fn = facade_attr("promote_arxiv_targets", promote_arxiv_targets)
-    conn = store_mod.conn()
+    conn = store.conn()
     min_cites = max(1, int(getattr(args, "min_citations", 5) or 5))
     limit = max(1, int(getattr(args, "limit", 500) or 500))
     dry_run = bool(getattr(args, "dry_run", False))
@@ -546,9 +514,9 @@ def cmd_index_cited_arxiv(args: argparse.Namespace) -> int:
     print(f"Found {len(aids)} unindexed arXiv targets cited >= {min_cites} time(s).", flush=True)
     if not aids:
         return 0
-    promoted = promote_fn(conn, aids, added_by="harvest:cited-arxiv", dry_run=dry_run)
+    promoted = promote_arxiv_targets(conn, aids, added_by="harvest:cited-arxiv", dry_run=dry_run)
     mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Promoted {len(promoted)} cited arXiv papers.", flush=True)
     if promoted and not dry_run:
-        cmd_resolve_fn(argparse.Namespace(dry_run=False))
+        cmd_resolve(argparse.Namespace(dry_run=False))
     return 0

@@ -11,9 +11,10 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import arxiv_citations as A  # noqa: E402
-from delphi.citations.arxiv import discover, resolve, source_parse  # noqa: E402
-import citations as C  # noqa: E402
+import arxiv_citations as A
+from delphi.citations.arxiv import discover, resolve, source_parse
+import delphi.citations.resolver as resolver_mod
+import delphi.core as CC
 
 
 def _rec_row(rid, source, url, title, authors="", family="", published=None, doi="", repo="", abstract=""):
@@ -21,7 +22,7 @@ def _rec_row(rid, source, url, title, authors="", family="", published=None, doi
 
 
 def _sample_resolver():
-    return C.Resolver([
+    return resolver_mod.Resolver([
         _rec_row(
             "openai-math/The-abc-conjecture", "openai-math",
             "https://github.com/openai/math/tree/main/preprints/The-abc-conjecture-December-11-2026",
@@ -61,7 +62,7 @@ def _sample_resolver():
 class ParsingAndResolution(unittest.TestCase):
     def setUp(self):
         self.resolver = _sample_resolver()
-        self.folders = A.build_openai_folder_map(self.resolver)
+        self.folders = source_parse.build_openai_folder_map(self.resolver)
 
     def test_html_bibitems_resolve_raw_github_mirrors_hexagon_and_web(self):
         page = """
@@ -80,8 +81,8 @@ class ParsingAndResolution(unittest.TestCase):
           </ul></section>
         </body></html>
         """
-        bibs, urls = A.parse_arxiv_html(page)
-        rows = A.resolve_arxiv_ai_citations(
+        bibs, urls = source_parse.parse_arxiv_html(page)
+        rows = resolve.resolve_arxiv_ai_citations(
             "2612.21913",
             {"title": "ATG Exposition", "authors": "Pengbin Feng", "published": "2026-12-14"},
             bibs, urls, self.resolver, self.folders, extractor="arxiv_html",
@@ -98,7 +99,7 @@ class ParsingAndResolution(unittest.TestCase):
 
     def test_self_citation_marks_same_group_and_temporal_guard_rejects_old_papers(self):
         bibs = [{"raw_text": "[1] B. Liu (2026) Generalized Riemann Hypothesis. Hexagon 2611.01218v1.", "urls": ["https://hexagonmath.org/2611.01218v1"]}]
-        rows = A.resolve_arxiv_ai_citations(
+        rows = resolve.resolve_arxiv_ai_citations(
             "2612.21460",
             {"title": "Alternative ERH", "authors": "Baiying Liu", "published": "2026-12-14"},
             bibs, ["https://hexagonmath.org/2611.01218v1"], self.resolver, self.folders, extractor="arxiv_html",
@@ -108,7 +109,7 @@ class ParsingAndResolution(unittest.TestCase):
 
         # A 2025 paper citing a classical "abc conjecture" title must NOT match OpenAI's Dec 2026 preprint.
         old_bibs = [{"raw_text": "[1] OpenAI, The abc conjecture, 2026.", "urls": []}]
-        old_rows = A.resolve_arxiv_ai_citations(
+        old_rows = resolve.resolve_arxiv_ai_citations(
             "2501.00001",
             {"title": "Old Paper", "authors": "Someone", "published": "2025-01-10"},
             old_bibs, [], self.resolver, self.folders, extractor="arxiv_html",
@@ -129,23 +130,23 @@ class ParsingAndResolution(unittest.TestCase):
             ti = tarfile.TarInfo("refs.bib")
             ti.size = len(bib)
             tf.addfile(ti, io.BytesIO(bib))
-        bibs, urls = A.parse_arxiv_source_archive(buf.getvalue())
-        rows = A.resolve_arxiv_ai_citations(
+        bibs, urls = source_parse.parse_arxiv_source_archive(buf.getvalue())
+        rows = resolve.resolve_arxiv_ai_citations(
             "2612.99999",
             {"title": "Tarball paper", "authors": "Jane Doe", "published": "2026-12-16"},
             bibs, urls, self.resolver, self.folders, extractor="arxiv_src",
         )
         self.assertEqual([r["cited_id"] for r in rows], ["openai-math/The-abc-conjecture"])
-        self.assertEqual(A.parse_arxiv_source_archive(b"%PDF-1.7 binary"), ([], []))
+        self.assertEqual(source_parse.parse_arxiv_source_archive(b"%PDF-1.7 binary"), ([], []))
 
     def test_openalex_arxiv_id_extracts_from_doi_or_location(self):
-        self.assertEqual(A.openalex_arxiv_id({"doi": "https://doi.org/10.48550/arxiv.2612.21913"}), "2612.21913")
-        self.assertEqual(A.openalex_arxiv_id({"locations": [{"landing_page_url": "https://arxiv.org/abs/2611.38525v2"}]}), "2611.38525")
-        self.assertIsNone(A.openalex_arxiv_id({"doi": "https://doi.org/10.1038/s41586-026-00001"}))
+        self.assertEqual(CC.openalex_arxiv_id({"doi": "https://doi.org/10.48550/arxiv.2612.21913"}), "2612.21913")
+        self.assertEqual(CC.openalex_arxiv_id({"locations": [{"landing_page_url": "https://arxiv.org/abs/2611.38525v2"}]}), "2611.38525")
+        self.assertIsNone(CC.openalex_arxiv_id({"doi": "https://doi.org/10.1038/s41586-026-00001"}))
 
     def test_malformed_ipv6_url_does_not_crash_resolution(self):
         bibs = [{"raw_text": "[1] OpenAI (2026) The abc conjecture.", "urls": ["https://example.com/[broken", "https://[bad"]}]
-        rows = A.resolve_arxiv_ai_citations(
+        rows = resolve.resolve_arxiv_ai_citations(
             "2612.88888",
             {"title": "Broken URL paper", "authors": "Someone", "published": "2026-12-16"},
             bibs, ["https://[bad", "https://hexagonmath.org/2612.01650v1"],
@@ -160,9 +161,9 @@ class ParsingAndResolution(unittest.TestCase):
             b"\\end{thebibliography}\n"
         )
         gz_tex = gzip.compress(tex)
-        bibs, urls = A.parse_arxiv_source_archive(gz_tex)
+        bibs, urls = source_parse.parse_arxiv_source_archive(gz_tex)
         self.assertEqual(len(bibs), 1)
-        self.assertIn("https://hexagonmath.org/abs/2612.01650v1", [C.clean_url(u) for u in urls])
+        self.assertIn("https://hexagonmath.org/abs/2612.01650v1", [CC.clean_url(u) for u in urls])
 
         with tempfile.TemporaryDirectory() as tmpdir:
             cache_dir = Path(tmpdir)
@@ -172,9 +173,9 @@ class ParsingAndResolution(unittest.TestCase):
                 fetch_calls.append((bucket, url))
                 return gz_tex if bucket == "src" else None
 
-            with mock.patch.object(A, "CACHE", cache_dir), \
-                 mock.patch.object(A, "_arxiv_fetch", side_effect=_fake_fetch):
-                aid, mode, rows = A.extract_one_arxiv(
+            with mock.patch.object(source_parse, "CACHE", cache_dir), \
+                 mock.patch.object(source_parse, "_arxiv_fetch", side_effect=_fake_fetch):
+                aid, mode, rows = source_parse.extract_one_arxiv(
                     "2612.77777",
                     {"title": "Gzip TeX paper", "authors": "Jane Doe", "published": "2026-12-16"},
                     self.resolver, self.folders,
@@ -184,7 +185,7 @@ class ParsingAndResolution(unittest.TestCase):
                 self.assertEqual(len(fetch_calls), 2)  # html miss + src hit
 
                 # Second call serves from parsed cache with zero network fetches.
-                aid2, mode2, rows2 = A.extract_one_arxiv(
+                aid2, mode2, rows2 = source_parse.extract_one_arxiv(
                     "2612.77777",
                     {"title": "Gzip TeX paper", "authors": "Jane Doe", "published": "2026-12-16"},
                     self.resolver, self.folders,
@@ -213,8 +214,8 @@ class ParsingAndResolution(unittest.TestCase):
                 "meta": {"next_cursor": None},
             },
         ]
-        with mock.patch.object(A, "_api_json", side_effect=oa_pages):
-            oa = A.discover_openalex_candidates(since="2026-12-01", queries=('"openai/math"',))
+        with mock.patch.object(discover, "_api_json", side_effect=oa_pages):
+            oa = discover.discover_openalex_candidates(since="2026-12-01", queries=('"openai/math"',))
         self.assertIn("2612.21913", oa)
         self.assertEqual(oa["2612.21913"]["title"], "ATG Exposition")
         self.assertEqual(oa["2612.21913"]["authors"], "Pengbin Feng")
@@ -232,8 +233,8 @@ class ParsingAndResolution(unittest.TestCase):
                 }]
             }
         }
-        with mock.patch.object(A, "_api_json", return_value=inspire_resp):
-            ins = A.discover_inspire_candidates(since="2026-12-01", queries=('"hexagonmath.org"',))
+        with mock.patch.object(discover, "_api_json", return_value=inspire_resp):
+            ins = discover.discover_inspire_candidates(since="2026-12-01", queries=('"hexagonmath.org"',))
         self.assertIn("2612.21460", ins)
         self.assertEqual(ins["2612.21460"]["via"], ["inspire_ft"])
 
@@ -244,34 +245,16 @@ class ParsingAndResolution(unittest.TestCase):
         self.assertEqual(len(deduped), 1)
         self.assertEqual(deduped[0]["confidence"], 1.0)
 
-    def test_date_compatible_and_facade_reexports(self):
+    def test_date_compatible_and_cli_parser(self):
         # Within 14-day tolerance -> compatible; older than 14 days -> rejected.
-        self.assertTrue(A._date_compatible("2026-12-01", dt.date(2026, 12, 11)))
-        self.assertFalse(A._date_compatible("2026-11-20", dt.date(2026, 12, 11)))
-        self.assertTrue(A._date_compatible("", dt.date(2026, 12, 11)))
+        self.assertTrue(resolve._date_compatible("2026-12-01", dt.date(2026, 12, 11)))
+        self.assertFalse(resolve._date_compatible("2026-11-20", dt.date(2026, 12, 11)))
+        self.assertTrue(resolve._date_compatible("", dt.date(2026, 12, 11)))
 
-        # Verify modular facade identity and CLI parser.
-        self.assertIs(A.discover_openalex_candidates, discover.discover_openalex_candidates)
-        self.assertIs(A.discover_inspire_candidates, discover.discover_inspire_candidates)
-        self.assertIs(A.discover_local_arxiv_candidates, discover.discover_local_arxiv_candidates)
-        self.assertIs(A.cmd_discover, discover.cmd_discover)
-        self.assertIs(A._detect_direct_url, source_parse._detect_direct_url)
-        self.assertIs(A.parse_arxiv_html, source_parse.parse_arxiv_html)
-        self.assertIs(A.parse_arxiv_source_archive, source_parse.parse_arxiv_source_archive)
-        self.assertIs(A.extract_one_arxiv, source_parse.extract_one_arxiv)
-        self.assertIs(A.resolve_arxiv_ai_citations, resolve.resolve_arxiv_ai_citations)
-        self.assertIs(A.cmd_stats, resolve.cmd_stats)
 
         parsed = A.parser().parse_args(["discover", "--arxiv", "2612.21913", "--dry-run"])
         self.assertEqual((parsed.cmd, parsed.arxiv, parsed.dry_run), ("discover", "2612.21913", True))
         self.assertEqual(A.parser().parse_args(["stats"]).cmd, "stats")
-
-    def test_openalex_authors_honors_facade_cc_patch(self):
-        fake_cc = mock.Mock()
-        fake_cc.openalex_authors.return_value = "Patched Author"
-        with mock.patch.object(A, "CC", fake_cc):
-            self.assertEqual(A.openalex_authors({"authorships": []}), "Patched Author")
-        fake_cc.openalex_authors.assert_called_once_with({"authorships": []}, max_authors=12)
 
 
 if __name__ == "__main__":

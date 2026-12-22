@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import subprocess
-import sys
 import threading
 import time
 import urllib.error
@@ -28,7 +27,19 @@ def github_token() -> str | None:
         return None
 
 
-GH_TOKEN: str | None = None
+_active_token: str | None = None
+
+
+def set_github_token(token: str | None) -> None:
+    """Sets the token sent with every api.github.com request that does not pass its own."""
+    global _active_token
+    _active_token = token
+
+
+def active_github_token() -> str | None:
+    return _active_token
+
+
 _HOST_LOCKS_GUARD = threading.Lock()
 _HOST_SEMS: dict[str, threading.Semaphore] = {}
 _HOST_RATE_LOCKS: dict[str, threading.Lock] = {}
@@ -42,10 +53,6 @@ HOST_CONCURRENCY = {
     "arxiv.org": 3,
 }
 HOST_DELAY = {"arxiv.org": 0.45, "api.openalex.org": 0.12}
-
-
-def _cc_facade() -> Any:
-    return sys.modules.get("delphi.common") or sys.modules.get("citation_common")
 
 
 def _host_sem(url: str) -> threading.Semaphore:
@@ -83,8 +90,7 @@ def cached_bytes(
     token: str | None = None,
 ) -> bytes | None:
     """Fetches a URL with persistent disk caching, per-host concurrency cap, optional delay, and retry."""
-    fac = _cc_facade()
-    root = cache_root if cache_root is not None else (getattr(fac, "CACHE", CACHE) if fac is not None else CACHE)
+    root = cache_root if cache_root is not None else CACHE
     key = hashlib.sha256(url.encode()).hexdigest()[:24]
     path = root / bucket / key
     if not refresh and path.exists():
@@ -92,11 +98,7 @@ def cached_bytes(
         return None if raw == b"__404__" else raw
     path.parent.mkdir(parents=True, exist_ok=True)
     headers = {"User-Agent": user_agent}
-    tok = token
-    if tok is None and fac is not None:
-        tok = getattr(fac, "GH_TOKEN", None)
-    if tok is None:
-        tok = GH_TOKEN
+    tok = _active_token if token is None else token
     if tok and "api.github.com" in url:
         headers["Authorization"] = f"Bearer {tok}"
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
@@ -135,14 +137,6 @@ def cached_bytes(
     return None
 
 
-def _call_cached_bytes(*args: Any, **kwargs: Any) -> bytes | None:
-    fac = _cc_facade()
-    fn = getattr(fac, "cached_bytes", None) if fac is not None else None
-    if fn is not None and fn is not cached_bytes:
-        return fn(*args, **kwargs)
-    return cached_bytes(*args, **kwargs)
-
-
 def cached_json(
     url: str,
     bucket: str,
@@ -153,7 +147,7 @@ def cached_json(
     user_agent: str = "delphi-citations/1.0",
     token: str | None = None,
 ) -> Any:
-    raw = _call_cached_bytes(
+    raw = cached_bytes(
         url, bucket, timeout=timeout, refresh=refresh, cache_root=cache_root, user_agent=user_agent, token=token,
     )
     if not raw:
@@ -174,7 +168,7 @@ def cached_text(
     user_agent: str = "delphi-citations/1.0",
     token: str | None = None,
 ) -> str | None:
-    raw = _call_cached_bytes(
+    raw = cached_bytes(
         url, bucket, timeout=timeout, refresh=refresh, cache_root=cache_root, user_agent=user_agent, token=token,
     )
     return raw.decode("utf-8", "replace") if raw else None

@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import datetime as dt
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
-import delphi.common as CC
+import delphi.core as CC
 from delphi.core.constants import ROOT
 
 TAXONOMY_PATH = ROOT / "site" / "lib" / "records" / "ai-models.json"
@@ -21,24 +20,8 @@ _CACHE_OVERRIDE: Path | None = (
 )
 
 
-def _facade() -> Any:
-    mod = sys.modules.get("ai_acknowledgements")
-    if mod is not None:
-        return mod
-    main_mod = sys.modules.get("__main__")
-    main_file = getattr(main_mod, "__file__", None) if main_mod is not None else None
-    if main_file and Path(str(main_file)).name == "ai_acknowledgements.py":
-        return main_mod
-    return None
-
-
 def cache_root() -> Path:
-    """Returns active cache root, honoring CLI overrides and test monkeypatches on either `ai_acknowledgements` or `delphi.ai_ack.cache`."""
-    facade = _facade()
-    if facade is not None and hasattr(facade, "_CACHE_OVERRIDE"):
-        override = getattr(facade, "_CACHE_OVERRIDE")
-        if override is not None:
-            return override
+    """The cache root: ORI_CACHE_DIR or `set_cache_root()`, else the shared citations cache."""
     return _CACHE_OVERRIDE if _CACHE_OVERRIDE is not None else CC.CACHE
 
 
@@ -53,9 +36,6 @@ def arxiv_cit_cache() -> Path:
 def set_cache_root(path: Path | None) -> None:
     global _CACHE_OVERRIDE
     _CACHE_OVERRIDE = path
-    facade = _facade()
-    if facade is not None:
-        setattr(facade, "_CACHE_OVERRIDE", path)
 
 
 def effective_disclosure(rec: dict[str, Any]) -> str:

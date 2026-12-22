@@ -28,10 +28,7 @@ _CATALOG_INCOMPLETE = False
 
 
 def _cache_dir(override: Path | None = None) -> Path:
-    if override is not None:
-        return override
-    fac = sys.modules.get("prove2me")
-    return getattr(fac, "CACHE_DIR", CACHE_DIR) if fac is not None else CACHE_DIR
+    return CACHE_DIR if override is None else override
 
 
 def is_catalog_incomplete() -> bool:

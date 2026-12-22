@@ -11,9 +11,10 @@ import re
 import urllib.parse
 from typing import Any, Iterator
 
-import delphi.core.taxonomy as TX
 import delphi.sources as S
-from delphi.sources import MetaParser, NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
+from delphi.core.constants import HERE
+from delphi.sources import NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
+
 
 class IqoqiOqp(Source):
     """IQOQI listing metadata plus separately authored Delphi synopses."""
@@ -30,7 +31,7 @@ class IqoqiOqp(Source):
     @staticmethod
     @functools.cache
     def synopses() -> dict[str, str]:
-        return json.loads((S.HERE / "iqoqi-synopses.json").read_text(encoding="utf-8"))
+        return json.loads((HERE / "iqoqi-synopses.json").read_text(encoding="utf-8"))
 
     @classmethod
     def with_synopsis(cls, entry: dict[str, Any]) -> dict[str, Any]:

@@ -10,7 +10,7 @@ from typing import Any, Iterable
 
 import delphi.db.store as store
 import delphi.sources as S
-from delphi.common import (
+from delphi.core import (
     ARXIV_RE,
     BARE_YYMM_RE,
     COMMUNITY_GH_ORGS,

@@ -16,8 +16,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "indexer"))
-import sources as S  # noqa: E402
-import store  # noqa: E402
+import delphi.sources as S  # noqa: E402
+import delphi.db.store as store  # noqa: E402
 
 PER_SOURCE = 40  # the first, by id, of each source
 PER_FIELD = 20  # entries that carry each of these fields

@@ -1,4 +1,4 @@
-"""Offline unit tests for indexer/external_citations.py and indexer/delphi/citations/external/* (no network or database)."""
+"""Offline unit tests for indexer/delphi/citations/external/* (no network or database)."""
 
 from __future__ import annotations
 
@@ -13,9 +13,13 @@ from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import citations as C  # noqa: E402
-import external_citations as EXT  # noqa: E402
-from delphi.citations.external import arxiv_promote, backfill, openalex, proposals  # noqa: E402
+import citations as C
+from delphi.citations.external import arxiv_promote, backfill, openalex, proposals
+import delphi.citations.resolver as resolver_mod
+import delphi.core as CC
+import delphi.db.store as store
+import delphi.sources as S
+import delphi.db.citations as citation_db
 
 
 SAMPLE_ARXIV_ATOM_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -65,7 +69,7 @@ class TestProposalVerification(unittest.TestCase):
             "pushed_at": "2026-12-15T12:00:00Z",
             "parent": {"full_name": "LionSR/TNLean", "pushed_at": "2026-12-10T00:00:00Z"},
         }
-        v_div = EXT.verify_proposal_evidence({}, {"id": "github/alice__TNLean"}, cited, github_meta=diverged_meta)
+        v_div = proposals.verify_proposal_evidence({}, {"id": "github/alice__TNLean"}, cited, github_meta=diverged_meta)
         self.assertTrue(v_div["verified"] and v_div["deterministic"] and v_div["eligible"])
         self.assertEqual(v_div["method"], "github_fork")
 
@@ -75,7 +79,7 @@ class TestProposalVerification(unittest.TestCase):
             "pushed_at": "2026-12-10T00:00:00Z",
             "parent": {"full_name": "LionSR/TNLean", "pushed_at": "2026-12-10T00:00:00Z"},
         }
-        v_mir = EXT.verify_proposal_evidence({}, {"id": "github/bob__TNLean"}, cited, github_meta=mirror_meta)
+        v_mir = proposals.verify_proposal_evidence({}, {"id": "github/bob__TNLean"}, cited, github_meta=mirror_meta)
         self.assertTrue(v_mir["verified"] and v_mir["deterministic"])
         self.assertFalse(v_mir["eligible"])
 
@@ -83,7 +87,7 @@ class TestProposalVerification(unittest.TestCase):
             "fork": False,
             "template_repository": {"full_name": "LionSR/TNLean"},
         }
-        v_tpl = EXT.verify_proposal_evidence({}, {"id": "github/carol__Derived"}, cited, github_meta=template_meta)
+        v_tpl = proposals.verify_proposal_evidence({}, {"id": "github/carol__Derived"}, cited, github_meta=template_meta)
         self.assertTrue(v_tpl["verified"] and v_tpl["deterministic"] and v_tpl["eligible"])
         self.assertEqual(v_tpl["method"], "github_fork")
 
@@ -94,7 +98,7 @@ class TestProposalVerification(unittest.TestCase):
             "url": "https://zenodo.org/records/25306487",
             "doi": "10.5281/zenodo.25306487",
         }
-        v_doi = EXT.verify_proposal_evidence(
+        v_doi = proposals.verify_proposal_evidence(
             {}, {"id": "arxiv/2612.00001"}, cited_doi,
             evidence_text="We build on dataset DOI: 10.5281/ZENODO.25306487 in Section 3.",
         )
@@ -105,7 +109,7 @@ class TestProposalVerification(unittest.TestCase):
             "source": "hexagon",
             "url": "https://hexagonmath.org/abs/2612.01650",
         }
-        v_suffix = EXT.verify_proposal_evidence(
+        v_suffix = proposals.verify_proposal_evidence(
             {}, {"id": "arxiv/2612.21913"}, cited_hex,
             evidence_text="See Hexagon preprint 2612.01650 for details.",
         )
@@ -120,11 +124,11 @@ class TestProposalVerification(unittest.TestCase):
             "repo": "https://github.com/LionSR/TNLean",
         }
         lake_toml = '[[require]]\nname = "TNLean"\nscope = "LionSR"\n'
-        v_lake = EXT.verify_proposal_evidence({}, {"id": "github/alice__proof"}, cited_repo, evidence_text=lake_toml)
+        v_lake = proposals.verify_proposal_evidence({}, {"id": "github/alice__proof"}, cited_repo, evidence_text=lake_toml)
         self.assertEqual((v_lake["verified"], v_lake["method"]), (True, "lean_deps"))
 
         # Unrelated text falls back to human review.
-        v_none = EXT.verify_proposal_evidence({}, {"id": "github/alice__proof"}, cited_repo, evidence_text="No match here.")
+        v_none = proposals.verify_proposal_evidence({}, {"id": "github/alice__proof"}, cited_repo, evidence_text="No match here.")
         self.assertEqual((v_none["verified"], v_none["deterministic"], v_none["method"]), (False, False, "needs_human_review"))
 
     def test_cmd_verify_proposals_promotes_verified_and_holds_unverified(self) -> None:
@@ -166,7 +170,7 @@ class TestProposalVerification(unittest.TestCase):
             def cursor(self) -> _Cur:
                 return self.cur
 
-        resolver = C.Resolver([
+        resolver = resolver_mod.Resolver([
             ("github/alice__proof", "github", "https://github.com/alice/proof", "Alice Proof",
              "Alice Chen", "", dt.date(2026, 12, 20), "", "https://github.com/alice/proof", "", "alice"),
             ("github/LionSR__TNLean", "github", "https://github.com/LionSR/TNLean", "TNLean",
@@ -184,13 +188,13 @@ class TestProposalVerification(unittest.TestCase):
                 return '[[require]]\nname = "TNLean"\nscope = "LionSR"\n'
             return None
 
-        with mock.patch.object(EXT.store, "conn", return_value=conn), \
-             mock.patch.object(C, "github_token", return_value=""), \
-             mock.patch.object(C, "load_resolver", return_value=resolver), \
-             mock.patch.object(C, "cached_text", side_effect=_fake_cached_text), \
-             mock.patch.object(C, "cached_json", return_value=None), \
-             mock.patch.object(EXT.CC, "upsert_citations", side_effect=lambda rows, **kw: (upserted.extend(rows), len(rows))[1]):
-            rc = EXT.cmd_verify_proposals(argparse.Namespace(limit=10, dry_run=False))
+        with mock.patch.object(store, "conn", return_value=conn), \
+             mock.patch.object(CC, "github_token", return_value=""), \
+             mock.patch.object(resolver_mod, "load_resolver", return_value=resolver), \
+             mock.patch.object(CC, "cached_text", side_effect=_fake_cached_text), \
+             mock.patch.object(CC, "cached_json", return_value=None), \
+             mock.patch.object(citation_db, "upsert_citations", side_effect=lambda rows, **kw: (upserted.extend(rows), len(rows))[1]):
+            rc = proposals.cmd_verify_proposals(argparse.Namespace(limit=10, dry_run=False))
 
         self.assertEqual(rc, 0)
         self.assertIn("https://raw.githubusercontent.com/alice/proof/main/lakefile.toml", fetched_urls)
@@ -208,20 +212,20 @@ class TestProposalVerification(unittest.TestCase):
 
 class TestArxivAndAiTargetHelpers(unittest.TestCase):
     def test_citing_arxiv_id_from_key(self) -> None:
-        self.assertEqual(EXT.citing_arxiv_id_from_key("arxiv/2612.12345"), "2612.12345")
-        self.assertEqual(EXT.citing_arxiv_id_from_key("arxiv/2612.12345v3"), "2612.12345")
-        self.assertEqual(EXT.citing_arxiv_id_from_key("arxiv/0704.0001v1"), "0704.0001")
-        self.assertEqual(EXT.citing_arxiv_id_from_key("arxiv/hep-th/9901001v2"), "hep-th/9901001")
-        self.assertEqual(EXT.citing_arxiv_id_from_key("arxiv/math.GT/0309136"), "math.GT/0309136")
+        self.assertEqual(arxiv_promote.citing_arxiv_id_from_key("arxiv/2612.12345"), "2612.12345")
+        self.assertEqual(arxiv_promote.citing_arxiv_id_from_key("arxiv/2612.12345v3"), "2612.12345")
+        self.assertEqual(arxiv_promote.citing_arxiv_id_from_key("arxiv/0704.0001v1"), "0704.0001")
+        self.assertEqual(arxiv_promote.citing_arxiv_id_from_key("arxiv/hep-th/9901001v2"), "hep-th/9901001")
+        self.assertEqual(arxiv_promote.citing_arxiv_id_from_key("arxiv/math.GT/0309136"), "math.GT/0309136")
         for bad in ("", "doi/10.1000__xyz", "arxiv/", "arxiv/not-valid", "arxiv/2612.123", "arxiv/2612.123456"):
-            self.assertIsNone(EXT.citing_arxiv_id_from_key(bad), msg=f"expected None for {bad!r}")
+            self.assertIsNone(arxiv_promote.citing_arxiv_id_from_key(bad), msg=f"expected None for {bad!r}")
 
     def test_promotable_ai_target(self) -> None:
-        self.assertEqual(EXT.promotable_ai_target("hexagon/2612.01650"), ("hexagon", "2612.01650"))
-        self.assertEqual(EXT.promotable_ai_target("palomar/PALOMAR-2026-12-20-000113"), ("palomar", "PALOMAR-2026-12-20-000113"))
-        self.assertEqual(EXT.promotable_ai_target("openai-math/The-abc-conjecture"), ("openai-math", "The-abc-conjecture"))
-        self.assertEqual(EXT.promotable_ai_target("zenodo/25306487"), ("zenodo", "25306487"))
-        self.assertEqual(EXT.promotable_ai_target("github/LionSR__TNLean"), ("github", "LionSR__TNLean"))
+        self.assertEqual(arxiv_promote.promotable_ai_target("hexagon/2612.01650"), ("hexagon", "2612.01650"))
+        self.assertEqual(arxiv_promote.promotable_ai_target("palomar/PALOMAR-2026-12-20-000113"), ("palomar", "PALOMAR-2026-12-20-000113"))
+        self.assertEqual(arxiv_promote.promotable_ai_target("openai-math/The-abc-conjecture"), ("openai-math", "The-abc-conjecture"))
+        self.assertEqual(arxiv_promote.promotable_ai_target("zenodo/25306487"), ("zenodo", "25306487"))
+        self.assertEqual(arxiv_promote.promotable_ai_target("github/LionSR__TNLean"), ("github", "LionSR__TNLean"))
 
         # Rejected sources, stdlib/monorepo/infra GitHub targets, and malformed IDs.
         for rejected in (
@@ -236,14 +240,14 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
             "github/codespaces__badge.svg",
             "github/user-attachments__assets",
         ):
-            self.assertIsNone(EXT.promotable_ai_target(rejected), msg=f"expected None for {rejected!r}")
+            self.assertIsNone(arxiv_promote.promotable_ai_target(rejected), msg=f"expected None for {rejected!r}")
 
     def test_fetch_arxiv_metadata_batch_parses_xml_and_uses_disk_cache(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             cache_file = Path(tmpdir) / "arxiv_entries.json"
-            with mock.patch.object(EXT, "ARXIV_META_CACHE", cache_file), \
-                 mock.patch.object(EXT.S, "get", return_value=SAMPLE_ARXIV_ATOM_XML) as mock_get:
-                res = EXT.fetch_arxiv_metadata_batch([
+            with mock.patch.object(arxiv_promote, "ARXIV_META_CACHE", cache_file), \
+                 mock.patch.object(S, "get", return_value=SAMPLE_ARXIV_ATOM_XML) as mock_get:
+                res = arxiv_promote.fetch_arxiv_metadata_batch([
                     "2612.12345v2",
                     "2612.12345",
                     "hep-th/9901001v1",
@@ -262,7 +266,7 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
                 self.assertIn("2612.12345", saved)
 
                 # Second call serves directly from disk cache without hitting the network.
-                res2 = EXT.fetch_arxiv_metadata_batch(["2612.12345v1", "hep-th/9901001"])
+                res2 = arxiv_promote.fetch_arxiv_metadata_batch(["2612.12345v1", "hep-th/9901001"])
                 self.assertEqual(mock_get.call_count, 1)
                 self.assertEqual(res2["2612.12345"]["title"], "Spectral Gaps and Formal Proofs")
 
@@ -274,27 +278,27 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
             def _flaky_get(url: str, cache: bool = True) -> bytes:
                 calls["n"] += 1
                 if calls["n"] == 1:
-                    raise EXT.S.SourceError("transient 503")
+                    raise S.SourceError("transient 503")
                 return SAMPLE_ARXIV_ATOM_XML
 
-            with mock.patch.object(EXT, "ARXIV_META_CACHE", cache_file), \
-                 mock.patch.object(EXT.S, "get", side_effect=_flaky_get), \
+            with mock.patch.object(arxiv_promote, "ARXIV_META_CACHE", cache_file), \
+                 mock.patch.object(S, "get", side_effect=_flaky_get), \
                  mock.patch("delphi.citations.external.arxiv_promote.time.sleep") as mock_sleep:
-                res = EXT.fetch_arxiv_metadata_batch(["2612.12345"], retries=2, sleep_s=0.01)
+                res = arxiv_promote.fetch_arxiv_metadata_batch(["2612.12345"], retries=2, sleep_s=0.01)
             self.assertEqual(calls["n"], 2)
             mock_sleep.assert_called_once()
             self.assertIn("2612.12345", res)
 
-    def test_fetch_arxiv_batch_forwards_facade_patch(self) -> None:
-        with mock.patch.object(EXT, "fetch_arxiv_metadata_batch", return_value={"2612.12345": {"key": "2612.12345"}}) as m:
-            out = EXT.fetch_arxiv_batch(["2612.12345"])
+    def test_fetch_arxiv_batch_uses_metadata_batch(self) -> None:
+        with mock.patch.object(arxiv_promote, "fetch_arxiv_metadata_batch", return_value={"2612.12345": {"key": "2612.12345"}}) as m:
+            out = arxiv_promote.fetch_arxiv_batch(["2612.12345"])
         m.assert_called_once_with(["2612.12345"])
         self.assertEqual(out, {"2612.12345": {"key": "2612.12345"}})
 
 
 class TestBackfillAndPromotion(unittest.TestCase):
     def test_build_backfill_repro_row_variants(self) -> None:
-        pal_verified = EXT._build_backfill_repro_row(
+        pal_verified = backfill._build_backfill_repro_row(
             target_id="arxiv/2401.00001",
             src_id="palomar/PAL-1",
             src_source="palomar",
@@ -308,7 +312,7 @@ class TestBackfillAndPromotion(unittest.TestCase):
         self.assertEqual(pal_verified["metrics"]["status"], "checked")
         self.assertIsNone(pal_verified["library_id"])
 
-        pal_unverified = EXT._build_backfill_repro_row(
+        pal_unverified = backfill._build_backfill_repro_row(
             target_id="arxiv/2401.00001",
             src_id="palomar/PAL-2",
             src_source="palomar",
@@ -321,7 +325,7 @@ class TestBackfillAndPromotion(unittest.TestCase):
         self.assertFalse(pal_unverified["verified"])
         self.assertEqual(pal_unverified["metrics"]["status"], "linked")
 
-        pal_adapts = EXT._build_backfill_repro_row(
+        pal_adapts = backfill._build_backfill_repro_row(
             target_id="arxiv/2401.00001",
             src_id="palomar/PAL-3",
             src_source="palomar",
@@ -335,7 +339,7 @@ class TestBackfillAndPromotion(unittest.TestCase):
         self.assertEqual(pal_adapts["metrics"]["status"], "adapted")
         self.assertIn("adaptation", pal_adapts["coverage"].lower())
 
-        gh_direct = EXT._build_backfill_repro_row(
+        gh_direct = backfill._build_backfill_repro_row(
             target_id="arxiv/2401.00001",
             src_id="github/LionSR__TNLean",
             src_source="github",
@@ -351,7 +355,7 @@ class TestBackfillAndPromotion(unittest.TestCase):
         self.assertEqual(gh_direct["metrics"]["platform_label"], "LionSR/TNLean")
         self.assertEqual(gh_direct["metrics"]["status"], "linked")
 
-        gh_adapts = EXT._build_backfill_repro_row(
+        gh_adapts = backfill._build_backfill_repro_row(
             target_id="arxiv/2401.00001",
             src_id="github/LionSR__TNLean",
             src_source="github",
@@ -407,10 +411,10 @@ class TestBackfillAndPromotion(unittest.TestCase):
             },
         }
         conn = _Conn()
-        with mock.patch.object(EXT.store, "add_all") as m_add, \
-             mock.patch.object(EXT.store, "upsert_records") as m_up, \
-             mock.patch.object(EXT, "fetch_arxiv_metadata_batch", return_value={}) as m_fetch:
-            dry_items = EXT.promote_arxiv_targets(
+        with mock.patch.object(store, "add_all") as m_add, \
+             mock.patch.object(store, "upsert_records") as m_up, \
+             mock.patch.object(arxiv_promote, "fetch_arxiv_metadata_batch", return_value={}) as m_fetch:
+            dry_items = arxiv_promote.promote_arxiv_targets(
                 conn,
                 ["2401.00001", "2401.00002v2", "2401.00003v1"],
                 added_by="harvest:test",
@@ -423,7 +427,7 @@ class TestBackfillAndPromotion(unittest.TestCase):
             m_fetch.assert_not_called()
             self.assertEqual(conn.commits, 0)
 
-            live_items = EXT.promote_arxiv_targets(
+            live_items = arxiv_promote.promote_arxiv_targets(
                 conn,
                 ["2401.00001", "2401.00002v2", "2401.00003v1"],
                 added_by="harvest:test",
@@ -466,7 +470,7 @@ class TestBackfillAndPromotion(unittest.TestCase):
             def cursor(self) -> _Cur:
                 return self.cur
 
-        resolver = C.Resolver([
+        resolver = resolver_mod.Resolver([
             ("arxiv/2401.00001", "arxiv", "https://arxiv.org/abs/2401.00001", "Base Paper",
              "Alice Smith", "", dt.date(2024, 1, 10), "", "", "", ""),
         ])
@@ -493,11 +497,11 @@ class TestBackfillAndPromotion(unittest.TestCase):
         def _fake_cached_json(url: str, bucket: str, **kw: Any) -> Any:
             return work_resp if bucket == "openalex" else cites_resp
 
-        with mock.patch.object(EXT.store, "conn", return_value=conn), \
-             mock.patch.object(C, "load_resolver", return_value=resolver), \
-             mock.patch.object(C, "cached_json", side_effect=_fake_cached_json), \
-             mock.patch.object(EXT.CC, "upsert_citations", side_effect=lambda rows, **kw: (captured_edges.extend(rows), len(rows))[1]):
-            rc = EXT.cmd_sync_openalex(argparse.Namespace(
+        with mock.patch.object(store, "conn", return_value=conn), \
+             mock.patch.object(resolver_mod, "load_resolver", return_value=resolver), \
+             mock.patch.object(CC, "cached_json", side_effect=_fake_cached_json), \
+             mock.patch.object(citation_db, "upsert_citations", side_effect=lambda rows, **kw: (captured_edges.extend(rows), len(rows))[1]):
+            rc = openalex.cmd_sync_openalex(argparse.Namespace(
                 sources="arxiv", limit=10, ingest_citing=True, max_citing_per_work=10, dry_run=False,
             ))
 
@@ -511,27 +515,11 @@ class TestBackfillAndPromotion(unittest.TestCase):
         self.assertFalse(captured_edges[0]["same_group"])
 
 
-class TestFacadeCompatibility(unittest.TestCase):
-    def test_facade_reexports_and_cli_parser(self) -> None:
-        self.assertIs(EXT.cmd_sync_openalex, openalex.cmd_sync_openalex)
-        self.assertIs(EXT.verify_proposal_evidence, proposals.verify_proposal_evidence)
-        self.assertIs(EXT.cmd_verify_proposals, proposals.cmd_verify_proposals)
-        self.assertIs(EXT.citing_arxiv_id_from_key, arxiv_promote.citing_arxiv_id_from_key)
-        self.assertIs(EXT.promotable_ai_target, arxiv_promote.promotable_ai_target)
-        self.assertIs(EXT.fetch_arxiv_metadata_batch, arxiv_promote.fetch_arxiv_metadata_batch)
-        self.assertIs(EXT.fetch_arxiv_batch, arxiv_promote.fetch_arxiv_batch)
-        self.assertIs(EXT.promote_arxiv_targets, arxiv_promote.promote_arxiv_targets)
-        self.assertIs(EXT.promote_missing_arxiv_targets, arxiv_promote.promote_missing_arxiv_targets)
-        self.assertIs(EXT._upsert_promoted_entry, arxiv_promote._upsert_promoted_entry)
-        self.assertIs(EXT._build_backfill_repro_row, backfill._build_backfill_repro_row)
-        self.assertIs(EXT.cmd_backfill_formalized_arxiv, backfill.cmd_backfill_formalized_arxiv)
-        self.assertIs(EXT.cmd_index_citing_arxiv, backfill.cmd_index_citing_arxiv)
-        self.assertIs(EXT.cmd_index_cited_ai, backfill.cmd_index_cited_ai)
-        self.assertIs(EXT.cmd_index_cited_arxiv, backfill.cmd_index_cited_arxiv)
+class TestExternalCitationCommands(unittest.TestCase):
+    def test_missing_target_promotion_and_cli_parser(self) -> None:
 
-        # Compatibility wrapper honors monkeypatch on facade.
-        with mock.patch.object(EXT, "promote_arxiv_targets", return_value=[{"id": "arxiv/2612.00001"}]) as m:
-            n = EXT.promote_missing_arxiv_targets(
+        with mock.patch.object(arxiv_promote, "promote_arxiv_targets", return_value=[{"id": "arxiv/2612.00001"}]) as m:
+            n = arxiv_promote.promote_missing_arxiv_targets(
                 ["arxiv/2612.00001", "arxiv/2612.00002", "hexagon/2612.01650"],
                 {"arxiv/2612.00002"},
                 added_by="harvest:test",
@@ -543,7 +531,7 @@ class TestFacadeCompatibility(unittest.TestCase):
         self.assertEqual(m.call_args.args[1], ["2612.00001"])
 
         # CLI parser handles all six subcommands.
-        p = EXT.parser()
+        p = C.parser()
         for argv, expected_cmd in (
             (["sync-openalex", "--dry-run"], "sync-openalex"),
             (["verify-proposals", "--limit", "5"], "verify-proposals"),
@@ -558,18 +546,18 @@ class TestFacadeCompatibility(unittest.TestCase):
         conn = mock.Mock()
         conn.execute.return_value.fetchall.return_value = [("arxiv/2612.12345", "arxiv", "")]
         args = argparse.Namespace(sources="arxiv", limit=10, ingest_citing=False, dry_run=True)
-        with mock.patch.object(EXT.store, "conn", return_value=conn), \
-             mock.patch.object(C, "load_resolver", return_value=C.Resolver([])), \
-             mock.patch.object(C, "cached_json", return_value={"results": []}):
-            rc = EXT.cmd_sync_openalex(args)
+        with mock.patch.object(store, "conn", return_value=conn), \
+             mock.patch.object(resolver_mod, "load_resolver", return_value=resolver_mod.Resolver([])), \
+             mock.patch.object(CC, "cached_json", return_value={"results": []}):
+            rc = openalex.cmd_sync_openalex(args)
         self.assertEqual(rc, 0)
 
-    def test_fetch_arxiv_metadata_batch_honors_facade_cache_patches(self) -> None:
+    def test_fetch_arxiv_metadata_batch_reads_and_saves_cache(self) -> None:
         saved: list[dict[str, Any]] = []
-        with mock.patch.object(EXT, "_load_arxiv_meta_cache", return_value={}) as m_load, \
-             mock.patch.object(EXT, "_save_arxiv_meta_cache", side_effect=lambda d: saved.append(dict(d))), \
-             mock.patch.object(EXT.S, "get", return_value=SAMPLE_ARXIV_ATOM_XML):
-            out = EXT.fetch_arxiv_metadata_batch(["2612.12345"])
+        with mock.patch.object(arxiv_promote, "_load_arxiv_meta_cache", return_value={}) as m_load, \
+             mock.patch.object(arxiv_promote, "_save_arxiv_meta_cache", side_effect=lambda d: saved.append(dict(d))), \
+             mock.patch.object(S, "get", return_value=SAMPLE_ARXIV_ATOM_XML):
+            out = arxiv_promote.fetch_arxiv_metadata_batch(["2612.12345"])
         m_load.assert_called_once()
         self.assertEqual(len(saved), 1)
         self.assertIn("2612.12345", saved[0])

@@ -9,7 +9,6 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-import delphi.core.constants as CC
 import delphi.sources as S
 from delphi.datasets.extract import (
     REPO_SEARCH_TERMS,
@@ -25,8 +24,7 @@ from delphi.datasets.extract import (
 def discover_candidates(since: str, *, max_pages: int, refresh: bool = False) -> list[str]:
     from delphi.citations.arxiv.discover import discover_openalex_candidates
 
-    discover_fn = CC.facade_attr("arxiv_citations", "discover_openalex_candidates", discover_openalex_candidates)
-    found = discover_fn(
+    found = discover_openalex_candidates(
         since=since, queries=REPO_SEARCH_TERMS, max_pages=max_pages, refresh=refresh,
     )
     return sorted(found, reverse=True)
@@ -47,8 +45,6 @@ def cmd_sync(args: argparse.Namespace) -> int:
     from delphi.citations.external.arxiv_promote import _upsert_promoted_entry
     from delphi.index import to_item as _to_item
 
-    to_item_fn = CC.facade_attr("index", "to_item", _to_item)
-    upsert_promoted_fn = CC.facade_attr("external_citations", "_upsert_promoted_entry", _upsert_promoted_entry)
 
     c = store.conn()
     today = dt.date.today()
@@ -110,7 +106,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
                         "added_by": "harvest:paper-data-repository", "refreshed": today.isoformat(),
                     }
                 entry = enrich_repository_entry(old_entry, parents[rid], extracted_at=today.isoformat())
-                item = to_item_fn(entry)
+                item = _to_item(entry)
                 if not item:
                     continue
                 old_record = artifact_records.get(rid) or {}
@@ -127,7 +123,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
                     continue
                 if not stored:
                     with c.cursor() as cur:
-                        upsert_promoted_fn(cur, entry, item)
+                        _upsert_promoted_entry(cur, entry, item)
                     added += 1
                     print(f"  + indexed {rid} as {item.get('category')} / {item.get('subject') or 'uncategorized'}", flush=True)
                 elif entry != old_entry or changed_record:

@@ -24,95 +24,24 @@ import argparse
 import sys
 from typing import Iterable
 
-import citation_common as CC
-import citations as C
-import repo_parsers as RP
-import software_citations as SW
-import sources as S
-import store
+import delphi.db.citations as citation_db
 
-# Re-export canonical constants, identity helpers, and forward parsers for backward-compatible callers and tests.
-CATALOG_PATH_RE = CC.CATALOG_PATH_RE
-CATALOG_REPO_RE = CC.CATALOG_REPO_RE
-DEDICATED_MONOREPOS = CC.DEDICATED_MONOREPOS
-GENERIC_REPO_NAMES = CC.GENERIC_REPO_NAMES
-GH_URL_RE = CC.GH_URL_RE
-LEAN_INFRA_REPOS = CC.LEAN_INFRA_REPOS
-SKIP_README_HOSTS = CC.SKIP_README_HOSTS
-SPAM_TITLE_RE = CC.SPAM_TITLE_RE
-
-is_catalog_repo = CC.is_catalog_repo
-is_distinctive_repo_name = CC.is_distinctive_repo_name
-is_lean_infra = CC.is_lean_infra
-is_non_research_infra = CC.is_non_research_infra
-is_non_research_github_repo = CC.is_non_research_github_repo
-norm_gh_repo = CC.norm_gh_repo
-
-parse_citation_cff_refs = RP.parse_citation_cff_companion_and_refs
-parse_formalization_yaml_refs = RP.parse_formalization_yaml_refs
-parse_lake_manifest = RP.parse_lake_manifest_refs
-parse_lakefile = RP.parse_lakefile_refs
-parse_notice_attributions = RP.parse_notice_attributions
-
-from delphi.citations.repo_discover import (  # noqa: E402
-    _build_repo_to_record,
-    _date_before_repo,
-    _enrich_indexed_citing_ids,
-    _is_same_group_repo,
-    _openalex_abstract,
-    _openalex_authors,
-    _openalex_citing_key,
-    _owner_display,
-    _repo_metadata,
-    _resolve_citing_repo,
+from delphi.citations.repo_discover import (
     cmd_discover,
-    discover_github_dependents,
-    discover_openalex_and_zenodo,
-    gh_code_search,
-    upsert_external_citations,
 )
-from delphi.citations.repo_extract import (  # noqa: E402
-    NOTICE_FILE_RE,
-    _attach_evidence,
-    _extract_fork_ref,
-    extract_repo_references,
-    is_notice_path,
-)
-from delphi.citations.maintenance import (  # noqa: E402
-    _DERIVED_RECORD_FIELDS,
-    _gh_graphql,
-    _migrate_record_edges,
-    _patch_entry,
+from delphi.citations.maintenance import (
     cmd_consolidate,
     cmd_sync_stars,
 )
-from delphi.citations.zenodo_citers import (  # noqa: E402
-    OPENALEX_WORKS,
-    OPENALEX_ZENODO_SOURCE,
-    ZENODO_CITER_DOMAINS,
-    ZENODO_CITER_JOB,
+from delphi.citations.zenodo_citers import (
     ZENODO_CITER_SINCE,
-    ZENODO_CITER_TITLE,
-    _OPENALEX_SELECT,
-    _arxiv_id_from_work,
-    _openalex_json,
-    _openalex_works_url,
     cmd_zenodo_citers,
-    collect_zenodo_citing_works,
-    collect_zenodo_entries,
-    fetch_zenodo_record,
-    in_zenodo_citer_class,
-    load_zenodo_citer_targets,
-    oa_short,
-    openalex_ids_for_arxiv,
-    paper_from_entry,
-    zenodo_citer_rows,
 )
 
 
 def cmd_suggest_repos(args: argparse.Namespace) -> int:
     """Lists top unresolved github/* targets already cited in open_index.record_references (excluding Lean infra & dedicated monorepos)."""
-    kept = CC.unresolved_cited_github_repos(args.min_cites, args.limit)
+    kept = citation_db.unresolved_cited_github_repos(args.min_cites, args.limit)
     print(f"Top unresolved research GitHub repos cited by >= {args.min_cites} indexed works ({len(kept)} found):")
     for repo, n_cit, n_ref in kept:
         print(f"  {n_cit:4d} citing ({n_ref:4d} refs)  {repo}")
@@ -168,5 +97,4 @@ def main(argv: Iterable[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.modules.setdefault("repo_citations", sys.modules[__name__])
     sys.exit(main())

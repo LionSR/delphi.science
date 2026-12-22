@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import datetime as dt
 import io
 import json
 import re
@@ -51,6 +52,78 @@ def database() -> None:
         if not url.startswith("postgresql://"):
             raise RuntimeError("site/scripts/db.ts did not start: run npm ci in site/")
         store.use(url)
+
+
+class HarvestWindowTests(unittest.TestCase):
+    JOB = {"name": "arxiv-math", "source": "arxiv", "query": "cat:math*", "since": "2026-01-01", "window_days": 15}
+
+    def names(self, day: dt.date, every: bool = False) -> list[str]:
+        return [w["window"] for w in index.windows(self.JOB, day, every)]
+
+    def test_new_submissions_are_read_daily_and_every_window_weekly(self) -> None:
+        for day in (dt.date(2026, 12, 22), dt.date(2027, 1, 1), dt.date(2027, 3, 9)):
+            with self.subTest(day=day):
+                week = [day + dt.timedelta(days=n) for n in range(7)]
+                for d in week:
+                    newest = dt.date.fromisoformat(self.names(d)[0])
+                    self.assertLessEqual(newest, d)
+                    self.assertLess(d, newest + dt.timedelta(days=15))
+                    self.assertLessEqual(len(self.names(d)), 7)
+                self.assertLessEqual(set(self.names(day, True)), {w for d in week for w in self.names(d)})
+
+    def test_windows_leave_no_day_out(self) -> None:
+        spans = [re.search(r"\[(\d{8})0000 TO (\d{8})2359\]", w["query"]).groups() for w in index.windows(self.JOB, dt.date(2027, 1, 5), True)][::-1]
+        self.assertEqual(spans[0][0], "20260101")
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            self.assertEqual(dt.datetime.strptime(end, "%Y%m%d") + dt.timedelta(days=1), dt.datetime.strptime(start, "%Y%m%d"))
+        self.assertGreaterEqual(spans[-1][1], "20270105")
+
+    def test_a_job_without_windows_is_unchanged(self) -> None:
+        job = {"name": "hexagon", "source": "hexagon"}
+        self.assertEqual(index.windows(job, dt.date(2026, 12, 22)), [job])
+
+
+class NewRecordsOnlyTests(unittest.TestCase):
+    """Sources that pay one request per record read only the records not yet indexed."""
+
+    def test_hexagon_reads_details_of_new_works(self) -> None:
+        works = [{"id": f"hexagon:2612.0000{n}v1", "identifier": f"2612.0000{n}", "title": f"T{n}"} for n in (1, 2, 3)]
+        asked = []
+
+        def detail(url: str, bucket: str, **kw: object) -> dict | None:
+            asked.append(url.rsplit("/", 1)[-1])
+            return {"work": {"palomarUrl": "https://p.org/1"}} if url.endswith("2v1") else None
+
+        src = S.Hexagon()
+        src.stored = {"hexagon/2612.00001"}
+        with patch.object(S, "get_json", return_value={"works": works, "page": {}}), patch("delphi.core.cached_json", detail):
+            got = list(src.harvest(None, 10))
+        self.assertEqual(sorted(asked), ["2612.00002v1", "2612.00003v1"])
+        self.assertEqual([(e["key"], e.get("formalized")) for e in got], [("2612.00002", True), ("2612.00003", False)])
+
+    def test_palomar_starts_again_when_the_registry_changes_during_the_read(self) -> None:
+        result = lambda n: {"id": f"PALOMAR-2026-12-22-00000{n}", "title": f"T{n}", "path": f"entries/{n}.json"}  # noqa: E731
+        pages = iter([
+            {"entries": [result(3)], "next": "old"}, S.SourceError("HTTP 409 from https://data.palomar-registry.org/api"),
+            {"entries": [result(4), result(3)], "next": "new"}, {"entries": [result(2), result(1)]},
+        ])
+        details = []
+
+        def get_json(url: str, **kw: object) -> dict:
+            if "/results" not in url:
+                details.append(url)
+                return {}
+            page = next(pages)
+            if isinstance(page, Exception):
+                raise page
+            return page
+
+        src = S.Palomar()
+        src.stored = {"palomar/PALOMAR-2026-12-22-000001"}
+        with patch.object(S, "get_json", get_json):
+            got = [e["key"][-1] for e in src.harvest(None, 10)]
+        self.assertEqual(got, ["3", "4", "2"])
+        self.assertEqual(len(details), 3)
 
 
 class Stored(unittest.TestCase):
@@ -900,6 +973,76 @@ class Store(Stored):
         finally:
             index.HERE, S.BY_NAME["web"], build_mod.load_entries = saved
             tmp.cleanup()
+
+    def run_harvest(self, jobs: list[dict], adapters: dict[str, object], **kw: object) -> str:
+        """The harvest's output for these jobs and adapters."""
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "harvest.json").write_text(json.dumps({"jobs": jobs}))
+            with patch.object(index, "HERE", Path(tmp)), patch.dict(S.BY_NAME, adapters), patch.object(build_mod, "load_entries", lambda: []), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                index.harvest(None, None, False, **kw)
+        return out.getvalue()
+
+    def test_harvest_keeps_what_it_read_when_time_runs_out(self) -> None:
+        class Slow:
+            def harvest(_, query: str | None, limit: int):
+                yield self.entry("new")
+                clock.append(120.0)
+                for _ in range(1000):
+                    read.append("known")
+                    yield self.entry("known")
+
+        clock, read = [0.0], []
+        common_mod.save(Ref("web/known"), self.entry("known"))
+        with patch.object(index.time, "monotonic", lambda: clock[-1]):
+            out = self.run_harvest([{"name": "slow", "source": "web"}, {"name": "next", "source": "web"}], {"web": Slow()}, max_minutes=1)
+        self.assertEqual(sorted(store.ids()), ["web/known", "web/new"])
+        self.assertEqual(len(read), 1)
+        self.assertIn("slow: stopped: out of time", out)
+        self.assertIn("next: not read, out of time", out)
+
+    def test_harvest_reads_arxiv_windows_last_and_gives_up_when_arxiv_is_down(self) -> None:
+        asked: list[str] = []
+
+        class Feed:
+            def harvest(_, query: str | None, limit: int):
+                asked.append("feed")
+                yield self.entry("new")
+
+        class Down:
+            def harvest(_, query: str | None, limit: int):
+                asked.append(query or "")
+                raise S.SourceError("arXiv returned nothing")
+                yield
+
+        jobs = [{"name": "arxiv-math", "source": "arxiv", "query": "cat:math*", "since": "2026-01-01", "window_days": 15}, {"name": "feed", "source": "web"}]
+        with patch.object(S, "today", lambda: "2026-12-22"):
+            out = self.run_harvest(jobs, {"web": Feed(), "arxiv": Down()}, every_window=True)
+        self.assertEqual(asked, ["feed", "cat:math* AND submittedDate:[202612120000 TO 202612262359]"])
+        self.assertEqual(out.count("arxiv is not answering"), 23)
+
+    def test_refresh_reads_arxiv_entries_in_one_request(self) -> None:
+        for key in ("2601.00001", "2601.00002"):
+            common_mod.save(Ref(f"arxiv/{key}"), {**self.entry(key), "source": "arxiv", "refreshed": "2026-01-01"})
+        fresh = {k: {**self.entry(k), "source": "arxiv", "title": f"New {k}"} for k in ("2601.00001", "2601.00002")}
+        arxiv = S.BY_NAME["arxiv"]
+        with patch.object(arxiv, "fetch_many", return_value=fresh) as many, patch.object(arxiv, "refetch") as one, contextlib.redirect_stdout(io.StringIO()):
+            index.refresh(7, 200, False)
+        self.assertEqual(many.call_count, 1)
+        one.assert_not_called()
+        self.assertEqual(store.get("arxiv/2601.00002")[1]["title"], "New 2601.00002")
+
+        common_mod.save(Ref("web/w"), self.entry("w", refreshed="2026-01-01"))
+        with store.conn().cursor() as cur:
+            cur.execute("""UPDATE open_index.entries SET entry = entry || '{"refreshed": "2026-01-01"}' WHERE source = 'arxiv'""")
+        out = io.StringIO()
+        with patch.object(arxiv, "fetch_many", side_effect=S.SourceError("HTTP 429")), patch.object(arxiv, "refetch") as one, \
+                patch.object(S.BY_NAME["web"], "refetch", return_value=self.entry("w")), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            index.refresh(7, 200, False)
+        one.assert_not_called()  # arXiv is refusing requests: its entries wait for the next run
+        self.assertEqual(store.get("arxiv/2601.00001")[1]["refreshed"], "2026-01-01")
+        self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())
 
     def test_label_reads_only_unlabelled_entries_outside_the_arxiv_harvest(self) -> None:
         common_mod.save(Ref("web/a"), self.entry("a"))

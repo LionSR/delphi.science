@@ -6,6 +6,7 @@ import datetime as dt
 import functools
 import re
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterator
 
 import delphi.sources as S
@@ -188,11 +189,23 @@ class Palomar(Source):
         return self._entry(found[0], self._full(found[0]))
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        cursor = None
+        """Newest first, each result not yet indexed. A cursor belongs to one revision of the registry: when a result
+        is registered during the read, the next page answers HTTP 409 and the read starts again."""
+        cursor, restarts = None, 0
+        seen: set[str] = set()
         while True:
             qs = "order=registered" + (f"&q={urllib.parse.quote(query)}" if query else "") + (f"&cursor={cursor}" if cursor else "")
-            page = S.get_json(f"{self.DATA}/api/v1/results?{qs}", max_age=3600)
+            try:
+                page = S.get_json(f"{self.DATA}/api/v1/results?{qs}", max_age=0 if restarts else 3600)
+            except SourceError as err:
+                if "HTTP 409" not in str(err) or restarts == 5:
+                    raise
+                cursor, restarts = None, restarts + 1
+                continue
             for e in page.get("entries", []):
+                if e["id"] in seen or f"{self.name}/{e['id']}" in self.stored:
+                    continue
+                seen.add(e["id"])
                 yield self._entry(e, self._full(e))
             cursor = page.get("next")
             if not cursor:
@@ -549,16 +562,21 @@ class Hexagon(Source):
         return self._entry(latest)
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        """Newest first, one record per work. The detail record adds the formalization links the list leaves out."""
+        """Newest first, each work not yet indexed. The detail record adds the formalization links the list leaves out;
+        without it the list record is enough to index the work."""
+        import delphi.core as CC
+
+        def detail(w: dict[str, Any]) -> dict[str, Any]:
+            return (CC.cached_json(f"{self.API}/{w['id'].removeprefix('hexagon:')}", "hexagon-works") or {}).get("work") or {}
+
         cursor = None
         while True:
             page = S.get_json(f"{self.API}?limit=100" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else ""), max_age=3600)
-            for w in page.get("works", []):
-                try:
-                    w = {**w, **self._detail(w["id"].removeprefix("hexagon:"))}
-                except (NotFound, SourceError):
-                    pass  # the list record is enough to index it
-                yield self._entry(w)
+            new = [w for w in page.get("works", []) if f"{self.name}/{w['identifier']}" not in self.stored]
+            with ThreadPoolExecutor(max_workers=CC.HOST_CONCURRENCY["hexagonmath.org"]) as pool:
+                details = list(pool.map(detail, new))
+            for w, more in zip(new, details):
+                yield self._entry({**w, **more})
             pg = page.get("page") or {}
             cursor = pg.get("next_cursor")
             if not pg.get("has_more") or not cursor:

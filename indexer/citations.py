@@ -113,17 +113,23 @@ def cmd_extract(args: argparse.Namespace) -> int:
     if shared_repos:
         print(f"Guarding {len(shared_repos):,} shared umbrella GitHub repos from readme_url fan-out.", flush=True)
 
-    total_refs = total_cits = done = empty = 0
+    total_refs = total_cits = done = empty = failed = 0
     batch_refs: list[dict[str, Any]] = []
     CHUNK = 100
 
-    def extract_one(rec: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
-        return rec["id"], EXTRACTORS[rec["source"]](rec)
+    def extract_one(rec: dict[str, Any]) -> tuple[str, list[dict[str, Any]] | None]:
+        try:
+            return rec["id"], EXTRACTORS[rec["source"]](rec)
+        except Exception as err:  # one unreadable record must not stop the records queued after it
+            print(f"  failed {rec['id']}: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
+            return rec["id"], None
 
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         for rid, refs in pool.map(extract_one, targets):
             done += 1
-            if not refs:
+            if refs is None:  # nothing is stored, so the next run reads it again
+                failed += 1
+            elif not refs:
                 empty += 1
             else:
                 batch_refs.extend(refs)
@@ -139,8 +145,8 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 )
 
     mode = "[dry-run] " if args.dry_run else ""
-    print(f"{mode}Done: {done} records processed, {total_refs:,} references, {total_cits:,} resolved citation edges.")
-    return 0
+    print(f"{mode}Done: {done} records processed, {total_refs:,} references, {total_cits:,} resolved citation edges, {failed} failed.")
+    return 1 if failed else 0
 
 
 def cmd_stats(_: argparse.Namespace) -> int:

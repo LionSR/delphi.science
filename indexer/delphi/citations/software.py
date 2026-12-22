@@ -75,7 +75,7 @@ def extract_lean_deps_from_repo(
             "citing_id": citing_id, "ref_index": len(out),
             "raw_text": f"Lean Lake dependency {dep['name']}: {u}"[:1200],
             "parsed": {
-                "package_name": dep["name"], "url": u, "manifest": dep["manifest"],
+                "package_name": dep["name"], "url": u, "manifest": dep["source"],
                 "evidence_url": ev_url, **({"rev": dep["rev"]} if dep.get("rev") else {}),
             },
             "target_id": tid, "target_url": turl or u,

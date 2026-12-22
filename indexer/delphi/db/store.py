@@ -124,10 +124,17 @@ def add_all(entries: list[tuple[str, dict[str, Any]]]) -> int:
     for start in range(0, len(entries), INSERT_BATCH):
         batch = entries[start:start + INSERT_BATCH]
         data = [checked(i, e) for i, e in batch]
-        with conn().cursor() as cur:
-            cur.execute("INSERT INTO open_index.entries (id, entry) SELECT * FROM unnest(%s::text[], %s::jsonb[]) ON CONFLICT (id) DO NOTHING",
-                        [[i for i, _ in batch], data])
-            added += cur.rowcount
+        for attempt in (1, 2):
+            try:
+                with conn().cursor() as cur:
+                    cur.execute("INSERT INTO open_index.entries (id, entry) SELECT * FROM unnest(%s::text[], %s::jsonb[]) ON CONFLICT (id) DO NOTHING",
+                                [[i for i, _ in batch], data])
+                    added += cur.rowcount
+                break
+            except psycopg.OperationalError:  # the pooler can close a connection left idle while a source is read
+                if attempt == 2:
+                    raise
+                reset()
     return added
 
 

@@ -15,6 +15,7 @@ set -a; . site/.env.local; set +a
 
 - **Ingestion:** Any public record from a supported source that resolves with a title and is not yet indexed is accepted. Users and their agents share a limit of 20 direct submissions per day.
 - **Metadata:** Title, authors, abstract (truncated to ~600 characters), date, and URLs are fetched from upstream APIs with per-host rate limiting and disk caching in `.cache/`. General HTTPS pages are fetched through `site/scripts/read-web.ts` with size and timeout limits, so reading or refreshing web URLs from Python requires Node.js.
+- **Harvest:** `indexer/index.py harvest` runs the jobs in `indexer/harvest.json` and adds records not yet indexed; it does not change existing ones. Hexagon and Palomar, which need one request per record, are asked only for new records. An arXiv job has a start date (`since`) and is read in ranges of `window_days` submission days: ranges that can still gain papers on every run, each older one once a week (for papers cross-listed later), all of them with `--all-windows`. arXiv is read last, newest ranges first. With `--max-minutes` the harvest keeps what it has read and stops, so the build and load after it always run.
 - **Refresh:** `indexer/index.py refresh` re-fetches the 200 stalest entries older than 7 days, relabels entries whose title or abstract changed, and marks HTTP 404 responses as `gone`.
 - **Background metadata tasks:** New incomplete arXiv entries automatically enqueue an `arxiv_metadata` row in `open_index.tasks`. `indexer/tasks.py work` claims bounded batches with `FOR UPDATE SKIP LOCKED` and 15-minute leases, fetches up to 200 records at a time, and commits idempotent metadata patches with task completion in 50-record transactions. Failures back off exponentially for up to 8 attempts; interrupted leases become claimable again. The hourly metadata workflow processes at most 5,000 tasks. Use `enqueue --missing` for an explicit backfill, `enqueue --retry-failed` to reset failed tasks, and `stats` to inspect queue totals.
 - **Classification:** `indexer/index.py label` uses DeepSeek (`indexer/prompts/label.md`) to assign a category (`research`, `library`, `dataset`, `non-research`, `fiction`, `low-info`, or `harmful`), an arXiv subject code, and up to 4 topic tags. Standalone `github` and `lean` repositories default to `category:library` (surfaced under the **Libraries** header view while remaining searchable in global search and `sort=cited`). Entries labeled `harmful` remain in `open_index.entries` but are omitted from `dist/index.json` and search. Classification is optional metadata, not peer review.
@@ -72,7 +73,8 @@ Discussed records can also carry a 1–2 sentence `reception` summary with date,
 
 ```bash
 python3 indexer/index.py add <url or id> --dry-run                        # inspect metadata without writing
-python3 indexer/index.py harvest [--source palomar] [--limit N] [--dry-run]
+python3 indexer/index.py harvest [--source palomar] [--limit N] [--max-minutes M] [--dry-run]
+python3 indexer/index.py harvest --source arxiv --all-windows             # read every arXiv submission range since 2026-01-01
 python3 indexer/index.py label [--all] [--labeler deepseek|none|canned:<file.json>]
 python3 indexer/index.py refresh [--older-than 7] [--dry-run]
 python3 indexer/index.py discuss openai-math/<key> <url>...               # attach external responses
@@ -137,7 +139,7 @@ Public submissions, forum posts, record reviews, and public vote notes pass thro
 
 | Workflow / config | Purpose |
 | --- | --- |
-| `.github/workflows/daily.yml` | Daily harvest, label, refresh, link recheck, build, Postgres load, citation/formalization sync, and rollups (05:30 UTC) |
+| `.github/workflows/daily.yml` | Daily harvest, label, build and Postgres load, with refresh and link recheck beside it, then citation/formalization sync and rollups (05:30 UTC). The jobs after the load run even when it fails, and a step that fails turns its job red without stopping the steps after it. Run one slice with `gh workflow run daily.yml -f task=<slice>` |
 | `.github/workflows/metadata-tasks.yml` | Hourly bounded worker for durable arXiv metadata tasks, with lease recovery and exponential retry backoff |
 | `.github/workflows/ai-disclosures.yml` | Daily (08:15 UTC) and manual key-free AI disclosure crawl: non-arXiv registries, bisected INSPIRE-HEP, arXiv comments (`cat:math.*`), PDF fallback, and pure-math cohorts |
 | `.github/workflows/responses.yml` | Daily `indexer/candidates.py` run (04:17 UTC, 4-day window) committing deduplicated reports to `reports/responses/` |

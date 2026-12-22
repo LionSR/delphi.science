@@ -466,7 +466,7 @@ class ArXiv(Source):
             root = ET.fromstring(raw)
         except ET.ParseError:
             S.invalidate_cache(url)
-            raise
+            raise SourceError(f"arXiv did not return XML for {params}") from None
         entries = root.findall("a:entry", self.NS)
         if any("/api/errors" in e.findtext("a:id", "", self.NS) for e in entries):
             S.invalidate_cache(url)

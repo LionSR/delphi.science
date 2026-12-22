@@ -26,9 +26,16 @@ def parse_bibtex(bib_text: str) -> list[dict[str, Any]]:
 
 
 def parse_tex_bibitems(tex_text: str) -> list[dict[str, Any]]:
+    """The entries of a thebibliography, also in a file that holds only its \\bibitem lines (the environment is in the
+    file that inputs it), and when the paper writes them with a one-argument macro of its own around \\bibitem."""
+    for macro in re.findall(r"\\(?:re)?newcommand\*?\s*\{?\\([A-Za-z]+)\}?\s*\[1\]\s*\{\s*\\bibitem", tex_text):
+        tex_text = re.sub(rf"(?m)^(\s*)\\{macro}(?=\{{)", r"\1\\bibitem", tex_text)
     idx = tex_text.find("\\begin{thebibliography}")
     if idx == -1:
-        return []
+        first = re.search(r"(?m)^\s*\\bibitem\b", tex_text)
+        if not first:
+            return []
+        idx = first.start()
     end = tex_text.find("\\end{thebibliography}", idx)
     body = tex_text[idx : end if end != -1 else len(tex_text)]
     parts = re.split(r"\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}", body)

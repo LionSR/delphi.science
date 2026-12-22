@@ -19,13 +19,13 @@ import { VersionTable } from './version-table.tsx';
 
 export const dynamic = 'force-dynamic';
 
-type Params = Promise<{ source?: string; division?: string; trend?: string }>;
+type Params = Promise<{ source?: string; division?: string; trend?: string; by?: string }>;
 
 const DIVISION_NAMES = new Map<string, string>(DIVISIONS.map((d) => [d.key, d.name]));
 
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
-	const { source: src, division: div, trend } = await searchParams;
-	const filtered = Boolean(trend || (src && src !== 'all') || (div && div !== 'all'));
+	const { source: src, division: div, trend, by } = await searchParams;
+	const filtered = Boolean(trend || by || (src && src !== 'all') || (div && div !== 'all'));
 	return pageMetadata({
 		title: 'AI models',
 		description: `AI models, versions, and harnesses named in papers, repositories, and formalizations on ${NAME}.`,
@@ -161,7 +161,7 @@ export default async function ModelsPage({ searchParams }: { searchParams: Param
 
 					<section className="record-section" id="h-index" aria-labelledby="h-heading">
 						<h2 id="h-heading">AI h-index <Define term="h-index" /></h2>
-						<ImpactTable impact={data.impact} />
+						<ImpactTable impact={data.impact} initial={params.by} />
 					</section>
 
 					<ProviderBars providers={providers} totalPapers={totals.papers} activeSource={activeSource} searchHref={searchHref} />

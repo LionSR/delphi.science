@@ -33,7 +33,7 @@ function Row({ v }: { v: Version }) {
 				<span><span className={`state ${v.state}`}>{v.state}</span><code title={v.id}>{short(v.id)}</code></span>
 				<span title={new Date(v.at).toISOString()}>{date(v.at)}</span>
 				<span>{count(v.files, 'file')} · {size(v.bytes)}</span>
-				<span title="Peers currently hosting these files">{count(v.holders, 'holder')}</span>
+				<span title="Peers currently hosting these files">held by {count(v.holders, 'peer')}</span>
 				<Checks v={v} />
 			</summary>
 			<div className="opened">
@@ -64,7 +64,7 @@ function Row({ v }: { v: Version }) {
 							</p>
 						)}
 					</>
-				) : <p className="count">No file list mirrored for this version.</p>}
+				) : <p className="count">The file list of this version is not available here.</p>}
 			</div>
 		</details>
 	);

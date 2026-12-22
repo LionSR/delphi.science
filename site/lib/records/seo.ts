@@ -75,31 +75,31 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 	},
 	'ai-acknowledged': {
 		title: 'Papers with AI declarations',
-		description: `Papers and formalizations that declare AI models or assistance in paper text or source details on ${NAME}.`,
+		description: `Papers and formalizations that declare AI use, on ${NAME}.`,
 	},
 	'ai-declared': {
 		title: 'Papers with AI declarations',
-		description: `Papers and formalizations that declare AI model or harness usage on ${NAME}.`,
+		description: `Papers and formalizations that declare AI use, on ${NAME}.`,
 	},
 	'no-ai-declared': {
 		title: 'Papers declaring no AI use',
-		description: `Papers whose authors state that no AI tools were used on ${NAME}.`,
+		description: `Papers whose authors state that no AI was used, on ${NAME}.`,
 	},
 	'no-ai-disclosure': {
-		title: 'Checked papers with no AI declaration found',
-		description: `Papers whose full text was inspected with no AI declaration statement found on ${NAME}.`,
+		title: 'Papers with no AI declaration found',
+		description: `Papers whose full text was checked and no AI declaration was found, on ${NAME}.`,
 	},
 	'multi-model': {
-		title: 'Multi-lab AI research papers',
-		description: `Papers and formalizations declaring models from two or more AI labs together on ${NAME}.`,
+		title: 'Works naming two or more AI providers',
+		description: `Papers and formalizations that name two or more AI providers, on ${NAME}.`,
 	},
 	'agent-ready': {
 		title: 'Agent-ready research repositories and papers',
 		description: `Papers and repositories with instructions for AI agents on ${NAME}.`,
 	},
 	discussed: {
-		title: 'Discussed research papers with technical responses',
-		description: `Papers, preprints, and formal proofs with post-publication technical responses, blog critiques, and reviews on ${NAME}.`,
+		title: 'Papers with technical responses',
+		description: `Papers and formal proofs with linked technical responses, on ${NAME}.`,
 	},
 	disputed: {
 		title: 'Debated research papers and preprints',
@@ -134,7 +134,7 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		description: `Open and solved mathematics, quantum physics, and theoretical physics problems across problem catalogs on ${NAME}.`,
 	},
 	mission: {
-		title: 'Active research missions',
+		title: 'Research missions',
 		description: `Repositories and papers with open reproduction, certification, or formalization tasks on ${NAME}.`,
 	},
 	reproduced: {

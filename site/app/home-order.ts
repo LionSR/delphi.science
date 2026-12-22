@@ -1,4 +1,4 @@
-// The homepage's primary orders as tabs: top (by votes), most cited, most starred, and newest
+// The homepage's primary orders as tabs: top (by votes), most cited, most starred, recently discussed, and newest
 // (plus relevance when a text search is ordered by relevance). Top has a vote-window picker (today, this week,
 // this month, all time); the other ranking views have a publication time-span picker. Switching keeps the query
 // and starts at page 1. Plain createElement, so lib/home-order.test.ts runs without a JSX build.
@@ -31,6 +31,7 @@ export function HomeOrder({ q, sort, span = '', feed = '' }: { q: string; sort: 
 		createElement('a', { href: href(q, topSort, feed), 'aria-current': isTopSort(sort) ? 'page' : undefined }, 'Top'),
 		createElement('a', { href: href(q, 'cited', feed, keepSpan('cited')), 'aria-current': sort === 'cited' ? 'page' : undefined }, 'Most cited'),
 		createElement('a', { href: href(q, 'stars', feed, keepSpan('stars')), 'aria-current': sort === 'stars' ? 'page' : undefined }, 'Most starred'),
+		createElement('a', { href: href(q, 'responded', feed, keepSpan('responded')), 'aria-current': sort === 'responded' ? 'page' : undefined }, 'Recently discussed'),
 		createElement('a', { href: href(q, 'newest', feed, keepSpan('newest')), 'aria-current': sort === 'newest' ? 'page' : undefined }, 'Newest'),
 	);
 }

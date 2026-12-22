@@ -8,7 +8,8 @@ import { source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorControls } from './author-controls.tsx';
 import { n, one } from './profile-parts.tsx';
-import { monthLabel, yearEnding } from '../activity/months.ts';
+import { Define } from '#app/define.tsx';
+import { monthLabel, recentMonths } from '../activity/months.ts';
 import { hasComparison, MonthBars } from '../activity/month-bars.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from './scope-labels.ts';
 import styles from './directory.module.css';
@@ -70,7 +71,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 		limit: PAGE_SIZE,
 	});
 	const activeTag = activeSource ? source(activeSource) : null;
-	const months = yearEnding(new Date().toISOString().slice(0, 7));
+	const months = recentMonths();
 	const history = shown.some((person) => hasComparison(months, person.monthly));
 
 	return (
@@ -82,10 +83,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 					{ name: 'Authors', path: '/authors' },
 				])}
 			/>
-			<h1>Authors</h1>
-			<p className="lead">
-				People and organizations cited by AI research. <a href="/models#h-index">AI model h-indices →</a>
-			</p>
+			<h1>Authors <Define term="ai-citation">cited by AI research</Define></h1>
 			<AuthorControls
 				q={q}
 				activeSource={activeSource}
@@ -98,16 +96,16 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 				<div className={`results-heading ${styles.heading}`}>
 					<p className="count" role="status">
 						{n(total)} {total === 1 ? 'author' : 'authors'}
-						{works ? ` · ${AUTHOR_WORK_SCOPE_LABELS[works]}` : ''}
-						{activeTag ? ` · cited by ${activeTag.name}` : ''}
+						{works ? `, ${AUTHOR_WORK_SCOPE_LABELS[works]}` : ''}
+						{activeTag ? `, cited by ${activeTag.name}` : ''}
 						{(q || activeSource || kind || works) && (
 							<>
 								{' '}
-								· <a href="/authors">Clear filters</a>
+								<a href="/authors">Clear filters</a>
 							</>
 						)}
 					</p>
-					{history && <span title="Monthly AI citations on each author’s own scale, ending this month">12 months</span>}
+					{history && <span title="Monthly AI citations on each author’s own scale, ending this month">Last 6 months</span>}
 					{shown.length > 0 &&
 						metrics.map(([key, label]) => (
 							<span className={styles.column} key={key} aria-hidden="true">
@@ -131,7 +129,7 @@ export default async function Authors({ searchParams }: { searchParams: Params }
 											{person.aiAuthor ? (
 												<span className="author-tag accent">AI</span>
 											) : (
-												person.kind !== 'person' && <span className="author-tag">org</span>
+												person.kind !== 'person' && <span className="author-tag">organization</span>
 											)}
 										</div>
 										{sources.length > 0 && (

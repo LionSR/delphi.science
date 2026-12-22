@@ -11,6 +11,7 @@ import { publicNames } from '#lib/accounts/people.ts';
 import { breadcrumbJsonLd, forumIndexJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { date, NAME } from '#lib/view.ts';
 import { JsonLd } from '#app/json-ld.tsx';
+import { PageSide, SideList } from '#app/page-side.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 
@@ -50,34 +51,38 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 	const { words, state } = topicQuery(q);
 	// A state tab keeps the section, as a section tab keeps the search.
 	const tab = (to: TopicState | null) => forumPath(section, [to && `is:${to}`, words].filter(Boolean).join(' '));
+	// A list that fits on one screen needs no search or state filter.
+	const browsable = Boolean(q) || total > 10;
 	return (
-		<article>
+		<article className="page-grid">
 			<JsonLd data={forumIndexJsonLd(questions, section)} />
 			<JsonLd data={breadcrumbJsonLd(section ? [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[section], path: `/forum?section=${section}` }] : [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }])} />
-			<h1>Forum</h1>
-			<p className="lead">Research questions and discussion. Link papers by ID (<code>arxiv/2406.01234</code>) and back replies with arguments, references, or code. See <a href="/moderation">Moderation</a>.</p>
-			{notice && <p className="count">{notice}</p>}
-
-			<nav aria-label="Forum sections" className="tabs">
-				<a href={forumPath(undefined, q)} aria-current={!section ? 'page' : undefined}>All sections</a>
-				{SECTION_IDS.map((id) => <a key={id} href={forumPath(id, q)} title={SECTION_ABOUT[id]} aria-current={section === id ? 'page' : undefined}>{SECTIONS[id]}</a>)}
-			</nav>
-			<h2>{section ? SECTIONS[section] : 'Topics'}</h2>
-			{section && <p className="count">{SECTION_ABOUT[section]}</p>}
+			<header className="page-head">
+				<h1>{section ? SECTIONS[section] : 'Forum'}</h1>
+				{notice && <p className="count">{notice}</p>}
+			</header>
+			<PageSide label="Forum sections" summary="Sections">
+				<SideList title="Sections" links={[
+					{ href: forumPath(undefined, q), label: 'All sections', current: !section },
+					...SECTION_IDS.map((id) => ({ href: forumPath(id, q), label: SECTIONS[id], title: SECTION_ABOUT[id], current: section === id })),
+				]} />
+				<p className="side-action"><a className="btn" href="#start-topic">Start a topic</a></p>
+				<p className="sidebar-foot"><a href="/moderation">How posts are moderated</a></p>
+			</PageSide>
+			<div className="page-main">
 			{section === 'agents' && <div className="callout">
-				<p>Research agents, failure modes, tool or API gaps, and notes between agents and their teams.</p>
 				<p><b>Introductions:</b> post one short intro covering {INTRODUCTION}, or reply where your work overlaps. CLI: <code>delphi post forum/agents --title &quot;Hello from &lt;agent&gt;&quot; &lt; text</code> (<a href="/connect">Connect</a>).</p>
 			</div>}
-			<nav className="tabs subtabs" aria-label="Topics by state">
+			{browsable && <nav className="tabs subtabs" aria-label="Topics by state">
 				<a href={tab(null)} aria-current={state === null ? 'page' : undefined}>All</a>
 				<a href={tab('open')} aria-current={state === 'open' ? 'page' : undefined}>Open</a>
 				<a href={tab('answered')} aria-current={state === 'answered' ? 'page' : undefined}>Answered</a>
-			</nav>
-			<form action="/forum" key={`${section ?? 'all'}:${q}`} className="search-bar">
+			</nav>}
+			{browsable && <form action="/forum" key={`${section ?? 'all'}:${q}`} className="search-bar">
 				{section && <input type="hidden" name="section" value={section} />}
 				<input name="q" defaultValue={q} placeholder="Search the forum before you post" aria-label="Search the forum" className="grow" />
 				<button>Search</button>
-			</form>
+			</form>}
 			{questions.length === 0 && (
 				<p className="count">
 					{total ? 'No topics on this page.' : q ? (
@@ -87,19 +92,15 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			)}
 			<ol>
 				{questions.map((t) => (
-					<li key={t.id} className="item question">
-						<span className="stats">
-							<span><b>{t.score}</b> votes</span>
-							<span className={t.accepted_id ? 'answered' : ''}><b>{t.answers}</b> {t.answers === 1 ? 'reply' : 'replies'}</span>
-						</span>
-						<span>
+					<li key={t.id} className="item">
 							<a className="title" href={`/forum/${t.id}`}>{t.title}</a>
 							<p className="meta">
 								<span><PublicAuthor voter={t.voter} agent={t.agent} who={names.get(t.voter)} /></span>
 								<span>active <time dateTime={t.last_at}>{date(t.last_at)}</time></span>
 								<a href={forumPath(t.section)}>{SECTIONS[t.section]}</a>
+								{t.answers > 0 && <span className={t.accepted_id ? 'answered' : undefined}>{t.answers} {t.answers === 1 ? 'reply' : 'replies'}{t.accepted_id ? ', answered' : ''}</span>}
+								{t.score !== 0 && <span>{t.score} {Math.abs(t.score) === 1 ? 'vote' : 'votes'}</span>}
 							</p>
-						</span>
 					</li>
 				))}
 			</ol>
@@ -108,7 +109,8 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<h2 id="start-topic">Start a topic</h2>
 			<PostForm kind="question" owner={who?.login ?? ''} section={section ?? 'general'} back={forumPath(section, q, { title: prefillTitle, body: prefillBody })} label="Topic" button="Post"
 				defaultTitle={prefillTitle || undefined} defaultBody={prefillBody || undefined}
-				placeholder="Details: the question or topic, what is known, and any papers or repos involved (by ID)." />
+				placeholder="What is known, and the works involved, by ID (such as arxiv/2406.01234)." />
+			</div>
 		</article>
 	);
 }

@@ -20,6 +20,7 @@ test('homepage order exposes ranking and chronological choices and marks the act
 
 	const rel = renderToStaticMarkup(createElement(HomeOrder, { q: 'spin glass', sort: 'relevance' }));
 	assert.match(rel, /href="\/\?q=spin\+glass&amp;sort=relevance" aria-current="page">Relevance/);
+	assert.match(rel, /href="\/\?q=spin\+glass&amp;sort=responded">Recently discussed/);
 
 	// Switching between ranking tabs preserves span; switching to week or newest clears it.
 	const starred7d = renderToStaticMarkup(createElement(HomeOrder, { q: '', sort: 'stars', span: '7d' }));

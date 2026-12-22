@@ -421,6 +421,7 @@ describe('AI model search across all registries and indexed /models analytics in
 					{ id: second, n: 2 },
 					{ id: undated, n: 0 },
 				],
+				top: [2, 2],
 			});
 			assert.deepEqual(family.independent, {
 				h: 1,
@@ -430,6 +431,7 @@ describe('AI model search across all registries and indexed /models analytics in
 					{ id: paper, n: 2 },
 					{ id: second, n: 1 },
 				],
+				top: [2, 1],
 			});
 			assert.deepEqual(stats.impact.families.map((r) => r.id).sort(), ['claude-opus', 'gpt-6']);
 			assert.equal(stats.impact.versions.find((r) => r.id === 'gpt-6.2-astra')?.all.h, 2);

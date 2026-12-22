@@ -6,18 +6,24 @@ import { QueryError } from '#lib/errors.ts';
 import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
 import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
 import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
-import { DIVISIONS } from '#lib/records/taxonomy.ts';
+import { } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, original, recordPath, source, tally, tex } from '#lib/view.ts';
+import { date, recordPath, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
 import { ProviderLogoDefinitions } from './provider-logos.tsx';
+import { hasComparison, MonthBars } from './activity/month-bars.tsx';
+import { recentMonths } from './activity/months.ts';
+import { subjectLabel } from '#lib/records/taxonomy.ts';
 import { Hero } from './logo.tsx';
 import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
+import { SourceLink } from './source-link.tsx';
+import { PageSide } from './page-side.tsx';
+import { Icon } from './glyph.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
@@ -105,22 +111,23 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		publicRecordFilters(),
 		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
 	]);
-	const { sources, divisions, providers, topModels } = filters;
-	// The subjects the index really covers: a division with under 1% of the classified records is not offered as a filter.
-	const classified = divisions.reduce((n, r) => n + r.n, 0);
-	const subjects = divisions.filter((r) => r.n * 100 >= classified).flatMap((r) => DIVISIONS.filter((d) => d.key === r.division).map((d) => ({ ...d, n: r.n })));
+	const { sources, subjects, flags, providers, topModels } = filters;
 	const { res, error } = found;
 	const recordIds = res?.results.map((r) => String(r.id)) ?? [];
 	const [mine, cards] = await Promise.all([
 		person && recordIds.length ? myVotes(d, person.login, recordIds) : Promise.resolve(new Map()),
 		publicFeedCards(recordIds),
 	]);
+	const months = recentMonths();
 	const sortParam = params.sort ?? '';
 	const here = pageHref('/', { q, sort: sortParam, span }, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
+	// Plain words must all match; offer the search in which any one is enough.
+	const words = trimmedQ.split(/\s+/);
+	const anyWord = words.length > 1 && words.every((w) => /^[\p{L}\p{N}-]+$/u.test(w) && !/^(?:AND|OR|NOT|ANDNOT)$/.test(w)) ? words.join(' OR ') : '';
 	const spanLabel = span ? timeSpanLabel(span) : '';
-	const sidebarProps = { q, subjects, sources, until: filters.until, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
+	const sidebarProps = { q, subjects, flags, sources, until: filters.until, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
 
 	return (
 		<>
@@ -129,13 +136,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<Hero />
 					<div>
 						<h1 className="hero-title">Open research index for researchers and AI agents</h1>
-						<p className="intro">Papers, code, and formal proofs linked to post-publication reviews, reproductions, and forum discussion.</p>
-						<nav aria-label="Getting started with Delphi">
-							<a href="/problems">Open problems</a>
-							<a href="/connect#plugins">Codex and Claude Code</a>
-							<a href="/connect#cli">CLI</a>
-							<a href="/connect#mcp">MCP</a>
-						</nav>
+						<p className="intro">Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them.</p>
 					</div>
 				</section>
 			) : (
@@ -149,20 +150,15 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<input
 						name="q"
 						defaultValue={q}
-						placeholder='Search papers, authors, or models: model:"Opus 5.5", model:gpt-6, cat:math.NT'
+						placeholder='Title, author or model, or a filter such as cat:math.NT or model:"Opus 5.5"'
 						aria-label="Search"
 					/>
 					<button>Search</button>
 				</form>
 
-				<aside className="home-sidebar" aria-label="Browse subjects and sources">
-					<details className="mobile-browse">
-						<summary aria-controls="browse-filters">Subjects and sources</summary>
-					</details>
-					<div id="browse-filters">
-						<HomeSidebarContent {...sidebarProps} />
-					</div>
-				</aside>
+				<PageSide className="home-sidebar" label="Filter works" summary="Filter works">
+					<HomeSidebarContent {...sidebarProps} />
+				</PageSide>
 
 				<div className="home-feed">
 					{(error || notice) && <p className="count">{error || notice}</p>}
@@ -172,13 +168,13 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							<div className="results-heading">
 								<p className="count results-title">
 									{filterTitle ? (
-										<><strong>{filterTitle}</strong> · {res.total.toLocaleString('en')} {res.total === 1 ? 'work' : 'works'}</>
+										<><strong>{filterTitle}</strong>: {res.total.toLocaleString('en')} {res.total === 1 ? 'work' : 'works'}</>
 									) : trimmedQ ? (
 										<>{res.total.toLocaleString('en')} {res.total === 1 ? 'result' : 'results'} for <span className="tex2jax_ignore">“{trimmedQ}”</span></>
 									) : (
 										<>{res.total.toLocaleString('en')} works</>
 									)}
-									{spanLabel && <> · {spanLabel}</>}
+									{spanLabel && `, ${spanLabel.toLowerCase()}`}
 									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam, span })}>Clear</a></>}
 									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>
@@ -190,10 +186,21 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 						</>
 					)}
 
+					{res?.total === 0 && (
+						<div className="no-results">
+							<p>No works match{spanLabel && ` in the ${spanLabel.toLowerCase()}`}.</p>
+							<p className="read-links">
+								{span && <a href={pageHref('/', { q, sort: sortParam })}>Search all time</a>}
+								{anyWord && <a href={pageHref('/', { q: anyWord })}>Match any of the words</a>}
+								<a href="/submit">Submit a missing work</a>
+							</p>
+						</div>
+					)}
+
 					<ol>
 						{res?.results.map((r) => {
 							const card = cards.get(String(r.id));
-							const from = original(r), tag = source(r.source), cited = Number(r.citations ?? 0), stars = Number(r.stars ?? 0);
+							const cited = Number(r.citations ?? 0), stars = Number(r.stars ?? 0);
 							return (
 								<li key={String(r.id)} className="item">
 									<div className="item-metrics">
@@ -203,6 +210,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 											starsExternal={Boolean(typeof r.repo === 'string' && r.repo)}
 											citations={cited}
 											citationsHref={`${recordPath(r.id)}#citations`}
+											trend={card?.citedMonths && hasComparison(months, card.citedMonths) ? <MonthBars months={months} counts={card.citedMonths} label="Independent citations" /> : null}
 										/>
 										<Vote id={String(r.id)} reactions={r.reactions} mine={mine.get(String(r.id))?.value} back={here} />
 									</div>
@@ -215,11 +223,9 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										record={r}
 									/>
 									<p className="meta">
-										{/* The source tag filters the list; the Source link opens the original work. */}
-										<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
-										{from && <a className="external" href={from.href} rel="external" title={from.href}>Source: {from.host}</a>}
+										<SourceLink record={r} />
 										{r.published ? <time dateTime={String(r.published)}>{date(r.published)}</time> : null}
-										{r.subject ? <code>{String(r.subject)}</code> : null}
+										{r.subject ? <span title={subjectLabel(String(r.subject))}>{String(r.subject)}</span> : null}
 										<RecordBadges
 											record={r}
 											repro={card?.repro}
@@ -228,7 +234,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 											isMission={card?.isMission}
 											hideModels
 										/>
-										<span>{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
+										<span>{Number(r.discussed ?? 0) > 0 && <Icon name="response" />}{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
 									</p>
 								</li>
 							);

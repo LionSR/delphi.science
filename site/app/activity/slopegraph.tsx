@@ -1,6 +1,6 @@
 import { source } from '#lib/view.ts';
 import type { ActivitySeries } from '#lib/records/activity.ts';
-import { count, n } from './format.ts';
+import { n } from './format.ts';
 import { weeklySlopes } from './slopes.ts';
 import styles from './activity.module.css';
 
@@ -22,10 +22,6 @@ export function Slopegraph({ rows, prior, latest }: { rows: ActivitySeries[]; pr
 			))}
 		</div>
 	);
-	const [a, b] = rows.slice(1, 3);
-	const gap = a.weeks.at(-1)! - b.weeks.at(-1)!;
-	const oldGap = a.weeks.at(-2)! - b.weeks.at(-2)!;
-	const sameLeaders = b.weeks.at(-2)! > 0 && rows.slice(3).every((row) => row.weeks.at(-2)! < b.weeks.at(-2)!);
 	return (
 		<figure className={styles.comparison}>
 			<div
@@ -53,11 +49,6 @@ export function Slopegraph({ rows, prior, latest }: { rows: ActivitySeries[]; pr
 				</svg>
 				{labels('latest')}
 			</div>
-			{sameLeaders && oldGap > gap && (
-				<figcaption>
-					The gap between {name(a.source)} and {name(b.source)} narrowed from {count(oldGap, 'work')} to {n(gap)}.
-				</figcaption>
-			)}
 		</figure>
 	);
 }

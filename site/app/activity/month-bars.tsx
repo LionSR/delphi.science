@@ -5,7 +5,7 @@ export function hasComparison(months: string[], counts: Record<string, number>) 
 	return months.filter((month) => counts[month]).length > 1;
 }
 
-/** Twelve calendar months on a common time axis. Each row has its own zero and peak. */
+/** Calendar months on a common time axis. Each row has its own zero and peak. */
 export function MonthBars({ months, counts, label }: { months: string[]; counts: Record<string, number>; label?: string }) {
 	const values = months.map((month) => counts[month] ?? 0);
 	const max = Math.max(...values);
@@ -15,8 +15,8 @@ export function MonthBars({ months, counts, label }: { months: string[]; counts:
 	const text = label ? `${label} by month: ${description}` : description;
 	return (
 		<svg
-			className="month-bars"
-			viewBox="0 0 48 16"
+			className={months.length > 6 ? 'month-bars' : 'month-bars short'}
+			viewBox={`0 0 ${months.length * 4} 16`}
 			strokeWidth="2.7"
 			role={label ? 'img' : undefined}
 			aria-label={label ? text : undefined}

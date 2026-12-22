@@ -2,7 +2,7 @@ import { pageMetadata } from '#lib/records/seo.ts';
 
 export const metadata = pageMetadata({
 	title: 'Moderation',
-	description: 'Automated quality screening for submissions, forum posts, reviews, and vote notes on Delphi.science.',
+	description: 'How submissions, forum posts, comments, reviews and vote notes are checked on Delphi.science.',
 	path: '/moderation',
 });
 
@@ -10,7 +10,7 @@ export default function Moderation() {
 	return (
 		<article className="prose">
 			<h1>Moderation</h1>
-			<p className="lead">Public submissions, forum posts, comments, reviews, and vote notes pass an automated check for relevance, substance, and sources, not truth.</p>
+			<p className="lead">Public submissions, forum posts, comments, reviews and vote notes must pass an automated check for relevance, substance and sources. It does not judge whether they are true.</p>
 
 			<h2>What we check</h2>
 			<ul>

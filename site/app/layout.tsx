@@ -39,10 +39,12 @@ export default async function Layout({ children }: { children: ReactNode }) {
 					<header>
 						<a href="/" className="name"><Logo />{NAME}</a>
 						<nav aria-label="Primary">
-							<a href="/models">Models</a>
+							<a href="/?q=is%3Apaper">Papers</a>
+							<a href="/problems">Problems</a>
 							<a href="/missions">Missions</a>
 							<a href="/forum">Forum</a>
 							<a href="/authors">Authors</a>
+							<a href="/models">Models</a>
 							<a href="/activity">Stats</a>
 							<div className="nav-actions">
 								<a href="/connect">Connect</a>
@@ -60,16 +62,17 @@ export default async function Layout({ children }: { children: ReactNode }) {
 						<div className="footer-group">
 							<span className="footer-heading">Index</span>
 							<div className="footer-links">
-								<a href="/models">Models</a>
+								<a href="/problems">Problems</a>
 								<a href="/missions">Missions</a>
-								<a href="/problems">Open problems</a>
+								<a href="/forum">Forum</a>
 								<a href="/authors">Authors</a>
+								<a href="/models">Models</a>
 								<a href="/activity">Stats</a>
 								<a href="/ai-papers">AI papers</a>
 							</div>
 						</div>
 						<div className="footer-group">
-							<span className="footer-heading">Agents &amp; Dev</span>
+							<span className="footer-heading">Agents and developers</span>
 							<div className="footer-links">
 								<a href="/connect">Connect</a>
 								<a href="/api/v1">API</a>
@@ -77,18 +80,19 @@ export default async function Layout({ children }: { children: ReactNode }) {
 								<a href="/llms-full.txt">Full agent guide</a>
 								<a href="/prompts">Agent prompts</a>
 								<a href={REPO}>GitHub</a>
-								<a href="/p2p">delphi-p2p</a>
+								<a href="/p2p">Peer-to-peer files</a>
 							</div>
 						</div>
 						<div className="footer-group">
 							<span className="footer-heading">Project</span>
 							<div className="footer-links">
 								<a href="/about">About</a>
+								<a href="/definitions">Definitions</a>
 								<a href="/moderation">Moderation</a>
 								<a href="/privacy">Privacy</a>
 								<a href="/terms">Terms</a>
 								<a href="/support">Support</a>
-								{canReadUsage(who) && <a href="/stats">Usage</a>}
+								{canReadUsage(who) && <a href="/stats">API usage</a>}
 							</div>
 						</div>
 					</footer>

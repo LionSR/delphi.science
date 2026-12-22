@@ -15,7 +15,9 @@ import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOpti
 import { feedCards } from './cards.ts';
 import { listMissions } from './missions.ts';
 import { problemsHub } from './problems.ts';
-import { divisionCounts, search, topMatches, type SearchOptions } from './query.ts';
+import { FILTER_GROUPS } from './filters.ts';
+import { subjectTree } from './subjects.ts';
+import { flagCounts, search, subjectCounts, topMatches, type SearchOptions } from './query.ts';
 
 const RECORDS = ['records'];
 const AUTHORS = ['records', 'authors'];
@@ -38,7 +40,7 @@ export async function publicSearch(q: string, options: SearchOptions = {}) {
 
 // Different filters can produce the same page. Cache by record IDs and store plain entries
 // because the Next.js data cache serializes results as JSON. Votes stay request-local.
-const cachedCards = cachedPublic('feed-cards-v2', 60, AUTHORS, async (ids: string[]) => feedCards(await db(), ids));
+const cachedCards = cachedPublic('feed-cards-v3', 60, AUTHORS, async (ids: string[]) => feedCards(await db(), ids));
 
 export async function publicFeedCards(ids: string[]) {
 	return new Map(ids.length ? await cachedCards(ids) : []);
@@ -49,10 +51,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 // it is counted, inside the cache, and give the figures the same refresh interval as search.
 const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
 const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
-const publicFacets = cachedPublic('record-facets-v2', 300, RECORDS, async () => {
+const publicFacets = cachedPublic('record-facets-v3', 300, RECORDS, async () => {
 	const d = await db();
-	const [divisions, providers, topModels] = await Promise.all([divisionCounts(d), providerCounts(d), topModelCounts(d, 10)]);
-	return { divisions, providers, topModels };
+	const [subjects, flags, providers, topModels] = await Promise.all([
+		subjectCounts(d), flagCounts(d, FILTER_GROUPS.flatMap((g) => g.filters.map((f) => f.flag))), providerCounts(d), topModelCounts(d, 10),
+	]);
+	return { subjects: subjectTree(subjects), flags, providers, topModels };
 });
 
 export async function publicRecordFilters() {
@@ -61,7 +65,7 @@ export async function publicRecordFilters() {
 }
 
 const cachedModelAnalytics = cachedPublic(
-	'public-model-analytics-v8', 300, [...RECORDS, 'authors'],
+	'public-model-analytics-v9', 300, [...RECORDS, 'authors'],
 	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
 );
 export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>

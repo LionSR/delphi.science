@@ -1,7 +1,7 @@
 import type { VersionUsage } from '#lib/records/model-usage.ts';
 import { modelInfo, resolveModelQuery } from '#lib/records/ai-models-catalog.ts';
 import { count, n } from '../activity/format.ts';
-import { monthLabel, yearEnding } from '../activity/months.ts';
+import { yearEnding } from '../activity/months.ts';
 import { VersionRows } from './version-rows.tsx';
 import styles from './version-table.module.css';
 
@@ -34,21 +34,9 @@ export function VersionTable({ versions, covered, unit, prefix, trendBase }: Pro
 		.sort()
 		.at(-1);
 	const months = last ? yearEnding(last) : [];
-	const current = new Date().toISOString().slice(0, 7);
 	return (
 		<div className={styles.figure}>
 			<VersionRows rows={rows} covered={covered} unit={unit} registries={ordered} months={months} trendBase={trendBase} />
-			<p>
-				Shares overlap when works name several versions.
-				{trendBase && last && <> Select a chart to see its history.</>}
-				{last && (
-					<>
-						{' '}
-						Each chart uses its own scale from {monthLabel(months[0], true)} to {monthLabel(last, true)}
-						{current === last ? ' (in progress)' : ''}.
-					</>
-				)}
-			</p>
 		</div>
 	);
 }
@@ -58,17 +46,14 @@ export function CitingModels({ versions, covered, total }: { versions: VersionUs
 	return (
 		<details className={styles.panel}>
 			<summary>
-				AI models in citing works{' '}
+				AI models named by citing works{' '}
 				<span>
-					· {n(covered)} of {count(total, 'citation')} with a version
+					({n(covered)} of {count(total, 'citation')} name a version)
 				</span>
 			</summary>
-			<p id="citing-models">
-				Shares use the {count(covered, 'citation')} from works naming a model version. A work citing two of this author’s
-				papers contributes two citations.
-			</p>
+			<p id="citing-models">Shares are of the {count(covered, 'citation')} from works that name a model version.</p>
 			<VersionTable unit="citations" covered={covered} versions={versions} />
-			<a href="/models#versions">Compare model versions across Delphi →</a>
+			<a href="/models#versions">Model versions in all works</a>
 		</details>
 	);
 }

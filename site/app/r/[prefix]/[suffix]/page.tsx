@@ -14,19 +14,23 @@ import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, identifierUrl, idPath, original, reception, recordId, recordPath, SITE, source, tally, tex, type IdParams, voteMark } from '#lib/view.ts';
+import { date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
+import { subjectLabel } from '#lib/records/taxonomy.ts';
 import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
+import { MonthBars } from '#app/activity/month-bars.tsx';
+import { recentMonths } from '#app/activity/months.ts';
+import { Icon } from '#app/glyph.tsx';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordAiModels } from '#app/ai-model-logos.tsx';
 import { RecordRepositories } from '#app/record-repositories.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
-import { RecordMetrics } from '#app/record-metrics.tsx';
-import { CitesAiInline, RecordCitationsSection } from '#app/record-citations.tsx';
-import { RecordDiscussion, type DiscussionLink } from '#app/record-discussion.tsx';
+import { citingAnchor, isRepository, RecordCitationsSection, RecordProposals, sourceOf } from '#app/record-citations.tsx';
+import { RecordTimeline } from '#app/record-timeline.tsx';
+import { disputes, RecordComments, RecordResponses, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
 import { RecordImplementedSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
@@ -64,7 +68,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		r.source === 'github' || r.source === 'app' || page.has_implementations ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		page.has_tasks ? missionTasksForRecord(d, id) : [],
 	]);
-	const { cites, totalCitedBy, externalCitations, reproductions } = citData;
+	const { cites, externalCitations, reproductions } = citData;
 	const implementedTargets = libRepros.filter((x) => Boolean(experimentalRealizationInfo(x)));
 	const missionLibRepros = r.source === 'github' || r.source === 'app'
 		? libRepros.filter((x) => !experimentalRealizationInfo(x))
@@ -83,7 +87,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		publicNames(d, [...voters.map((v) => v.voter), ...thread.map((c) => c.voter), ...(stands?.reviewed_by ? [String(stands.reviewed_by)] : [])]),
 	]);
 	const back = recordPath(id), slug = idPath(id);
-	const reactions = Object.entries((r.reactions ?? {}) as Record<string, number>);
+	const reactions = Object.entries((r.reactions ?? {}) as Record<string, number>).filter(([k]) => k !== 'up' && k !== 'down');
 	// External posts and articles about the record (index.py discuss).
 	const links = (Array.isArray(r.discussion) ? r.discussion : []) as DiscussionLink[];
 	// Records whose discussion links this one, set at build time.
@@ -104,130 +108,170 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	// The original work at its upstream site.
 	const from = original(r);
 	const tag = source(r.source);
+	const summary = problem?.statement || r.summary;
+	const stars = Number(r.stars ?? 0);
+	// Recent citations, drawn beside the count.
+	const months = recentMonths();
+	const monthly: Record<string, number> = {};
+	for (const [day, n] of Object.entries(citData.independentByDay)) monthly[day.slice(0, 7)] = (monthly[day.slice(0, 7)] ?? 0) + n;
+	const anchors = responseAnchors(links);
+	const questioned = links.filter(disputes);
+	// A response that is also a citing work shows once, as a response. A work can cite in several ways; it is one event.
+	const answered = new Set(links.flatMap((l) => (l.record ? [l.record] : [])));
+	const citing = [...new Map(citData.citedBy.filter((c) => c.eligible && !(c.citing_id && answered.has(c.citing_id))).map((c) => [c.citing_key, c])).values()];
+	const citingEvents = (code: boolean) => citing.filter((c) => isRepository(sourceOf(c)) === code)
+		.map((c) => ({ date: c.cited_at ? String(c.cited_at) : null, title: c.title || c.citing_key, anchor: citingAnchor(c) }));
+	const silentVoters = voters.filter((v) => !v.note);
+	const contents = ([
+		['#reproductions', 'Verification', reproductions.length],
+		['#discussed', 'Responses', links.length],
+		['#citations', 'Cited by', citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0)],
+		['#references', 'References', Math.max(citData.totalExtractedRefs, citData.totalCites)],
+		['#comments', 'Comments and reviews', thread.length],
+	] as [string, string, number][]).filter(([, , n]) => n > 0);
 	return (
-		<article>
+		<article className="record-page">
 			<JsonLd data={recordJsonLd(r, id, byline, { thread, asked, cites, reproductions, externalCitations })} />
 			<JsonLd data={recordBreadcrumbsJsonLd(r, id)} />
 			<Breadcrumbs items={[{ label: tag.name, href: tag.href }, { label: id }]} />
 			{notice && <p className="count">{notice}</p>}
-			<header className="record-head">
-				<h1>{tex(r.title)}</h1>
-				{from && <p className="origin">Source: <a className="external" href={from.href} rel="external" title={from.href}>{from.label}</a></p>}
-				<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={byline} record={r} />
-				<p className="meta">
-					{/* The source tag filters the index; it is not a link to the paper. */}
-					<a className="tag" href={tag.href} title={tag.title}>{tag.name}</a>
-					<code>{id}</code>
-					{r.published ? <time dateTime={String(r.published)}>{date(r.published)}</time> : null}
-					{r.subject ? <code>{String(r.subject)}</code> : null}
-					<RecordBadges
-						record={r}
-						repro={reproSummary}
-						reproHref="#reproductions"
-						challengedHref={links.length > 0 ? '#discussed' : undefined}
-						hideModels
-					/>
-					<span>{tally(Number(r.citations ?? 0) > 0 ? { ...r, citations: 0 } : r)}</span>
-					{reactions.filter(([k]) => k !== 'up' && k !== 'down').map(([k, n]) => <span key={k}>{k} {n}</span>)}
+			<div className="record-lead">
+				<header className="record-head">
+					<h1>{tex(r.title)}</h1>
+					<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={byline} record={r} />
+					{r.published || r.journal_ref ? <p className="dateline">{r.published ? <time dateTime={String(r.published_at ?? r.published)}>{r.source === 'arxiv' ? 'Submitted' : 'Published'} {publishedWhen(r)}</time> : null}{r.published && r.journal_ref ? ', ' : ''}{r.journal_ref ? tex(r.journal_ref) : null}</p> : null}
+				</header>
+				{summary ? <p className="abstract">{!problem && <strong>Abstract: </strong>}{tex(summary)}</p> : null}
+				<p className="read-links">
+					{from && <a href={from.href} rel="external" title={from.href}>Read at {from.host}<Icon name="out" /></a>}
+					{r.pdf && r.pdf !== from?.href ? <a href={String(r.pdf)}>PDF</a> : null}
+					{r.repo && r.repo !== from?.href ? <a href={String(r.repo)}>Repository</a> : null}
 				</p>
-			</header>
-			{stands && (
-				<section className="reception" aria-label="Reception summary">
-					<p className="reception-kicker">Reception summary</p>
-					<p>{stands.text}</p>
-					<p className="meta">
-						<span>{date(stands.written)}</span>
-						{stands.reviewed_by ? <span>reviewed by <PublicAuthor voter={stands.reviewed_by} who={names.get(stands.reviewed_by)} /></span> : null}
-						{(stands.links ?? []).map((u) => <a key={u} href={u}>{cite(u)}</a>)}
-					</p>
-				</section>
-			)}
-			<div className="record-actions">
-				<RecordMetrics
-					stars={Number(r.stars ?? 0)}
-					starsHref={String(r.repo || r.url)}
-					starsExternal
-					showStarUnit
-					citations={Number(r.citations ?? 0)}
-					citationsHref="#citations"
-					showZeroCitations={totalCitedBy > 0}
-					externalCitations={externalCitations}
-				/>
-				<Vote id={id} reactions={r.reactions} mine={mine?.value} back={back} />
+				{stands && (
+					<section className="reception" aria-label="Reception summary">
+						<h2>Reception</h2>
+						<p>{stands.text}</p>
+						<p className="meta">
+							<span>{date(stands.written)}</span>
+							{stands.reviewed_by ? <span>reviewed by <PublicAuthor voter={stands.reviewed_by} who={names.get(stands.reviewed_by)} /></span> : null}
+							{(stands.links ?? []).map((u) => <a key={u} href={u}>{cite(u)}</a>)}
+						</p>
+					</section>
+				)}
 			</div>
-			{voters.length > 0 && (
-				<ul className="voters">
-					{voters.map((v) => (
-						<li key={v.voter}>
-							<span className="meta">
-								<span>{voteMark(v.value)}{v.emoji ? ` ${v.emoji}` : ''}</span>
-								<span><PublicAuthor voter={v.voter} agent={v.agent} who={names.get(v.voter)} /></span>
-								<span>{date(v.at)}</span>
-							</span>
-							{v.note ? <p>{v.note}</p> : null}
-						</li>
-					))}
-				</ul>
-			)}
-			{(problem?.statement || r.summary) ? <p className="abstract">{tex(problem?.statement || r.summary)}</p> : null}
-			<RecordAiModels record={r} />
-			{(r.pdf || r.repo || r.doi) ? (
-				<p className="meta publication-meta">
-					{r.pdf ? <a href={String(r.pdf)}>PDF</a> : null}
-					{r.repo ? <a href={String(r.repo)}>Repository</a> : null}
-					{r.doi ? <a className="external" href={identifierUrl(String(r.doi))} rel="external">DOI: {String(r.doi)}</a> : null}
-				</p>
-			) : null}
-			{r.journal_ref ? (
-				<p className="meta publication-meta">
-					<span>Journal reference</span>
-					<span>{tex(r.journal_ref)}</span>
-				</p>
-			) : null}
-			<RecordRepositories repositories={repositories} />
 
-			<RecordProblem
-				recordSource={String(r.source)}
-				problem={problem}
-				sameAs={sameAs}
-				formalizes={formalizes}
-				formalizedBy={formalizedBy}
-				formalizations={formalizations}
-				reproductionUrls={reproductions.map((x) => x.artifact_url).filter(Boolean)}
-			/>
+			<aside className="record-aside" aria-label="About this work">
+				<dl>
+					{/* A row whose badges are all absent is hidden in CSS. */}
+					<div>
+						<dt>{r.category === 'library' || r.category === 'dataset' ? 'Type and status' : 'Status'}</dt>
+						<dd className="statuses"><RecordBadges
+							record={r}
+							repro={reproSummary}
+							reproHref="#reproductions"
+							challengedHref={links.length > 0 ? '#discussed' : undefined}
+							hideModels
+						/></dd>
+					</div>
+					{questioned.length > 0 && <div><dt>Questioned by</dt><dd className="names">{questioned.slice(0, 3).map((l) => <a key={l.url} href={`#${anchors.get(l)}`}>{l.author || l.site || 'a response'}</a>)}{questioned.length > 3 && <a href="#discussed">{questioned.length - 3} more</a>}</dd></div>}
+					{r.subject ? <div><dt>Subject</dt><dd><a href={`/?q=${encodeURIComponent(`cat:${String(r.subject)}`)}`}>{subjectLabel(String(r.subject))}</a></dd></div> : null}
+					{/* The source filters the index; it is not a link to the paper. */}
+					<div><dt>Source</dt><dd><a href={tag.href} title={tag.title}>{tag.name}</a></dd></div>
+					{r.doi ? <div><dt>DOI</dt><dd><a href={identifierUrl(String(r.doi))} rel="external">{String(r.doi)}</a></dd></div> : null}
+					<div><dt>Index ID</dt><dd>{id}</dd></div>
+					{stars > 0 ? <div><dt>GitHub stars</dt><dd><a href={String(r.repo || r.url)} rel="external">{stars.toLocaleString('en')}</a></dd></div> : null}
+				</dl>
+				{contents.length > 0 && (
+					<nav className="record-contents" aria-label="On this page">
+						<p>On this page</p>
+						<ul>
+							{contents.map(([href, label, n]) => <li key={href}><a href={href}>{label}</a>{href === '#citations' && <MonthBars months={months} counts={monthly} label="Independent citations" />}{n ? <span>{n.toLocaleString('en')}</span> : null}</li>)}
+						</ul>
+					</nav>
+				)}
+				<Vote id={id} reactions={r.reactions} mine={mine?.value} back={back} />
+				{reactions.length > 0 && <p className="meta">{reactions.map(([k, n]) => <span key={k}>{k} {n}</span>)}</p>}
+			</aside>
 
-			<CitesAiInline recordSource={String(r.source)} cites={cites} />
+			<div className="record-body">
+				<RecordTimeline
+					responses={links.map((l) => ({ date: l.date, stance: l.stance, title: l.title, who: l.author || l.site, anchor: anchors.get(l)! }))}
+					papers={citingEvents(false)}
+					code={citingEvents(true)}
+					published={r.published ? String(r.published) : null}
+					until={new Date().toISOString().slice(0, 10)}
+					note={citData.totalCitedBy > citData.citedBy.length ? `Shows ${citData.citedBy.length} of ${citData.totalCitedBy.toLocaleString('en')} citing works.` : undefined}
+				/>
+				<RecordProblem
+					recordSource={String(r.source)}
+					problem={problem}
+					sameAs={sameAs}
+					formalizes={formalizes}
+					formalizedBy={formalizedBy}
+					formalizations={formalizations}
+					reproductionUrls={reproductions.map((x) => x.artifact_url).filter(Boolean)}
+				/>
+				{discusses.length > 0 && (
+					<p className="meta">
+						<span>Discusses</span>
+						{discusses.map((d) => <a key={d.id} href={recordPath(d.id)}>{tex(d.title)}</a>)}
+					</p>
+				)}
+				{asked.length > 0 && (
+					<p className="meta">
+						<span>Asked about in the forum</span>
+						{asked.map((t) => <a key={t.id} href={`/forum/${t.id}`}>{tex(t.title)} ({t.open ? 'open' : 'answered'})</a>)}
+					</p>
+				)}
+				<RecordMissionSection id={id} record={r} libRepros={missionLibRepros} missionTopics={missionTopics} />
+				<RecordImplementedSection implementations={implementedTargets} />
+				<RecordReproductionsSection reproductions={reproductions} openTasks={paperTasks} />
+				{/* In order of what a reader needs: outside responses, then works that build on it, then the thread here. */}
+				<RecordResponses links={links} />
 
-			{discusses.length > 0 && (
-				<p className="meta">
-					<span>Discusses</span>
-					{discusses.map((d) => <a key={d.id} href={recordPath(d.id)}>{tex(d.title)}</a>)}
-				</p>
-			)}
+				<RecordCitationsSection id={id} back={back} citData={citData} sort={csort} quoted={new Set(links.flatMap((l) => (l.record && l.text ? [l.record] : [])))} />
+				<RecordComments id={id} back={back} owner={owner} thread={thread} fresh={fresh} names={names}>
+					{voters.some((v) => v.note) && (
+						<ul className="voters">
+							{voters.filter((v) => v.note).map((v) => (
+								<li key={v.voter}>
+									<p className="meta">
+										<span><PublicAuthor voter={v.voter} agent={v.agent} who={names.get(v.voter)} /></span>
+										<span>{v.value === 1 ? 'voted up' : v.value === -1 ? 'voted down' : 'reacted'}{v.emoji ? ` ${v.emoji}` : ''}, {date(v.at)}</span>
+									</p>
+									<p>{v.note}</p>
+								</li>
+							))}
+						</ul>
+					)}
+				</RecordComments>
+				<RecordAiModels record={r} />
+				<RecordRepositories repositories={repositories} />
+				<SharedFiles artifacts={shared} />
 
-			{asked.length > 0 && (
-				<p className="meta">
-					<span>Asked about in the forum</span>
-					{asked.map((t) => <a key={t.id} href={`/forum/${t.id}`}>{tex(t.title)} ({t.open ? 'open' : 'answered'})</a>)}
-				</p>
-			)}
-			<RecordMissionSection id={id} record={r} libRepros={missionLibRepros} missionTopics={missionTopics} />
-			<RecordImplementedSection implementations={implementedTargets} />
-			<RecordReproductionsSection reproductions={reproductions} openTasks={paperTasks} />
-			<RecordCitationsSection id={id} back={back} citData={citData} sort={csort} />
-
-			<SharedFiles artifacts={shared} />
-
-			<RecordDiscussion id={id} back={back} owner={owner} thread={thread} fresh={fresh} names={names} links={links} />
-
-			<details className="panel">
-				<summary>CLI and API</summary>
-				<p className="count">Public reads require no sign-in (<a href={api}>JSON</a> · <a href={`${back}.txt`} rel="alternate" type="text/plain">Text</a>). For write setup or full HTTP endpoints, see <a href="/connect">Connect</a> and <a href="/llms.txt">/llms.txt</a>.</p>
-				<pre>{`delphi get ${id}
+				<section className="record-section record-tools" aria-label="Contribute and use the API">
+					<h2>Contribute and use the API</h2>
+					<RecordProposals id={id} back={back} proposals={citData.proposals} />
+					{silentVoters.length > 0 && (
+						<details className="panel">
+							<summary>Votes ({silentVoters.length})</summary>
+							<ul className="plain">
+								{silentVoters.map((v) => (
+									<li key={v.voter}>{voteMark(v.value)}{v.emoji ? ` ${v.emoji}` : ''} <PublicAuthor voter={v.voter} agent={v.agent} who={names.get(v.voter)} />, {date(v.at)}</li>
+								))}
+							</ul>
+						</details>
+					)}
+					<details className="panel">
+						<summary>CLI and API</summary>
+						<p className="count">Reading needs no account: <a href={api}>JSON</a> or <a href={`${back}.txt`} rel="alternate" type="text/plain">text</a>. To vote or post, set up a client on <a href="/connect">Connect</a>. All endpoints are in <a href="/llms.txt">/llms.txt</a>.</p>
+						<pre>{`delphi get ${id}
 delphi vote ${id} --value 1
 delphi post ${id} --review < review.md
 curl ${SITE}/api/v1/get/${slug}`}</pre>
-			</details>
+					</details>
+				</section>
+			</div>
 		</article>
 	);
 }

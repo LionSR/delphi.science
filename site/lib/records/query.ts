@@ -54,6 +54,8 @@ const FILTER_FLAGS: Record<string, [sql: string, meaning: string]> = {
 };
 const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	...FILTER_FLAGS,
+	paper: ["(r.category = 'research' AND NOT EXISTS (SELECT 1 FROM open_index.record_problems p WHERE p.id = r.id))", 'a paper: not a repository, dataset or problem'],
+	library: ["r.category = 'library'", 'a software library or repository'],
 	problem: ["r.record ? 'problem'", 'research problem or conjecture'],
 	// Keep the problem test first so other records can be excluded before checking their forum links.
 	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'open problem with no linked solution or accepted forum answer'],
@@ -718,6 +720,28 @@ export const divisionCounts = async (d: Db) =>
 			`SELECT division, sum(n)::int AS n FROM ${FILTER_COUNTS} r WHERE division <> '' GROUP BY division ORDER BY n DESC`,
 		)
 	).rows;
+
+/** How many records each subject has, with its division. */
+export const subjectCounts = async (d: Db) =>
+	(
+		await d.query<{ division: string; subject: string; n: number }>(
+			`SELECT division, subject, sum(n)::int AS n FROM ${FILTER_COUNTS} r WHERE division <> '' AND NOT gone GROUP BY 1, 2`,
+		)
+	).rows;
+
+/** How many available records each of these is: filters matches. */
+export async function flagCounts(d: Db, flags: string[]): Promise<Record<string, number>> {
+	const counts = await Promise.all(
+		flags.map((flag) =>
+			d.query<{ n: number }>(
+				Object.hasOwn(FILTER_FLAGS, flag)
+					? `SELECT coalesce(sum(n), 0)::int AS n FROM ${FILTER_COUNTS} r WHERE NOT r.gone AND ${IS_FLAGS[flag][0]}`
+					: `SELECT count(*)::int AS n FROM open_index.records r WHERE NOT r.gone AND ${IS_FLAGS[flag][0]}`,
+			),
+		),
+	);
+	return Object.fromEntries(flags.map((flag, i) => [flag, counts[i].rows[0].n]));
+}
 
 /** How many records each source has, most first. */
 export const sourceCounts = async (d: Db) =>

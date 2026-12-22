@@ -36,7 +36,7 @@ export function RecordProblem({
 					{problem.checked ? <span>Status checked {date(problem.checked)}</span> : null}
 					{problem.evidence ? <span>Source evidence: {problem.evidence}</span> : null}
 					{problem.verification ? <span>Answer review: {problem.verification}</span> : null}
-					{problem.benchmark ? <span>{problem.benchmark} task; scores do not settle the problem</span> : null}
+					{problem.benchmark ? <span>{problem.benchmark} task. Benchmark scores do not settle the problem.</span> : null}
 				</p>
 			) : null}
 			{problem?.target ? <p className="count"><strong>Verification scope:</strong> {tex(problem.target)}</p> : null}

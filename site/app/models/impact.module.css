@@ -1,35 +1,36 @@
-.board { font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+.board { font-size: var(--small); font-variant-numeric: tabular-nums; }
 .controls,
-.controls > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 1rem; }
+.controls > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; }
 .controls { margin-top: 1rem; justify-content: space-between; }
-.controls > span { color: var(--muted); font-size: 0.78rem; }
-.controls b { color: var(--accent); margin: 0 0.15rem 0 0.4rem; }
-.board button { border: none; padding: 0.3rem 0; background: none; border-radius: 0; color: var(--accent); font: inherit; }
+.board button { border: none; padding: 0.25rem 0; background: none; border-radius: 0; color: var(--accent); font: inherit; }
 .board button:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 0.2em; }
 .controls button[aria-pressed='true'] { box-shadow: inset 0 -2px; color: var(--ink); font-weight: 600; }
-.board table { width: 100%; border-collapse: collapse; margin-top: 0.6rem; }
-.board :is(th, td) { text-align: right; line-height: 1.35; padding: 0.28rem 0.42rem; border-bottom: 1px solid var(--rule); }
-.board th { font-weight: 450; }
-.board thead th { color: var(--muted); vertical-align: bottom; font-size: 0.78rem; }
-.board thead th[aria-sort] button { font-weight: 650; color: var(--ink); }
-.board thead button { white-space: nowrap; }
+.board table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+.board :is(th, td) { text-align: right; padding: 0.25rem 0.5rem; border-bottom: 1px solid var(--rule); --leading: 1.3; }
+.board th { font-weight: 400; }
+.board thead th { color: var(--muted); vertical-align: bottom; font-size: var(--tiny); }
+.board thead th[aria-sort] button { font-weight: 600; color: var(--ink); }
+.board thead button { white-space: nowrap; min-height: 0; padding: 0; font-size: var(--tiny); }
 .board th:first-child { text-align: left; padding-left: 0; }
 .board tbody th { width: 30%; }
-.board tbody th button { display: flex; align-items: center; gap: 0.55rem; text-align: left; color: var(--ink); overflow-wrap: anywhere; width: 100%; }
-.board tbody th button span[aria-hidden] { width: 0.85rem; text-align: center; color: var(--accent); }
-.board td[data-active] { font-weight: 650; }
+.board tbody th button { display: flex; align-items: center; gap: 0.5rem; text-align: left; color: var(--ink); overflow-wrap: anywhere; width: 100%; }
+.board tbody th button span[aria-hidden] { flex: none; width: 0.85rem; text-align: center; color: var(--accent); }
+.board td[data-active] { font-weight: 600; }
 .board tbody tr:has([aria-expanded='true']),
 .board tbody tr:has(th):hover { background: var(--surface); }
-.range { display: block; width: 100%; max-height: 1.2rem; color: var(--accent); }
-.board .plot { width: 20%; text-align: center; }
-.board .more { margin-top: 0.15rem; }
-.evidence { text-align: left; padding: 0.3rem 0 0.5rem; }
+.curve { display: block; width: 7.5rem; height: 1.5rem; }
+.curve rect { fill: var(--accent); opacity: 0.16; }
+.curve path { stroke: var(--subtle); }
+.curve path[data-in] { stroke: var(--accent); }
+.board .plot { width: 20%; padding-inline-start: 2rem; text-align: left; }
+.board .more { margin-top: 0.125rem; }
+.evidence { text-align: left; padding: 0.25rem 0 0.5rem; }
 .evidence p { color: var(--muted); margin: 0.25rem 0; }
-.evidence strong { color: var(--ink); font-weight: 550; }
-.evidence ol { display: flex; flex-wrap: wrap; gap: 0.26rem; margin-top: 0.55rem; }
-.evidence a { min-width: 1.8rem; padding: 0.12rem 0.18rem; display: grid; gap: 0.2rem; text-align: center; font-size: 0.8rem; text-decoration: none; border-top: 2px solid var(--accent); }
+.evidence strong { color: var(--ink); font-weight: 500; }
+.evidence ol { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.5rem; }
+.evidence a { min-width: 1.8rem; padding: 0.125rem 0.125rem; display: grid; gap: 0.25rem; text-align: center; font-size: var(--tiny); text-decoration: none; border-top: 2px solid var(--accent); }
 .evidence a[data-next] { border-color: var(--rule); }
-.evidence a span { color: var(--muted); font-size: 0.72rem; }
+.evidence a span { color: var(--muted); font-size: var(--tiny); }
 .evidence a:hover { background: var(--surface-hover); }
 @media (max-width: 45rem) {
 	.board .extra { display: none; }
@@ -37,9 +38,8 @@
 	.board :is(th, td) { padding: 0.25rem; }
 }
 @media (max-width: 31rem) {
-	.board { font-size: 0.78rem; }
+	.board { font-size: var(--tiny); }
 	.board .plot { display: none; }
 	.board tbody th { width: auto; }
-	.board tbody th button { gap: 0.23rem; }
-	.controls > span { display: none; }
+	.board tbody th button { gap: 0.25rem; }
 }

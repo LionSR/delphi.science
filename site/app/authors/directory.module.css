@@ -1,11 +1,11 @@
-.heading { color: var(--muted); font-size: 0.79rem; }
-.heading > span { text-align: right; padding-bottom: 0.45rem; }
+.heading { color: var(--muted); font-size: var(--tiny); }
+.heading > span { text-align: right; padding-bottom: 0.5rem; }
 .history svg { display: block; border-bottom: 1px solid var(--rule); }
-.history { text-align: right; color: var(--muted); font-size: 0.79rem; }
-.directory dd > span { color: var(--muted); font-weight: normal; }
+.history { text-align: right; color: var(--muted); font-size: var(--tiny); }
+.directory dd > span { color: var(--muted); font-weight: 400; }
 .identity { display: contents; }
 .identity p { grid-column: 1 / -1; grid-row: 2; }
-.directory li { padding-block: 0.85rem; row-gap: 0.12rem; }
+.directory li { padding-block: 0.75rem; row-gap: 0.125rem; }
 
 /* A single header aligns the numbers across authors. Keep the definition labels for assistive technology. */
 @media (min-width: 48rem) {
@@ -16,14 +16,14 @@
 	.directory .heading { position: sticky; top: 0; z-index: 1; background: var(--bg); padding-top: 0.5rem; }
 	.directory dl { grid-column: -6 / -1; }
 	.directory dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-	.directory dd { font-size: 1rem; font-weight: 450; }
-	.directory dl > div:first-child dd { font-weight: 650; }
+	.directory dd { font-size: 1rem; font-weight: 400; }
+	.directory dl > div:first-child dd { font-weight: 600; }
 }
 @media (max-width: 47.999rem) {
 	.column { display: none; }
-	.directory li { grid-template-columns: minmax(0, 1fr) auto; gap: 0.45rem 0.8rem; }
+	.directory li { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem 0.75rem; }
 	.identity p { margin: 0; }
-	.directory dl { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.4rem; align-items: end; }
+	.directory dl { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.5rem; align-items: end; }
 	.directory dl > div { text-align: left; min-width: 0; }
-	.directory dt { line-height: 1.25; white-space: normal; text-wrap: balance; }
+	.directory dt { white-space: normal; text-wrap: balance; --leading: 1.3; }
 }

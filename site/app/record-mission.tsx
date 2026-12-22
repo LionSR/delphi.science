@@ -1,6 +1,7 @@
 // Agent reproduction mission runner, open task queue, and structured reproduction lists on mission and record pages.
 import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
+import { Icon } from '#app/glyph.tsx';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import {
 	claimTaskHref, CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof,
@@ -235,9 +236,9 @@ export function ReproductionList({
 								{scope ? <span className="repro-scope">{tex(scope)}</span> : null}
 							</span>
 							<span className="repro-badges">
-								{!compact && showMode ? <span className="pill muted">{modeLabel}</span> : null}
+								{showMode ? <span className="pill muted">{modeLabel}</span> : null}
 								<span className={outcomePillClass(rep)}>
-									{compact && showMode ? `${modeLabel} · ${outcomeLabel(rep)}` : outcomeLabel(rep)}
+									<Icon name={outcomePillClass(rep).includes('accent') ? 'check' : outcomePillClass(rep).includes('warn') ? 'alert' : 'part'} />{outcomeLabel(rep)}
 								</span>
 								{compact ? (
 									verificationLabel ? <span className="repro-verification" title={verificationTitle}>{verificationLabel}</span> : null
@@ -253,6 +254,7 @@ export function ReproductionList({
 								)}
 							</span>
 						</div>
+						{!compact && rep.coverage && rep.coverage !== scope ? <p className="repro-coverage">{tex(rep.coverage)}</p> : null}
 						{(src || rep.artifact_url || compute) && (
 							<p className="meta">
 								{src}
@@ -264,7 +266,6 @@ export function ReproductionList({
 								{compute ? <span>{compute}</span> : null}
 							</p>
 						)}
-						{exp && rep.coverage ? <p className="repro-compute">{tex(rep.coverage)}</p> : null}
 						{formal?.goalTitles && formal.goalTitles.length > 0 ? (
 							<p className="repro-compute">
 								{formal.goalTitles.length === 1 ? 'Goal: ' : 'Goals: '}
@@ -342,7 +343,7 @@ export function RecordMissionSection({
 			<div className="author-section-heading">
 				<div>
 					{mission?.kind ? <p className="author-kicker">{mission.kind}</p> : null}
-					<h2>{mission?.title ? tex(mission.title) : 'Run with your agent'}</h2>
+					<h2>{mission?.title ? tex(mission.title) : 'Reproduce with your agent'}</h2>
 				</div>
 				<a href="/missions">All missions</a>
 			</div>
@@ -352,7 +353,7 @@ export function RecordMissionSection({
 					{mission?.forum_topic ? <a className="mission-primary-link" href={`/forum/${mission.forum_topic}`}>Forum thread</a> : null}
 					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Task list</a> : null}
 					{mission?.contribute_url ? <a className="external" href={mission.contribute_url} rel="external">Contribute</a> : null}
-					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open</span> : null}
+					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open {openCount === 1 ? 'task' : 'tasks'}</span> : null}
 					{mission?.stats?.completed ? (
 						libRepros.length > 0 ? (
 							<a className="mission-stat-inline" href={`/missions?library=${encodeURIComponent(id)}#reports`}><strong>{mission.stats.completed}</strong> completed</a>
@@ -381,7 +382,7 @@ export function RecordMissionSection({
 					{showRunner && (
 						<details className="mission-disclosure">
 							<summary>
-								<span>Copy agent prompt</span>
+								<span>Prompt for your agent</span>
 								{mission?.skill ? <span className="mission-disclosure-hint">{mission.skill}</span> : null}
 							</summary>
 							<CopyBlock text={defaultPrompt} label="Copy prompt" />

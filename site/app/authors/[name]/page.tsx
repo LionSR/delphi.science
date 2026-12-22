@@ -11,6 +11,7 @@ import { decodeSegment, recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorBreadcrumbs, groupWorksByFamily, n, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from '../scope-labels.ts';
+import { Define } from '#app/define.tsx';
 import { CitationChart } from '../citation-chart.tsx';
 import { count } from '../../activity/format.ts';
 import { yearEnding } from '../../activity/months.ts';
@@ -32,10 +33,10 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 	const page = pageParam(one(query.page));
 	const profile = await publicAuthorProfile(authorKey(decodeSegment(name)), { source: citingSource, works, release, family, field });
 	if (!profile) return {};
-	const sourceLabel = citingSource ? source(citingSource).name : 'AI research';
+	const sourceLabel = citingSource ? ` from ${source(citingSource).name}` : '';
 	const worksLabel = aiWorksLabel(works);
 	const description = profile.citations > 0 || profile.kind === 'person'
-		? `${profile.name}: ${n(profile.citations)} AI citations from ${sourceLabel}, AI h-index ${profile.hIndex}, across ${n(profile.workCount)} cited works.`
+		? `${profile.name}: ${n(profile.citations)} AI citations${sourceLabel} to ${n(profile.workCount)} works, AI h-index ${profile.hIndex}.`
 		: `${profile.name}: ${n(profile.aiWorks)} ${worksLabel}, ${n(profile.references)} references, ${n(profile.citedAuthorCount)} cited authors.`;
 	return pageMetadata({
 		title: profile.name,
@@ -85,7 +86,7 @@ export default async function Author({ params, searchParams }: Context) {
 	const scopeLinks = authorWorkScopeLinks(profile.key, scope, scopeCounts);
 	const leadParts = [
 		works ? AUTHOR_WORK_SCOPE_LABELS[works] : '',
-		activeTag ? `Cited by ${activeTag.name}` : '',
+		activeTag ? `${works ? 'cited' : 'Cited'} by ${activeTag.name}` : '',
 	].filter(Boolean);
 
 	return (
@@ -99,7 +100,7 @@ export default async function Author({ params, searchParams }: Context) {
 				<div>
 					{kicker && <p className="author-kicker">{kicker}</p>}
 					<h1>{profile.name}</h1>
-					{leadParts.length > 0 && <p className="lead">{leadParts.join(' · ')}</p>}
+					{leadParts.length > 0 && <p className="lead">{leadParts.join(', ')}</p>}
 				</div>
 			</header>
 			{profile.sources.length > 0 && (
@@ -113,7 +114,7 @@ export default async function Author({ params, searchParams }: Context) {
 
 			<section aria-labelledby="impact-heading">
 				<div className="author-section-heading">
-					<h2 id="impact-heading">AI citations</h2>
+					<h2 id="impact-heading">AI citations <Define term="ai-citation" /></h2>
 				</div>
 				<dl className="author-metrics citation-metrics">
 					<div><dt>AI citations</dt><dd>{n(profile.citations)}</dd></div>
@@ -161,12 +162,10 @@ export default async function Author({ params, searchParams }: Context) {
 			{profile.citedAuthors.length > 0 && (
 				<section aria-labelledby="cited-authors-heading">
 					<div className="author-section-heading publications-heading">
-						<h2 id="cited-authors-heading">Cited by {profile.name}</h2>
+						<h2 id="cited-authors-heading">Authors cited by {profile.name}</h2>
 						<p className="count">
-							{n(profile.references)} resolved {profile.references === 1 ? 'citation' : 'citations'}
-							{profile.bibliographyReferences > 0 ? ` · ${n(profile.bibliographyReferences)} raw bibliography ${profile.bibliographyReferences === 1 ? 'entry' : 'entries'}` : ''}
-							{' · '}{n(profile.citedAuthorCount)} {profile.citedAuthorCount === 1 ? 'author' : 'authors'}
-							{directorySource && <> · <a href={`/authors?source=${encodeURIComponent(directorySource)}`}>View all</a></>}
+							{count(profile.citedAuthorCount, 'author')}, from {count(profile.references, 'citation')} of works in the index
+							{directorySource && <>. <a href={`/authors?source=${encodeURIComponent(directorySource)}`}>View all</a></>}
 						</p>
 					</div>
 					<ol className="author-rankings">
@@ -178,7 +177,7 @@ export default async function Author({ params, searchParams }: Context) {
 										{author.aiAuthor ? (
 											<span className="author-tag accent">AI</span>
 										) : author.kind !== 'person' && (
-											<span className="author-tag">org</span>
+											<span className="author-tag">organization</span>
 										)}
 									</div>
 								</div>
@@ -197,7 +196,6 @@ export default async function Author({ params, searchParams }: Context) {
 					<h2 id="publications-heading">Publications</h2>
 					<PublicationSortForm
 						action={authorPath(profile.key)}
-						id="publication-sort"
 						sort={sort}
 						citingSource={citingSource}
 						works={works}
@@ -212,6 +210,7 @@ export default async function Author({ params, searchParams }: Context) {
 				{shown.length ? (
 					publicationGroups.length > 0 ? (
 						<div className="publication-groups">
+							<p className="count">Grouped as in OpenAI’s <a href="https://github.com/openai/math/blob/main/CONTENTS.md" rel="external">list of results</a>.</p>
 							{publicationGroups.map((group, groupIndex) => (
 								<section key={group.key} className="publication-family" aria-label={group.label}>
 									<h3 className="publication-family-title">{group.label}</h3>

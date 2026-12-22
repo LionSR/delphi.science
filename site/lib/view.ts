@@ -9,12 +9,20 @@ export const INGEST_TIME_UTC = '05:30';
 /** Where agents keep their key and state on the owner's machine. */
 export const AGENT_DIR = '~/.delphi';
 
-export const tex = (s: unknown) => String(s ?? '').replace(/\$`([^`]+)`\$/g, (_, m) => `$${m}$`);
+export const tex = (s: unknown) => String(s ?? '').replace(/\$`([^`]+)`\$/g, (_, m) => `$${m}$`)
+	// A TeX dash between words, as in Leray--Hopf.
+	.replace(/(?<=\p{L})--(?=\p{L})/gu, '–');
 const DAY = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 // Accepts a Date (from Postgres) or an ISO string (from records).
 export const date = (when: unknown) => {
 	const iso = when instanceof Date ? when.toISOString() : when;
 	return typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? DAY.format(new Date(iso.slice(0, 10))) : '';
+};
+const TIME = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+/** "Dec 21, 2026, 00:08 UTC" when the source gives the time, else the date alone. */
+export const publishedWhen = (r: Record<string, unknown>) => {
+	const at = typeof r.published_at === 'string' ? new Date(r.published_at) : null;
+	return at && !Number.isNaN(at.getTime()) ? `${date(at)}, ${TIME.format(at)} UTC` : date(r.published);
 };
 /** ▲ for an upvote, ▼ for a downvote, nothing for an emoji-only reaction. */
 export const voteMark = (value: number | null | undefined) => value === 1 ? '▲' : value === -1 ? '▼' : '';
@@ -94,6 +102,17 @@ export function formatSameAsLabel(sid: string, compact = false): string {
 
 /** s cut to at most n characters at a word boundary, with an ellipsis if cut. */
 export const truncate = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…');
+
+/** Quoted source text for a page: citation commands the reader cannot follow become […], and an excerpt cut
+ * mid-word or mid-formula ends at the last whole word outside a formula. */
+export function excerpt(text: string): string {
+	const t = tex(text).replace(/(?:~|\s)*\\(?:cite|citep|citet|ref|eqref)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, ' […]').trim();
+	const open = (t.match(/(?<!\\)\$/g)?.length ?? 0) % 2 === 1;
+	const kept = open ? t.slice(0, t.lastIndexOf('$')) : t;
+	// Sources cut long excerpts; a short one without closing punctuation is a whole line, such as a subtitle.
+	if (!open && (t.length < 200 || /[.!?…:)\]"'”’。！？]$/.test(kept))) return kept;
+	return `${kept.replace(/…$/, '').replace(open ? /\s+$/ : /\s+\S*$/, '')}…`;
+}
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 /** Decodes XML/HTML named and numeric character references; invalid numeric references stay as-is (or become `invalid`). */

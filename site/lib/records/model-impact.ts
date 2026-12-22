@@ -8,6 +8,8 @@ export type ImpactCounts = {
 	cited: number;
 	// Enough evidence for both sides of the h threshold. Never send a whole citation graph to the browser.
 	boundary: { id: string; n: number }[];
+	// Citations of the most cited works, for the chart.
+	top: number[];
 };
 export type ImpactRow = { id: string; works: number; all: ImpactCounts; independent: ImpactCounts };
 export type ModelImpact = Record<ImpactLevel, ImpactRow[]>;
@@ -36,6 +38,7 @@ function score(works: Work[], scope: 'all' | 'independent'): ImpactCounts {
 		citations: ranked.reduce((s, w) => s + w.n, 0),
 		cited: ranked.filter((w) => w.n > 0).length,
 		boundary: ranked.slice(0, h + 1),
+		top: ranked.slice(0, 64).map((w) => w.n).filter((n) => n > 0),
 	};
 }
 

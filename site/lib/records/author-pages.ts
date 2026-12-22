@@ -74,7 +74,7 @@ export function authorWorkScopeLinks(
 	if (scopeCounts.nonArxiv > 0 || activeWorks === 'non-arxiv') {
 		links.push({
 			works: 'non-arxiv',
-			label: 'Non-arXiv (AI and formal)',
+			label: 'AI and formal sources',
 			count: scopeCounts.nonArxiv,
 			href: authorPath(key, { ...scope, works: 'non-arxiv' }),
 			active: activeWorks === 'non-arxiv',
@@ -83,7 +83,7 @@ export function authorWorkScopeLinks(
 	if (scopeCounts.aiGenerated > 0 || activeWorks === 'ai-generated') {
 		links.push({
 			works: 'ai-generated',
-			label: 'AI-generated',
+			label: 'AI-generated works',
 			count: scopeCounts.aiGenerated,
 			href: authorPath(key, { ...scope, works: 'ai-generated' }),
 			active: activeWorks === 'ai-generated',

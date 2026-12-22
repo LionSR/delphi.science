@@ -1,4 +1,5 @@
 // Shared star, Delphi citation, and OpenAlex metric badges for record cards and record pages.
+import type { ReactNode } from 'react';
 import type { ExternalCitations } from '#lib/records/citations.ts';
 
 export function RecordMetrics({
@@ -10,6 +11,7 @@ export function RecordMetrics({
 	citationsHref,
 	showZeroCitations = false,
 	externalCitations = null,
+	trend,
 }: {
 	stars?: number;
 	starsHref: string;
@@ -19,6 +21,8 @@ export function RecordMetrics({
 	citationsHref: string;
 	showZeroCitations?: boolean;
 	externalCitations?: ExternalCitations | null;
+	/** Drawn just before the citation count it belongs to. */
+	trend?: ReactNode;
 }) {
 	return (
 		<>
@@ -34,6 +38,7 @@ export function RecordMetrics({
 					{showStarUnit ? ` ${stars === 1 ? 'star' : 'stars'}` : null}
 				</a>
 			)}
+			{trend}
 			{(citations > 0 || showZeroCitations) && (
 				<a
 					className="cite-metric"

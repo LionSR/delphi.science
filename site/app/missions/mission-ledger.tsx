@@ -3,11 +3,36 @@ import { Pager, pageParam } from '#lib/pager.ts';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import type { listMissions, MissionKind, VerificationMode } from '#lib/records/missions.ts';
 import { recordPath, tex } from '#lib/view.ts';
+import { SideList, type SideLink } from '#app/page-side.tsx';
 import type { MissionHref } from './mission-shared.ts';
 
 const REPORTS_PAGE_SIZE = 20;
 
 type MissionCounts = Awaited<ReturnType<typeof listMissions>>['counts'];
+
+/** The report filters, each with how many reports it holds. */
+export function ReportFilters({ counts, outcome, verification, library, hrefFor }: {
+	counts: MissionCounts; outcome: string; verification: VerificationMode | 'all'; library: string; hrefFor: MissionHref;
+}) {
+	const numerical = Math.max(0, counts.reproductions - counts.formal - counts.experimental);
+	const result = (key: string, label: string, n?: number): SideLink => ({
+		href: hrefFor({ outcome: key, verification: 'all', ...(key === 'all' ? { library: '' } : {}) }, '#reports'),
+		label, n, current: outcome === key && verification === 'all' && !(key === 'all' && library),
+	});
+	const mode = (key: VerificationMode, label: string, n: number): SideLink[] => (n > 0 || verification === key
+		? [{ href: hrefFor({ outcome: 'all', verification: key }, '#reports'), label, n, current: verification === key }] : []);
+	return (
+		<SideList title="Reports" links={[
+			result('all', 'All', counts.reproductions),
+			...mode('formal', 'Formal (Lean)', counts.formal),
+			...mode('experimental', 'Experimental', counts.experimental),
+			...mode('numerical', 'Numerical', numerical),
+			result('reproduced', 'Full matches'),
+			result('partial', 'Partial'),
+			result('discrepancy', 'Discrepancies', counts.discrepancies),
+		]} />
+	);
+}
 
 export function MissionLedger({
 	reproductions,
@@ -34,41 +59,33 @@ export function MissionLedger({
 	const shownRepros = reproductions.slice(start, start + REPORTS_PAGE_SIZE);
 
 	const numericalCount = Math.max(0, counts.reproductions - counts.formal - counts.experimental);
+	// The ledger holds the first reports of a long list. Say of how many, where the total is counted.
+	const all = outcome === 'discrepancy' ? counts.discrepancies
+		: outcome !== 'all' || library ? 0
+			: verification === 'all' ? counts.reproductions
+				: verification === 'formal' ? counts.formal
+					: verification === 'experimental' ? counts.experimental : numericalCount;
+	const held = all > reproductions.length ? `the first ${reproductions.length} of ${all.toLocaleString('en')} reports` : `${reproductions.length} reports`;
 	const activeModes = [counts.formal, counts.experimental, numericalCount].filter((n) => n > 0).length;
 
 	return (
 		<section id="reports" className="record-section" aria-labelledby="reports-heading">
 			<div className="author-section-heading">
 				<div>
-					<h2 id="reports-heading">Verification and reproduction reports</h2>
-					<p className="count">
-						{pages > 1
-							? `Showing ${start + 1}–${start + shownRepros.length} of ${reproductions.length} reports`
-							: `${reproductions.length} ${reproductions.length === 1 ? 'report' : 'reports'}`}
-						{verification !== 'all' ? ` · ${verification}` : ''}
-						{library ? <> for <code>{library}</code></> : null}
-					</p>
+					<h2 id="reports-heading">Reports</h2>
+					{(pages > 1 || library) && (
+						<p className="count">
+							{pages > 1
+								? `${start + 1}–${start + shownRepros.length} of ${held}`
+								: `${reproductions.length} ${reproductions.length === 1 ? 'report' : 'reports'}`}
+							{library ? <> for <code>{library}</code>. <a href={hrefFor({ library: '' }, '#reports')}>Clear</a></> : null}
+						</p>
+					)}
 				</div>
 			</div>
-			<nav className="tabs subtabs" aria-label="Filter verification reports">
-				<a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')} aria-current={outcome === 'all' && verification === 'all' && !library ? 'page' : undefined}>All ({counts.reproductions})</a>
-				<a href={hrefFor({ outcome: 'discrepancy', verification: 'all' }, '#reports')} aria-current={outcome === 'discrepancy' && verification === 'all' ? 'page' : undefined}>Discrepancies ({counts.discrepancies})</a>
-				<a href={hrefFor({ outcome: 'reproduced', verification: 'all' }, '#reports')} aria-current={outcome === 'reproduced' && verification === 'all' ? 'page' : undefined}>Full matches</a>
-				<a href={hrefFor({ outcome: 'partial', verification: 'all' }, '#reports')} aria-current={outcome === 'partial' && verification === 'all' ? 'page' : undefined}>Partial</a>
-				{(counts.formal > 0 || verification === 'formal') ? (
-					<a href={hrefFor({ outcome: 'all', verification: 'formal' }, '#reports')} aria-current={verification === 'formal' ? 'page' : undefined}>Formal Lean ({counts.formal})</a>
-				) : null}
-				{(counts.experimental > 0 || verification === 'experimental') ? (
-					<a href={hrefFor({ outcome: 'all', verification: 'experimental' }, '#reports')} aria-current={verification === 'experimental' ? 'page' : undefined}>Experimental ({counts.experimental})</a>
-				) : null}
-				{(numericalCount > 0 || verification === 'numerical') ? (
-					<a href={hrefFor({ outcome: 'all', verification: 'numerical' }, '#reports')} aria-current={verification === 'numerical' ? 'page' : undefined}>Numerical ({numericalCount})</a>
-				) : null}
-				{library ? <a href={hrefFor({ library: '' }, '#reports')}>Clear filter</a> : null}
-			</nav>
 			{shownRepros.length === 0 ? (
 				<p className="count">
-					No reproduction or verification reports match this filter yet.
+					No reports match this filter.
 					{(outcome !== 'all' || verification !== 'all' || library) && (
 						<> <a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>Clear filters</a>.</>
 					)}

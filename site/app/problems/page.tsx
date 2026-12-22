@@ -7,7 +7,7 @@ import { RecordBadges } from '#app/record-badges.tsx';
 import { problemsJsonLd } from '#lib/records/problems.ts';
 import { publicProblems } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
-import { date, idPath, NAME, recordPath, source, excerpt, tex } from '#lib/view.ts';
+import { date, NAME, recordPath, source, excerpt, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 

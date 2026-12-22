@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for indexer/repo_citations.py and CITATION.cff enrichment in indexer/sources.py."""
+"""Unit tests for indexer/repo_citations.py and CITATION.cff enrichment in indexer/delphi/sources."""
 
 from __future__ import annotations
 
@@ -10,9 +10,16 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import citations as C  # noqa: E402
-import repo_citations as RC  # noqa: E402
-import sources as S  # noqa: E402
+import delphi.manifests as RP
+import delphi.citations.maintenance as maintenance
+import delphi.citations.repo_discover as repo_discover
+import delphi.citations.repo_extract as repo_extract
+import delphi.citations.resolver as resolver_mod
+import delphi.citations.zenodo_citers as zenodo_citers
+import delphi.core as CC
+import delphi.db.store as store
+import delphi.index.consolidate as consolidate
+import delphi.sources as S
 
 
 class TestRepoCitations(unittest.TestCase):
@@ -27,7 +34,7 @@ class TestRepoCitations(unittest.TestCase):
                 {"type": "git", "url": "https://github.com/LionSR/TNLean", "name": "TNLean", "rev": "999", "inherited": False},
             ],
         })
-        refs = RC.parse_lake_manifest(manifest, self_repo="LionSR/TNLean")
+        refs = RP.parse_lake_manifest_refs(manifest, self_repo="LionSR/TNLean")
         self.assertEqual([r["target_id"] for r in refs], ["github/LionSR__QICLean", "github/LionSR__MIPStarRE"])
         self.assertEqual([r["extractor"] for r in refs], ["lake_manifest", "lake_manifest_transitive"])
         self.assertTrue(all(r["relation"] == "uses" for r in refs))
@@ -45,7 +52,7 @@ name = "QICLean"
 git = "https://github.com/LionSR/QICLean"
 rev = "main"
 """
-        refs_toml = RC.parse_lakefile(toml, self_repo="LionSR/NPTEnt")
+        refs_toml = RP.parse_lakefile_refs(toml, self_repo="LionSR/NPTEnt")
         self.assertEqual([r["target_id"] for r in refs_toml], ["github/LionSR__QICLean"])
         self.assertEqual(refs_toml[0]["extractor"], "lakefile")
 
@@ -55,7 +62,7 @@ open Lake DSL
 require mathlib from git "https://github.com/leanprover-community/mathlib4"
 require CertifiedGaps from git "https://github.com/LionSR/CertifiedGaps" @ "main"
 """
-        refs_lean = RC.parse_lakefile(lean, self_repo="wstrinz/su2-plaquette-ladder")
+        refs_lean = RP.parse_lakefile_refs(lean, self_repo="wstrinz/su2-plaquette-ladder")
         self.assertEqual([r["target_id"] for r in refs_lean], ["github/LionSR__CertifiedGaps"])
 
     def test_parse_notice_attributions(self) -> None:
@@ -66,7 +73,7 @@ This repository incorporates ported modules from:
 - Mathlib (https://github.com/leanprover-community/mathlib4), Apache-2.0
 - Self (https://github.com/AxiomMath/AreaLaw2D)
 """
-        refs = RC.parse_notice_attributions(notice, "NOTICE", self_repo="AxiomMath/AreaLaw2D")
+        refs = RP.parse_notice_attributions(notice, "NOTICE", self_repo="AxiomMath/AreaLaw2D")
         self.assertEqual([r["target_id"] for r in refs], ["github/LionSR__QICLean", "github/LionSR__TNLean"])
         self.assertTrue(all(r["relation"] == "adapts" and r["extractor"] == "notice_file" for r in refs))
 
@@ -92,7 +99,7 @@ preferred-citation:
       value: "arXiv:2607.07857"
   url: "https://arxiv.org/abs/2607.07857"
 """
-        comp, refs = RC.parse_citation_cff_refs(cff, self_repo="LionSR/TNLean")
+        comp, refs = RP.parse_citation_cff_companion_and_refs(cff, self_repo="LionSR/TNLean")
         self.assertEqual(comp["doi"], "10.5281/zenodo.25309650")
         self.assertEqual(comp["paper_arxiv"], "2607.07857")
         self.assertEqual(len(refs), 1)
@@ -130,17 +137,17 @@ preferred-citation:
 
     def test_distinctive_names_and_catalog_filters(self) -> None:
         for good in ("TNLean", "QICLean", "MIPStarRE", "CertifiedGaps", "RigorousNN", "AreaLaw2D", "lean-qec-sslp"):
-            self.assertTrue(RC.is_distinctive_repo_name(good), good)
+            self.assertTrue(CC.is_distinctive_repo_name(good), good)
         for generic in ("math", "lean", "tengoku", "intmul", "research", "yui", "solved-conjectures", "formal-papers"):
-            self.assertFalse(RC.is_distinctive_repo_name(generic), generic)
+            self.assertFalse(CC.is_distinctive_repo_name(generic), generic)
         for cat in ("dududuguo/Awesome-lean4", "leanprover/reservoir-index", "ricfulop/mit-cba-gigalean", "SorryDB/sorrydb-data"):
-            self.assertTrue(RC.is_catalog_repo(cat), cat)
-        self.assertFalse(RC.is_catalog_repo("AxiomMath/AreaLaw2D", "NOTICE"))
+            self.assertTrue(CC.is_catalog_repo(cat), cat)
+        self.assertFalse(CC.is_catalog_repo("AxiomMath/AreaLaw2D", "NOTICE"))
         # Strict NOTICE filename guard must reject prose files containing "noticed".
         for good_notice in ("NOTICE", "NOTICE.md", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.md", "LICENSES/leanpool-NOTICE.txt"):
-            self.assertTrue(RC.is_notice_path(good_notice), good_notice)
+            self.assertTrue(repo_extract.is_notice_path(good_notice), good_notice)
         for bad_notice in ("Underrated repos noticed by Superstars.md", "README.md", "notes/unnoticed.txt"):
-            self.assertFalse(RC.is_notice_path(bad_notice), bad_notice)
+            self.assertFalse(repo_extract.is_notice_path(bad_notice), bad_notice)
 
     def test_non_research_github_repo_filter(self) -> None:
         # Developer tooling, package managers, sandboxes, Lean infra, DB drivers, AoC, and static sites are excluded.
@@ -163,7 +170,7 @@ preferred-citation:
         ]
         for repo, desc, topics in blocked_cases:
             self.assertTrue(
-                RC.is_non_research_github_repo(repo, description=desc, topics=topics),
+                CC.is_non_research_github_repo(repo, description=desc, topics=topics),
                 f"Expected {repo} to be excluded as non-research",
             )
         # Research libraries, solvers, theorem provers, formalizations, and scientific code remain allowed.
@@ -179,7 +186,7 @@ preferred-citation:
         ]
         for repo, desc, topics, has_cff in allowed_cases:
             self.assertFalse(
-                RC.is_non_research_github_repo(repo, description=desc, topics=topics, has_citation_cff=has_cff),
+                CC.is_non_research_github_repo(repo, description=desc, topics=topics, has_citation_cff=has_cff),
                 f"Expected {repo} to be kept as research",
             )
 
@@ -200,7 +207,7 @@ preferred-citation:
             dict(title="Normal English title", authors=["Someone"], language="ru"),
         ]
         for kw in rejected:
-            self.assertTrue(RC.CC.is_suspicious_zenodo_record(**kw), f"Expected rejected: {kw}")
+            self.assertTrue(CC.is_suspicious_zenodo_record(**kw), f"Expected rejected: {kw}")
         # Keeps legitimate English/Latin-script Zenodo formalization & research records.
         kept = [
             dict(title="A Pure-Kernel Lean 4 Proof of R_5(6, 6) >= 87", authors=["Researcher"], published="2026-12-06", today="2026-12-20"),
@@ -208,10 +215,10 @@ preferred-citation:
             dict(title="The Alpöge–Claude Lean 4 Proof of the Riemann Hypothesis: A Review of Preprints on It", authors=["Reviewer"], published="2026-12-12", today="2026-12-20"),
         ]
         for kw in kept:
-            self.assertFalse(RC.CC.is_suspicious_zenodo_record(**kw), f"Expected kept: {kw}")
+            self.assertFalse(CC.is_suspicious_zenodo_record(**kw), f"Expected kept: {kw}")
 
     def test_same_group_handles_short_surnames_and_github_owners(self) -> None:
-        res = C.Resolver([
+        res = resolver_mod.Resolver([
             ("github/LionSR__QICLean", "github", "https://github.com/LionSR/QICLean", "QICLean", "Sirui Lu", "", "2026-08-01", "", "https://github.com/LionSR/QICLean"),
             ("github/LionSR__NPTEnt", "github", "https://github.com/LionSR/NPTEnt", "NPTEnt", "Sirui Lu", "", "2026-11-28", "", "https://github.com/LionSR/NPTEnt"),
             ("arxiv/2611.11049", "arxiv", "https://arxiv.org/abs/2611.11049", "Bridging Gaps", "Sirui Lu", "", "2026-11-08", "", ""),
@@ -226,11 +233,11 @@ preferred-citation:
         self.assertFalse(res.same_group("github/leanprover-community__physlib", "github/leanprover-community__riemann-hypothesis"))
 
     def test_reverse_discovery_verifies_lake_notice_and_filters_self_archives_and_spam(self) -> None:
-        res = C.Resolver([
+        res = resolver_mod.Resolver([
             ("github/LionSR__QICLean", "github", "https://github.com/LionSR/QICLean",
              "QICLean: Quantum Information and Channels in Lean 4", "Sirui Lu; Erickson Tjoa", "", "2026-08-01", "", "https://github.com/LionSR/QICLean"),
         ])
-        repo_map = RC._build_repo_to_record(res)
+        repo_map = repo_discover._build_repo_to_record(res)
 
         def fake_gh_search(query: str, **_kw: object) -> list[dict[str, object]]:
             if "filename:lake-manifest.json" in query:
@@ -288,12 +295,12 @@ preferred-citation:
                 ]}}).encode()
             return None
 
-        with mock.patch.object(RC, "gh_code_search", side_effect=fake_gh_search), \
-             mock.patch.object(C, "cached_json", side_effect=fake_cached_json), \
-             mock.patch.object(C, "cached_bytes", side_effect=fake_cached_bytes), \
-             mock.patch.object(C, "cached_text", side_effect=fake_cached_text):
-            gh_edges = RC.discover_github_dependents("github/LionSR__QICLean", "LionSR/QICLean", res, repo_map, include_code_refs=False)
-            oa_edges = RC.discover_openalex_and_zenodo(
+        with mock.patch.object(repo_discover, "gh_code_search", side_effect=fake_gh_search), \
+             mock.patch.object(CC, "cached_json", side_effect=fake_cached_json), \
+             mock.patch.object(CC, "cached_bytes", side_effect=fake_cached_bytes), \
+             mock.patch.object(CC, "cached_text", side_effect=fake_cached_text):
+            gh_edges = repo_discover.discover_github_dependents("github/LionSR__QICLean", "LionSR/QICLean", res, repo_map, include_code_refs=False)
+            oa_edges = repo_discover.discover_openalex_and_zenodo(
                 "github/LionSR__QICLean", "LionSR/QICLean", res,
                 companion={"paper_arxiv": "2607.07857"},
                 repo_created="2026-08-01",
@@ -305,13 +312,13 @@ preferred-citation:
         self.assertEqual(by_key["github/Kuprel__physics-lean"]["relation"], "uses")
 
         # Generic repo names ("analysis") must require the full "owner/repo" slug in title/abstract.
-        with mock.patch.object(C, "cached_json", side_effect=lambda url, *a, **k: {
+        with mock.patch.object(CC, "cached_json", side_effect=lambda url, *a, **k: {
             "results": [
                 {"title": "Modern functional analysis notes", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.77777"}, "authorships": [{"author": {"display_name": "Jane Doe"}}], "publication_date": "2026-12-10", "abstract_inverted_index": {"analysis": [0]}},
                 {"title": "Formalizing teorth/analysis in Lean", "ids": {"doi": "https://doi.org/10.48550/arxiv.2612.77778"}, "authorships": [{"author": {"display_name": "John Doe"}}], "publication_date": "2026-12-11", "abstract_inverted_index": {"teorth/analysis": [0]}},
             ]
         }):
-            gen_edges = RC.discover_openalex_and_zenodo(
+            gen_edges = repo_discover.discover_openalex_and_zenodo(
                 "github/teorth__analysis", "teorth/analysis", res,
                 repo_created="2026-01-01", use_openalex=True, use_zenodo=False,
             )
@@ -329,15 +336,15 @@ preferred-citation:
 
         # When the companion arXiv paper IS indexed separately, OpenAlex citations of the paper route
         # onto the paper record rather than duplicating onto every repo whose CITATION.cff points to it.
-        res_with_paper = C.Resolver([
+        res_with_paper = resolver_mod.Resolver([
             ("github/LionSR__QICLean", "github", "https://github.com/LionSR/QICLean",
              "QICLean: Quantum Information and Channels in Lean 4", "Sirui Lu; Erickson Tjoa", "", "2026-08-01", "", "https://github.com/LionSR/QICLean"),
             ("arxiv/2607.07857", "arxiv", "https://arxiv.org/abs/2607.07857",
              "Multi-agent Autoformalization of Tensor Network Theory", "Sirui Lu; Erickson Tjoa", "", "2026-07-05", "", ""),
         ])
-        with mock.patch.object(C, "cached_json", side_effect=fake_cached_json), \
-             mock.patch.object(C, "cached_bytes", side_effect=fake_cached_bytes):
-            routed_edges = RC.discover_openalex_and_zenodo(
+        with mock.patch.object(CC, "cached_json", side_effect=fake_cached_json), \
+             mock.patch.object(CC, "cached_bytes", side_effect=fake_cached_bytes):
+            routed_edges = repo_discover.discover_openalex_and_zenodo(
                 "github/LionSR__QICLean", "LionSR/QICLean", res_with_paper,
                 companion={"paper_arxiv": "2607.07857"},
                 repo_created="2026-08-01",
@@ -435,9 +442,9 @@ preferred-citation:
             return ""
 
         rec = {"id": "github/bob__mirror", "source": "github", "url": "https://github.com/bob/mirror", "record": {"repo": "https://github.com/bob/mirror"}}
-        with mock.patch.object(C, "cached_json", side_effect=fake_json), \
-             mock.patch.object(C, "cached_text", side_effect=fake_text):
-            refs = RC.extract_repo_references(rec)
+        with mock.patch.object(CC, "cached_json", side_effect=fake_json), \
+             mock.patch.object(CC, "cached_text", side_effect=fake_text):
+            refs = repo_extract.extract_repo_references(rec)
 
         # All references inherit eligible=False because bob/mirror is an unmodified mirror fork.
         self.assertTrue(refs and all(r.get("eligible") is False for r in refs))
@@ -479,9 +486,9 @@ preferred-citation:
             "url": "https://github.com/org/mono/tree/main/lattices",
             "record": {"repo": "https://github.com/org/mono"},
         }
-        with mock.patch.object(C, "cached_json", side_effect=fake_json), \
-             mock.patch.object(C, "cached_text", side_effect=fake_text):
-            refs = RC.extract_repo_references(rec)
+        with mock.patch.object(CC, "cached_json", side_effect=fake_json), \
+             mock.patch.object(CC, "cached_text", side_effect=fake_text):
+            refs = repo_extract.extract_repo_references(rec)
 
         targets = {(r["target_id"], r["relation"]) for r in refs}
         self.assertIn(("arxiv/2501.12345", "formalizes"), targets)
@@ -490,8 +497,8 @@ preferred-citation:
 
     def test_sync_reproductions_preserves_mirror_fork_ineligibility(self) -> None:
         import argparse
-        import missions as M
-        import software_citations as SW
+        import delphi.missions as M
+        import delphi.citations.software as SW
 
         rid = "github/bob__mirror"
         target = "arxiv/1706.03762"
@@ -527,11 +534,11 @@ preferred-citation:
             return [] if url.endswith("/contents") else mirror
 
         with mock.patch.object(SW.store, "conn", return_value=_Conn()), \
-             mock.patch.object(C, "cached_json", side_effect=fake_json), \
-             mock.patch.object(C, "load_resolver", return_value=_Resolver()), \
+             mock.patch.object(CC, "cached_json", side_effect=fake_json), \
+             mock.patch.object(resolver_mod, "load_resolver", return_value=_Resolver()), \
              mock.patch.object(M, "discover_repo_reproductions", return_value=([], refs, {})), \
              mock.patch.object(M, "discover_repo_mission", return_value=("", {})), \
-             mock.patch.object(SW.CC, "upsert_citations", side_effect=lambda rows, **_kw: (captured.extend(rows), len(rows))[1]):
+             mock.patch.object(SW.citation_db, "upsert_citations", side_effect=lambda rows, **_kw: (captured.extend(rows), len(rows))[1]):
             rc = SW.cmd_sync_reproductions(argparse.Namespace(sources="github", ids=rid, limit=1, index_targets=False, dry_run=False))
 
         self.assertEqual(rc, 0)
@@ -542,21 +549,21 @@ preferred-citation:
 class TestZenodoCiters(unittest.TestCase):
     def test_class_is_formalization_and_gap_papers_in_harvest_subjects(self) -> None:
         yes = {"domain": "quant-ph", "published": "2026-11-08", "title": "Bridging Gaps with Tensor Networks: the Haldane Gap"}
-        self.assertTrue(RC.in_zenodo_citer_class(yes))
-        self.assertTrue(RC.in_zenodo_citer_class({**yes, "domain": "math.AP", "title": "Navier-Stokes and the mass gap"}))
-        self.assertTrue(RC.in_zenodo_citer_class({"domain": "math-ph", "published": "2026-05-01", "title": "Formalization of QFT"}))
-        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "SU(2) Yang--Mills lattice gauge theory"}))
-        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "Autonomous formalisation of finite-dimensional quantum mechanics"}))
-        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "Spectral-Gap Bounds for Purity Loss"}))
-        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "Formally Verifying Quantum Phase Estimation Circuits"}))
-        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "Formal Verification of Quantum Ancilla Safety"}))
-        self.assertTrue(RC.in_zenodo_citer_class({**yes, "title": "A formally verified proof of critical connectivity"}))
-        self.assertTrue(RC.in_zenodo_citer_class({**yes, "domain": "math.HO", "title": "An environment for proof assistants"}))
-        self.assertFalse(RC.in_zenodo_citer_class({**yes, "domain": "cs.AI", "title": "Choir autoformalization"}))
-        self.assertFalse(RC.in_zenodo_citer_class({**yes, "title": "A note on operator algebras"}))
-        self.assertFalse(RC.in_zenodo_citer_class({**yes, "published": "2024-01-01"}))
-        self.assertFalse(RC.in_zenodo_citer_class({"domain": "quant-ph", "published": "2026-05-01", "title": "A formalism for open systems"}))
-        self.assertFalse(RC.in_zenodo_citer_class({**yes, "title": "Lowest eigenvalues and formally self-adjoint operators"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class(yes))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "domain": "math.AP", "title": "Navier-Stokes and the mass gap"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({"domain": "math-ph", "published": "2026-05-01", "title": "Formalization of QFT"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "title": "SU(2) Yang--Mills lattice gauge theory"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "title": "Autonomous formalisation of finite-dimensional quantum mechanics"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "title": "Spectral-Gap Bounds for Purity Loss"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "title": "Formally Verifying Quantum Phase Estimation Circuits"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "title": "Formal Verification of Quantum Ancilla Safety"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "title": "A formally verified proof of critical connectivity"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "domain": "math.HO", "title": "An environment for proof assistants"}))
+        self.assertFalse(zenodo_citers.in_zenodo_citer_class({**yes, "domain": "cs.AI", "title": "Choir autoformalization"}))
+        self.assertFalse(zenodo_citers.in_zenodo_citer_class({**yes, "title": "A note on operator algebras"}))
+        self.assertFalse(zenodo_citers.in_zenodo_citer_class({**yes, "published": "2024-01-01"}))
+        self.assertFalse(zenodo_citers.in_zenodo_citer_class({"domain": "quant-ph", "published": "2026-05-01", "title": "A formalism for open systems"}))
+        self.assertFalse(zenodo_citers.in_zenodo_citer_class({**yes, "title": "Lowest eigenvalues and formally self-adjoint operators"}))
 
     def test_openalex_ids_skip_uncited_arxiv_works(self) -> None:
         def fake(url: str) -> dict[str, object]:
@@ -566,7 +573,7 @@ class TestZenodoCiters(unittest.TestCase):
                 {"id": "https://openalex.org/W2", "doi": "https://doi.org/10.48550/arxiv.2601.00001", "cited_by_count": 0},
             ]}
 
-        got = RC.openalex_ids_for_arxiv(["2611.11049", "2601.00001"], fake)
+        got = zenodo_citers.openalex_ids_for_arxiv(["2611.11049", "2601.00001"], fake)
         self.assertEqual(got, {"2611.11049": "W1"})
 
     def test_zenodo_cite_pages_continue_while_the_count_is_short(self) -> None:
@@ -576,8 +583,8 @@ class TestZenodoCiters(unittest.TestCase):
             self.assertIn("cursor=MORE", url)
             return {"meta": {"count": 2}, "results": [{"id": "https://openalex.org/W2"}]}
 
-        works = RC.collect_zenodo_citing_works(["W9"], fake, page_size=100)
-        self.assertEqual([RC.oa_short(w["id"]) for w in works], ["W1", "W2"])
+        works = zenodo_citers.collect_zenodo_citing_works(["W9"], fake, page_size=100)
+        self.assertEqual([CC.oa_short(w["id"]) for w in works], ["W1", "W2"])
 
     def test_zenodo_citer_rows_keep_zenodo_edges_and_same_group(self) -> None:
         targets = {
@@ -616,7 +623,7 @@ class TestZenodoCiters(unittest.TestCase):
                 "referenced_works": ["https://openalex.org/W2"],
             },
         ]
-        rows = {(r["citing_key"], r["cited_id"]): r for r in RC.zenodo_citer_rows(works, targets, indexed={"zenodo/25301908"})}
+        rows = {(r["citing_key"], r["cited_id"]): r for r in zenodo_citers.zenodo_citer_rows(works, targets, indexed={"zenodo/25301908"})}
         self.assertEqual(set(rows), {
             ("zenodo/24618541", "arxiv/2611.11049"),
             ("zenodo/25301908", "arxiv/2611.11049"),
@@ -640,7 +647,7 @@ class TestZenodoCiters(unittest.TestCase):
             # Zenodo's API can answer the cited id with a later version. The stored entry keeps the cited id.
             return {"key": "999", "source": "zenodo", "url": "https://zenodo.org/records/999", "title": "T", "authors": ["A"], "doi": "10.5281/zenodo.999"}
 
-        new, missing = RC.collect_zenodo_entries(
+        new, missing = zenodo_citers.collect_zenodo_entries(
             ["zenodo/1", "zenodo/9", "zenodo/2"], known={"zenodo/1"}, fetch=fetch, today="2026-12-20",
         )
         self.assertEqual([i for i, _ in new], ["zenodo/2"])
@@ -660,7 +667,7 @@ class TestZenodoCiters(unittest.TestCase):
             return {"key": key, "title": "ok"}
 
         with mock.patch.object(S.BY_NAME["zenodo"], "fetch", side_effect=flaky):
-            got = RC.fetch_zenodo_record("24618541", attempts=4, sleep=lambda _s: None)
+            got = zenodo_citers.fetch_zenodo_record("24618541", attempts=4, sleep=lambda _s: None)
         self.assertEqual(got["title"], "ok")
         self.assertEqual(calls["n"], 3)
 
@@ -672,11 +679,10 @@ class TestZenodoCiters(unittest.TestCase):
 
         with mock.patch.object(S.BY_NAME["zenodo"], "fetch", side_effect=missing):
             with self.assertRaises(S.NotFound):
-                RC.fetch_zenodo_record("25143240", attempts=4, sleep=lambda _s: None)
+                zenodo_citers.fetch_zenodo_record("25143240", attempts=4, sleep=lambda _s: None)
         self.assertEqual(calls["n"], 1)
 
     def test_consolidate_repos_merges_1to1_palomar_and_crosslinks_multitheorem(self) -> None:
-        import index as IDX
 
         raw_items = [
             # 1-to-1 pair: should consolidate into github/teorth__pfr with verified, formalizes, better title/authors, and same_as.
@@ -741,7 +747,7 @@ class TestZenodoCiters(unittest.TestCase):
                 "title": "Four papers on lattices",
             },
         ]
-        out = IDX.consolidate_repos(raw_items)
+        out = consolidate.consolidate_repos(raw_items)
         by_id = {it["id"]: it for it in out}
         self.assertNotIn("palomar/PALOMAR-2026-09-06-000006", by_id)
         pfr = by_id["github/teorth__pfr"]
@@ -765,8 +771,6 @@ class TestZenodoCiters(unittest.TestCase):
         self.assertEqual(by_id["github/anthropics__formal-math"]["formalized_by"][0]["id"], "lean/anthropics__formal-math__lattices")
 
     def test_consolidate_papers_merges_cross_source_duplicates_and_resolver_follows_aliases(self) -> None:
-        import citations as CIT
-        import index as IDX
 
         raw_items = [
             {
@@ -809,7 +813,7 @@ class TestZenodoCiters(unittest.TestCase):
                 "authors": ["Bob CompletelyDifferent"], "published": "2026-12-12",
             },
         ]
-        out = IDX.consolidate_papers(raw_items)
+        out = consolidate.consolidate_papers(raw_items)
         by_id = {it["id"]: it for it in out}
         self.assertIn("app/APP-261217-0000", by_id)
         self.assertNotIn("arxiv/2611.11049", by_id)
@@ -829,7 +833,7 @@ class TestZenodoCiters(unittest.TestCase):
         self.assertIn("hexagon/2612.99999", by_id)
 
         # Resolver maps merged arXiv ID straight to canonical APP record.
-        res = CIT.Resolver(
+        res = resolver_mod.Resolver(
             [("app/APP-261217-0000", "app", app_rec["url"], app_rec["title"], "Sirui Lu", "", "2026-12-17", "", app_rec["repo"])],
             aliases={"arxiv/2611.11049": "app/APP-261217-0000"},
         )
@@ -838,14 +842,14 @@ class TestZenodoCiters(unittest.TestCase):
 
     def test_is_notice_path_strict_filter(self) -> None:
         for ok in ("NOTICE", "NOTICE.md", "NOTICE.txt", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.txt", "projects/lean/pdeatlas-b/NOTICE", "ATTRIBUTION.md"):
-            self.assertTrue(RC.is_notice_path(ok), ok)
+            self.assertTrue(repo_extract.is_notice_path(ok), ok)
         for bad in (
             "Underrated repos noticed by Superstars.md",
             "Blog_data/zulip/math_distillation_challenge/Third_party_packages_for_Stage_2.json",
             "docs/2611/1120/sources/c-ns-lean-notice.headers",
             "README.md",
         ):
-            self.assertFalse(RC.is_notice_path(bad), bad)
+            self.assertFalse(repo_extract.is_notice_path(bad), bad)
 
     def test_patch_entry_handles_legacy_extra_keys(self) -> None:
         from unittest import mock
@@ -871,19 +875,19 @@ class TestZenodoCiters(unittest.TestCase):
             "url": "https://aixiv.online/abs/2612.07844",
             "title": "Clean entry",
         }
-        with mock.patch.object(RC.store, "get") as m_get, mock.patch.object(RC.store, "save") as m_save:
-            m_get.return_value = (RC.store.Ref("palomar/PALOMAR-2026-12-20-000070", 1), legacy_entry)
-            RC._patch_entry(fake_conn, "palomar/PALOMAR-2026-12-20-000070", {"merged_into": "hexagon/2612.01174"})
+        with mock.patch.object(store, "get") as m_get, mock.patch.object(store, "save") as m_save:
+            m_get.return_value = (store.Ref("palomar/PALOMAR-2026-12-20-000070", 1), legacy_entry)
+            maintenance._patch_entry(fake_conn, "palomar/PALOMAR-2026-12-20-000070", {"merged_into": "hexagon/2612.01174"})
             m_save.assert_not_called()
             self.assertEqual(len(fake_conn.calls), 1)
             self.assertIn("UPDATE open_index.entries", fake_conn.calls[0][0])
 
-            m_get.return_value = (RC.store.Ref("aixiv-online/2612.07844", 1), valid_entry)
-            RC._patch_entry(fake_conn, "aixiv-online/2612.07844", {"merged_into": "hexagon/2612.01174"})
+            m_get.return_value = (store.Ref("aixiv-online/2612.07844", 1), valid_entry)
+            maintenance._patch_entry(fake_conn, "aixiv-online/2612.07844", {"merged_into": "hexagon/2612.01174"})
             m_save.assert_called_once()
             self.assertEqual(m_save.call_args.args[1]["merged_into"], "hexagon/2612.01174")
         # AI model/disclosure fields are first-class Record & Entry schema fields and must not be stripped during consolidation.
-        self.assertTrue({"ai_model_ids", "ai_providers", "ai_acknowledgement", "ai_disclosure"}.isdisjoint(RC._DERIVED_RECORD_FIELDS))
+        self.assertTrue({"ai_model_ids", "ai_providers", "ai_acknowledgement", "ai_disclosure"}.isdisjoint(maintenance._DERIVED_RECORD_FIELDS))
 
     def test_upsert_record_accepts_connection_without_executemany(self) -> None:
         from unittest import mock
@@ -909,8 +913,8 @@ class TestZenodoCiters(unittest.TestCase):
                 return self.cur
 
         conn = FakeConnection()
-        with mock.patch.object(RC.store, "has_column", return_value=True):
-            RC.store.upsert_record(
+        with mock.patch.object(store, "has_column", return_value=True):
+            store.upsert_record(
                 conn,
                 {"id": "hexagon/2612.00487", "source": "hexagon", "url": "https://hexagonmath.org/abs/2612.00487", "title": "Test"},
                 update=True,

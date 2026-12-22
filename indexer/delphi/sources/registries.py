@@ -4,14 +4,10 @@ from __future__ import annotations
 
 import datetime as dt
 import functools
-import io
-import json
 import re
-import tarfile
 import urllib.parse
 from typing import Any, Iterator
 
-import delphi.core.taxonomy as TX
 import delphi.sources as S
 from delphi.sources import (
     BLOCKED_VENUE_META_RE,
@@ -25,10 +21,10 @@ from delphi.sources import (
     iso_time,
     markdown_text,
     readme_lead,
-    today,
     trim,
 )
-from delphi.sources.general import ArXiv, GitHub, owner_name
+from delphi.sources.general import owner_name
+
 
 class OpenAIMath(Source):
     """github.com/openai/math: manuscripts by an OpenAI model, grouped into result families.

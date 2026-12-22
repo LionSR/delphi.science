@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import argparse
 import re
-import sys
 from datetime import date as dt_date
 from typing import Any
 
 from psycopg.types.json import Jsonb
 
 import delphi.citations.software as SW
-import delphi.common as CC
+import delphi.core as CC
+import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.manifests as RP
-from delphi.citations.external import facade_attr
 
 _PROPOSAL_PROBE_FILES: tuple[str, ...] = (
     "CITATION.cff",
@@ -40,8 +39,7 @@ def _match_github_fork_evidence(
     parent_full = ((parent_obj or {}).get("full_name") or "").lower() if isinstance(parent_obj, dict) else ""
     if parent_full != cited_repo:
         return None
-    sw = facade_attr("SW", SW)
-    diverged = sw.is_diverged_fork(github_meta)
+    diverged = SW.is_diverged_fork(github_meta)
     return {
         "verified": True,
         "deterministic": True,
@@ -88,15 +86,13 @@ def _match_text_evidence(
             }
 
     if cited_repo:
-        rp = facade_attr("RP", RP)
-        cc = facade_attr("CC", CC)
         deps = (
-            *rp.parse_lakefile_toml(evidence_text),
-            *rp.parse_lakefile_lean(evidence_text),
-            *rp.parse_lake_manifest(evidence_text),
+            *RP.parse_lakefile_toml(evidence_text),
+            *RP.parse_lakefile_lean(evidence_text),
+            *RP.parse_lake_manifest(evidence_text),
         )
         for dep in deps:
-            if cc.github_repo(dep["url"]) == cited_repo:
+            if CC.github_repo(dep["url"]) == cited_repo:
                 return {
                     "verified": True,
                     "deterministic": True,
@@ -119,8 +115,7 @@ def verify_proposal_evidence(
     """Deterministically verifies whether upstream evidence backs a proposed (citing -> cited) edge."""
     del proposal, citing_rec
     today = dt_date.today().isoformat()
-    sw = facade_attr("SW", SW)
-    cited_repo = sw._gh_repo(cited_rec.get("repo") or cited_rec.get("url"))
+    cited_repo = CC.github_repo(cited_rec.get("repo") or cited_rec.get("url"))
 
     if verdict := _match_github_fork_evidence(github_meta, cited_repo, today):
         return verdict
@@ -139,20 +134,19 @@ def verify_proposal_evidence(
 def _fetch_proposal_evidence(
     ev_url: str | None,
     citing_info: dict[str, Any],
-    citations_mod: Any,
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Fetches proposal evidence text (explicit URL or citing repo manifests) and GitHub repo metadata."""
     ev_text: str | None = None
     if ev_url:
         fetch_u = ev_url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/")
-        ev_text = citations_mod.cached_text(fetch_u, "proposal-evidence", timeout=15)
+        ev_text = CC.cached_text(fetch_u, "proposal-evidence", timeout=15)
     gh_meta = None
     if citing_gh := citing_info.get("gh_repo"):
-        gh_meta = citations_mod.cached_json(f"https://api.github.com/repos/{citing_gh}", "github-meta")
+        gh_meta = CC.cached_json(f"https://api.github.com/repos/{citing_gh}", "github-meta")
         if not ev_text and isinstance(gh_meta, dict):
             branch = gh_meta.get("default_branch") or "main"
             for probe in _PROPOSAL_PROBE_FILES:
-                if txt := citations_mod.cached_text(
+                if txt := CC.cached_text(
                     f"https://raw.githubusercontent.com/{citing_gh}/{branch}/{probe}",
                     "github-files",
                 ):
@@ -184,7 +178,6 @@ def _persist_proposal_verdict(
     dry_run: bool,
 ) -> bool:
     """Persists one proposal verification outcome and returns True if auto-verified."""
-    cc = facade_attr("CC", CC)
     if verdict["verified"] and verdict["deterministic"]:
         print(f"  + proposal #{pid}: {citing_id} -[{relation}]-> {cited_id} ({verdict['method']})")
         if not dry_run:
@@ -194,7 +187,7 @@ def _persist_proposal_verdict(
                     "UPDATE open_index.citation_proposals SET status = 'verified', verification = %s, reviewed_by = 'delphi-agent', reviewed_at = now() WHERE id = %s",
                     [Jsonb(verdict), pid],
                 )
-                cc.upsert_citations([{
+                citation_db.upsert_citations([{
                     "citing_key": citing_id,
                     "citing_id": citing_id,
                     "citing_source": citing_info["source"],
@@ -220,16 +213,10 @@ def cmd_verify_proposals(args: argparse.Namespace) -> int:
     """Runs automated upstream evidence checks on pending open_index.citation_proposals."""
     from delphi.citations.resolver import load_resolver
 
-    store_mod = facade_attr("store", store)
-    verify_fn = facade_attr("verify_proposal_evidence", verify_proposal_evidence)
-    tok = CC.facade_attr("citations", "github_token", CC.github_token)()
-    CC.GH_TOKEN = tok
-    c_mod = sys.modules.get("citations")
-    if c_mod is not None:
-        c_mod.GH_TOKEN = tok
-    resolver = CC.facade_attr("citations", "load_resolver", load_resolver)()
-    http_mod = c_mod if c_mod is not None else CC
-    conn = store_mod.conn()
+    tok = CC.github_token()
+    CC.set_github_token(tok)
+    resolver = load_resolver()
+    conn = store.conn()
     rows = conn.execute(
         "SELECT id, citing_id, cited_id, relation, evidence_url, note FROM open_index.citation_proposals WHERE status = 'pending' ORDER BY created_at ASC LIMIT %s",
         [args.limit],
@@ -245,9 +232,9 @@ def cmd_verify_proposals(args: argparse.Namespace) -> int:
         citing_info, cited_info = resolver.by_id.get(citing_id), resolver.by_id.get(cited_id)
         if not citing_info or not cited_info:
             continue
-        ev_text, gh_meta = _fetch_proposal_evidence(ev_url, citing_info, http_mod)
+        ev_text, gh_meta = _fetch_proposal_evidence(ev_url, citing_info)
         cited_rec = _build_cited_record(cited_id, cited_info, doi_by_id)
-        verdict = verify_fn(
+        verdict = verify_proposal_evidence(
             {"id": pid, "citing_id": citing_id, "cited_id": cited_id, "relation": relation, "evidence_url": ev_url, "note": note},
             citing_info,
             cited_rec,

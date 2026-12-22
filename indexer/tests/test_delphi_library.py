@@ -1,4 +1,4 @@
-"""Unit tests for the `delphi` Python library layout, DB-free `delphi.core` imports, and `citation_common` facade."""
+"""Unit tests for the `delphi` Python library layout and DB-free `delphi.core` imports."""
 
 from __future__ import annotations
 
@@ -12,16 +12,15 @@ import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
+import delphi
+import delphi.core as core
+import delphi.core.constants as core_constants
+import delphi.core.http as core_http
 
 INDEXER = Path(__file__).resolve().parents[1]
 if str(INDEXER) not in sys.path:
     sys.path.insert(0, str(INDEXER))
 
-import citation_common as CC  # noqa: E402
-import delphi  # noqa: E402
-import delphi.core as core  # noqa: E402
-import delphi.core.constants as core_constants  # noqa: E402
-import delphi.core.http as core_http  # noqa: E402
 
 
 class TestDelphiLibrary(unittest.TestCase):
@@ -35,14 +34,12 @@ class TestDelphiLibrary(unittest.TestCase):
     def test_paths_match_indexer_and_repo_root(self) -> None:
         self.assertEqual(core.HERE, INDEXER)
         self.assertEqual(core.ROOT, INDEXER.parent)
-        self.assertEqual(CC.HERE, INDEXER)
-        self.assertEqual(CC.ROOT, INDEXER.parent)
 
     def test_delphi_core_imports_without_psycopg_store_or_sources(self) -> None:
         # Verify `delphi.core` is genuinely standalone (pure stdlib, no DB/site runtime required).
         probe = (
             "import sys\n"
-            "for blocked in ('psycopg', 'store', 'sources', 'yaml', 'pypdf'):\n"
+            "for blocked in ('psycopg', 'yaml', 'pypdf'):\n"
             "    sys.modules[blocked] = None\n"
             "import delphi\n"
             "from delphi.core import canonical_target, division_of, is_code, normalize_doi, normalize_orcid, parse_bibtex, openalex_citing_key, schema, subject_of, taxonomy, UnionFind\n"
@@ -70,10 +67,10 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIsNone(pat.search("Normal research paper title"))
         self.assertIsNone(pat.search(""))
 
-    def test_citation_common_facade_forwards_gh_token_and_cached_bytes(self) -> None:
-        orig_tok = CC.GH_TOKEN
+    def test_active_github_token_is_sent_and_cached_json_decodes_cached_bytes(self) -> None:
+        orig_tok = core.active_github_token()
         try:
-            CC.GH_TOKEN = "ghp_facade_test"
+            core.set_github_token("ghp_test")
             with tempfile.TemporaryDirectory() as tmp, mock.patch.object(core_http.urllib.request, "urlopen") as m_open:
                 class _Resp:
                     def __enter__(self) -> "_Resp":
@@ -86,98 +83,34 @@ class TestDelphiLibrary(unittest.TestCase):
                         return json.dumps({"ok": True}).encode()
 
                 m_open.return_value = _Resp()
-                data = CC.cached_json("https://api.github.com/repos/LionSR/TNLean", "test", cache_root=Path(tmp))
+                data = core.cached_json("https://api.github.com/repos/LionSR/TNLean", "test", cache_root=Path(tmp))
                 self.assertEqual(data, {"ok": True})
                 req = m_open.call_args.args[0]
-                self.assertEqual(req.get_header("Authorization"), "Bearer ghp_facade_test")
+                self.assertEqual(req.get_header("Authorization"), "Bearer ghp_test")
         finally:
-            CC.GH_TOKEN = orig_tok
+            core.set_github_token(orig_tok)
 
-        with mock.patch.object(CC, "cached_bytes", return_value=b'{"patched": 1}') as m_cb:
-            self.assertEqual(CC.cached_json("https://example.org/data.json", "test"), {"patched": 1})
+        with mock.patch.object(core_http, "cached_bytes", return_value=b'{"patched": 1}') as m_cb:
+            self.assertEqual(core.cached_json("https://example.org/data.json", "test"), {"patched": 1})
             m_cb.assert_called_once()
 
-    def test_delphi_citations_subpackage_exports_core_pipeline_symbols(self) -> None:
-        import citations as C
-        import delphi.citations as DC
-        import repo_citations as RC
-
-        self.assertIs(DC.Resolver, C.Resolver)
-        self.assertIs(DC.EXTRACTORS, C.EXTRACTORS)
-        self.assertIs(DC.extract_repo_references, RC.extract_repo_references)
-        self.assertIs(DC.discover_github_dependents, RC.discover_github_dependents)
-        self.assertIs(DC.is_notice_path, RC.is_notice_path)
-
-    def test_delphi_index_subpackage_exports_core_pipeline_symbols(self) -> None:
-        import delphi.index as DI
-        import index as I
-
-        self.assertEqual(DI.HERE, INDEXER)
-        self.assertEqual(DI.ROOT, INDEXER.parent)
-        self.assertIs(DI.GenerationBudget, I.GenerationBudget)
-        self.assertIs(DI.to_item, I.to_item)
-        self.assertIs(DI.one_per_problem, I.one_per_problem)
-        self.assertIs(DI.consolidate_repos, I.consolidate_repos)
-        self.assertIs(DI.consolidate_papers, I.consolidate_papers)
-
-    def test_delphi_domain_subpackages_export_expected_symbols(self) -> None:
-        import ai_acknowledgements as AA
-        import delphi.ai_ack as DA
-        import delphi.prove2me as DP
+    def test_default_response_registry_has_strategies(self) -> None:
         import delphi.responses as DR
-        import delphi.sources.general as DSG
-        import prove2me as P
-        import sources as S
 
-        self.assertIs(DA.extract_for_non_arxiv_record, AA.extract_for_non_arxiv_record)
-        self.assertIs(DA.normalize_declared_models, AA.normalize_declared_models)
-        self.assertIs(DP.parse_mission_detail, P.parse_mission_detail)
-        self.assertIs(DSG.ArXiv, S.ArXiv)
-        self.assertTrue(callable(DR.default_registry))
-        reg = DR.default_registry()
-        self.assertGreater(len(reg.strategies), 5)
+        self.assertGreater(len(DR.default_registry().strategies), 5)
 
-    def test_store_schema_and_taxonomy_alias_canonical_delphi_modules(self) -> None:
-        import citation_common
-        import delphi.citations.software as delphi_software
-        import delphi.common as delphi_common
-        import delphi.core.schema as delphi_schema
-        import delphi.core.taxonomy as delphi_taxonomy
-        import delphi.db.store as delphi_store
-        import delphi.formal.corpora as delphi_corpora
-        import delphi.formal.curated as delphi_curated
-        import delphi.manifests as delphi_manifests
-        import delphi.missions as delphi_missions
-        import delphi.sources as delphi_sources
-        import formal_corpora
-        import formal_curated
-        import missions
-        import repo_parsers
-        import schema
-        import software_citations
-        import sources
-        import store
-        import taxonomy
+    def test_manifest_and_cache_paths(self) -> None:
+        import delphi.formal.curated as curated
+        import delphi.sources as sources
 
-        self.assertIs(schema, delphi_schema)
-        self.assertIs(taxonomy, delphi_taxonomy)
-        self.assertIs(store, delphi_store)
-        self.assertIs(sources, delphi_sources)
-        self.assertIs(citation_common, delphi_common)
-        self.assertIs(repo_parsers, delphi_manifests)
-        self.assertIs(missions, delphi_missions)
-        self.assertIs(software_citations, delphi_software)
-        self.assertIs(formal_curated, delphi_curated)
-        self.assertIs(formal_corpora, delphi_corpora)
-        self.assertEqual(delphi_curated.CURATED_MANIFEST, INDEXER / "curated_formalizations.json")
-        self.assertEqual(delphi_sources.HERE, INDEXER)
-        self.assertEqual(delphi_sources.ROOT, INDEXER.parent)
-        self.assertEqual(delphi_sources.CACHE, INDEXER.parent / ".cache")
+        self.assertEqual(curated.CURATED_MANIFEST, INDEXER / "curated_formalizations.json")
+        self.assertEqual(sources.ROOT, INDEXER.parent)
+        self.assertEqual(sources.CACHE, INDEXER.parent / ".cache")
 
-    def test_delphi_sources_imports_standalone_without_legacy_sources_or_db(self) -> None:
+    def test_delphi_sources_imports_standalone_without_db(self) -> None:
         probe = (
             "import sys\n"
-            "for blocked in ('sources', 'store', 'psycopg', 'yaml', 'pypdf'):\n"
+            "for blocked in ('psycopg', 'yaml', 'pypdf'):\n"
             "    sys.modules[blocked] = None\n"
             "import delphi.sources as S\n"
             "assert len(S.SOURCES) >= 20\n"
@@ -196,49 +129,8 @@ class TestDelphiLibrary(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
 
-    def test_delphi_hygiene_and_works_subpackages_export_expected_symbols(self) -> None:
-        import delphi.hygiene as DH
-        import delphi.works as DW
-        import hygiene as H
-        import works as W
-
-        self.assertIs(DH.build_author_aliases, H.build_author_aliases)
-        self.assertIs(DH.sync_citation_hygiene, H.sync_citation_hygiene)
-        self.assertIs(DW.build_work_groups, W.build_work_groups)
-        self.assertIs(DW.person_author_match, W.person_author_match)
-
-    def test_delphi_arxiv_external_manifests_and_missions_subpackages(self) -> None:
-        import arxiv_citations as AC
-        import delphi.citations.arxiv.discover as DCAD
-        import delphi.citations.external.openalex as DCEO
-        import delphi.manifests as DM
-        import delphi.missions as DMI
-        import external_citations as EC
-        import missions as M
-        import repo_parsers as RP
-
-        self.assertIs(DCAD.cmd_discover, AC.cmd_discover)
-        self.assertIs(DCEO.cmd_sync_openalex, EC.cmd_sync_openalex)
-        self.assertIs(DM.parse_citation_cff_metadata, RP.parse_citation_cff_metadata)
-        self.assertIs(DM.parse_formalization_yaml_meta, RP.parse_formalization_yaml_meta)
-        self.assertIs(DMI.discover_repo_mission, M.discover_repo_mission)
-        self.assertIs(DMI.parse_mission_manifest, M.parse_mission_manifest)
-
-        import crossref_authors as CA
-        import data_links as DL
-        import delphi.datasets as DD
-        import delphi.formal as DF
-        import delphi.hygiene as DH
-
-        self.assertIs(DH.parse_crossref_work, CA.parse_crossref_work)
-        self.assertIs(DH.sync_crossref, CA.sync_crossref)
-        self.assertIs(DD.extract_repositories, DL.extract_repositories)
-        self.assertIs(DD.canonical_repository, DL.canonical_repository)
-        self.assertIs(DF.expand_curated_manifest, DF.curated.expand_curated_manifest)
-        self.assertIs(DF.build_formal_paper_report, DF.corpora.build_formal_paper_report)
-
     def test_citation_entry_modules_import_in_any_order_without_cycles(self) -> None:
-        for mod_name in ("external_citations", "arxiv_citations", "citations", "repo_citations"):
+        for mod_name in ("arxiv_citations", "citations", "repo_citations"):
             res = subprocess.run(
                 [
                     sys.executable,
@@ -250,7 +142,7 @@ class TestDelphiLibrary(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, f"failed importing {mod_name} first: {res.stderr}")
 
-    def test_delphi_package_has_no_legacy_top_level_imports(self) -> None:
+    def test_delphi_package_has_no_top_level_script_imports(self) -> None:
         top_mods = {p.stem for p in INDEXER.glob("*.py")}
         bad: list[str] = []
         for path in sorted((INDEXER / "delphi").rglob("*.py")):

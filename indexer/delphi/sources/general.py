@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
-import functools
 import hashlib
 import io
 import json
@@ -15,12 +13,8 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any, Iterator
 
-import delphi.core.taxonomy as TX
 import delphi.sources as S
 from delphi.sources import (
-    BLOCKED_HOSTS,
-    BLOCKED_VENUE_META_RE,
-    MetaParser,
     NotFound,
     ROOT,
     Source,
@@ -30,9 +24,9 @@ from delphi.sources import (
     iso_time,
     markdown_text,
     readme_lead,
-    today,
     trim,
 )
+
 
 def owner_name(login: str) -> str:
     """A GitHub account's display name (Anthropic for anthropics), or its login when it has none."""
@@ -232,13 +226,6 @@ def _formalization_yaml_repos(limit: int, stored: set[str]) -> list[str]:
         if len(items) < 100:
             break
     return out
-
-
-def _parse_mission_manifest(text: str) -> dict[str, Any]:
-    """Parses reproduction.yaml / mission.yaml into an OpenAPI-compliant Mission dict."""
-    import delphi.missions as M
-
-    return M.parse_mission_manifest(text)
 
 
 _NON_REPO_GH_OWNERS = frozenset({
@@ -690,7 +677,7 @@ class Web(Source):
 
     def fetch_url(self, url: str) -> dict[str, Any]:
         try:
-            result = S.subprocess.run(["node", "--experimental-strip-types", "site/scripts/read-web.ts"],
+            result = subprocess.run(["node", "--experimental-strip-types", "site/scripts/read-web.ts"],
                                     cwd=ROOT, input=json.dumps({"url": url}), text=True, capture_output=True, timeout=12)
             if result.returncode or len(result.stdout) > 16_384:
                 raise SourceError("bounded webpage retrieval could not complete")

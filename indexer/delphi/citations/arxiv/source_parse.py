@@ -12,15 +12,11 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-import delphi.common as CC
+import delphi.core as CC
 import delphi.sources as S
-from delphi.citations.arxiv import facade_attr
 from delphi.citations.resolver import Resolver
 
 CACHE = CC.CACHE / "arxiv-ai"
-AI_TARGET_SOURCES = CC.AI_TARGET_SOURCES
-ARXIV_DOI_RE = CC.ARXIV_DOI_RE
-ARXIV_URL_RE = CC.ARXIV_URL_RE
 
 # Explicit URL patterns pointing to specific AI-research preprints (including raw.githubusercontent.com & mirrors).
 OAI_FOLDER_RE = re.compile(
@@ -39,17 +35,14 @@ AI_VENUE_HINT_RE = re.compile(
 
 def _arxiv_fetch(url: str, bucket: str, *, timeout: int = 25, refresh: bool = False) -> bytes | None:
     """Fetches an arxiv.org URL with persistent disk caching and polite cross-thread rate limiting."""
-    cc = facade_attr("CC", CC)
-    s_mod = facade_attr("S", S)
-    cache_root = facade_attr("CACHE", CACHE)
-    return cc.cached_bytes(
+    return CC.cached_bytes(
         url,
         bucket,
         timeout=timeout,
         retries=3,
         refresh=refresh,
-        cache_root=cache_root,
-        user_agent=s_mod.USER_AGENT,
+        cache_root=CACHE,
+        user_agent=S.USER_AGENT,
     )
 
 
@@ -67,11 +60,8 @@ def build_openai_folder_map(resolver: Resolver) -> dict[str, str]:
 
 def _detect_direct_url(url: str, resolver: Resolver, oai_folders: dict[str, str]) -> str | None:
     """Deterministically resolves a single URL to a specific AI-target record id, or None."""
-    c_mod = facade_attr("C", CC)
-    s_mod = facade_attr("S", S)
-    ai_sources = facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES)
     try:
-        clean = urllib.parse.urldefrag(c_mod.clean_url(url) or "")[0]
+        clean = urllib.parse.urldefrag(CC.clean_url(url) or "")[0]
     except ValueError:
         return None
     if not clean:
@@ -80,21 +70,21 @@ def _detect_direct_url(url: str, resolver: Resolver, oai_folders: dict[str, str]
         if rid := oai_folders.get(m[1].lower()):
             return rid
     try:
-        tid, _, _ = c_mod.canonical_target(url=clean, raw_text=clean)
+        tid, _, _ = CC.canonical_target(url=clean, raw_text=clean)
     except ValueError:
         tid = None
-    if tid and tid in resolver.by_id and resolver.by_id[tid]["source"] in ai_sources:
+    if tid and tid in resolver.by_id and resolver.by_id[tid]["source"] in CC.AI_TARGET_SOURCES:
         return tid
     try:
-        ident = s_mod.identity(clean)
+        ident = S.identity(clean)
     except ValueError:
         ident = ""
     if ident and (hit := resolver.by_url.get(ident)):
-        if resolver.by_id[hit]["source"] in ai_sources:
+        if resolver.by_id[hit]["source"] in CC.AI_TARGET_SOURCES:
             return hit
-    if sm := c_mod.GH_SUBPATH_RE.search(clean):
+    if sm := CC.GH_SUBPATH_RE.search(clean):
         if hit := resolver.by_gh_subpath.get((sm[1].lower(), sm[2].lower(), sm[3].lower())):
-            if resolver.by_id[hit]["source"] in ai_sources:
+            if resolver.by_id[hit]["source"] in CC.AI_TARGET_SOURCES:
                 return hit
     return None
 
@@ -104,11 +94,10 @@ def parse_arxiv_html(page_html: str) -> tuple[list[dict[str, Any]], list[str]]:
 
     Each bibitem dict has `raw_text` (cleaned text) and `urls` (href URLs inside that bibliography item).
     """
-    s_mod = facade_attr("S", S)
     bibitems: list[dict[str, Any]] = []
     for chunk in LTX_BIBITEM_RE.findall(page_html):
         urls = [html.unescape(u) for u in HREF_RE.findall(chunk)]
-        text = s_mod.clean(chunk)
+        text = S.clean(chunk)
         if text:
             bibitems.append({"raw_text": text[:1400], "urls": urls})
     all_urls = list(dict.fromkeys(html.unescape(u) for u in HREF_RE.findall(page_html)))
@@ -143,25 +132,24 @@ def parse_arxiv_source_archive(raw: bytes) -> tuple[list[dict[str, Any]], list[s
     """Extracts (bibitems, all_urls) from an arXiv e-print source tarball or gzipped TeX file."""
     if not raw or raw.lstrip()[:5] == b"%PDF-":
         return [], []
-    c_mod = facade_attr("C", CC)
     texts = _extract_source_texts(raw)
 
     bibitems: list[dict[str, Any]] = []
     all_urls: list[str] = []
     for name, txt in texts:
-        all_urls.extend(c_mod.URL_RE.findall(txt))
+        all_urls.extend(CC.URL_RE.findall(txt))
         if name.endswith(".bib"):
-            for entry in c_mod.parse_bibtex(txt):
+            for entry in CC.parse_bibtex(txt):
                 p = entry["parsed"]
                 urls = [u for u in (p.get("url"), p.get("howpublished")) if u and "http" in u]
-                urls.extend(c_mod.URL_RE.findall(entry["raw_text"]))
+                urls.extend(CC.URL_RE.findall(entry["raw_text"]))
                 bibitems.append({"raw_text": entry["raw_text"], "urls": list(dict.fromkeys(urls)), "parsed": p})
         elif name.endswith((".bbl", ".tex")) and "\\bibitem" in txt:
-            for item in c_mod.parse_tex_bibitems(txt):
+            for item in CC.parse_tex_bibitems(txt):
                 raw_txt = item["raw_text"]
                 bibitems.append({
                     "raw_text": raw_txt,
-                    "urls": c_mod.URL_RE.findall(raw_txt),
+                    "urls": CC.URL_RE.findall(raw_txt),
                     "parsed": item.get("parsed") or {},
                 })
     return bibitems, list(dict.fromkeys(all_urls))
@@ -203,16 +191,11 @@ def extract_one_arxiv(
     """Fetches arXiv HTML (or source fallback) for one candidate paper and returns (arxiv_id, mode, citation_rows)."""
     from delphi.citations.arxiv.resolve import resolve_arxiv_ai_citations
 
-    cache_root = facade_attr("CACHE", CACHE)
-    resolve_fn = facade_attr("resolve_arxiv_ai_citations", resolve_arxiv_ai_citations)
-    fetch_fn = facade_attr("_arxiv_fetch", _arxiv_fetch)
-    parse_html_fn = facade_attr("parse_arxiv_html", parse_arxiv_html)
-    parse_src_fn = facade_attr("parse_arxiv_source_archive", parse_arxiv_source_archive)
 
-    parsed_path = cache_root / "parsed" / f"{arxiv_id.replace('/', '_')}.json"
+    parsed_path = CACHE / "parsed" / f"{arxiv_id.replace('/', '_')}.json"
     if not refresh and (cached := _load_cached_parsed(parsed_path)):
         mode = cached.get("mode") or "none"
-        rows = resolve_fn(
+        rows = resolve_arxiv_ai_citations(
             arxiv_id,
             meta,
             cached.get("bibitems") or [],
@@ -227,17 +210,17 @@ def extract_one_arxiv(
     all_urls: list[str] = []
     mode = "none"
 
-    html_bytes = fetch_fn(f"https://arxiv.org/html/{arxiv_id}", "html", refresh=refresh)
+    html_bytes = _arxiv_fetch(f"https://arxiv.org/html/{arxiv_id}", "html", refresh=refresh)
     if html_bytes:
-        bibitems, all_urls = parse_html_fn(html_bytes.decode("utf-8", "replace"))
+        bibitems, all_urls = parse_arxiv_html(html_bytes.decode("utf-8", "replace"))
         mode = "arxiv_html"
     else:
-        src_bytes = fetch_fn(f"https://arxiv.org/e-print/{arxiv_id}", "src", refresh=refresh)
+        src_bytes = _arxiv_fetch(f"https://arxiv.org/e-print/{arxiv_id}", "src", refresh=refresh)
         if src_bytes:
-            bibitems, all_urls = parse_src_fn(src_bytes)
+            bibitems, all_urls = parse_arxiv_source_archive(src_bytes)
             if bibitems or all_urls:
                 mode = "arxiv_src"
 
     ai_bibs, ai_urls = _filter_and_cache_parsed(parsed_path, mode, bibitems, all_urls)
-    rows = resolve_fn(arxiv_id, meta, ai_bibs, ai_urls, resolver, oai_folders, extractor=mode)
+    rows = resolve_arxiv_ai_citations(arxiv_id, meta, ai_bibs, ai_urls, resolver, oai_folders, extractor=mode)
     return arxiv_id, mode, rows

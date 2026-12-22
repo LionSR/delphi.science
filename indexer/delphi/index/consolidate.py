@@ -9,7 +9,7 @@ from typing import Any
 
 import delphi.core as _CC
 import delphi.sources as S
-from delphi.index.common import HERE, facade
+from delphi.core.constants import HERE
 
 _PROBLEM_LINKS_PATH = HERE / "problem-links.json"
 PROBLEM_LINKS: dict[str, Any] = (
@@ -155,12 +155,8 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     The first ID in a reviewed group supplies the preferred statement; otherwise source order decides. Duplicates
     contribute the newest dated status (most resolved when undated), evidence, references, variants and their ids.
     Reviewed related pairs stay separate and are linked bidirectionally."""
-    fac = facade()
-    reviewed_dups = getattr(fac, "REVIEWED_DUPLICATES", REVIEWED_DUPLICATES) if fac is not None else REVIEWED_DUPLICATES
-    reviewed_related = getattr(fac, "REVIEWED_RELATED", REVIEWED_RELATED) if fac is not None else REVIEWED_RELATED
-
     rank = {s.name: i for i, s in enumerate(S.SOURCES)}
-    preferred_by_id = {record: group[0] for group in reviewed_dups for record in group}
+    preferred_by_id = {record: group[0] for group in REVIEWED_DUPLICATES for record in group}
     resolution = {"open": 0, "partial": 1, "solved": 2}
     parent = list(range(len(all_items)))
 
@@ -176,7 +172,7 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             parent[b] = a
 
     by_id = {it["id"]: i for i, it in enumerate(all_items)}
-    for group in reviewed_dups:
+    for group in REVIEWED_DUPLICATES:
         present = [by_id[record] for record in group if record in by_id]
         for i in present[1:]:
             join(present[0], i)
@@ -220,7 +216,7 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             problem["related"] = related
         else:
             problem.pop("related", None)
-    for a, b in reviewed_related:
+    for a, b in REVIEWED_RELATED:
         a, b = canonical.get(a, a), canonical.get(b, b)
         if a == b or a not in kept_by_id or b not in kept_by_id:
             continue

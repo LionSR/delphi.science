@@ -14,7 +14,8 @@ from typing import Any
 
 import delphi.core.taxonomy as TX
 import delphi.db.store as store
-from delphi.index.common import CATEGORIES, HERE, RECEPTION_CHARS, STANCES, facade
+from delphi.core.constants import HERE
+from delphi.index.common import CATEGORIES, RECEPTION_CHARS, STANCES
 
 DEEPSEEK = "https://api.deepseek.com/chat/completions"
 MODEL = "deepseek-flash"
@@ -69,13 +70,6 @@ class GenerationBudget:
 GENERATION_BUDGET = GenerationBudget()  # disabled; index.main() or callers configure it
 
 
-def _active_budget() -> GenerationBudget:
-    fac = facade()
-    if fac is not None and isinstance(getattr(fac, "GENERATION_BUDGET", None), GenerationBudget):
-        return fac.GENERATION_BUDGET
-    return GENERATION_BUDGET
-
-
 def parse_usd(value: str, error: str) -> Decimal:
     try:
         amount = Decimal(value)
@@ -118,14 +112,6 @@ def deepseek_key() -> str:
     raise RuntimeError("no DeepSeek key: set DEEPSEEK_API_KEY, or the secret deepseek_api_key in Supabase Vault (see README)")
 
 
-def _call_deepseek_key() -> str:
-    fac = facade()
-    fn = getattr(fac, "deepseek_key", None) if fac is not None else None
-    if fn is not None and fn is not deepseek_key:
-        return fn()
-    return deepseek_key()
-
-
 def chat(system: str, user: str) -> str:
     """The model's reply to one message."""
     body = json.dumps({
@@ -138,9 +124,9 @@ def chat(system: str, user: str) -> str:
     }).encode()
     if len(body) > MAX_REQUEST_BYTES:
         raise RuntimeError("DeepSeek request is too large for a bounded classification call")
-    budget = _active_budget()
+    budget = GENERATION_BUDGET
     budget.require_enabled()  # before resolving the key
-    key = _call_deepseek_key()
+    key = deepseek_key()
     reservation = budget.reserve(len(body))
     req = urllib.request.Request(DEEPSEEK, body, {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=45) as r:
@@ -198,19 +184,9 @@ def _check_stance(r: Any) -> None:
         raise RuntimeError("DeepSeek gave no valid stance identity or reason")
 
 
-def _call_chat(system: str, user: str) -> str:
-    fac = facade()
-    fn = getattr(fac, "chat", None) if fac is not None else None
-    if fn is not None and fn is not chat:
-        return fn(system, user)
-    return chat(system, user)
-
-
 def ask(prompt_file: str, name: str, data: Any) -> Any:
     """The model's validated JSON reply to a prompt file, given the data between BEGIN_<name> and END_<name>."""
-    fac = facade()
-    base_dir = getattr(fac, "HERE", HERE) if fac is not None else HERE
-    value = json.loads(_call_chat((base_dir / "prompts" / prompt_file).read_text(), f"BEGIN_{name}\n{json.dumps(data, ensure_ascii=False)}\nEND_{name}"))
+    value = json.loads(chat((HERE / "prompts" / prompt_file).read_text(), f"BEGIN_{name}\n{json.dumps(data, ensure_ascii=False)}\nEND_{name}"))
     if prompt_file == "reception.md":
         return _check_reception(value, data)
     if not isinstance(value, dict) or set(value) != {"results"} or not isinstance(value["results"], list):

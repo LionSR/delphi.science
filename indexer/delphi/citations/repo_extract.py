@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import re
-import sys
 import urllib.parse
 from typing import Any, Callable
 
 import delphi.citations.software as SW
-import delphi.common as CC
+import delphi.core as CC
 import delphi.manifests as RP
 
 NOTICE_FILE_RE = re.compile(
@@ -75,7 +74,7 @@ def _discover_repo_blobs(owner_repo: str, subdir: str) -> tuple[list[str], list[
     # while subtree-scoped recursive fetches capture nested benchmark/reproduction READMEs in 1 request.
     def list_dir(rel: str) -> tuple[list[str], list[tuple[str, str]]]:
         suffix = f"/{urllib.parse.quote(rel)}" if rel else ""
-        items = CC.facade_attr("citations", "cached_json", CC.cached_json)(f"https://api.github.com/repos/{owner_repo}/contents{suffix}", "github-dir", timeout=15)
+        items = CC.cached_json(f"https://api.github.com/repos/{owner_repo}/contents{suffix}", "github-dir", timeout=15)
         if not isinstance(items, list):
             return [], []
         files = [x["path"] for x in items if isinstance(x, dict) and x.get("type") == "file" and x.get("path")]
@@ -104,7 +103,7 @@ def _discover_repo_blobs(owner_repo: str, subdir: str) -> tuple[list[str], list[
             dpath, sha = entry
             sub_files = []
             if sha:
-                sub_tree = CC.facade_attr("citations", "cached_json", CC.cached_json)(f"https://api.github.com/repos/{owner_repo}/git/trees/{sha}?recursive=1", "github-subtree", timeout=15)
+                sub_tree = CC.cached_json(f"https://api.github.com/repos/{owner_repo}/git/trees/{sha}?recursive=1", "github-subtree", timeout=15)
                 sub_files = [f"{dpath}/{x['path']}" for x in (sub_tree or {}).get("tree") or [] if x.get("type") == "blob" and x.get("path")]
             if not sub_files:
                 direct_files, sub_dirs = list_dir(dpath)
@@ -134,7 +133,7 @@ def _extract_bib_and_tex_refs(
         if not text:
             continue
         entries = CC.parse_bibtex(text)
-        if len(entries) > SW.MAX_BIB_ENTRIES:
+        if len(entries) > CC.MAX_BIB_ENTRIES:
             continue
         bib_dirs.add(bp.rsplit("/", 1)[0] if "/" in bp else "")
         ev = blob_url(bp)
@@ -209,7 +208,7 @@ def _extract_readme_refs(
     )[:1]
     bench_readmes = sorted(
         dict.fromkeys(p for p in bench_blobs if p.rsplit("/", 1)[-1].lower() == "readme.md"),
-    )[:SW.MAX_BENCH_READMES]
+    )[:CC.MAX_BENCH_READMES]
     for rp in [*root_readmes, *bench_readmes]:
         text = fetch_blob(rp)
         if not text:
@@ -277,18 +276,16 @@ def _dedupe_repo_refs(
 
 def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
     """Single-pass extractor for fork lineage, Lake/software deps, NOTICE, formalization/reproduction YAML, CITATION.cff, .bib/.tex, and READMEs."""
-    if not (CC.facade_attr("citations", "GH_TOKEN", None) or CC.GH_TOKEN):
-        tok = CC.facade_attr("citations", "github_token", CC.github_token)()
-        CC.GH_TOKEN = tok
-        if (c_mod := sys.modules.get("citations")) is not None:
-            c_mod.GH_TOKEN = tok
+    if not (None or CC.active_github_token()):
+        tok = CC.github_token()
+        CC.set_github_token(tok)
     repo_url = (rec["record"] or {}).get("repo") or rec["url"] or ""
     owner_repo = CC.norm_gh_repo(repo_url)
     if not owner_repo:
         return []
 
     subdir = _repo_subdir(rec)
-    info = CC.facade_attr("citations", "cached_json", CC.cached_json)(f"https://api.github.com/repos/{owner_repo}", "github-meta")
+    info = CC.cached_json(f"https://api.github.com/repos/{owner_repo}", "github-meta")
     branch = (info or {}).get("default_branch") or "main"
     repo_eligible = SW.is_diverged_fork(info) if isinstance(info, dict) else True
 
@@ -298,7 +295,7 @@ def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
         return f"https://github.com/{owner_repo}/blob/{branch}/{path}"
 
     def fetch_blob(path: str) -> str:
-        return CC.facade_attr("citations", "cached_text", CC.cached_text)(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
+        return CC.cached_text(f"https://raw.githubusercontent.com/{owner_repo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
 
     def _sub_prio(path: str) -> tuple[int, int]:
         return (0 if subdir and path.startswith(f"{subdir}/") else 1, path.count("/"))
@@ -342,19 +339,19 @@ def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
     pyprojects = [p for p in blobs if p in (f"{root_prefix}pyproject.toml", "pyproject.toml")]
     for pf in dict.fromkeys(pyprojects):
         if txt := fetch_blob(pf):
-            collected.extend(SW.parse_pyproject_deps(txt, rec["id"], self_repo=owner_repo, evidence_url=blob_url(pf)))
+            collected.extend(RP.parse_pyproject_deps(txt, rec["id"], self_repo=owner_repo, evidence_url=blob_url(pf)))
     for mf_name in (".gitmodules", "requirements.txt", "Cargo.toml", "Project.toml", "package.json"):
         matches = [p for p in blobs if p in (f"{root_prefix}{mf_name}", mf_name)]
         for mf in dict.fromkeys(matches):
             if txt := fetch_blob(mf):
-                collected.extend(SW.parse_git_manifest_urls(mf_name, txt, rec["id"], self_repo=owner_repo, evidence_url=blob_url(mf)))
+                collected.extend(RP.parse_git_manifest_urls(mf_name, txt, rec["id"], self_repo=owner_repo, evidence_url=blob_url(mf)))
 
     # 7. reproduction.yaml / mission.yaml manifests
     for rmf_name in ("reproduction.yaml", "mission.yaml"):
         matches = [p for p in blobs if p in (f"{root_prefix}{rmf_name}", rmf_name)]
         for rmf in dict.fromkeys(matches):
             if txt := fetch_blob(rmf):
-                r_refs, _ = SW.parse_reproduction_manifest(txt, rec["id"], manifest_url=blob_url(rmf))
+                r_refs, _ = RP.parse_reproduction_manifest(txt, rec["id"], manifest_url=blob_url(rmf))
                 collected.extend(r_refs)
 
     # 8. BibTeX & TeX bibliographies

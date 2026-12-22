@@ -16,62 +16,12 @@ from pathlib import Path
 
 from delphi.core.identity import strip_arxiv_version
 from delphi.experiments import (
-    AUTO_SYNC_TAG,
-    CURATED_MANIFEST,
-    CURATED_SYNC_TAG,
-    EXPERIMENTAL_PLATFORMS,
-    EXPERIMENTAL_SCOPES,
-    EXPERIMENTAL_SUBJECTS,
-    BibEntry,
-    ExperimentSpec,
-    HardwareSpec,
-    ImplementationMatch,
-    ScaleSpec,
-    arxiv_experiment_query,
-    build_auto_report,
-    detect_hardware,
     discover_arxiv,
-    expand_curated_manifest,
     extract_implementations,
-    fetch_arxiv_experiments,
     fetch_arxiv_html,
-    load_curated_reports,
-    parse_bibitems,
-    promote_doi_targets,
     sync_curated,
     sync_db_candidates,
 )
-
-__all__ = [
-    "AUTO_SYNC_TAG",
-    "BibEntry",
-    "CURATED_MANIFEST",
-    "CURATED_SYNC_TAG",
-    "EXPERIMENTAL_PLATFORMS",
-    "EXPERIMENTAL_SCOPES",
-    "EXPERIMENTAL_SUBJECTS",
-    "ExperimentSpec",
-    "HardwareSpec",
-    "ImplementationMatch",
-    "ScaleSpec",
-    "arxiv_experiment_query",
-    "build_auto_report",
-    "detect_hardware",
-    "discover_arxiv",
-    "expand_curated_manifest",
-    "extract_implementations",
-    "fetch_arxiv_experiments",
-    "fetch_arxiv_html",
-    "load_curated_reports",
-    "main",
-    "parse_bibitems",
-    "promote_doi_targets",
-    "sync_curated",
-    "sync_db_candidates",
-]
-
-
-_build_auto_report = build_auto_report
 
 
 def _arxiv_id(value: str) -> str:
@@ -79,7 +29,7 @@ def _arxiv_id(value: str) -> str:
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
-    import sources as S
+    import delphi.sources as S
 
     for raw_id in args.ids:
         aid = _arxiv_id(raw_id)

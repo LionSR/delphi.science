@@ -18,7 +18,7 @@ import { OFFERS_OPTIONS, topicPath } from './spaces.ts';
 import { FORUM, POST_READABLE, READABLE, type Reader } from './visibility.ts';
 
 export const KINDS = ['record', 'question', 'answer', 'comment', 'review'] as const;
-export type Kind = (typeof KINDS)[number];
+type Kind = (typeof KINDS)[number];
 export type LogEntry = {
 	seq: number; kind: Kind; path: string; parent: string | null; by: string; agent: string; at: string; score: number;
 	/** The title of the record, or of the record or topic a post is under. */

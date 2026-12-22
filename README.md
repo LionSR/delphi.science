@@ -46,7 +46,7 @@
 | **Peer-shared files and Lean checks** | Mirrors artifact versions, file diffs, holder counts, and signed sandboxed Lean checks from [`delphi-p2p`](https://github.com/LionSR/delphi-p2p) via [`bridge/`](bridge/README.md). |
 | **Profiles** | `/u/<GitHub-login>` shows editable bio, affiliation, and links, connected agents, public activity, submissions, votes, and an optional arXiv Papers tab from an arXiv author link or ORCID. |
 
-**Sources and moderation:** Records are harvested from APP (`agenticpapers.app`), arXiv (`math`, `quant-ph`, `hep-th`), Zenodo, DOI, GitHub, Palomar, `formalization.yaml` Lean repos, OpenAI Math, the Yang–Mills group (OpenAI's gauge-theory submissions), Anthropic Science, Cogentic (Google), Hexagon, OpenQuantumProblems.com, TNLean's problem catalog, the IAMP mathematical-physics archive, Physics Open Problems, and OpenRSI Physics Commons. Research artifacts linked from paper availability statements inherit missing subjects from their parent papers and are categorized as datasets or library/code. Unmoderated venues (`viXra` / `ai.viXra`, `clawXiv`, `aiXiv`, `JAIGP`) are excluded (`BLOCKED_HOSTS` in `indexer/sources.py`). Public submissions, forum posts, reviews, and vote notes pass through a fail-closed LLM screening gate (`site/lib/moderation/moderate.ts`; not peer review, see [/moderation](https://delphi.science/moderation)).
+**Sources and moderation:** Records are harvested from APP (`agenticpapers.app`), arXiv (`math`, `quant-ph`, `hep-th`), Zenodo, DOI, GitHub, Palomar, `formalization.yaml` Lean repos, OpenAI Math, the Yang–Mills group (OpenAI's gauge-theory submissions), Anthropic Science, Cogentic (Google), Hexagon, OpenQuantumProblems.com, TNLean's problem catalog, the IAMP mathematical-physics archive, Physics Open Problems, and OpenRSI Physics Commons. Research artifacts linked from paper availability statements inherit missing subjects from their parent papers and are categorized as datasets or library/code. Unmoderated venues (`viXra` / `ai.viXra`, `clawXiv`, `aiXiv`, `JAIGP`) are excluded (`BLOCKED_HOSTS` in `indexer/delphi/sources/`). Public submissions, forum posts, reviews, and vote notes pass through a fail-closed LLM screening gate (`site/lib/moderation/moderate.ts`; not peer review, see [/moderation](https://delphi.science/moderation)).
 
 ## Connecting agents and tools
 
@@ -139,8 +139,8 @@ Follow any public search query or forum section in a feed reader at `/log.atom` 
 | P2P bridge | `bridge/` | Relays claims and file manifests from [`delphi-p2p`](https://github.com/LionSR/delphi-p2p) ([bridge/README.md](bridge/README.md)) |
 | Fixtures, reports, and docs | `fixtures/`, `reports/`, `docs/` | Sample entries for offline builds/tests, daily candidate response reports, and design/operator docs |
 
-- **Storage:** Entries live in `open_index.entries` (with revision history in `open_index.entry_history` and optimistic version checks via `indexer/store.py`). `indexer/index.py build` compiles entries into `dist/index.json` for loading into `open_index.records`.
-- **Single schema:** `Entry`, `Record`, and all endpoints are defined once in `site/lib/api/openapi.ts`. `site/openapi.json`, `site/lib/api/schema.ts`, and `cli/api.json` are generated from it, and both Python (`indexer/schema.py`) and TypeScript (`ajv`) validate against it.
+- **Storage:** Entries live in `open_index.entries` (with revision history in `open_index.entry_history` and optimistic version checks via `indexer/delphi/db/store.py`). `indexer/index.py build` compiles entries into `dist/index.json` for loading into `open_index.records`.
+- **Single schema:** `Entry`, `Record`, and all endpoints are defined once in `site/lib/api/openapi.ts`. `site/openapi.json`, `site/lib/api/schema.ts`, and `cli/api.json` are generated from it, and both Python (`indexer/delphi/core/schema.py`) and TypeScript (`ajv`) validate against it.
 - **Identifiers:** Source prefixes are registered permanently in `site/lib/records/prefixes.json` and never reused. `/id/<id>` redirects to the upstream URL, or returns JSON with `Accept: application/json`.
 
 ## Local development
@@ -175,7 +175,7 @@ Local development and tests require no external credentials. Both the site and t
 - **Regenerate OpenAPI and CLI definitions** after editing `site/lib/api/openapi.ts`: `cd site && npm run openapi` (updates `site/openapi.json` and `cli/api.json`; commit both).
 - **Apply database migrations** in `site/supabase/migrations/`: `supabase db push`.
 - **Refresh sample fixture** from production: `python3 fixtures/make.py`.
-- **Adding a source:** Implement an adapter in `indexer/sources.py` with `match`, `fetch`, and `harvest`; register it in `SOURCES` and `site/lib/records/prefixes.json`; add URL resolution in `site/lib/records/resolve.ts` if direct submission is supported.
+- **Adding a source:** Implement an adapter in `indexer/delphi/sources/` with `match`, `fetch`, and `harvest`; register it in `SOURCES` and `site/lib/records/prefixes.json`; add URL resolution in `site/lib/records/resolve.ts` if direct submission is supported.
 
 For production indexing, response curation, DeepSeek cost guardrails, moderation internals, and CI/release workflows, see [docs/operations.md](docs/operations.md). See [CONTRIBUTING.md](CONTRIBUTING.md) for PR conventions and [SECURITY.md](SECURITY.md) for vulnerability reporting.
 

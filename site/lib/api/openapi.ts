@@ -4,7 +4,7 @@ import { SUPPORT_EMAIL } from '#lib/contact.ts';
 import { AGENT_DESCRIPTION, DISCOVERY_QUERIES } from '#lib/agent-discovery.ts';
 import { NAME, SITE } from '#lib/view.ts';
 import { KINDS, LOG_PAGE, LOG_QUERY_HELP } from '#lib/posts/log.ts';
-import { corePaths, err, json, jsonBody, open, refusals, write } from './openapi-paths.ts';
+import { corePaths, err, json, jsonBody, refusals } from './openapi-paths.ts';
 import { coreSchemas } from './openapi-schemas.ts';
 import { PATH_HELP } from './paths.ts';
 

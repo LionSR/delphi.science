@@ -11,7 +11,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-import delphi.common as CC
+import delphi.core as CC
+import delphi.db.citations as citation_db
 import delphi.db.store as store
 
 from .resolver import Resolver, load_resolver
@@ -203,7 +204,7 @@ def upsert_batch(
                     [Jsonb(ref_payload)],
                 )
                 if cit_payload:
-                    CC.upsert_citations(cit_payload, mode="enrich", cursor=cur)
+                    citation_db.upsert_citations(cit_payload, mode="enrich", cursor=cur)
             break
         except (psycopg.OperationalError, psycopg.errors.ReadOnlySqlTransaction):
             store.reset()
@@ -280,14 +281,14 @@ def sync_internal_links(resolver: Resolver, dry_run: bool) -> int:
         )
 
     if cit_rows and not dry_run:
-        CC.upsert_citations(cit_rows, mode="ignore")
+        citation_db.upsert_citations(cit_rows, mode="ignore")
     return len(cit_rows)
 
 
 def cmd_resolve(args: argparse.Namespace) -> int:
     print("Loading record index...", flush=True)
-    resolver = CC.facade_attr("citations", "load_resolver", load_resolver)()
-    internal_n = CC.facade_attr("citations", "sync_internal_links", sync_internal_links)(resolver, args.dry_run)
+    resolver = load_resolver()
+    internal_n = sync_internal_links(resolver, args.dry_run)
     print(f"Synced {internal_n} curated discussion/formalizes citation edges.", flush=True)
 
     # Paginate unresolved references by primary key (citing_id, ref_index) to avoid pooler SSL timeouts.
@@ -443,7 +444,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
                 if attempt == 2:
                     raise
     for i in range(0, len(cit_rows), 1000):
-        CC.upsert_citations(cit_rows[i : i + 1000], mode="ignore")
+        citation_db.upsert_citations(cit_rows[i : i + 1000], mode="ignore")
     print("Applied updates to database.", flush=True)
     pruned = prune_shared_readme_citations(args.dry_run)
     if pruned:

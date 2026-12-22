@@ -1,6 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { ogOptions } from '#lib/og-options.ts';
-import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
+import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgBrand, OgCard, OgPill } from '#lib/og.tsx';
 import { authorKey } from '#lib/records/authors.ts';
 import { publicAuthorProfile } from '#lib/records/public.ts';
 import { decodeSegment, NAME, source, truncate } from '#lib/view.ts';
@@ -73,10 +73,7 @@ export default async function AuthorOpenGraphImage({ params }: { params: Promise
 			<OgCard padding="52px 60px">
 				<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
 					<OgPill label={kicker} tone="accent" fontSize={20} />
-					<div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-						<OgTempleIcon size={36} detailed={false} />
-						<span style={{ fontSize: 24, fontWeight: 700, color: OG_COLORS.ink }}>{NAME}</span>
-					</div>
+					<OgBrand />
 				</div>
 
 				<div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>

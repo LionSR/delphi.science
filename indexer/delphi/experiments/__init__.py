@@ -60,6 +60,7 @@ __all__ = [
     "NON_EXPERIMENTAL_TITLE_RE",
     "ScaleSpec",
     "arxiv_experiment_query",
+    "build_auto_report",
     "detect_hardware",
     "discover_arxiv",
     "expand_curated_manifest",

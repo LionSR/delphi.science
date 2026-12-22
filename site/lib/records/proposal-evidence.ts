@@ -227,7 +227,7 @@ function extractGitHubApiText(kind: 'gh_pr' | 'gh_comment' | 'gh_commit' | 'gh_r
 	return { text: '' };
 }
 
-/** Matches `indexer/software_citations.py::is_diverged_fork`: rejects unchanged mirror forks whose push timestamp does not exceed both creation and parent push timestamps. */
+/** Matches `indexer/delphi/citations/software.py::is_diverged_fork`: rejects unchanged mirror forks whose push timestamp does not exceed both creation and parent push timestamps. */
 export function isDivergedFork(meta: Record<string, unknown>): boolean {
 	if (!meta.fork) return true;
 	const pushed = String(meta.pushed_at ?? '');

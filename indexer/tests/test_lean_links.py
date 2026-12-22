@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import lean_links as L  # noqa: E402
+import lean_links as L
+import delphi.db.citations as citation_db
 
 
 FEED = """<?xml version="1.0" encoding="UTF-8"?>
@@ -282,7 +283,6 @@ class BuildReportsTest(unittest.TestCase):
         self.assertEqual(rep["source_record_id"], "github/LionSR__TNLean")
 
     def test_upsert_reproductions_only_overwrite_sync_guard(self) -> None:
-        import citation_common as CC
 
         calls: list[tuple[str, list]] = []
 
@@ -296,7 +296,7 @@ class BuildReportsTest(unittest.TestCase):
             "target_id": "arxiv/2612.2", "platform": "github", "repo": "y/lean-proof",
             "url": "https://github.com/y/lean-proof", "key": "github:y/lean-proof", "evidence": "arxiv-comment",
         }], set())[0]
-        written = CC.upsert_reproductions([rep], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
+        written = citation_db.upsert_reproductions([rep], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
         self.assertEqual(written, 1)
         self.assertEqual(len(calls), 1)
         self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
@@ -305,7 +305,7 @@ class BuildReportsTest(unittest.TestCase):
         # Multi-row payloads batch via jsonb_to_recordset and deduplicate conflict keys inside the batch.
         calls.clear()
         rep2 = {**rep, "target_id": "arxiv/2612.3"}
-        written_b = CC.upsert_reproductions([rep, rep, rep2], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
+        written_b = citation_db.upsert_reproductions([rep, rep, rep2], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
         self.assertEqual(len(calls), 1)
         self.assertIn("jsonb_to_recordset", calls[0][0])
         self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
@@ -315,7 +315,7 @@ class BuildReportsTest(unittest.TestCase):
 
 class FormalizationYamlAndCorporaTest(unittest.TestCase):
     def test_parse_formalization_yaml_respects_relationship_role_and_skip_targets(self) -> None:
-        import repo_parsers as RP
+        import delphi.manifests as RP
 
         yaml_text = """
 version: "v0.4"
@@ -354,7 +354,7 @@ sources:
         self.assertEqual(stmt_refs[0]["relation"], "cites")
 
     def test_parse_formalization_yaml_meta_epistemic_bar(self) -> None:
-        import repo_parsers as RP
+        import delphi.manifests as RP
 
         agent_yaml = """
 status:
@@ -453,7 +453,7 @@ review:
         self.assertEqual(rep_lp["artifact_url"], "https://github.com/LeanPool/lean-pool/tree/main/LeanPool/ABCConjecture")
 
     def test_curated_manifest_is_valid_and_unique(self) -> None:
-        import formal_curated as FCUR
+        import delphi.formal.curated as FCUR
 
         data = FCUR.load_curated_reports()
         self.assertGreaterEqual(len(data), 50)
@@ -472,7 +472,7 @@ review:
             FCUR.expand_curated_manifest({"repos": {}, "links": [{"repo": "missing/repo", "target_id": "arxiv/1", "file": "A.lean", "coverage": "x"}]})
 
     def test_resolve_yaml_targets_shared_across_corpora(self) -> None:
-        import formal_corpora as FC
+        import delphi.formal.corpora as FC
 
         indexed = {"arxiv/2601.00032", "openai-math/The-abc-conjecture", "arxiv/2501.99999"}
         doi_to_id = {"10.1234/example": "arxiv/2501.99999"}
@@ -501,7 +501,7 @@ sources:
         )
 
     def test_store_add_record_formalizations_dedupes_and_batches(self) -> None:
-        import store
+        import delphi.db.store as store
 
         calls: list[tuple[str, list]] = []
 
@@ -530,7 +530,7 @@ sources:
 
 class CategoricalFormalizationTest(unittest.TestCase):
     def test_parse_yaml_meta_per_result_sorries_axioms_and_per_target(self) -> None:
-        import repo_parsers as RP
+        import delphi.manifests as RP
 
         # Per-result sorry_count: 0 with comparator & standard axioms (no top-level sorry_count)
         per_result_ok = """
@@ -579,7 +579,7 @@ review:
         self.assertEqual(meta_cond["extra_axioms"], ["PrimeGap186.kloosterman_bound"])
 
     def test_extract_readme_formalizes_arxiv_and_hexagon_with_guards(self) -> None:
-        import repo_parsers as RP
+        import delphi.manifests as RP
 
         # Anthropic 3sum-apsp style README
         readme_3sum = """

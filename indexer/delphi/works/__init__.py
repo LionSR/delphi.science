@@ -6,7 +6,6 @@
 """
 
 from delphi.works.edges import (
-    PAPER_SOURCES,
     SAME_SOURCE_DUP_SOURCES,
 )
 from delphi.works.graph import (
@@ -28,7 +27,6 @@ from delphi.works.matching import (
 
 __all__ = [
     "LinkEvidence",
-    "PAPER_SOURCES",
     "SAME_SOURCE_DUP_SOURCES",
     "WORK_PRIMARY_PRIORITY",
     "WorkGroup",

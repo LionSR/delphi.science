@@ -21,8 +21,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Any, Iterable
 
-import sources as S
-import store
+import delphi.sources as S
+import delphi.db.store as store
 
 KIND = "arxiv_metadata"
 FETCH_BATCH = 200

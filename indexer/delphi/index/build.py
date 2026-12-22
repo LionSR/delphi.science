@@ -18,7 +18,6 @@ from delphi.index.common import (
     ROOT,
     SITE,
     _drop_empty,
-    facade,
     load,
     pick,
     rid,
@@ -51,20 +50,12 @@ def load_entries() -> list[dict[str, Any]]:
     return S.get_json(APP_INDEX, max_age=3600)
 
 
-def _call_load_entries() -> list[dict[str, Any]]:
-    fac = facade()
-    fn = getattr(fac, "load_entries", None) if fac is not None else None
-    if fn is not None and fn is not load_entries:
-        return fn()
-    return load_entries()
-
-
 def repo_key(url: str) -> str:
     return url.lower().rstrip("/")
 
 
 def app_repos() -> dict[str, str]:
-    return {repo_key(e["repo_url"]): e["id"] for e in _call_load_entries()}
+    return {repo_key(e["repo_url"]): e["id"] for e in load_entries()}
 
 
 def app_entry(p: dict[str, Any]) -> dict[str, Any]:
@@ -128,16 +119,14 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
 
 def build_listing(e: dict[str, Any]) -> dict[str, Any] | None:
     """A stored listing for the build; reviewed problem aliases still contribute metadata to their canonical record."""
-    fac = facade()
-    reviewed_dups = getattr(fac, "REVIEWED_DUPLICATES", REVIEWED_DUPLICATES) if fac is not None else REVIEWED_DUPLICATES
-    if e.get("merged_into") and e.get("problem") and any(rid(e) in group for group in reviewed_dups):
+    if e.get("merged_into") and e.get("problem") and any(rid(e) in group for group in REVIEWED_DUPLICATES):
         e = {k: v for k, v in e.items() if k != "merged_into"}
     return to_item(e)
 
 
 def items(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """APP papers (oldest first), then every other entry, newest first."""
-    kept = one_per_problem([it for e in [*map(app_entry, _call_load_entries()), *entries] if (it := build_listing(e))])
+    kept = one_per_problem([it for e in [*map(app_entry, load_entries()), *entries] if (it := build_listing(e))])
     kept = consolidate_repos(kept)
     kept = consolidate_papers(kept)
     crosslink(kept)
@@ -152,10 +141,7 @@ def dumps(obj: Any) -> str:
 
 
 def build() -> int:
-    fac = facade()
-    dist_dir = getattr(fac, "DIST", DIST) if fac is not None else DIST
-    load_fn = getattr(fac, "load", load) if fac is not None else load
-    entries = [e for _, e in load_fn()]
+    entries = [e for _, e in load()]
     all_items = items(entries)
     if unknown := {it["source"] for it in all_items} - PREFIXES.keys():
         raise SystemExit(f"no prefix for {', '.join(sorted(unknown))}: add it to site/lib/records/prefixes.json (prefixes are never renamed)")
@@ -171,8 +157,8 @@ def build() -> int:
         "counts": dict(counts),
         "items": all_items,
     }
-    dist_dir.mkdir(exist_ok=True)
-    (dist_dir / "index.json").write_text(dumps(index_obj))
+    DIST.mkdir(exist_ok=True)
+    (DIST / "index.json").write_text(dumps(index_obj))
     TX.write_json()
     print(f"built dist/index.json: {len(all_items)} items " + ", ".join(f"{names.get(k, k)} {v}" for k, v in counts.most_common()))
     if stale := [rid(e) for e in entries if reception_state(e) == "stale"]:

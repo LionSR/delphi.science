@@ -6,17 +6,18 @@ import prefixes from './prefixes.json' with { type: 'json' };
 import type { ReproductionReport } from './citations.ts';
 import {
 	mergeScorePair,
+	reproductionSummary,
 	shortLibraryLabel,
 	validLevel,
+	type OutcomeScorePairs,
 	type ReproductionLibrary,
 	type ReproductionSummary,
+	type ScorePair,
 	type VerificationMode,
 } from './mission-verification.ts';
 
 export {
 	CONFIDENCE_MEANING,
-	EXPERIMENTAL_PLATFORMS,
-	EXPERIMENTAL_SCOPES,
 	SEVERITY_MEANING,
 	VERIFICATION_MODES,
 	discrepancyEntries,
@@ -32,16 +33,8 @@ export {
 	shortLibraryLabel,
 	summarizeReproductions,
 	verificationOf,
-	type DiscrepancyEntry,
-	type ExperimentalPlatform,
-	type ExperimentalRealizationInfo,
-	type ExperimentalScale,
-	type ExperimentalScope,
-	type FormalVerificationInfo,
-	type ReproductionBadgePill,
 	type ReproductionLibrary,
 	type ReproductionSummary,
-	type VerificationDetail,
 	type VerificationMode,
 } from './mission-verification.ts';
 
@@ -123,7 +116,7 @@ export type MissionListing = {
 const EMPTY_SUMMARY: ReproductionSummary = { total: 0, reproduced: 0, partial: 0, discrepancy: 0, failed: 0, verified: 0 };
 
 /** SQL ORDER BY clause ranking competing reproductions: verified first, then full/discrepancy/partial/failed, compute provenance, recency. */
-export const REPRODUCTION_ORDER_SQL = `
+const REPRODUCTION_ORDER_SQL = `
   rep.verified DESC,
   CASE rep.outcome WHEN 'reproduced' THEN 0 WHEN 'discrepancy' THEN 1 WHEN 'partial' THEN 2 ELSE 3 END,
   (rep.compute <> '' OR rep.runtime <> '') DESC,
@@ -131,7 +124,7 @@ export const REPRODUCTION_ORDER_SQL = `
 `;
 
 /** True when `value` starts with a registered Delphi record prefix (`<prefix>/<suffix>`). */
-export function isDelphiRecordId(value: string): boolean {
+function isDelphiRecordId(value: string): boolean {
 	const idx = value.indexOf('/');
 	return idx > 0 && KNOWN_PREFIXES.has(value.slice(0, idx));
 }
@@ -233,8 +226,8 @@ export function reproductionSummaries(rows: ReproductionSummaryRow[]) {
 	for (const r of rows) {
 		const libraries: ReproductionLibrary[] = [];
 		const byId = new Map<string, ReproductionLibrary>();
-		const topScore: { maxSeverity?: number; maxConfidence?: number } = {};
-		const byOutcome: Partial<Record<ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }>> = {};
+		const topScore: ScorePair = {};
+		const byOutcome: OutcomeScorePairs = {};
 		const numerical: Partial<Record<ReproductionReport['outcome'], number>> = {};
 		for (const item of Array.isArray(r.libs) ? r.libs : []) {
 			const sev = validLevel(item?.max_severity);
@@ -265,32 +258,14 @@ export function reproductionSummaries(rows: ReproductionSummaryRow[]) {
 			if (item.outcome && !entry.outcomes.includes(item.outcome)) entry.outcomes.push(item.outcome);
 			mergeScorePair(entry, sev, conf);
 		}
-		const formalDisproved = Number(r.formal_disproved ?? 0);
-		const experimental = Number(r.experimental ?? 0);
-		const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
-		for (const [oc, pair] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }]>) {
-			if (pair.maxSeverity !== undefined || pair.maxConfidence !== undefined) {
-				outcomeScores[oc] = {
-					...(pair.maxSeverity !== undefined ? { severity: pair.maxSeverity } : {}),
-					...(pair.maxConfidence !== undefined ? { confidence: pair.maxConfidence } : {}),
-				};
-			}
-		}
-		const unc = Number(r.unconfirmed ?? 0);
-		const numUnc = Number(r.numerical_unconfirmed ?? 0);
-		map.set(r.target_id, {
+		map.set(r.target_id, reproductionSummary({
 			total: Number(r.total), reproduced: Number(r.reproduced), partial: Number(r.partial),
 			discrepancy: Number(r.discrepancy), failed: Number(r.failed), verified: Number(r.verified),
-			...(formalDisproved > 0 ? { formalDisproved } : {}),
-			...(experimental > 0 ? { experimental } : {}),
-			...(unc > 0 ? { unconfirmed: unc } : {}),
-			...(Object.keys(numerical).length ? { numerical } : {}),
-			...(numUnc > 0 ? { numericalUnconfirmed: numUnc } : {}),
-			...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
-			...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
-			...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),
-			...(libraries.length ? { libraries } : {}),
-		});
+			formalDisproved: Number(r.formal_disproved ?? 0),
+			experimental: Number(r.experimental ?? 0),
+			unconfirmed: Number(r.unconfirmed ?? 0),
+			numericalUnconfirmed: Number(r.numerical_unconfirmed ?? 0),
+		}, { numerical, topScore, byOutcome, libraries }));
 	}
 	return map;
 }
@@ -369,7 +344,7 @@ export async function forumClaimsByRecordIds(db: Db, ids: string[]): Promise<Map
 type RawReproduction = Omit<ReproductionReport, 'id' | 'updated_at'> & { id: string | number; updated_at: string | Date };
 
 /** Lists structured reproductions & formal verifications across the index, filterable by outcome, library/platform, or mode. */
-export async function listReproductions(
+async function listReproductions(
 	db: Db,
 	opts: { outcome?: string; library?: string; verification?: VerificationMode; limit?: number } = {},
 ): Promise<ReproductionReport[]> {

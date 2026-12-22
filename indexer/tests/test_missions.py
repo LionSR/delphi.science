@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Unit tests for indexer/missions.py (mission.yaml, gaussianx queue/benchmarks, CertifiedGaps records.yml)."""
+"""Unit tests for indexer/delphi/missions (mission.yaml, gaussianx queue/benchmarks, CertifiedGaps records.yml)."""
 
 from __future__ import annotations
 
 import sys
 import unittest
 from pathlib import Path
+import delphi.core.schema as schema
+import delphi.missions as M
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import missions as M  # noqa: E402
-import schema  # noqa: E402
 
 
 class TestMissions(unittest.TestCase):
@@ -498,21 +498,6 @@ class TestMissions(unittest.TestCase):
         self.assertEqual(len(reps), 1)
         self.assertEqual(reps[0]["target_id"], "arxiv/1707.05902")
         self.assertEqual(len(refs), 1)
-
-    def test_missions_facade_reexports_match_submodules(self) -> None:
-        from delphi.missions import benchmark_yaml, certified_gaps, discover, manifest
-
-        self.assertIs(M.VALID_MISSION_KINDS, manifest.VALID_MISSION_KINDS)
-        self.assertIs(M.parse_mission_manifest, manifest.parse_mission_manifest)
-        self.assertIs(M._finalize_mission, manifest._finalize_mission)
-        self.assertIs(M._clean_task, manifest._clean_task)
-        self.assertIs(M._parse_benchmark_notes, benchmark_yaml._parse_benchmark_notes)
-        self.assertIs(M._scope_notes_for_paper, benchmark_yaml._scope_notes_for_paper)
-        self.assertIs(M.parse_benchmark_paper_yaml, benchmark_yaml.parse_benchmark_paper_yaml)
-        self.assertIs(M.parse_benchmark_queue_yaml, benchmark_yaml.parse_benchmark_queue_yaml)
-        self.assertIs(M.parse_certified_gaps_records_yaml, certified_gaps.parse_certified_gaps_records_yaml)
-        self.assertIs(M.discover_repo_mission, discover.discover_repo_mission)
-        self.assertIs(M.discover_repo_reproductions, discover.discover_repo_reproductions)
 
 
 if __name__ == "__main__":

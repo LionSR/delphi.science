@@ -8,25 +8,19 @@ read raises NotFound or SourceError.
 from __future__ import annotations
 
 import datetime as dt
-import functools
 import hashlib
 import html
-import io
 import json
 import re
-import subprocess
-import tarfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Iterator
 
-import delphi.core.taxonomy as TX
-from delphi.core.constants import HERE, ROOT, _BLOCKLIST, _compile_venue_pattern
+from delphi.core.constants import ROOT, _BLOCKLIST, _compile_venue_pattern
 
 CACHE = ROOT / ".cache"
 USER_AGENT = "delphi/0.1 (+https://github.com/LionSR/delphi.science; research index, metadata only)"
@@ -295,44 +289,28 @@ def today() -> str:
     return dt.date.today().isoformat()
 
 
-# ---- Re-exported modular adapters & discussion helpers (preserves full `sources.*` API) ----
+# ---- Adapters and discussion helpers, defined in submodules that import the names above ----
 
 from delphi.sources.discussion import (  # noqa: E402, F401
-    GITHUB_BOILERPLATE,
-    GITHUB_HOSTS,
-    LINK_CHARS,
     OEMBED,
-    SE_ANSWER,
-    SE_QUESTION,
     STACKEXCHANGE,
     X_HOSTS,
-    YOUTUBE_BOILERPLATE,
-    YOUTUBE_HOSTS,
     discussion_link,
     page_author,
     parse_oembed,
-    passage,
     stackexchange,
     stackexchange_item,
-    web_link,
-    youtube,
 )
 from delphi.sources.general import (  # noqa: E402, F401
-    MINOR_WORDS,
     ArXiv,
     Doi,
     GitHub,
     HuggingFace,
     Web,
     Zenodo,
-    _cited_github_repos,
-    _claimed_github_repos,
     _parse_citation_cff,
-    _parse_mission_manifest,
-    _reservoir_entries,
     owner_name,
     repo_title,
-    web_key,
 )
 from delphi.sources.registries import (  # noqa: E402, F401
     AiXivOnline,

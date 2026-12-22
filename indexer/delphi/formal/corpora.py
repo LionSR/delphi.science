@@ -13,7 +13,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import delphi.common as CC
+import delphi.core as CC
+import delphi.db.citations as citation_db
 import delphi.manifests as RP
 
 FORMAL_PAPERS_SYNC_TAG = "formal-papers"
@@ -23,8 +24,6 @@ FORMAL_PAPERS_DEFAULT_YEARS = (
     "pre1500", "1500s", "1600s", "1700s", "1800s", "1900s", "1910s", "1920s", "1930s", "1940s", "1950s",
     "1960s", "1970s", "1980s", "1990s", *(str(y) for y in range(2000, 2028)),
 )
-PAPER_SOURCES = CC.PAPER_SOURCES
-_strip_version = CC.strip_arxiv_version
 
 
 def sparse_checkout_yamls(repo_slug: str, dest: Path, pattern: str = "**/formalization.yaml") -> list[Path]:
@@ -62,7 +61,7 @@ def resolve_yaml_targets(
     """Resolves indexed Delphi target IDs formalized by one `formalization.yaml` package."""
     tids: set[str] = set()
     if allow_arxiv_dir and rel_dir.startswith("arxiv/"):
-        aid = _strip_version(rel_dir.split("/", 1)[1])
+        aid = CC.strip_arxiv_version(rel_dir.split("/", 1)[1])
         cand = f"arxiv/{aid}"
         if cand in indexed_records and cand not in RP.SKIP_FORMALIZE_TARGETS:
             tids.add(cand)
@@ -226,7 +225,7 @@ def _persist_corpus_reports(
                 "DELETE FROM open_index.reproductions WHERE source_record_id = %s AND metrics->>'sync' = 'lean-links'",
                 [delete_legacy_source_id],
             )
-        CC.upsert_reproductions(reports, cursor=cur, only_overwrite_sync=sync_tag)
+        citation_db.upsert_reproductions(reports, cursor=cur, only_overwrite_sync=sync_tag)
         patched = store.add_record_formalizations(cur, pairs)
     conn.commit()
     return patched
@@ -241,7 +240,7 @@ def sync_corpora(
     """Syncs Google DeepMind Formal Papers and/or LeanPool multi-package `formalization.yaml` monorepos."""
     import delphi.db.store as store
 
-    CC.GH_TOKEN = CC.GH_TOKEN or CC.github_token()
+    CC.set_github_token(CC.active_github_token() or CC.github_token())
     c = store.conn()
 
     indexed_records = {
@@ -253,7 +252,7 @@ def sync_corpora(
             LEFT JOIN open_index.record_resources f ON f.id = r.id
             WHERE NOT r.gone AND r.source = ANY(%s)
             """,
-            [list(PAPER_SOURCES)],
+            [list(CC.PAPER_SOURCES)],
         ).fetchall()
     }
     doi_to_id = {doi: rid for rid, doi in indexed_records.items() if doi}

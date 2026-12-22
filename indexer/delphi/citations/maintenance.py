@@ -10,7 +10,7 @@ import urllib.request
 from collections import Counter
 from typing import Any
 
-import delphi.common as CC
+import delphi.core as CC
 import delphi.db.store as store
 from delphi.citations.repo_extract import is_notice_path
 
@@ -32,7 +32,7 @@ def _gh_graphql(query: str, token: str) -> dict[str, Any]:
 
 def cmd_sync_stars(args: argparse.Namespace) -> int:
     """Batch-syncs GitHub star counts via GraphQL for github, standalone lean, app, and single-repo palomar records."""
-    token = CC.facade_attr("citations", "github_token", CC.github_token)()
+    token = CC.github_token()
     if not token:
         print("Error: GITHUB_TOKEN / GH_TOKEN / gh auth required for GraphQL star sync.", file=sys.stderr)
         return 1

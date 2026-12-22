@@ -4,7 +4,7 @@ const at = (day: string) => Date.parse(`${day}T00:00:00Z`);
 const isDay = (day?: string | null): day is string => Boolean(day && /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(at(day)));
 
 type Dated = { date?: string | null };
-export type Placed<T> = { event: T; column: number; row: number };
+type Placed<T> = { event: T; column: number; row: number };
 
 /**
  * Where the axis starts: publication, or the first response if that came earlier (a preprint, an announcement).

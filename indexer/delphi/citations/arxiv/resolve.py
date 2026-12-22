@@ -6,14 +6,12 @@ import argparse
 import datetime as dt
 from typing import Any, Iterable
 
-import delphi.common as CC
+import delphi.core as CC
+import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.sources as S
-from delphi.citations.arxiv import facade_attr
 from delphi.citations.arxiv.source_parse import AI_VENUE_HINT_RE, _detect_direct_url
 from delphi.citations.resolver import Resolver
-
-AI_TARGET_SOURCES = CC.AI_TARGET_SOURCES
 
 
 def _date_compatible(citing_date: str, target_published: Any) -> bool:
@@ -34,7 +32,6 @@ def _resolve_citing_context(
     resolver: Resolver,
 ) -> dict[str, Any]:
     """Resolves normalized citing paper metadata and author tokens from the index or discovery payload."""
-    c_mod = facade_attr("C", CC)
     citing_key = f"arxiv/{arxiv_id}"
     in_index = citing_key in resolver.by_id
     citing_id = citing_key if in_index else None
@@ -56,8 +53,8 @@ def _resolve_citing_context(
         "title": title,
         "authors": authors,
         "pub_date": pub_date,
-        "c_surnames": c_mod.surnames(authors),
-        "c_full": c_mod.full_names(authors),
+        "c_surnames": CC.surnames(authors),
+        "c_full": CC.full_names(authors),
     }
 
 
@@ -72,24 +69,20 @@ def _build_ai_edge(
     extractor: str,
 ) -> dict[str, Any] | None:
     """Validates guards (self-cite, AI target source, publication chronology) and builds one citation edge row."""
-    ai_sources = facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES)
-    cc = facade_attr("CC", CC)
-    s_mod = facade_attr("S", S)
-    date_ok = facade_attr("_date_compatible", _date_compatible)
 
     citing_key = ctx["citing_key"]
     if target_id == citing_key or target_id not in resolver.by_id:
         return None
     tinfo = resolver.by_id[target_id]
-    if tinfo.get("source") not in ai_sources:
+    if tinfo.get("source") not in CC.AI_TARGET_SOURCES:
         return None
-    if not date_ok(ctx["pub_date"], tinfo.get("published")):
+    if not _date_compatible(ctx["pub_date"], tinfo.get("published")):
         return None
 
     citing_id = ctx["citing_id"]
     same = bool(
         (citing_id and resolver.same_group(citing_id, target_id))
-        or cc.authors_overlap(
+        or CC.authors_overlap(
             a_surnames=ctx["c_surnames"],
             b_surnames=tinfo.get("surnames") or set(),
             a_full=ctx["c_full"],
@@ -105,11 +98,11 @@ def _build_ai_edge(
         "same_group": same,
         "extractor": f"{extractor}:{method}",
         "confidence": round(conf, 3),
-        "context": s_mod.clean(context)[:280],
-        "citing_title": s_mod.clean(ctx["title"])[:240],
-        "citing_authors": s_mod.clean(ctx["authors"])[:240],
+        "context": S.clean(context)[:280],
+        "citing_title": S.clean(ctx["title"])[:240],
+        "citing_authors": S.clean(ctx["authors"])[:240],
         "citing_url": f"https://arxiv.org/abs/{ctx['arxiv_id']}",
-        "cited_at": s_mod.iso_date(ctx["pub_date"]) or None,
+        "cited_at": S.iso_date(ctx["pub_date"]) or None,
     }
 
 
@@ -120,9 +113,6 @@ def _resolve_bibitem_matches(
     oai_folders: dict[str, str],
 ) -> list[tuple[str, str, float, str]]:
     """Resolves one bibliography item to candidate `(target_id, method, confidence, context)` tuples."""
-    c_mod = facade_attr("C", CC)
-    ai_sources = facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES)
-    detect_url = facade_attr("_detect_direct_url", _detect_direct_url)
 
     raw = item.get("raw_text") or ""
     urls = item.get("urls") or []
@@ -132,7 +122,7 @@ def _resolve_bibitem_matches(
 
     url_matches: list[tuple[str, str, float, str]] = []
     for u in urls:
-        if target := detect_url(u, resolver, oai_folders):
+        if target := _detect_direct_url(u, resolver, oai_folders):
             url_matches.append((target, "bib_url", 1.0, raw))
     if url_matches:
         return url_matches
@@ -140,7 +130,7 @@ def _resolve_bibitem_matches(
     # Fall back to citations.Resolver (slug, OpenAI family, bare Hexagon/Palomar/web URLs, high-confidence title match).
     first_url = urls[0] if urls else None
     try:
-        tid, turl, doi = c_mod.canonical_target(url=first_url, doi=parsed.get("doi"), raw_text=raw)
+        tid, turl, doi = CC.canonical_target(url=first_url, doi=parsed.get("doi"), raw_text=raw)
         ref = {
             "citing_id": citing_key,
             "target_id": tid,
@@ -156,7 +146,7 @@ def _resolve_bibitem_matches(
     for resolved_id, method, conf in resolved_targets:
         if not resolved_id or resolved_id not in resolver.by_id:
             continue
-        if resolver.by_id[resolved_id]["source"] not in ai_sources:
+        if resolver.by_id[resolved_id]["source"] not in CC.AI_TARGET_SOURCES:
             continue
         # Guard title matches: require an explicit AI-venue hint in the bibitem so classic titles never false-match.
         if method in ("title_exact", "title_fuzzy") and not AI_VENUE_HINT_RE.search(raw):
@@ -176,7 +166,6 @@ def resolve_arxiv_ai_citations(
     extractor: str,
 ) -> list[dict[str, Any]]:
     """Resolves extracted bibliography items and explicit page URLs to verified AI-target citation rows."""
-    detect_url = facade_attr("_detect_direct_url", _detect_direct_url)
     ctx = _resolve_citing_context(arxiv_id, meta, resolver)
     edges: dict[str, dict[str, Any]] = {}
 
@@ -188,7 +177,7 @@ def resolve_arxiv_ai_citations(
 
     # 1. Explicit AI-venue URLs anywhere in the paper (body footnotes, tables, bibliography links)
     for u in all_urls:
-        if target := detect_url(u, resolver, oai_folders):
+        if target := _detect_direct_url(u, resolver, oai_folders):
             _record(target, "url", 1.0, f"Links {u}")
 
     # 2. Bibliography items (catches URL links inside bibitems AND title/slug/family/bare-ID references)
@@ -201,19 +190,14 @@ def resolve_arxiv_ai_citations(
 
 def upsert_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
     """Upserts discovered arXiv citation edges into open_index.citations (triggering citations_count refresh)."""
-    cc = facade_attr("CC", CC)
-    return cc.upsert_citations(rows, mode="external", dry_run=dry_run)
+    return citation_db.upsert_citations(rows, mode="external", dry_run=dry_run)
 
 
 def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> Resolver:
     """Loads only AI-research target records plus the candidate citing arXiv records (~11k rows vs 138k)."""
-    store_mod = facade_attr("store", store)
-    c_mod = facade_attr("C", None)
-    resolver_cls = getattr(c_mod, "Resolver", Resolver) if c_mod is not None else Resolver
-    ai_sources = facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES)
     citing_ids = [f"arxiv/{a}" for a in candidate_arxiv_ids]
     rows = (
-        store_mod.conn()
+        store.conn()
         .execute(
             """
             SELECT r.id, r.source, r.url, r.title, r.authors, r.family, r.published,
@@ -226,18 +210,17 @@ def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> Resolver:
             ) f ON true
             WHERE r.source = ANY(%s) OR r.id = ANY(%s)
             """,
-            [sorted(ai_sources), citing_ids],
+            [sorted(CC.AI_TARGET_SOURCES), citing_ids],
         )
         .fetchall()
     )
-    return resolver_cls(rows)
+    return Resolver(rows)
 
 
 def cmd_stats(_: argparse.Namespace) -> int:
     """Summarizes arXiv vs. AI-repo citations to AI-research records."""
-    store_mod = facade_attr("store", store)
-    ai_sources = sorted(facade_attr("AI_TARGET_SOURCES", AI_TARGET_SOURCES))
-    c = store_mod.conn()
+    ai_sources = sorted(CC.AI_TARGET_SOURCES)
+    c = store.conn()
     print("=== Citations pointing to AI-research records, by citing_source ===")
     for row in c.execute(
         """

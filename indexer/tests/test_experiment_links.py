@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import experiment_links as EL
+import delphi.experiments as EL  # noqa: E402
 
 
 SAMPLE_HTML = """
@@ -186,7 +186,7 @@ class ExperimentLinksTests(unittest.TestCase):
             mentions=5,
             strong_hits=1,
         )
-        rep = EL._build_auto_report(
+        rep = EL.build_auto_report(
             source_id="arxiv/2309.10552",
             source_url="https://arxiv.org/abs/2309.10552",
             source_authors="Kévin Hémery; Khaldoon Ghanem",

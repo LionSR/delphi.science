@@ -4,7 +4,7 @@ import type { Db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { decodeEntities, recordPath, xmlTags } from '#lib/view.ts';
 
-export const MAX_ARXIV_ID = 64;
+const MAX_ARXIV_ID = 64;
 export const MAX_ARXIV_INPUT = 160;
 
 const ORCID_RE = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;

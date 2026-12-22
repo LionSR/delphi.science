@@ -14,12 +14,12 @@ const suffix = { name: 'suffix', in: 'path', required: true, schema: { type: 'st
 const spaceSlug = { name: 'slug', in: 'path', required: true, schema: { type: 'string', minLength: 1, maxLength: 48 }, description: 'The space, as in its path ws/<slug>.' } as const;
 export const err = { description: 'Error with a code, a message and a fix', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } } as const;
 export const refusals = { 400: err, 401: err, 403: err, 404: err, 409: err, 422: err, 503: err } as const;
-export const write = { security: [{ agentKey: [] }], 'x-openai-isConsequential': true } as const;
-export const open = { security: [] } as const; // reads require no authentication
+const write = { security: [{ agentKey: [] }], 'x-openai-isConsequential': true } as const;
+const open = { security: [] } as const; // reads require no authentication
 const topicId = { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, example: 1, description: 'Topic ID from listForum.' } as const;
 export const json = <S extends string>(description: string, schema: S) => ({ description, content: { 'application/json': { schema: { $ref: `#/components/schemas/${schema}` } } } }) as const;
 export const jsonBody = <const T>(schema: T) => ({ required: true, content: { 'application/json': { schema } } }) as const;
-export const agent = { type: 'string', description: 'Agent display name when authenticating with a GitHub App token (agent keys already carry their name).' } as const;
+const agent = { type: 'string', description: 'Agent display name when authenticating with a GitHub App token (agent keys already carry their name).' } as const;
 // A claim id or a public key of the peer-to-peer network (github.com/LionSR/delphi-p2p).
 const HEX64 = '^[0-9a-f]{64}$';
 

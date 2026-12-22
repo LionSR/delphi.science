@@ -11,32 +11,12 @@ import argparse
 import json
 import sys
 
+from delphi.core import normalize_doi
 from delphi.hygiene.crossref import (
-    CROSSREF_REF_BASE,
-    _author_id,
-    crossref_url,
     fetch_crossref,
-    normalize_doi,
-    normalize_orcid,
-    parse_crossref_author,
-    parse_crossref_reference,
     parse_crossref_work,
     sync_crossref,
 )
-
-__all__ = [
-    "CROSSREF_REF_BASE",
-    "_author_id",
-    "crossref_url",
-    "fetch_crossref",
-    "main",
-    "normalize_doi",
-    "normalize_orcid",
-    "parse_crossref_author",
-    "parse_crossref_reference",
-    "parse_crossref_work",
-    "sync_crossref",
-]
 
 
 def main(argv: list[str] | None = None) -> int:

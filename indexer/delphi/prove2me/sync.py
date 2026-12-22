@@ -1,13 +1,12 @@
-#!/usr/bin/env python3
-"""Prove2me (https://prove2.me) Lean 4 formal-verification sync adapter & CLI for Delphi.
+"""Prove2me (https://prove2.me) Lean 4 formal-verification sync, run by `indexer/citations.py sync-prove2me`.
 
 Core modules live in `delphi.prove2me`:
-  - `prove2me_sync.urls`     — canonical URL/slug helpers, constants, regexes, formalization-list dedupe
-  - `prove2me_sync.parse`    — Next.js RSC/HTML catalog & detail-page parsers, title/author normalization
-  - `prove2me_sync.client`   — authenticated REST `Prove2meClient` and cached public HTML fetchers
-  - `prove2me_sync.matching` — record index, candidate discovery, strict verification, rotating backfill batching
-  - `prove2me_sync.reports`  — structured formal-verification reproduction report builders
-  - `prove2me_sync.persist`  — bulk Postgres persistence, record-linked lookup, and stale mission pruning
+  - `delphi.prove2me.urls`     — canonical URL/slug helpers, constants, regexes, formalization-list dedupe
+  - `delphi.prove2me.parse`    — Next.js RSC/HTML catalog & detail-page parsers, title/author normalization
+  - `delphi.prove2me.client`   — authenticated REST `Prove2meClient` and cached public HTML fetchers
+  - `delphi.prove2me.matching` — record index, candidate discovery, strict verification, rotating backfill batching
+  - `delphi.prove2me.reports`  — structured formal-verification reproduction report builders
+  - `delphi.prove2me.persist`  — bulk Postgres persistence, record-linked lookup, and stale mission pruning
 """
 
 from __future__ import annotations
@@ -19,45 +18,29 @@ import re
 import urllib.error
 from typing import Any
 
-import citation_common as CC
-import store
+import delphi.db.citations as citation_db
+import delphi.citations.external.arxiv_promote as arxiv_promote
+import delphi.db.store as store
+from delphi.citations.resolver import load_resolver
 
 from delphi.prove2me.client import (
     Prove2meClient,
-    _cached_fetch_json,
-    _mission_detail_cache_path,
-    fetch_html,
     fetch_mission_detail_cached,
     fetch_public_catalog,
     fetch_theorem_detail_cached,
     is_catalog_incomplete,
 )
 from delphi.prove2me.matching import (
-    _eligible_for_mission_type,
-    _record_arxiv_ids,
-    _record_doi,
-    _record_hexagon_ids,
     build_record_index,
-    extract_target_ids,
     find_candidates,
-    resolve_mission_toolchain,
     select_backfill_batch,
     verify_match,
 )
 from delphi.prove2me.parse import (
-    _extract_identifiers,
-    author_surnames,
-    decode_next_f,
-    extract_rsc_text_chunks,
     norm_title,
-    parse_catalog_page,
-    parse_mission_detail,
-    parse_theorem_detail,
-    strip_mission_qualifier,
     title_tokens,
 )
 from delphi.prove2me.persist import (
-    _patch_record_formalization,
     _persist_reports,
     _prune_stale_prove2me_missions,
     _record_linked_prove2me_missions,
@@ -68,43 +51,9 @@ from delphi.prove2me.reports import (
     theorem_detail_to_reproduction_report,
 )
 from delphi.prove2me.urls import (
-    API_BASE,
-    ARXIV_RE,
-    CACHE_DIR,
-    DOI_RE,
-    GITHUB_REPO_RE,
-    GOAL_TITLE_RE,
-    GREEK_MAP,
-    HERE,
-    HEXAGON_RE,
-    HTML_TITLE_RE,
-    MISSION_HREF_RE,
-    MISSION_STATUS_RE,
-    MISSION_URL_RE,
-    NEXT_F_RE,
-    OPENAI_MATH_RE,
-    PAGER_RE,
     PAPER_SOURCES,
     PROBLEM_SOURCES,
-    PROVE2ME_PAPER_ARXIV,
-    REF_HEADING_RE,
-    RETRYABLE_STATUSES,
-    ROOT,
-    RSC_TEXT_CHUNK_RE,
-    SITE_BASE,
-    STOPWORDS,
-    THEOREM_STATUS_RE,
-    USER_AGENT,
-    _clean,
-    _mission_url,
-    _theorem_url,
     canonical_prove2me_url,
-    decode_mission_slug,
-    encode_mission_slug,
-    merge_formalizations_list,
-    mission_id_from_url,
-    prove2me_path_key,
-    stale_prove2me_keys,
 )
 
 
@@ -256,8 +205,6 @@ def collect_public_backfill_reports(
     against live arXiv metadata via `verify_match`, promotes verified papers via `promote_arxiv_targets`,
     and returns their formal verification reports.
     """
-    import external_citations as EXT
-
     unmatched: list[dict[str, Any]] = []
     for m in missions:
         if m.get("missionType") != "ResearchPaper":
@@ -317,7 +264,7 @@ def collect_public_backfill_reports(
         f"across {len(mission_candidates)} missions...",
         flush=True,
     )
-    fetched_arxiv = EXT.fetch_arxiv_metadata_batch(all_candidate_aids)
+    fetched_arxiv = arxiv_promote.fetch_arxiv_metadata_batch(all_candidate_aids)
 
     verified_pairs: list[tuple[dict[str, Any], dict[str, Any], str]] = []
     for m, det, cand_aids in mission_candidates:
@@ -356,7 +303,7 @@ def collect_public_backfill_reports(
         return [], 0
 
     verified_aids = list(dict.fromkeys(aid for _, _, aid in verified_pairs))
-    promoted_items = EXT.promote_arxiv_targets(
+    promoted_items = arxiv_promote.promote_arxiv_targets(
         conn,
         verified_aids,
         added_by="harvest:prove2me-target",
@@ -395,9 +342,6 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
         print("sync-prove2me: PROVE2ME_API_KEY not set; skipping.")
         return set(), False
 
-    import citations as C
-    import external_citations as EXT
-
     client = Prove2meClient(api_key)
     limit = int(getattr(args, "limit", 200) or 200)
     with_history = bool(getattr(args, "with_history", False))
@@ -410,7 +354,7 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
         envs = {}
     missions = client.list_public_missions(limit=limit)
     truncated = client.last_list_truncated
-    resolver = C.load_resolver()
+    resolver = load_resolver()
     c = store.conn()
 
     linked_backrefs = _record_linked_prove2me_missions(c)
@@ -471,12 +415,12 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
             if rp["target_id"].startswith("arxiv/") and rp["target_id"] not in resolver.by_id
         ))
         if missing_aids:
-            promoted = EXT.promote_arxiv_targets(
+            promoted = arxiv_promote.promote_arxiv_targets(
                 c, missing_aids, added_by="harvest:prove2me-target", dry_run=dry_run,
             )
             indexed_targets = len(promoted)
             if not dry_run and promoted:
-                resolver = C.load_resolver()
+                resolver = load_resolver()
 
     valid_reports = [rep for rep in all_reports if rep["target_id"] in resolver.by_id]
     skipped_unindexed = len(all_reports) - len(valid_reports)
@@ -488,7 +432,7 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
             print(f"  [dry-run] Prove2me -> {rep['target_id']} ({rep['outcome']}, verified={rep['verified']}): {rep['coverage']}")
     else:
         with c.cursor() as cur:
-            CC.upsert_reproductions(valid_reports, cursor=cur)
+            citation_db.upsert_reproductions(valid_reports, cursor=cur)
             formal_pairs = [
                 (rep["target_id"], rep["artifact_url"], bool(rep["mark_verified"]))
                 for rep in valid_reports
@@ -623,20 +567,3 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Sync Prove2Me Lean 4 formal verifications onto Delphi records.")
-    ap.add_argument("--mode", choices=("auto", "public", "api"), default="auto")
-    ap.add_argument("--types", default="ResearchPaper,OpenProblem")
-    ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--limit-pages", type=int, default=0)
-    ap.add_argument("--limit", type=int, default=200)
-    ap.add_argument("--with-history", action="store_true")
-    ap.add_argument("--index-targets", action="store_true")
-    ap.add_argument("--backfill-limit", type=int, default=0)
-    ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--dry-run", action="store_true")
-    return cmd_sync_prove2me(ap.parse_args(argv))
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -13,10 +13,10 @@ import { parseTimeSpan } from './query.ts';
 import taxonomy from './taxonomy.json' with { type: 'json' };
 
 export {
-	authorDirectoryJsonLd, authorProfileJsonLd, breadcrumbJsonLd, cleanSnippet, collectionPageJsonLd, connectJsonLd,
-	extractArxivId, forumIndexJsonLd, forumTopicJsonLd, missionsJsonLd, organizationProfileJsonLd,
+	authorDirectoryJsonLd, authorProfileJsonLd, breadcrumbJsonLd, cleanSnippet, connectJsonLd,
+	forumIndexJsonLd, forumTopicJsonLd, missionsJsonLd, organizationProfileJsonLd,
 	recordBreadcrumbsJsonLd, recordJsonLd, userProfileJsonLd,
-	type ForumTopicDetail, type RecordJsonLdExtra,
+	type ForumTopicDetail,
 } from './json-ld.ts';
 
 type PrefixInfo = { name: string; home?: string; retired?: string };

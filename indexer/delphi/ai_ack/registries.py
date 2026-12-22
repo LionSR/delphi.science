@@ -9,7 +9,7 @@ import urllib.parse
 from collections import Counter
 from typing import Any
 
-import delphi.common as CC
+import delphi.core as CC
 import delphi.sources as S
 from delphi.manifests.formalization import parse_formalization_yaml_meta
 

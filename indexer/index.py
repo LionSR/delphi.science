@@ -28,132 +28,49 @@ import argparse
 import datetime as dt
 import itertools
 import json
-import subprocess  # noqa: F401 — kept for test monkeypatching via index.subprocess.run
 import sys
-import urllib.request  # noqa: F401 — kept for test monkeypatching via index.urllib.request.urlopen
 from typing import Any, Iterable
 
-import delphi.index.deepseek as _deepseek
-import schema  # noqa: F401
-import sources as S
-import store
-import taxonomy as TX
-from store import Conflict, Ref  # noqa: F401
+import delphi.core as CC
+import delphi.index.deepseek as deepseek
+import delphi.sources as S
+import delphi.db.store as store
+import delphi.core.taxonomy as TX
 
+from delphi.core.constants import HERE
 from delphi.index.build import (
-    PASSTHROUGH,
-    PREFIXES,
-    X_FIELDS,
-    app_entry,
     app_repos,
     build,
-    build_listing,
-    dumps,
-    items,
     listed_as,
-    load_entries,
-    repo_key,
-    served_link,
-    to_item,
 )
 from delphi.index.common import (
-    APP_INDEX,
     BATCH,
-    CATEGORIES,
-    DIST,
-    DISPUTING,
-    HERE,
     MAX_ADDS_PER_DAY,
-    RECEPTION_CHARS,
-    ROOT,
-    SITE,
-    STANCE_FILE,
     STANCES,
-    UPVOTING,
     _drop_empty,
     load,
     pick,
-    read_entry,
     rid,
-    save,
     saved,
 )
-from delphi.index.consolidate import (
-    PAPER_CONSOLIDATION_PRIORITY,
-    PROBLEM_LINKS,
-    REVIEWED_DUPLICATES,
-    REVIEWED_RELATED,
-    _CONSOLIDATE_SKIP_MONOREPOS,
-    _DISCLOSURE_RANK,
-    _GH_REPO_RE,
-    _OWNER_REPO_TITLE_RE,
-    _effective_disclosure,
-    _gh_repo_slug,
-    _item_author_tokens,
-    _merge_ai_disclosure_and_ack,
-    _norm_repo_title,
-    consolidate_papers,
-    consolidate_repos,
-    crosslink,
-    merge_palomar_into_github,
-    merge_paper_duplicates,
-    one_per_problem,
-    plan_paper_consolidation,
-    plan_repo_consolidation,
-    statement_identity,
-)
 from delphi.index.deepseek import (
-    DEEPSEEK,
-    DISABLED,
-    GENERATION_BUDGET,
-    INPUT_USD_PER_MILLION,
     LABELER_ERRORS,
-    MAX_OUTPUT_TOKENS,
-    MAX_REQUEST_BYTES,
     MODEL,
-    OUTPUT_USD_PER_MILLION,
     GenerationBudget,
     _arg_type,
-    _check_label,
-    _check_reception,
-    _check_stance,
-    _text,
     ask,
     canned_replies,
-    chat,
-    deepseek_key,
     generation_settings,
     parse_usd,
     validate_labeler,
 )
 from delphi.index.discuss import (
-    DESCRIBED,
-    DISCUSSED,
-    KEPT,
-    LOGIN,
-    basis,
     discuss,
-    disputed,
-    draft_reception,
-    list_receptions,
     propose_stances,
-    published_reception,
     reception,
-    reception_state,
     recheck,
     recheck_all,
-    reread,
-    unlabelled,
-    upvoting,
-    with_stance,
 )
-
-
-def github_token() -> str | None:
-    """GITHUB_TOKEN, GH_TOKEN, or `gh auth token`, for GitHub's API rate limit."""
-    import citation_common as CC
-    return CC.github_token()
-
 
 # ---- add ----
 
@@ -393,7 +310,6 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    global GENERATION_BUDGET
     ap = parser()
     args = ap.parse_args(list(argv) if argv is not None else None)
     uses_generation = args.cmd == "label" or (args.cmd == "discuss" and args.propose_stances) or (args.cmd == "reception" and args.draft)
@@ -403,10 +319,9 @@ def main(argv: Iterable[str] | None = None) -> int:
         except ValueError as err:
             print(err, file=sys.stderr)
             return 2
-        GENERATION_BUDGET = GenerationBudget(enabled or args.allow_paid_deepseek,
-                                             limit if args.max_cost_usd is None else args.max_cost_usd)
-        _deepseek.GENERATION_BUDGET = GENERATION_BUDGET
-    S.TOKEN = github_token()
+        deepseek.GENERATION_BUDGET = GenerationBudget(enabled or args.allow_paid_deepseek,
+                                                      limit if args.max_cost_usd is None else args.max_cost_usd)
+    S.TOKEN = CC.github_token()
     try:
         if args.cmd == "add":
             return add(args.url, args.by, args.dry_run)
@@ -430,11 +345,10 @@ def main(argv: Iterable[str] | None = None) -> int:
             return reception(args.record, args.draft, args.text, args.reviewed_by, args.links, args.labeler, args.dry_run)
         return build()
     finally:
-        if uses_generation and GENERATION_BUDGET.calls:
-            print(f"DeepSeek run budget: ${GENERATION_BUDGET.used} of ${GENERATION_BUDGET.limit} "
-                  f"used/reserved across {len(GENERATION_BUDGET.calls)} requests (unknown usage retains reservation)", file=sys.stderr)
+        if uses_generation and deepseek.GENERATION_BUDGET.calls:
+            print(f"DeepSeek run budget: ${deepseek.GENERATION_BUDGET.used} of ${deepseek.GENERATION_BUDGET.limit} "
+                  f"used/reserved across {len(deepseek.GENERATION_BUDGET.calls)} requests (unknown usage retains reservation)", file=sys.stderr)
 
 
 if __name__ == "__main__":
-    sys.modules.setdefault("index", sys.modules[__name__])
     sys.exit(main())

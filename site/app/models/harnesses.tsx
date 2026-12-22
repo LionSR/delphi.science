@@ -4,7 +4,7 @@ import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import { modelInfo } from '#lib/records/ai-models-catalog.ts';
 import { count, n } from '../activity/format.ts';
 import { UsageBars } from './usage-bars.tsx';
-import { monthLabel, yearEnding } from '../activity/months.ts';
+import { yearEnding } from '../activity/months.ts';
 import { rowProvider } from './model-labels.ts';
 import { exactLink } from './version-table.tsx';
 import styles from './version-table.module.css';

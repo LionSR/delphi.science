@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
-import delphi.common as CC
+import delphi.core as CC
 from delphi.works.matching import _ascii_lower, norm_title
 
 _NAME_PARTICLES = frozenset({
@@ -36,7 +36,6 @@ _ALIAS_RULE_PRIORITY: dict[str, int] = {
     "middle_topic_match": 7,
 }
 
-_UnionFind = CC.UnionFind
 
 _AddLink = Callable[[int, int, str, str], None]
 
@@ -401,7 +400,7 @@ def _merge_alias_components(
     by_id: dict[int, dict[str, Any]],
     candidate_links: list[tuple[int, int, str, str]],
 ) -> tuple[dict[int, set[int]], dict[int, list[str]]]:
-    uf = _UnionFind(by_id.keys())
+    uf = CC.UnionFind(by_id.keys())
     ordered = sorted(candidate_links, key=lambda x: (_ALIAS_RULE_PRIORITY.get(x[2], 99), x[0], x[1]))
     comp_members: dict[int, set[int]] = {aid: {aid} for aid in by_id}
     comp_rules: dict[int, list[str]] = defaultdict(list)

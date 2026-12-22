@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from typing import Any, Iterable
 
-import delphi.common as CC
+import delphi.core as CC
 from delphi.works.matching import (
     _SLUG_STOP,
     _ascii_lower,
@@ -20,8 +20,6 @@ from delphi.works.matching import (
     person_author_match,
     record_gh_slug_and_owner,
 )
-
-PAPER_SOURCES = CC.ALL_PAPER_SOURCES
 
 SAME_SOURCE_DUP_SOURCES = frozenset({
     "hexagon", "openai-math", "palomar", "app", "anthropic-science", "cogentic",
@@ -245,7 +243,7 @@ def _edges_declared_palomar_formalizations(by_id: dict[str, dict[str, Any]], add
     pal_backrefs: dict[str, set[str]] = defaultdict(set)
     paper_to_pals: list[tuple[str, str]] = []
     for rid, rec in by_id.items():
-        if rec["source"] not in PAPER_SOURCES:
+        if rec["source"] not in CC.ALL_PAPER_SOURCES:
             continue
         forms = rec.get("formalizations") or []
         if not isinstance(forms, list):
@@ -397,7 +395,7 @@ def _edges_companion_repos(
     """Rule 5: Companion GitHub/Lean repo <-> paper via named prefix, formalizes edge, or unique author slug."""
     papers_by_token: dict[str, set[str]] = defaultdict(set)
     for rid, rec in by_id.items():
-        if rec["source"] in PAPER_SOURCES:
+        if rec["source"] in CC.ALL_PAPER_SOURCES:
             for tok in set(rec["nt"].split()):
                 if len(tok) >= 3:
                     papers_by_token[tok].add(rid)
@@ -411,7 +409,7 @@ def _edges_companion_repos(
         cited_papers: dict[str, set[str]] = defaultdict(set)
         for c in cits_by_citing.get(gid, ()):
             tid = str(c["cited_id"])
-            if by_id[tid]["source"] in PAPER_SOURCES:
+            if by_id[tid]["source"] in CC.ALL_PAPER_SOURCES:
                 cited_papers[tid].add(str(c.get("relation") or "cites"))
 
         _match_companion_named_prefix(gid, g, by_id, cited_papers, add_edge)

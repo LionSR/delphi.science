@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from pathlib import Path
 from typing import Any
 
-import delphi.common as CC
-from delphi.core.constants import HERE, ROOT
+import delphi.core as CC
+from delphi.core.constants import ROOT
 
 MISSION_URL_RE = re.compile(r"^https?://(?:www\.)?prove2\.me/missions/([^/?#]+)", re.IGNORECASE)
 RETRYABLE_STATUSES = {429, 500, 502, 503, 504}

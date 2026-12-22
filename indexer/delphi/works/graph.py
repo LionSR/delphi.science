@@ -5,9 +5,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any, Iterable
 
-import delphi.common as CC
+import delphi.core as CC
 from delphi.works.edges import (
-    PAPER_SOURCES,
     _detect_umbrellas_and_citations,
     _edges_companion_repos,
     _edges_declared_links,
@@ -44,8 +43,6 @@ _RULE_ORDER: dict[str, int] = {
     "companion_repo_title": 5,
 }
 
-_UnionFind = CC.UnionFind
-
 
 def _relation_for_member(rec: dict[str, Any], is_primary: bool) -> str:
     if is_primary:
@@ -74,7 +71,7 @@ def _assemble_work_groups(
     raw_edges: list[LinkEvidence],
 ) -> tuple[list[WorkGroup], list[LinkEvidence]]:
     """Merges candidate edges under the different-title paper guardrail and builds WorkGroups."""
-    uf = _UnionFind(by_id.keys())
+    uf = CC.UnionFind(by_id.keys())
     accepted: list[LinkEvidence] = []
     seen_pairs: set[tuple[str, str]] = set()
     ordered_edges = sorted(raw_edges, key=lambda e: (_RULE_ORDER.get(e.rule, 99), e.a, e.b))
@@ -87,8 +84,8 @@ def _assemble_work_groups(
         ra, rb = uf.find(ev.a), uf.find(ev.b)
         if ra == rb:
             continue
-        papers_a = [m for m in comp_members[ra] if by_id[m]["source"] in PAPER_SOURCES]
-        papers_b = [m for m in comp_members[rb] if by_id[m]["source"] in PAPER_SOURCES]
+        papers_a = [m for m in comp_members[ra] if by_id[m]["source"] in CC.ALL_PAPER_SOURCES]
+        papers_b = [m for m in comp_members[rb] if by_id[m]["source"] in CC.ALL_PAPER_SOURCES]
         if papers_a and papers_b:
             if not ({by_id[m]["nt"] for m in papers_a} & {by_id[m]["nt"] for m in papers_b}):
                 continue

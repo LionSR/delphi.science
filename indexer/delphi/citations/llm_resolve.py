@@ -11,9 +11,9 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import delphi.common as CC
+import delphi.db.citations as citation_db
 import delphi.db.store as store
-from delphi.common import HERE, OAI_FAMILY_RE, OWNER_REPO_RE, YEAR_RE, norm_title
+from delphi.core import HERE, OAI_FAMILY_RE, OWNER_REPO_RE, YEAR_RE, norm_title
 
 from .resolver import load_resolver
 from .storage import build_citation_row
@@ -166,9 +166,6 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
     cap = limit if args.max_cost_usd is None else DS.parse_usd(str(args.max_cost_usd), "max-cost-usd must be a finite nonnegative number")
     budget = DS.GenerationBudget(enabled or args.allow_paid_deepseek, cap)
     DS.GENERATION_BUDGET = budget
-    idx_fac = sys.modules.get("index")
-    if idx_fac is not None:
-        idx_fac.GENERATION_BUDGET = budget
     system = RESOLVE_PROMPT.read_text()
 
     matched_updates = []
@@ -181,7 +178,7 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
         for i in range(0, len(items), args.batch_size):
             batch = items[i : i + args.batch_size]
             user = "BEGIN_REFS\n" + json.dumps(batch, ensure_ascii=False) + "\nEND_REFS"
-            reply = json.loads(CC.facade_attr("index", "chat", DS.chat)(system, user))
+            reply = json.loads(DS.chat(system, user))
             for entry in reply.get("results") or []:
                 key = entry.get("key")
                 if key not in meta_by_key:
@@ -264,6 +261,6 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
                 [Jsonb(rejected_updates)],
             )
         if cit_rows:
-            CC.upsert_citations(cit_rows, mode="ignore", cursor=cur)
+            citation_db.upsert_citations(cit_rows, mode="ignore", cursor=cur)
     print(f"Stored {len(matched_updates)} LLM-resolved references and {len(cit_rows)} citation edges.")
     return 0

@@ -2,7 +2,7 @@
 import type { Db } from '#lib/db.ts';
 import { discrepancyEntries, isFormalDisproof, verificationOf } from './missions.ts';
 
-export type CitationBucket = 'scholarly' | 'software' | 'reproduction';
+type CitationBucket = 'scholarly' | 'software' | 'reproduction';
 export type CitationSort = 'important' | 'newest';
 
 export type IncomingCitation = {
@@ -47,7 +47,7 @@ export type ExternalCitations = {
 	synced_at?: string;
 };
 
-export type CitationProposalSummary = {
+type CitationProposalSummary = {
 	id: number;
 	citing_id: string;
 	citing_title: string | null;
@@ -109,7 +109,7 @@ export const AI_RESEARCH_SOURCE_LIST = [
 	'yang-mills-group', 'anthropic-science', 'lean', 'github',
 ] as const;
 
-export const AI_RESEARCH_SOURCES = new Set<string>(AI_RESEARCH_SOURCE_LIST);
+const AI_RESEARCH_SOURCES = new Set<string>(AI_RESEARCH_SOURCE_LIST);
 
 /** SQL: the record declares AI use or names a model provider. */
 export const declaresAi = (r: string) => `(${r}.ai_disclosure = 'declared' OR cardinality(${r}.ai_providers) > 0)`;
@@ -197,7 +197,7 @@ export async function recordCitationFields(db: Db, id: string) {
 }
 
 /** Classifies a citation edge into scholarly literature, software/Lean dependency, or reproduction report. */
-export function citationBucket(source: string, relation: string): CitationBucket {
+function citationBucket(source: string, relation: string): CitationBucket {
 	if (relation === 'reproduces') return 'reproduction';
 	if (source === 'github' || source === 'lean' || relation === 'uses' || relation === 'adapts') return 'software';
 	return 'scholarly';

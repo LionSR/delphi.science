@@ -157,6 +157,16 @@ export type RecentAcknowledgementRow = ExplicitNoneRow & {
 
 export type ProviderBucket = { total: number; byProvider: Record<string, number> };
 
+/** What both acknowledgement lists say of a work. */
+const listedWork = (r: ExplicitNoneRow) => ({
+	id: r.id,
+	title: r.title,
+	source: r.source,
+	published: toIsoDay(r.published),
+	subject: r.subject || r.division || '',
+	authors: Array.isArray(r.authors) ? r.authors.slice(0, 4).map(String) : [],
+});
+
 export function toIsoDay(v: string | Date | null | undefined): string {
 	if (!v) return '';
 	if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -403,12 +413,7 @@ export function buildDisclosureSummary(
 		explicitNone,
 		noneFound,
 		recentExplicitNone: explicitNoneRows.map((r) => ({
-			id: r.id,
-			title: r.title,
-			source: r.source,
-			published: toIsoDay(r.published),
-			subject: r.subject || r.division || '',
-			authors: Array.isArray(r.authors) ? r.authors.slice(0, 4).map(String) : [],
+			...listedWork(r),
 			ack: r.ack,
 		})),
 	};
@@ -418,12 +423,7 @@ export function shapeRecentAcknowledgements(
 	rows: readonly RecentAcknowledgementRow[],
 ): ModelAnalytics['recentAcknowledgements'] {
 	return rows.map((r) => ({
-		id: r.id,
-		title: r.title,
-		source: r.source,
-		published: toIsoDay(r.published),
-		subject: r.subject || r.division || '',
-		authors: Array.isArray(r.authors) ? r.authors.slice(0, 4).map(String) : [],
+		...listedWork(r),
 		providers: sortProviders(r.ai_providers ?? []),
 		modelIds: Array.isArray(r.ai_model_ids) ? r.ai_model_ids.map(String) : [],
 		models: cleanAiModels(Array.isArray(r.ai_models) ? r.ai_models.map(String) : []),

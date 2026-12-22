@@ -6,7 +6,7 @@ import { NAME, idPath, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
 import { compact, COMPACT_SERVED, parse, ProblemCompiler, PROBLEM_FILTER, PROBLEMS, SEARCH_PAGE, type search } from './query.ts';
 
-export type ProblemSectionDef = {
+type ProblemSectionDef = {
 	id: string;
 	title: string;
 	query: string;
@@ -14,7 +14,7 @@ export type ProblemSectionDef = {
 	description: string;
 };
 
-export const PROBLEM_SECTIONS: readonly ProblemSectionDef[] = [
+const PROBLEM_SECTIONS: readonly ProblemSectionDef[] = [
 	{
 		id: 'open',
 		title: 'Recent open problems',
@@ -46,8 +46,8 @@ export const PROBLEM_SECTIONS: readonly ProblemSectionDef[] = [
 ];
 
 type Records = Awaited<ReturnType<typeof search>>['results'];
-export type ProblemCatalogCount = { source: string; total: number; open: number; solved: number };
-export type ProblemSection = ProblemSectionDef & { records: Records; total: number };
+type ProblemCatalogCount = { source: string; total: number; open: number; solved: number };
+type ProblemSection = ProblemSectionDef & { records: Records; total: number };
 export type ProblemsHubData = {
 	counts: { total: number; open: number; solved: number; formalized: number };
 	catalogs: ProblemCatalogCount[];

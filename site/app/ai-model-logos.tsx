@@ -9,8 +9,6 @@ import {
 } from '#lib/records/ai-models-catalog.ts';
 import { NoAiMark, ProviderLogo } from './provider-logos.tsx';
 
-export { ProviderLogo };
-
 const ACK_SOURCE_LABELS: Record<string, string> = {
 	arxiv_html: 'arXiv HTML',
 	arxiv_tex: 'arXiv LaTeX source',

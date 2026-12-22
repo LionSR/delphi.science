@@ -13,7 +13,7 @@ const EDITOR = `/${QUERIES_PATH}`;
 
 /** Which view a request for the home page opens. Bare `/` always opens the unified feed;
  * `/?feed=mine` remains directly reachable for the saved-query unread activity log. */
-export function chooseFeed(params: { feed?: string; q?: string; sort?: string; page?: string }, _signedIn?: boolean, _hasQueries?: boolean): FeedView {
+export function chooseFeed(params: { feed?: string; q?: string; sort?: string; page?: string }): FeedView {
 	return params.feed === 'mine' ? 'mine' : 'global';
 }
 
@@ -24,14 +24,6 @@ export const seqParam = (value: string | string[] | undefined): number | undefin
 };
 
 const mineHref = (q: string, more: Record<string, string> = {}) => pageHref('/', { feed: 'mine', q, ...more });
-
-/** My feed, Global feed, and the way to the saved queries. The search travels with the tab. */
-export function FeedTabs({ view, q, sort = '' }: { view: FeedView; q: string; sort?: string }) {
-	return h('nav', { className: 'tabs', 'aria-label': 'Feed' },
-		h('a', { href: mineHref(q), 'aria-current': view === 'mine' ? 'page' : undefined }, 'My feed'),
-		h('a', { href: pageHref('/', { feed: 'global', q, sort }), 'aria-current': view === 'global' ? 'page' : undefined }, 'Global feed'),
-		h('a', { href: EDITOR }, 'Saved queries'));
-}
 
 const atomHref = (q: string) => `/log.atom?q=${encodeURIComponent(q)}`;
 

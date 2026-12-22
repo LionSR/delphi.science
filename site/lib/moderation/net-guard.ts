@@ -5,7 +5,7 @@ import { Agent, request, type RequestOptions } from 'node:https';
 
 export type FailureStatus = 'unsupported' | 'not_found' | 'unavailable' | 'identity_mismatch' | 'unsupported_format';
 export type WireResponse = { status: number; headers: Record<string, string>; body: AsyncIterable<Uint8Array>; close?: () => void };
-export type SocketOptions = Omit<RequestOptions, 'headers'> & { headers: Record<string, string>; lookup: LookupFunction; autoSelectFamily: false };
+type SocketOptions = Omit<RequestOptions, 'headers'> & { headers: Record<string, string>; lookup: LookupFunction; autoSelectFamily: false };
 export type Connector = (options: SocketOptions, signal: AbortSignal) => Promise<WireResponse>;
 export type TransportOptions = {
 	resolve4?: (hostname: string) => Promise<string[]>;
@@ -163,6 +163,17 @@ export function pinnedLookup(hostname: string, address: string): LookupFunction 
 	}) as LookupFunction;
 }
 
+/** The chunks of a response body, each awaited under the abort signal and the deadline. */
+async function* bodyChunks(response: WireResponse, signal: AbortSignal, checkDeadline: () => void): AsyncGenerator<Uint8Array, void> {
+	const iterator = response.body[Symbol.asyncIterator]();
+	while (true) {
+		const chunk = await abortable(iterator.next(), signal);
+		checkDeadline();
+		if (chunk.done) return;
+		yield chunk.value;
+	}
+}
+
 export async function readBody(
 	response: WireResponse,
 	maxBytes: number,
@@ -171,15 +182,11 @@ export async function readBody(
 ): Promise<Uint8Array> {
 	const chunks: Uint8Array[] = [];
 	let length = 0;
-	const iterator = response.body[Symbol.asyncIterator]();
-	while (true) {
-		const chunk = await abortable(iterator.next(), signal);
-		checkDeadline();
-		if (chunk.done) break;
-		if (!(chunk.value instanceof Uint8Array)) fail('unsupported_format', 'The public endpoint returned an unsupported response stream.');
-		length += chunk.value.byteLength;
+	for await (const chunk of bodyChunks(response, signal, checkDeadline)) {
+		if (!(chunk instanceof Uint8Array)) fail('unsupported_format', 'The public endpoint returned an unsupported response stream.');
+		length += chunk.byteLength;
 		if (length > maxBytes) fail('unsupported_format', TOO_LARGE);
-		chunks.push(chunk.value);
+		chunks.push(chunk);
 	}
 	const declared = header(response.headers, 'content-length').trim();
 	if (declared && Number(declared) !== length) fail('unsupported_format', 'The public response was incomplete for its declared content length.');
@@ -195,15 +202,11 @@ export async function readBodyPrefix(
 ): Promise<Uint8Array | null> {
 	const chunks: Uint8Array[] = [];
 	let length = 0;
-	const iterator = response.body[Symbol.asyncIterator]();
-	while (true) {
-		const chunk = await abortable(iterator.next(), signal);
-		checkDeadline();
-		if (chunk.done) break;
-		if (!(chunk.value instanceof Uint8Array)) return null;
-		const take = Math.min(chunk.value.byteLength, maxBytes - length);
+	for await (const chunk of bodyChunks(response, signal, checkDeadline)) {
+		if (!(chunk instanceof Uint8Array)) return null;
+		const take = Math.min(chunk.byteLength, maxBytes - length);
 		if (take > 0) {
-			chunks.push(take === chunk.value.byteLength ? chunk.value : chunk.value.subarray(0, take));
+			chunks.push(take === chunk.byteLength ? chunk : chunk.subarray(0, take));
 			length += take;
 		}
 		if (length >= maxBytes) break;

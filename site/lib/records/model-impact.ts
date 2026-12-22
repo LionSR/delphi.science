@@ -11,7 +11,7 @@ export type ImpactCounts = {
 	// Citations of the most cited works, for the chart.
 	top: number[];
 };
-export type ImpactRow = { id: string; works: number; all: ImpactCounts; independent: ImpactCounts };
+type ImpactRow = { id: string; works: number; all: ImpactCounts; independent: ImpactCounts };
 export type ModelImpact = Record<ImpactLevel, ImpactRow[]>;
 type Work = { id: string; all: number; independent: number };
 export type Credit = { work: Work } & Record<ImpactLevel, string[]>;

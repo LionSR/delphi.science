@@ -281,7 +281,7 @@ export function ReproductionList({
 	);
 }
 
-export function shortLibraryLink(rep: ReproductionReport): ReactNode {
+function shortLibraryLink(rep: ReproductionReport): ReactNode {
 	const exp = experimentalRealizationInfo(rep);
 	if (exp) {
 		if (rep.source_record_id) {

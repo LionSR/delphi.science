@@ -23,11 +23,10 @@ import {
 	TOO_LARGE,
 	withDeadline,
 	withPinnedSocket,
-	type Connector,
 	type TransportOptions,
 } from './net-guard.ts';
 
-export { RetrievalError, type Connector };
+export { RetrievalError };
 
 export type SourceTarget = { canonical: string; requestUrl: string };
 export type SourceResponse = { status: number; headers: Record<string, string>; body: Uint8Array; url: string };

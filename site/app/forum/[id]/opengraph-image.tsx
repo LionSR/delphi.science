@@ -2,7 +2,7 @@ import { ImageResponse } from 'next/og';
 import { db } from '#lib/db.ts';
 import { forumPreview } from '#lib/og-data.ts';
 import { ogOptions } from '#lib/og-options.ts';
-import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
+import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgBrand, OgCard, OgPill } from '#lib/og.tsx';
 import { SECTIONS } from '#lib/posts/sections.ts';
 import { cleanSnippet } from '#lib/records/seo.ts';
 import { date, NAME, truncate } from '#lib/view.ts';
@@ -32,10 +32,7 @@ export default async function ForumTopicOpenGraphImage({ params }: { params: Pro
 						<OgPill label={section} tone="accent" fontSize={20} />
 						<OgPill label={answered ? '✓ Answered' : 'Open discussion'} tone={answered ? 'accent' : 'muted'} fontSize={19} />
 					</div>
-					<div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-						<OgTempleIcon size={36} detailed={false} />
-						<span style={{ fontSize: 24, fontWeight: 700, color: OG_COLORS.ink }}>{NAME}</span>
-					</div>
+					<OgBrand />
 				</div>
 
 				<div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>

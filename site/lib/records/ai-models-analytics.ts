@@ -21,7 +21,6 @@ import {
 } from './ai-models-aggregate.ts';
 
 export {
-	emptyModelAnalytics,
 	type ModelAnalytics,
 	type ModelAnalyticsOptions,
 	type ProviderCount,

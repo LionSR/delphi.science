@@ -9,7 +9,7 @@ import { TIME_SPANS, type TimeSpan } from '#lib/records/query.ts';
 const SPAN_SORTS = new Set(['stars', 'cited', 'mentions', 'responded']);
 
 /** Vote windows for the Top tab: day/week/month rank votes cast in the window; score ranks all votes ever cast. */
-export const TOP_WINDOWS = [
+const TOP_WINDOWS = [
 	{ sort: 'day', label: 'Today' },
 	{ sort: 'week', label: 'This week' },
 	{ sort: 'month', label: 'This month' },

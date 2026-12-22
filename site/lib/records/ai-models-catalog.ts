@@ -43,10 +43,9 @@ export type AiAcknowledgement = {
 	extracted_at?: string;
 };
 
-export const AI_PROVIDERS: readonly AiProviderInfo[] = taxonomy.providers;
+const AI_PROVIDERS: readonly AiProviderInfo[] = taxonomy.providers;
 export const AI_FAMILIES: readonly AiFamilyInfo[] = taxonomy.families;
 export const AI_MODELS: readonly AiModelInfo[] = taxonomy.models as unknown as AiModelInfo[];
-export const AI_PROVIDER_IDS: readonly string[] = AI_PROVIDERS.map((p) => p.id);
 
 const PROVIDER_BY_ID = new Map<string, AiProviderInfo>(AI_PROVIDERS.map((p) => [p.id, p]));
 const PROVIDER_ORDER = new Map<string, number>(AI_PROVIDERS.map((p, idx) => [p.id, idx]));
@@ -185,7 +184,7 @@ export function sortProviders(ids: Iterable<string>): string[] {
 }
 
 /** Normalizes a raw model string (with optional effort notes/parentheticals) into its canonical llm-zoo AiModelInfo. */
-export function matchCatalogModel(raw: string): AiModelInfo | null {
+function matchCatalogModel(raw: string): AiModelInfo | null {
 	const s = raw.trim();
 	if (!s || NON_AI_TOOL_RE.test(s)) return null;
 

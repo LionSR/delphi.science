@@ -4,18 +4,18 @@ import type { ReproductionReport } from './citations.ts';
 export const VERIFICATION_MODES = ['formal', 'numerical', 'experimental'] as const;
 export type VerificationMode = (typeof VERIFICATION_MODES)[number];
 
-export const EXPERIMENTAL_PLATFORMS = [
+const EXPERIMENTAL_PLATFORMS = [
 	'trapped-ion', 'superconducting', 'neutral-atom', 'optical-lattice',
 	'photonic', 'nv-center', 'nmr', 'spin-qubit', 'other',
 ] as const;
-export type ExperimentalPlatform = (typeof EXPERIMENTAL_PLATFORMS)[number];
+type ExperimentalPlatform = (typeof EXPERIMENTAL_PLATFORMS)[number];
 const EXPERIMENTAL_PLATFORM_SET = new Set<string>(EXPERIMENTAL_PLATFORMS);
 
-export const EXPERIMENTAL_SCOPES = ['full', 'subroutine', 'proof-of-principle', 'benchmark'] as const;
-export type ExperimentalScope = (typeof EXPERIMENTAL_SCOPES)[number];
+const EXPERIMENTAL_SCOPES = ['full', 'subroutine', 'proof-of-principle', 'benchmark'] as const;
+type ExperimentalScope = (typeof EXPERIMENTAL_SCOPES)[number];
 const EXPERIMENTAL_SCOPE_SET = new Set<string>(EXPERIMENTAL_SCOPES);
 
-export type ExperimentalScale = { count: number; unit: string };
+type ExperimentalScale = { count: number; unit: string };
 
 export type ReproductionLibrary = {
 	id: string;
@@ -313,13 +313,52 @@ export function shortLibraryLabel(title: string | null | undefined, id: string |
 	return fallback;
 }
 
+export type ScorePair = { maxSeverity?: number; maxConfidence?: number };
+export type OutcomeScorePairs = Partial<Record<ReproductionReport['outcome'], ScorePair>>;
+type SummaryCounts = Record<
+	'total' | 'reproduced' | 'partial' | 'discrepancy' | 'failed' | 'verified' | 'formalDisproved' | 'experimental' | 'unconfirmed' | 'numericalUnconfirmed',
+	number
+>;
+
+/** Puts counts, scores and libraries in the summary's form, which leaves out whatever is zero, unscored or empty. */
+export function reproductionSummary(
+	{ total, reproduced, partial, discrepancy, failed, verified, formalDisproved, experimental, unconfirmed, numericalUnconfirmed }: SummaryCounts,
+	{ numerical, topScore, byOutcome, libraries }: {
+		numerical: Partial<Record<ReproductionReport['outcome'], number>>;
+		topScore: ScorePair;
+		byOutcome: OutcomeScorePairs;
+		libraries: ReproductionLibrary[];
+	},
+): ReproductionSummary {
+	const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
+	for (const [outcome, { maxSeverity, maxConfidence }] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], ScorePair]>) {
+		if (maxSeverity === undefined && maxConfidence === undefined) continue;
+		outcomeScores[outcome] = {
+			...(maxSeverity !== undefined ? { severity: maxSeverity } : {}),
+			...(maxConfidence !== undefined ? { confidence: maxConfidence } : {}),
+		};
+	}
+	return {
+		total, reproduced, partial, discrepancy, failed, verified,
+		...(formalDisproved > 0 ? { formalDisproved } : {}),
+		...(experimental > 0 ? { experimental } : {}),
+		...(unconfirmed > 0 ? { unconfirmed } : {}),
+		...(Object.keys(numerical).length ? { numerical } : {}),
+		...(numericalUnconfirmed > 0 ? { numericalUnconfirmed } : {}),
+		...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
+		...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
+		...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),
+		...(libraries.length ? { libraries } : {}),
+	};
+}
+
 /** Summarizes a record's loaded reproduction/verification reports for badges (shared by /r/[prefix]/[suffix]). */
 export function summarizeReproductions(rows: ReproductionReport[]): ReproductionSummary | undefined {
 	if (!rows.length) return undefined;
 	const libraries: ReproductionLibrary[] = [];
 	const byId = new Map<string, ReproductionLibrary>();
-	const topScore: { maxSeverity?: number; maxConfidence?: number } = {};
-	const byOutcome: Partial<Record<ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }>> = {};
+	const topScore: ScorePair = {};
+	const byOutcome: OutcomeScorePairs = {};
 	let unconfirmed = 0;
 	for (const x of rows) {
 		const formal = formalVerificationInfo(x);
@@ -362,32 +401,16 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 		numerical[x.outcome] = (numerical[x.outcome] ?? 0) + 1;
 		if (x.outcome === 'discrepancy' && reproductionPaperStatus(x) === 'unconfirmed') numericalUnconfirmed += 1;
 	}
-	const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
-	for (const [oc, pair] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], { maxSeverity?: number; maxConfidence?: number }]>) {
-		if (pair.maxSeverity !== undefined || pair.maxConfidence !== undefined) {
-			outcomeScores[oc] = {
-				...(pair.maxSeverity !== undefined ? { severity: pair.maxSeverity } : {}),
-				...(pair.maxConfidence !== undefined ? { confidence: pair.maxConfidence } : {}),
-			};
-		}
-	}
-	return {
+	const count = (outcome: ReproductionReport['outcome']) => rows.filter((x) => x.outcome === outcome).length;
+	return reproductionSummary({
 		total: rows.length,
-		reproduced: rows.filter((x) => x.outcome === 'reproduced').length,
-		partial: rows.filter((x) => x.outcome === 'partial').length,
-		discrepancy: rows.filter((x) => x.outcome === 'discrepancy').length,
-		failed: rows.filter((x) => x.outcome === 'failed').length,
+		reproduced: count('reproduced'),
+		partial: count('partial'),
+		discrepancy: count('discrepancy'),
+		failed: count('failed'),
 		verified: rows.filter((x) => x.verified).length,
-		...(formalDisproved > 0 ? { formalDisproved } : {}),
-		...(experimental > 0 ? { experimental } : {}),
-		...(unconfirmed > 0 ? { unconfirmed } : {}),
-		...(Object.keys(numerical).length ? { numerical } : {}),
-		...(numericalUnconfirmed > 0 ? { numericalUnconfirmed } : {}),
-		...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
-		...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
-		...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),
-		...(libraries.length ? { libraries } : {}),
-	};
+		formalDisproved, experimental, unconfirmed, numericalUnconfirmed,
+	}, { numerical, topScore, byOutcome, libraries });
 }
 
 export type ReproductionBadgePill = { cls: string; text: string; title: string; formal?: boolean; experimental?: boolean };

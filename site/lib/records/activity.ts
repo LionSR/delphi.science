@@ -1,7 +1,7 @@
 // Public figures. Return source-level aggregates only, irrespective of how many records Delphi indexes.
 import type { Db } from '#lib/db.ts';
 
-export type CitationCounts = {
+type CitationCounts = {
 	citations: number;
 	sameGroup: number;
 	external: number;
@@ -63,7 +63,7 @@ export type Submissions = {
 type DailyCount = { source: string; age: number; n: number };
 
 /** Weeks and days run oldest to newest, ending the day before the UTC cutoff. */
-export function activityBySource(rows: DailyCount[], sources: string[] = []) {
+function activityBySource(rows: DailyCount[], sources: string[] = []) {
 	const counts = new Map(sources.map((source) => [source, Array<number>(DAYS).fill(0)]));
 	for (const { source, age, n } of rows) {
 		if (!counts.has(source)) counts.set(source, Array(DAYS).fill(0));

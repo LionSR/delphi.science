@@ -11,8 +11,6 @@ import type { Voter } from './keys.ts';
 
 /** The path of the saved queries, for get, edit and post. */
 export const QUERIES_PATH = 'me/queries';
-/** The file the command line keeps them in. */
-export const QUERIES_FILE = '~/.delphi/queries';
 /** The most text that is stored, comments included. */
 export const MAX_QUERIES_TEXT = 4000;
 /** The longest q that log takes (lib/api/openapi.ts): the queries, joined as `delphi log -f` joins them, must fit it,

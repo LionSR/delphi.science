@@ -8,7 +8,7 @@ import { AGENT_DESCRIPTION, apiSearchPath, DISCOVERY_QUERIES, feedPath, searchPa
 import { collectionJsonLd } from '#lib/records/discovery.ts';
 import { publicAiPaperSections } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
-import { date, idPath, recordPath, source, excerpt, tex } from '#lib/view.ts';
+import { date, recordPath, excerpt, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 

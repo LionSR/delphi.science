@@ -1,5 +1,6 @@
 // Shared visual primitives for next/og OpenGraph image routes (Satori flexbox subset).
 import type { ReactNode } from 'react';
+import { NAME } from '#lib/view.ts';
 
 export const OG_SIZE = { width: 1200, height: 630 };
 export const OG_CONTENT_TYPE = 'image/png';
@@ -19,7 +20,7 @@ export const OG_COLORS = {
 	warnBorder: '#f0c2be',
 } as const;
 
-export const OG_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+const OG_FONT = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
 export type PillTone = 'accent' | 'warn' | 'muted';
 
@@ -45,6 +46,16 @@ export function OgTempleIcon({ size = 56, detailed = true }: { size?: number; de
 			) : null}
 			<path d="M14 110h92" />
 		</svg>
+	);
+}
+
+/** The site's mark and name, at the top right of a page's card. */
+export function OgBrand() {
+	return (
+		<div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+			<OgTempleIcon size={36} detailed={false} />
+			<span style={{ fontSize: 24, fontWeight: 700, color: OG_COLORS.ink }}>{NAME}</span>
+		</div>
 	);
 }
 

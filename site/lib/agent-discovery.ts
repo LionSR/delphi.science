@@ -102,7 +102,7 @@ Use \`sort=newest\` for the latest papers or \`sort=responded\` with \`is:discus
 
 When answering a discovery request, return each paper's title, Delphi record ID, source URL, publication date, and why it matches. Fetch promising records before summarizing them so you can include their linked responses and current verification status.`;
 
-export const organizationJsonLd = (): JsonLd => ({
+const organizationJsonLd = (): JsonLd => ({
 	'@type': 'Organization',
 	'@id': `${SITE}/#organization`,
 	name: NAME,
@@ -117,7 +117,7 @@ export const organizationJsonLd = (): JsonLd => ({
 	},
 });
 
-export const dataCatalogJsonLd = (): JsonLd => ({
+const dataCatalogJsonLd = (): JsonLd => ({
 	'@type': 'DataCatalog',
 	'@id': `${SITE}/#catalog`,
 	name: `${NAME} Open Research Index`,

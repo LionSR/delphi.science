@@ -8,11 +8,11 @@ import { versionIds, versionUsage } from './model-usage.ts';
 export const AI_CITATIONS_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
 
 export type AuthorKind = 'person' | 'organization' | 'software-agent';
-export type WorkAuthor = { key: string; name: string; kind: AuthorKind };
+type WorkAuthor = { key: string; name: string; kind: AuthorKind };
 export type RecordAuthorLink = WorkAuthor & { record_id: string; position: number; has_profile?: boolean };
 
 /** Canonical keys of AI labs, systems, and autonomous math/science collectives treated as AI authors. */
-export const AI_AUTHOR_KEYS = [
+const AI_AUTHOR_KEYS = [
 	'openai', 'open-ai', 'anthropic', 'google', 'google-deepmind', 'deepmind',
 	'xai', 'mistral', 'mistral-ai', 'meta-ai', 'axiommath', 'harmonic',
 	'aristotle', 'claude', 'gemini', 'cogentic', 'yang-mills-group',
@@ -29,7 +29,7 @@ export const authorProvider = (key: string): string => AUTHOR_PROVIDERS[key] ?? 
 const AI_AUTHOR_KEY_LIST = [...AI_AUTHOR_KEYS];
 const AI_AUTHOR_KEY_SET = new Set<string>(AI_AUTHOR_KEYS);
 
-export function isAiAuthor(key: string, kind: AuthorKind): boolean {
+function isAiAuthor(key: string, kind: AuthorKind): boolean {
 	return kind === 'software-agent' || AI_AUTHOR_KEY_SET.has(key);
 }
 
@@ -66,9 +66,9 @@ export type AuthorWork = {
 	monthly: Record<string, number>;
 };
 
-export type Coauthor = { key: string; name: string; works: number };
+type Coauthor = { key: string; name: string; works: number };
 
-export type CitedAuthorSummary = {
+type CitedAuthorSummary = {
 	key: string;
 	name: string;
 	kind: AuthorKind;
@@ -77,7 +77,7 @@ export type CitedAuthorSummary = {
 	works: number;
 };
 
-export type AuthorScopeOption = { value: string; label: string };
+type AuthorScopeOption = { value: string; label: string };
 
 export type AuthorProfile = {
 	key: string;

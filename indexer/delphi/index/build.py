@@ -90,20 +90,33 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
         # Existing catalogue rows are not reinserted by harvest. Backfill on ordinary builds.
         e = S.IqoqiOqp.with_synopsis(e)
     subject = TX.subject_of(e.get("domain"), r.get("subject"))
+    if not subject and e.get("source") == S.PhysicsOpenProblems.name and e.get("domain"):
+        subject = S.PhysicsOpenProblems._area_code(str(e["domain"]))
+    elif not subject and e.get("source") == S.OpenQuantumProblems.name:
+        subject = "quant-ph"
     links = e.get("discussion") or []
     problem = e.get("problem")
-    if problem and any(d.get("stance") == "solves" for d in links):
-        problem = {**problem, "status": "solved"}
+    if problem:
+        problem = dict(problem)
+        if any(d.get("stance") == "solves" for d in links):
+            problem["status"] = "solved"
+        if isinstance(problem.get("statement"), str) and problem["statement"]:
+            problem["statement"] = S.normalize_paragraphs(problem["statement"])
     is_repo = e.get("source") in ("github", "lean") or (e.get("source") == "zenodo" and e.get("domain") == "software")
     is_dataset = e.get("source") == "zenodo" and e.get("domain") == "dataset"
     cat = r.get("category")
     if cat is None or (cat in ("research", "dataset") and is_repo) or (cat in ("research", "library") and is_dataset):
         cat = "library" if is_repo else "dataset" if is_dataset else "research"
+    passthrough = {k: e.get(k) for k in PASSTHROUGH}
+    if isinstance(passthrough.get("title"), str):
+        passthrough["title"] = S.normalize_title(passthrough["title"])
+    if isinstance(passthrough.get("summary"), str) and passthrough["summary"]:
+        passthrough["summary"] = S.trim(S.markdown_text(S.clean(passthrough["summary"])))
     return _drop_empty(
         {
             # Backfills can arrive years after publication. Leave missing publication dates unknown.
             "id": rid(e),
-            **{k: e.get(k) for k in PASSTHROUGH},
+            **passthrough,
             "problem": problem,
             "discussion": [served_link(d) for d in links],
             "disputed": disputed(links) or (problem or {}).get("disputed") or None,

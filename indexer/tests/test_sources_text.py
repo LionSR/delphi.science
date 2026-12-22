@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 import delphi.core.taxonomy as TX
-from delphi.sources import clean, markdown_text, trim
+from delphi.sources import Source, clean, markdown_text, normalize_paragraphs, normalize_title, trim
 from delphi.sources.problems_physics import PhysicsOpenProblems
 
 
@@ -62,6 +62,42 @@ class SourcesTextTests(unittest.TestCase):
         ):
             code = PhysicsOpenProblems._area_code(area)
             self.assertTrue(TX.is_code(code), f"{area!r} did not map to a valid arXiv code: {code!r}")
+
+    def test_source_entry_and_normalize_title_strip_markdown_and_latex_at_ingestion(self) -> None:
+        self.assertEqual(
+            normalize_title("**Winding number forces universal synchronisation**"),
+            "Winding number forces universal synchronisation",
+        )
+        self.assertEqual(
+            normalize_title("** Spaced bold title **"),
+            "Spaced bold title",
+        )
+        self.assertEqual(
+            normalize_title("Calculating the floor of y**(1/m)"),
+            "Calculating the floor of y**(1/m)",
+        )
+        self.assertEqual(
+            normalize_title("\\textbf{A \\textit{b}-Mass Function in Melrose's \\textit{b}-Geometry} (D\\`ebes-Deschamps, R.~Clark)"),
+            "A b-Mass Function in Melrose's b-Geometry (Dèbes-Deschamps, R. Clark)",
+        )
+        self.assertEqual(
+            normalize_title("The Quasi-Riemann Hypothesis: $`\\Re s\\gt 7/8`$"),
+            "The Quasi-Riemann Hypothesis: $\\Re s\\gt 7/8$",
+        )
+
+        class DummySource(Source):
+            name = "dummy"
+
+        rec = DummySource().entry(
+            "1",
+            title="**Bold** `code` and \\emph{italic}",
+            summary="## Summary\n**Recovered question.** Let $`x^2`$ be positive.",
+            problem={"statement": "First **para**.\n\n```math\nF_{jk}=\\tfrac12\n```\n\nSecond *para*."},
+        )
+        self.assertEqual(rec["title"], "Bold code and italic")
+        self.assertEqual(rec["summary"], "Summary Recovered question. Let $x^2$ be positive.")
+        self.assertEqual(rec["problem"]["statement"], "First para.\n\n$$F_{jk}=\\tfrac12$$\n\nSecond para.")
+        self.assertEqual(normalize_paragraphs("A **bold** line.\n\nSecond `code` line."), "A bold line.\n\nSecond code line.")
 
 
 if __name__ == "__main__":

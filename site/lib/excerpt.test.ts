@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { excerpt, publishedWhen } from '#lib/view.ts';
+import { abstractParagraph, excerpt, publishedWhen } from '#lib/view.ts';
 
 const long = 'We regard the result as a major advance and give a readable account of its first part. '.repeat(3);
 
@@ -21,6 +21,18 @@ test('excerpt: citation commands become […], and a cut text ends at a whole wo
 	assert.equal(
 		excerpt('The interval $\\{1,\\ldots,N\\}$ is the smallest positive interval admitting the family. For positive…'),
 		'The interval $\\{1,\\ldots,N\\}$ is the smallest positive interval admitting the family.',
+	);
+});
+
+test('abstractParagraph: preserves complete long paragraphs ending in formulas while cleaning truncated ones', () => {
+	const endingInFormula = `${long}The final bound is $x + y$`;
+	assert.equal(abstractParagraph(endingInFormula), endingInFormula);
+	const endingInDisplay = `${long}This holds for every integer $$\\sum_{k=1}^n k = \\frac{n(n+1)}{2}$$`;
+	assert.equal(abstractParagraph(endingInDisplay), endingInDisplay);
+	assert.equal(abstractParagraph(`${long}It is unbounded as $t\\uparrow…`), `${long}It is unbounded as…`);
+	assert.equal(
+		abstractParagraph('A Costas array is a permutation matrix whose displacement vectors are distinct. Order $32$ is unresolved. The…'),
+		'A Costas array is a permutation matrix whose displacement vectors are distinct. Order $32$ is unresolved.',
 	);
 });
 

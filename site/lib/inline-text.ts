@@ -55,7 +55,10 @@ function findMathEnd(s: string, start: number): number {
 		return -1;
 	}
 	if (s[start] === '$' && s[start + 1] !== '$' && !isEscaped(s, start)) {
-		if (CURRENCY_RE.test(s.slice(start))) return -1;
+		const slice = s.slice(start);
+		const numericMath = /^\$\d[\d.,]*\$(?!\d)/.exec(slice);
+		if (numericMath) return start + numericMath[0].length;
+		if (CURRENCY_RE.test(slice)) return -1;
 		const openHasSpace = /\s/.test(s[start + 1] ?? '');
 		for (let i = start + 1; i < s.length; i++) {
 			if (s[i] === '\n') return -1;

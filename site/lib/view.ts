@@ -105,6 +105,21 @@ export function formatSameAsLabel(sid: string, compact = false): string {
 /** s cut to at most n characters at a word boundary, with an ellipsis if cut. */
 export const truncate = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…');
 
+/** Cleans a full abstract paragraph on a record page: replaces \\cite commands, drops only unclosed trailing math
+ * or 1–2 word stubs on already-truncated (…) text, and never chops a complete sentence or trailing formula. */
+export function abstractParagraph(text: string): string {
+	const t = normalizeInlineSource(text)
+		.replace(/(?<=\p{L})--(?=\p{L})/gu, '–')
+		.replace(/(?:~|\s)*\\(?:cite|citep|citet|ref|eqref)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, ' […]')
+		.trim();
+	const unclosed = unclosedMathStart(t);
+	if (unclosed >= 0) return `${t.slice(0, unclosed).replace(/\s+$/, '')}…`;
+	if (!t.endsWith('…')) return t;
+	const base = t.slice(0, -1).replace(/[\s,;:(]+$/, '');
+	const stub = base.match(/^([\s\S]{60,}[.!?]["'”’)\]]?)\s+\S+(?:\s+\S+)?$/);
+	return stub ? stub[1] : `${base}…`;
+}
+
 /** Quoted source text for a page: citation commands the reader cannot follow become […], and an excerpt cut
  * mid-word or mid-formula ends at the last whole word outside a formula (or at the prior sentence when only a
  * 1–2 word stub remains). */

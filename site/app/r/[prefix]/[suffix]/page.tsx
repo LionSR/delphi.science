@@ -14,7 +14,7 @@ import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, excerpt, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
+import { abstractParagraph, date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
 import { divisionOf, subjectLabel } from '#lib/records/taxonomy.ts';
 import { votes } from '#lib/records/votes.ts';
@@ -153,7 +153,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						<div className="abstract">
 							{!problem && <p className="abstract-label">Abstract</p>}
 							{paragraphs.map((para, idx) => (
-								<p key={idx}>{tex(idx === paragraphs.length - 1 ? excerpt(para) : para)}</p>
+								<p key={idx}>{tex(abstractParagraph(para))}</p>
 							))}
 						</div>
 					);

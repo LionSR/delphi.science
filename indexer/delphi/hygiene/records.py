@@ -89,7 +89,7 @@ def _clean_record_payload(
 
     old_summary = out.get("summary")
     if isinstance(old_summary, str) and old_summary:
-        new_summary = S.trim(S.markdown_text(S.clean(old_summary)))
+        new_summary = S.normalize_summary(old_summary)
         if new_summary != old_summary:
             out["summary"] = new_summary
             changed = True

@@ -3,6 +3,7 @@
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import type { SourceHistory } from '#lib/records/activity.ts';
 import { FILTER_GROUPS, filterOf } from '#lib/records/filters.ts';
+import { collectionName } from '#lib/records/problem-collections.ts';
 import { subjectPath, type SubjectNode } from '#lib/records/subjects.ts';
 import { source } from '#lib/view.ts';
 import { Icon, isIcon } from './glyph.tsx';
@@ -17,6 +18,27 @@ const PRIMARY_SOURCES = new Set([
 	'arxiv', 'hexagon', 'palomar', 'github', 'openai-math', 'aixiv-online',
 ]);
 
+const PROBLEM_SOURCES = new Set([
+	'unsolvedmath', 'physics-commons', 'formal-conjectures', 'open-problem-garden',
+	'open-quantum-problems', 'qiqc', 'physics-open-problems', 'iqoqi-oqp', 'tnlean', 'iamp',
+]);
+
+/** If `q` is a problem or problem-catalog scope (possibly with a cat: term), return its non-cat prefix. */
+function problemScopePrefix(q: string): string {
+	const tokens = q.trim().split(/\s+/).filter(Boolean);
+	if (!tokens.length || tokens.some((t) => /^(?:OR|NOT|ANDNOT|\(|\))$/i.test(t))) return '';
+	const nonCat = tokens.filter((t) => !/^cat:/i.test(t));
+	if (!nonCat.length) return '';
+	const isScoped = nonCat.some((t) => {
+		const low = t.toLowerCase();
+		if (['is:problem', 'is:open', 'is:partial', 'is:solved', 'is:claimed-solved', 'is:checker', 'is:prize'].includes(low)) return true;
+		if (low.startsWith('collection:')) return true;
+		if (low.startsWith('source:') && PROBLEM_SOURCES.has(low.slice(7))) return true;
+		return false;
+	});
+	return isScoped ? nonCat.join(' ') : '';
+}
+
 /** Human-readable label for a single active sidebar filter, or empty string for bare/complex queries. */
 export function activeFilterLabel(q: string, subjects: SubjectNode[]): string {
 	const low = q.trim().toLowerCase();
@@ -25,6 +47,8 @@ export function activeFilterLabel(q: string, subjects: SubjectNode[]): string {
 	if (cat) return subjectPath(subjects, cat[1]).at(-1)?.name ?? cat[1];
 	const src = low.match(/^source:([a-z0-9_-]+)$/);
 	if (src) return source(src[1]).name;
+	const srcCat = low.match(/^source:([a-z0-9_-]+)\s+cat:([a-z0-9._-]+)$/);
+	if (srcCat) return `${source(srcCat[1]).name} · ${subjectPath(subjects, srcCat[2]).at(-1)?.name ?? srcCat[2]}`;
 	const mod = q.trim().match(/^(?:model|ai):(?:"([^"]+)"|(\S+))$/i);
 	if (mod) {
 		const raw = mod[1] ?? mod[2];
@@ -35,6 +59,25 @@ export function activeFilterLabel(q: string, subjects: SubjectNode[]): string {
 	if (filter) return filter.label;
 	if (low === 'is:no-ai-disclosure') return 'No AI declaration found';
 	if (low === 'is:ai-checked') return 'Checked for an AI declaration';
+	const col = low.match(/^(?:is:problem\s+)?collection:([a-z0-9_-]+)$/);
+	if (col) return collectionName(col[1]);
+	const probFormalCat = low.match(/^is:problem\s+is:formalized\s+cat:([a-z0-9._-]+)$/);
+	if (probFormalCat) return `Lean-formalized problems · ${subjectPath(subjects, probFormalCat[1]).at(-1)?.name ?? probFormalCat[1]}`;
+	const probCat = low.match(/^is:problem\s+cat:([a-z0-9._-]+)$/);
+	if (probCat) return `Problems in ${subjectPath(subjects, probCat[1]).at(-1)?.name ?? probCat[1]}`;
+	const probStatus: Record<string, string> = {
+		'is:problem is:open': 'Open problems',
+		'is:problem is:partial': 'Partially solved problems',
+		'is:problem is:solved': 'Solved problems',
+		'is:problem is:formalized': 'Lean-formalized problems',
+		'is:problem is:claimed-solved': 'Claimed solved problems',
+		'is:problem is:disputed': 'Disputed problems',
+		'is:problem is:checker': 'Problems with a checker',
+		'is:problem is:prize': 'Prize problems',
+		'is:problem is:cited': 'Cited problems',
+		'is:problem is:discussed': 'Discussed problems',
+	};
+	if (low in probStatus) return probStatus[low];
 	return '';
 }
 
@@ -81,7 +124,8 @@ export function HomeSidebarContent({
 	savedQueryLines: string[];
 }) {
 	const active = q.trim().toLowerCase();
-	const activeCode = active.startsWith('cat:') ? active.slice(4) : '';
+	const scope = problemScopePrefix(q);
+	const activeCode = active.match(/(?:^|\s)cat:([a-z0-9._-]+)/)?.[1] ?? '';
 	const months = yearEnding(until.slice(0, 7));
 	const primarySources = sources.filter((r) => PRIMARY_SOURCES.has(r.source));
 	const extraSources = sources.filter((r) => !PRIMARY_SOURCES.has(r.source));
@@ -102,7 +146,8 @@ export function HomeSidebarContent({
 			<SubjectTree
 				subjects={subjects}
 				activeCode={activeCode}
-				hrefFor={(key) => `/?q=cat:${key}`}
+				hrefFor={(key) => `/?q=${encodeURIComponent(scope ? `${scope} cat:${key}` : `cat:${key}`)}`}
+				showCodes={Boolean(scope)}
 				leading={
 					<li>
 						<a href="/" aria-current={!active ? 'page' : undefined}>

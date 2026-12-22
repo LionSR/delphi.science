@@ -100,12 +100,22 @@ FROM_NAME = {
     "computer science": "cs.CC", "algebraic geometry": "math.AG", "probability": "math.PR",
     "high-energy-theory": "hep-th", "quantum-information": "quant-ph", "condensed-matter-physics": "cond-mat",
     "condensed-matter physics": "cond-mat", "mechanistic-interpretability": "cs.LG", "scientific-publication": "cs.DL",
-    # Physics Commons fields
-    "high-energy physics": "hep-th", "gravitation": "gr-qc", "nuclear physics": "nucl-th", "cosmology": "astro-ph.CO",
-    "quantum information": "quant-ph", "optics & photonics": "physics.optics", "atomic & molecular": "physics.atom-ph",
-    "statistical physics": "cond-mat.stat-mech", "plasma physics": "physics.plasm-ph", "soft matter": "cond-mat.soft",
-    "materials": "cond-mat.mtrl-sci", "fluid dynamics": "physics.flu-dyn", "nonlinear dynamics": "nlin.CD",
-    "biophysics": "physics.bio-ph", "interdisciplinary": "physics",
+    # Physics Commons fields & task domains
+    "high-energy physics": "hep-th", "high-energy theory": "hep-th", "gravitation": "gr-qc", "general relativity": "gr-qc",
+    "nuclear physics": "nucl-th", "cosmology": "astro-ph.CO", "quantum information": "quant-ph",
+    "quantum computing": "quant-ph", "quantum mechanics": "quant-ph", "quantum simulation": "quant-ph",
+    "optics & photonics": "physics.optics", "optics": "physics.optics", "atomic & molecular": "physics.atom-ph",
+    "statistical physics": "cond-mat.stat-mech", "statistical mechanics": "cond-mat.stat-mech",
+    "plasma physics": "physics.plasm-ph", "soft matter": "cond-mat.soft", "materials": "cond-mat.mtrl-sci",
+    "fluid dynamics": "physics.flu-dyn", "nonlinear dynamics": "nlin.CD", "biophysics": "physics.bio-ph",
+    "interdisciplinary": "physics", "quantum chemistry": "physics.chem-ph", "celestial mechanics": "physics.class-ph",
+    "discrete geometry": "math.MG", "mathematics": "math.GM",
+    "conformal bootstrap": "hep-th", "scattering amplitudes": "hep-th", "euler equations": "physics.flu-dyn",
+    "dilute bose gas": "cond-mat.quant-gas", "spin glasses": "cond-mat.dis-nn", "quantum spin chains": "cond-mat.str-el",
+    "frustrated quantum magnets": "cond-mat.str-el", "frustrated spin models": "cond-mat.stat-mech",
+    "photonic band gaps": "physics.optics", "sphere packing": "math.MG", "sphere packings": "math.MG",
+    "spherical codes": "math.MG", "packing": "math.MG", "random spanning forests": "math.PR",
+    "spectral inequalities": "math.SP", "random schrödinger operators": "math-ph",
     # Open Quantum Problems & TNLean categories
     "mathematical qm & spectral theory": "math-ph", "quantum many-body theory": "quant-ph",
     "mathematical quantum field theory": "math-ph", "entanglement theory": "quant-ph",
@@ -113,6 +123,8 @@ FROM_NAME = {
     "quantum algorithms & complexity": "quant-ph", "computability & undecidability": "cs.LO",
     "open systems & quantum thermodynamics": "quant-ph", "quantum foundations & operational frameworks": "quant-ph",
     "quantum many-body physics": "quant-ph",
+    "black holes & semiclassical gravity": "gr-qc", "quantum gravity & cosmology": "gr-qc",
+    "holography & gravitational complexity": "hep-th", "renormalization group & critical phenomena": "cond-mat.stat-mech",
     # Physics Open Problems areas
     "density functional theory": "cond-mat.str-el", "classical statistical mechanics": "cond-mat.stat-mech",
     "nonequilibrium statistical mechanics": "cond-mat.stat-mech", "disordered statistical mechanics": "cond-mat.dis-nn",
@@ -161,8 +173,14 @@ def subject_of(domain: str | None, agent_subject: str | None = None) -> str:
     d = (domain or "").strip()
     if is_code(d):
         return d
-    if d.lower() in FROM_NAME:
-        return FROM_NAME[d.lower()]
+    low = d.lower()
+    if low in FROM_NAME:
+        return FROM_NAME[low]
+    if "›" in low:
+        head, _, tail = low.partition("›")
+        for part in (tail.strip(), head.strip()):
+            if part in FROM_NAME:
+                return FROM_NAME[part]
     a = (agent_subject or "").strip()
     return a if is_code(a) else ""
 

@@ -249,7 +249,7 @@ def _unwrap_latex_commands(prose: str, depth: int = 0) -> str:
 def _strip_markdown_prose(prose: str) -> str:
     text = _unwrap_latex_commands(prose)
     text = re.sub(r"(^|\n)#{1,6}[ \t]+", r"\1", text)
-    text = re.sub(r"\[([^\]]+)\]\((?:https?://|mailto:|/|#)[^)]+\)", r"\1", text)
+    text = re.sub(r"(?<!\w)\[([^\[\]]+)\]\((?:https?://[^)\s]+|mailto:[^)\s]+|[A-Za-z0-9._/#-]+)\)", r"\1", text)
     # Bold **…** (also handles ** … ** with interior spaces, while skipping infix operators like `a ** b ** c`).
     text = re.sub(
         r"(?<![\w*])\*\*(?!\*)[ \t]*([^*\n]+?)[ \t]*(?<!\*)\*\*(?!\*)",

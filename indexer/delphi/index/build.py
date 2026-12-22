@@ -90,10 +90,15 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
         # Existing catalogue rows are not reinserted by harvest. Backfill on ordinary builds.
         e = S.IqoqiOqp.with_synopsis(e)
     subject = TX.subject_of(e.get("domain"), r.get("subject"))
-    if not subject and e.get("source") == S.PhysicsOpenProblems.name and e.get("domain"):
-        subject = S.PhysicsOpenProblems._area_code(str(e["domain"]))
-    elif not subject and e.get("source") == S.OpenQuantumProblems.name:
-        subject = "quant-ph"
+    if not subject and e.get("problem"):
+        from delphi.hygiene.records import _resolve_problem_subject
+
+        subject = _resolve_problem_subject(
+            str(e.get("source") or ""),
+            str(e.get("domain") or ""),
+            title=str(e.get("title") or ""),
+            tags=[str(t) for t in (e.get("tags") or [])],
+        )
     links = e.get("discussion") or []
     problem = e.get("problem")
     if problem:

@@ -49,6 +49,11 @@ class SourcesTextTests(unittest.TestCase):
             "Mathematical physics", "Fluid dynamics", "Nonlinear dynamics", "Biophysics", "Interdisciplinary",
             "Mathematical QM & spectral theory", "Quantum many-body theory", "Entanglement theory",
             "Computability & undecidability", "quantum many-body physics",
+            "Black holes & semiclassical gravity", "Quantum gravity & cosmology",
+            "Holography & gravitational complexity", "Renormalization group & critical phenomena",
+            "Quantum computing › Photonic resource states", "Mathematical physics › Electron gas",
+            "Condensed matter › Frustrated quantum magnets", "Celestial mechanics › Three-body problem",
+            "Discrete geometry › Sphere packings",
         ):
             code = TX.subject_of(domain)
             self.assertTrue(TX.is_code(code), f"{domain!r} did not map to a valid arXiv code: {code!r}")

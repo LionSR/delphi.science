@@ -11,6 +11,7 @@ import {
 	type OutgoingCitation,
 	type RecordCitationHistory,
 } from '#lib/records/citations.ts';
+import { Icon } from '#app/glyph.tsx';
 import { date, excerpt, recordPath, source, tex } from '#lib/view.ts';
 import { FoldList } from './fold-list.tsx';
 
@@ -35,20 +36,25 @@ function CitationRow({ c, quoted }: { c: Citing; quoted?: Set<string> }) {
 	const stars = incoming ? c.citing_stars : c.stars;
 	const when = incoming ? c.cited_at : c.published;
 	return (
-		<li id={incoming ? citingAnchor(c) : undefined}>
+		<li id={incoming ? citingAnchor(c) : undefined} className="work-row">
+			<div>
 			<a className="work-title" href={href} rel={id ? undefined : 'external'} title={provenance}>{tex(title)}</a>
 			<p className="meta">
 				{by ? <span>{by}</span> : null}
-				<span>{source(sourceKey).name}{when ? `, ${date(when)}` : ''}</span>
-				{c.relation !== 'cites' ? <span>{incoming ? RELATION_TEXT[c.relation] ?? c.relation : c.relation === 'uses' ? 'used here' : c.relation}</span> : null}
-				{citations > 0 ? <span>cited by {citations.toLocaleString('en')}</span>
-					: openAlex > 0 ? <span>{openAlex.toLocaleString('en')} citations on OpenAlex</span> : null}
-				{stars > 0 ? <span title="GitHub stars">★ {stars.toLocaleString('en')}</span> : null}
+				{c.relation !== 'cites' && c.relation !== 'background' ? <span>{incoming ? RELATION_TEXT[c.relation] ?? c.relation : c.relation === 'uses' ? 'used here' : c.relation}</span> : null}
 				{c.same_group ? <span>same group</span> : null}
 				{incoming && !c.eligible ? <span>fork, not counted</span> : null}
 				{c.evidence_url ? <a href={c.evidence_url} rel="external" title={provenance}>evidence</a> : null}
 			</p>
 			{note && !(id && quoted?.has(id)) ? <p className="excerpt">{excerpt(note)}</p> : null}
+			</div>
+			<p className="work-facts">
+				<span>{source(sourceKey).name}</span>
+				{when ? <time dateTime={String(when)}>{date(when)}</time> : null}
+				{citations > 0 ? <span title={`Cited by ${citations.toLocaleString('en')}`}><Icon name="cite" /><span className="sr-only">Cited by </span>{citations.toLocaleString('en')}</span>
+					: openAlex > 0 ? <span title={`${openAlex.toLocaleString('en')} citations on OpenAlex`}><Icon name="cite" /><span className="sr-only">Citations on OpenAlex: </span>{openAlex.toLocaleString('en')}</span> : null}
+				{stars > 0 ? <span title="GitHub stars"><Icon name="star" /><span className="sr-only">GitHub stars: </span>{stars.toLocaleString('en')}</span> : null}
+			</p>
 		</li>
 	);
 }
@@ -66,7 +72,6 @@ const RELATION_TEXT: Record<string, string> = {
 	formalizes: 'formalizes this work',
 	implements: 'implements this work',
 	reproduces: 'reproduces this work',
-	background: 'cites as background',
 };
 
 export function RecordCitationsSection({
@@ -93,7 +98,7 @@ export function RecordCitationsSection({
 			{(citedBy.length > 0 || openAlex) && (
 				<section id="citations" className="record-section" aria-label="Citing works">
 					<div className="section-heading">
-						<h2>Cited by{citedBy.length > 0 && ` ${independentCitedBy.toLocaleString('en')}`}</h2>
+						<h2><Icon name="cite" />Cited by{citedBy.length > 0 && ` ${independentCitedBy.toLocaleString('en')}`}</h2>
 						{citedBy.length > 1 && (
 							<nav className="tabs home-order" aria-label="Order citing works">
 								<a href={`${back}#citations`} aria-current={sort === 'important' ? 'page' : undefined}>Most cited</a>
@@ -112,13 +117,13 @@ export function RecordCitationsSection({
 					)}
 					{papers.length > 0 && (
 						<>
-							{repositories.length > 0 && <h3>Papers</h3>}
+							{repositories.length > 0 && <h3><Icon name="paper" />Papers <span className="n">{papers.length}</span></h3>}
 							<FoldList className="works" items={papers.map(row)} first={8} more={(n) => `Show ${n} more papers`} />
 						</>
 					)}
 					{repositories.length > 0 && (
 						<>
-							{papers.length > 0 && <h3>Software and Lean repositories</h3>}
+							{papers.length > 0 && <h3><Icon name="code" />Software and Lean <span className="n">{repositories.length}</span></h3>}
 							<FoldList className="works" items={repositories.map(row)} first={papers.length > 0 ? 4 : 8} more={(n) => `Show ${n} more repositories`} />
 						</>
 					)}
@@ -126,7 +131,7 @@ export function RecordCitationsSection({
 			)}
 			{(cites.length > 0 || totalExtractedRefs > 0) && (
 				<section id="references" className="record-section" aria-label="References">
-					<h2>References</h2>
+					<h2><Icon name="list" />References</h2>
 					{totalExtractedRefs > 0 && (
 						<p className="count">
 							{totalCites > 0 ? `${totalCites.toLocaleString('en')} of ${Math.max(totalExtractedRefs, totalCites).toLocaleString('en')} references are in this index. ` : 'None of the references are in this index yet. '}

@@ -16,12 +16,12 @@ import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRec
 import { me } from '#lib/accounts/session.ts';
 import { date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
-import { subjectLabel } from '#lib/records/taxonomy.ts';
+import { divisionOf, subjectLabel } from '#lib/records/taxonomy.ts';
 import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
 import { MonthBars } from '#app/activity/month-bars.tsx';
 import { recentMonths } from '#app/activity/months.ts';
-import { Icon } from '#app/glyph.tsx';
+import { Icon, isIcon, type IconName } from '#app/glyph.tsx';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordAiModels } from '#app/ai-model-logos.tsx';
@@ -109,6 +109,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const from = original(r);
 	const tag = source(r.source);
 	const summary = problem?.statement || r.summary;
+	const division = divisionOf(String(r.subject ?? ''));
 	const stars = Number(r.stars ?? 0);
 	// Recent citations, drawn beside the count.
 	const months = recentMonths();
@@ -123,12 +124,12 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		.map((c) => ({ date: c.cited_at ? String(c.cited_at) : null, title: c.title || c.citing_key, anchor: citingAnchor(c) }));
 	const silentVoters = voters.filter((v) => !v.note);
 	const contents = ([
-		['#reproductions', 'Verification', reproductions.length],
-		['#discussed', 'Responses', links.length],
-		['#citations', 'Cited by', citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0)],
-		['#references', 'References', Math.max(citData.totalExtractedRefs, citData.totalCites)],
-		['#comments', 'Comments and reviews', thread.length],
-	] as [string, string, number][]).filter(([, , n]) => n > 0);
+		['#reproductions', 'check', 'Verification', reproductions.length],
+		['#discussed', 'response', 'Responses', links.length],
+		['#citations', 'cite', 'Cited by', citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0)],
+		['#references', 'list', 'References', Math.max(citData.totalExtractedRefs, citData.totalCites)],
+		['#comments', 'pen', 'Comments and reviews', thread.length],
+	] as [string, IconName, string, number][]).filter(([, , , n]) => n > 0);
 	return (
 		<article className="record-page">
 			<JsonLd data={recordJsonLd(r, id, byline, { thread, asked, cites, reproductions, externalCitations })} />
@@ -143,9 +144,9 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				</header>
 				{summary ? <p className="abstract">{!problem && <strong>Abstract: </strong>}{tex(summary)}</p> : null}
 				<p className="read-links">
-					{from && <a href={from.href} rel="external" title={from.href}>Read at {from.host}<Icon name="out" /></a>}
-					{r.pdf && r.pdf !== from?.href ? <a href={String(r.pdf)}>PDF</a> : null}
-					{r.repo && r.repo !== from?.href ? <a href={String(r.repo)}>Repository</a> : null}
+					{from && <a className="btn-primary" href={from.href} rel="external" title={from.href}>Read at {from.host}<Icon name="out" /></a>}
+					{r.pdf && r.pdf !== from?.href ? <a className="btn" href={String(r.pdf)}><Icon name="paper" />PDF</a> : null}
+					{r.repo && r.repo !== from?.href ? <a className="btn" href={String(r.repo)}><Icon name="code" />Repository</a> : null}
 				</p>
 				{stands && (
 					<section className="reception" aria-label="Reception summary">
@@ -174,7 +175,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						/></dd>
 					</div>
 					{questioned.length > 0 && <div><dt>Questioned by</dt><dd className="names">{questioned.slice(0, 3).map((l) => <a key={l.url} href={`#${anchors.get(l)}`}>{l.author || l.site || 'a response'}</a>)}{questioned.length > 3 && <a href="#discussed">{questioned.length - 3} more</a>}</dd></div>}
-					{r.subject ? <div><dt>Subject</dt><dd><a href={`/?q=${encodeURIComponent(`cat:${String(r.subject)}`)}`}>{subjectLabel(String(r.subject))}</a></dd></div> : null}
+					{r.subject ? <div><dt>Subject</dt><dd><a href={`/?q=${encodeURIComponent(`cat:${String(r.subject)}`)}`}>{isIcon(division) && <Icon name={division} />}{subjectLabel(String(r.subject))}</a></dd></div> : null}
 					{/* The source filters the index; it is not a link to the paper. */}
 					<div><dt>Source</dt><dd><a href={tag.href} title={tag.title}>{tag.name}</a></dd></div>
 					{r.doi ? <div><dt>DOI</dt><dd><a href={identifierUrl(String(r.doi))} rel="external">{String(r.doi)}</a></dd></div> : null}
@@ -185,7 +186,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<nav className="record-contents" aria-label="On this page">
 						<p>On this page</p>
 						<ul>
-							{contents.map(([href, label, n]) => <li key={href}><a href={href}>{label}</a>{href === '#citations' && <MonthBars months={months} counts={monthly} label="Independent citations" />}{n ? <span>{n.toLocaleString('en')}</span> : null}</li>)}
+							{contents.map(([href, icon, label, n]) => <li key={href}><a href={href}><Icon name={icon} />{label}</a>{href === '#citations' && <MonthBars months={months} counts={monthly} label="Independent citations" />}{n ? <span>{n.toLocaleString('en')}</span> : null}</li>)}
 						</ul>
 					</nav>
 				)}
@@ -250,7 +251,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				<SharedFiles artifacts={shared} />
 
 				<section className="record-section record-tools" aria-label="Contribute and use the API">
-					<h2>Contribute and use the API</h2>
+					<h2><Icon name="cs" />Contribute and use the API</h2>
 					<RecordProposals id={id} back={back} proposals={citData.proposals} />
 					{silentVoters.length > 0 && (
 						<details className="panel">

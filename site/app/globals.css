@@ -342,7 +342,8 @@ li.item .vote { float: right; margin: 0 0 0.25rem 0.75rem; }
 .record-head .authors a:hover { color: var(--accent); }
 .dateline { margin: 0.25rem 0 0; color: var(--muted); font-size: 1rem; }
 .abstract { max-width: var(--measure); font: var(--title)/var(--lead) var(--serif); margin: 1rem 0 0; text-wrap: pretty; }
-.read-links { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin: 1rem 0 0; font-weight: 500; }
+.read-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.25rem 0 0; }
+.read-links .btn-primary .icon { color: inherit; }
 .record-aside dl { margin: 0; }
 .record-aside dl > div { padding-bottom: 0.75rem; }
 .record-aside dl > div:has(> dd:empty) { display: none; }
@@ -360,6 +361,12 @@ li.item .vote { float: right; margin: 0 0 0.25rem 0.75rem; }
 .record-contents li span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .record-body > .meta:first-child { margin-top: 1.5rem; }
 .record-section { margin-top: 3rem; }
+/* On a paper's page a rule opens each section, and its mark is the one in the contents list. */
+.record-page .record-section { margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--ink); }
+.record-page .record-section h2 > .icon { width: 0.9em; height: 0.9em; margin-inline-end: 0.5rem; color: var(--accent); }
+.record-page .record-section h3 > .icon { margin-inline-end: 0.375rem; color: var(--subtle); }
+.record-section h3 .n { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.record-contents .icon, .timeline-lane .icon { margin-inline-end: 0.5rem; color: var(--subtle); }
 main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
 .record-section h2 { margin-top: 0; }
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 1rem; }
@@ -369,6 +376,14 @@ main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1r
 .works { list-style: none; margin: 1rem 0 0; padding: 0; }
 .works > li { margin: 0 0 1rem; overflow-wrap: anywhere; }
 .works .meta { margin-top: 0.125rem; }
+/* The work on the left; where, when and how often cited in one column on the right. */
+.works:has(> .work-row) { margin-top: 0.75rem; }
+.works > .work-row { display: grid; grid-template-columns: minmax(0, 1fr) 9rem; column-gap: 2rem; margin: 0; padding: 0.75rem 0; border-top: 1px solid var(--rule); }
+.work-facts { display: flex; flex-wrap: wrap; align-content: start; gap: 0 0.75rem; margin: 0.125rem 0 0; color: var(--muted); font-size: var(--small); font-variant-numeric: tabular-nums; }
+.work-facts > :is(:first-child, time) { flex: 0 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.work-row .excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.work-facts a { color: inherit; text-decoration: none; }
+.work-facts a:hover { text-decoration: underline; }
 .work-title { font: 600 var(--title)/var(--lead) var(--serif); color: var(--ink); text-decoration: none; --leading: 1.3; }
 .work-title:hover { color: var(--accent); text-decoration: underline; }
 .excerpt { max-width: var(--measure); margin: 0.25rem 0 0; font: 1rem/var(--lead) var(--serif); }
@@ -379,6 +394,8 @@ main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1r
 @media (max-width: 60rem) { .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); width: auto; } }
 @media (max-width: 52rem) {
 	.record-page { display: block; }
+	.works > .work-row { display: block; }
+	.work-facts > :is(:first-child, time) { flex: none; }
 	.record-aside { margin-top: 1.5rem; padding: 1rem 0 0.5rem; border-block: 1px solid var(--rule); }
 	.record-aside dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1rem; }
 }
@@ -629,10 +646,10 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 	.profile-edit-grid { grid-template-columns: 1fr; }
 	li.item:has(> .item-metrics) { display: flex; flex-direction: column; align-items: flex-start; }
 	.item-metrics { float: none; display: flex; flex-wrap: wrap; order: 1; margin: 0.5rem 0 0; }
-	.timeline-lane { grid-template-columns: 6rem minmax(0, 1fr); }
-	.timeline-axis { margin-inline-start: 6rem; }
+	.timeline-lane { grid-template-columns: 7rem minmax(0, 1fr); }
+	.timeline-axis { margin-inline-start: 7rem; }
 	/* The start date is wide on a narrow axis. */
-	.timeline-axis .tick[data-early] { display: none; }
+	.timeline-axis .tick:is([data-early], [data-late]) { display: none; }
 	main > header .nav-actions, main > header .nav-account { border-inline-start: 0; padding-inline-start: 0; }
 	footer { grid-template-columns: 1fr; gap: 1rem; }
 	.welcome { flex-direction: column; align-items: flex-start; gap: 0.75rem; margin: 1rem 0 1rem; padding-bottom: 1rem; }
@@ -860,8 +877,8 @@ table.co-matrix td.is-pair a:hover { outline: 2px solid var(--accent); outline-o
 /* Responses over time: a dot for each, on the day it appeared. */
 .stance-counts { margin: 0.25rem 0 0; }
 .timeline { margin: 2rem 0 0; }
-.timeline-lane { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: end; padding-top: 0.75rem; }
-.timeline-lane > a { font-size: var(--small); line-height: 1; color: var(--ink); text-decoration: none; }
+.timeline-lane { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: end; padding-top: 0.75rem; }
+.timeline-lane > a { font-size: var(--small); line-height: 1; white-space: nowrap; color: var(--ink); text-decoration: none; }
 .timeline-lane > a:hover { text-decoration: underline; }
 .timeline-lane > a span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .timeline-plot { position: relative; border-bottom: 1px solid var(--rule); }
@@ -876,7 +893,7 @@ table.co-matrix td.is-pair a:hover { outline: 2px solid var(--accent); outline-o
 .timeline-plot .timeline-note.disputes { color: var(--warn); }
 .timeline-axis .tick { position: absolute; transform: translateX(-50%); }
 .timeline-axis .tick::before { content: ''; position: absolute; left: 50%; top: -0.25rem; height: 0.25rem; border-left: 1px solid var(--subtle); }
-.timeline-axis { position: relative; display: flex; justify-content: space-between; margin: 0.25rem 0 0 7rem; font-size: var(--tiny); color: var(--muted); }
+.timeline-axis { position: relative; display: flex; justify-content: space-between; margin: 0.25rem 0 0 8rem; font-size: var(--tiny); color: var(--muted); }
 .works li:target { background: var(--surface); }
 
 .record-aside .names a { display: block; }

@@ -11,6 +11,8 @@ test('timeline: events fall in equal spans and stack in order; early ones sit at
 	assert.equal(rows, 2);
 	assert.equal(timelineStart('2026-01-05', [{ date: '2026-01-03' }, { date: '2026' }], '2026-01-11'), '2026-01-03', 'a response before publication starts the axis');
 	assert.equal(timelineStart(null, [], '2026-01-11'), null);
+	assert.equal(timelineStart('2014-01-01', [], '2026-12-22', [{ date: '2026-08-27' }]), '2026-08-27', 'years without an event are left out');
+	assert.equal(timelineStart('2026-01-01', [], '2026-01-11', [{ date: '2026-01-03' }]), '2026-01-01');
 	assert.deepEqual(monthTicks('2026-09-08', '2026-12-21').map((t) => t.month), ['2026-10', '2026-11'], 'December is too close to the end');
 	assert.ok(monthTicks('2020-01-15', '2026-12-21').length <= 6);
 	assert.deepEqual(monthTicks('2026-12-20', '2026-12-21'), []);

@@ -482,7 +482,7 @@ export function RecordReproductionsSection({
 			{reproductions.length > 0 && (
 				<>
 					<div className="author-section-heading">
-						<h2>{reproHeading}</h2>
+						<h2><Icon name="check" />{reproHeading}</h2>
 						<p className="count">
 							{hasProve2Me && (
 								<>

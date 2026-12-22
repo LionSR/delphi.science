@@ -6,9 +6,17 @@ const isDay = (day?: string | null): day is string => Boolean(day && /^\d{4}-\d{
 type Dated = { date?: string | null };
 export type Placed<T> = { event: T; column: number; row: number };
 
-/** Where the axis starts: publication, or the first response if that came earlier (a preprint, an announcement). */
-export const timelineStart = (published: string | null | undefined, responses: Dated[], until: string) =>
-	[published, ...responses.map((r) => r.date)].filter((d): d is string => isDay(d) && d <= until).sort()[0] ?? null;
+/**
+ * Where the axis starts: publication, or the first response if that came earlier (a preprint, an announcement).
+ * When nothing happened for more than half of the time since, it starts at the first event instead.
+ */
+export function timelineStart(published: string | null | undefined, responses: Dated[], until: string, citing: Dated[] = []) {
+	const days = (events: Dated[]) => events.map((e) => e.date).filter((d): d is string => isDay(d) && d <= until).sort();
+	const start = days([{ date: published }, ...responses])[0];
+	if (!start) return null;
+	const first = days([...responses, ...citing]).find((d) => d > start);
+	return first && 2 * (at(first) - at(start)) > at(until) - at(start) && !days(responses).includes(start) ? first : start;
+}
 
 /** Month starts between the two ends, as shares of the span; at most about six, and none close enough to collide with an end. */
 export function monthTicks(start: string, until: string) {

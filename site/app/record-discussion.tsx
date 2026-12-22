@@ -2,6 +2,7 @@
 import Script from 'next/script';
 import type { ReactNode } from 'react';
 import { FoldList } from '#app/fold-list.tsx';
+import { Icon } from '#app/glyph.tsx';
 import { OwnerEdit } from '#app/owner-edit.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { PostText } from '#app/post-text.tsx';
@@ -50,21 +51,26 @@ export function RecordResponses({ links }: { links: DiscussionLink[] }) {
 	const anchor = responseAnchors(links);
 	return (
 		<section id="discussed" className="record-section">
-			<h2>Responses</h2>
+			<h2><Icon name="response" />Responses</h2>
 			<StanceCounts links={links} />
 			<FoldList
 				className="works"
 				first={8}
 				more={(n) => `Show ${n} more responses`}
 				items={articles.map((l) => (
-					<li key={l.url} id={anchor.get(l)}>
+					<li key={l.url} id={anchor.get(l)} className="work-row">
+						<div>
 						<a className="work-title" href={l.record ? recordPath(l.record) : l.url} rel={l.record ? undefined : 'external'}>{tex(l.title || l.url)}</a>
 						<p className="meta">
 							<Stance stance={l.stance} />
 							{l.author ? <span>{l.author}</span> : null}
-							<span>{l.site ? <a href={l.url} rel="external">{l.site}</a> : null}{l.site && l.date ? ', ' : ''}{date(l.date)}</span>
 						</p>
 						{l.text ? <p className="excerpt">{excerpt(l.text)}</p> : null}
+						</div>
+						<p className="work-facts">
+							{l.site ? <a href={l.url} rel="external">{l.site}</a> : null}
+							{l.date ? <time dateTime={l.date}>{date(l.date)}</time> : null}
+						</p>
 					</li>
 				))}
 			/>
@@ -102,9 +108,8 @@ export async function RecordComments({ id, back, owner, thread, fresh, names, ch
 	const Markdown = thread.length ? (await import('#lib/posts/markdown.ts')).Markdown : null;
 	return (
 		<section id="comments" className="record-section">
-			<h2>Comments and reviews</h2>
+			<h2><Icon name="pen" />Comments and reviews</h2>
 			{children}
-			{thread.length === 0 && !children && <p className="count">No comments yet.</p>}
 			<NewInThread ids={fresh} order={thread.map((c) => c.id)} />
 			{Markdown && thread.map((c) => (
 				<div key={c.id} id={`p${c.id}`} className={c.parent ? 'comment reply' : 'comment'}>

@@ -88,7 +88,7 @@ export function PublicationSortForm({
 			)}
 			{familyOptions.length > 0 && (
 				<label>
-					Result family
+					OpenAI’s result family
 					<select name="family" defaultValue={activeFamily}>
 						<option value="">All families</option>
 						{familyOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}

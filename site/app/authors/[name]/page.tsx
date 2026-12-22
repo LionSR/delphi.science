@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
+import { Suspense } from 'react';
 import { ProviderLogoDefinitions, hasRepeatedLogos } from '#app/provider-logos.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { authorWorkScopeLinks } from '#lib/records/author-pages.ts';
-import { authorKey, authorPath, parseAuthorWorkScope, type AuthorProfileScope } from '#lib/records/authors.ts';
+import { authorKey, authorPath, authorProvider, parseAuthorWorkScope, type AuthorProfileScope } from '#lib/records/authors.ts';
 import { isAiResearchSource } from '#lib/records/citations.ts';
-import { publicAuthorProfile, publicAuthorProfileWithSources } from '#lib/records/public.ts';
+import { providerInfo } from '#lib/records/ai-models-catalog.ts';
+import { publicAuthorProfile, publicAuthorProfileWithSources, publicModelAnalytics } from '#lib/records/public.ts';
 import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { decodeSegment, recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
@@ -54,6 +56,18 @@ function avatarText(name: string, kind: 'person' | 'organization' | 'software-ag
 	return parts.filter(Boolean).map((part) => Array.from(part!)[0]).join('').toUpperCase() || '?';
 }
 
+/** An AI lab's figures from the works that declare its models, which it did not necessarily write. */
+async function DeclaredImpact({ provider }: { provider: string }) {
+	const { impact } = await publicModelAnalytics();
+	const row = impact.providers.find((item) => item.id === provider);
+	if (!row) return null;
+	return (
+		<p className="count">
+			<a href="/models?by=providers#h-index">Works that declare {providerInfo(provider).name} models</a>: AI h-index {n(row.all.h)}, {count(row.all.citations, 'AI citation')}
+		</p>
+	);
+}
+
 export default async function Author({ params, searchParams }: Context) {
 	const [{ name: rawName }, query] = await Promise.all([params, searchParams]);
 	const key = authorKey(decodeSegment(rawName));
@@ -81,6 +95,7 @@ export default async function Author({ params, searchParams }: Context) {
 	const months = yearEnding(current);
 	const directorySource = profile.sources.length === 1 && isAiResearchSource(profile.sources[0]) ? profile.sources[0] : '';
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
+	const provider = Object.values(scope).some(Boolean) ? '' : authorProvider(profile.key);
 	const worksMetricLabel = aiWorksLabel(works);
 	const sharedLogos = hasRepeatedLogos(shown.flatMap((work) => work.aiProviders ?? []));
 	const scopeLinks = authorWorkScopeLinks(profile.key, scope, scopeCounts);
@@ -125,6 +140,7 @@ export default async function Author({ params, searchParams }: Context) {
 						<div><dt>{worksMetricLabel}</dt><dd>{n(profile.aiWorks)}</dd></div>
 					)}
 				</dl>
+				{provider && <Suspense><DeclaredImpact provider={provider} /></Suspense>}
 				<CitationChart
 					monthly={profile.monthly}
 					total={profile.citations}

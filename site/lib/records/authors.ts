@@ -18,6 +18,14 @@ export const AI_AUTHOR_KEYS = [
 	'aristotle', 'claude', 'gemini', 'cogentic', 'yang-mills-group',
 ] as const;
 
+/** The model provider that an AI lab's author key belongs to, as named in AI declarations. */
+const AUTHOR_PROVIDERS: Partial<Record<string, string>> = {
+	openai: 'openai', 'open-ai': 'openai', anthropic: 'anthropic', google: 'google', 'google-deepmind': 'google',
+	deepmind: 'google', xai: 'xai', mistral: 'mistral', 'mistral-ai': 'mistral', 'meta-ai': 'meta',
+	axiommath: 'axiom', harmonic: 'harmonic',
+};
+export const authorProvider = (key: string): string => AUTHOR_PROVIDERS[key] ?? '';
+
 const AI_AUTHOR_KEY_LIST = [...AI_AUTHOR_KEYS];
 const AI_AUTHOR_KEY_SET = new Set<string>(AI_AUTHOR_KEYS);
 

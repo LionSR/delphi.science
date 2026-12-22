@@ -81,9 +81,9 @@ function Curve({ score: { h, top }, max }: { score: ImpactCounts; max: number })
 	);
 }
 
-export function ImpactTable({ impact }: { impact: ModelImpact }) {
+export function ImpactTable({ impact, initial = '' }: { impact: ModelImpact; initial?: string }) {
 	const available = (Object.keys(levels) as ImpactLevel[]).filter((level) => impact[level].length > 0);
-	const [level, setLevel] = useState<ImpactLevel>(available[0]);
+	const [level, setLevel] = useState<ImpactLevel>(available.find((level) => level === initial) ?? available[0]);
 	const [scope, setScope] = useState<Scope>('all');
 	const [expanded, setExpanded] = useState('');
 	const [more, setMore] = useState(false);

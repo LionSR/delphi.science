@@ -35,6 +35,10 @@ class SourceError(Exception):
     """The source answered, but not in the shape this adapter expects."""
 
 
+class Unreachable(SourceError):
+    """The site did not answer at all."""
+
+
 # ---- HTTP: cached, with a per-host delay ----
 
 _last_hit: dict[str, float] = {}
@@ -94,7 +98,7 @@ def get(
                 break
             except (TimeoutError, ConnectionResetError):
                 if attempt == 2:
-                    raise SourceError(f"timed out reading {url}") from None
+                    raise Unreachable(f"timed out reading {url}") from None
                 time.sleep(5)
             except urllib.error.HTTPError as e:
                 if e.code not in (429, 503) or attempt == 2:
@@ -109,7 +113,7 @@ def get(
             raise NotFound(url) from None
         raise SourceError(f"HTTP {e.code} from {url}") from None
     except urllib.error.URLError as e:
-        raise SourceError(f"cannot reach {url}: {e.reason}") from None
+        raise Unreachable(f"cannot reach {url}: {e.reason}") from None
     finally:
         _last_hit[host] = time.time()
     if cache:

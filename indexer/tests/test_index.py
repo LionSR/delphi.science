@@ -1293,6 +1293,22 @@ class Recheck(Entries):
         self.assertEqual(after[0]["added"], "2026-10-09")
         self.assertEqual(after[1], links[2])  # unreachable: kept as it was
 
+    def test_recheck_stops_trying_a_site_that_does_not_answer(self) -> None:
+        silent = [{"kind": "web", "url": f"https://silent.example/{n}", "title": f"P{n}", "added": "2026-10-10"} for n in range(5)]
+        self.entry("k", [*silent, {"kind": "x", "url": "https://x.com/a/status/2/deleted", "added": "2026-10-09"}])
+        read: list[str] = []
+
+        def link(url: str) -> dict:
+            read.append(url)
+            if "silent" in url:
+                raise S.Unreachable(f"timed out reading {url}")
+            return self.link(url)
+
+        S.discussion_link = link
+        self.assertEqual(self.cmd("discuss", "--recheck"), 0)
+        self.assertEqual(sorted(read), ["https://silent.example/0", "https://silent.example/1", "https://x.com/a/status/2/deleted"])
+        self.assertEqual(self.read()["discussion"], silent)  # not read is not deleted
+
     def test_recheck_reads_a_shared_link_once_and_keeps_one_added_meanwhile(self) -> None:
         shared = {"kind": "x", "url": "https://x.com/a/status/1/deleted", "added": "2026-10-09"}
         late = {"kind": "x", "url": "https://x.com/a/status/9", "author": "B", "added": "2026-12-22"}

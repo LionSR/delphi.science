@@ -12,6 +12,8 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import psycopg
+
 import delphi.db.store as store
 import delphi.sources as S
 from delphi.index.common import (
@@ -76,6 +78,15 @@ def read_link(url: str) -> Read:
         return err
 
 
+def read_site(urls: list[str]) -> list[tuple[str, Read]]:
+    """One site's links in turn. After two in a row get no answer, which takes a minute each, the rest are not tried."""
+    out: list[tuple[str, Read]] = []
+    for url in urls:
+        down = len(out) >= 2 and all(isinstance(r, S.Unreachable) for _, r in out[-2:])
+        out.append((url, S.Unreachable("not tried, the site is not answering") if down else read_link(url)))
+    return out
+
+
 def read_links(urls: list[str]) -> dict[str, Read]:
     """Each distinct link read once. Sites are read side by side, the links of one site one after another."""
     sites: dict[str, list[str]] = defaultdict(list)
@@ -84,8 +95,7 @@ def read_links(urls: list[str]) -> dict[str, Read]:
         # Every Stack Exchange site is read through one API, and x.com and twitter.com through another.
         sites["stackexchange" if host in S.STACKEXCHANGE else "x" if host in S.X_HOSTS else host].append(url)
     with ThreadPoolExecutor(8) as pool:
-        read = pool.map(lambda site: [(url, read_link(url)) for url in site], sorted(sites.values(), key=len, reverse=True))
-        return dict(pair for site in read for pair in site)
+        return dict(pair for site in pool.map(read_site, sorted(sites.values(), key=len, reverse=True)) for pair in site)
 
 
 def recheck(links: list[dict[str, Any]], read: dict[str, Read] | None = None) -> list[dict[str, Any]]:
@@ -148,8 +158,11 @@ def recheck_all(records: list[str], dry_run: bool) -> int:
         return [(p, e) for p, e in load(DISCUSSED) if not records or rid(e) in records]
 
     read = read_links([d["url"] for _, e in discussed() for d in e["discussion"]])
-    store.reset()  # the pooler can close a connection left idle while the links are read
-    todo = discussed()  # again: other jobs change entries meanwhile
+    try:
+        todo = discussed()  # again: other jobs change entries meanwhile
+    except psycopg.OperationalError:  # the pooler can close a connection left idle while the links are read
+        store.reset()
+        todo = discussed()
     n = dropped = 0
     for ref, e in todo:
         links = recheck(e["discussion"], read)

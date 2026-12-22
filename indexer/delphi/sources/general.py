@@ -494,8 +494,10 @@ class ArXiv(Source):
         )
 
     def fetch(self, key: str) -> dict[str, Any]:
-        _, found = self._feed(f"id_list={urllib.parse.quote(key)}")
+        total, found = self._feed(f"id_list={urllib.parse.quote(key)}")
         if not found:
+            if total:  # it knows the paper, but sent an empty page
+                raise SourceError(f"arXiv sent no entry for {key}")
             raise NotFound(f"arXiv:{key}")
         return self._entry(found[0])
 
@@ -519,18 +521,19 @@ class ArXiv(Source):
         start, total = 0, limit
         while start < min(limit, total):
             params = f"search_query={q}&sortBy=submittedDate&sortOrder=descending&start={start}&max_results={min(self.PAGE, limit - start)}"
-            for attempt in range(3):  # the API sometimes answers with an error or an empty page: retry uncached
+            why = "an empty page"
+            for wait in (10, 30, 90, 0):  # the API sometimes answers with an error or an empty page: retry uncached
                 try:
-                    total, page = self._feed(params, cache=attempt == 0)
-                except SourceError:
-                    page = []
+                    total, page = self._feed(params, cache=wait == 10)
+                except SourceError as err:
+                    page, why = [], str(err)
                 if page or start >= total:
                     break
-                time.sleep(10)
+                time.sleep(wait)
             if not page:
                 if start >= total:
                     return
-                raise SourceError(f"arXiv returned nothing at {start} of {total} for {query!r}")
+                raise SourceError(f"arXiv returned nothing at {start} of {total} for {query!r}: {why}")
             yield from map(self._entry, page)
             start += len(page)
 

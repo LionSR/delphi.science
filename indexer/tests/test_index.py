@@ -1070,6 +1070,25 @@ class Store(Stored):
         self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())  # arXiv's quota does not use up the others'
         self.assertIn("skipped  2 arXiv entries", out.getvalue())
 
+    def test_an_empty_arxiv_page_does_not_mark_papers_gone(self) -> None:
+        for n in (1, 2):
+            common_mod.save(Ref(f"arxiv/2601.0000{n}"), {**self.entry(f"2601.0000{n}"), "source": "arxiv", "refreshed": "2026-01-01"})
+        arxiv, out = S.BY_NAME["arxiv"], io.StringIO()
+        with patch.object(arxiv, "_feed", return_value=(0, [])), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            index.refresh(7, 0, False, arxiv_limit=10)
+        self.assertEqual([store.get(f"arxiv/2601.0000{n}")[1].get("gone") for n in (1, 2)], [None, None])
+        self.assertIn("skipped  2 arXiv entries: arXiv returned an empty page", out.getvalue())
+        with patch.object(arxiv, "_feed", return_value=(1, [])), self.assertRaises(S.SourceError):
+            arxiv.fetch("2601.00001")
+        with patch.object(arxiv, "_feed", return_value=(0, [])), self.assertRaises(S.NotFound):
+            arxiv.fetch("2601.00001")
+
+    def test_an_arxiv_harvest_waits_longer_each_time_and_says_why_it_stopped(self) -> None:
+        with patch.object(S.BY_NAME["arxiv"], "_feed", side_effect=S.SourceError("HTTP 503")), patch("delphi.sources.general.time.sleep") as sleep:
+            with self.assertRaisesRegex(S.SourceError, "HTTP 503"):
+                list(S.BY_NAME["arxiv"].harvest("cat:math*", 10))
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [10, 30, 90, 0])
+
     def served(self, *keys: str, **kw: object) -> None:
         """Entries for these keys, with the records the site serves for them."""
         store.conn().execute("TRUNCATE open_index.records CASCADE")

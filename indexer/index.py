@@ -28,6 +28,7 @@ import argparse
 import datetime as dt
 import itertools
 import json
+import os
 import sys
 import time
 from typing import Any, Iterable
@@ -136,6 +137,11 @@ def windows(job: dict[str, Any], today: dt.date, every: bool = False) -> list[di
     return out[::-1]
 
 
+def _warn(message: str) -> None:
+    """A line on stderr, and in GitHub Actions a warning on the run's page: a source left unread does not fail the job."""
+    print(f"{'::warning::' if os.environ.get('GITHUB_ACTIONS') else ''}{message}", file=sys.stderr)
+
+
 def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | None = None, every_window: bool = False,
             max_minutes: float | None = None) -> int:
     """Adds each source's records that are not yet indexed. After max_minutes it keeps what it has read and stops."""
@@ -159,7 +165,7 @@ def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | Non
     for job in jobs:
         name, src = job["name"], S.BY_NAME[job["source"]]
         if (late := time.monotonic() > deadline) or ("window" in job and job["source"] in unanswered):
-            print(f"{name}: not read, {'out of time' if late else job['source'] + ' is not answering'}", file=sys.stderr)
+            _warn(f"{name}: not read, {'out of time' if late else job['source'] + ' is not answering'}")
             continue
         began = time.monotonic()
         src.stored = known  # for a source that pays one request per record
@@ -169,7 +175,7 @@ def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | Non
             n = limit or job.get("limit", 50)
             for entry in itertools.islice(src.harvest(query if query is not None else job.get("query"), n), n):
                 if time.monotonic() > deadline:
-                    print(f"{name}: stopped: out of time", file=sys.stderr)
+                    _warn(f"{name}: stopped: out of time")
                     break
                 n_seen += 1
                 if listed_as(entry, known, repos):
@@ -180,7 +186,7 @@ def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | Non
                 if dry_run:
                     print(f"  + {rid(entry)}  {entry['title'][:80]}")
         except (S.SourceError, S.NotFound) as e:
-            print(f"{name}: stopped: {e}", file=sys.stderr)
+            _warn(f"{name}: stopped: {e}")
             if not n_seen:
                 unanswered.add(job["source"])
         n_new = len(new) if dry_run else store.add_all(new)  # keeps what was read before a failure
@@ -279,7 +285,10 @@ def refresh(older_than: int, limit: int, dry_run: bool, arxiv_limit: int = 0) ->
     arxiv: dict[str, dict[str, Any]] = {}
     for i in range(0, len(keys), ARXIV_BATCH):
         try:
-            arxiv.update(S.BY_NAME["arxiv"].fetch_many(keys[i:i + ARXIV_BATCH], batch=ARXIV_BATCH, cache=False))
+            found = S.BY_NAME["arxiv"].fetch_many(keys[i:i + ARXIV_BATCH], batch=ARXIV_BATCH, cache=False)
+            if not found and len(keys[i:i + ARXIV_BATCH]) > 1:  # it never removes papers, so this says nothing about them
+                raise S.SourceError("arXiv returned an empty page")
+            arxiv.update(found)
         except S.SourceError as err:  # arXiv is refusing requests: keep what it answered, leave the rest for the next run
             print(f"skipped  {len(keys) - i} arXiv entries: {err}", file=sys.stderr)
             unread = set(keys[i:])

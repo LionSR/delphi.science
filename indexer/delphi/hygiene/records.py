@@ -74,10 +74,8 @@ def _clean_record_payload(
     subject: str,
     domain: str,
     record: dict[str, Any],
-    *,
-    disputed_col: bool = False,
-) -> tuple[dict[str, Any], str, str, str, bool] | None:
-    """Returns `(updated_record, title, subject, division, disputed)` if any field changed, else None."""
+) -> tuple[dict[str, Any], str, str, str] | None:
+    """Returns `(updated_record, title, subject, division)` if any field changed, else None."""
     changed = False
     out = dict(record)
 
@@ -118,27 +116,21 @@ def _clean_record_payload(
             out["division"] = new_division
             changed = True
 
-    new_disputed = bool(disputed_col or out.get("disputed") or (isinstance(prob, dict) and prob.get("disputed")))
-    if new_disputed and (not disputed_col or not out.get("disputed")):
-        out["disputed"] = True
-        changed = True
-
     if not changed:
         return None
-    return out, new_title, new_subject, new_division, new_disputed
+    return out, new_title, new_subject, new_division
 
 
 def sync_record_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
     """Cleans stored Markdown/LaTeX text and backfills missing problem arXiv subjects in `open_index.records`."""
     rows = conn.execute(
         """
-        SELECT id, source, title, subject, domain, disputed, record
+        SELECT id, source, title, subject, domain, record
         FROM open_index.records
         WHERE title ~ '(\\*\\*|`|^#{1,6}\\s|\\\\(?:emph|textbf|textit|texttt|textrm|textsf|textsc|href|url)\\{|\\\\[`''^"~=]|~\\w)'
            OR (record->>'summary') ~ '(\\*\\*|```math|\\$`|##\\s|\\\\(?:emph|textbf|textit|texttt|href)\\{|``)'
            OR (record->'problem'->>'statement') ~ '(\\*\\*|```math|\\$`|##\\s|\\\\(?:emph|textbf|textit|texttt|href)\\{)'
            OR (record ? 'problem' AND (subject = '' OR division = '') AND NOT gone)
-           OR (record ? 'problem' AND (record->'problem'->>'disputed')::boolean IS TRUE AND NOT disputed)
         ORDER BY id
         """
     ).fetchall()
@@ -147,16 +139,15 @@ def sync_record_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
     summary_fixed = 0
     statement_fixed = 0
     subject_filled = 0
-    disputed_synced = 0
-    updated_rows: list[tuple[str, str, str, str, str, bool, dict[str, Any]]] = []
+    updated_rows: list[dict[str, Any]] = []
 
-    for rid, source, title, subject, domain, disputed_col, record in rows:
+    for rid, source, title, subject, domain, record in rows:
         if not isinstance(record, dict):
             continue
-        res = _clean_record_payload(source, subject or "", domain or "", record, disputed_col=bool(disputed_col))
+        res = _clean_record_payload(source, subject or "", domain or "", record)
         if not res:
             continue
-        new_record, new_title, new_subject, new_division, new_disputed = res
+        new_record, new_title, new_subject, new_division = res
         if new_title != title:
             title_fixed += 1
         if new_record.get("summary") != record.get("summary"):
@@ -165,29 +156,43 @@ def sync_record_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
             statement_fixed += 1
         if new_subject and not subject:
             subject_filled += 1
-        if new_disputed and not disputed_col:
-            disputed_synced += 1
         new_abstract = str((new_record.get("problem") or {}).get("statement") or new_record.get("summary") or "")
-        updated_rows.append((rid, new_title, new_abstract, new_subject, new_division, new_disputed, new_record))
+        updated_rows.append({
+            "id": rid,
+            "title": new_title,
+            "abstract": new_abstract,
+            "subject": new_subject,
+            "division": new_division,
+            "record": new_record,
+        })
 
     if not dry_run and updated_rows:
-        from psycopg.types.json import Jsonb
+        import json
 
+        batch_size = 250
         with conn.cursor() as cur:
-            for rid, new_title, new_abstract, new_subject, new_division, new_disputed, new_record in updated_rows:
+            for start in range(0, len(updated_rows), batch_size):
+                chunk = updated_rows[start : start + batch_size]
                 cur.execute(
                     """
-                    UPDATE open_index.records
-                    SET title = %s,
-                        abstract = CASE WHEN %s <> '' THEN %s ELSE abstract END,
-                        subject = %s,
-                        division = %s,
-                        disputed = %s,
-                        record = %s,
+                    UPDATE open_index.records AS r
+                    SET title = v.title,
+                        abstract = CASE WHEN v.abstract <> '' THEN v.abstract ELSE r.abstract END,
+                        subject = v.subject,
+                        division = v.division,
+                        record = v.record,
                         updated_at = now()
-                    WHERE id = %s
+                    FROM jsonb_to_recordset(%s::jsonb) AS v(
+                        id text,
+                        title text,
+                        abstract text,
+                        subject text,
+                        division text,
+                        record jsonb
+                    )
+                    WHERE r.id = v.id
                     """,
-                    [new_title, new_abstract, new_abstract, new_subject, new_division, new_disputed, Jsonb(new_record), rid],
+                    [json.dumps(chunk, ensure_ascii=False)],
                 )
 
     return {
@@ -197,5 +202,4 @@ def sync_record_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
         "summary_fixed": summary_fixed,
         "statement_fixed": statement_fixed,
         "subject_filled": subject_filled,
-        "disputed_synced": disputed_synced,
     }

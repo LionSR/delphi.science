@@ -7,8 +7,12 @@ import json
 import re
 import shlex
 import sys
+import urllib.parse
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import delphi.db.store as store
 import delphi.sources as S
 from delphi.index.common import (
     BATCH,
@@ -62,17 +66,40 @@ def reread(old: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
     return {**fresh, **kept, **pick(old, KEPT)}
 
 
-def recheck(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rereads each link. A deleted link is dropped; an unreachable one is kept unchanged."""
+Read = dict[str, Any] | Exception  # what a link shows now, or why it could not be read
+
+
+def read_link(url: str) -> Read:
+    try:
+        return S.discussion_link(url)
+    except (S.NotFound, ValueError, S.SourceError) as err:
+        return err
+
+
+def read_links(urls: list[str]) -> dict[str, Read]:
+    """Each distinct link read once. Sites are read side by side, the links of one site one after another."""
+    sites: dict[str, list[str]] = defaultdict(list)
+    for url in dict.fromkeys(urls):
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        # Every Stack Exchange site is read through one API, and x.com and twitter.com through another.
+        sites["stackexchange" if host in S.STACKEXCHANGE else "x" if host in S.X_HOSTS else host].append(url)
+    with ThreadPoolExecutor(8) as pool:
+        read = pool.map(lambda site: [(url, read_link(url)) for url in site], sorted(sites.values(), key=len, reverse=True))
+        return dict(pair for site in read for pair in site)
+
+
+def recheck(links: list[dict[str, Any]], read: dict[str, Read] | None = None) -> list[dict[str, Any]]:
+    """Each link as it reads now. A deleted link is dropped; an unreachable one, or one not in `read`, is kept unchanged."""
     out = []
     for d in links:
-        try:
-            out.append(reread(d, S.discussion_link(d["url"])))
-        except S.NotFound:
+        now = read_link(d["url"]) if read is None else read.get(d["url"], d)
+        if isinstance(now, S.NotFound):
             print(f"dropped  {d['url']}")
-        except (ValueError, S.SourceError) as err:
-            print(f"kept     {d['url']}: {err}", file=sys.stderr)
+        elif isinstance(now, Exception):
+            print(f"kept     {d['url']}: {now}", file=sys.stderr)
             out.append(d)
+        else:
+            out.append(d if now is d else reread(d, now))
     return out
 
 
@@ -117,10 +144,15 @@ def propose_stances(records: list[str], labeler: str) -> int:
 
 def recheck_all(records: list[str], dry_run: bool) -> int:
     """Rereads every record's links (or the named records'), so a deleted post is removed within a day."""
-    todo = [(p, e) for p, e in load(DISCUSSED) if not records or rid(e) in records]
+    def discussed() -> list[tuple[store.Ref, dict[str, Any]]]:
+        return [(p, e) for p, e in load(DISCUSSED) if not records or rid(e) in records]
+
+    read = read_links([d["url"] for _, e in discussed() for d in e["discussion"]])
+    store.reset()  # the pooler can close a connection left idle while the links are read
+    todo = discussed()  # again: other jobs change entries meanwhile
     n = dropped = 0
     for ref, e in todo:
-        links = recheck(e["discussion"])
+        links = recheck(e["discussion"], read)
         n += len(e["discussion"])
         dropped += len(e["discussion"]) - len(links)
         if links != e["discussion"] and not dry_run:

@@ -14,7 +14,7 @@ Core pipeline modules live in `delphi.index`:
     python3 indexer/index.py add <url or id> --dry-run  # inspect only; submit through authenticated API
     python3 indexer/index.py harvest [--source NAME] [--limit N] [--all-windows] [--max-minutes M] [--dry-run]
     python3 indexer/index.py label [--all] [--labeler deepseek|none|canned:<file.json>]
-    python3 indexer/index.py refresh [--older-than DAYS] [--limit N] [--dry-run]
+    python3 indexer/index.py refresh [--older-than DAYS] [--limit N] [--arxiv-limit N] [--dry-run]
     python3 indexer/index.py discuss <record id> <url>... [--stance STANCE] [--drop] [--dry-run]
     python3 indexer/index.py discuss --recheck [<record id>...] [--dry-run]
     python3 indexer/index.py discuss --propose-stances [<record id>...] [--labeler deepseek|canned:<file.json>]
@@ -122,9 +122,10 @@ ROTATION = 7
 def windows(job: dict[str, Any], today: dt.date, every: bool = False) -> list[dict[str, Any]]:
     """A job with `since` and `window_days` as one job per range of submission dates, newest first; any other job as it is.
     A range that can still gain papers is read on every run. An older one only gains papers cross-listed into the
-    category later, so it is read once in ROTATION days (on every run with `every`)."""
+    category later, so it is read once in ROTATION days (on every run with `every`). A job with `every_days` is read
+    once in that many days."""
     if "since" not in job:
-        return [job]
+        return [job] if every or today.toordinal() % job.get("every_days", 1) == 0 else []
     since, days = dt.date.fromisoformat(job["since"]), job["window_days"]
     out = []
     for n in range((today - since).days // days + 1):
@@ -147,7 +148,8 @@ def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | Non
     if query is not None and len(jobs) != 1:
         raise SystemExit("--query requires one source with at most one enabled harvest job")
     if query is None:
-        jobs = [w for job in jobs for w in windows(job, dt.date.fromisoformat(S.today()), every_window)]
+        # A source asked for by name is read whether or not its every_days has come round.
+        jobs = [w for job in jobs for w in windows(job, dt.date.fromisoformat(S.today()), every_window or bool(only and "since" not in job))]
         jobs.sort(key=lambda j: j.get("window", "9999"), reverse=True)  # the long arXiv reads last, newest dates first
     deadline = time.monotonic() + 60 * max_minutes if max_minutes else float("inf")
     unanswered: set[str] = set()
@@ -253,19 +255,36 @@ def _refresh_keep_fields(existing: dict[str, Any], fresh: dict[str, Any]) -> lis
                 or (len(new_authors) == 1 and " " not in new_authors[0] and any(" " in a for a in old_authors))
             ):
                 keep_fields.append("authors")
+    # A new edition of an OpenAI manuscript has a new folder, so a new URL. Within one edition the text differs only
+    # where a person described the claim or CONTENTS.md lost a formula's markup.
+    if existing.get("source") == "openai-math" and all(existing.get(k) == fresh.get(k) for k in ("url", "withdrawn")):
+        keep_fields.extend(["title", "summary"])
     return keep_fields
 
 
-def refresh(older_than: int, limit: int, dry_run: bool) -> int:
+ARXIV_BATCH = 100
+
+
+def refresh(older_than: int, limit: int, dry_run: bool, arxiv_limit: int = 0) -> int:
+    """Rereads the `limit` stalest entries, and `arxiv_limit` more from arXiv, which answers ARXIV_BATCH ids per request."""
     cutoff = (dt.date.today() - dt.timedelta(days=older_than)).isoformat()
     # Stalest first, so an entry whose source keeps failing does not hold back the rest.
-    stale = load("coalesce(entry->>'refreshed', '') <= %s", [cutoff], limit, f"coalesce(entry->>'refreshed', ''), {store.ID_ORDER}")
+    old, order = "coalesce(entry->>'refreshed', '') <= %s", f"coalesce(entry->>'refreshed', ''), {store.ID_ORDER}"
+    if arxiv_limit:
+        stale = load(f"{old} AND source <> 'arxiv'", [cutoff], limit, order) + load(f"{old} AND source = 'arxiv'", [cutoff], arxiv_limit, order)
+    else:
+        stale = load(old, [cutoff], limit, order)
     changed = gone = 0
-    try:  # arXiv answers many ids in one request, and refuses hundreds of requests in a row
-        arxiv = S.BY_NAME["arxiv"].fetch_many([e["key"] for _, e in stale if e["source"] == "arxiv"], batch=100, cache=False)
-    except S.SourceError as err:
-        print(f"skipped  arXiv entries: {err}", file=sys.stderr)
-        arxiv, stale = {}, [(ref, e) for ref, e in stale if e["source"] != "arxiv"]
+    keys = [e["key"] for _, e in stale if e["source"] == "arxiv"]
+    arxiv: dict[str, dict[str, Any]] = {}
+    for i in range(0, len(keys), ARXIV_BATCH):
+        try:
+            arxiv.update(S.BY_NAME["arxiv"].fetch_many(keys[i:i + ARXIV_BATCH], batch=ARXIV_BATCH, cache=False))
+        except S.SourceError as err:  # arXiv is refusing requests: keep what it answered, leave the rest for the next run
+            print(f"skipped  {len(keys) - i} arXiv entries: {err}", file=sys.stderr)
+            unread = set(keys[i:])
+            stale = [(ref, e) for ref, e in stale if e["source"] != "arxiv" or e["key"] not in unread]
+            break
     for ref, e in stale:
         src = S.BY_NAME[e["source"]]
         try:
@@ -320,6 +339,7 @@ def parser() -> argparse.ArgumentParser:
     r = sub.add_parser("refresh")
     r.add_argument("--older-than", type=int, default=7)
     r.add_argument("--limit", type=int, default=200)
+    r.add_argument("--arxiv-limit", type=int, default=0, help="read this many arXiv entries as well, and none within --limit")
     r.add_argument("--dry-run", action="store_true")
 
     d = sub.add_parser("discuss")
@@ -374,7 +394,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         if args.cmd == "label":
             return label(args.all, args.labeler, args.limit, args.missing_subject)
         if args.cmd == "refresh":
-            return refresh(args.older_than, args.limit, args.dry_run)
+            return refresh(args.older_than, args.limit, args.dry_run, args.arxiv_limit)
         if args.cmd == "discuss":
             named = [x for x in [args.record, *args.urls] if x]
             if args.recheck:

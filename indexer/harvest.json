@@ -20,7 +20,7 @@
     { "name": "physics-open-problems", "source": "physics-open-problems", "limit": 200 },
     { "name": "qiqc", "source": "qiqc", "limit": 1000 },
     { "name": "iqoqi-oqp", "source": "iqoqi-oqp", "limit": 250 },
-    { "name": "open-problem-garden", "source": "open-problem-garden", "limit": 2000 },
+    { "name": "open-problem-garden", "source": "open-problem-garden", "limit": 2000, "every_days": 7 },
     { "name": "unsolvedmath", "source": "unsolvedmath", "limit": 20000 },
     { "name": "formal-conjectures", "source": "formal-conjectures", "limit": 2000 },
     { "name": "arxiv-quant-ph", "source": "arxiv", "query": "cat:quant-ph", "since": "2026-01-01", "window_days": 30, "limit": 10000 },

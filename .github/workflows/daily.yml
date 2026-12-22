@@ -4,6 +4,7 @@
 #
 # The enrichment jobs read what is already loaded, so they run even when ingest fails. In them and in refresh a
 # failed step does not stop the steps after it, but it does fail its job.
+# They wait for consolidate, because it deletes the records it merges and they write rows that point at records.
 #
 # Use workflow_dispatch with a specific `task` to re-run just one slice manually.
 name: Open index
@@ -104,7 +105,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-indexer
       - name: Refresh the stalest entries
-        run: python3 indexer/index.py refresh  # up to 200 entries older than a week
+        run: python3 indexer/index.py refresh --arxiv-limit 3000  # and 200 of the other sources, none read within a week
       - name: Recheck discussion links
         if: ${{ !cancelled() }}
         run: python3 indexer/index.py discuss --recheck  # drops deleted posts
@@ -125,7 +126,7 @@ jobs:
         run: python3 indexer/repo_citations.py sync-stars
 
   citations:
-    needs: [ingest]
+    needs: [ingest, consolidate]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'citations') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -140,7 +141,7 @@ jobs:
         run: python3 indexer/citations.py resolve
 
   formalizations:
-    needs: [ingest]
+    needs: [ingest, consolidate]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'formalizations') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -178,7 +179,7 @@ jobs:
         run: python3 indexer/citations.py verify-proposals --limit 50
 
   discovery:
-    needs: [ingest]
+    needs: [ingest, consolidate]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'discovery') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -202,7 +203,7 @@ jobs:
         run: python3 indexer/citations.py index-cited-ai --min-citations 2 --limit 50
 
   ai_models:
-    needs: [ingest]
+    needs: [ingest, consolidate]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'ai-models') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45

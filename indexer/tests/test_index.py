@@ -82,6 +82,11 @@ class HarvestWindowTests(unittest.TestCase):
         job = {"name": "hexagon", "source": "hexagon"}
         self.assertEqual(index.windows(job, dt.date(2026, 12, 22)), [job])
 
+    def test_a_job_with_every_days_is_read_once_in_that_many_days(self) -> None:
+        job, start = {"name": "garden", "source": "open-problem-garden", "every_days": 7}, dt.date(2026, 12, 22)
+        self.assertEqual(sum(index.windows(job, start + dt.timedelta(days=n)) == [job] for n in range(21)), 3)
+        self.assertTrue(all(index.windows(job, start + dt.timedelta(days=n), True) == [job] for n in range(7)))
+
 
 class NewRecordsOnlyTests(unittest.TestCase):
     """Sources that pay one request per record read only the records not yet indexed."""
@@ -1044,6 +1049,26 @@ class Store(Stored):
         self.assertEqual(store.get("arxiv/2601.00001")[1]["refreshed"], "2026-01-01")
         self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())
 
+    def test_refresh_keeps_the_arxiv_batches_read_before_a_refusal(self) -> None:
+        for n in (1, 2, 3):
+            common_mod.save(Ref(f"arxiv/2601.0000{n}"), {**self.entry(f"2601.0000{n}"), "source": "arxiv", "refreshed": f"2026-01-0{n}"})
+        common_mod.save(Ref("web/w"), self.entry("w", refreshed="2026-02-01"))
+        arxiv = S.BY_NAME["arxiv"]
+
+        def many(keys: list[str], **_: object) -> dict:
+            if "2601.00002" in keys:
+                raise S.SourceError("HTTP 429")
+            return {k: {**self.entry(k), "source": "arxiv", "title": f"New {k}"} for k in keys}
+
+        out = io.StringIO()
+        with patch.object(index, "ARXIV_BATCH", 1), patch.object(arxiv, "fetch_many", side_effect=many), patch.object(arxiv, "refetch") as one, \
+                patch.object(S.BY_NAME["web"], "refetch", return_value=self.entry("w")), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            index.refresh(7, 1, False, arxiv_limit=3)
+        one.assert_not_called()
+        self.assertEqual([store.get(f"arxiv/2601.0000{n}")[1]["refreshed"] for n in (1, 2, 3)], [S.today(), "2026-01-02", "2026-01-03"])
+        self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())  # arXiv's quota does not use up the others'
+        self.assertIn("skipped  2 arXiv entries", out.getvalue())
+
     def test_label_reads_only_unlabelled_entries_outside_the_arxiv_harvest(self) -> None:
         common_mod.save(Ref("web/a"), self.entry("a"))
         common_mod.save(Ref("web/b"), self.entry("b", review={"category": "fiction"}))
@@ -1268,6 +1293,25 @@ class Recheck(Entries):
         self.assertEqual(after[0]["added"], "2026-10-09")
         self.assertEqual(after[1], links[2])  # unreachable: kept as it was
 
+    def test_recheck_reads_a_shared_link_once_and_keeps_one_added_meanwhile(self) -> None:
+        shared = {"kind": "x", "url": "https://x.com/a/status/1/deleted", "added": "2026-10-09"}
+        late = {"kind": "x", "url": "https://x.com/a/status/9", "author": "B", "added": "2026-12-22"}
+        self.entry("k", [shared])
+        self.entry("j", [shared])
+        read: list[str] = []
+
+        def link(url: str) -> dict:
+            read.append(url)
+            ref, e = store.get("web/k")
+            common_mod.save(ref, {**e, "discussion": [shared, late]})  # another job attaches a link while this one reads
+            return self.link(url)
+
+        S.discussion_link = link
+        self.assertEqual(self.cmd("discuss", "--recheck"), 0)
+        self.assertEqual(read, [shared["url"]])
+        self.assertEqual(self.read()["discussion"], [late])
+        self.assertNotIn("discussion", store.get("web/j")[1])
+
 
 class Stance(Entries):
     """A person labels what each response does; only support counts as an upvote, refutes or questions mark it disputed."""
@@ -1360,6 +1404,13 @@ class RefreshKeepFields(unittest.TestCase):
         # Authoritative CITATION.cff updates remain allowed when the title did not diverge.
         fresh_cff = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": True}
         self.assertNotIn("authors", index._refresh_keep_fields(existing, fresh_cff))
+
+    def test_keeps_openai_text_until_a_new_edition(self) -> None:
+        existing = {"source": "openai-math", "url": "u/tree/main/preprints/P-October-4-2026", "title": "Time $`O(2^{0.49n})`$", "summary": "By a person"}
+        fresh = {**existing, "title": "Time O(2 0.49 n )", "summary": "We prove P"}
+        self.assertTrue({"title", "summary"} <= set(index._refresh_keep_fields(existing, fresh)))
+        self.assertNotIn("summary", index._refresh_keep_fields(existing, {**fresh, "url": "u/tree/main/preprints/P-December-20-2026"}))
+        self.assertNotIn("summary", index._refresh_keep_fields(existing, {**fresh, "withdrawn": True}))
 
     def test_source_entry_omits_none_fields(self) -> None:
         e = S.GitHub().entry("alice__demo", url="https://github.com/alice/demo", title="Demo", mission=None)

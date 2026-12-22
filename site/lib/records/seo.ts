@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import { DESCRIPTION, SITE_TITLE } from '#lib/agent-discovery.ts';
 import type { Item } from '#lib/api/schema.ts';
 import { SECTIONS } from '#lib/posts/sections.ts';
-import { idPath, NAME, recordPath, SITE, source } from '#lib/view.ts';
+import { idPath, NAME, plainText, recordPath, SITE, source } from '#lib/view.ts';
 import {
 	cleanSnippet, extractArxivId, isScholarlyRecord, recordDescription, type ForumTopicDetail,
 } from './json-ld.ts';
@@ -41,8 +41,10 @@ export function pageMetadata(opts: {
 	keywords?: string[];
 }): Metadata {
 	const fullTitle = opts.absoluteTitle ? opts.title : `${opts.title} · ${NAME}`;
+	// Next.js title.template uses String.replace('%s', title), which interprets $` / $& / $' / $$ as special patterns.
+	const title = opts.absoluteTitle || opts.title.includes('$') ? { absolute: fullTitle } : opts.title;
 	return {
-		title: opts.absoluteTitle ? { absolute: opts.title } : opts.title,
+		title,
 		description: opts.description,
 		...(opts.keywords?.length ? { keywords: opts.keywords } : {}),
 		alternates: {
@@ -228,6 +230,7 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 
 export function recordMetadata(record: Item, id: string): Metadata {
 	const path = recordPath(id);
+	const title = plainText(record.title) || String(record.title);
 	const authors = Array.isArray(record.authors) ? record.authors.map(String).filter(Boolean) : [];
 	const summary = recordDescription(record);
 	const scholarly = isScholarlyRecord(record);
@@ -241,7 +244,7 @@ export function recordMetadata(record: Item, id: string): Metadata {
 
 	const other: Record<string, string | string[]> = {};
 	if (scholarly) {
-		other.citation_title = String(record.title);
+		other.citation_title = title;
 		other.citation_author = authors;
 		other.citation_abstract_html_url = `${SITE}${path}`;
 		other.citation_public_url = `${SITE}${path}`;
@@ -258,7 +261,7 @@ export function recordMetadata(record: Item, id: string): Metadata {
 		if (keywords.length) other.citation_keywords = keywords.join('; ');
 	}
 	// Dublin Core metadata for scholarly harvesters (Zotero, BASE, CORE, OpenAIRE).
-	other['DC.title'] = String(record.title);
+	other['DC.title'] = title;
 	if (authors.length) other['DC.creator'] = authors;
 	if (record.published) other['DC.date'] = String(record.published);
 	other['DC.identifier'] = [
@@ -273,7 +276,7 @@ export function recordMetadata(record: Item, id: string): Metadata {
 
 	return {
 		...pageMetadata({
-			title: String(record.title),
+			title,
 			description: summary,
 			path,
 			type: scholarly ? 'article' : 'website',
@@ -287,7 +290,7 @@ export function recordMetadata(record: Item, id: string): Metadata {
 		openGraph: {
 			type: scholarly ? 'article' : 'website',
 			siteName: NAME,
-			title: `${String(record.title)} · ${NAME}`,
+			title: `${title} · ${NAME}`,
 			description: summary,
 			url: path,
 			...(authors.length ? { authors } : {}),
@@ -299,13 +302,14 @@ export function recordMetadata(record: Item, id: string): Metadata {
 
 /** Metadata for a public forum topic (/forum/[id]). */
 export function forumTopicMetadata(t: ForumTopicDetail): Metadata {
+	const title = plainText(t.title) || t.title;
 	const snippet = cleanSnippet(t.question.body, 180);
 	const status = t.accepted_id ? 'Answered' : `${t.answers.length} ${t.answers.length === 1 ? 'reply' : 'replies'}`;
-	const description = snippet ? `${snippet} (${SECTIONS[t.section]} · ${status})` : `Research discussion in ${SECTIONS[t.section]} on ${NAME}: ${t.title}.`;
+	const description = snippet ? `${snippet} (${SECTIONS[t.section]} · ${status})` : `Research discussion in ${SECTIONS[t.section]} on ${NAME}: ${title}.`;
 	const path = `/forum/${t.id}`;
 	return {
 		...pageMetadata({
-			title: t.title,
+			title,
 			description,
 			path,
 			type: 'article',
@@ -318,7 +322,7 @@ export function forumTopicMetadata(t: ForumTopicDetail): Metadata {
 		openGraph: {
 			type: 'article',
 			siteName: NAME,
-			title: `${t.title} · ${NAME}`,
+			title: `${title} · ${NAME}`,
 			description,
 			url: path,
 			publishedTime: t.at,

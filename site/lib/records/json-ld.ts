@@ -7,7 +7,7 @@ import { P2P_REPO, REPO } from '#lib/contact.ts';
 import type { Post } from '#lib/posts/comments.ts';
 import type { Topic } from '#lib/posts/forum.ts';
 import { SECTIONS, SECTION_ABOUT, type Section } from '#lib/posts/sections.ts';
-import { identifierUrl, NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
+import { identifierUrl, NAME, plainText, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { authorPath, type AuthorKind, type AuthorProfile, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
@@ -19,11 +19,7 @@ const PREFIXES = prefixes.prefixes as Record<string, PrefixInfo>;
 
 /** Collapses markdown formatting and newlines into a clean single-line snippet for meta descriptions & JSON-LD. */
 export function cleanSnippet(text: unknown, max = 200): string {
-	const raw = String(text ?? '')
-		.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-		.replace(/[`*_#>-]+/g, ' ')
-		.replace(/\s+/g, ' ')
-		.trim();
+	const raw = plainText(text).replace(/(^|\s)>\s+/g, '$1').replace(/\s+/g, ' ').trim();
 	return raw ? truncate(raw, max) : '';
 }
 
@@ -262,13 +258,14 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 	const sameAs = record.doi ? [...new Set([String(record.url), identifierUrl(String(record.doi))])] : record.url;
 	const asked = extra.asked ?? [];
 
+	const cleanTitle = plainText(record.title) || String(record.title);
 	return {
 		'@context': 'https://schema.org',
 		'@type': dataset ? 'Dataset' : scholarly ? 'ScholarlyArticle' : 'SoftwareSourceCode',
 		'@id': `${SITE}${path}#work`,
 		identifier,
-		name: record.title,
-		headline: record.title,
+		name: cleanTitle,
+		headline: cleanTitle,
 		description: summary,
 		...(dataset || scholarly ? { abstract } : { codeRepository: record.repo ?? record.url }),
 		url: `${SITE}${path}`,
@@ -305,7 +302,7 @@ export function recordBreadcrumbsJsonLd(record: Item, id: string): JsonLd {
 	return breadcrumbJsonLd([
 		{ name: 'Home', path: '/' },
 		{ name: tag.name, path: tag.href },
-		{ name: String(record.title), path: recordPath(id) },
+		{ name: plainText(record.title) || String(record.title), path: recordPath(id) },
 	]);
 }
 

@@ -37,6 +37,9 @@ from delphi.hygiene.citations import (
     sync_citation_counts,
     sync_citation_hygiene,
 )
+from delphi.hygiene.records import (
+    sync_record_hygiene,
+)
 
 
 def main(argv: Iterable[str] | None = None) -> int:
@@ -46,12 +49,12 @@ def main(argv: Iterable[str] | None = None) -> int:
     mode.add_argument("--apply", action="store_true", help="apply hygiene fixes in DB")
     ap.add_argument(
         "--phase",
-        default="citations,counts,authors",
-        help="comma-separated subset of phases to run: citations, counts, authors (default: all)",
+        default="citations,counts,authors,records",
+        help="comma-separated subset of phases to run: citations, counts, authors, records (default: all)",
     )
     args = ap.parse_args(list(argv) if argv is not None else None)
     phases = [p.strip() for p in args.phase.split(",") if p.strip()]
-    valid = {"citations", "counts", "authors"}
+    valid = {"citations", "counts", "authors", "records"}
     unknown = [p for p in phases if p not in valid]
     if unknown:
         raise SystemExit(f"unknown phase(s): {', '.join(unknown)}")
@@ -64,6 +67,8 @@ def main(argv: Iterable[str] | None = None) -> int:
         summary["counts"] = sync_citation_counts(conn, dry_run=args.dry_run)
     if "authors" in phases:
         summary["authors"] = sync_author_hygiene(conn, dry_run=args.dry_run)
+    if "records" in phases:
+        summary["records"] = sync_record_hygiene(conn, dry_run=args.dry_run)
 
     prefix = "Dry-run" if args.dry_run else "Applied"
     print(f"{prefix} hygiene summary: {summary}")

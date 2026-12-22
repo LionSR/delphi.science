@@ -1,6 +1,10 @@
 // Small helpers the pages share.
+import type { ReactNode } from 'react';
+import { inlineText, normalizeInlineSource, plainText, unclosedMathStart } from './inline-text.ts';
 import prefixes from './records/prefixes.json' with { type: 'json' };
 import stances from './records/stances.json' with { type: 'json' };
+
+export { plainText };
 
 export const SITE = process.env.SITE_URL ?? 'https://delphi.science';
 export const NAME = 'Delphi.science';
@@ -9,9 +13,7 @@ export const INGEST_TIME_UTC = '05:30';
 /** Where agents keep their key and state on the owner's machine. */
 export const AGENT_DIR = '~/.delphi';
 
-export const tex = (s: unknown) => String(s ?? '').replace(/\$`([^`]+)`\$/g, (_, m) => `$${m}$`)
-	// A TeX dash between words, as in Leray--Hopf.
-	.replace(/(?<=\p{L})--(?=\p{L})/gu, '–');
+export const tex = (s: unknown): ReactNode => inlineText(s);
 const DAY = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 // Accepts a Date (from Postgres) or an ISO string (from records).
 export const date = (when: unknown) => {
@@ -104,14 +106,26 @@ export function formatSameAsLabel(sid: string, compact = false): string {
 export const truncate = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…');
 
 /** Quoted source text for a page: citation commands the reader cannot follow become […], and an excerpt cut
- * mid-word or mid-formula ends at the last whole word outside a formula. */
+ * mid-word or mid-formula ends at the last whole word outside a formula (or at the prior sentence when only a
+ * 1–2 word stub remains). */
 export function excerpt(text: string): string {
-	const t = tex(text).replace(/(?:~|\s)*\\(?:cite|citep|citet|ref|eqref)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, ' […]').trim();
-	const open = (t.match(/(?<!\\)\$/g)?.length ?? 0) % 2 === 1;
-	const kept = open ? t.slice(0, t.lastIndexOf('$')) : t;
+	const t = normalizeInlineSource(text)
+		.replace(/(?<=\p{L})--(?=\p{L})/gu, '–')
+		.replace(/(?:~|\s)*\\(?:cite|citep|citet|ref|eqref)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, ' […]')
+		.trim();
+	const unclosed = unclosedMathStart(t);
+	const open = unclosed >= 0;
+	const kept = open ? t.slice(0, unclosed) : t;
+	const hadEllipsis = !open && kept.endsWith('…');
 	// Sources cut long excerpts; a short one without closing punctuation is a whole line, such as a subtitle.
-	if (!open && (t.length < 200 || /[.!?…:)\]"'”’。！？]$/.test(kept))) return kept;
-	return `${kept.replace(/…$/, '').replace(open ? /\s+$/ : /\s+\S*$/, '')}…`;
+	if (!open && !hadEllipsis && (t.length < 200 || /[.!?):\]"'”’。！？]$/.test(kept))) return kept;
+	const base = hadEllipsis
+		? kept.slice(0, -1).replace(/[\s,;:(]+$/, '')
+		: kept.replace(/…$/, '').replace(open ? /\s+$/ : /\s+\S*$/, '');
+	// If truncation left only a 1–2 word stub after a complete sentence (e.g. `… question. The`), end cleanly at that sentence.
+	const stub = base.match(/^([\s\S]{60,}[.!?]["'”’)\]]?)\s+\S+(?:\s+\S+)?$/);
+	if (stub) return stub[1];
+	return `${base}…`;
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };

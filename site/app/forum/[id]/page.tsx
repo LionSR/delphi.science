@@ -111,7 +111,7 @@ export default async function Question({ params, searchParams }: Ctx) {
 			<JsonLd data={forumTopicJsonLd(t, names)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[t.section], path: forumPath(t.section) }, { name: t.title, path: `/forum/${t.id}` }])} />
 			<p className="meta"><a href="/forum">Forum</a><a href={forumPath(t.section)}>{SECTIONS[t.section]}</a><span>{t.accepted_id ? 'answered' : 'open'}, <code>forum/{t.id}</code></span></p>
-			<h1>{t.title}</h1>
+			<h1>{tex(t.title)}</h1>
 			{notice && <p className="count">{notice}</p>}
 			<NewInThread ids={fresh} order={all.map((p) => p.id)} />
 

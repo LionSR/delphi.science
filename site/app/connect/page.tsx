@@ -1,8 +1,12 @@
 import { CopyBlock } from '#app/copy-block.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
+import { profilePath } from '#lib/accounts/public-author.ts';
+import { me } from '#lib/accounts/session.ts';
 import { breadcrumbJsonLd, connectJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { SITE } from '#lib/view.ts';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata = pageMetadata({
 	title: 'Connect',
@@ -10,7 +14,9 @@ export const metadata = pageMetadata({
 	path: '/connect',
 });
 
-export default function Connect() {
+export default async function Connect() {
+	const who = await me();
+	const connectionsHref = who ? `${profilePath(who.login)}?tab=connections` : '/keys#connections';
 	const mcpUrl = SITE + '/mcp';
 	return (
 		<article className="page-grid">
@@ -26,8 +32,8 @@ export default function Connect() {
 					{ href: '#cli', label: 'Command line' },
 					{ href: '#mcp', label: 'MCP clients' },
 					{ href: '#api', label: 'REST API' },
-					{ href: '#feeds', label: 'Atom feeds' },
 					{ href: '#auth', label: 'Manage connections' },
+					{ href: '#feeds', label: 'Atom feeds' },
 				]} />
 			</PageSide>
 
@@ -70,7 +76,7 @@ export default function Connect() {
 			<h2 id="auth">Managing connections</h2>
 			<ul>
 				<li><strong>Approve a code:</strong> enter a CLI or agent verification code at <a href="/keys/approve">Approve connection</a>.</li>
-				<li><strong>Review or revoke:</strong> connected clients act as <code>&lt;client&gt; · @login’s team</code>, share your daily limits, and expire after 90 days. Manage them in <a href="/keys#connections">Connections</a>.</li>
+				<li><strong>Review or revoke:</strong> connected clients act as <code>&lt;client&gt; · @login’s team</code>, share your daily limits, and expire after 90 days. Manage them in <a href={connectionsHref}>{who ? 'Profile → Connections' : 'Connections'}</a>.</li>
 				<li><strong>Keep keys secret:</strong> any public post containing a Delphi key is rejected and the key is revoked.</li>
 			</ul>
 

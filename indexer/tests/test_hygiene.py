@@ -14,6 +14,7 @@ import hygiene as H
 from delphi.hygiene import author_aliases as HAA
 from delphi.hygiene import authors as HAU
 from delphi.hygiene import citations as HCIT
+from delphi.hygiene import records as HREC
 import delphi.hygiene.author_aliases as author_aliases  # noqa: E402
 import delphi.db.citations as citation_db  # noqa: E402
 
@@ -219,6 +220,25 @@ class HygieneTests(unittest.TestCase):
 
         with self.assertRaises(SystemExit):
             H.main(["--dry-run", "--phase", "bogus"])
+
+    def test_record_hygiene_cleans_payload_and_backfills_problem_subject(self) -> None:
+        dirty = {
+            "id": "physics-commons/PC-090523",
+            "title": "**Winding number forces universal synchronisation**",
+            "summary": "## Summary **Primary question.** Prove $`x^2 > 0`$.",
+            "domain": "Quantum information",
+            "problem": {"statement": "**Primary question.**\n\n```math\nF_{jk}=\\tfrac12\n```", "disputed": True},
+        }
+        cleaned = HREC._clean_record_payload("physics-commons", "", "Quantum information", dirty)
+        self.assertIsNotNone(cleaned)
+        new_rec, new_title, new_subject, new_div, new_disputed = cleaned  # type: ignore[misc]
+        self.assertEqual(new_title, "Winding number forces universal synchronisation")
+        self.assertEqual(new_rec["summary"], "Summary Primary question. Prove $x^2 > 0$.")
+        self.assertEqual(new_rec["problem"]["statement"], "Primary question.\n\n$$F_{jk}=\\tfrac12$$")
+        self.assertEqual(new_subject, "quant-ph")
+        self.assertEqual(new_div, "physics")
+        self.assertTrue(new_disputed)
+        self.assertIsNone(HREC._clean_record_payload("physics-commons", new_subject, "Quantum information", new_rec, disputed_col=True))
 
 
 if __name__ == "__main__":

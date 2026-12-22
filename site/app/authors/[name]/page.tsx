@@ -108,7 +108,7 @@ export default async function Author({ params, searchParams }: Context) {
 		<article className="author-profile">
 			{sharedLogos && <ProviderLogoDefinitions />}
 			<JsonLd data={profile.kind === 'person' ? authorProfileJsonLd(profile) : organizationProfileJsonLd(profile)} />
-			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Authors', path: '/authors' }, { name: profile.name, path: authorPath(profile.key) }])} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Stats', path: '/activity' }, { name: 'Authors', path: '/authors' }, { name: profile.name, path: authorPath(profile.key) }])} />
 			<AuthorBreadcrumbs name={profile.name} citingSource={citingSource} works={works} />
 			<header className="author-header">
 				<div className="author-avatar" aria-hidden="true">{avatarText(profile.name, profile.kind)}</div>

@@ -14,7 +14,7 @@ import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
+import { date, excerpt, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
 import { divisionOf, subjectLabel } from '#lib/records/taxonomy.ts';
 import { votes } from '#lib/records/votes.ts';
@@ -142,7 +142,22 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={byline} record={r} />
 					{r.published || r.journal_ref ? <p className="dateline">{r.published ? <time dateTime={String(r.published_at ?? r.published)}>{r.source === 'arxiv' ? 'Submitted' : 'Published'} {publishedWhen(r)}</time> : null}{r.published && r.journal_ref ? ', ' : ''}{r.journal_ref ? tex(r.journal_ref) : null}</p> : null}
 				</header>
-				{summary ? <p className="abstract">{!problem && <strong>Abstract: </strong>}{tex(summary)}</p> : null}
+				{summary ? (() => {
+					const paragraphs = summary
+						.replace(/```math[ \t]*\n([\s\S]*?)\n```/g, (_, m: string) => `\n\n$$${m.trim()}$$\n\n`)
+						.replace(/^(?:abstract|summary)\s*[:.—–-]\s*/i, '')
+						.split(/\n{2,}/)
+						.map((p) => p.trim())
+						.filter(Boolean);
+					return (
+						<div className="abstract">
+							{!problem && <p className="abstract-label">Abstract</p>}
+							{paragraphs.map((para, idx) => (
+								<p key={idx}>{tex(idx === paragraphs.length - 1 ? excerpt(para) : para)}</p>
+							))}
+						</div>
+					);
+				})() : null}
 				<p className="read-links">
 					{from && <a className="btn-primary" href={from.href} rel="external" title={from.href}>Read at {from.host}<Icon name="out" /></a>}
 					{r.pdf && r.pdf !== from?.href ? <a className="btn" href={String(r.pdf)}><Icon name="paper" />PDF</a> : null}
@@ -151,7 +166,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				{stands && (
 					<section className="reception" aria-label="Reception summary">
 						<h2>Reception</h2>
-						<p>{stands.text}</p>
+						<p>{tex(stands.text)}</p>
 						<p className="meta">
 							<span>{date(stands.written)}</span>
 							{stands.reviewed_by ? <span>reviewed by <PublicAuthor voter={stands.reviewed_by} who={names.get(stands.reviewed_by)} /></span> : null}

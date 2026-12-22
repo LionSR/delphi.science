@@ -38,8 +38,93 @@ type Prepared = { markdown: string; tokens: { marker: string; value: string; dis
 
 const mathParser = unified().use(remarkParse).use(remarkGfm).use(remarkMath).freeze();
 
+const CURRENCY_AT_RE = /^\$(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w^_/\\])|\d+(?:\.\d+)?[kKmMbB](?!\w)|\d+(?:\.\d+)?\s+(?:prize|bounty|USD|reward|dollars?|million|billion|thousand)\b)/;
+
+/** Normalizes ```math blocks, GitHub $`…`$ math, and escapes currency dollars outside fenced/inline code. */
+function preprocessMarkdownMath(text: string): string {
+	if (!text.includes('$') && !text.includes('```math')) return text;
+	let out = '';
+	let i = 0;
+	while (i < text.length) {
+		// Fenced code block at start of line (convert ```math to $$ display math, keep other fences verbatim).
+		if (i === 0 || text[i - 1] === '\n') {
+			const fence = /^ {0,3}(`{3,}|~{3,})([ \t]*\S*)?[ \t]*(?:\n|$)/.exec(text.slice(i));
+			if (fence) {
+				const ch = fence[1][0];
+				const len = fence[1].length;
+				const lang = (fence[2] ?? '').trim().toLowerCase();
+				const endRe = new RegExp(`^ {0,3}${ch}{${len},}[ \\t]*$`, 'gm');
+				const firstNl = text.indexOf('\n', i);
+				if (firstNl < 0) return out + text.slice(i);
+				endRe.lastIndex = firstNl + 1;
+				const close = endRe.exec(text);
+				const end = close ? close.index + close[0].length : text.length;
+				if (lang === 'math' && close) {
+					out += `$$\n${text.slice(firstNl + 1, close.index).trimEnd()}\n$$`;
+				} else {
+					out += text.slice(i, end);
+				}
+				i = end;
+				continue;
+			}
+		}
+		// Inline code span (matching run of N backticks).
+		if (text[i] === '`') {
+			let ticks = 1;
+			while (text[i + ticks] === '`') ticks++;
+			const delim = '`'.repeat(ticks);
+			let j = i + ticks;
+			let close = -1;
+			while (j < text.length) {
+				const hit = text.indexOf(delim, j);
+				if (hit < 0) break;
+				if (text[hit - 1] !== '`' && text[hit + ticks] !== '`') {
+					close = hit + ticks;
+					break;
+				}
+				j = hit + 1;
+			}
+			if (close > 0) {
+				out += text.slice(i, close);
+				i = close;
+				continue;
+			}
+			out += delim;
+			i += ticks;
+			continue;
+		}
+		// GitHub inline math $`…`$ (unescaped $).
+		if (text[i] === '$' && text[i + 1] === '`') {
+			let bs = 0;
+			for (let k = i - 1; k >= 0 && text[k] === '\\'; k--) bs++;
+			if (bs % 2 === 0) {
+				const close = text.indexOf('`$', i + 2);
+				if (close > i + 2 && !text.slice(i + 2, close).includes('\n')) {
+					out += `$${text.slice(i + 2, close)}$`;
+					i = close + 2;
+					continue;
+				}
+			}
+		}
+		// Currency dollar ($500 prize, $1,000, $1m) outside math/code.
+		if (text[i] === '$') {
+			let bs = 0;
+			for (let k = i - 1; k >= 0 && text[k] === '\\'; k--) bs++;
+			if (bs % 2 === 0 && CURRENCY_AT_RE.test(text.slice(i))) {
+				out += '\\$';
+				i++;
+				continue;
+			}
+		}
+		out += text[i];
+		i++;
+	}
+	return out;
+}
+
 /** Replaces \\(…\\) and \\[…\\] math with markers, outside code, URLs and escaped backslashes. */
 function prepareMath(text: string): Prepared {
+	text = preprocessMarkdownMath(text);
 	if (!text.includes('\\(') && !text.includes('\\[')) return { markdown: text, tokens: [] };
 	const tree = mathParser.parse(text) as Node;
 	const protectedRanges: [number, number][] = [];

@@ -8,7 +8,7 @@ import type { PublicProfile } from './people.ts';
 import { date, original, source, tally, tex, voteMark } from '#lib/view.ts';
 import { Pager, pageHref } from '#lib/pager.ts';
 
-export type ProfileTab = Tab | 'papers';
+export type ProfileTab = Tab | 'papers' | 'connections';
 const TAB_NAMES: Record<ProfileTab, string> = {
 	all: 'All posts',
 	topics: 'Topics',
@@ -17,19 +17,22 @@ const TAB_NAMES: Record<ProfileTab, string> = {
 	submissions: 'Submissions',
 	votes: 'Votes',
 	papers: 'Papers',
+	connections: 'Connections',
 };
 const KIND_NAMES: Record<PostKind, string> = { question: 'Topic', answer: 'Reply', comment: 'Comment', review: 'Review' };
 
 const tabParams = (tab: ProfileTab) => ({ tab: tab === 'all' ? '' : tab });
 const tabPath = (login: string, tab: ProfileTab) => pageHref(profilePath(login), tabParams(tab));
 
-function Tabs({ login, tab, counts, showPapers, papersCount }: {
-	login: string; tab: ProfileTab; counts?: Profile['counts']; showPapers: boolean; papersCount?: number;
+function Tabs({ login, tab, counts, showPapers, papersCount, showConnections, connectedAgents }: {
+	login: string; tab: ProfileTab; counts?: Profile['counts']; showPapers: boolean; papersCount?: number; showConnections: boolean; connectedAgents?: number;
 }) {
-	const tabs: readonly ProfileTab[] = showPapers ? [...TABS, 'papers'] : TABS;
+	const tabs: ProfileTab[] = [...TABS];
+	if (showPapers) tabs.push('papers');
+	if (showConnections) tabs.push('connections');
 	return h('nav', { className: 'tabs', 'aria-label': 'Profile sections' }, ...tabs.map((t) => {
-		const count = t === 'papers' ? papersCount : !counts ? undefined : t === 'all' ? counts.topics + counts.replies + counts.comments : counts[t];
-		if (t !== tab && t !== 'papers' && count === 0) return null;
+		const count = t === 'papers' ? papersCount : t === 'connections' ? connectedAgents : !counts ? undefined : t === 'all' ? counts.topics + counts.replies + counts.comments : counts[t];
+		if (t !== tab && t !== 'papers' && t !== 'connections' && count === 0) return null;
 		return h(
 			'a',
 			{ key: t, href: tabPath(login, t), 'aria-current': t === tab ? 'page' : undefined },
@@ -129,16 +132,16 @@ function ActivityBody({ login, tab, page, who }: { login: string; tab: Tab; page
 }
 
 /** page is null when loading failed; who is the person's public profile fields when known; editor is the
- *  owner's form for changing them. */
-export function ProfileView({ login, tab = 'all', page, counts, who, papers, connectedAgents, owner = false, editor }: {
+ *  owner's form for changing them; connections is the owner's agent-key management panel. */
+export function ProfileView({ login, tab = 'all', page, counts, who, papers, connectedAgents, owner = false, editor, connections }: {
 	login: string; tab?: ProfileTab; page: Profile | null; counts?: Profile['counts']; who?: Partial<PublicProfile>; papers?: ArxivAuthorFeedResult | null;
-	connectedAgents?: number; owner?: boolean; editor?: ReactNode;
+	connectedAgents?: number; owner?: boolean; editor?: ReactNode; connections?: ReactNode;
 }) {
 	const arxivId = who?.arxiv_id ?? '';
 	const website = who?.url ? original({ url: who.url }) : null;
 	const agentsLabel = typeof connectedAgents === 'number' ? `${connectedAgents} connected ${connectedAgents === 1 ? 'agent' : 'agents'}` : '';
 	const agentsBadge = agentsLabel && (owner
-		? h('a', { href: connectedAgents ? '/keys#connections' : '/connect', className: `pill ${connectedAgents ? 'accent' : 'muted'}` }, agentsLabel)
+		? h('a', { href: connectedAgents ? tabPath(login, 'connections') : '/connect', className: `pill ${connectedAgents ? 'accent' : 'muted'}` }, agentsLabel)
 		: h('span', { className: `pill ${connectedAgents ? 'accent' : 'muted'}` }, agentsLabel));
 	const links = [
 		website && h('a', { key: 'url', className: 'external', href: website.href, rel: 'noopener noreferrer ugc' }, website.label),
@@ -168,8 +171,14 @@ export function ProfileView({ login, tab = 'all', page, counts, who, papers, con
 			counts: counts ?? page?.counts,
 			showPapers: Boolean(arxivId || owner || tab === 'papers'),
 			papersCount: papers?.status === 'ok' ? papers.papers.length : undefined,
+			showConnections: owner,
+			connectedAgents,
 		}),
-		tab === 'papers' ? h(PapersTab, { arxivId, owner, result: papers }) : h(ActivityBody, { login, tab, page, who }),
-		tab !== 'papers' && page ? h(Pager, { page: page.page, pages: page.pages, path: profilePath(login), params: tabParams(tab) }) : null,
+		tab === 'connections'
+			? (connections ?? null)
+			: tab === 'papers'
+				? h(PapersTab, { arxivId, owner, result: papers })
+				: h(ActivityBody, { login, tab, page, who }),
+		tab !== 'papers' && tab !== 'connections' && page ? h(Pager, { page: page.page, pages: page.pages, path: profilePath(login), params: tabParams(tab) }) : null,
 	);
 }

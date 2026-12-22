@@ -142,23 +142,169 @@ def _join_pair(m: re.Match[str]) -> str:
     return m[0]
 
 
+# Real HTML tags/comments only, never mathematical inequalities like `0 < r <= 1` or `1671/2000 < C_{13b}`.
+HTML_TAG = re.compile(
+    r"<!--[\s\S]*?-->"
+    r"|</?(?:a|abbr|b|blockquote|br|center|code|dd|del|div|dl|dt|em|font|h[1-6]|hr|i|img|ins|kbd|li|mark|math|mfrac|mi|mn|mo|mrow|msub|msup|ol|p|pre|q|s|script|section|small|span|strong|style|sub|sup|table|tbody|td|tfoot|th|thead|tr|u|ul)\b[^>]*>"
+    r"|</?[a-zA-Z][a-zA-Z0-9:-]*(?:\s+[a-zA-Z_:][\w:.-]*\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))+\s*/?>",
+    re.I,
+)
+_MATH_SPAN = re.compile(r"\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$`[^`\n]+`\$|(?<!\\)\$(?!\s)[^$\n]+?(?<!\s)(?<!\\)\$(?!\d)")
+_UNCLOSED_MATH = re.compile(r"(?<!\\)(?:\$\$|\\\[|\\\(|(?<!\$)\$(?!\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w^_/\\])|\d+(?:\.\d+)?[kKmMbB]\b|\d+(?:\.\d+)?\s+(?:prize|bounty|USD|reward|dollars?)\b))")
+
+
 def clean(text: str | None) -> str:
-    """Collapse whitespace and HTML entities; drop tags and NUL characters, which Postgres text cannot hold."""
+    """Collapse whitespace and HTML entities; drop HTML tags and NUL characters, which Postgres text cannot hold."""
     text = SURROGATE_PAIR.sub(_join_pair, text or "").replace("\x00", " ")
-    text = re.sub(r"<[^>]+>", " ", text)
+    text = HTML_TAG.sub(" ", text)
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _unclosed_math_start(text: str) -> int:
+    """Index of an unclosed trailing math opener ($, $$, \\(, \\[), or -1 if math delimiters are balanced."""
+    pos = 0
+    for m in _MATH_SPAN.finditer(text):
+        # Any opener before the next matched span is unclosed.
+        gap = _UNCLOSED_MATH.search(text, pos, m.start())
+        if gap:
+            return gap.start()
+        pos = m.end()
+    tail = _UNCLOSED_MATH.search(text, pos)
+    return tail.start() if tail else -1
 
 
 def trim(text: str | None, n: int = SUMMARY_CHARS) -> str:
     text = clean(text)
-    return text if len(text) <= n else text[: n - 1].rsplit(" ", 1)[0] + "…"
+    if len(text) <= n:
+        return text
+    cut = text[: n - 1].rsplit(" ", 1)[0]
+    unclosed = _unclosed_math_start(cut)
+    if unclosed >= 0:
+        cut = cut[:unclosed].rstrip()
+    return cut + "…"
+
+
+_LATEX_ACCENTS: dict[str, dict[str, str]] = {
+    "`": {"a": "à", "e": "è", "i": "ì", "o": "ò", "u": "ù", "A": "À", "E": "È", "I": "Ì", "O": "Ò", "U": "Ù"},
+    "'": {"a": "á", "e": "é", "i": "í", "o": "ó", "u": "ú", "y": "ý", "c": "ć", "n": "ń", "s": "ś", "z": "ź",
+          "A": "Á", "E": "É", "I": "Í", "O": "Ó", "U": "Ú", "Y": "Ý", "C": "Ć", "N": "Ń", "S": "Ś", "Z": "Ź"},
+    "^": {"a": "â", "e": "ê", "i": "î", "o": "ô", "u": "û", "A": "Â", "E": "Ê", "I": "Î", "O": "Ô", "U": "Û"},
+    '"': {"a": "ä", "e": "ë", "i": "ï", "o": "ö", "u": "ü", "y": "ÿ", "A": "Ä", "E": "Ë", "I": "Ï", "O": "Ö", "U": "Ü"},
+    "~": {"a": "ã", "n": "ñ", "o": "õ", "A": "Ã", "N": "Ñ", "O": "Õ"},
+    "=": {"a": "ā", "e": "ē", "i": "ī", "o": "ō", "u": "ū", "A": "Ā", "E": "Ē", "I": "Ī", "O": "Ō", "U": "Ū"},
+    "H": {"o": "ő", "u": "ű", "O": "Ő", "U": "Ű"},
+    "v": {"c": "č", "s": "š", "z": "ž", "r": "ř", "e": "ě", "n": "ň", "C": "Č", "S": "Š", "Z": "Ž", "R": "Ř"},
+    "c": {"c": "ç", "C": "Ç", "s": "ş", "S": "Ş"},
+}
+_LATEX_TEXT_CMD = re.compile(r"\\(emph|textit|textbf|texttt|textrm|textsf|textsc|href|url)\{")
+_LATEX_ACCENT_RE = re.compile(r"\\([`'^\"~=])\{?([A-Za-z])\}?|\\([Hvc])\{([A-Za-z])\}")
+
+
+def _read_braced(text: str, open_brace: int) -> tuple[str, int] | None:
+    if open_brace >= len(text) or text[open_brace] != "{":
+        return None
+    depth = 0
+    i = open_brace
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text):
+            i += 2
+            continue
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_brace + 1 : i], i + 1
+        i += 1
+    return None
+
+
+def _unwrap_latex_commands(prose: str, depth: int = 0) -> str:
+    if "\\" not in prose or depth >= 4:
+        return prose
+    out: list[str] = []
+    i = 0
+    while i < len(prose):
+        m = _LATEX_TEXT_CMD.match(prose, i)
+        if m:
+            cmd = m.group(1)
+            first = _read_braced(prose, m.end() - 1)
+            if first:
+                arg1, after1 = first
+                if cmd == "href":
+                    second = _read_braced(prose, after1)
+                    if second:
+                        out.append(_unwrap_latex_commands(second[0], depth + 1))
+                        i = second[1]
+                        continue
+                else:
+                    out.append(_unwrap_latex_commands(arg1, depth + 1))
+                    i = after1
+                    continue
+        out.append(prose[i])
+        i += 1
+    return "".join(out)
+
+
+def _strip_markdown_prose(prose: str) -> str:
+    text = _unwrap_latex_commands(prose)
+    text = re.sub(r"(^|\n)#{1,6}[ \t]+", r"\1", text)
+    text = re.sub(r"(?<!\w)\[([^\[\]]+)\]\((?:https?://[^)\s]+|mailto:[^)\s]+|[A-Za-z0-9._/#-]+)\)", r"\1", text)
+    # Bold **…** (also handles ** … ** with interior spaces, while skipping infix operators like `a ** b ** c`).
+    text = re.sub(
+        r"(?<![\w*])\*\*(?!\*)[ \t]*([^*\n]+?)[ \t]*(?<!\*)\*\*(?!\*)",
+        lambda m: m.group(1).strip() if m.group(1).strip() else m.group(0),
+        text,
+    )
+    text = re.sub(r"(?<![\w/.-])__(?=\S)(.+?)(?<=\S)__(?![\w/.-])", r"\1", text)
+    text = re.sub(r"(?<![\w*\\^])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"\1", text)  # *italic*, not a^* or x*y
+    text = re.sub(r"``([^`\n\"]+)(?:''|\")", r"“\1”", text)
+    text = re.sub(r"(?<!`)`([^`\n]+)`(?!`)", r"\1", text)
+    text = _LATEX_ACCENT_RE.sub(
+        lambda m: _LATEX_ACCENTS.get(m.group(1) or m.group(3), {}).get(m.group(2) or m.group(4), m.group(0)),
+        text,
+    )
+    text = re.sub(r"(?<=[.\w])~(?=\w)", " ", text)
+    return text
 
 
 def markdown_text(markdown: str) -> str:
-    """Markdown as text for clean(): links become their text, emphasis and code marks go, and < and > in formulas stay."""
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", markdown).replace("**", "").replace("`", "")
-    text = re.sub(r"(?<![\w*\\^])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"\1", text)  # *italic*, not a^* or x*y
-    return html.escape(text, quote=False)
+    """Markdown as text for clean(): links become their text, headings/emphasis/code/LaTeX text commands go, math stays intact."""
+    markdown = re.sub(r"```math[ \t]*\n([\s\S]*?)\n```", lambda m: f"$${m[1].strip()}$$", markdown)
+    parts: list[str] = []
+    pos = 0
+    for m in _MATH_SPAN.finditer(markdown):
+        if m.start() > pos:
+            parts.append(_strip_markdown_prose(markdown[pos : m.start()]))
+        span = m.group(0)
+        if span.startswith("$`") and span.endswith("`$"):
+            span = f"${span[2:-2]}$"
+        parts.append(span)
+        pos = m.end()
+    if pos < len(markdown):
+        parts.append(_strip_markdown_prose(markdown[pos:]))
+    return html.escape("".join(parts), quote=False)
+
+
+def normalize_text(text: str | None) -> str:
+    """Single-line plain text with HTML tags, Markdown markup, and LaTeX text commands stripped while preserving math."""
+    raw = clean(text)
+    if not raw:
+        return ""
+    return clean(markdown_text(raw))
+
+
+def normalize_title(text: str | None) -> str:
+    """Canonical record title: clean single-line text without Markdown or LaTeX text-mode wrappers."""
+    return normalize_text(text)
+
+
+def normalize_paragraphs(text: str | None) -> str:
+    """Paragraph-preserving normalization for multi-paragraph problem statements (keeps \\n\\n and $$…$$ blocks)."""
+    raw = SURROGATE_PAIR.sub(_join_pair, text or "").replace("\x00", " ").replace("\r\n", "\n")
+    raw = re.sub(r"```math[ \t]*\n([\s\S]*?)\n```", lambda m: f"\n\n$${m[1].strip()}$$\n\n", raw)
+    paragraphs = [normalize_text(p) for p in re.split(r"\n{2,}", raw)]
+    return "\n\n".join(p for p in paragraphs if p)
 
 
 def readme_lead(readme: str) -> tuple[str, str]:
@@ -259,6 +405,13 @@ class Source:
         e = {"key": key, "source": self.name, **{k: v for k, v in fields.items() if v is not None}}
         if self.origin and "origin" not in e:
             e["origin"] = self.origin
+        if isinstance(e.get("title"), str):
+            e["title"] = normalize_title(e["title"])
+        if isinstance(e.get("summary"), str) and e["summary"]:
+            e["summary"] = trim(markdown_text(clean(e["summary"])))
+        prob = e.get("problem")
+        if isinstance(prob, dict) and isinstance(prob.get("statement"), str) and prob["statement"]:
+            e["problem"] = {**prob, "statement": normalize_paragraphs(prob["statement"])}
         if not e.get("title"):
             raise SourceError(f"{self.name}:{key} has no title")
         return e

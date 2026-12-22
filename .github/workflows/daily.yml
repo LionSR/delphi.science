@@ -244,6 +244,6 @@ jobs:
       - name: Rebuild works graph
         continue-on-error: true
         run: python3 indexer/works.py --apply
-      - name: Rebuild count and author rollups
+      - name: Rebuild count, author, and record text/subject rollups
         continue-on-error: true
-        run: python3 indexer/hygiene.py --apply --phase counts,authors
+        run: python3 indexer/hygiene.py --apply --phase counts,authors,records

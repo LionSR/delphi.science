@@ -31,6 +31,20 @@ test('paper metadata links canonical HTML, JSON, text, Atom, Highwire, and Dubli
 	const softwareMeta = recordMetadata({ ...paper, source: 'github', category: 'library' }, 'github/example__project');
 	assert.equal(softwareMeta.other?.citation_title, undefined);
 	assert.equal(softwareMeta.other?.['DC.title'], 'Human–AI research');
+
+	// Titles with GitHub $`…`$ math or inline code are cleaned and bypass Next.js title.template's $` replacement pitfall.
+	const mathMeta = recordMetadata(
+		{ ...paper, title: 'The Quasi-Riemann Hypothesis: $`\\Re s\\gt 7/8`$' },
+		'openai-math/The-Quasi-Riemann-Hypothesis',
+	);
+	assert.deepEqual(mathMeta.title, { absolute: 'The Quasi-Riemann Hypothesis: $\\Re s\\gt 7/8$ · Delphi.science' });
+	assert.equal(mathMeta.other?.['DC.title'], 'The Quasi-Riemann Hypothesis: $\\Re s\\gt 7/8$');
+
+	const codeTitleMeta = recordMetadata(
+		{ ...paper, title: "Furstenberg's `times p, times q` conjectures" },
+		'formal-conjectures/Arxiv__2303.01089__FurstenbergTimesPTimesQ',
+	);
+	assert.equal(codeTitleMeta.title, "Furstenberg's times p, times q conjectures");
 });
 
 test('paper structured data preserves AI provenance, organization links, responses, and forum linkage', () => {

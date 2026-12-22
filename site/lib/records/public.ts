@@ -77,8 +77,8 @@ export const publicAiPaperSections = (limit = 12) => cachedAiPaperSections(limit
 const cachedMissions = cachedPublic('public-missions-v1', 60, RECORDS, async (limit: number) => listMissions(await db(), { limit }));
 export const publicMissions = (limit = 80) => cachedMissions(limit);
 
-const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
-export const publicProblems = (limit = 12) => cachedProblems(limit);
+const cachedProblems = cachedPublic('public-problems-v3', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
+export const publicProblems = (limit = 10) => cachedProblems(limit);
 
 const publicCitationNetwork = cachedPublic('citation-network-v3', 60, RECORDS, async () => counted(citationNetwork(await db())));
 const publicDirect = cachedPublic('direct-submissions-v2', 60, RECORDS, async (until: string) => counted(directCounts(await db(), until)));

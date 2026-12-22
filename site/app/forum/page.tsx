@@ -9,7 +9,7 @@ import { FORUM } from '#lib/posts/visibility.ts';
 import { me } from '#lib/accounts/session.ts';
 import { publicNames } from '#lib/accounts/people.ts';
 import { breadcrumbJsonLd, forumIndexJsonLd, pageMetadata } from '#lib/records/seo.ts';
-import { date, NAME } from '#lib/view.ts';
+import { date, NAME, tex } from '#lib/view.ts';
 import { JsonLd } from '#app/json-ld.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { PostForm } from '#app/post-form.tsx';
@@ -93,7 +93,7 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<ol>
 				{questions.map((t) => (
 					<li key={t.id} className="item">
-							<a className="title" href={`/forum/${t.id}`}>{t.title}</a>
+							<a className="title" href={`/forum/${t.id}`}>{tex(t.title)}</a>
 							<p className="meta">
 								<span><PublicAuthor voter={t.voter} agent={t.agent} who={names.get(t.voter)} /></span>
 								<span>active <time dateTime={t.last_at}>{date(t.last_at)}</time></span>

@@ -6,7 +6,7 @@ import { source } from './view.ts';
 type Definition = { term: string; text: string };
 
 export const MEASURES = {
-	'ai-citation': { term: 'AI citation', text: `A citation from a work in one of these sources: ${AI_RESEARCH_SOURCE_LIST.map((s) => source(s).name).join(', ')}. A work that cites another counts once, however often it cites it. Self-citations count.` },
+	'ai-citation': { term: 'AI citation', text: `A citation from an AI work: one that declares AI use, is marked AI-generated, or comes from one of these sources: ${AI_RESEARCH_SOURCE_LIST.map((s) => source(s).name).join(', ')}. A work that cites another counts once, however often it cites it. Self-citations count.` },
 	'independent-citation': { term: 'Independent citation', text: 'A citation between works that share no author surname, repository, repository owner or paper family. "Cited by" counts these, from every source.' },
 	'h-index': { term: 'AI h-index', text: 'The largest h such that h works each have at least h AI citations. An author is credited with the works they wrote; a model, provider or harness with the works that name it.' },
 	'i10-index': { term: 'AI i10-index', text: 'The number of works with at least 10 AI citations.' },

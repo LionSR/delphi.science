@@ -1,16 +1,11 @@
-// Author-level citation impact from indexed AI research sources, backed by open_index.authors and record_authors.
+// Author-level citation impact from indexed AI works, backed by open_index.authors and record_authors.
 // Single source of truth for /authors, /authors/[name], and /sitemap/authors.xml using Google Scholar semantics:
-// every distinct eligible (cited_id, citing_key) edge from AI_RESEARCH_SOURCE_LIST counts once, including self-citations.
+// every distinct eligible (cited_id, citing_key) edge from an AI work (isAiWorkSql) counts once, including self-citations.
 import type { Db } from '#lib/db.ts';
-import { AI_RESEARCH_SOURCE_LIST, isAiResearchSource } from './citations.ts';
+import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, isAiWorkSql } from './citations.ts';
 import { versionIds, versionUsage } from './model-usage.ts';
 
 export const AI_CITATIONS_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
-
-/** True for works published in an AI, formal-proof, or research-software source, or explicitly marked ai-generated. */
-export function isAiResearchWork(source: string, origin = ''): boolean {
-	return isAiResearchSource(source) || origin === 'ai-generated';
-}
 
 export type AuthorKind = 'person' | 'organization' | 'software-agent';
 export type WorkAuthor = { key: string; name: string; kind: AuthorKind };
@@ -38,7 +33,7 @@ export const CITED_PERSON_FROM = `
 	JOIN open_index.record_authors ra ON ra.record_id = r.id
 	JOIN open_index.authors raw_a ON raw_a.id = ra.author_id
 	JOIN open_index.authors a ON a.id = coalesce(raw_a.canonical_id, raw_a.id) AND a.kind = 'person'
-	WHERE wc.eligible AND wc.citing_source = ANY($1)
+	WHERE wc.eligible AND ${citedByAiSql('wc', '$1')}
 `;
 
 export type AuthorWork = {
@@ -306,6 +301,7 @@ type AuthoredWorkRow = {
 	same_as: string[] | null;
 	companion_ids: string[] | null;
 	is_ai_work: boolean;
+	is_non_arxiv: boolean;
 	is_ai_generated: boolean;
 	member_sources: string[] | null;
 	ai_providers: string[] | null;
@@ -370,8 +366,8 @@ function matchesAuthorWorkScope(row: Pick<AuthoredWorkRow, 'published' | 'family
 		&& (!scope.field || row.subject === scope.field);
 }
 
-function matchesAuthorWorkKind(isAiWork: boolean, isAiGenerated: boolean, workScope: AuthorWorkScope): boolean {
-	return !workScope || (workScope === 'non-arxiv' && isAiWork) || (workScope === 'ai-generated' && isAiGenerated);
+function matchesAuthorWorkKind(isNonArxiv: boolean, isAiGenerated: boolean, workScope: AuthorWorkScope): boolean {
+	return !workScope || (workScope === 'non-arxiv' && isNonArxiv) || (workScope === 'ai-generated' && isAiGenerated);
 }
 
 function authorScopeOptions(rows: Pick<AuthoredWorkRow, 'published' | 'family' | 'family_title' | 'subject'>[]) {
@@ -444,7 +440,8 @@ export async function authorProfileWithSources(
 			 work_meta AS (
 			   SELECT wm.work_id, array_agg(wm.record_id) AS member_ids,
 			          array_agg(mr.id) FILTER (WHERE mr.id IS NOT NULL) AS visible_ids,
-			          bool_or(mr.source = ANY($2) OR mr.origin = 'ai-generated') AS is_ai_work,
+			          bool_or(${isAiWorkSql('mr', '$2')}) AS is_ai_work,
+			          bool_or(mr.source = ANY($2) OR mr.origin = 'ai-generated') AS is_non_arxiv,
 			          bool_or(mr.origin = 'ai-generated') AS is_ai_generated,
 			          array_agg(DISTINCT mr.source) FILTER (WHERE mr.id IS NOT NULL) AS member_sources,
 			          coalesce(array_agg(DISTINCT mr.id ORDER BY mr.id) FILTER (WHERE mr.id <> wm.work_id), ARRAY[]::text[]) AS companion_ids
@@ -471,6 +468,7 @@ export async function authorProfileWithSources(
 			        p.ai_disclosure,
 			        wm.companion_ids,
 			        wm.is_ai_work,
+			        wm.is_non_arxiv,
 			        wm.is_ai_generated,
 			        wm.member_sources,
 			        aw.author_name,
@@ -513,7 +511,7 @@ export async function authorProfileWithSources(
 			      LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
 			      WHERE c.cited_id = ANY(wm.member_ids)
 			        AND c.eligible
-			        AND c.citing_source = ANY($2)
+			        AND ${citedByAiSql('c', '$2')}
 			        AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> aw.work_id
 			    )
 			 ORDER BY p.published DESC NULLS LAST, p.id`,
@@ -551,7 +549,7 @@ export async function authorProfileWithSources(
 			   LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
 			   LEFT JOIN open_index.records citing ON citing.id = c.citing_id
 			   WHERE c.eligible
-			     AND c.citing_source = ANY($1)
+			     AND ${citedByAiSql('c', '$1')}
 			     AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> m.work_id
 			   ORDER BY m.work_id, coalesce(cwr.work_id, c.citing_id, c.citing_key),
 			            (c.citing_id = coalesce(cwr.work_id, c.citing_id, c.citing_key)) DESC NULLS LAST,
@@ -647,11 +645,11 @@ export async function authorProfileWithSources(
 	const scopeCounts: AuthorScopeCounts = { all: 0, nonArxiv: 0, aiGenerated: 0 };
 	const inScope = new Set<string>();
 	for (const row of workRows) {
-		if (matchesAuthorWorkKind(row.is_ai_work, row.is_ai_generated, workScope)) inScope.add(row.work_id);
+		if (matchesAuthorWorkKind(row.is_non_arxiv, row.is_ai_generated, workScope)) inScope.add(row.work_id);
 		if (!matchesAuthorWorkScope(row, scope)) continue;
 		const c = citesByWork.get(row.work_id) ?? 0;
 		scopeCounts.all += c;
-		if (row.is_ai_work) scopeCounts.nonArxiv += c;
+		if (row.is_non_arxiv) scopeCounts.nonArxiv += c;
 		if (row.is_ai_generated) scopeCounts.aiGenerated += c;
 	}
 
@@ -808,8 +806,8 @@ export async function authorProfile(
 
 export async function authorCitationSources(d: Db): Promise<string[]> {
 	return (await d.query<{ source: string }>(
-		`SELECT DISTINCT citing_source AS source FROM open_index.citations
-		 WHERE eligible AND citing_source = ANY($1) ORDER BY source`,
+		`SELECT DISTINCT citing_source AS source FROM open_index.citations c
+		 WHERE eligible AND ${citedByAiSql('c', '$1')} ORDER BY source`,
 		[AI_CITATIONS_SOURCES],
 	)).rows.map((row) => row.source);
 }
@@ -876,7 +874,7 @@ export async function recordAuthorLinks(d: Db, recordIds: string[], view: 'full'
 		     JOIN open_index.work_citations wc ON wc.cited_id = coalesce(member.record_id, r2.id)
 		     WHERE (ea.id = pe.entity_id OR ea.canonical_id = pe.entity_id)
 		       AND wc.eligible
-		       AND wc.citing_source = ANY($2)
+		       AND ${citedByAiSql('wc', '$2')}
 		   )
 		 )
 		 SELECT b.record_id, b.key, b.name, b.kind, b.position,

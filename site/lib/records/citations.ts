@@ -35,6 +35,8 @@ export type OutgoingCitation = {
 	published: string | null;
 	citations: number;
 	stars: number;
+	/** The cited work is an AI work. */
+	ai: boolean;
 };
 
 export type ExternalCitations = {
@@ -109,6 +111,18 @@ export const AI_RESEARCH_SOURCE_LIST = [
 
 export const AI_RESEARCH_SOURCES = new Set<string>(AI_RESEARCH_SOURCE_LIST);
 
+/** SQL: the record declares AI use or names a model provider. */
+export const declaresAi = (r: string) => `(${r}.ai_disclosure = 'declared' OR cardinality(${r}.ai_providers) > 0)`;
+
+/** SQL: the record is an AI work, by its source, its origin or its own declaration. refresh_author_directory uses the same rule. */
+export const isAiWorkSql = (r: string, sources: string) =>
+	`(${r}.source = ANY(${sources}) OR ${r}.origin = 'ai-generated' OR ${declaresAi(r)})`;
+
+/** SQL: the citation comes from an AI work. A citing work outside the index is judged by its source alone. */
+export const citedByAiSql = (c: string, sources: string) =>
+	`(${c}.citing_source = ANY(${sources}) OR EXISTS (
+		SELECT 1 FROM open_index.records ai WHERE ai.id = ${c}.citing_id AND (ai.origin = 'ai-generated' OR ${declaresAi('ai')})))`;
+
 /** True when a cited target record belongs to Delphi's AI, formal-proof, or research-software sources. */
 export function isAiResearchSource(source: string): boolean {
 	return AI_RESEARCH_SOURCES.has(source);
@@ -116,7 +130,7 @@ export function isAiResearchSource(source: string): boolean {
 
 /** Formats compact citation/reproduction fields to attach onto a Record served by REST or MCP `get`. */
 export async function recordCitationFields(db: Db, id: string) {
-	const { rows } = await db.query<CitationLists>(citationLists('important'), [id, 15, 15]);
+	const { rows } = await db.query<CitationLists>(citationLists('important'), [id, 15, 15, [...AI_RESEARCH_SOURCE_LIST]]);
 	const cits = lists(rows[0]);
 	const cited_by = cits.citedBy.map((c) => ({
 		id: c.citing_id ?? c.citing_key,
@@ -129,7 +143,7 @@ export async function recordCitationFields(db: Db, id: string) {
 		...(c.citing_stars > 0 ? { stars: c.citing_stars } : {}),
 		...(c.cited_at ? { date: c.cited_at } : {}),
 	}));
-	const cites = cits.cites.map((c) => ({
+	const citedWork = (c: OutgoingCitation) => ({
 		id: c.cited_id,
 		source: c.source,
 		title: c.title,
@@ -137,8 +151,9 @@ export async function recordCitationFields(db: Db, id: string) {
 		same_group: c.same_group,
 		...(c.citations > 0 ? { citations: c.citations } : {}),
 		...(c.stars > 0 ? { stars: c.stars } : {}),
-	}));
-	const cites_ai = cites.filter((c) => isAiResearchSource(c.source));
+	});
+	const cites = cits.cites.map(citedWork);
+	const cites_ai = cits.cites.filter((c) => c.ai).map(citedWork);
 	const reproductions = cits.reproductions.map((r) => {
 		const detail = verificationOf(r);
 		const disproved = isFormalDisproof(r);
@@ -329,7 +344,8 @@ function citationLists(sort: CitationSort) {
 	          o.relation, o.same_group, o.evidence_url, r.published AS sort_date,
 	          to_char(r.published, 'YYYY-MM-DD') AS published,
 	          coalesce(r.citations_count, 0)::int AS citations,
-	          coalesce(r.stars, 0)::int AS stars
+	          coalesce(r.stars, 0)::int AS stars,
+	          ${isAiWorkSql('r', '$4')} AS ai
 	   FROM raw_out o
 	   JOIN open_index.records r ON r.id = o.cited_work_id AND NOT r.gone
 	   ORDER BY o.cited_work_id, (o.relation = 'cites') ASC
@@ -353,7 +369,7 @@ function citationLists(sort: CitationSort) {
 	          FROM incoming ORDER BY ${incomingOrder} LIMIT $2
 	        ) i), '[]'::json) AS incoming,
 	        coalesce((SELECT json_agg(o) FROM (
-	          SELECT cited_id, source, title, authors, relation, same_group, evidence_url, published, citations, stars
+	          SELECT cited_id, source, title, authors, relation, same_group, evidence_url, published, citations, stars, ai
 	          FROM outgoing
 	          ORDER BY (source IN ('arxiv', 'doi')) ASC, citations DESC, stars DESC, sort_date DESC NULLS LAST, cited_id
 	          LIMIT $2
@@ -419,7 +435,7 @@ export async function citationsWithHistory(
 	           LIMIT 20
 	        ) p), '[]'::json) AS proposals
 	 FROM incoming WHERE eligible`,
-		[id, MAX_SHOWN, 30],
+		[id, MAX_SHOWN, 30, [...AI_RESEARCH_SOURCE_LIST]],
 	);
 	return {
 		...lists(row),

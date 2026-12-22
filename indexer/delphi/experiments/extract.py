@@ -10,6 +10,7 @@ from typing import Any
 from delphi.core.constants import ARXIV_DOI_RE, ARXIV_URL_RE
 from delphi.core.http import cached_bytes
 from delphi.core.identity import clean_text, normalize_doi, strip_arxiv_version
+import delphi.sources.base as SB
 from delphi.experiments.schema import (
     CACHE,
     EXPERIMENTAL_PLATFORMS,
@@ -453,3 +454,24 @@ def fetch_arxiv_html(arxiv_id: str, *, refresh: bool = False, user_agent: str = 
     if raw and (b"ltx_" in raw[:12000] or b"<article" in raw[:12000]):
         return raw.decode("utf-8", "replace")
     return None
+
+
+def _arxiv_id(value: str) -> str:
+    return strip_arxiv_version(re.sub(r"^arxiv/", "", value.strip()).removesuffix("/"))
+
+
+def print_implementations(*, ids: list[str], refresh: bool = False) -> int:
+    """Prints the experimental implementations found in each paper's arXiv HTML."""
+    for raw_id in ids:
+        aid = _arxiv_id(raw_id)
+        page = fetch_arxiv_html(aid, refresh=refresh, user_agent=SB.USER_AGENT)
+        if not page:
+            print(f"arxiv/{aid}: no LaTeXML HTML available")
+            continue
+        hits = extract_implementations(page, source_arxiv_id=aid)
+        print(f"arxiv/{aid}: {len(hits)} experimental implementation match(es)")
+        for h in hits:
+            target = h.target_id or (f"doi:{h.target_doi}" if h.target_doi else f"title:{h.target_title[:70]}")
+            print(f"  -> {target} [score={h.score} mentions={h.mentions} {h.hardware.platform}: {h.hardware.summary}]")
+            print(f"     {h.quote}")
+    return 0

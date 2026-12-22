@@ -5,8 +5,9 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Callable
 
+from delphi.core.identity import clean_text
 from .matching import extract_target_ids, resolve_mission_toolchain
-from .urls import _clean, _mission_url, _theorem_url, canonical_prove2me_url
+from .urls import _mission_url, _theorem_url, canonical_prove2me_url
 
 
 def mission_to_reproduction_reports(
@@ -30,7 +31,7 @@ def mission_to_reproduction_reports(
         return []
 
     raw_mission_name = str(mission.get("name") or "").strip()
-    mission_name = _clean(raw_mission_name or mission_id, 140)
+    mission_name = clean_text(raw_mission_name or mission_id, 140)
     mission_status = str(mission.get("status") or "Open").strip()
     mission_url = _mission_url(mission_id, raw_mission_name)
 
@@ -51,7 +52,7 @@ def mission_to_reproduction_reports(
     seen_disc: set[str] = set()
 
     def _add_disc(entry_id: str, title: str, url: str) -> None:
-        clean_title = _clean(title, 140)
+        clean_title = clean_text(title, 140)
         if not clean_title or clean_title in seen_disc:
             return
         seen_disc.add(clean_title)
@@ -60,7 +61,7 @@ def mission_to_reproduction_reports(
     for g in goals:
         if str(g.get("status") or "") == "Disproved":
             tid = str(g.get("theorem_id") or "").strip()
-            label = _clean(g.get("theorem_title") or g.get("theorem_name") or tid, 110)
+            label = clean_text(g.get("theorem_title") or g.get("theorem_name") or tid, 110)
             _add_disc(
                 f"disproved-{tid}" if tid else f"disproved-{len(discrepancies)}",
                 f"Disproved in Lean 4: {label}",
@@ -71,7 +72,7 @@ def mission_to_reproduction_reports(
         thm = ms.get("theorem") if isinstance(ms.get("theorem"), dict) else None
         if thm and str(thm.get("status") or "") == "Disproved":
             tid = str(thm.get("id") or "").strip()
-            label = _clean(ms.get("title") or thm.get("theorem_name") or tid, 110)
+            label = clean_text(ms.get("title") or thm.get("theorem_name") or tid, 110)
             _add_disc(
                 f"disproved-{tid}" if tid else f"disproved-ms-{ms.get('id', '')}",
                 f"Disproved milestone: {label}",
@@ -79,10 +80,10 @@ def mission_to_reproduction_reports(
             )
         ms_id = str(ms.get("id") or "").strip()
         for ev in (milestone_histories or {}).get(ms_id) or []:
-            reason = _clean(ev.get("reason"), 120)
+            reason = clean_text(ev.get("reason"), 120)
             changed = {str(f) for f in (ev.get("changed_fields") or [])}
             if reason and (changed & {"theorem_id", "milestone_description"}):
-                ms_title = _clean(ms.get("title") or "Milestone", 60)
+                ms_title = clean_text(ms.get("title") or "Milestone", 60)
                 _add_disc(
                     f"milestone-{ms_id}-{ev.get('id', '')}",
                     f"{ms_title}: {reason}",
@@ -110,7 +111,7 @@ def mission_to_reproduction_reports(
             cov_parts.append(f"{proved_goals}/{len(goals)} goals proved in Lean 4")
     if milestones:
         cov_parts.append(f"{ms_completed}/{len(milestones)} milestones completed")
-    coverage = _clean(f"{mission_name}: {'; '.join(cov_parts)}" if cov_parts else mission_name, 240)
+    coverage = clean_text(f"{mission_name}: {'; '.join(cov_parts)}" if cov_parts else mission_name, 240)
 
     toolchain, mathlib_rev = resolve_mission_toolchain(goals, environments, theorem_lookup)
 
@@ -161,7 +162,7 @@ def public_match_to_reproduction_report(
 ) -> dict[str, Any]:
     """Converts a verified public Prove2Me mission match into an `open_index.reproductions` report."""
     mission_id = str(mission.get("id") or "").strip()
-    mission_name = _clean(mission.get("name") or mission_id, 140)
+    mission_name = clean_text(mission.get("name") or mission_id, 140)
     mission_url = canonical_prove2me_url(str(detail.get("url") or mission.get("url") or ""))
     statuses = list(detail.get("goal_statuses") or [])
     proved_goals = sum(1 for s in statuses if s == "PROVED")
@@ -172,8 +173,8 @@ def public_match_to_reproduction_report(
     audited = mission.get("audited") if isinstance(mission.get("audited"), bool) else None
     theorems = int(mission["theoremCount"]) if isinstance(mission.get("theoremCount"), int) and mission["theoremCount"] > 0 else 0
     contributors = int(mission["contributorCount"]) if isinstance(mission.get("contributorCount"), int) and mission["contributorCount"] > 0 else 0
-    captain = _clean(mission.get("captain") or "", 80)
-    goal_titles = [_clean(g, 160) for g in (detail.get("goals") or []) if _clean(g)]
+    captain = clean_text(mission.get("captain") or "", 80)
+    goal_titles = [clean_text(g, 160) for g in (detail.get("goals") or []) if clean_text(g, 240)]
 
     cov_parts: list[str] = []
     if total_goals > 0:
@@ -189,7 +190,7 @@ def public_match_to_reproduction_report(
         cov_parts.append("statement audit pending")
     if theorems:
         cov_parts.append(f"{theorems:,} Lean {'theorem' if theorems == 1 else 'theorems'}")
-    coverage = _clean(f"{mission_name}: {'; '.join(cov_parts)}" if cov_parts else mission_name, 240)
+    coverage = clean_text(f"{mission_name}: {'; '.join(cov_parts)}" if cov_parts else mission_name, 240)
 
     metrics: dict[str, Any] = {
         "kind": "formal",
@@ -238,7 +239,7 @@ def public_match_to_reproduction_report(
 def theorem_detail_to_reproduction_report(target_id: str, detail: dict[str, Any]) -> dict[str, Any]:
     """Converts a verified direct `prove2.me/theorems/<uuid>` link into an `open_index.reproductions` report."""
     url = canonical_prove2me_url(str(detail.get("url") or ""))
-    title = _clean(detail.get("title") or "Prove2Me theorem", 140)
+    title = clean_text(detail.get("title") or "Prove2Me theorem", 140)
     is_disproved = detail.get("outcome") == "disproved"
     metrics: dict[str, Any] = {
         "kind": "formal",
@@ -257,7 +258,7 @@ def theorem_detail_to_reproduction_report(target_id: str, detail: dict[str, Any]
         "source_record_id": None,
         "library_id": None,
         "artifact_url": url,
-        "coverage": _clean(f"{title}: {'disproved' if is_disproved else 'proved'} in Lean 4", 240),
+        "coverage": clean_text(f"{title}: {'disproved' if is_disproved else 'proved'} in Lean 4", 240),
         "outcome": "discrepancy" if is_disproved else "reproduced",
         "discrepancy": discrepancy,
         "compute": "",

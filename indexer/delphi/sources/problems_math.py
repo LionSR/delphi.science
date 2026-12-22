@@ -10,8 +10,8 @@ import tarfile
 from typing import Any, Callable, Iterator
 
 import delphi.core.taxonomy as TX
-import delphi.sources as S
-from delphi.sources import NotFound, SUMMARY_CHARS, Source, clean, markdown_text, trim
+import delphi.sources.base as SB
+from delphi.sources.base import NotFound, SUMMARY_CHARS, Source, clean, markdown_text, trim
 
 
 class FormalConjectures(Source):
@@ -96,14 +96,14 @@ class FormalConjectures(Source):
 
     def fetch(self, key: str) -> dict[str, Any]:
         path = key.replace("__", "/")
-        rec = self._entry(path, S.get_text(f"https://raw.githubusercontent.com/{self.REPO}/main/FormalConjectures/{path}.lean"))
+        rec = self._entry(path, SB.get_text(f"https://raw.githubusercontent.com/{self.REPO}/main/FormalConjectures/{path}.lean"))
         if not rec:
             raise NotFound(f"{key} states no research problem")
         return rec
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         """Reads the whole repository in one request (its tarball)."""
-        with tarfile.open(fileobj=io.BytesIO(S.get(f"https://api.github.com/repos/{self.REPO}/tarball/main")), mode="r:gz") as tar:
+        with tarfile.open(fileobj=io.BytesIO(SB.get(f"https://api.github.com/repos/{self.REPO}/tarball/main")), mode="r:gz") as tar:
             for member in tar:
                 m = re.match(r"[^/]+/FormalConjectures/(.+)\.lean$", member.name)
                 if not m or m[1].split("/")[0] in self.SKIP:
@@ -137,7 +137,7 @@ class OpenProblemGarden(Source):
         return [t for t in (clean(c).strip(" »") for c in re.findall(r"<td>(.*?)</td>", m[1], re.S)) if t] if m else []
 
     def fetch(self, key: str) -> dict[str, Any]:
-        page = S.get_text(f"{self.HOME}/op/{key}")
+        page = SB.get_text(f"{self.HOME}/op/{key}")
         node, title = re.search(r'<div class="node" id="node-(\d+)"', page), re.search(r'<h1 class="title">(.*?)</h1>', page, re.S)
         body = re.search(r'<div class="problem">(.*?)<div class="(?:discussion|related|bibliography|links)">', page, re.S)
         authors = self._cell(page, "Author(s):")
@@ -165,7 +165,7 @@ class OpenProblemGarden(Source):
         seen: set[str] = set()
         for path in self.LISTS:
             for n in range(100):
-                rows = [key for key, _ in self.ROW.findall(S.get_text(f"{self.HOME}/{path}?page={n}"))]
+                rows = [key for key, _ in self.ROW.findall(SB.get_text(f"{self.HOME}/{path}?page={n}"))]
                 if not set(rows) - seen:  # past the last page the site serves the first again
                     break
                 for key in dict.fromkeys(rows):
@@ -206,7 +206,7 @@ class UnsolvedMath(Source):
     @functools.cache
     def _problems(self) -> dict[str, dict[str, Any]]:
         """Every published problem by its number, from one file of about 80 MB."""
-        rows = S.get_json(f"{self.DATA}/resolve/main/problems.json")
+        rows = SB.get_json(f"{self.DATA}/resolve/main/problems.json")
         return {p["problem_number"]: p for p in rows if p.get("published") and (p.get("set") or {}).get("name") not in self.SKIP}
 
     def _entry(self, p: dict[str, Any]) -> dict[str, Any]:

@@ -7,10 +7,8 @@ import json
 import sys
 import types
 import unittest
-from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from delphi.manifests import citation_cff, formalization, lake, software, yaml_util
 import delphi.manifests as RP
 

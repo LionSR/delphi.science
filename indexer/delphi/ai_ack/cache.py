@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import delphi.core as CC
-from delphi.core.constants import ROOT
+from delphi.core.constants import site_file
 
-TAXONOMY_PATH = ROOT / "site" / "lib" / "records" / "ai-models.json"
+TAXONOMY_PATH = site_file("lib/records/ai-models.json")
 INSPIRE_LIT = "https://inspirehep.net/api/literature"
 
 DISCLOSURE_RANK: dict[str, int] = {"": 0, "none_found": 1, "explicit_none": 2, "declared": 3}

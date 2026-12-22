@@ -236,7 +236,7 @@ def sync_corpora(
     corpus: str = "all",
     years: list[str] | None = None,
     dry_run: bool = False,
-) -> dict[str, int]:
+) -> int:
     """Syncs Google DeepMind Formal Papers and/or LeanPool multi-package `formalization.yaml` monorepos."""
     import delphi.db.store as store
 
@@ -354,4 +354,4 @@ def sync_corpora(
                 flush=True,
             )
 
-    return counts
+    return 0

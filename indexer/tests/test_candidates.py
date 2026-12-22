@@ -1,16 +1,15 @@
 """Tests for candidates.py, offline: no source is fetched."""
 
 import datetime as dt
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import candidates as C
+from delphi.core.constants import DATA
+from delphi.responses.hubs import load_hubs
 import delphi.responses as RS
-import delphi.sources as S
+import delphi.sources.base as SB
 
 
 def rec(source, key, title, **kw):
@@ -133,10 +132,10 @@ class Finding(unittest.TestCase):
         def fake_get(url, **kw):
             calls.append(kw.get("headers"))
             if len(calls) == 1:
-                raise S.SourceError(f"HTTP 403 from {url}")
+                raise SB.SourceError(f"HTTP 403 from {url}")
             return b"<rss/>"
 
-        with patch.object(S, "get", fake_get):
+        with patch.object(SB, "get", fake_get):
             self.assertEqual(RS.fetch_feed("https://haggstrom.substack.com/feed"), b"<rss/>")
         self.assertEqual(calls, [None, RS.FEED_HEADERS])
 
@@ -160,12 +159,12 @@ class Finding(unittest.TestCase):
 
         def fake_get_json(url, **kw):
             if "semanticscholar.org" in url:
-                raise S.SourceError("HTTP 429 from s2")
+                raise SB.SourceError("HTTP 429 from s2")
             if "doi%3A" in url or "doi:" in url:
                 return {"results": [oa_work]}
             return {"results": [oa_ref]}
 
-        with patch.object(S, "get_json", fake_get_json):
+        with patch.object(SB, "get_json", fake_get_json):
             got = RS.SemanticScholarStrategy().find(
                 RS.SearchContext(dt.date(2026, 12, 11), dt.date(2026, 12, 14), new_papers_fn=lambda *_: (paper,)))
         self.assertEqual(len(got), 1)
@@ -183,7 +182,7 @@ class Finding(unittest.TestCase):
         def fake_get_text(url, **kw):
             return index_html if url == RS.SUTHERLAND else abc_html
 
-        with patch.object(S, "get_text", fake_get_text):
+        with patch.object(SB, "get_text", fake_get_text):
             hub: RS.Hub = {"name": "Andrew Sutherland (MIT)", "kind": "html-index", "url": RS.SUTHERLAND,
                            "author": "Andrew Sutherland", "line_filter": "Verification of"}
             got = RS.build_hub_strategy(hub)(dt.date(2026, 12, 12), dt.date(2026, 12, 16))
@@ -220,7 +219,7 @@ class Finding(unittest.TestCase):
             '<p>Anthropic published a quasi-polynomial quantum algorithm; see '
             '<a href="https://hexagonmath.org/2612.02490v1">Zhang</a>.</p></body></html>'
         )
-        with patch.object(S, "get_text", side_effect=lambda u, **kw: listing if "search" in u else page):
+        with patch.object(SB, "get_text", side_effect=lambda u, **kw: listing if "search" in u else page):
             got = RS.IacrEprintStrategy()(dt.date(2026, 12, 8), dt.date(2026, 12, 10))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["url"], "https://eprint.iacr.org/2026/3212")
@@ -236,7 +235,7 @@ class Finding(unittest.TestCase):
             ]
         }
         readme = "Expository rewrite of https://github.com/openai/math/tree/main/preprints/The-Unique-Games-Theorem-September-23-2026"
-        with patch.object(S, "get_json", return_value=search_resp), patch.object(S, "get_text", return_value=readme):
+        with patch.object(SB, "get_json", return_value=search_resp), patch.object(SB, "get_text", return_value=readme):
             got = RS.GitHubFormalizationStrategy()(dt.date(2026, 12, 18), dt.date(2026, 12, 20))
         self.assertEqual(len(got), 1)
         self.assertEqual(got[0]["url"], "https://github.com/fortnow/AI-Papers")
@@ -288,7 +287,7 @@ class Finding(unittest.TestCase):
             "<html><head><title>Baohua Fu · Fano contact manifolds · AI-generated proofs commentary</title></head>"
             '<body><p>Commentary on <a href="https://arxiv.org/abs/2611.01423">2611.01423</a> and OpenAI.</p></body></html>'
         )
-        with patch.object(S, "get_text", side_effect=lambda u, **kw: idx_html if u.endswith("/") else sub_html):
+        with patch.object(SB, "get_text", side_effect=lambda u, **kw: idx_html if u.endswith("/") else sub_html):
             got = RS.build_hub_strategy(serfaty_hub, recent_files_fn=lambda *_: {"docs/fu-fano-contact.html": "2026-12-17"})(
                 dt.date(2026, 12, 15), dt.date(2026, 12, 18))
         self.assertEqual(len(got), 1)
@@ -305,8 +304,8 @@ class Finding(unittest.TestCase):
             "path_pattern": r"(?:\.md|\.tex)$",
         }
         tex = "Expository rewrite of https://github.com/openai/math/tree/main/preprints/The-Unique-Games-Theorem-September-23-2026"
-        with patch.object(S, "get_json", return_value={"default_branch": "main"}), \
-             patch.object(S, "get_text", return_value=tex):
+        with patch.object(SB, "get_json", return_value={"default_branch": "main"}), \
+             patch.object(SB, "get_text", return_value=tex):
             got2 = RS.build_hub_strategy(repo_hub, recent_files_fn=lambda *_: {"unique-games-expository.tex": "2026-12-16"})(
                 dt.date(2026, 12, 15), dt.date(2026, 12, 18))
         self.assertEqual(len(got2), 1)
@@ -347,9 +346,10 @@ class Finding(unittest.TestCase):
         self.assertIn("Gemini", RS.ARXIV_LABS)
         self.assertIn("crypto.stackexchange.com", RS.SE_SITES)
         self.assertIn("quantumcomputing.stackexchange.com", RS.SE_SITES)
-        self.assertTrue(any(h["kind"] == "html-index" for h in C.HUBS))
-        self.assertTrue(any(h["kind"] == "github-repo" for h in C.HUBS))
-        self.assertGreaterEqual(len(C.FEDIVERSE), 5)
+        hubs, fediverse = load_hubs(DATA / "hubs.json")
+        self.assertTrue(any(h["kind"] == "html-index" for h in hubs))
+        self.assertTrue(any(h["kind"] == "github-repo" for h in hubs))
+        self.assertGreaterEqual(len(fediverse), 5)
 
 if __name__ == "__main__":
     unittest.main()

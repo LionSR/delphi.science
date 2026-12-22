@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable, Iterator, TypedDict
 
-import delphi.sources as S
+import delphi.sources.base as SB
 
 from .base import (
     FEED_HEADERS,
@@ -62,7 +62,7 @@ def rss_date(text: str) -> str:
     try:
         return email.utils.parsedate_to_datetime(text).date().isoformat()
     except (TypeError, ValueError):
-        return S.iso_date(text)
+        return SB.iso_date(text)
 
 
 def posts(feed: bytes) -> Iterator[dict[str, str]]:
@@ -94,7 +94,7 @@ def posts(feed: bytes) -> Iterator[dict[str, str]]:
             "link": link,
             "title": t(it, "a:title"),
             "author": t(it, "a:author/a:name") or owner,
-            "date": S.iso_date(t(it, "a:published", "a:updated")),
+            "date": SB.iso_date(t(it, "a:published", "a:updated")),
             "body": body(it, "a:content", "a:summary"),
         }
 
@@ -102,11 +102,11 @@ def posts(feed: bytes) -> Iterator[dict[str, str]]:
 def fetch_feed(url: str) -> bytes:
     """Fetches an RSS/Atom feed; retries once with browser headers when a host (e.g. Substack) returns HTTP 403."""
     try:
-        return S.get(url, cache=False)
-    except S.SourceError as err:
+        return SB.get(url, cache=False)
+    except SB.SourceError as err:
         if "HTTP 403" not in str(err):
             raise
-        return S.get(url, cache=False, headers=FEED_HEADERS)
+        return SB.get(url, cache=False, headers=FEED_HEADERS)
 
 
 class FeedStrategy(DiscoveryStrategy):
@@ -138,10 +138,10 @@ class BlogFeedStrategy(FeedStrategy):
             body = p["body"]
             records = named(body)
             full = f"{p['title']} {body}"
-            excerpt = S.trim(body, 4000)
+            excerpt = SB.trim(body, 4000)
             has_direct = any(not r.startswith("https://") for r in records)
             # Summary-only RSS feeds (e.g. Quanta) truncate the post; fetch the full page when an in-window teaser has no match yet.
-            if p["link"] and not has_direct and not MENTIONS.search(full) and len(S.clean(body)) < 500:
+            if p["link"] and not has_direct and not MENTIONS.search(full) and len(SB.clean(body)) < 500:
                 try:
                     page = self.fetch(p["link"]).decode("utf-8", "replace")
                     body_html = (
@@ -150,16 +150,16 @@ class BlogFeedStrategy(FeedStrategy):
                         else page
                     )
                     records = named(body_html)
-                    clean_page = S.clean(re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", body_html, flags=re.S | re.I))
+                    clean_page = SB.clean(re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", body_html, flags=re.S | re.I))
                     full = f"{p['title']} {clean_page}"
-                    excerpt = S.trim(clean_page, 4000)
-                except (S.NotFound, S.SourceError):
+                    excerpt = SB.trim(clean_page, 4000)
+                except (SB.NotFound, SB.SourceError):
                     pass
             author = self.blog.get("authors", {}).get(p["author"], "") if p["author"] else self.blog.get("author", "")
             out.append(
                 candidate(
                     p["link"],
-                    S.clean(p["title"]),
+                    SB.clean(p["title"]),
                     [author or p["author"]],
                     p["date"],
                     excerpt,
@@ -190,21 +190,21 @@ class FediverseFeedStrategy(FeedStrategy):
             if not in_window(p["date"], ctx.start, ctx.end):
                 continue
             body = p["body"] or ""
-            clean_body = S.clean(body)
+            clean_body = SB.clean(body)
             if not clean_body:
                 continue
             raw_urls = [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s<>\"'()\[\]`]+", body)]
             records = list(dict.fromkeys([*named(body), *linked_ids(raw_urls)]))
             if not records and not MENTIONS.search(clean_body):
                 continue
-            title = S.clean(p["title"]) or S.trim(clean_body, 90)
+            title = SB.clean(p["title"]) or SB.trim(clean_body, 90)
             out.append(
                 candidate(
                     p["link"],
                     title,
                     [self.account["author"]],
                     p["date"],
-                    S.trim(clean_body, 1200),
+                    SB.trim(clean_body, 1200),
                     where,
                     records=records,
                     full=clean_body,

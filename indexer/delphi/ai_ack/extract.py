@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import io
-import logging
 import re
 from typing import Any, Callable
 
-import delphi.sources as S
+from delphi.core.pdf import pdf_pages_text
+import delphi.sources.base as SB
 
 from .catalog import (
     AI_CONTEXT_RE,
@@ -229,7 +228,7 @@ def html_to_sections(page_html: str) -> list[tuple[str, str]]:
         cleaned,
         re.S | re.I,
     ):
-        txt = S.clean(m.group(1))
+        txt = SB.clean(m.group(1))
         if txt:
             sections.append(("Acknowledgements", txt))
 
@@ -238,31 +237,31 @@ def html_to_sections(page_html: str) -> list[tuple[str, str]]:
         cleaned,
         re.S | re.I,
     ):
-        txt = S.clean(m.group(1))
+        txt = SB.clean(m.group(1))
         if txt:
             sections.append(("Acknowledgements", txt))
 
     heading_pat = re.compile(r"<(?:h[1-6])\b[^>]*>(.*?)</h[1-6]>", re.S | re.I)
     matches = list(heading_pat.finditer(cleaned))
     if not matches:
-        txt = S.clean(cleaned)
+        txt = SB.clean(cleaned)
         if txt:
             sections.append(("", txt))
         return sections
 
     for idx, m in enumerate(matches):
-        heading = S.clean(m.group(1))
+        heading = SB.clean(m.group(1))
         if BIB_HEADING_RE.match(heading):
             continue
         start = m.end()
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(cleaned)
         body_html = cleaned[start:end]
-        paras = [S.clean(p) for p in re.findall(r"<p\b[^>]*>(.*?)</p>", body_html, re.S | re.I)]
+        paras = [SB.clean(p) for p in re.findall(r"<p\b[^>]*>(.*?)</p>", body_html, re.S | re.I)]
         for blk in _extract_ltx_p_blocks(body_html):
-            txt = S.clean(blk)
+            txt = SB.clean(blk)
             if txt:
                 paras.append(txt)
-        body = "\n\n".join(p for p in paras if p) if paras else S.clean(body_html)
+        body = "\n\n".join(p for p in paras if p) if paras else SB.clean(body_html)
         if body:
             sections.append((heading, body))
 
@@ -271,9 +270,9 @@ def html_to_sections(page_html: str) -> list[tuple[str, str]]:
         cleaned,
         re.S | re.I,
     ):
-        lead = S.clean(m.group(1)).rstrip(".:")
+        lead = SB.clean(m.group(1)).rstrip(".:")
         if AI_HEADING_RE.match(lead) or ACK_HEADING_RE.match(lead):
-            rest = S.clean(m.group(2))
+            rest = SB.clean(m.group(2))
             if rest:
                 sections.append((lead, rest))
 
@@ -281,9 +280,9 @@ def html_to_sections(page_html: str) -> list[tuple[str, str]]:
         lm = re.match(r"\s*<(?:span|b|strong)\b[^>]*>(.*?)</(?:span|b|strong)>(.*)$", blk, re.S | re.I)
         if not lm:
             continue
-        lead = S.clean(lm.group(1)).rstrip(".:")
+        lead = SB.clean(lm.group(1)).rstrip(".:")
         if AI_HEADING_RE.match(lead) or ACK_HEADING_RE.match(lead):
-            rest = S.clean(lm.group(2)).lstrip(":—–- ")
+            rest = SB.clean(lm.group(2)).lstrip(":—–- ")
             if rest:
                 sections.append((lead, rest))
 
@@ -353,19 +352,19 @@ def markdown_to_sections(md: str) -> list[tuple[str, str]]:
     heading_pat = re.compile(r"^#{1,6}\s+(.+?)\s*$", re.M)
     matches = list(heading_pat.finditer(md))
     if not matches:
-        return [("", S.markdown_text(md))]
+        return [("", SB.markdown_text(md))]
     sections: list[tuple[str, str]] = []
     if matches[0].start() > 0:
-        lead = S.markdown_text(md[: matches[0].start()])
+        lead = SB.markdown_text(md[: matches[0].start()])
         if lead:
             sections.append(("Overview", lead))
     for idx, m in enumerate(matches):
-        heading = S.clean(m.group(1))
+        heading = SB.clean(m.group(1))
         if BIB_HEADING_RE.match(heading):
             continue
         start = m.end()
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(md)
-        body = S.markdown_text(md[start:end])
+        body = SB.markdown_text(md[start:end])
         if body:
             sections.append((heading, body))
     return sections
@@ -373,18 +372,7 @@ def markdown_to_sections(md: str) -> list[tuple[str, str]]:
 
 def extract_pdf_ack(pdf_bytes: bytes, *, is_ml_paper: bool = False) -> dict[str, Any] | None:
     """Checks the title page and last 3 pages of a PDF for explicit AI acknowledgements."""
-    try:
-        from pypdf import PdfReader  # type: ignore[import-not-found]
-        logging.getLogger("pypdf").setLevel(logging.ERROR)
-    except ImportError:
-        return None
-    try:
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-        n = len(reader.pages)
-        idxs = sorted({0, min(1, n - 1), max(0, n - 3), max(0, n - 2), max(0, n - 1)})
-        text = "\n\n".join((reader.pages[i].extract_text() or "") for i in idxs if i < n)
-    except Exception:
-        return None
+    text = "\n\n".join(pdf_pages_text(pdf_bytes, lambda n: sorted({0, 1, n - 3, n - 2, n - 1} & set(range(n)))))
     if not text.strip():
         return None
     ref = re.search(r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography)\s*$", text)

@@ -7,7 +7,7 @@ import tomllib
 from typing import Any
 
 import delphi.core as CC
-import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.manifests.yaml_util import safe_yaml_dict
 
 _PYPROJECT_GH_URL_RE = re.compile(r"(?:git\+)?(https?://github\.com/[^\s;,\"']+)")
@@ -144,7 +144,7 @@ def parse_pyproject_deps(
     """Extracts git URL dependencies and named scientific packages from `pyproject.toml`."""
     try:
         doc = tomllib.loads(text)
-    except Exception:
+    except tomllib.TOMLDecodeError:
         return []
     if not isinstance(doc, dict):
         return []
@@ -158,12 +158,20 @@ def parse_pyproject_deps(
     if isinstance(proj, dict) and isinstance(proj.get("name"), str) and proj["name"].strip():
         self_names.add(proj["name"].strip().lower().replace("_", "-"))
 
+    def package(spec: str, *, allow_named: bool = True) -> dict[str, Any] | None:
+        return _pyproject_pkg_ref(
+            spec, citing_id=citing_id, self_repo=self_repo, self_names=self_names,
+            evidence_url=evidence_url, seen=seen, ref_index=len(out), allow_named=allow_named,
+        )
+
+    def repository(url: str, name: str) -> dict[str, Any] | None:
+        return _pyproject_url_ref(
+            url, name, citing_id=citing_id, self_repo=self_repo, evidence_url=evidence_url, seen=seen, ref_index=len(out),
+        )
+
     if isinstance(proj, dict):
         for s in proj.get("dependencies") or []:
-            if isinstance(s, str) and (ref := _pyproject_pkg_ref(
-                s, citing_id=citing_id, self_repo=self_repo, self_names=self_names,
-                evidence_url=evidence_url, seen=seen, ref_index=len(out),
-            )):
+            if isinstance(s, str) and (ref := package(s)):
                 out.append(ref)
         opt = proj.get("optional-dependencies") or {}
         if isinstance(opt, dict):
@@ -171,32 +179,20 @@ def parse_pyproject_deps(
                 allow_named = str(grp).strip().lower() not in CC.DEV_OPTIONAL_GROUPS
                 if isinstance(vals, list):
                     for s in vals:
-                        if isinstance(s, str) and (ref := _pyproject_pkg_ref(
-                            s, citing_id=citing_id, self_repo=self_repo, self_names=self_names,
-                            evidence_url=evidence_url, seen=seen, ref_index=len(out), allow_named=allow_named,
-                        )):
+                        if isinstance(s, str) and (ref := package(s, allow_named=allow_named)):
                             out.append(ref)
     tool = doc.get("tool") or {}
     if isinstance(tool, dict):
         for k, v in ((tool.get("poetry") or {}).get("dependencies") or {}).items():
             if isinstance(v, dict) and isinstance(v.get("git"), str):
-                if ref := _pyproject_url_ref(
-                    v["git"], str(k), citing_id=citing_id, self_repo=self_repo,
-                    evidence_url=evidence_url, seen=seen, ref_index=len(out),
-                ):
+                if ref := repository(v["git"], str(k)):
                     out.append(ref)
             elif str(k).lower() != "python":
-                if ref := _pyproject_pkg_ref(
-                    str(k), citing_id=citing_id, self_repo=self_repo, self_names=self_names,
-                    evidence_url=evidence_url, seen=seen, ref_index=len(out),
-                ):
+                if ref := package(str(k)):
                     out.append(ref)
         for k, v in ((tool.get("uv") or {}).get("sources") or {}).items():
             if isinstance(v, dict) and isinstance(v.get("git"), str):
-                if ref := _pyproject_url_ref(
-                    v["git"], str(k), citing_id=citing_id, self_repo=self_repo,
-                    evidence_url=evidence_url, seen=seen, ref_index=len(out),
-                ):
+                if ref := repository(v["git"], str(k)):
                     out.append(ref)
     return out
 
@@ -265,13 +261,13 @@ def parse_reproduction_manifest(
         if not tid or tid == citing_id:
             continue
         artifact = CC.clean_url(str(item.get("artifact") or item.get("pr") or item.get("url") or "")) or manifest_url
-        coverage = S.clean(str(item.get("coverage") or item.get("figures") or ""))[:240]
+        coverage = SB.clean(str(item.get("coverage") or item.get("figures") or ""))[:240]
         outcome = str(item.get("outcome") or item.get("status") or "partial").strip().lower()
         if outcome not in CC.VALID_OUTCOMES:
             outcome = "partial"
-        discrepancy = S.clean(str(item.get("discrepancy") or item.get("errata") or item.get("notes") or ""))[:500]
-        compute = S.clean(str(item.get("compute") or item.get("hardware") or ""))[:160]
-        runtime = S.clean(str(item.get("runtime") or ""))[:80]
+        discrepancy = SB.clean(str(item.get("discrepancy") or item.get("errata") or item.get("notes") or ""))[:500]
+        compute = SB.clean(str(item.get("compute") or item.get("hardware") or ""))[:160]
+        runtime = SB.clean(str(item.get("runtime") or ""))[:80]
         metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
         refs.append({
             "citing_id": citing_id,

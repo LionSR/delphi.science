@@ -12,11 +12,27 @@ import urllib.parse
 from typing import Any, Iterator
 
 import delphi.sources as S
-from delphi.core.constants import HERE
-from delphi.sources import NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
+import delphi.sources.base as SB
+from delphi.core.constants import DATA
+from delphi.sources.base import NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
 
 
-class IqoqiOqp(Source):
+class CatalogSource(Source):
+    """A problem list read whole: its records come from one catalogue, keyed by problem."""
+
+    def _catalog(self) -> dict[str, dict[str, Any]]:
+        raise NotImplementedError
+
+    def fetch(self, key: str) -> dict[str, Any]:
+        if key not in self._catalog():
+            raise NotFound(key)
+        return self._catalog()[key]
+
+    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
+        yield from list(self._catalog().values())[:limit]
+
+
+class IqoqiOqp(CatalogSource):
     """IQOQI listing metadata plus separately authored Delphi synopses."""
 
     name, label = "iqoqi-oqp", "IQOQI Vienna Open Quantum Problems"
@@ -31,7 +47,7 @@ class IqoqiOqp(Source):
     @staticmethod
     @functools.cache
     def synopses() -> dict[str, str]:
-        return json.loads((HERE / "iqoqi-synopses.json").read_text(encoding="utf-8"))
+        return json.loads((DATA / "iqoqi-synopses.json").read_text(encoding="utf-8"))
 
     @classmethod
     def with_synopsis(cls, entry: dict[str, Any]) -> dict[str, Any]:
@@ -43,7 +59,7 @@ class IqoqiOqp(Source):
                 "problem": {"source": entry["url"], **entry["problem"]}}
 
     def _listing(self, status: str, path: str, table_id: int) -> Iterator[dict[str, Any]]:
-        page = S.get_text(f"{self.HOME}/{path}")
+        page = SB.get_text(f"{self.HOME}/{path}")
         table = re.search(rf'<table\b[^>]*\bid="tablepress-{table_id}"[^>]*>(.*?)</table>', page, re.S)
         if not table:
             raise SourceError(f"{self.name}: cannot find the {status} problem table")
@@ -86,9 +102,6 @@ class IqoqiOqp(Source):
             raise NotFound(key)
         return entry
 
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self._catalog().values())[:limit]
-
 
 class Qiqc(Source):
     """qiqc-op.com: the Quantum Information and Quantum Computation Open Problem Zoo, a catalog kept by named researchers.
@@ -107,8 +120,8 @@ class Qiqc(Source):
     @functools.cache
     def _catalog(self) -> tuple[dict[str, dict[str, Any]], frozenset[str]]:
         """Every problem by id, and the ids whose text the licensing file says is confirmed CC BY 4.0."""
-        problems = {p["id"]: p for p in S.get_json(f"{self.HOME}/api/index.json")["problems"]}
-        return problems, frozenset(re.findall(r"problems_json/(op_[0-9a-f]{16})\.json", S.get_text(self.LICENSING)))
+        problems = {p["id"]: p for p in SB.get_json(f"{self.HOME}/api/index.json")["problems"]}
+        return problems, frozenset(re.findall(r"problems_json/(op_[0-9a-f]{16})\.json", SB.get_text(self.LICENSING)))
 
     def _entry(self, p: dict[str, Any], licensed: bool) -> dict[str, Any]:
         posed = (p.get("metadata") or {}).get("posed")
@@ -139,7 +152,7 @@ class Qiqc(Source):
                 yield self._entry(p, key in licensed)
 
 
-class PhysicsOpenProblems(Source):
+class PhysicsOpenProblems(CatalogSource):
     """The 84 precise many-body and statistical-physics questions at jgmcm/problems.
 
     The site's validated data.js is read in one request. PROBLEM is the authoritative full statement; its July
@@ -153,7 +166,7 @@ class PhysicsOpenProblems(Source):
 
     @functools.cache
     def _catalog(self) -> dict[str, dict[str, Any]]:
-        page = S.get_text(self.DATA)
+        page = SB.get_text(self.DATA)
         m = re.search(r"window\.PHYSICS_OPEN_PROBLEMS\s*=\s*(\[.*\]);?\s*$", page, re.S)
         if not m:
             raise SourceError(f"{self.name}: cannot find the generated catalogue")
@@ -203,14 +216,6 @@ class PhysicsOpenProblems(Source):
                 ("related", [f"{self.name}/{key}" for key in p.get("crossReferences") or []]),
             ) if v},
         )
-
-    def fetch(self, key: str) -> dict[str, Any]:
-        if key not in self._catalog():
-            raise NotFound(key)
-        return self._catalog()[key]
-
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self._catalog().values())[:limit]
 
 
 class PhysicsCommons(Source):
@@ -299,7 +304,7 @@ class PhysicsCommons(Source):
 
     @functools.cache
     def _catalog(self) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-        founding, own = S.get_json(self.DATA), S.get_json(self.OWN_DATA)
+        founding, own = SB.get_json(self.DATA), SB.get_json(self.OWN_DATA)
         if len(founding["problems"]) != founding.get("count") or len(own["problems"]) != own.get("count"):
             raise SourceError(f"{self.name}: catalogue count does not match its rows")
         fields = {f["key"]: f["name"] for f in founding.get("fields") or []}
@@ -334,7 +339,7 @@ class PhysicsCommons(Source):
         yield from list(self._catalog()[0].values())[:limit]
 
 
-class OpenQuantumProblems(Source):
+class OpenQuantumProblems(CatalogSource):
     """openquantumproblems.com, distinct from IQOQI Vienna: current literature status and claimed solutions.
 
     The documented cat-*.js data is read statically, without executing upstream JavaScript. A claimed or announced
@@ -466,7 +471,7 @@ class OpenQuantumProblems(Source):
 
     @functools.cache
     def _catalog(self) -> dict[str, dict[str, Any]]:
-        aggregator = S.get_text(f"{self.RAW}/problems.js")
+        aggregator = SB.get_text(f"{self.RAW}/problems.js")
         categories = [{"slug": self._string(o, "slug"), "name": self._string(o, "name")}
                       for o in self._objects(self._array(aggregator, "CATEGORIES"))]
         updates: dict[str, str] = {}
@@ -474,16 +479,16 @@ class OpenQuantumProblems(Source):
             date = self._string(obj, "date")
             for key in re.findall(r'"([A-Z]+\d+)"', self._array(obj, "ids")):
                 updates[key] = max(updates.get(key, ""), date)
-        cross_text = S.get_text(f"{self.RAW}/crossrefs.js")
+        cross_text = SB.get_text(f"{self.RAW}/crossrefs.js")
         cross_keys = dict.fromkeys(re.findall(r"^  ([A-Z]+\d+):", cross_text, re.M))
         crossrefs = {key: list(self._objects(self._array(cross_text, key))) for key in cross_keys}
-        sitemap = S.get_text(f"{self.HOME}/sitemap.xml")
+        sitemap = SB.get_text(f"{self.HOME}/sitemap.xml")
         expected = set(re.findall(r"<loc>\s*https://openquantumproblems\.com/p/([A-Z]+\d+)\s*</loc>", sitemap))
         if not expected:
             raise SourceError(f"{self.name}: no problem pages in sitemap")
         records, seen = {}, set()
         for category in categories:
-            page = S.get_text(f"{self.RAW}/cat-{category['slug']}.js")
+            page = SB.get_text(f"{self.RAW}/cat-{category['slug']}.js")
             starts = list(re.finditer(r'^  \{ id: "[A-Z]+\d+"', page, re.M))
             for i, m in enumerate(starts):
                 block = page[m.start():starts[i + 1].start() if i + 1 < len(starts) else len(page)]
@@ -504,16 +509,8 @@ class OpenQuantumProblems(Source):
             raise SourceError(f"{self.name}: data/sitemap mismatch; missing={sorted(expected - seen)}, unexpected={sorted(seen - expected)}")
         return records
 
-    def fetch(self, key: str) -> dict[str, Any]:
-        if key not in self._catalog():
-            raise NotFound(key)
-        return self._catalog()[key]
 
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self._catalog().values())[:limit]
-
-
-class IampArchive(Source):
+class IampArchive(CatalogSource):
     """Michael Aizenman's 1998–99 IAMP archive: original formulations and contributor attribution.
 
     The archive's solved.gif markers are retained as historical status. No checked date is invented and every entry
@@ -527,7 +524,7 @@ class IampArchive(Source):
 
     @functools.cache
     def _listings(self) -> dict[str, dict[str, Any]]:
-        page = S.get_text(self.HOME + "OPlist.html")
+        page = SB.get_text(self.HOME + "OPlist.html")
         records = {}
         for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", page, re.S | re.I):
             cells = re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.S | re.I)
@@ -571,18 +568,15 @@ class IampArchive(Source):
 
     @functools.cache
     def _catalog(self) -> dict[str, dict[str, Any]]:
-        return {key: self._entry(listing, S.get_text(f"{self.HOME}{key}.html")) for key, listing in self._listings().items()}
+        return {key: self._entry(listing, SB.get_text(f"{self.HOME}{key}.html")) for key, listing in self._listings().items()}
 
     def fetch(self, key: str) -> dict[str, Any]:
         if key not in self._listings():
             raise NotFound(key)
-        return self._entry(self._listings()[key], S.get_text(f"{self.HOME}{key}.html"))
-
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self._catalog().values())[:limit]
+        return self._entry(self._listings()[key], SB.get_text(f"{self.HOME}{key}.html"))
 
 
-class TNLeanProblems(Source):
+class TNLeanProblems(CatalogSource):
     """TNLean's dated tensor-network/many-body reference list, with CertifiedGaps as certificate evidence."""
 
     name, label = "tnlean", "TNLean Open Problems"
@@ -637,7 +631,7 @@ class TNLeanProblems(Source):
 
     @functools.cache
     def _catalog(self) -> dict[str, dict[str, Any]]:
-        page = S.get_text(self.DATA)
+        page = SB.get_text(self.DATA)
         required = ("Questions of Cirac, Garre-Rubio and Pérez-García", "Spectral gaps of specific models", "Further problems on quantum many-body systems")
         if any(f"## {heading}" not in page for heading in required):
             raise SourceError(f"{self.name}: a documented problem table is missing")
@@ -671,13 +665,3 @@ class TNLeanProblems(Source):
         if not records or missing:
             raise SourceError(f"{self.name}: empty reference list or missing PEPS questions {sorted(missing)}")
         return records
-
-    def fetch(self, key: str) -> dict[str, Any]:
-        if key not in self._catalog():
-            raise NotFound(key)
-        return self._catalog()[key]
-
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self._catalog().values())[:limit]
-
-

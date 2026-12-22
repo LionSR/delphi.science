@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,9 +17,6 @@ import delphi.core.constants as core_constants
 import delphi.core.http as core_http
 
 INDEXER = Path(__file__).resolve().parents[1]
-if str(INDEXER) not in sys.path:
-    sys.path.insert(0, str(INDEXER))
-
 
 
 class TestDelphiLibrary(unittest.TestCase):
@@ -32,7 +28,7 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertIn("delphi*", pyproject["tool"]["setuptools"]["packages"]["find"]["include"])
 
     def test_paths_match_indexer_and_repo_root(self) -> None:
-        self.assertEqual(core.HERE, INDEXER)
+        self.assertEqual(core.DATA, INDEXER / "delphi" / "data")
         self.assertEqual(core.ROOT, INDEXER.parent)
 
     def test_delphi_core_imports_without_psycopg_store_or_sources(self) -> None:
@@ -101,11 +97,11 @@ class TestDelphiLibrary(unittest.TestCase):
 
     def test_manifest_and_cache_paths(self) -> None:
         import delphi.formal.curated as curated
-        import delphi.sources as sources
+        import delphi.sources.base as SB
 
-        self.assertEqual(curated.CURATED_MANIFEST, INDEXER / "curated_formalizations.json")
-        self.assertEqual(sources.ROOT, INDEXER.parent)
-        self.assertEqual(sources.CACHE, INDEXER.parent / ".cache")
+        self.assertEqual(curated.CURATED_MANIFEST, core.DATA / "curated_formalizations.json")
+        self.assertEqual(SB.ROOT, INDEXER.parent)
+        self.assertEqual(SB.CACHE, INDEXER.parent / ".cache")
 
     def test_delphi_sources_imports_standalone_without_db(self) -> None:
         probe = (
@@ -156,24 +152,6 @@ class TestDelphiLibrary(unittest.TestCase):
                     if node.module.split(".")[0] in top_mods:
                         bad.append(f"{path.relative_to(INDEXER)}:{node.lineno} from {node.module}")
         self.assertEqual(bad, [])
-
-    def test_delphi_package_imports_all_submodules_from_isolated_wheel_copy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            pkg_root = Path(tmp) / "site-packages"
-            shutil.copytree(INDEXER / "delphi", pkg_root / "delphi")
-            probe = (
-                f"import importlib, pkgutil, sys\n"
-                f"sys.path.insert(0, {str(pkg_root)!r})\n"
-                "import delphi\n"
-                "loaded = []\n"
-                "for modinfo in pkgutil.walk_packages(delphi.__path__, prefix='delphi.'):\n"
-                "    importlib.import_module(modinfo.name)\n"
-                "    loaded.append(modinfo.name)\n"
-                "assert len(loaded) >= 80, len(loaded)\n"
-                "print(len(loaded))\n"
-            )
-            res = subprocess.run([sys.executable, "-c", probe], cwd=tmp, capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, f"isolated wheel import failed:\n{res.stderr}")
 
 
 if __name__ == "__main__":

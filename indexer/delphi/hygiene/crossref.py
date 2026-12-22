@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 
 import delphi.core as CC
 import delphi.db.store as store
-import delphi.sources as S
+import delphi.sources.base as SB
 
 CROSSREF_REF_BASE = 1_000_000
 
@@ -20,13 +20,13 @@ def crossref_url(doi: str) -> str:
 
 
 def parse_crossref_author(author: dict[str, Any], position: int) -> dict[str, Any] | None:
-    given = S.clean(str(author.get("given") or ""))
-    family = S.clean(str(author.get("family") or ""))
-    literal = S.clean(str(author.get("name") or author.get("literal") or ""))
+    given = SB.clean(str(author.get("given") or ""))
+    family = SB.clean(str(author.get("family") or ""))
+    literal = SB.clean(str(author.get("name") or author.get("literal") or ""))
     name = literal or f"{given} {family}".strip()
     if not name:
         return None
-    affiliations = [S.clean(str(a.get("name") or "")) for a in author.get("affiliation") or [] if isinstance(a, dict)]
+    affiliations = [SB.clean(str(a.get("name") or "")) for a in author.get("affiliation") or [] if isinstance(a, dict)]
     return {
         "position": position,
         "name": name,
@@ -41,8 +41,8 @@ def parse_crossref_author(author: dict[str, Any], position: int) -> dict[str, An
 
 def parse_crossref_reference(ref: dict[str, Any], index: int, record_id: str, evidence_url: str) -> dict[str, Any]:
     doi = CC.normalize_doi(str(ref.get("DOI") or ref.get("doi") or ""))
-    title = S.clean(str(ref.get("article-title") or ref.get("series-title") or ref.get("volume-title") or ""))
-    raw = S.clean(str(ref.get("unstructured") or title or doi or ref.get("key") or "Crossref reference"))
+    title = SB.clean(str(ref.get("article-title") or ref.get("series-title") or ref.get("volume-title") or ""))
+    raw = SB.clean(str(ref.get("unstructured") or title or doi or ref.get("key") or "Crossref reference"))
     parsed = {k: ref.get(k) for k in ("key", "author", "year", "journal-title", "volume", "first-page") if ref.get(k)}
     if title:
         parsed["title"] = title
@@ -72,7 +72,7 @@ def parse_crossref_work(work: dict[str, Any], record_id: str = "") -> dict[str, 
                   for i, ref in enumerate(work.get("reference") or []) if isinstance(ref, dict)]
     return {
         "doi": doi,
-        "title": S.clean(str(title)),
+        "title": SB.clean(str(title)),
         "authors": authors,
         "references": references,
         "is_referenced_by_count": int(work.get("is-referenced-by-count") or 0),

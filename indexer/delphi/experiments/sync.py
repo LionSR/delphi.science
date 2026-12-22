@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-import time
-import urllib.parse
-import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -22,6 +19,7 @@ from delphi.experiments.extract import (
     extract_implementations,
     fetch_arxiv_html,
 )
+from delphi.sources.arxiv_search import search_arxiv, submitted_between
 from delphi.experiments.schema import (
     AUTO_SYNC_TAG,
     CACHE,
@@ -30,10 +28,6 @@ from delphi.experiments.schema import (
     ImplementationMatch,
     load_curated_reports,
 )
-
-ARXIV_NS = {"a": "http://www.w3.org/2005/Atom", "x": "http://arxiv.org/schemas/atom"}
-ARXIV_API = "https://export.arxiv.org/api/query"
-ARXIV_PAGE = 200
 
 
 def _iso_date(value: Any) -> str | None:
@@ -59,6 +53,7 @@ def promote_doi_targets(
     """Promotes unindexed DOI records (`doi/<prefix>__<suffix>`) via doi.org CSL-JSON with OpenAlex fallback."""
     from delphi.index import to_item as _to_item
     import delphi.sources as S
+    import delphi.sources.base as SB
 
 
     clean_keys = list(dict.fromkeys(k.strip().lower() for k in doi_keys if k and "__" in k))
@@ -74,7 +69,7 @@ def promote_doi_targets(
         return []
 
     doi_source = S.Doi()
-    day = S.today()
+    day = SB.today()
     entry_pairs: list[tuple[str, dict[str, Any]]] = []
     items: list[dict[str, Any]] = []
 
@@ -83,11 +78,11 @@ def promote_doi_targets(
         raw: dict[str, Any] | None = None
         try:
             raw = doi_source.fetch(key)
-        except Exception:  # noqa: BLE001
+        except (SB.NotFound, SB.SourceError):
             raw = None
 
         if not raw or not raw.get("title") or not raw.get("published"):
-            oa = cached_json(openalex_work_url(doi), "openalex-work", timeout=20, cache_root=CACHE, user_agent=S.USER_AGENT)
+            oa = cached_json(openalex_work_url(doi), "openalex-work", timeout=20, cache_root=CACHE, user_agent=SB.USER_AGENT)
             if isinstance(oa, dict) and oa.get("title"):
                 pub = str(oa.get("publication_date") or "")
                 if not re.match(r"^\d{4}-\d{2}-\d{2}$", pub):
@@ -122,12 +117,24 @@ def promote_doi_targets(
     return items
 
 
+def _record_meta(item: dict[str, Any]) -> dict[str, Any]:
+    """What a newly indexed record contributes to `existing_meta`."""
+    authors = item.get("authors") or ""
+    return {
+        "source": item["id"].split("/", 1)[0],
+        "title": item.get("title", ""),
+        "authors": "; ".join(authors) if isinstance(authors, list) else str(authors),
+        "url": item.get("url", ""),
+        "published": item.get("published"),
+    }
+
+
 def sync_curated(
     *,
     manifest_path: Path | None = None,
     index_missing: bool = True,
     dry_run: bool = False,
-) -> dict[str, int]:
+) -> int:
     """Syncs curated experimental realizations into `open_index.reproductions` and `open_index.citations`."""
     import delphi.citations.external.arxiv_promote as AP
 
@@ -158,14 +165,7 @@ def sync_curated(
                 dry_run=dry_run,
             )
             promoted += len(promoted_items)
-            for item in promoted_items:
-                existing_meta[item["id"]] = {
-                    "source": item.get("source", "arxiv"),
-                    "title": item.get("title", ""),
-                    "authors": "; ".join(item.get("authors") or []) if isinstance(item.get("authors"), list) else str(item.get("authors") or ""),
-                    "url": item.get("url", ""),
-                    "published": item.get("published"),
-                }
+            existing_meta.update((item["id"], _record_meta(item)) for item in promoted_items)
         missing_dois = [rid[4:] for rid in needed_ids if rid.startswith("doi/") and rid not in existing_meta]
         if missing_dois:
             promoted_dois = promote_doi_targets(
@@ -175,14 +175,7 @@ def sync_curated(
                 dry_run=dry_run,
             )
             promoted += len(promoted_dois)
-            for item in promoted_dois:
-                existing_meta[item["id"]] = {
-                    "source": item.get("source", "doi"),
-                    "title": item.get("title", ""),
-                    "authors": "; ".join(item.get("authors") or []) if isinstance(item.get("authors"), list) else str(item.get("authors") or ""),
-                    "url": item.get("url", ""),
-                    "published": item.get("published"),
-                }
+            existing_meta.update((item["id"], _record_meta(item)) for item in promoted_dois)
 
     valid_reports: list[dict[str, Any]] = []
     cit_rows: list[dict[str, Any]] = []
@@ -261,7 +254,7 @@ def sync_curated(
         f"experiment-links (curated): synced {stats['synced']} experimental realizations across {stats['papers']} theory papers "
         f"({stats['promoted']} records indexed, {stats['superseded']} auto-linked duplicates replaced, {stats['skipped']} skipped)."
     )
-    return stats
+    return 0
 
 
 def build_auto_report(
@@ -362,48 +355,23 @@ def arxiv_experiment_query(since: dt.date, until: dt.date) -> str:
         'OR ti:"experimental demonstration" OR ti:"quantum processor" OR ti:"quantum simulator" '
         'OR ti:"trapped-ion" OR ti:"trapped ion" OR ti:"superconducting qubit" OR ti:"Rydberg"'
     )
-    return f"{cats} AND ({signals}) AND submittedDate:[{since:%Y%m%d}0000 TO {until:%Y%m%d}2359]"
+    return f"{cats} AND ({signals}) AND {submitted_between(since, until)}"
 
 
 def fetch_arxiv_experiments(since: dt.date, until: dt.date, *, max_results: int = 400) -> list[tuple[Any, ...]]:
-    """Pages through the arXiv API returning `(id, title, authors, url, published_date, summary)` tuples."""
-    import delphi.sources as S
-
-    query = urllib.parse.quote(arxiv_experiment_query(since, until), safe=":()[]")
-    start, total, out = 0, max_results, []
-    while start < min(total, max_results):
-        page_sz = min(ARXIV_PAGE, max_results - start)
-        params = f"search_query={query}&sortBy=submittedDate&sortOrder=descending&start={start}&max_results={page_sz}"
-        raw = None
-        for attempt in range(3):
-            try:
-                raw = S.get(f"{ARXIV_API}?{params}", cache=False).decode("utf-8", "replace")
-                break
-            except Exception as exc:  # noqa: BLE001
-                print(f"experiment-links: arXiv page {start} failed ({exc}); retrying", flush=True)
-                time.sleep(4 * (attempt + 1))
-        if not raw:
-            break
-        root = ET.fromstring(raw)
-        total = int(root.findtext("{http://a9.com/-/spec/opensearch/1.1/}totalResults", "0") or 0)
-        entries = root.findall("a:entry", ARXIV_NS)
-        if not entries:
-            break
-        for e in entries:
-            raw_id = (e.findtext("a:id", "", ARXIV_NS) or "").strip()
-            if "/api/errors" in raw_id or e.find("a:title", ARXIV_NS) is None:
-                continue
-            aid = strip_arxiv_version(raw_id.rsplit("/abs/", 1)[-1])
-            title = clean_text(e.findtext("a:title", "", ARXIV_NS), 300)
-            authors = "; ".join(clean_text(a.findtext("a:name", "", ARXIV_NS), 80) for a in e.findall("a:author", ARXIV_NS)[:12])
-            pub_s = (e.findtext("a:published", "", ARXIV_NS) or "")[:10]
-            pub_d = dt.date.fromisoformat(pub_s) if len(pub_s) == 10 else None
-            summary = clean_text(e.findtext("a:summary", "", ARXIV_NS), 4000)
-            out.append((f"arxiv/{aid}", title, authors, f"https://arxiv.org/abs/{aid}", pub_d, summary))
-        start += len(entries)
-        if start < min(total, max_results):
-            time.sleep(3)
-    return out
+    """Experimental papers from the arXiv API as `(id, title, authors, url, published_date, summary)` tuples."""
+    hits, _ = search_arxiv(arxiv_experiment_query(since, until), max_results=max_results, page_size=200)
+    return [
+        (
+            f"arxiv/{h['id']}",
+            h["title"],
+            "; ".join(h["authors"][:12]),
+            f"https://arxiv.org/abs/{h['id']}",
+            dt.date.fromisoformat(h["published"]) if len(h["published"]) == 10 else None,
+            h["summary"],
+        )
+        for h in hits
+    ]
 
 
 def _sync_candidate_rows(
@@ -419,7 +387,7 @@ def _sync_candidate_rows(
     dry_run: bool,
 ) -> int:
     import delphi.citations.external.arxiv_promote as AP
-    import delphi.sources as S
+    import delphi.sources.base as SB
 
 
     print(f"experiment-links: scanning {len(candidates)} experimental arXiv candidates...", flush=True)
@@ -428,7 +396,7 @@ def _sync_candidate_rows(
 
     def _scan(row: tuple[Any, ...]) -> tuple[tuple[Any, ...], list[ImplementationMatch]]:
         rid, title, _authors, _url, _pub, summary = row
-        page = fetch_arxiv_html(rid[6:], refresh=refresh, user_agent=S.USER_AGENT)
+        page = fetch_arxiv_html(rid[6:], refresh=refresh, user_agent=SB.USER_AGENT)
         if not page:
             return row, []
         hits = extract_implementations(page, source_arxiv_id=rid[6:], title=title or "", summary=summary or "")
@@ -459,7 +427,7 @@ def _sync_candidate_rows(
         if index_targets:
             unresolved_dois = [d for d in dois_needed if d not in doi_to_id]
             if unresolved_dois:
-                doi_to_id.update(_resolve_dois_via_openalex(unresolved_dois, user_agent=S.USER_AGENT))
+                doi_to_id.update(_resolve_dois_via_openalex(unresolved_dois, user_agent=SB.USER_AGENT))
 
     title_to_id: dict[str, str] = {}
     titles_needed = sorted({
@@ -468,7 +436,7 @@ def _sync_candidate_rows(
     })
     if titles_needed and index_targets:
         for t in titles_needed[:80]:
-            if resolved := _resolve_title_via_openalex(t, user_agent=S.USER_AGENT):
+            if resolved := _resolve_title_via_openalex(t, user_agent=SB.USER_AGENT):
                 title_to_id[t] = resolved
 
     curated_pairs = {
@@ -518,7 +486,7 @@ def _sync_candidate_rows(
             c,
             to_promote,
             added_by="harvest:experiment-target",
-            dry_run=bool(dry_run),
+            dry_run=dry_run,
         )
         promoted = len(promoted_items)
         for item in promoted_items:
@@ -628,12 +596,12 @@ def sync_db_candidates(
         c,
         candidates,
         workers=int(workers),
-        index_targets=bool(index_targets),
+        index_targets=index_targets,
         index_sources=False,
         index_limit=int(index_limit),
         min_score=int(min_score),
-        refresh=bool(refresh),
-        dry_run=bool(dry_run),
+        refresh=refresh,
+        dry_run=dry_run,
     )
 
 
@@ -659,10 +627,10 @@ def discover_arxiv(
         c,
         candidates,
         workers=int(workers),
-        index_targets=bool(index_targets),
-        index_sources=bool(index_targets),
+        index_targets=index_targets,
+        index_sources=index_targets,
         index_limit=int(index_limit),
         min_score=int(min_score),
-        refresh=bool(refresh),
-        dry_run=bool(dry_run),
+        refresh=refresh,
+        dry_run=dry_run,
     )

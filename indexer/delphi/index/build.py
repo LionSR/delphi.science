@@ -11,11 +11,12 @@ from typing import Any
 import delphi.core.schema as schema
 import delphi.core.taxonomy as TX
 import delphi.sources as S
+import delphi.sources.base as SB
+from delphi.core.constants import site_file
 from delphi.index.common import (
     APP_INDEX,
     CATEGORIES,
     DIST,
-    ROOT,
     SITE,
     _drop_empty,
     load,
@@ -39,15 +40,14 @@ PASSTHROUGH = (
     "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories",
     "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json",
 )
-_PREFIXES_PATH = ROOT / "site" / "lib" / "records" / "prefixes.json"
-PREFIXES: dict[str, str] = json.loads(_PREFIXES_PATH.read_text())["prefixes"] if _PREFIXES_PATH.exists() else {}
+PREFIXES: dict[str, str] = json.loads(site_file("lib/records/prefixes.json").read_text())["prefixes"]
 # An X post's text is shown by X's own embed, so it is never served.
 X_FIELDS = ("kind", "url", "author", "handle", "date", "added", "stance")
 
 
 def load_entries() -> list[dict[str, Any]]:
     """APP papers, as the registry publishes them."""
-    return S.get_json(APP_INDEX, max_age=3600)
+    return SB.get_json(APP_INDEX, max_age=3600)
 
 
 def repo_key(url: str) -> str:
@@ -63,7 +63,7 @@ def app_entry(p: dict[str, Any]) -> dict[str, Any]:
     v = p["versions"][-1]
     return {
         "key": p["id"], "source": "app", "url": f"{SITE}/papers/{p['id']}/", "repo": p["repo_url"],
-        "title": v["title"], "authors": [a["name"] for a in v.get("authors", [])], "summary": S.trim(v.get("paper_summary")),
+        "title": v["title"], "authors": [a["name"] for a in v.get("authors", [])], "summary": SB.trim(v.get("paper_summary")),
         "tags": v.get("tags", []), "domain": v.get("domain"), "published": p["versions"][0]["listed_at"],
         "agent_ready": True, "json": f"{SITE}/papers/{p['id']}.json",
     }

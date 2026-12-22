@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import datetime as dt
 import io
-import sys
 import unittest
 from contextlib import redirect_stdout
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import candidates as C
 import delphi.responses as RS
 

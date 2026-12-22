@@ -8,8 +8,8 @@ import re
 import urllib.parse
 from typing import Any
 
-import delphi.sources as S
-from delphi.sources import MetaParser, NotFound, SourceError, clean, iso_date, trim
+import delphi.sources.base as SB
+from delphi.sources.base import MetaParser, NotFound, SourceError, clean, iso_date, trim
 
 # ---- Discussion: posts and articles about a record ----
 
@@ -60,7 +60,7 @@ GITHUB_BOILERPLATE = re.compile(r"^Contribute to [^\s]+ development by creating 
 def youtube(url: str, page: str) -> dict[str, str]:
     """A talk on YouTube: the channel as author (oEmbed), the upload date and description from the page."""
     try:
-        data = S.get_json("https://www.youtube.com/oembed?" + urllib.parse.urlencode({"url": url, "format": "json"}), cache=False)
+        data = SB.get_json("https://www.youtube.com/oembed?" + urllib.parse.urlencode({"url": url, "format": "json"}), cache=False)
     except (NotFound, SourceError):
         return {}
     when = re.search(r'"publishDate":"(\d{4}-\d{2}-\d{2})', page)
@@ -102,14 +102,14 @@ def stackexchange(host: str, url: str) -> dict[str, str]:
     else:
         return {}
     try:
-        data = S.get_json(f"https://api.stackexchange.com/2.3/{kind}/{post}?site={STACKEXCHANGE[host]}&filter=withbody", cache=False)
+        data = SB.get_json(f"https://api.stackexchange.com/2.3/{kind}/{post}?site={STACKEXCHANGE[host]}&filter=withbody", cache=False)
     except (NotFound, SourceError):
         return {}
     q = (data.get("items") or [{}])[0]
     if not q:
         raise NotFound(url)
     if kind == "answers":  # an answer has no title of its own
-        question = S.get_json(f"https://api.stackexchange.com/2.3/questions/{q['question_id']}?site={STACKEXCHANGE[host]}", cache=False)
+        question = SB.get_json(f"https://api.stackexchange.com/2.3/questions/{q['question_id']}?site={STACKEXCHANGE[host]}", cache=False)
         q["title"] = "Answer to: " + ((question.get("items") or [{}])[0].get("title") or "")
     return stackexchange_item(q)
 
@@ -131,7 +131,7 @@ def discussion_link(url: str) -> dict[str, Any]:
         if not re.search(r"/status/\d+", url):
             raise ValueError(f"not a post: {url}")
         q = urllib.parse.urlencode({"url": url, "omit_script": "true", "dnt": "true"})
-        link = parse_oembed(S.get_json(f"{OEMBED}?{q}", cache=False))
+        link = parse_oembed(SB.get_json(f"{OEMBED}?{q}", cache=False))
     else:
         link = web_link(url, parts, host)
     return {k: v for k, v in link.items() if v}
@@ -150,7 +150,7 @@ def page_author(m: MetaParser) -> str:
 
 def web_link(url: str, parts: urllib.parse.SplitResult, host: str) -> dict[str, Any]:
     # Stack Exchange is read through its API only.
-    body = b"" if host in STACKEXCHANGE else S.get(urllib.parse.urlunsplit(parts._replace(fragment="")), cache=False)
+    body = b"" if host in STACKEXCHANGE else SB.get(urllib.parse.urlunsplit(parts._replace(fragment="")), cache=False)
     if body.lstrip()[:5] == b"%PDF-":  # a note on someone's home page: its title and author are given by a person
         return {"kind": "web", "url": url, "site": host.removeprefix("www.")}
     page = body.decode("utf-8", "replace")

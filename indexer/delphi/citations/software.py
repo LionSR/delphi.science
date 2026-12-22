@@ -2,12 +2,11 @@
 
 Pure parsers live in `delphi.manifests`; shared constants/helpers live in `delphi.core`; single-pass
 repository extraction lives in `delphi.citations.repo_extract`. This module holds
-fork-divergence gating, Lean dependency helper, and `cmd_sync_reproductions`.
+fork-divergence gating, Lean dependency helper, and `sync_reproductions`.
 """
 
 from __future__ import annotations
 
-import argparse
 import re
 import urllib.parse
 from typing import Any
@@ -91,7 +90,14 @@ def extract_github_repo_refs(rec: dict[str, Any]) -> list[dict[str, Any]]:
     return extract_repo_references(rec)
 
 
-def cmd_sync_reproductions(args: argparse.Namespace) -> int:
+def sync_reproductions(
+    *,
+    sources: str = "github,app,lean",
+    ids: str | None = None,
+    limit: int = 200,
+    index_targets: bool = False,
+    dry_run: bool = False,
+) -> int:
     """Syncs mission metadata, structured reproductions, and `reproduces` edges for github/app/lean repositories."""
     import delphi.citations.external.arxiv_promote as AP
     import delphi.citations.resolver as R
@@ -101,10 +107,9 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
     CC.set_github_token(token)
 
     c = store.conn()
-    sources = [s.strip() for s in (getattr(args, "sources", None) or "github,app,lean").split(",") if s.strip()]
-    only_ids = [x.strip() for x in (getattr(args, "ids", None) or "").split(",") if x.strip()]
-    limit = int(getattr(args, "limit", 200) or 200)
-    index_targets = bool(getattr(args, "index_targets", False))
+    sources = [s.strip() for s in (sources or "github,app,lean").split(",") if s.strip()]
+    only_ids = [x.strip() for x in (ids or "").split(",") if x.strip()]
+    limit = limit or 200
 
     if only_ids:
         rows = c.execute(
@@ -180,15 +185,15 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
             ))
             if missing_aids:
                 promoted = AP.promote_arxiv_targets(
-                    c, missing_aids, added_by="harvest:reproduction-target", dry_run=args.dry_run,
+                    c, missing_aids, added_by="harvest:reproduction-target", dry_run=dry_run,
                 )
                 indexed_targets += len(promoted)
-                if not args.dry_run and promoted:
+                if not dry_run and promoted:
                     resolver = R.load_resolver()
 
         if mission:
             synced_missions += 1
-            if args.dry_run:
+            if dry_run:
                 print(f"  [dry-run] mission {rid}: {mission.get('title', '')} ({len(mission.get('tasks') or [])} tasks)")
             else:
                 patch = {"mission": mission, **({"reproduction_manifest": manifest_file} if manifest_file else {})}
@@ -197,7 +202,7 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
 
         valid_reports = [rep for rep in reports if rep["target_id"] in resolver.by_id]
         synced_reps += len(valid_reports)
-        if args.dry_run:
+        if dry_run:
             for rep in valid_reports[:10]:
                 print(f"  [dry-run] {rid} reproduces {rep['target_id']} ({rep['outcome']}, {rep['coverage']})")
         elif valid_reports:
@@ -247,8 +252,8 @@ def cmd_sync_reproductions(args: argparse.Namespace) -> int:
                     "cited_at": cited_at,
                 })
             # Upsert citation edges directly so syncing reproductions never overwrites normal extractor record_references indexes.
-            synced_edges += citation_db.upsert_citations(cit_rows, mode="enrich", dry_run=args.dry_run)
+            synced_edges += citation_db.upsert_citations(cit_rows, mode="enrich", dry_run=dry_run)
 
-    mode = "[dry-run] " if args.dry_run else ""
+    mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Synced {synced_missions} missions, {synced_reps} reproductions, {synced_edges} citation edges ({indexed_targets} new arXiv targets).")
     return 0

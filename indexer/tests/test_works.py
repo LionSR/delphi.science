@@ -2,20 +2,15 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 from unittest.mock import Mock
 
-INDEXER = Path(__file__).resolve().parents[1]
-if str(INDEXER) not in sys.path:
-    sys.path.insert(0, str(INDEXER))
 
 from delphi.works import edges as WE
 from delphi.works import graph as WG
 from delphi.works import matching as WM
-import delphi.works.graph as graph_mod  # noqa: E402
-import delphi.works.matching as matching_mod  # noqa: E402
+import delphi.works.graph as graph_mod
+import delphi.works.matching as matching_mod
 
 
 class WorkGroupingTests(unittest.TestCase):

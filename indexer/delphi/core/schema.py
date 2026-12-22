@@ -6,20 +6,12 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-from pathlib import Path
 from typing import Any
 
-from delphi.core.constants import ROOT
+from delphi.core.constants import site_file
 
 
-def _load_spec(path: Path | None = None) -> dict[str, Any]:
-    target = path or (ROOT / "site" / "openapi.json")
-    if target.exists():
-        return json.loads(target.read_text(encoding="utf-8"))
-    return {"components": {"schemas": {}}}
-
-
-SPEC: dict[str, Any] = _load_spec()
+SPEC: dict[str, Any] = json.loads(site_file("openapi.json").read_text(encoding="utf-8"))
 TYPES: dict[str, type | tuple[type, ...]] = {
     "object": dict, "array": list, "string": str, "integer": int, "number": (int, float),
     "boolean": bool, "null": type(None),

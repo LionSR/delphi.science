@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from collections import Counter, defaultdict
@@ -13,12 +12,12 @@ from psycopg.types.json import Jsonb
 
 import delphi.db.citations as citation_db
 import delphi.db.store as store
-from delphi.core import HERE, OAI_FAMILY_RE, OWNER_REPO_RE, YEAR_RE, norm_title
+from delphi.core import DATA, OAI_FAMILY_RE, OWNER_REPO_RE, YEAR_RE, norm_title
 
 from .resolver import load_resolver
 from .storage import build_citation_row
 
-RESOLVE_PROMPT = HERE / "prompts" / "resolve_citations.md"
+RESOLVE_PROMPT = DATA / "prompts" / "resolve_citations.md"
 
 
 def _is_external_unindexed_target(target_id: str | None) -> bool:
@@ -31,7 +30,7 @@ def _is_external_unindexed_target(target_id: str | None) -> bool:
     )
 
 
-def cmd_inspect_unresolved(args: argparse.Namespace) -> int:
+def inspect_unresolved(*, limit: int = 25, out: str | None = None) -> int:
     resolver = load_resolver()
     rows = store.conn().execute(
         """
@@ -79,17 +78,26 @@ def cmd_inspect_unresolved(args: argparse.Namespace) -> int:
     for tid, n in unindexed.most_common(20):
         print(f"  {n:4d}  {tid}")
     print(f"\nAmbiguous title-overlap candidates against core AI/formal records: {len(ambiguous)}")
-    for item in ambiguous[: args.limit]:
+    for item in ambiguous[: limit]:
         top = item["candidates"][0]
         print(f"  [{top['score']:.2f}] {item['citing_id']} -> {top['id']} ({top['title'][:65]})")
         print(f"         raw: {item['raw_text'][:130]}")
-    if args.out:
-        Path(args.out).write_text(json.dumps({"unindexed": unindexed.most_common(100), "ambiguous": ambiguous[:200]}, indent=2, ensure_ascii=False))
-        print(f"\nWrote inspection report to {args.out}")
+    if out:
+        Path(out).write_text(json.dumps({"unindexed": unindexed.most_common(100), "ambiguous": ambiguous[:200]}, indent=2, ensure_ascii=False))
+        print(f"\nWrote inspection report to {out}")
     return 0
 
 
-def cmd_resolve_llm(args: argparse.Namespace) -> int:
+def resolve_llm(
+    *,
+    limit: int = 50,
+    batch_size: int = 25,
+    min_confidence: float = 0.8,
+    allow_paid_deepseek: bool = False,
+    max_cost_usd: float | None = None,
+    dry_run: bool = False,
+    verbose: bool = False,
+) -> int:
     """Resolves pre-filtered ambiguous title candidates in batches using DeepSeek Flash (gated by GenerationBudget)."""
     import delphi.index.deepseek as DS  # reuse GenerationBudget + deepseek chat() + Vault key lookup
 
@@ -127,8 +135,8 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
         cluster_rep.setdefault(ckey, (citing_id, raw_text, cands))
 
     ordered_keys = sorted(clusters, key=lambda k: (-len(clusters[k]), k))
-    if args.limit:
-        ordered_keys = ordered_keys[: args.limit]
+    if limit:
+        ordered_keys = ordered_keys[: limit]
 
     items: list[dict[str, Any]] = []
     meta_by_key: dict[str, tuple[list[tuple[str, int, str, str]], set[str]]] = {}
@@ -162,9 +170,9 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
     if not items:
         return 0
 
-    enabled, limit = DS.generation_settings()
-    cap = limit if args.max_cost_usd is None else DS.parse_usd(str(args.max_cost_usd), "max-cost-usd must be a finite nonnegative number")
-    budget = DS.GenerationBudget(enabled or args.allow_paid_deepseek, cap)
+    enabled, configured_cap = DS.generation_settings()
+    cap = configured_cap if max_cost_usd is None else DS.parse_usd(str(max_cost_usd), "max-cost-usd must be a finite nonnegative number")
+    budget = DS.GenerationBudget(enabled or allow_paid_deepseek, cap)
     DS.GENERATION_BUDGET = budget
     system = RESOLVE_PROMPT.read_text()
 
@@ -175,8 +183,8 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
     accepted = rejected = 0
 
     try:
-        for i in range(0, len(items), args.batch_size):
-            batch = items[i : i + args.batch_size]
+        for i in range(0, len(items), batch_size):
+            batch = items[i : i + batch_size]
             user = "BEGIN_REFS\n" + json.dumps(batch, ensure_ascii=False) + "\nEND_REFS"
             reply = json.loads(DS.chat(system, user))
             for entry in reply.get("results") or []:
@@ -187,7 +195,7 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
                 rid = entry.get("resolved_id")
                 conf = float(entry.get("confidence") or 0.85)
                 reason = entry.get("reason") or ""
-                if rid and rid in allowed_ids and conf >= args.min_confidence:
+                if rid and rid in allowed_ids and conf >= min_confidence:
                     applied = 0
                     clamped_conf = round(min(1.0, max(0.0, conf)), 3)
                     for citing_id, ref_index, relation, extractor in members:
@@ -221,7 +229,7 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
                     for citing_id, ref_index, _, _ in members:
                         rejected += 1
                         rejected_updates.append({"match_method": "llm_none", "citing_id": citing_id, "ref_index": ref_index})
-                    if args.verbose:
+                    if verbose:
                         print(f"  - [skip] x{len(members):<2d} {key}  ({reason})")
     finally:
         if budget.calls:
@@ -232,7 +240,7 @@ def cmd_resolve_llm(args: argparse.Namespace) -> int:
             )
 
     print(f"LLM resolution summary: {accepted} matched, {rejected} rejected.")
-    if args.dry_run or (not matched_updates and not rejected_updates):
+    if dry_run or (not matched_updates and not rejected_updates):
         return 0
 
     with store.conn().cursor() as cur:

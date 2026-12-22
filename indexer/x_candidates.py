@@ -14,215 +14,35 @@ Prints a Markdown report to stdout: nothing is attached, and nothing is written 
 from __future__ import annotations
 
 import argparse
-import datetime as dt
-import json
 import os
-import re
 import sys
-from pathlib import Path
-from typing import Any, Iterable
+from typing import Iterable
 
-import delphi.db.store as store
-import delphi.sources as S
-from delphi.responses.x_strategies import (
-    DEFAULT_XAI_DELAY,
-    DEFAULT_XAI_MODEL,
-    Records,
-    XApiSearchStrategy,
-    XRunResult,
-    XSearchContext,
-    XSearchStrategy,
-    XaiHandleSweepStrategy,
-    XaiQueryStrategy,
-    deduplicate_retweets,
-    expand_shortlink,
-    verify_oembed,
-    x_api_search,
-    xai_search,
-)
-
-# (query, records it is about), loaded from x_queries.json; with an empty list, each post's links identify the record.
-QUERIES_PATH = Path(__file__).resolve().parent / "x_queries.json"
-QUERIES: list[tuple[str, list[str]]] = [
-    (str(item["query"]), [str(r) for r in item.get("records") or []])
-    for item in json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
-]
-LAB_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "cogentic", "hexagon", "palomar", "web", "lean")
-SOURCE_QUALIFIERS = {
-    "openai-math": '(OpenAI OR Lean OR Sutherland OR "arithmetic tensor")',
-    "yang-mills-group": "(OpenAI OR Yang-Mills OR Lean)",
-    "anthropic-science": "(Anthropic OR Claude OR Lean)",
-    "lean": "(Lean OR formalization OR Claude OR OpenAI)",
-    "cogentic": "(Cogentic OR Google OR DeepMind)",
-    "hexagon": "(Hexagon OR hexagonmath OR Lean)",
-    "palomar": "(Palomar OR palomar-registry OR Lean)",
-    "web": "(proof OR Lean OR OpenAI OR Claude)",
-    "github": "(Lean OR formalization OR PaperLib OR formal-papers OR OpenAI OR DeepMind)",
-}
-
-def record_query(entry: dict[str, Any]) -> str:
-    """Builds a focused X search query from a record's title and source lab."""
-    title = S.clean(entry.get("title") or "")
-    title = re.sub(r"\$[^$]*\$", " ", title)  # strip inline LaTeX
-    title = title.replace("’", "'").replace("‘", "'").replace("–", "-").replace("—", "-")
-    if ":" in title:
-        head = title.split(":", 1)[0].strip()
-        if len(head.split()) >= 2:
-            title = head
-    title = re.sub(r"^(?:The|A|An|On)\s+", "", title, flags=re.I).strip()
-    title = re.sub(r'["`()\[\]{}]', "", title)
-    words_list = title.split()[:6]
-    while len(words_list) > 2 and words_list[-1].lower().strip(" ,.;:-") in {"a", "an", "and", "for", "in", "of", "on", "the", "to", "with"}:
-        words_list.pop()
-    phrase = " ".join(words_list).strip(" ,.;:-")
-    if not phrase:
-        phrase = entry.get("key", "").replace("-", " ")
-    qualifier = SOURCE_QUALIFIERS.get(entry.get("source", ""), "(OpenAI OR Anthropic OR Lean)")
-    return f'"{phrase}" {qualifier}'
+from delphi.responses.x_run import search_x
+from delphi.responses.x_strategies import DEFAULT_XAI_DELAY, DEFAULT_XAI_MODEL
 
 
-def dynamic_queries(
-    entries: Iterable[dict[str, Any]],
-    *,
-    citations: dict[str, int] | None = None,
-    since: dt.date | None = None,
-    limit: int = 12,
-    existing: Iterable[tuple[str, list[str]]] = QUERIES,
-) -> list[tuple[str, list[str]]]:
-    """Generates queries for recent or top-cited lab records not already covered by static QUERIES."""
-    if limit <= 0:
-        return []
-    citations = citations or {}
-    covered = {rid for _, rids in existing for rid in rids}
-    cutoff = since.isoformat() if since else ""
-    ranked: list[tuple[tuple[int, int, str], dict[str, Any]]] = []
-    for e in entries:
-        rid = f"{e['source']}/{e['key']}"
-        if rid in covered or not e.get("title"):
-            continue
-        cites = citations.get(rid, 0)
-        pub = (e.get("published") or "")[:10]
-        if cites <= 0 and not (cutoff and pub >= cutoff):
-            continue
-        discussed = len(e.get("discussion") or [])
-        ranked.append(((1 if discussed == 0 else 0, cites, pub), e))
-    ranked.sort(key=lambda x: x[0], reverse=True)
-    out: list[tuple[str, list[str]]] = []
-    seen_families: set[str] = set()
-    for _, e in ranked:
-        fam = f"{e['source']}:{e.get('family') or e['key']}"
-        if fam in seen_families:
-            continue
-        seen_families.add(fam)
-        rid = f"{e['source']}/{e['key']}"
-        out.append((record_query(e), [rid]))
-        if len(out) >= limit:
-            break
-    return out
-
-
-def build_queries(
-    entries: Iterable[dict[str, Any]],
-    *,
-    records_filter: list[str] | None = None,
-    citations: dict[str, int] | None = None,
-    since: dt.date | None = None,
-    dynamic_limit: int = 12,
-    include_static: bool = True,
-) -> list[tuple[str, list[str]]]:
-    """Assembles the queries for a run: explicit --record targets, or static QUERIES plus dynamic recent/top-cited records."""
-    by_id = {f"{e['source']}/{e['key']}": e for e in entries}
-    if records_filter:
-        out = []
-        for rid in records_filter:
-            if e := by_id.get(rid):
-                out.append((record_query(e), [rid]))
-            else:
-                slug = rid.split("/", 1)[-1].replace("-", " ").replace("_", " ")
-                out.append((f'"{slug}" (OpenAI OR Anthropic OR Lean)', [rid]))
-        return out
-    base = list(QUERIES) if include_static else list(QUERIES[:3])
-    return base + dynamic_queries(entries, citations=citations, since=since, limit=dynamic_limit, existing=base)
-
-
-def attached_ids(entries: Iterable[dict[str, Any]]) -> set[str]:
-    """Status ids of X posts already attached to any record."""
-    return {m[1] for e in entries for d in e.get("discussion") or [] if (m := re.search(r"/status/(\d+)", d.get("url", "")))}
-
-
-def report(
-    found: list[dict[str, Any]],
-    records: Records,
-    start: dt.date,
-    end: dt.date,
-    errors: list[str],
-    checked: bool,
-    backend: str = "x",
-) -> str:
-    lines = [
-        f"# X posts, {start} to {end}",
-        "",
-        f"Found by `x_candidates.py` ({backend} backend); nothing is attached. Keep only identifiable researchers, labs and journals "
-        "(no anonymous accounts, aggregators or reposts), and only posts about that record's result.",
-        "",
-    ]
-    lines += [f"> Not searched: {e}" for e in errors] + ([] if checked else ["> Not checked against attached links (no SUPABASE_DB_URL)."])
-    if not found:
-        return "\n".join(lines + ["", "No new posts.", ""])
-    lines.append(f"{len(found)} posts.")
-    for p in sorted(found, key=lambda p: (not p["researcher"], -p["followers"], p["date"])):
-        mark = "bio suggests a researcher" if p["researcher"] else "bio does not say"
-        meta = f"{mark}, {p['followers']} followers" if p["followers"] else mark
-        lines += [
-            "",
-            f"## {p['name']} (@{p['handle']}), {p['date']}: {meta}",
-            f"> {S.trim(p['bio'], 200) or 'no bio returned (check profile on X)'}",
-            "",
-            S.trim(p["text"], 300),
-            "",
-        ]
-        for rid in p["records"]:
-            title = (records.by_id.get(rid) or {}).get("title", "")[:90]
-            lines.append(f"- `{rid}`: {title}")
-            lines.append(f"  `python3 indexer/index.py discuss {rid} {p['url']}`")
-    return "\n".join(lines) + "\n"
-
-
-def lab_entries() -> list[dict[str, Any]]:
-    return [e for _, e in store.load("source = ANY(%s)", [list(LAB_SOURCES)])]
-
-
-def citation_counts() -> dict[str, int]:
-    """Citation counts from open_index.records for prioritizing dynamic queries; empty when unavailable."""
-    try:
-        if not (store.URL or os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL")):
-            return {}
-        rows = store.conn().execute(
-            "SELECT id, citations_count FROM open_index.records WHERE source = ANY(%s) AND citations_count > 0",
-            [list(LAB_SOURCES)],
-        ).fetchall()
-        return {rid: int(cnt) for rid, cnt in rows}
-    except (Exception, SystemExit):
-        return {}
-
-
-def main(argv: Iterable[str] | None = None) -> int:
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--days", type=int, default=4, help="how far back to search (capped at 7 for X API; arbitrary for xAI)")
     ap.add_argument("--max-results", type=int, default=25, help="posts per query, 10 to 100")
     ap.add_argument("--backend", choices=("auto", "x", "xai"), default="auto",
                     help="search backend: X API v2 (X_BEARER_TOKEN), xAI x_search (XAI_API_KEY), or auto")
     ap.add_argument("--xai-model", default=DEFAULT_XAI_MODEL, help=f"xAI model for --backend xai (default: {DEFAULT_XAI_MODEL})")
-    ap.add_argument("--record", action="append", dest="records", help="search only for this record id (repeatable)")
+    ap.add_argument("--record", action="append", dest="records_filter", metavar="RECORDS", help="search only for this record id (repeatable)")
     ap.add_argument("--dynamic-limit", type=int, default=12, help="max dynamic queries for recent/top-cited records (0 to disable)")
     ap.add_argument("--static-only", action="store_true", help="run only the static QUERIES list")
     ap.add_argument("--handles", action="store_true", help="in xai mode, also sweep approved researcher handles in batches of 10")
     ap.add_argument("--xai-delay", type=float, default=DEFAULT_XAI_DELAY, help="seconds to pause between sequential xAI calls")
-    a = ap.parse_args(list(argv) if argv is not None else None)
+    return ap
+
+
+def main(argv: Iterable[str] | None = None) -> int:
+    options = vars(parser().parse_args(list(argv) if argv is not None else None))
+    backend = options.pop("backend")
 
     x_token = os.environ.get("X_BEARER_TOKEN", "").strip()
     xai_key = os.environ.get("XAI_API_KEY", "").strip()
-    backend = a.backend
     if backend == "auto":
         backend = "x" if x_token else ("xai" if xai_key else "")
     if backend == "x" and not x_token:
@@ -234,67 +54,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     if not backend:
         print("set X_BEARER_TOKEN (X API recent search) or XAI_API_KEY (xAI x_search)", file=sys.stderr)
         return 2
-
-    try:
-        entries = lab_entries()
-    except Exception as err:  # no database here: search anyway, against nothing attached
-        print(f"records not loaded ({type(err).__name__}); linked posts cannot be matched", file=sys.stderr)
-        entries = []
-    citations = citation_counts() if entries and not a.static_only and not a.records else {}
-    records = Records(entries)
-    known = attached_ids(entries)
-
-    end = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
-    span = min(a.days, 7) if backend == "x" else max(a.days, 1)
-    start = end - dt.timedelta(days=span) + dt.timedelta(minutes=1)
-    recent_since = end.date() - dt.timedelta(days=30)
-
-    include_static = True if (backend == "x" or a.static_only) else False
-    dyn_limit = 0 if a.static_only else a.dynamic_limit
-    queries = build_queries(
-        entries,
-        records_filter=a.records,
-        citations=citations,
-        since=recent_since,
-        dynamic_limit=dyn_limit,
-        include_static=include_static,
-    )
-
-    strategies: list[XSearchStrategy] = []
-    if backend == "x":
-        strategies.append(XApiSearchStrategy(queries, x_token, search_fn=x_api_search))
-    else:
-        strategies.append(
-            XaiQueryStrategy(
-                queries,
-                xai_key,
-                model=a.xai_model,
-                delay=a.xai_delay,
-                xai_search_fn=xai_search,
-                verify_fn=verify_oembed,
-                expand_fn=expand_shortlink,
-            )
-        )
-        if a.handles and entries:
-            strategies.append(
-                XaiHandleSweepStrategy(
-                    xai_key,
-                    model=a.xai_model,
-                    delay=a.xai_delay,
-                    xai_search_fn=xai_search,
-                    verify_fn=verify_oembed,
-                    expand_fn=expand_shortlink,
-                )
-            )
-
-    ctx = XSearchContext(start=start, end=end, records=records, known=known, max_results=a.max_results, entries=entries)
-    result = XRunResult()
-    for strategy in strategies:
-        strategy.run(ctx, result)
-
-    deduped = deduplicate_retweets(list(result.posts_by_id.values()))
-    sys.stdout.write(report(deduped, records, start.date(), end.date(), result.errors, bool(entries), backend=backend))
-    return 1 if result.errors and len(result.errors) == len(queries) else 0
+    return search_x(backend, x_token if backend == "x" else xai_key, **options)
 
 
 if __name__ == "__main__":

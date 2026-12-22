@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -229,20 +230,15 @@ def _collect_concat_name_candidates(
     add_link: _AddLink,
 ) -> None:
     for _, aids in sorted(by_concat.items()):
-        uniq = sorted(set(aids))
-        if len(uniq) < 2:
-            continue
-        for i, a in enumerate(uniq):
-            ia = by_id[a]
-            for b in uniq[i + 1 :]:
-                ib = by_id[b]
-                if ia["toks"] == ib["toks"] or ia["toks"][-1] != ib["toks"][-1]:
-                    continue
-                shared_w = len(ia["works"] & ib["works"])
-                shared_co = len(ia["coauthors"] & ib["coauthors"])
-                sf = surname_freq.get(ia["toks"][-1], 0)
-                if shared_w >= 1 or shared_co >= 1 or sf <= 20:
-                    add_link(a, b, "concat_name", f"sn={sf} co={shared_co} w={shared_w}")
+        for a, b in itertools.combinations(sorted(set(aids)), 2):
+            ia, ib = by_id[a], by_id[b]
+            if ia["toks"] == ib["toks"] or ia["toks"][-1] != ib["toks"][-1]:
+                continue
+            shared_w = len(ia["works"] & ib["works"])
+            shared_co = len(ia["coauthors"] & ib["coauthors"])
+            sf = surname_freq.get(ia["toks"][-1], 0)
+            if shared_w >= 1 or shared_co >= 1 or sf <= 20:
+                add_link(a, b, "concat_name", f"sn={sf} co={shared_co} w={shared_w}")
 
 
 def _classify_first_last_pair(
@@ -328,24 +324,19 @@ def _collect_reversed_order_candidates(
     add_link: _AddLink,
 ) -> None:
     for (t1, t2), aids in sorted(by_pair.items()):
-        uniq = sorted(set(aids))
-        if len(uniq) < 2:
-            continue
-        for i, a in enumerate(uniq):
-            ia = by_id[a]
-            for b in uniq[i + 1 :]:
-                ib = by_id[b]
-                if ia["toks"] == ib["toks"] or ia["toks"] != list(reversed(ib["toks"])):
-                    continue
-                shared_w = len(ia["works"] & ib["works"])
-                shared_co = len(ia["coauthors"] & ib["coauthors"])
-                if shared_w >= 1 or shared_co >= 1:
-                    add_link(a, b, "reversed_order", f"co={shared_co} w={shared_w}")
-                    continue
-                sf1, sf2 = surname_freq.get(t1, 0), surname_freq.get(t2, 0)
-                hi_sf, lo_sf, lo_tok = (sf1, sf2, t2) if sf1 >= sf2 else (sf2, sf1, t1)
-                if hi_sf >= 100 and lo_sf <= 10 and len(lo_tok) >= 4:
-                    add_link(a, b, "reversed_order", f"family_sf={hi_sf} given={lo_tok}(sf={lo_sf})")
+        for a, b in itertools.combinations(sorted(set(aids)), 2):
+            ia, ib = by_id[a], by_id[b]
+            if ia["toks"] == ib["toks"] or ia["toks"] != list(reversed(ib["toks"])):
+                continue
+            shared_w = len(ia["works"] & ib["works"])
+            shared_co = len(ia["coauthors"] & ib["coauthors"])
+            if shared_w >= 1 or shared_co >= 1:
+                add_link(a, b, "reversed_order", f"co={shared_co} w={shared_w}")
+                continue
+            sf1, sf2 = surname_freq.get(t1, 0), surname_freq.get(t2, 0)
+            hi_sf, lo_sf, lo_tok = (sf1, sf2, t2) if sf1 >= sf2 else (sf2, sf1, t1)
+            if hi_sf >= 100 and lo_sf <= 10 and len(lo_tok) >= 4:
+                add_link(a, b, "reversed_order", f"family_sf={hi_sf} given={lo_tok}(sf={lo_sf})")
 
 
 def _collect_author_alias_candidates(

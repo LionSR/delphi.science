@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import re
 import time
 from collections import Counter
@@ -285,50 +284,29 @@ def sync_internal_links(resolver: Resolver, dry_run: bool) -> int:
     return len(cit_rows)
 
 
-def cmd_resolve(args: argparse.Namespace) -> int:
+def resolve_references(*, dry_run: bool = False) -> int:
     print("Loading record index...", flush=True)
     resolver = load_resolver()
-    internal_n = sync_internal_links(resolver, args.dry_run)
+    internal_n = sync_internal_links(resolver, dry_run)
     print(f"Synced {internal_n} curated discussion/formalizes citation edges.", flush=True)
 
     # Paginate unresolved references by primary key (citing_id, ref_index) to avoid pooler SSL timeouts.
     rows: list[tuple[Any, ...]] = []
-    last_key: tuple[str, int] | None = None
+    last_key = ("", -1)
     batch_size = 25000
     while True:
-        batch = None
-        for attempt in range(3):
-            try:
-                c = store.conn()
-                if last_key is None:
-                    batch = c.execute(
-                        """
-                        SELECT citing_id, ref_index, raw_text, coalesce(parsed->>'title', ''), coalesce(parsed->>'doi', ''),
-                               target_id, target_url, relation, extractor
-                        FROM open_index.record_references
-                        WHERE resolved_id IS NULL
-                        ORDER BY citing_id, ref_index
-                        LIMIT %s
-                        """,
-                        [batch_size],
-                    ).fetchall()
-                else:
-                    batch = c.execute(
-                        """
-                        SELECT citing_id, ref_index, raw_text, coalesce(parsed->>'title', ''), coalesce(parsed->>'doi', ''),
-                               target_id, target_url, relation, extractor
-                        FROM open_index.record_references
-                        WHERE resolved_id IS NULL AND (citing_id, ref_index) > (%s, %s)
-                        ORDER BY citing_id, ref_index
-                        LIMIT %s
-                        """,
-                        [last_key[0], last_key[1], batch_size],
-                    ).fetchall()
-                break
-            except Exception:
-                store.reset()
-                if attempt == 2:
-                    raise
+        params = [*last_key, batch_size]
+        batch = store.retrying(lambda conn: conn.execute(
+            """
+            SELECT citing_id, ref_index, raw_text, coalesce(parsed->>'title', ''), coalesce(parsed->>'doi', ''),
+                   target_id, target_url, relation, extractor
+            FROM open_index.record_references
+            WHERE resolved_id IS NULL AND (citing_id, ref_index) > (%s, %s)
+            ORDER BY citing_id, ref_index
+            LIMIT %s
+            """,
+            params,
+        ).fetchall())
         if not batch:
             break
         rows.extend(batch)
@@ -365,22 +343,14 @@ def cmd_resolve(args: argparse.Namespace) -> int:
                     )
                 )
 
-    multi_url_rows: list[tuple[Any, ...]] = []
-    for attempt in range(3):
-        try:
-            multi_url_rows = store.conn().execute(
-                """
-                SELECT citing_id, raw_text, target_url, resolved_id, relation, extractor
-                FROM open_index.record_references
-                WHERE resolved_id IS NOT NULL
-                  AND raw_text LIKE '%http%http%'
-                """
-            ).fetchall()
-            break
-        except Exception:
-            store.reset()
-            if attempt == 2:
-                raise
+    multi_url_rows = store.retrying(lambda conn: conn.execute(
+        """
+        SELECT citing_id, raw_text, target_url, resolved_id, relation, extractor
+        FROM open_index.record_references
+        WHERE resolved_id IS NOT NULL
+          AND raw_text LIKE '%http%http%'
+        """
+    ).fetchall())
     extra_multi = 0
     for citing_id, raw_text, target_url, primary_resolved, relation, extractor in multi_url_rows:
         for target_rid, _t_method, t_conf in resolver.resolve_all({
@@ -412,7 +382,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
         f"-> {len(cit_rows):,} citation edges ({dict(by_method)})",
         flush=True,
     )
-    if args.dry_run:
+    if dry_run:
         pruned = prune_shared_readme_citations(True)
         if pruned:
             print(f"[dry-run] Would prune {pruned:,} shared umbrella readme_url citation edges.", flush=True)
@@ -423,30 +393,22 @@ def cmd_resolve(args: argparse.Namespace) -> int:
             print(f"Pruned {pruned:,} shared umbrella readme_url citation edges.", flush=True)
         return 0
     for i in range(0, len(updates), 1000):
-        chunk = updates[i : i + 1000]
-        for attempt in range(3):
-            try:
-                with store.conn().cursor() as cur:
-                    cur.execute(
-                        """
-                        UPDATE open_index.record_references r
-                        SET resolved_id = x.resolved_id, match_method = x.match_method, confidence = x.confidence
-                        FROM jsonb_to_recordset(%s::jsonb) AS x(
-                          citing_id text, ref_index integer, resolved_id text, match_method text, confidence real
-                        )
-                        WHERE r.citing_id = x.citing_id AND r.ref_index = x.ref_index
-                        """,
-                        [Jsonb(chunk)],
-                    )
-                break
-            except Exception:
-                store.reset()
-                if attempt == 2:
-                    raise
+        chunk = Jsonb(updates[i : i + 1000])
+        store.retrying(lambda conn: conn.execute(
+            """
+            UPDATE open_index.record_references r
+            SET resolved_id = x.resolved_id, match_method = x.match_method, confidence = x.confidence
+            FROM jsonb_to_recordset(%s::jsonb) AS x(
+              citing_id text, ref_index integer, resolved_id text, match_method text, confidence real
+            )
+            WHERE r.citing_id = x.citing_id AND r.ref_index = x.ref_index
+            """,
+            [chunk],
+        ))
     for i in range(0, len(cit_rows), 1000):
         citation_db.upsert_citations(cit_rows[i : i + 1000], mode="ignore")
     print("Applied updates to database.", flush=True)
-    pruned = prune_shared_readme_citations(args.dry_run)
+    pruned = prune_shared_readme_citations(dry_run)
     if pruned:
         print(f"Pruned {pruned:,} shared umbrella readme_url citation edges.", flush=True)
     return 0

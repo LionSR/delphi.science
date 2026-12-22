@@ -29,9 +29,9 @@ from delphi.datasets.extract import (
     repository_kind,
 )
 from delphi.datasets.sync import (
-    cmd_extract,
-    cmd_sync,
     discover_candidates,
+    print_repositories,
+    sync_repositories,
 )
 
 __all__ = [
@@ -49,13 +49,13 @@ __all__ = [
     "REPO_TEXT_RE",
     "canonical_repository",
     "candidate_record_id",
-    "cmd_extract",
-    "cmd_sync",
     "discover_candidates",
     "enrich_repository_entry",
     "extract_repositories",
     "fetch_arxiv_html",
     "merge_repository_links",
+    "print_repositories",
     "repository_category",
     "repository_kind",
+    "sync_repositories",
 ]

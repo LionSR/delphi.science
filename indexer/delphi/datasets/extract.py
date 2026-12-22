@@ -8,9 +8,11 @@ import urllib.parse
 from html.parser import HTMLParser
 from typing import Any, Iterable
 
+from delphi.core.identity import clean_text
 import delphi.core as CC
 import delphi.core.taxonomy as TX
 import delphi.sources as S
+import delphi.sources.base as SB
 
 CACHE = CC.ROOT / ".cache" / "data-links"
 REPO_SEARCH_TERMS = (
@@ -37,11 +39,6 @@ PLATFORM_LABELS = {
     "huggingface": "Hugging Face", "figshare": "Figshare", "edmond": "Edmond", "osf": "OSF",
     "dataverse": "Dataverse", "dryad": "Dryad",
 }
-
-
-def _clean(value: Any, limit: int = 600) -> str:
-    text = re.sub(r"\s+", " ", str(value or "")).strip()
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def _host(url: str) -> str:
@@ -138,7 +135,7 @@ class AvailabilityParser(HTMLParser):
         if self.current is None:
             return
         block = self.current
-        block["text"] = _clean("".join(block.pop("parts")), 8000)
+        block["text"] = clean_text("".join(block.pop("parts")), 8000)
         text = f"{block.get('section', '')} {block['text']}"
         block["availability"] = bool(
             block["availability"] or AVAILABILITY_RE.search(text)
@@ -189,7 +186,7 @@ class AvailabilityParser(HTMLParser):
             return
         if self.current is not None:
             if tag in HEADINGS and self.current["tag"] == tag:
-                heading = _clean("".join(self.current["parts"]), 300)
+                heading = clean_text("".join(self.current["parts"]), 300)
                 if heading:
                     self.section = heading
                     self.in_availability = bool(AVAILABILITY_RE.search(heading))
@@ -234,8 +231,8 @@ def extract_repositories(page_html: str, *, extracted_at: str = "") -> list[dict
                     "url": url,
                     "platform": platform,
                     "kind": repository_kind(evidence_text),
-                    "evidence": _clean(block["text"], 600),
-                    **({"section": _clean(block.get("section", ""), 160)} if block.get("section") else {}),
+                    "evidence": clean_text(block["text"], 600),
+                    **({"section": clean_text(block.get("section", ""), 160)} if block.get("section") else {}),
                     **({"extracted_at": extracted_at} if extracted_at else {}),
                 }
     return list(found.values())
@@ -244,7 +241,7 @@ def extract_repositories(page_html: str, *, extracted_at: str = "") -> list[dict
 def fetch_arxiv_html(arxiv_id: str, *, refresh: bool = False) -> str | None:
     clean_id = re.sub(r"v\d+$", "", arxiv_id)
     url = f"https://arxiv.org/html/{clean_id}"
-    raw = CC.cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=CACHE, user_agent=S.USER_AGENT)
+    raw = CC.cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=CACHE, user_agent=SB.USER_AGENT)
     if raw and (b"ltx_" in raw[:10000] or b"<article" in raw[:10000] or b"<section" in raw[:10000]):
         return raw.decode("utf-8", "replace")
     return None

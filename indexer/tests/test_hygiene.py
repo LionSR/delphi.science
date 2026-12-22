@@ -2,20 +2,15 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 
-INDEXER = Path(__file__).resolve().parents[1]
-if str(INDEXER) not in sys.path:
-    sys.path.insert(0, str(INDEXER))
 
 import hygiene as H
 from delphi.hygiene import author_aliases as HAA
 from delphi.hygiene import authors as HAU
 from delphi.hygiene import citations as HCIT
-import delphi.hygiene.author_aliases as author_aliases  # noqa: E402
-import delphi.db.citations as citation_db  # noqa: E402
+import delphi.hygiene.author_aliases as author_aliases
+import delphi.db.citations as citation_db
 
 
 class HygieneTests(unittest.TestCase):

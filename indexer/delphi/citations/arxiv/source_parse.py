@@ -14,6 +14,7 @@ from typing import Any
 
 import delphi.core as CC
 import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.citations.resolver import Resolver
 
 CACHE = CC.CACHE / "arxiv-ai"
@@ -42,7 +43,7 @@ def _arxiv_fetch(url: str, bucket: str, *, timeout: int = 25, refresh: bool = Fa
         retries=3,
         refresh=refresh,
         cache_root=CACHE,
-        user_agent=S.USER_AGENT,
+        user_agent=SB.USER_AGENT,
     )
 
 
@@ -97,7 +98,7 @@ def parse_arxiv_html(page_html: str) -> tuple[list[dict[str, Any]], list[str]]:
     bibitems: list[dict[str, Any]] = []
     for chunk in LTX_BIBITEM_RE.findall(page_html):
         urls = [html.unescape(u) for u in HREF_RE.findall(chunk)]
-        text = S.clean(chunk)
+        text = SB.clean(chunk)
         if text:
             bibitems.append({"raw_text": text[:1400], "urls": urls})
     all_urls = list(dict.fromkeys(html.unescape(u) for u in HREF_RE.findall(page_html)))

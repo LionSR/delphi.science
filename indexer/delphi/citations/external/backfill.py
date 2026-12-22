@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 from typing import Any
@@ -14,6 +13,7 @@ import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.manifests as RP
 import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.citations.external.arxiv_promote import (
     _PROMOTABLE_AI_SOURCES,
     _append_formalized_by_entry,
@@ -182,12 +182,11 @@ def _apply_formalize_crosslink(
     return targets_updated, repros_upserted, cit_rows
 
 
-def cmd_backfill_formalized_arxiv(args: argparse.Namespace) -> int:
+def backfill_formalized_arxiv(*, limit: int = 500, dry_run: bool = False) -> int:
     """Promotes unindexed arXiv papers named in `formalizes[]` (Palomar, GitHub Lean, Formal Conjectures) and cross-links both directions."""
 
     conn = store.conn()
-    limit = int(getattr(args, "limit", 500) or 500)
-    dry_run = bool(getattr(args, "dry_run", False))
+    limit = limit or 500
 
     links, aids_ordered = _collect_unlinked_formalizes(conn, limit=limit)
     allowed_aids = set(aids_ordered)
@@ -317,21 +316,26 @@ def _index_citing_arxiv_keys(
     return added, failed
 
 
-def cmd_index_citing_arxiv(args: argparse.Namespace) -> int:
+def index_citing_arxiv(
+    *,
+    sources: str = "openai-math,hexagon,aixiv-online,palomar,app,cogentic,yang-mills-group,anthropic-science,lean,github",
+    limit: int = 100,
+    dry_run: bool = False,
+) -> int:
     """Promotes unindexed human arXiv papers that cite AI/formal/code works into open_index.entries + open_index.records."""
 
-    target_sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+    target_sources = [s.strip() for s in sources.split(",") if s.strip()]
     conn = store.conn()
-    keys = _query_unindexed_citing_arxiv_keys(conn, target_sources, args.limit)
+    keys = _query_unindexed_citing_arxiv_keys(conn, target_sources, limit)
     print(f"Found {len(keys)} unindexed arXiv papers citing AI/formal/code works.", flush=True)
     if not keys:
         return 0
 
-    to_fetch_keys, backfilled = _partition_existing_citing_keys(conn, keys, dry_run=bool(args.dry_run))
+    to_fetch_keys, backfilled = _partition_existing_citing_keys(conn, keys, dry_run=dry_run)
     aids = [aid for k in to_fetch_keys if (aid := citing_arxiv_id_from_key(k))]
     fetched = fetch_arxiv_batch(aids)
-    added, failed = _index_citing_arxiv_keys(conn, to_fetch_keys, fetched, day=S.today(), dry_run=bool(args.dry_run))
-    mode = "[dry-run] " if args.dry_run else ""
+    added, failed = _index_citing_arxiv_keys(conn, to_fetch_keys, fetched, day=SB.today(), dry_run=dry_run)
+    mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Done: {added} newly indexed, {backfilled} backfilled, {failed} failed.")
     return 0
 
@@ -425,27 +429,27 @@ def _alias_existing_canonical_record(
     return True, False
 
 
-def cmd_index_cited_ai(args: argparse.Namespace) -> int:
+def index_cited_ai(*, min_citations: int = 1, limit: int = 100, dry_run: bool = False) -> int:
     """Auto-indexes unindexed AI/formal/software targets cited by records (including normal papers), then resolves those edges."""
-    from delphi.citations.storage import cmd_resolve
+    from delphi.citations.storage import resolve_references
     from delphi.index import to_item as _to_item
 
 
 
     conn = store.conn()
-    candidates = _query_cited_ai_candidates(conn, min_citations=args.min_citations, limit=args.limit)
-    print(f"Found {len(candidates)} unindexed AI/formal/software targets cited >= {args.min_citations} time(s).", flush=True)
+    candidates = _query_cited_ai_candidates(conn, min_citations=min_citations, limit=limit)
+    print(f"Found {len(candidates)} unindexed AI/formal/software targets cited >= {min_citations} time(s).", flush=True)
     if not candidates:
         return 0
     existing_same = _load_existing_same_as(conn)
-    day = S.today()
+    day = SB.today()
     added = aliased = failed = skipped = 0
     for tid, n_citing, (src, key) in candidates:
         if tid in existing_same or conn.execute("SELECT 1 FROM open_index.records WHERE id = %s", [tid]).fetchone():
             continue
         try:
             raw = S.BY_NAME[src].fetch(key)
-        except (S.NotFound, S.SourceError) as err:
+        except (SB.NotFound, SB.SourceError) as err:
             print(f"  skip {tid}: {err}", file=sys.stderr)
             failed += 1
             continue
@@ -459,7 +463,7 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
         if canon_id != tid:
             raw["same_as"] = list(dict.fromkeys([*(raw.get("same_as") or []), tid]))
             handled, did_alias = _alias_existing_canonical_record(
-                conn, tid, canon_id, n_citing, dry_run=bool(args.dry_run),
+                conn, tid, canon_id, n_citing, dry_run=dry_run,
             )
             if handled:
                 if did_alias:
@@ -469,7 +473,7 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
         item = _to_item(entry)
         if not item:
             continue
-        if args.dry_run:
+        if dry_run:
             print(f"  [dry-run] would index {item['id']} (cited by {n_citing}) — {item['title'][:70]}")
             added += 1
             continue
@@ -477,9 +481,9 @@ def cmd_index_cited_ai(args: argparse.Namespace) -> int:
             _upsert_promoted_entry(cur, entry, item)
         added += 1
         print(f"  + indexed {item['id']} (cited by {n_citing}) — {item['title'][:70]}", flush=True)
-    if (added or aliased) and not args.dry_run:
-        cmd_resolve(argparse.Namespace(dry_run=False))
-    mode = "[dry-run] " if args.dry_run else ""
+    if (added or aliased) and not dry_run:
+        resolve_references()
+    mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Done: {added} cited AI/formal targets indexed, {aliased} redirected aliases added, {skipped} filtered, {failed} failed.")
     return 0
 
@@ -501,15 +505,14 @@ def _query_cited_arxiv_ids(conn: Any, *, min_cites: int, limit: int) -> list[str
     return [aid for tid, _ in rows if (aid := citing_arxiv_id_from_key(tid))]
 
 
-def cmd_index_cited_arxiv(args: argparse.Namespace) -> int:
+def index_cited_arxiv(*, min_citations: int = 5, limit: int = 500, dry_run: bool = False) -> int:
     """Auto-indexes unindexed arXiv papers heavily cited in open_index.record_references, then resolves those edges."""
-    from delphi.citations.storage import cmd_resolve
+    from delphi.citations.storage import resolve_references
 
 
     conn = store.conn()
-    min_cites = max(1, int(getattr(args, "min_citations", 5) or 5))
-    limit = max(1, int(getattr(args, "limit", 500) or 500))
-    dry_run = bool(getattr(args, "dry_run", False))
+    min_cites = max(1, min_citations or 5)
+    limit = max(1, limit or 500)
     aids = _query_cited_arxiv_ids(conn, min_cites=min_cites, limit=limit)
     print(f"Found {len(aids)} unindexed arXiv targets cited >= {min_cites} time(s).", flush=True)
     if not aids:
@@ -518,5 +521,5 @@ def cmd_index_cited_arxiv(args: argparse.Namespace) -> int:
     mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Promoted {len(promoted)} cited arXiv papers.", flush=True)
     if promoted and not dry_run:
-        cmd_resolve(argparse.Namespace(dry_run=False))
+        resolve_references()
     return 0

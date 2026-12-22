@@ -10,7 +10,8 @@ from typing import Any
 
 import delphi.db.store as store
 import delphi.index as I
-import delphi.sources as S
+import delphi.sources.discussion as SD
+import delphi.sources.base as SB
 
 from .base import (
     MENTIONS,
@@ -117,13 +118,13 @@ class StackExchangeStrategy(DiscoveryStrategy):
         out: list[Candidate] = []
         for kind in ("questions", "answers"):
             for page in range(1, 11):
-                q = urllib.parse.urlencode({"site": S.STACKEXCHANGE[self.host], **window, "pagesize": 100, "page": page, "filter": "withbody"})
-                data = S.get_json(f"https://api.stackexchange.com/2.3/{kind}?{q}", cache=False)
+                q = urllib.parse.urlencode({"site": SD.STACKEXCHANGE[self.host], **window, "pagesize": 100, "page": page, "filter": "withbody"})
+                data = SB.get_json(f"https://api.stackexchange.com/2.3/{kind}?{q}", cache=False)
                 time.sleep(data.get("backoff", 0))  # the API refuses the next request until then
                 for item in data.get("items", []):
                     full = f"{item.get('title', '')} {item.get('body', '')}"
                     if (ids := named(item.get("body"))) or MENTIONS.search(full):
-                        link = S.stackexchange_item(item)
+                        link = SD.stackexchange_item(item)
                         url = item["link"] if kind == "questions" else f"https://{self.host}/a/{item['answer_id']}"
                         out.append(
                             candidate(
@@ -159,9 +160,9 @@ class BlueskyStrategy(DiscoveryStrategy):
             params = {**({"q": "*"} if "q" not in search else {}), **search, "sort": "latest", "limit": 100}
             q = urllib.parse.urlencode(params)
             try:
-                posts_list = S.get_json(f"{BSKY}/app.bsky.feed.searchPosts?{q}", cache=False).get("posts", [])
+                posts_list = SB.get_json(f"{BSKY}/app.bsky.feed.searchPosts?{q}", cache=False).get("posts", [])
                 ok += 1
-            except S.SourceError as err:
+            except SB.SourceError as err:
                 last_err = err
                 continue
             for p in posts_list:
@@ -180,19 +181,19 @@ class BlueskyStrategy(DiscoveryStrategy):
         bios: dict[str, str] = {}
         for i in range(0, len(dids), 25):
             q = urllib.parse.urlencode([("actors", d) for d in dids[i:i + 25]])
-            bios |= {x["did"]: x.get("description") or "" for x in S.get_json(f"{BSKY}/app.bsky.actor.getProfiles?{q}", cache=False).get("profiles", [])}
+            bios |= {x["did"]: x.get("description") or "" for x in SB.get_json(f"{BSKY}/app.bsky.actor.getProfiles?{q}", cache=False).get("profiles", [])}
         out: list[Candidate] = []
         for p, ids in found.values():
             a = p["author"]
             text = p["record"].get("text") or ""
-            name = f"{a.get('displayName') or a['handle']} (@{a['handle']}; {S.trim(bios.get(a['did']), 120) or 'no profile text'})"
+            name = f"{a.get('displayName') or a['handle']} (@{a['handle']}; {SB.trim(bios.get(a['did']), 120) or 'no profile text'})"
             out.append(
                 candidate(
                     f"https://bsky.app/profile/{a['handle']}/post/{p['uri'].rsplit('/', 1)[-1]}",
                     "",
                     [name],
                     p["record"]["createdAt"][:10],
-                    S.trim(text),
+                    SB.trim(text),
                     "Bluesky",
                     records=dict.fromkeys(ids),
                     full=text,
@@ -217,8 +218,8 @@ class GitHubFormalizationStrategy(DiscoveryStrategy):
         for qterm in self.queries:
             q = urllib.parse.urlencode({"q": f"{qterm} {window}", "sort": "stars", "order": "desc", "per_page": 15})
             try:
-                data = S.get_json(f"https://api.github.com/search/repositories?{q}", cache=False)
-            except (S.NotFound, S.SourceError):
+                data = SB.get_json(f"https://api.github.com/search/repositories?{q}", cache=False)
+            except (SB.NotFound, SB.SourceError):
                 continue
             for repo in data.get("items") or []:
                 fn = repo.get("full_name") or ""
@@ -228,12 +229,12 @@ class GitHubFormalizationStrategy(DiscoveryStrategy):
                 day = (repo.get("pushed_at") or repo.get("created_at") or "")[:10]
                 if not in_window(day, ctx.start, ctx.end):
                     continue
-                desc = S.clean(repo.get("description") or "")
+                desc = SB.clean(repo.get("description") or "")
                 branch = repo.get("default_branch") or "main"
                 readme = ""
                 try:
-                    readme = S.get_text(f"https://raw.githubusercontent.com/{fn}/{branch}/README.md", cache=False)[:6000]
-                except (S.NotFound, S.SourceError):
+                    readme = SB.get_text(f"https://raw.githubusercontent.com/{fn}/{branch}/README.md", cache=False)[:6000]
+                except (SB.NotFound, SB.SourceError):
                     pass
                 full = f"{fn} {desc} {readme}"
                 owner = (repo.get("owner") or {}).get("login") or fn.split("/")[0]
@@ -244,7 +245,7 @@ class GitHubFormalizationStrategy(DiscoveryStrategy):
                         f"{fn}: {desc}" if desc else fn,
                         [owner],
                         day,
-                        S.trim(desc or readme),
+                        SB.trim(desc or readme),
                         "GitHub",
                         records=dict.fromkeys([*named(readme), *linked_ids(md_urls)]),
                         full=full,

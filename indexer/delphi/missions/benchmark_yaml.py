@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from delphi.core.identity import clean_text
 import delphi.core as CC
 from delphi.manifests.yaml_util import safe_yaml_dict
-from delphi.missions.manifest import _clean, _dedup_refs, _finalize_mission, _paper_arxiv_id
+from delphi.missions.manifest import _dedup_refs, _finalize_mission, _paper_arxiv_id
 
 DISCREPANCY_REASON_TAGS = frozenset({"convention", "formula", "labels", "convergence", "parameters"})
 SEVERITY_TAG_RE = re.compile(r"^s([1-5])$", re.I)
@@ -52,21 +53,21 @@ def _clean_markdown(text: Any, measurements: Any = None, limit: int = 0) -> str:
     s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
     s = re.sub(r"\[([^\]]+)\]\[[^\]]+\]", r"\1", s)
     s = s.replace("`", "").replace("**", "")
-    return _clean(s, limit)
+    return clean_text(s, limit)
 
 
 def _first_sentence(text: str, limit: int = 90) -> str:
     """Returns the concise leading hardware/summary clause without breaking on Fig./Eq. abbreviations."""
-    s = _clean(text)
+    s = clean_text(text)
     if not s:
         return ""
     if " · " in s:
         head = s.split(" · ", 1)[0].strip()
         if head:
-            return _clean(head, limit)
+            return clean_text(head, limit)
     m = re.match(r"^(.+?(?<!\bFig)(?<!\bFigs)(?<!\bEq)(?<!\bEqs)(?<!\bSec)(?<!\bRef)(?<!\bvs)[.!?])(?:\s+|$)", s)
     first = m[1] if m else s
-    return _clean(first, limit)
+    return clean_text(first, limit)
 
 
 def _extract_scores(tags: set[str]) -> tuple[int | None, int | None]:
@@ -122,8 +123,8 @@ def _parse_benchmark_notes(
             any_score = _merge_score(any_score, pscore)
         if any_score[0] is None and any_score[1] is None and not (all_tags & DISCREPANCY_REASON_TAGS):
             continue
-        nid = _clean(n.get("id"), 120)
-        ntitle = _clean(n.get("note") or n.get("title") or nid, 120)
+        nid = clean_text(n.get("id"), 120)
+        ntitle = clean_text(n.get("note") or n.get("title") or nid, 120)
         if not ntitle or ntitle in seen_titles:
             continue
         seen_titles.add(ntitle)
@@ -260,7 +261,7 @@ def _extract_benchmark_page_context(
     notes = doc.get("notes") if isinstance(doc.get("notes"), list) else []
     audit = doc.get("audit") if isinstance(doc.get("audit"), dict) else {}
     audit_verdict = str(audit.get("verdict") or audit.get("status") or "").strip().lower()
-    audit_meta = {k: _clean(audit.get(k), 240) for k in ("verdict", "by", "date", "report") if audit.get(k)}
+    audit_meta = {k: clean_text(audit.get(k), 240) for k in ("verdict", "by", "date", "report") if audit.get(k)}
     methods = doc.get("methods") if isinstance(doc.get("methods"), list) else []
     compute_raw = next(
         (m.get("compute") for m in methods if isinstance(m, dict) and str(m.get("compute") or "").strip()),
@@ -320,10 +321,10 @@ def _build_benchmark_paper_entry(
     if not tid or tid == citing_id:
         return None
 
-    comp = _clean(_expand_measurements(str(p.get("comparison") or ""), measurements), 90)
-    cov_detail = _clean(_expand_measurements(str(p.get("coverage") or ""), measurements), 240)
+    comp = clean_text(_expand_measurements(str(p.get("comparison") or ""), measurements), 90)
+    cov_detail = clean_text(_expand_measurements(str(p.get("coverage") or ""), measurements), 240)
     coverage = comp[:160] if comp else _first_sentence(cov_detail, 120)
-    paper_anchor = _clean(p.get("anchor"), 160)
+    paper_anchor = clean_text(p.get("anchor"), 160)
     artifact_url = ctx["artifact_url"]
     paper_artifact_url = (
         f"{artifact_url}#{paper_anchor}"
@@ -476,18 +477,18 @@ def _build_queue_run_task(
     paper: str,
 ) -> dict[str, Any] | None:
     """Builds a normalized Mission task entry for one `queue.yml` run."""
-    rid = _clean(run_id, 80)
+    rid = clean_text(run_id, 80)
     if not rid:
         return None
     group_key = str(run.get("group") or "")
-    group_label = _clean(groups.get(group_key) or group_key, 80)
-    obs = ", ".join(_clean(o, 60) for o in (run.get("observables") or []) if o)
-    compare = _clean(run.get("compare"), 300)
+    group_label = clean_text(groups.get(group_key) or group_key, 80)
+    obs = ", ".join(clean_text(o, 60) for o in (run.get("observables") or []) if o)
+    compare = clean_text(run.get("compare"), 300)
     summary = compare or (f"Observables: {obs}" if obs else "")
     task: dict[str, Any] = {
         "id": rid,
-        "title": _clean(rid.replace("-", " ").title(), 120),
-        "kind": _clean(run.get("needs") or "compute", 32),
+        "title": clean_text(rid.replace("-", " ").title(), 120),
+        "kind": clean_text(run.get("needs") or "compute", 32),
         "group": group_label,
         "url": f"{queue_url}#{rid}" if base_site else queue_url,
         "summary": summary,
@@ -563,8 +564,8 @@ def parse_benchmark_queue_yaml(
         stats["discrepancies"] = discrepancy_count
 
     return _finalize_mission({
-        "title": _clean(doc.get("title") or f"{repo_name} reproduction queue", 180),
-        "summary": _clean(doc.get("intro") or f"Open numerical reproduction and verification queue for {owner_repo}.", 500),
+        "title": clean_text(doc.get("title") or f"{repo_name} reproduction queue", 180),
+        "summary": clean_text(doc.get("intro") or f"Open numerical reproduction and verification queue for {owner_repo}.", 500),
         "kind": "reproduction",
         "queue_url": queue_url,
         "contribute_url": contribute_url,

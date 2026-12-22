@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import json
 import sys
@@ -10,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.datasets.extract import (
     REPO_SEARCH_TERMS,
     _arxiv_id,
@@ -30,17 +30,29 @@ def discover_candidates(since: str, *, max_pages: int, refresh: bool = False) ->
     return sorted(found, reverse=True)
 
 
-def cmd_extract(args: argparse.Namespace) -> int:
+def print_repositories(*, arxiv_ids: list[str], refresh: bool = False) -> int:
     today = dt.date.today().isoformat()
-    for aid in args.arxiv_ids:
+    for aid in arxiv_ids:
         aid = _arxiv_id(aid)
-        page = fetch_arxiv_html(aid, refresh=args.refresh)
+        page = fetch_arxiv_html(aid, refresh=refresh)
         repos = extract_repositories(page or "", extracted_at=today) if page else []
         print(json.dumps({"id": f"arxiv/{aid}", "html": bool(page), "repositories": repos}, ensure_ascii=False, indent=2))
     return 0
 
 
-def cmd_sync(args: argparse.Namespace) -> int:
+def sync_repositories(
+    *,
+    ids: str | None = None,
+    days: int = 14,
+    since: str | None = None,
+    all_indexed: bool = False,
+    max_pages: int = 5,
+    limit: int = 500,
+    workers: int = 6,
+    refresh: bool = False,
+    index_repositories: bool = True,
+    dry_run: bool = False,
+) -> int:
     import delphi.db.store as store
     from delphi.citations.external.arxiv_promote import _upsert_promoted_entry
     from delphi.index import to_item as _to_item
@@ -48,22 +60,22 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     c = store.conn()
     today = dt.date.today()
-    since = args.since or (today - dt.timedelta(days=args.days)).isoformat()
-    if args.ids:
-        aids = [_arxiv_id(a) for a in args.ids.split(",") if a.strip()]
-    elif args.all_indexed:
+    since = since or (today - dt.timedelta(days=days)).isoformat()
+    if ids:
+        aids = [_arxiv_id(a) for a in ids.split(",") if a.strip()]
+    elif all_indexed:
         rows = c.execute(
             """
             SELECT id FROM open_index.records
             WHERE source = 'arxiv' AND NOT gone AND (published IS NULL OR published >= %s::date)
             ORDER BY published DESC NULLS LAST, id DESC LIMIT %s
             """,
-            [since, args.limit],
+            [since, limit],
         ).fetchall()
         aids = [rid[6:] for (rid,) in rows]
     else:
-        aids = discover_candidates(since, max_pages=args.max_pages, refresh=args.refresh)
-    aids = list(dict.fromkeys(aids))[: args.limit]
+        aids = discover_candidates(since, max_pages=max_pages, refresh=refresh)
+    aids = list(dict.fromkeys(aids))[: limit]
     record_ids = [f"arxiv/{aid}" for aid in aids]
     rows = c.execute(
         "SELECT id, record FROM open_index.records WHERE source = 'arxiv' AND NOT gone AND id = ANY(%s)",
@@ -73,11 +85,11 @@ def cmd_sync(args: argparse.Namespace) -> int:
     print(f"data-links: scanning {len(papers)} indexed papers ({len(aids)} candidates since {since})", flush=True)
 
     def inspect(aid: str) -> tuple[str, list[dict[str, Any]]]:
-        page = fetch_arxiv_html(aid, refresh=args.refresh)
+        page = fetch_arxiv_html(aid, refresh=refresh)
         return f"arxiv/{aid}", extract_repositories(page, extracted_at=today.isoformat()) if page else []
 
     extracted: dict[str, list[dict[str, Any]]] = {}
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         for aid, repos in pool.map(inspect, [rid[6:] for rid in papers]):
             if repos:
                 extracted[aid] = repos
@@ -93,7 +105,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
     ).fetchall() if candidates else []
     artifact_records = {rid: rec for rid, rec in existing_rows if isinstance(rec, dict)}
     added = enriched = failed = 0
-    if args.index_repositories:
+    if index_repositories:
         for rid in candidates:
             stored = store.get(rid)
             try:
@@ -112,7 +124,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 old_record = artifact_records.get(rid) or {}
                 served = {**old_record, **item}
                 changed_record = any(old_record.get(k) != served.get(k) for k in ("category", "subject", "division", "tags"))
-                if args.dry_run:
+                if dry_run:
                     if not stored:
                         print(f"  [dry-run] would index {rid} as {item.get('category')} / {item.get('subject') or 'uncategorized'}")
                         added += 1
@@ -134,7 +146,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
                     enriched += 1
                     print(f"  classified {rid} as {item.get('category')} / {item.get('subject') or 'uncategorized'}", flush=True)
                 artifact_records[rid] = served or item
-            except (S.NotFound, S.SourceError) as exc:
+            except (SB.NotFound, SB.SourceError) as exc:
                 failed += 1
                 print(f"  skip {rid}: {exc}", file=sys.stderr)
 
@@ -144,7 +156,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
         for repo in repos:
             repo = dict(repo)
             if candidate := candidate_record_id(repo["url"]):
-                if candidate in artifact_records or (args.dry_run and args.index_repositories):
+                if candidate in artifact_records or (dry_run and index_repositories):
                     repo["record_id"] = candidate
                 if artifact := artifact_records.get(candidate):
                     repo["title"] = artifact["title"]
@@ -157,7 +169,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
         if not stored:
             continue
         merged = merge_repository_links(stored[1].get("repositories") or [], linked)
-        if args.dry_run:
+        if dry_run:
             for repo in linked:
                 print(f"  [dry-run] {rid} -> {repo['url']} ({repo.get('record_id') or 'external'})")
             changed += 1
@@ -169,6 +181,6 @@ def cmd_sync(args: argparse.Namespace) -> int:
             store.upsert_record(cur, {**papers[rid], "repositories": merged}, update=True)
         changed += 1
         print(f"  linked {rid}: {len(linked)} repositories", flush=True)
-    mode = "[dry-run] " if args.dry_run else ""
+    mode = "[dry-run] " if dry_run else ""
     print(f"{mode}data-links: linked {sum(map(len, extracted.values()))} repositories on {changed} papers; indexed {added}, classified {enriched}, failed {failed}.")
     return 0

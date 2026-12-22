@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-from delphi.core.constants import ROOT
+from delphi.core.constants import site_file
 
 # Divisions, in display order. A code belongs to the first division whose prefixes match it.
 DIVISIONS = [
@@ -113,7 +113,7 @@ FROM_MSC = {
 
 CODE = re.compile(r"^(?:[a-z]+(?:-[a-z]+)?)(?:\.[A-Za-z-]+)?$")
 # The site's search (site/lib/records/query.ts) reads these rules from this file.
-JSON_PATH = ROOT / "site" / "lib" / "records" / "taxonomy.json"
+JSON_PATH = site_file("lib/records/taxonomy.json")
 
 
 def division_of(code: str) -> str:

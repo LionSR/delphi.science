@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 import delphi.core as CC
 import delphi.db.store as store
 import delphi.sources as S
+import delphi.sources.base as SB
 
 _PROMOTABLE_AI_SOURCES = [
     "hexagon", "palomar", "openai-math", "cogentic",
@@ -67,7 +68,7 @@ def _load_arxiv_meta_cache() -> dict[str, dict[str, Any]]:
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 return data
-    except Exception:
+    except (OSError, ValueError):
         pass
     return {}
 
@@ -77,7 +78,7 @@ def _save_arxiv_meta_cache(cache: dict[str, dict[str, Any]]) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    except Exception:
+    except (OSError, ValueError):
         pass
 
 
@@ -121,7 +122,7 @@ def fetch_arxiv_metadata_batch(
             try:
                 fetched = arxiv.fetch_many(chunk, batch=len(chunk))
                 break
-            except S.SourceError as err:
+            except SB.SourceError as err:
                 if attempt + 1 < retries:
                     time.sleep(sleep_s * (attempt + 1))
                 else:
@@ -203,7 +204,7 @@ def promote_arxiv_targets(
     if to_fetch:
         fetched.update(fetch_arxiv_metadata_batch(to_fetch))
 
-    day = S.today()
+    day = SB.today()
     entry_pairs: list[tuple[str, dict[str, Any]]] = []
     items: list[dict[str, Any]] = []
     for aid in missing:

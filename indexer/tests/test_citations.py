@@ -3,12 +3,9 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import delphi.manifests as RP
 import delphi.citations.external.arxiv_promote as arxiv_promote
 import delphi.citations.external.proposals as proposals

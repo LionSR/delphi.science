@@ -14,7 +14,7 @@ from typing import Any
 
 import delphi.core.taxonomy as TX
 import delphi.db.store as store
-from delphi.core.constants import HERE
+from delphi.core.constants import DATA
 from delphi.index.common import CATEGORIES, RECEPTION_CHARS, STANCES
 
 DEEPSEEK = "https://api.deepseek.com/chat/completions"
@@ -186,7 +186,7 @@ def _check_stance(r: Any) -> None:
 
 def ask(prompt_file: str, name: str, data: Any) -> Any:
     """The model's validated JSON reply to a prompt file, given the data between BEGIN_<name> and END_<name>."""
-    value = json.loads(chat((HERE / "prompts" / prompt_file).read_text(), f"BEGIN_{name}\n{json.dumps(data, ensure_ascii=False)}\nEND_{name}"))
+    value = json.loads(chat((DATA / "prompts" / prompt_file).read_text(), f"BEGIN_{name}\n{json.dumps(data, ensure_ascii=False)}\nEND_{name}"))
     if prompt_file == "reception.md":
         return _check_reception(value, data)
     if not isinstance(value, dict) or set(value) != {"results"} or not isinstance(value["results"], list):

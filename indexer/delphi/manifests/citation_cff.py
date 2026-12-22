@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 import delphi.core as CC
-import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.manifests.yaml_util import safe_yaml_dict
 
 _BARE_ARXIV_ID_RE = re.compile(r"^(?:arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
@@ -18,10 +18,10 @@ def _cff_authors(items: Any) -> list[str]:
         if not isinstance(a, dict):
             continue
         if a.get("name"):
-            full = S.clean(str(a["name"]))
+            full = SB.clean(str(a["name"]))
         else:
             parts = [str(a.get(k) or "").strip() for k in ("given-names", "name-particle", "family-names", "name-suffix")]
-            full = S.clean(" ".join(p for p in parts if p))
+            full = SB.clean(" ".join(p for p in parts if p))
         if full:
             authors.append(full)
     return authors
@@ -80,7 +80,7 @@ def _build_cff_reference(
     if not isinstance(item, dict):
         return None
     is_preferred = role == "preferred-citation"
-    title = S.clean(str(item.get("title") or ""))
+    title = SB.clean(str(item.get("title") or ""))
     doi, url, arxiv_id = _extract_item_identifiers(item)
 
     if is_preferred:
@@ -156,13 +156,13 @@ def parse_citation_cff_metadata(text: str) -> dict[str, Any]:
     doi = _extract_doc_doi(doc, include_preferred=True)
     if doi.lower().startswith("https://doi.org/"):
         doi = doi.split("doi.org/", 1)[1]
-    keywords = [S.clean(str(k)) for k in (doc.get("keywords") or []) if S.clean(str(k))]
+    keywords = [SB.clean(str(k)) for k in (doc.get("keywords") or []) if SB.clean(str(k))]
     return {
-        "title": S.clean(str(doc.get("title") or "")),
+        "title": SB.clean(str(doc.get("title") or "")),
         "authors": _cff_authors(doc.get("authors")),
-        "summary": S.trim(str(doc.get("abstract") or "")),
+        "summary": SB.trim(str(doc.get("abstract") or "")),
         "doi": doi,
-        "license": S.clean(str(doc.get("license") or "")),
+        "license": SB.clean(str(doc.get("license") or "")),
         "keywords": keywords,
     }
 

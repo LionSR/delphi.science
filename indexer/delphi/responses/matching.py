@@ -13,6 +13,7 @@ from typing import Any, Iterable
 import delphi.db.store as store
 import delphi.index as I
 import delphi.sources as S
+import delphi.sources.base as SB
 
 from .base import MIN_CONFIDENCE, Candidate, linked_ids, words
 
@@ -185,7 +186,7 @@ def report(
                 "check that they are about the record.",
             ]
         who = ", ".join(c["authors"][:4]) + (" et al." if len(c["authors"]) > 4 else "")
-        lines += ["", f"## [{c['title'] or S.trim(c['text'], 80)}]({c['url']})", f"{c['where']}, {c['date']}, {who}", ""]
+        lines += ["", f"## [{c['title'] or SB.trim(c['text'], 80)}]({c['url']})", f"{c['where']}, {c['date']}, {who}", ""]
         author = f" --author {shlex.quote(c['author'])}" if c["author"] else ""
         for _, how, e in m:
             lines.append(f"- {how} `{I.rid(e)}`: {e.get('title')}")

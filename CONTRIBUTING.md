@@ -17,7 +17,7 @@ npm run dev                                   # site and API; "Sign in" logs you
 Tests, as CI runs them (`.github/workflows/test.yml`):
 
 ```bash
-python3 indexer/tests/test_index.py && python3 indexer/tests/test_candidates.py && python3 indexer/tests/test_x_candidates.py
+python3 -m unittest discover -s indexer/tests -t indexer
 cd site && npm test && npx tsc --noEmit -p .
 ```
 

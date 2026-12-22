@@ -3,21 +3,19 @@
 
 from __future__ import annotations
 
-import sys
 import tempfile
 import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
-INDEXER = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(INDEXER))
 
-import tasks  # noqa: E402
-import test_index  # noqa: E402
-from delphi.db.store import Ref  # noqa: E402
-import delphi.db.store as store  # noqa: E402
-import delphi.index.build as build_mod  # noqa: E402
-import delphi.sources as S  # noqa: E402
+import delphi.tasks as tasks
+from tests import test_index
+from delphi.db.store import Ref
+import delphi.db.store as store
+import delphi.index.build as build_mod
+import delphi.sources as S
+import delphi.sources.base as SB
 
 
 class _FakeResponse:
@@ -109,7 +107,7 @@ class MetadataTasks(test_index.Stored):
 
     def test_fetch_failure_backs_off_then_succeeds(self) -> None:
         self.add()
-        with patch.object(S.BY_NAME["arxiv"], "fetch_many", side_effect=S.SourceError("temporary")):
+        with patch.object(S.BY_NAME["arxiv"], "fetch_many", side_effect=SB.SourceError("temporary")):
             tasks.work(limit=10, worker="test")
         status, attempts, error = self.task()
         self.assertEqual((status, attempts), ("queued", 1))
@@ -124,7 +122,7 @@ class MetadataTasks(test_index.Stored):
     def test_last_attempt_marks_task_failed(self) -> None:
         self.add()
         store.conn().execute("UPDATE open_index.tasks SET attempts = %s", [tasks.MAX_ATTEMPTS - 1])
-        with patch.object(S.BY_NAME["arxiv"], "fetch_many", side_effect=S.SourceError("permanent")):
+        with patch.object(S.BY_NAME["arxiv"], "fetch_many", side_effect=SB.SourceError("permanent")):
             tasks.work(limit=10, worker="test")
         self.assertEqual(self.task()[0], "failed")
         self.assertEqual(tasks.claim(worker="other"), [])
@@ -208,9 +206,9 @@ class MetadataTasks(test_index.Stored):
         self.add()
         responses = [_FakeResponse(ARXIV_ERROR_FEED), _FakeResponse(ARXIV_OK_FEED)]
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(S, "CACHE", Path(tmp)), \
-             patch.dict(S.DELAY, {"export.arxiv.org": 0.0}), \
-             patch.dict(S._last_hit, {}, clear=True), \
+             patch.object(SB, "CACHE", Path(tmp)), \
+             patch.dict(SB.DELAY, {"export.arxiv.org": 0.0}), \
+             patch.dict(SB._last_hit, {}, clear=True), \
              patch.object(urllib.request, "urlopen", side_effect=responses) as urlopen:
             self.assertEqual(tasks.work(limit=10, worker="test"), 0)
             status, attempts, error = self.task()
@@ -233,11 +231,11 @@ class MetadataTasks(test_index.Stored):
     def test_arxiv_cached_fetch_many_invalidates_http_200_error_feed(self) -> None:
         responses = [_FakeResponse(ARXIV_ERROR_FEED), _FakeResponse(ARXIV_OK_FEED)]
         with tempfile.TemporaryDirectory() as tmp, \
-             patch.object(S, "CACHE", Path(tmp)), \
-             patch.dict(S.DELAY, {"export.arxiv.org": 0.0}), \
-             patch.dict(S._last_hit, {}, clear=True), \
+             patch.object(SB, "CACHE", Path(tmp)), \
+             patch.dict(SB.DELAY, {"export.arxiv.org": 0.0}), \
+             patch.dict(SB._last_hit, {}, clear=True), \
              patch.object(urllib.request, "urlopen", side_effect=responses) as urlopen:
-            with self.assertRaises(S.SourceError):
+            with self.assertRaises(SB.SourceError):
                 S.BY_NAME["arxiv"].fetch_many(["2601.00001"], cache=True)
             self.assertEqual(list(Path(tmp).iterdir()), [])
             self.assertEqual(urlopen.call_count, 1)

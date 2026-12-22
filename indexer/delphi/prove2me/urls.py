@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from typing import Any
 
-import delphi.core as CC
 from delphi.core.constants import ROOT
 
 MISSION_URL_RE = re.compile(r"^https?://(?:www\.)?prove2\.me/missions/([^/?#]+)", re.IGNORECASE)
@@ -60,10 +58,6 @@ GREEK_MAP = {
     "Γ": "gamma", "Δ": "delta", "Θ": "theta", "Λ": "lambda", "Ξ": "xi",
     "Π": "pi", "Σ": "sigma", "Φ": "phi", "Ψ": "psi", "Ω": "omega",
 }
-
-
-def _clean(value: Any, limit: int = 240) -> str:
-    return CC.clean_text(value, limit)
 
 
 def encode_mission_slug(name: str) -> str:

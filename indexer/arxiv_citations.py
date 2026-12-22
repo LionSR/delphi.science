@@ -30,12 +30,14 @@ import argparse
 import sys
 from typing import Iterable
 
-from delphi.citations.arxiv.discover import (
-    cmd_discover,
-)
-from delphi.citations.arxiv.resolve import (
-    cmd_stats,
-)
+from delphi.citations.arxiv.discover import discover_arxiv_citations
+from delphi.citations.arxiv.resolve import print_stats
+from delphi.cli import run
+
+COMMANDS = {
+    "discover": discover_arxiv_citations,
+    "stats": print_stats,
+}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -59,8 +61,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    args = parser().parse_args(list(argv) if argv is not None else None)
-    return cmd_discover(args) if args.cmd == "discover" else cmd_stats(args)
+    return run(parser(), COMMANDS, argv)
 
 
 if __name__ == "__main__":

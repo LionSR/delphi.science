@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import delphi.ai_ack.arxiv as arxiv_mod
 import delphi.ai_ack.cache as cache_mod
@@ -1095,7 +1093,7 @@ class TestGitHubAICoauthors(unittest.TestCase):
             "gh-contributors",
             timeout=15,
             cache_root=cache_mod.ai_cache(),
-            user_agent=AA_REG.S.USER_AGENT,
+            user_agent=AA_REG.SB.USER_AGENT,
         )
 
     def test_reads_contributor_cache_in_offline_mode(self) -> None:

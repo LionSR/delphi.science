@@ -19,7 +19,7 @@ def safe_yaml_load(text: str, *, default: Any = None) -> Any:
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     try:
         loaded = yaml.load(text, Loader=loader)
-    except Exception:
+    except (yaml.YAMLError, ValueError, RecursionError):
         return default
     return default if loaded is None else loaded
 

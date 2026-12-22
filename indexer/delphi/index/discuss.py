@@ -10,6 +10,8 @@ import sys
 from typing import Any
 
 import delphi.sources as S
+import delphi.sources.discussion as SD
+import delphi.sources.base as SB
 from delphi.index.common import (
     BATCH,
     DISPUTING,
@@ -67,10 +69,10 @@ def recheck(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for d in links:
         try:
-            out.append(reread(d, S.discussion_link(d["url"])))
-        except S.NotFound:
+            out.append(reread(d, SD.discussion_link(d["url"])))
+        except SB.NotFound:
             print(f"dropped  {d['url']}")
-        except (ValueError, S.SourceError) as err:
+        except (ValueError, SB.SourceError) as err:
             print(f"kept     {d['url']}: {err}", file=sys.stderr)
             out.append(d)
     return out
@@ -161,15 +163,15 @@ def discuss(
                 print(f"= {stance or 'described':<10} {old['url']}")
                 continue
             try:
-                d = S.discussion_link(url)
-            except (ValueError, S.NotFound, S.SourceError) as err:
+                d = SD.discussion_link(url)
+            except (ValueError, SB.NotFound, SB.SourceError) as err:
                 print(f"skipped {url}: {err}", file=sys.stderr)
                 continue
             if d.get("kind") == "web" and not (described.get("title") or d.get("title")):
                 print(f"skipped {url}: the page gives no title (a PDF?); give --title and --author", file=sys.stderr)
                 continue
             same = next((x for x in links if S.identity(x["url"]) == S.identity(d["url"])), None)
-            new = {**d, **described, "added": S.today(), **pick(old or same or {}, KEPT)}
+            new = {**d, **described, "added": SB.today(), **pick(old or same or {}, KEPT)}
             links = [x for x in links if x is not same and x is not old] + [with_stance(new, stance)]
             print(f"+ {d.get('author') or d.get('site')}: {(d.get('text') or d.get('title') or d['url'])[:90]}")
     e["discussion"] = sorted(links, key=lambda d: d.get("date", ""))
@@ -218,7 +220,7 @@ def draft_reception(e: dict[str, Any], labeler: str) -> dict[str, Any]:
         reply = ask("reception.md", "RECORD", data)
     if not isinstance(reply, dict):
         raise ValueError("the labeler did not reply with an object")
-    text = S.clean(str(reply.get("text", "")))
+    text = SB.clean(str(reply.get("text", "")))
     if not text:
         raise ValueError("the labeler gave no text")
     urls = {d["url"] for d in labelled}
@@ -271,7 +273,7 @@ def reception(
         if draft:
             new = draft_reception(e, labeler)
         elif text is not None:
-            new = {"text": S.clean(text), "links": old.get("links") or [d["url"] for d in attached]}
+            new = {"text": SB.clean(text), "links": old.get("links") or [d["url"] for d in attached]}
         else:
             new = pick(old, ("text", "links", "drafted_by"))
             if not new.get("text"):
@@ -289,7 +291,7 @@ def reception(
     if len(new["text"]) > RECEPTION_CHARS:
         print(f"the text has {len(new['text'])} characters; keep it to one or two sentences, under {RECEPTION_CHARS}")
         return 2
-    e["reception"] = _drop_empty({**new, "written": S.today(), "reviewed_by": None if draft else reviewed_by, "basis": basis(attached)})
+    e["reception"] = _drop_empty({**new, "written": SB.today(), "reviewed_by": None if draft else reviewed_by, "basis": basis(attached)})
     print(json.dumps(e["reception"], indent=2, ensure_ascii=False))
     print(f"state: {reception_state(e)}" + ("" if reviewed_by else f"; a person publishes it with: python3 indexer/index.py reception {record} --reviewed-by <login>"))
     if not dry_run:

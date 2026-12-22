@@ -10,7 +10,7 @@ from collections import Counter
 from typing import Any
 
 import delphi.core as CC
-import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.manifests.formalization import parse_formalization_yaml_meta
 
 from .cache import ai_cache, cache_root, today as today_iso
@@ -128,9 +128,9 @@ def hexagon_tool_strings(work: dict[str, Any]) -> list[str]:
     for t in work.get("tools") or []:
         if not isinstance(t, dict):
             continue
-        name = S.clean(t.get("name") or "")
-        version = S.clean(t.get("version") or "")
-        provider = S.clean(t.get("provider") or "")
+        name = SB.clean(t.get("name") or "")
+        version = SB.clean(t.get("version") or "")
+        provider = SB.clean(t.get("provider") or "")
         if not name or name.lower() == "lean":
             continue
         label = " ".join(p for p in (name, version) if p)
@@ -150,7 +150,7 @@ def _read_json_cache_dir(bucket: str) -> list[dict[str, Any]]:
             continue
         try:
             data = json.loads(p.read_bytes())
-        except Exception:
+        except (OSError, ValueError):
             continue
         if isinstance(data, dict):
             items.append(data)
@@ -206,7 +206,7 @@ def cached_github_texts(
         for branch in ("main", "master"):
             for fname in ("README.md", "AGENTS.md", "formalization.yaml"):
                 url = f"https://raw.githubusercontent.com/{slug}/{branch}/{fname}"
-                raw = CC.cached_bytes(url, "gh-readme", timeout=15, retries=1, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+                raw = CC.cached_bytes(url, "gh-readme", timeout=15, retries=1, cache_root=ai_cache(), user_agent=SB.USER_AGENT)
                 if raw:
                     txt = raw.decode("utf-8", "replace")
                     if txt.strip():
@@ -223,7 +223,7 @@ def _cached_github_api_json(api_url: str, bucket: str, *, allow_network: bool) -
             bucket,
             timeout=15,
             cache_root=ai_cache(),
-            user_agent=S.USER_AGENT,
+            user_agent=SB.USER_AGENT,
         )
     key = hashlib.sha256(api_url.encode("utf-8")).hexdigest()[:24]
     cached = ai_cache() / bucket / key
@@ -462,7 +462,7 @@ def _extract_hexagon(
             "hexagon-api",
             timeout=15,
             cache_root=ai_cache(),
-            user_agent=S.USER_AGENT,
+            user_agent=SB.USER_AGENT,
         )
         if isinstance(data, dict) and isinstance(data.get("work"), dict):
             work = data["work"]
@@ -574,7 +574,7 @@ def _extract_aixiv_online(
             "aixiv-api",
             timeout=15,
             cache_root=ai_cache(),
-            user_agent=S.USER_AGENT,
+            user_agent=SB.USER_AGENT,
         )
         if isinstance(adata, dict):
             proc = adata.get("ai_process") if isinstance(adata.get("ai_process"), dict) else {}
@@ -702,13 +702,13 @@ def _extract_anthropic_science(
         if raw_web != b"__404__":
             page_html = raw_web.decode("utf-8", "replace")
     elif allow_network:
-        raw = CC.cached_bytes(url, "anthropic-web", timeout=20, retries=2, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+        raw = CC.cached_bytes(url, "anthropic-web", timeout=20, retries=2, cache_root=ai_cache(), user_agent=SB.USER_AGENT)
         if raw:
             page_html = raw.decode("utf-8", "replace")
     text_probe = f"{rec.get('title') or ''}. {rec.get('summary') or ''} "
     if page_html:
         body = re.sub(r"<(script|style|nav|header|footer|noscript)\b[^>]*>.*?</\1>", " ", page_html, flags=re.S | re.I)
-        text_probe += S.clean(body)[:12000]
+        text_probe += SB.clean(body)[:12000]
     _, all_mids, _ = match_free_text_models(text_probe)
     anthropic_mids = [mid for mid in all_mids if MODEL_BY_ID[mid]["provider"] == "anthropic"] or ["claude"]
     provs, mids, labels = ids_to_providers_and_labels(anthropic_mids)
@@ -719,7 +719,7 @@ def _extract_anthropic_science(
         models=labels,
         source="venue",
         section="Anthropic Science",
-        quote=S.clean(rec.get("summary") or rec.get("title") or "")[:400],
+        quote=SB.clean(rec.get("summary") or rec.get("title") or "")[:400],
         url=url,
         extracted_at=today,
         max_models=8,
@@ -974,19 +974,19 @@ def _extract_zenodo(rec: dict[str, Any], key: str, *, allow_network: bool, today
             raw_z = zcached.read_bytes()
             if raw_z != b"__404__":
                 zdata = json.loads(raw_z)
-        except Exception:
+        except (OSError, ValueError):
             zdata = None
     elif allow_network:
-        fetched = CC.cached_json(zurl, "zenodo-api", timeout=15, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+        fetched = CC.cached_json(zurl, "zenodo-api", timeout=15, cache_root=ai_cache(), user_agent=SB.USER_AGENT)
         if isinstance(fetched, dict):
             zdata = fetched
     pdf_urls: list[str] = []
     if isinstance(zdata, dict):
         meta = zdata.get("metadata") or {}
         if meta.get("description"):
-            texts.append(("Zenodo description", S.clean(meta["description"])))
+            texts.append(("Zenodo description", SB.clean(meta["description"])))
         if meta.get("notes"):
-            texts.append(("Acknowledgements", S.clean(meta["notes"])))
+            texts.append(("Acknowledgements", SB.clean(meta["notes"])))
         for f in zdata.get("files") or []:
             link = (f.get("links") or {}).get("self") or ""
             if link and str(f.get("key") or "").lower().endswith(".pdf"):

@@ -13,6 +13,7 @@ import delphi.citations as CG
 import delphi.db.store as store
 import delphi.index as I
 import delphi.sources as S
+import delphi.sources.base as SB
 
 from .base import (
     CITATION_CITED_SOURCES,
@@ -69,7 +70,7 @@ def citing(papers: Iterable[dict[str, Any] | None]) -> list[Candidate]:
                     p.get("title") or "",
                     [a.get("name") or "" for a in p.get("authors") or []],
                     p.get("publicationDate") or "",
-                    S.trim(abstract),
+                    SB.trim(abstract),
                     "arXiv",
                     records=ids,
                     how="cites",
@@ -126,7 +127,7 @@ def openalex_papers(keys: list[str]) -> list[dict[str, Any]]:
             "select": "id,doi,title,publication_date,authorships,abstract_inverted_index,referenced_works,locations",
             "per-page": OPENALEX_IDS,
         })
-        works.extend(S.get_json(f"{OPENALEX}?{q}", cache=False).get("results") or [])
+        works.extend(SB.get_json(f"{OPENALEX}?{q}", cache=False).get("results") or [])
     ref_ids = sorted({r.rsplit("/", 1)[-1] for w in works if w.get("abstract_inverted_index") for r in w.get("referenced_works") or []})
     resolved: dict[str, dict[str, Any]] = {}
     for i in range(0, len(ref_ids), OPENALEX_IDS):
@@ -136,7 +137,7 @@ def openalex_papers(keys: list[str]) -> list[dict[str, Any]]:
             "select": "id,doi,locations,authorships",
             "per-page": OPENALEX_IDS,
         })
-        for rw in S.get_json(f"{OPENALEX}?{q}", cache=False).get("results") or []:
+        for rw in SB.get_json(f"{OPENALEX}?{q}", cache=False).get("results") or []:
             if arxiv := openalex_arxiv_id(rw):
                 resolved[rw["id"]] = {"externalIds": {"ArXiv": arxiv}, "authors": openalex_authors(rw)}
     out = []
@@ -224,10 +225,10 @@ def candidates_from_citation_rows(rows: Iterable[tuple[Any, ...]], *, max_per_ta
         out.append(
             candidate(
                 url or fallback_url,
-                S.clean(title),
+                SB.clean(title),
                 author_list,
                 (published or "")[:10],
-                S.trim(summary or ""),
+                SB.trim(summary or ""),
                 where_map.get(source, source),
                 records=dict.fromkeys(cited_ids),
                 how="cites",
@@ -248,7 +249,7 @@ class InspireCitationStrategy(DiscoveryStrategy):
         out: list[Candidate] = []
         for i in range(0, len(keys), INSPIRE_IDS):
             q = urllib.parse.urlencode({"q": " or ".join(f"arxiv:{k}" for k in keys[i:i + INSPIRE_IDS]), "size": INSPIRE_IDS, "fields": INSPIRE_FIELDS})
-            hits = S.get_json(f"{INSPIRE}?{q}", cache=False)["hits"]["hits"]
+            hits = SB.get_json(f"{INSPIRE}?{q}", cache=False)["hits"]["hits"]
             out += citing(inspire_paper(h["metadata"]) for h in hits if h["metadata"].get("arxiv_eprints"))
         return out
 
@@ -266,12 +267,12 @@ class SemanticScholarStrategy(DiscoveryStrategy):
         for i in range(0, len(keys), S2_IDS):
             body = json.dumps({"ids": [f"ARXIV:{k}" for k in keys[i:i + S2_IDS]]}).encode()
             try:
-                out += citing(S.get_json(S2_BATCH, data=body, cache=False, headers={"x-api-key": api_key} if api_key else None))
-            except S.SourceError as err:
+                out += citing(SB.get_json(S2_BATCH, data=body, cache=False, headers={"x-api-key": api_key} if api_key else None))
+            except SB.SourceError as err:
                 if "HTTP 429" in str(err):
                     out += citing(openalex_papers(keys[i:]))
                     break
-                raise S.SourceError(f"{err}{'' if api_key else '; set S2_API_KEY'}") from None
+                raise SB.SourceError(f"{err}{'' if api_key else '; set S2_API_KEY'}") from None
         return out
 
 
@@ -297,7 +298,7 @@ class ZenodoCitationStrategy(DiscoveryStrategy):
         for e in papers:
             citing_id = I.rid(e)
             own = {surname(a) for a in e.get("authors") or []} - {""}
-            abstract = S.clean(e.get("summary"))
+            abstract = SB.clean(e.get("summary"))
             records = []
             for ref in refs_by_id[citing_id]:
                 rid = cited_record_id(ref)
@@ -321,7 +322,7 @@ class ZenodoCitationStrategy(DiscoveryStrategy):
                         e.get("title") or "",
                         e.get("authors") or [],
                         e.get("published") or "",
-                        S.trim(abstract),
+                        SB.trim(abstract),
                         "Zenodo",
                         records=dict.fromkeys(records),
                         how="cites",
@@ -422,7 +423,7 @@ PROBLEM_GENERIC_WORDS = frozenset({
 
 def problem_core_tokens(title: str) -> tuple[str, ...]:
     """Extracts distinctive lowercase tokens from an open-problem or conjecture title."""
-    cleaned = re.sub(r"['’]s\b", "", S.clean(title).lower())
+    cleaned = re.sub(r"['’]s\b", "", SB.clean(title).lower())
     cleaned = re.sub(r"[^a-z0-9]+", " ", cleaned)
     return tuple(t for t in cleaned.split() if len(t) >= 3 and t not in PROBLEM_GENERIC_WORDS)
 
@@ -479,7 +480,7 @@ class UnlinkedProblemStrategy(DiscoveryStrategy):
             _, _, title, _, _, _ = row
             toks = set(problem_core_tokens(title or ""))
             if toks:
-                indexed_papers.append((row, toks, S.clean(title or "").lower()))
+                indexed_papers.append((row, toks, SB.clean(title or "").lower()))
 
         out: list[Candidate] = []
         for pid, ptitle, psource in problems:
@@ -504,7 +505,7 @@ class UnlinkedProblemStrategy(DiscoveryStrategy):
                         rtitle or rid,
                         authors,
                         (rpub or "")[:10],
-                        S.trim(rsummary or ""),
+                        SB.trim(rsummary or ""),
                         f"Problem registry audit ({psource})",
                         records=[pid],
                         how="solves?",

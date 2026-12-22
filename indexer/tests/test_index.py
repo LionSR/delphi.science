@@ -3,7 +3,7 @@
 
 Entries go to a fresh PGlite database (site/scripts/db.ts), which needs node and `cd site && npm ci`.
 
-    python3 indexer/tests/test_index.py
+    python3 -m unittest discover -s indexer/tests -t indexer -p test_index.py
 """
 
 from __future__ import annotations
@@ -14,29 +14,31 @@ import io
 import json
 import re
 import subprocess
-import sys
 import tempfile
 import unittest
 import urllib.request
 from decimal import Decimal
 from unittest.mock import patch
 from pathlib import Path
+import xml.etree.ElementTree as ET
 
-INDEXER = Path(__file__).resolve().parent.parent
-ROOT = INDEXER.parent
-sys.path.insert(0, str(INDEXER))
-import index  # noqa: E402
-from delphi.db.store import Ref  # noqa: E402
-import delphi.core.schema as S_  # noqa: E402
-import delphi.db.store as store  # noqa: E402
-import delphi.index.build as build_mod  # noqa: E402
-import delphi.index.common as common_mod  # noqa: E402
-import delphi.index.consolidate as consolidate  # noqa: E402
-import delphi.index.deepseek as deepseek  # noqa: E402
-import delphi.index.discuss as discuss  # noqa: E402
-import delphi.sources as S  # noqa: E402
-import xml.etree.ElementTree as ET  # noqa: E402
+import index
+from delphi.db.store import Ref
+import delphi.core.schema as S_
+import delphi.db.store as store
+import delphi.index.build as build_mod
+import delphi.index.common as common_mod
+import delphi.index.consolidate as consolidate
+import delphi.index.deepseek as deepseek
+import delphi.index.discuss as discuss
+import delphi.index.ingest as ingest
+import delphi.index.labeling as labeling
+import delphi.sources as S
+import delphi.sources.discussion as SD
+import delphi.sources.general as SG
+import delphi.sources.base as SB
 
+ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "site"
 _server: subprocess.Popen[str] | None = None
 
@@ -112,10 +114,10 @@ class Detect(unittest.TestCase):
         self.assertEqual((entry["published"], entry["published_at"]), ("2017-06-12", "2017-06-12T17:57:34Z"))
 
     def test_iso_time_keeps_only_times_with_a_zone(self) -> None:
-        self.assertEqual(S.iso_time("2026-12-21T00:08:45.294Z"), "2026-12-21T00:08:45Z")
-        self.assertEqual(S.iso_time("2026-12-21T01:08:45+02:00"), "2026-12-20T23:08:45Z")
+        self.assertEqual(SB.iso_time("2026-12-21T00:08:45.294Z"), "2026-12-21T00:08:45Z")
+        self.assertEqual(SB.iso_time("2026-12-21T01:08:45+02:00"), "2026-12-20T23:08:45Z")
         for text in ("2026-12-21 00:00:53", "2026-12-21", "", None):
-            self.assertIsNone(S.iso_time(text))
+            self.assertIsNone(SB.iso_time(text))
 
     def test_blocked_venues_are_rejected(self) -> None:
         for url in [
@@ -196,7 +198,7 @@ class Detect(unittest.TestCase):
             start = (page - 1) * 25
             return {"hits": {"hits": records[start:start + size]}}
 
-        with patch.object(S, "get_json", side_effect=fake_get_json):
+        with patch.object(SB, "get_json", side_effect=fake_get_json):
             entries = list(S.Zenodo().harvest("resource_type.type:publication", 26))
         self.assertEqual(len(entries), 26)
         self.assertEqual([e["key"] for e in entries], [str(i) for i in range(26)])
@@ -216,7 +218,7 @@ class Detect(unittest.TestCase):
             },
             "links": {"self_html": "https://zenodo.org/records/17762871"},
         }
-        with patch.object(S, "get_json", return_value=body):
+        with patch.object(SB, "get_json", return_value=body):
             entry = S.Zenodo().fetch("17762870")
         self.assertEqual(entry["key"], "17762870")
         self.assertEqual(entry["url"], "https://zenodo.org/records/17762870")
@@ -236,7 +238,7 @@ class Detect(unittest.TestCase):
             },
             "links": {"self_html": "https://zenodo.org/records/24618541"},
         }
-        with patch.object(S, "get_json", return_value=body):
+        with patch.object(SB, "get_json", return_value=body):
             entry = S.Zenodo().fetch("24618541")
         self.assertEqual(entry["key"], "24618541")
         self.assertEqual(entry["url"], "https://zenodo.org/records/24618541")
@@ -299,12 +301,12 @@ class Garden(unittest.TestCase):
 
     def test_a_problem_page_is_read_and_spam_is_not(self) -> None:
         src = S.BY_NAME["open-problem-garden"]
-        with patch.object(S, "get_text", return_value=self.PAGE):
+        with patch.object(SB, "get_text", return_value=self.PAGE):
             e = src.fetch("5_flow_conjecture")
         self.assertEqual((e["summary"], e["domain"], e["license"]), ("Conjecture Every bridgeless graph $G$ with $|G| > 1$ has a nowhere-zero 5-flow.", "math.CO", "GFDL-1.3-or-later"))
         self.assertEqual(e["problem"], {"status": "open", "collection": "open-problem-garden", "number": "126", "posed_by": ["William T. Tutte"]})
         spam = re.sub(r"<img[^>]*>", "", self.PAGE).replace("Tutte, William T.", "")
-        with patch.object(S, "get_text", return_value=spam), self.assertRaises(S.NotFound):
+        with patch.object(SB, "get_text", return_value=spam), self.assertRaises(SB.NotFound):
             src.fetch("free_gems")
 
 
@@ -427,7 +429,7 @@ class IqoqiOpenProblems(unittest.TestCase):
         }
 
     def test_listing_metadata_only_and_status_refresh_keeps_id(self) -> None:
-        with patch.object(S, "get_text", side_effect=self.pages.__getitem__) as read:
+        with patch.object(SB, "get_text", side_effect=self.pages.__getitem__) as read:
             records = list(self.source.harvest(None, 50))
             self.assertEqual(self.source.fetch("test-open"), records[0])
             self.assertEqual(list(self.source.harvest(None, 1)), records[:1])
@@ -440,7 +442,7 @@ class IqoqiOpenProblems(unittest.TestCase):
         self.assertIsNone(self.source.match(S.IqoqiOqp.HOME + "/open-quantum-problems"))
         self.pages[S.IqoqiOqp.HOME + "/open-quantum-problems"] = self.list_page(1, ("4", "new-open", "New"))
         self.pages[S.IqoqiOqp.HOME + "/solved-quantum-problems"] = self.list_page(2, ("2", "test-open", "A &amp; B"))
-        with patch.object(S, "get_text", side_effect=self.pages.__getitem__):
+        with patch.object(SB, "get_text", side_effect=self.pages.__getitem__):
             updated = S.IqoqiOqp().refetch(e)
         self.assertEqual(common_mod.rid(updated), common_mod.rid(e))
         self.assertEqual(updated["problem"]["status"], "solved")
@@ -449,7 +451,7 @@ class IqoqiOpenProblems(unittest.TestCase):
         url = S.IqoqiOqp.HOME + "/undistillability-implies-ppt/"
         self.pages[S.IqoqiOqp.HOME + "/open-quantum-problems"] = self.list_page(
             1, ("2", "undistillability-implies-ppt", "NPT problem"))
-        with patch.object(S, "get_text", side_effect=self.pages.__getitem__) as read:
+        with patch.object(SB, "get_text", side_effect=self.pages.__getitem__) as read:
             entry = self.source.fetch("undistillability-implies-ppt")
         self.assertEqual(read.call_count, 2)
         self.assertIn("negative partial transpose", entry["summary"])
@@ -465,7 +467,7 @@ class IqoqiOpenProblems(unittest.TestCase):
 
     def test_missing_listing_is_not_treated_as_missing_problem(self) -> None:
         self.pages[S.IqoqiOqp.HOME + "/open-quantum-problems"] = "<html>Service unavailable</html>"
-        with patch.object(S, "get_text", side_effect=self.pages.__getitem__), self.assertRaises(S.SourceError):
+        with patch.object(SB, "get_text", side_effect=self.pages.__getitem__), self.assertRaises(SB.SourceError):
             self.source.fetch("test-open")
 
 
@@ -479,7 +481,7 @@ class PhysicsSources(unittest.TestCase):
             "references": [{"number": "1", "citation": "A. Author, arXiv:2606.03836 (2026)."}],
         }
         src = S.PhysicsOpenProblems()
-        with patch.object(S, "get_text", return_value="window.PHYSICS_OPEN_PROBLEMS = " + json.dumps([row]) + ";"):
+        with patch.object(SB, "get_text", return_value="window.PHYSICS_OPEN_PROBLEMS = " + json.dumps([row]) + ";"):
             entries = list(src.harvest(None, 10))
             self.assertEqual(src.fetch("001"), entries[0])
         e = entries[0]
@@ -491,7 +493,7 @@ class PhysicsSources(unittest.TestCase):
         self.assertEqual(e["problem"]["references"], [{"title": "A. Author, arXiv:2606.03836 (2026).", "url": "https://arxiv.org/abs/2606.03836", "role": "reference"}])
         self.assertEqual(e["problem"]["related"], ["physics-open-problems/002"])
         row["status"] = "solved"
-        with patch.object(S, "get_text", return_value="window.PHYSICS_OPEN_PROBLEMS = " + json.dumps([row]) + ";"):
+        with patch.object(SB, "get_text", return_value="window.PHYSICS_OPEN_PROBLEMS = " + json.dumps([row]) + ";"):
             updated = S.PhysicsOpenProblems().refetch(e)
         self.assertEqual(common_mod.rid(updated), common_mod.rid(e))
         self.assertEqual(updated["problem"]["status"], "solved")
@@ -518,7 +520,7 @@ class PhysicsSources(unittest.TestCase):
         }
         responses = {S.PhysicsCommons.DATA: founding, S.PhysicsCommons.OWN_DATA: own}
         src = S.PhysicsCommons()
-        with patch.object(S, "get_json", side_effect=responses.__getitem__):
+        with patch.object(SB, "get_json", side_effect=responses.__getitem__):
             entries = list(src.harvest(None, 10))
             alias = src.fetch("PC-144")
         self.assertEqual(len(entries), 2)
@@ -571,7 +573,7 @@ class AdditionalPhysicsSources(unittest.TestCase):
             <h3>Abstract Prove long-range order for D &gt; 2.</h3><h3>A. Prove the ferromagnetic case.</h3>
             <h3>Back to: Open Problem page</h3><h2>Mail comments to:</h2>'''
         responses = {S.IampArchive.HOME + "OPlist.html": listing_page, S.IampArchive.HOME + listing + ".html": page}
-        with patch.object(S, "get_text", side_effect=responses.__getitem__):
+        with patch.object(SB, "get_text", side_effect=responses.__getitem__):
             e = S.IampArchive().fetch(listing)
         self.assertEqual((e["title"], e["authors"], e["problem"]["posed"]), ("LRO for the Quantum Heisenberg Ferromagnet", ["E.H. Lieb"], 1999))
         self.assertEqual(e["problem"]["statement"], "Abstract Prove long-range order for D > 2. A. Prove the ferromagnetic case.")
@@ -593,19 +595,19 @@ class AdditionalPhysicsSources(unittest.TestCase):
 
 class SourceFormatDrift(unittest.TestCase):
     def test_unknown_problem_status_is_rejected(self) -> None:
-        with self.assertRaises(S.SourceError):
+        with self.assertRaises(SB.SourceError):
             S.OpenQuantumProblems()._entry('{ id: "B1", status: "perhaps", title: "Changed", statement: r`A question.` }',
                                            {"slug": "many-body", "name": "Many body"}, "2026-12-18", [])
-        with self.assertRaises(S.SourceError):
+        with self.assertRaises(SB.SourceError):
             S.PhysicsOpenProblems()._entry({"id": "001", "status": "perhaps", "title": "Changed", "problem": "A question."})
 
     def test_incomplete_listings_and_declared_count_mismatches_are_rejected(self) -> None:
-        with patch.object(S, "get_text", return_value='<a href="9901.HeisenbergFerr.html">No table cells</a>'), self.assertRaises(S.SourceError):
+        with patch.object(SB, "get_text", return_value='<a href="9901.HeisenbergFerr.html">No table cells</a>'), self.assertRaises(SB.SourceError):
             S.IampArchive()._listings()
-        with patch.object(S, "get_text", return_value="# Questions of Cirac, Garre-Rubio and Pérez-García\n"), self.assertRaises(S.SourceError):
+        with patch.object(SB, "get_text", return_value="# Questions of Cirac, Garre-Rubio and Pérez-García\n"), self.assertRaises(SB.SourceError):
             S.TNLeanProblems()._catalog()
         missing = {"problems": [], "count": 1}
-        with patch.object(S, "get_json", return_value=missing), self.assertRaises(S.SourceError):
+        with patch.object(SB, "get_json", return_value=missing), self.assertRaises(SB.SourceError):
             S.PhysicsCommons()._catalog()
 
     def test_open_quantum_data_must_cover_the_sitemap(self) -> None:
@@ -618,7 +620,7 @@ class SourceFormatDrift(unittest.TestCase):
             f"{src.RAW}/cat-many-body.js": block,
             f"{src.HOME}/sitemap.xml": "<urlset><url><loc>https://openquantumproblems.com/p/B1</loc></url><url><loc>https://openquantumproblems.com/p/B2</loc></url></urlset>",
         }
-        with patch.object(S, "get_text", side_effect=responses.__getitem__), self.assertRaisesRegex(S.SourceError, "missing=.*B2"):
+        with patch.object(SB, "get_text", side_effect=responses.__getitem__), self.assertRaisesRegex(SB.SourceError, "missing=.*B2"):
             src._catalog()
 
 
@@ -642,7 +644,7 @@ class Cogentic(unittest.TestCase):
     }
 
     def test_papers_are_read_with_dates_abstracts_and_models_from_both_readme_layouts(self) -> None:
-        with patch.object(S, "get_text", lambda url, **kw: self.PAGES[url.removeprefix(S.Cogentic.RAW + "/")]):
+        with patch.object(SB, "get_text", lambda url, **kw: self.PAGES[url.removeprefix(S.Cogentic.RAW + "/")]):
             papers = S.Cogentic().catalogue
         f, g = papers["factoring"], papers["games"]
         self.assertEqual((f["title"], f["published"], f["ai_models"], f["license"]), ("Factoring in Time L_N[1/3, O(1)]", "2026-11-25", ["Gemini 4"], "CC-BY-4.0"))
@@ -665,7 +667,7 @@ class Cogentic(unittest.TestCase):
                 "## Lean 4 Formalization\n\nVerified with no custom axioms.\n"
             ),
         }
-        with patch.object(S, "get_text", lambda url, **kw: pages[url.removeprefix(S.Cogentic.RAW + "/")]):
+        with patch.object(SB, "get_text", lambda url, **kw: pages[url.removeprefix(S.Cogentic.RAW + "/")]):
             papers = S.Cogentic().catalogue
         self.assertEqual(set(papers), {"cohen_lenstra__average_5_torsion", "cohen_lenstra__second_moment_3_torsion"})
         a, b = papers["cohen_lenstra__average_5_torsion"], papers["cohen_lenstra__second_moment_3_torsion"]
@@ -689,14 +691,14 @@ class FormalizationDates(unittest.TestCase):
                 return repo_info
             if "/commits?path=lattices" in url:
                 return commits
-            raise S.NotFound(url)
+            raise SB.NotFound(url)
 
         def fake_text(url: str, **kw):
             if url.endswith("README.md"):
                 return "# Four papers on lattices\n\nA Lean 4 formalization.\n"
-            raise S.NotFound(url)
+            raise SB.NotFound(url)
 
-        with patch.object(S, "get_json", fake_json), patch.object(S, "get_text", fake_text), patch.object(S, "owner_name", lambda o: "Anthropic"):
+        with patch.object(SB, "get_json", fake_json), patch.object(SB, "get_text", fake_text), patch.object(SG, "owner_name", lambda o: "Anthropic"):
             rec = S.Formalization()._read("org/formal-math", "lattices")
         assert rec is not None
         self.assertEqual((rec["published"], rec["updated"]), ("2026-11-30", "2026-12-02"))
@@ -714,9 +716,9 @@ class FormalizationDates(unittest.TestCase):
         def fake_text_readme(url: str, **kw):
             if url.endswith("README.md"):
                 return "# 3SUM and APSP\n\nThis formalization accompanies Alman & Williams (arXiv:2610.06783v1).\n"
-            raise S.NotFound(url)
+            raise SB.NotFound(url)
 
-        with patch.object(S, "get_json", fake_json), patch.object(S, "get_text", fake_text_readme), patch.object(S, "owner_name", lambda o: "Anthropic"):
+        with patch.object(SB, "get_json", fake_json), patch.object(SB, "get_text", fake_text_readme), patch.object(SG, "owner_name", lambda o: "Anthropic"):
             rec = S.Formalization()._read("org/formal-math", "3sum-apsp")
         assert rec is not None
         self.assertEqual([f["record"] for f in rec["formalizes"]], ["arxiv/2610.06783"])
@@ -728,9 +730,9 @@ class FormalizationDates(unittest.TestCase):
                     "  - title: Main\n    id: https://arxiv.org/abs/2611.13479\n    relationship: formalizes\n"
                     "  - title: Background\n    id: https://arxiv.org/abs/2501.00001\n    relationship: background\n"
                 )
-            raise S.NotFound(url)
+            raise SB.NotFound(url)
 
-        with patch.object(S, "get_json", fake_json), patch.object(S, "get_text", fake_text_yaml), patch.object(S, "owner_name", lambda o: "AxiomMath"):
+        with patch.object(SB, "get_json", fake_json), patch.object(SB, "get_text", fake_text_yaml), patch.object(SG, "owner_name", lambda o: "AxiomMath"):
             rec2 = S.Formalization()._read("org/formal-math", "")
         assert rec2 is not None
         self.assertEqual([f["identifier"] for f in rec2["formalizes"]], ["https://arxiv.org/abs/2611.13479"])
@@ -743,8 +745,8 @@ class FetchResilience(unittest.TestCase):
             '<body>"publishDate":"2026-12-05"</body></html>'
         )
         oembed = {"title": "PACT Seminar", "author_name": "Nutan Limaye"}
-        with patch.object(S, "get", return_value=html_german.encode()), patch.object(S, "get_json", return_value=oembed):
-            link = S.discussion_link("https://youtu.be/5kNVdGQa7pI")
+        with patch.object(SB, "get", return_value=html_german.encode()), patch.object(SB, "get_json", return_value=oembed):
+            link = SD.discussion_link("https://youtu.be/5kNVdGQa7pI")
         self.assertEqual((link["title"], link["author"], link["date"]), ("PACT Seminar", "Nutan Limaye", "2026-12-05"))
         self.assertNotIn("text", link)
 
@@ -752,8 +754,8 @@ class FetchResilience(unittest.TestCase):
             '<html><head><meta name="description" content="Enjoy the videos and music you love"></head>'
             '<body>"publishDate":"2026-12-05","shortDescription":"Lecture on VP != VNP by Srikanth Srinivasan."</body></html>'
         )
-        with patch.object(S, "get", return_value=html_desc.encode()), patch.object(S, "get_json", return_value=oembed):
-            link2 = S.discussion_link("https://youtu.be/5kNVdGQa7pI")
+        with patch.object(SB, "get", return_value=html_desc.encode()), patch.object(SB, "get_json", return_value=oembed):
+            link2 = SD.discussion_link("https://youtu.be/5kNVdGQa7pI")
         self.assertEqual(link2["text"], "Lecture on VP != VNP by Srikanth Srinivasan.")
 
     def test_github_boilerplate_is_stripped(self) -> None:
@@ -762,14 +764,14 @@ class FetchResilience(unittest.TestCase):
             '<meta property="og:site_name" content="GitHub">'
             '<meta property="og:description" content="Contribute to openai/math development by creating an account on GitHub."></head></html>'
         )
-        with patch.object(S, "get", return_value=html_gh.encode()):
-            link = S.discussion_link("https://github.com/openai/math/tree/main/preprints/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q-December-19-2026")
+        with patch.object(SB, "get", return_value=html_gh.encode()):
+            link = SD.discussion_link("https://github.com/openai/math/tree/main/preprints/On-the-Birch-and-Swinnerton-Dyer-Conjecture-for-elliptic-curves-over-Q-December-19-2026")
         self.assertEqual(link["site"], "GitHub")
         self.assertNotIn("text", link)
 
     def test_stackexchange_includes_crypto_and_quantumcomputing(self) -> None:
-        self.assertEqual(S.STACKEXCHANGE["crypto.stackexchange.com"], "crypto")
-        self.assertEqual(S.STACKEXCHANGE["quantumcomputing.stackexchange.com"], "quantumcomputing")
+        self.assertEqual(SD.STACKEXCHANGE["crypto.stackexchange.com"], "crypto")
+        self.assertEqual(SD.STACKEXCHANGE["quantumcomputing.stackexchange.com"], "quantumcomputing")
 
 
 class YangMillsGroup(unittest.TestCase):
@@ -788,8 +790,8 @@ class YangMillsGroup(unittest.TestCase):
     TEXT = {"raw/Informal/README.md": "# OpenAI informal manuscript\n\nOriginal PDF of *A Euclidean construction*, received [here](x).\n"}
 
     def test_each_listed_submission_is_a_record_with_its_submitter_date_and_lean_flag(self) -> None:
-        with patch.object(S, "get_json", lambda url, **kw: self.JSON[url.removeprefix(self.API)]), \
-             patch.object(S, "get_text", lambda url, **kw: self.INDEX if url.endswith("/submissions/main/README.md") else self.TEXT[url]):
+        with patch.object(SB, "get_json", lambda url, **kw: self.JSON[url.removeprefix(self.API)]), \
+             patch.object(SB, "get_text", lambda url, **kw: self.INDEX if url.endswith("/submissions/main/README.md") else self.TEXT[url]):
             subs = S.YangMillsGroup().catalogue
         m, q = subs["Informal"], subs["QCD-1104"]
         self.assertEqual((m["title"], m["summary"], m["published"], m["formalized"], m["pdf"]),
@@ -812,7 +814,7 @@ class Checks(Stored):
 
     def test_duplicate_is_rejected(self) -> None:
         common_mod.save(Ref("github/o__r"), self.entry())
-        self.assertIn("already listed", index.check(self.entry())[0])
+        self.assertIn("already listed", ingest.check(self.entry())[0])
 
     def test_import_date_is_not_a_publication_date(self) -> None:
         entry = self.entry(added="2026-12-20")
@@ -840,7 +842,7 @@ class Store(Stored):
     def test_cli_cannot_bypass_the_public_submission_gate(self) -> None:
         for by in ("ada", "", "harvest:feed"):
             with self.subTest(by=by), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(index.add("https://e.org/new", by, False), 2)
+                self.assertEqual(ingest.add("https://e.org/new", by, False), 2)
         self.assertEqual(store.ids(), set())
 
 
@@ -853,13 +855,13 @@ class Store(Stored):
 
         tmp = tempfile.TemporaryDirectory()
         (Path(tmp.name) / "harvest.json").write_text(json.dumps({"jobs": [{"name": "feed", "source": "web"}]}))
-        saved = index.HERE, S.BY_NAME["web"], build_mod.load_entries
-        index.HERE, S.BY_NAME["web"], build_mod.load_entries = Path(tmp.name), Feed(), lambda: []
+        saved = ingest.DATA, S.BY_NAME["web"], build_mod.load_entries
+        ingest.DATA, S.BY_NAME["web"], build_mod.load_entries = Path(tmp.name), Feed(), lambda: []
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                index.harvest(None, None, False)
+                ingest.harvest(None, None, False)
         finally:
-            index.HERE, S.BY_NAME["web"], build_mod.load_entries = saved
+            ingest.DATA, S.BY_NAME["web"], build_mod.load_entries = saved
             tmp.cleanup()
         self.assertEqual(sorted(store.ids()), ["web/new", "web/old"])
         self.assertEqual(store.get("web/new")[1]["added_by"], "harvest:feed")
@@ -882,23 +884,23 @@ class Store(Stored):
         tmp = tempfile.TemporaryDirectory()
         config = Path(tmp.name) / "harvest.json"
         config.write_text(json.dumps({"jobs": [{"name": "feed", "source": "web", "query": "original"}]}))
-        saved = index.HERE, S.BY_NAME["web"], build_mod.load_entries
-        index.HERE, S.BY_NAME["web"], build_mod.load_entries = Path(tmp.name), Feed(), lambda: []
+        saved = ingest.DATA, S.BY_NAME["web"], build_mod.load_entries
+        ingest.DATA, S.BY_NAME["web"], build_mod.load_entries = Path(tmp.name), Feed(), lambda: []
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                index.harvest("web", 1, True, "category query")
+                ingest.harvest("web", 1, True, "category query")
             self.assertEqual(queries, ["category query"])
             config.write_text(json.dumps({"jobs": []}))
             with contextlib.redirect_stdout(io.StringIO()):
-                index.harvest("web", 1, True, "category without a scheduled job")
+                ingest.harvest("web", 1, True, "category without a scheduled job")
             self.assertEqual(queries[-1], "category without a scheduled job")
             config.write_text(json.dumps({"jobs": [
                 {"name": "feed-a", "source": "web"}, {"name": "feed-b", "source": "web"},
             ]}))
             with self.assertRaisesRegex(SystemExit, "one source with at most one enabled harvest job"):
-                index.harvest("web", 1, True, "category query")
+                ingest.harvest("web", 1, True, "category query")
         finally:
-            index.HERE, S.BY_NAME["web"], build_mod.load_entries = saved
+            ingest.DATA, S.BY_NAME["web"], build_mod.load_entries = saved
             tmp.cleanup()
 
     def test_label_reads_only_unlabelled_entries_outside_the_arxiv_harvest(self) -> None:
@@ -909,35 +911,35 @@ class Store(Stored):
             json.dump({k: {"category": "research"} for k in "abc"}, f)
             f.flush()
             with contextlib.redirect_stdout(io.StringIO()):
-                index.label(False, f"canned:{f.name}")
+                labeling.label(False, f"canned:{f.name}")
         self.assertEqual({r.id: e.get("review", {}).get("category") for r, e in [store.get(x) for x in ("web/a", "web/b", "arxiv/c")]},
                          {"web/a": "research", "web/b": "fiction", "arxiv/c": None})
 
 
     def test_refresh_reads_the_stalest_entries_first(self) -> None:
-        for key, day in (("a", "2026-03-01"), ("b", "2026-01-01"), ("c", "2026-02-01"), ("d", S.today())):
+        for key, day in (("a", "2026-03-01"), ("b", "2026-01-01"), ("c", "2026-02-01"), ("d", SB.today())):
             common_mod.save(Ref(f"web/{key}"), self.entry(key, refreshed=day))
         read: list[str] = []
 
         class Web:
             def refetch(_, e: dict) -> dict:
                 read.append(e["key"])
-                raise S.SourceError("down")  # so nothing moves its date: the same ones come first again
+                raise SB.SourceError("down")  # so nothing moves its date: the same ones come first again
 
         saved = S.BY_NAME["web"]
         S.BY_NAME["web"] = Web()
         try:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                index.refresh(7, 2, False)
+                ingest.refresh(7, 2, False)
         finally:
             S.BY_NAME["web"] = saved
         self.assertEqual(read, ["b", "c"])
 
     def test_repo_title_capitalizes_lowercase_slugs_and_refresh_keeps_curated_github_titles(self) -> None:
-        self.assertEqual(S.repo_title("riemann-hypothesis"), "Riemann Hypothesis")
-        self.assertEqual(S.repo_title("proof-of-the-riemann-hypothesis"), "Proof of the Riemann Hypothesis")
-        self.assertEqual(S.repo_title("nanoGPT"), "nanoGPT")
-        self.assertEqual(S.repo_title("QECLean"), "QECLean")
+        self.assertEqual(SG.repo_title("riemann-hypothesis"), "Riemann Hypothesis")
+        self.assertEqual(SG.repo_title("proof-of-the-riemann-hypothesis"), "Proof of the Riemann Hypothesis")
+        self.assertEqual(SG.repo_title("nanoGPT"), "nanoGPT")
+        self.assertEqual(SG.repo_title("QECLean"), "QECLean")
 
         common_mod.save(Ref("github/o__riemann-hypothesis"), {
             "key": "o__riemann-hypothesis", "source": "github", "url": "https://github.com/o/riemann-hypothesis",
@@ -951,13 +953,13 @@ class Store(Stored):
         class GH:
             def refetch(_, e: dict) -> dict:
                 slug = e["key"].split("__", 1)[1]
-                return {"key": e["key"], "source": "github", "url": e["url"], "title": S.repo_title(slug), "authors": ["o"], "stars": 10}
+                return {"key": e["key"], "source": "github", "url": e["url"], "title": SG.repo_title(slug), "authors": ["o"], "stars": 10}
 
         saved = S.BY_NAME["github"]
         S.BY_NAME["github"] = GH()
         try:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                index.refresh(7, 10, False)
+                ingest.refresh(7, 10, False)
         finally:
             S.BY_NAME["github"] = saved
         self.assertEqual(store.get("github/o__riemann-hypothesis")[1]["title"], "Riemann Hypothesis (Lean verification repository)")
@@ -1007,7 +1009,7 @@ class Discussion(unittest.TestCase):
     }
 
     def test_parse_oembed(self) -> None:
-        self.assertEqual(S.parse_oembed(self.OEMBED), {
+        self.assertEqual(SD.parse_oembed(self.OEMBED), {
             "kind": "x", "url": "https://x.com/AndrewLott1331/status/2108189504259727838", "author": "Andrew Lott",
             "handle": "AndrewLott1331", "date": "2026-10-08",
         })  # not the text: X's embed shows it
@@ -1067,11 +1069,11 @@ class Entries(Stored):
     def setUp(self) -> None:
         super().setUp()
         self.tmp = tempfile.TemporaryDirectory()
-        self.saved = S.discussion_link
-        S.discussion_link = self.link
+        self.saved = SD.discussion_link
+        SD.discussion_link = self.link
 
     def tearDown(self) -> None:
-        S.discussion_link = self.saved
+        SD.discussion_link = self.saved
         self.tmp.cleanup()
 
     def link(self, url: str) -> dict:
@@ -1107,9 +1109,9 @@ class Recheck(Entries):
 
     def link(self, url: str) -> dict:
         if "deleted" in url:
-            raise S.NotFound(url)
+            raise SB.NotFound(url)
         if "down" in url:
-            raise S.SourceError("timed out")
+            raise SB.SourceError("timed out")
         return {"kind": "x", "url": url, "author": "A", "handle": "a", "date": "2026-10-08"}
 
     def test_recheck_drops_deleted_and_keeps_the_rest(self) -> None:
@@ -1137,7 +1139,7 @@ class Stance(Entries):
         return self.read()["discussion"]
 
     def test_stance_on_an_attached_link_is_set_without_reading_it(self) -> None:
-        S.discussion_link = lambda url: self.fail("an attached link is not read again to label it")
+        SD.discussion_link = lambda url: self.fail("an attached link is not read again to label it")
         self.cmd("discuss", "web/k", "https://twitter.com/a/status/1?s=20", "--stance", "refutes")
         self.assertEqual(self.links()[0], {"kind": "x", "url": "https://x.com/a/status/1", "author": "A", "handle": "a",
                                            "added": "2026-10-09", "stance": "refutes"})
@@ -1183,7 +1185,7 @@ class Reception(Entries):
         self.assertNotIn("reception", build_mod.to_item(e))
         self.assertEqual(self.reception("--reviewed-by", "LionSR"), 0)
         self.assertEqual(build_mod.to_item(self.read())["reception"], {"text": "Withdrawn on 7 October after a sign error found by Lekili.",
-                                                                   "written": S.today(), "links": ["https://e.org/sign-error"], "reviewed_by": "LionSR"})
+                                                                   "written": SB.today(), "links": ["https://e.org/sign-error"], "reviewed_by": "LionSR"})
 
 
 class RecordShape(unittest.TestCase):
@@ -1208,15 +1210,15 @@ class RefreshKeepFields(unittest.TestCase):
     def test_preserves_curated_github_coauthors_without_citation_cff(self) -> None:
         existing = {"source": "github", "title": "ExoticFourSphere", "authors": ["Levent Alpöge", "Ciprian Manolescu"]}
         fresh = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": False}
-        self.assertIn("authors", index._refresh_keep_fields(existing, fresh))
+        self.assertIn("authors", ingest._refresh_keep_fields(existing, fresh))
 
         existing_full = {"source": "github", "title": "Tool", "authors": ["Ethan W. Sussman"]}
         fresh_handle = {"source": "github", "title": "Tool", "authors": ["ethanwsussman"], "citation_cff": False}
-        self.assertIn("authors", index._refresh_keep_fields(existing_full, fresh_handle))
+        self.assertIn("authors", ingest._refresh_keep_fields(existing_full, fresh_handle))
 
         # Authoritative CITATION.cff updates remain allowed when the title did not diverge.
         fresh_cff = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": True}
-        self.assertNotIn("authors", index._refresh_keep_fields(existing, fresh_cff))
+        self.assertNotIn("authors", ingest._refresh_keep_fields(existing, fresh_cff))
 
     def test_source_entry_omits_none_fields(self) -> None:
         e = S.GitHub().entry("alice__demo", url="https://github.com/alice/demo", title="Demo", mission=None)

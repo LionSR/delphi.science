@@ -2,20 +2,19 @@
 
 import io
 import os
-import sys
 import unittest
 import urllib.request
 from contextlib import redirect_stdout
-from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import x_candidates as X
+import delphi.responses.x_queries as XQ
+import delphi.responses.x_run as XR
 import datetime
 import json
 import time
 import delphi.responses.x_strategies as XS
-import delphi.sources as S
+import delphi.sources.base as SB
 
 ENTRIES = [
     {"source": "openai-math", "key": "The-Unique-Games-Theorem", "title": "The Unique Games Theorem",
@@ -75,23 +74,23 @@ class Run(unittest.TestCase):
         def search(query, start, n, token):
             calls.append(query)
             if len(calls) == 2:
-                raise S.SourceError("X API HTTP 429")
+                raise SB.SourceError("X API HTTP 429")
             return reply(tweet(5, urls=["https://github.com/anthropics/formal-math/tree/main/3sum-apsp"]), tweet(7))
 
         out = io.StringIO()
-        with patch.dict(os.environ, {"X_BEARER_TOKEN": "t"}), patch.object(X, "lab_entries", return_value=ENTRIES), \
-                patch.object(X, "x_api_search", search), redirect_stdout(out):
+        with patch.dict(os.environ, {"X_BEARER_TOKEN": "t"}), patch.object(XR, "lab_entries", return_value=ENTRIES), patch.object(XR, "citation_counts", return_value={}), \
+                patch.object(XR, "x_api_search", search), redirect_stdout(out):
             self.assertEqual(X.main(["--days", "3"]), 0)
         text = out.getvalue()
-        self.assertEqual(len(calls), len(X.QUERIES))
+        self.assertEqual(len(calls), len(XQ.QUERIES))
         self.assertIn("python3 indexer/index.py discuss lean/anthropics__formal-math__3sum-apsp https://x.com/ada/status/5", text)
         self.assertNotIn("status/7`", text)  # already attached
         self.assertIn("Not searched: X API HTTP 429", text)
 
     def test_no_token_no_search(self):
         with patch.dict(os.environ, {"X_BEARER_TOKEN": "", "XAI_API_KEY": ""}), \
-                patch.object(X, "x_api_search", side_effect=AssertionError("searched")), \
-                patch.object(X, "xai_search", side_effect=AssertionError("xai searched")):
+                patch.object(XR, "x_api_search", side_effect=AssertionError("searched")), \
+                patch.object(XR, "xai_search", side_effect=AssertionError("xai searched")):
             self.assertEqual(X.main([]), 2)
 
     def test_dynamic_queries_prioritize_undiscussed_cited_and_recent_records(self):
@@ -107,7 +106,7 @@ class Run(unittest.TestCase):
              "published": "2026-12-11", "family": "381",
              "url": "https://github.com/openai/math/tree/main/preprints/Arithmetic-tensor-geometry-December-11-2026"},
         ]
-        qs = X.dynamic_queries(entries, citations={"openai-math/Arithmetic-tensor-geometry": 72, "openai-math/The-abc-conjecture": 47},
+        qs = XQ.dynamic_queries(entries, citations={"openai-math/Arithmetic-tensor-geometry": 72, "openai-math/The-abc-conjecture": 47},
                                since=datetime.date(2026, 11, 20), limit=5)
         rids = [rids[0] for _, rids in qs]
         self.assertEqual(rids, ["openai-math/Arithmetic-tensor-geometry", "openai-math/The-abc-conjecture"])
@@ -147,9 +146,9 @@ class Run(unittest.TestCase):
 
         out = io.StringIO()
         with patch.dict(os.environ, {"X_BEARER_TOKEN": "", "XAI_API_KEY": "xai-test"}), \
-                patch.object(X, "lab_entries", return_value=entries), \
-                patch.object(X, "xai_search", return_value=reply), \
-                patch.object(X, "verify_oembed", fake_verify), redirect_stdout(out):
+                patch.object(XR, "lab_entries", return_value=entries), \
+                patch.object(XR, "xai_search", return_value=reply), \
+                patch.object(XR, "verify_oembed", fake_verify), redirect_stdout(out):
             rc = X.main(["--record", "openai-math/The-abc-conjecture", "--days", "10"])
         self.assertEqual(rc, 0)
         text = out.getvalue()
@@ -201,7 +200,7 @@ class Run(unittest.TestCase):
         self.assertEqual(ids, ["999"])
 
     def test_bsd_family_386_query_covers_all_four_papers(self) -> None:
-        bsd = [rids for q, rids in X.QUERIES if "Birch and Swinnerton-Dyer" in q]
+        bsd = [rids for q, rids in XQ.QUERIES if "Birch and Swinnerton-Dyer" in q]
         self.assertEqual(len(bsd), 1)
         self.assertEqual(
             set(bsd[0]),

@@ -122,6 +122,21 @@ def prune_shared_readme_citations(dry_run: bool) -> int:
     return int(row[0] if row else 0)
 
 
+# Text read from a PDF can hold NUL characters and halves of surrogate pairs, which Postgres refuses.
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
+def _storable(value: Any) -> Any:
+    """The value with every character Postgres refuses replaced by a space."""
+    if isinstance(value, str):
+        return _UNSTORABLE.sub(" ", value)
+    if isinstance(value, dict):
+        return {k: _storable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_storable(v) for v in value]
+    return value
+
+
 def upsert_batch(
     refs: list[dict[str, Any]],
     resolver: Resolver,
@@ -131,6 +146,7 @@ def upsert_batch(
 ) -> tuple[int, int]:
     if not refs:
         return 0, 0
+    refs = _storable(refs)
     ref_payload: list[dict[str, Any]] = []
     cit_payload: list[dict[str, Any]] = []
     seen_refs: set[tuple[str, int]] = set()

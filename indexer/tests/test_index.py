@@ -20,7 +20,7 @@ import tempfile
 import unittest
 import urllib.request
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 INDEXER = Path(__file__).resolve().parent.parent
@@ -28,6 +28,7 @@ ROOT = INDEXER.parent
 sys.path.insert(0, str(INDEXER))
 import index  # noqa: E402
 from delphi.db.store import Ref  # noqa: E402
+import delphi.citations.storage as storage  # noqa: E402
 import delphi.core.schema as S_  # noqa: E402
 import delphi.db.store as store  # noqa: E402
 import delphi.index.build as build_mod  # noqa: E402
@@ -1068,6 +1069,45 @@ class Store(Stored):
         self.assertEqual([store.get(f"arxiv/2601.0000{n}")[1]["refreshed"] for n in (1, 2, 3)], [S.today(), "2026-01-02", "2026-01-03"])
         self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())  # arXiv's quota does not use up the others'
         self.assertIn("skipped  2 arXiv entries", out.getvalue())
+
+    def served(self, *keys: str, **kw: object) -> None:
+        """Entries for these keys, with the records the site serves for them."""
+        store.conn().execute("TRUNCATE open_index.records CASCADE")
+        for key in keys:
+            common_mod.save(Ref(f"web/{key}"), self.entry(key, **kw))
+        store.upsert_records(store.conn(), [build_mod.to_item(e) for _, e in common_mod.load()])
+
+    def test_formalizations_are_written_only_where_they_change(self) -> None:
+        self.served("flagged", formalized=True)  # formalized, but with no link yet
+        pairs = [("web/flagged", "https://github.com/o/lean", False)]
+        with store.conn().cursor() as cur:
+            self.assertEqual(store.add_record_formalizations(cur, pairs), 1)
+            version = store.get("web/flagged")[0].version
+            self.assertEqual(store.add_record_formalizations(cur, pairs), 0)
+            self.assertEqual(store.get("web/flagged")[0].version, version)
+            record = cur.execute("SELECT record->'formalizations' FROM open_index.records WHERE id = 'web/flagged'").fetchone()[0]
+            self.assertEqual(store.add_record_formalizations(cur, [(*pairs[0][:2], True)]), 1)  # now verified
+        self.assertEqual(record, ["https://github.com/o/lean"])
+        self.assertEqual(store.get("web/flagged")[1]["formalizations"], ["https://github.com/o/lean"])
+
+    def test_a_statement_that_deadlocks_is_run_again(self) -> None:
+        with store.conn().cursor() as cur:
+            deadlock = store.psycopg.errors.DeadlockDetected("deadlock detected")
+            run = Mock(side_effect=[deadlock, None])
+            with patch.object(store.time, "sleep"):
+                store._execute(Mock(execute=run, connection=cur.connection), "UPDATE", [])
+                self.assertEqual(run.call_count, 2)
+                run.side_effect = deadlock
+                with self.assertRaises(store.psycopg.errors.DeadlockDetected):
+                    store._execute(Mock(execute=run, connection=cur.connection), "UPDATE", [])
+
+    def test_references_with_characters_postgres_refuses_are_stored(self) -> None:
+        self.served("citing")
+        ref = {"citing_id": "web/citing", "ref_index": 0, "raw_text": "v(1 + e) with e = (z \x00", "parsed": {"title": "A\x00B", "authors": ["C\ud835"]},
+               "relation": "cites", "extractor": "pdf_refs"}
+        self.assertEqual(storage.upsert_batch([ref], Mock(resolve_all=lambda r: []), False), (1, 0))
+        row = store.conn().execute("SELECT raw_text, parsed FROM open_index.record_references").fetchone()
+        self.assertEqual(row, ("v(1 + e) with e = (z  ", {"title": "A B", "authors": ["C "]}))
 
     def test_label_reads_only_unlabelled_entries_outside_the_arxiv_harvest(self) -> None:
         common_mod.save(Ref("web/a"), self.entry("a"))

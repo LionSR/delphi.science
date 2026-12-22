@@ -696,6 +696,31 @@ class TestExtractKeepsGoing(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("failed palomar/bad: KeyError", out.getvalue())
 
+    def test_a_record_the_database_refuses_does_not_hold_back_its_batch(self) -> None:
+        rows = [(f"cogentic/{k}", "cogentic", "", {}) for k in ("a", "bad", "c")]
+        stored: list[str] = []
+
+        def upsert(refs: list[dict], *_: object, **__: object) -> tuple[int, int]:
+            if any(r["citing_id"] == "cogentic/bad" for r in refs):
+                raise citations_cli.psycopg.errors.ForeignKeyViolation("not present in table")
+            stored.extend(r["citing_id"] for r in refs)
+            return len(refs), 0
+
+        class Conn:
+            def execute(self, sql: str, params: object = None) -> mock.Mock:
+                return mock.Mock(fetchall=lambda: rows if params else [], fetchone=lambda: None)
+
+        out = io.StringIO()
+        with mock.patch.object(citations_cli.store, "conn", Conn), mock.patch.object(citations_cli, "load_resolver"), \
+                mock.patch.object(citations_cli, "load_shared_github_repos", return_value=set()), \
+                mock.patch.object(citations_cli, "upsert_batch", upsert), \
+                mock.patch.dict(citations_cli.EXTRACTORS, {"cogentic": lambda rec: [{"citing_id": rec["id"], "ref_index": n} for n in range(2)]}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = citations_cli.main(["extract", "--sources", "cogentic", "--force", "--workers", "2"])
+        self.assertEqual(stored, ["cogentic/a", "cogentic/a", "cogentic/c", "cogentic/c"])
+        self.assertEqual(code, 1)
+        self.assertIn("failed cogentic/bad: ForeignKeyViolation", out.getvalue())
+
 
 class TestSharedReadmeGuard(unittest.TestCase):
     def test_is_shared_readme_ref(self):

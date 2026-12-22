@@ -17,10 +17,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import itertools
 import math
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable
+
+import psycopg
 
 import delphi.core as CC
 import delphi.db.store as store
@@ -124,6 +127,24 @@ def cmd_extract(args: argparse.Namespace) -> int:
             print(f"  failed {rec['id']}: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
             return rec["id"], None
 
+    def store_batch(refs: list[dict[str, Any]]) -> tuple[int, int, int]:
+        """Stores the references and returns how many, their edges, and how many records failed. If the database refuses
+        the batch, each record is stored on its own, so that one does not hold back the others."""
+        try:
+            return *upsert_batch(refs, resolver, args.dry_run, shared_repos=shared_repos), 0
+        except (psycopg.DataError, psycopg.IntegrityError):
+            pass
+        nr = nc = bad = 0
+        for rid, own in itertools.groupby(refs, key=lambda r: r["citing_id"]):
+            try:
+                r, c = upsert_batch(list(own), resolver, args.dry_run, shared_repos=shared_repos)
+            except (psycopg.DataError, psycopg.IntegrityError) as err:
+                print(f"  failed {rid}: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
+                bad += 1
+            else:
+                nr, nc = nr + r, nc + c
+        return nr, nc, bad
+
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         for rid, refs in pool.map(extract_one, targets):
             done += 1
@@ -134,9 +155,10 @@ def cmd_extract(args: argparse.Namespace) -> int:
             else:
                 batch_refs.extend(refs)
             if done % CHUNK == 0 or done == len(targets):
-                nr, nc = upsert_batch(batch_refs, resolver, args.dry_run, shared_repos=shared_repos)
+                nr, nc, bad = store_batch(batch_refs)
                 total_refs += nr
                 total_cits += nc
+                failed += bad
                 batch_refs.clear()
                 print(
                     f"  progress {done}/{len(targets)} records "

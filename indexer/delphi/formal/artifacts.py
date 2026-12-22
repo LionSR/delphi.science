@@ -33,6 +33,7 @@ REPO_URL_RE = re.compile(
     r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)((?:/(?:-/)?(?:tree|blob|pull|commit|commits)/[^\s,;)\]}>\"']+)?)",
     re.I,
 )
+REPO_HOST_RE = re.compile(r"(?:github\.com|gitlab\.com|codeberg\.org)/", re.I)
 ANCILLARY_RE = re.compile(r"\bancillary\b|\banc/", re.I)
 SKIP_OWNERS = frozenset({"leanprover", "leanprover-community", "lean-forward", "lean-dojo"})
 # Statement-only catalogs, blanket library root manifests, and multi-package corpora handled by `sync-corpora`.
@@ -69,6 +70,8 @@ def extract_artifacts(text: str, arxiv_id: str = "", *, context: str = "") -> li
     callers confirm weak ones (bare "Lean") against the repository's language statistics before trusting them.
     """
     text = str(text or "")
+    if not REPO_HOST_RE.search(text) and not (arxiv_id and ANCILLARY_RE.search(text)):
+        return []
     context = str(context or text)
     if not ANY_LEAN_RE.search(context) and not FORMALIZATION_CONTEXT_RE.search(context):
         return []

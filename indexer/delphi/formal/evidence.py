@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import http.client
+import json
 import re
+import sys
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from delphi.core.identity import clean_text
 import delphi.core as CC
@@ -25,12 +28,67 @@ from delphi.formal.artifacts import (
 )
 
 
-def github_is_lean(repo: str) -> bool | None:
-    """True/False from GitHub's language statistics; None when the API is unavailable."""
-    langs = CC.cached_json(f"https://api.github.com/repos/{repo}/languages", "lean-links-languages")
+LANGUAGES_BUCKET = "lean-links-languages"
+GRAPHQL_BATCH = 50
+
+# Whether each repository holds Lean code; None when GitHub does not say.
+LeanCheck = Callable[[Iterable[str]], dict[str, bool | None]]
+
+
+def _languages_url(repo: str) -> str:
+    return f"https://api.github.com/repos/{repo}/languages"
+
+
+def _github_is_lean(repo: str) -> bool | None:
+    langs = CC.cached_json(_languages_url(repo), LANGUAGES_BUCKET)
     if langs is None:
         return None
     return isinstance(langs, dict) and "Lean" in langs
+
+
+def _cache_languages(repos: list[str], token: str) -> None:
+    """Caches the languages of these repositories from one GraphQL query, as their REST replies would be cached."""
+    fields = []
+    for i, repo in enumerate(repos):
+        owner, name = repo.split("/", 1)
+        fields.append(
+            f"r{i}: repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) "
+            "{ languages(first: 100) { edges { size node { name } } } }"
+        )
+    payload = CC.github_graphql("query { " + " ".join(fields) + " }", token)
+    data = payload.get("data") or {}
+    not_found = {err["path"][0] for err in payload.get("errors") or [] if err.get("type") == "NOT_FOUND" and err.get("path")}
+    for i, repo in enumerate(repos):
+        if f"r{i}" in not_found:
+            reply = CC.NOT_FOUND
+        elif node := data.get(f"r{i}"):
+            reply = json.dumps({e["node"]["name"]: e["size"] for e in node["languages"]["edges"]}).encode()
+        else:
+            continue
+        path = CC.cache_path(_languages_url(repo), LANGUAGES_BUCKET)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(reply)
+
+
+def github_are_lean(repos: Iterable[str]) -> dict[str, bool | None]:
+    """Answers from the cache, filled 50 repositories at a time by GraphQL; REST answers what that leaves out."""
+    repos = list(dict.fromkeys(repos))
+    if token := CC.active_github_token():
+        missing = [r for r in repos if not CC.cache_path(_languages_url(r), LANGUAGES_BUCKET).exists()]
+        for start in range(0, len(missing), GRAPHQL_BATCH):
+            try:
+                _cache_languages(missing[start : start + GRAPHQL_BATCH], token)
+            except (OSError, http.client.HTTPException, ValueError) as err:
+                print(f"lean-links: GraphQL language lookup failed ({err}); using REST", file=sys.stderr)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return dict(zip(repos, pool.map(_github_is_lean, repos)))
+
+
+def _lean_by_repo(artifacts: Iterable[dict[str, Any]], lean_check: LeanCheck) -> dict[str, bool | None]:
+    """The check's answers for the GitHub repositories among these artifacts, by lowercase name."""
+    repos = {a["repo"].lower(): a["repo"] for a in artifacts if a["platform"] == "github" and a["repo"]}
+    checked = lean_check(sorted(repos.values())) if repos else {}
+    return {key: checked[repo] for key, repo in repos.items()}
 
 
 def fetch_formalization_yaml(repo: str, evidence_url: str = "") -> str:
@@ -67,8 +125,11 @@ def fetch_formalization_yaml(repo: str, evidence_url: str = "") -> str:
     return ""
 
 
-def comment_evidence(entries: Iterable[ArxivHit], *, lean_check=github_is_lean, workers: int = 6) -> list[dict[str, Any]]:
-    """Turns arXiv comment/abstract hits into confirmed (target_id, artifact) link candidates."""
+def comment_evidence(entries: Iterable[ArxivHit], *, lean_check: LeanCheck = github_are_lean) -> list[dict[str, Any]]:
+    """Turns arXiv comment/abstract hits into confirmed (target_id, artifact) link candidates.
+
+    A paper that declares its formalization is believed, so only the other repositories are looked up.
+    """
     pending: list[tuple[ArxivHit, dict[str, Any], str]] = []
     for e in entries:
         tid = f"arxiv/{e['id']}"
@@ -78,13 +139,11 @@ def comment_evidence(entries: Iterable[ArxivHit], *, lean_check=github_is_lean, 
         for field in ("comment", "summary"):
             for art in extract_artifacts(e.get(field) or "", e["id"], context=context):
                 pending.append((e, art, field))
-    gh_repos = sorted({a["repo"] for _, a, _ in pending if a["platform"] == "github"})
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        lean_by_repo = dict(zip(gh_repos, pool.map(lean_check, gh_repos)))
+    lean_by_repo = _lean_by_repo((a for _, a, _ in pending if not a["declared"]), lean_check)
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for e, art, field in pending:
-        confirmed = lean_by_repo.get(art["repo"]) if art["platform"] == "github" else None
+        confirmed = lean_by_repo.get(art["repo"].lower()) if art["platform"] == "github" else None
         if not art["declared"] and (confirmed is False or (confirmed is None and not art["strong"])):
             continue
         tid = f"arxiv/{e['id']}"
@@ -252,8 +311,7 @@ def _companion_ev(
 def non_arxiv_paper_evidence(
     c: Any,
     *,
-    lean_check=github_is_lean,
-    workers: int = 6,
+    lean_check: LeanCheck = github_are_lean,
 ) -> list[dict[str, Any]]:
     """Scans indexed non-arXiv papers (Hexagon, aiXiv.online, OpenAI Math) for unlinked Lean GitHub repositories."""
     rows = c.execute(
@@ -305,14 +363,7 @@ def non_arxiv_paper_evidence(
                 seen_pending.add(k)
                 pending.append((tid, art, f"{psrc}-summary"))
 
-    repo_by_key = {art["repo"].lower(): art["repo"] for _, art, _ in pending if art["platform"] == "github" and art.get("repo")}
-    gh_repos = sorted(repo_by_key.items())
-    if gh_repos:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            checked = pool.map(lean_check, (repo for _, repo in gh_repos))
-            lean_by_repo = {key: result for (key, _), result in zip(gh_repos, checked)}
-    else:
-        lean_by_repo = {}
+    lean_by_repo = _lean_by_repo((a for _, a, _ in pending), lean_check)
 
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()

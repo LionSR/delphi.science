@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import re
 import sys
-import urllib.request
 from collections import Counter
 from typing import Any
 
@@ -13,21 +11,6 @@ import delphi.core as CC
 import delphi.db.citations as citation_db
 import delphi.db.store as store
 from delphi.citations.repo_extract import is_notice_path
-
-
-def _gh_graphql(query: str, token: str) -> dict[str, Any]:
-    req = urllib.request.Request(
-        "https://api.github.com/graphql",
-        data=json.dumps({"query": query}).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": "delphi-citations/1.0",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        return json.loads(resp.read().decode("utf-8", "replace"))
 
 
 def sync_stars(*, dry_run: bool = False) -> int:
@@ -92,7 +75,7 @@ def sync_stars(*, dry_run: bool = False) -> int:
             owner, name = slug.split("/", 1)
             fields.append(f'r{i}: repository(owner: "{owner.replace(chr(34), "")}", name: "{name.replace(chr(34), "")}") {{ stargazerCount }}')
         try:
-            payload = _gh_graphql("query { " + " ".join(fields) + " }", token)
+            payload = CC.github_graphql("query { " + " ".join(fields) + " }", token)
         except (OSError, ValueError) as err:
             print(f"  batch {start}: GraphQL error ({err})", file=sys.stderr)
             continue

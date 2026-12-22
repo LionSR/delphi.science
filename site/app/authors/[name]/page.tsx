@@ -210,6 +210,7 @@ export default async function Author({ params, searchParams }: Context) {
 				{shown.length ? (
 					publicationGroups.length > 0 ? (
 						<div className="publication-groups">
+							<p className="count">Grouped as in OpenAI’s <a href="https://github.com/openai/math/blob/main/CONTENTS.md" rel="external">list of results</a>.</p>
 							{publicationGroups.map((group, groupIndex) => (
 								<section key={group.key} className="publication-family" aria-label={group.label}>
 									<h3 className="publication-family-title">{group.label}</h3>

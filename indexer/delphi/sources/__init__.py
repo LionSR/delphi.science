@@ -150,7 +150,8 @@ HTML_TAG = re.compile(
     re.I,
 )
 _MATH_SPAN = re.compile(r"\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$`[^`\n]+`\$|(?<!\\)\$(?!\s)[^$\n]+?(?<!\s)(?<!\\)\$(?!\d)")
-_UNCLOSED_MATH = re.compile(r"(?<!\\)(?:\$\$|\\\[|\\\(|(?<!\$)\$(?!\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w^_/\\])|\d+(?:\.\d+)?[kKmMbB]\b|\d+(?:\.\d+)?\s+(?:prize|bounty|USD|reward|dollars?)\b))")
+_UNCLOSED_MATH = re.compile(r"(?<!\\)(?:\$\$|\\\[|\\\(|(?<!\$)\$)")
+_STANDALONE_CURRENCY = re.compile(r"^\$\d[\d,]*(?:\.\d+)?[kKmMbB]?(?=[\s,.;:)\]]|$)")
 
 
 def clean(text: str | None) -> str:
@@ -160,17 +161,23 @@ def clean(text: str | None) -> str:
     return re.sub(r"\s+", " ", html.unescape(text)).strip()
 
 
+def _find_unclosed_in_range(text: str, start: int, end: int) -> int:
+    for m in _UNCLOSED_MATH.finditer(text, start, end):
+        if m.group(0) == "$" and _STANDALONE_CURRENCY.match(text[m.start() :]):
+            continue
+        return m.start()
+    return -1
+
+
 def _unclosed_math_start(text: str) -> int:
     """Index of an unclosed trailing math opener ($, $$, \\(, \\[), or -1 if math delimiters are balanced."""
     pos = 0
     for m in _MATH_SPAN.finditer(text):
-        # Any opener before the next matched span is unclosed.
-        gap = _UNCLOSED_MATH.search(text, pos, m.start())
-        if gap:
-            return gap.start()
+        hit = _find_unclosed_in_range(text, pos, m.start())
+        if hit >= 0:
+            return hit
         pos = m.end()
-    tail = _UNCLOSED_MATH.search(text, pos)
-    return tail.start() if tail else -1
+    return _find_unclosed_in_range(text, pos, len(text))
 
 
 def trim(text: str | None, n: int = SUMMARY_CHARS) -> str:
@@ -288,10 +295,17 @@ def markdown_text(markdown: str) -> str:
 
 def normalize_text(text: str | None) -> str:
     """Single-line plain text with HTML tags, Markdown markup, and LaTeX text commands stripped while preserving math."""
-    raw = clean(text)
-    if not raw:
+    raw = SURROGATE_PAIR.sub(_join_pair, text or "").replace("\x00", " ").replace("\r\n", "\n")
+    raw = HTML_TAG.sub(" ", raw)
+    raw = html.unescape(raw)
+    if not raw.strip():
         return ""
     return clean(markdown_text(raw))
+
+
+def normalize_summary(text: str | None, n: int = SUMMARY_CHARS) -> str:
+    """Normalizes Markdown/fenced-math/LaTeX before collapsing whitespace and trimming without splitting math."""
+    return trim(normalize_text(text), n)
 
 
 def normalize_title(text: str | None) -> str:
@@ -408,7 +422,7 @@ class Source:
         if isinstance(e.get("title"), str):
             e["title"] = normalize_title(e["title"])
         if isinstance(e.get("summary"), str) and e["summary"]:
-            e["summary"] = trim(markdown_text(clean(e["summary"])))
+            e["summary"] = normalize_summary(e["summary"])
         prob = e.get("problem")
         if isinstance(prob, dict) and isinstance(prob.get("statement"), str) and prob["statement"]:
             e["problem"] = {**prob, "statement": normalize_paragraphs(prob["statement"])}

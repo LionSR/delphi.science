@@ -116,7 +116,7 @@ export default async function Profile({ params, searchParams }: Context) {
 			: profile(d, login, { tab: !rawTab && !rawPage ? 'landing' : tab, page: pageParam(rawPage) }).catch(() => null),
 		nonActivity ? profileCounts(d, login).catch(() => undefined) : Promise.resolve(undefined),
 		connectedAgentCount(d, login).catch(() => undefined),
-		tab === 'connections' && owner ? agentKeys(d, login).catch(() => []) : Promise.resolve([]),
+		tab === 'connections' && owner && viewer ? agentKeys(d, viewer.login).catch(() => []) : Promise.resolve([]),
 	]);
 	const who = row ? toPublicProfile(row) : undefined;
 	const papers = tab === 'papers' && who?.arxiv_id ? await fetchArxivAuthorPapers(d, who.arxiv_id) : null;

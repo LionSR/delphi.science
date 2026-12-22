@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 import delphi.core.taxonomy as TX
-from delphi.sources import Source, clean, markdown_text, normalize_paragraphs, normalize_title, trim
+from delphi.sources import Source, clean, markdown_text, normalize_paragraphs, normalize_summary, normalize_title, trim
 from delphi.sources.problems_physics import PhysicsOpenProblems
 
 
@@ -40,6 +40,11 @@ class SourcesTextTests(unittest.TestCase):
         text2 = "A " * 20 + "Worst-case time \\[ L_q[1/2, \\sqrt{12}] \\] holds."
         out2 = trim(text2, 70)
         self.assertEqual(out2, "A " * 20 + "Worst-case time…")
+
+        currency = "A grant of $500 supports " + "experimental work " * 40
+        out3 = trim(currency, 600)
+        self.assertTrue(out3.startswith("A grant of $500 supports experimental work"))
+        self.assertGreater(len(out3), 500)
 
     def test_physics_problem_domains_map_to_arxiv_codes(self) -> None:
         for domain in (
@@ -103,6 +108,10 @@ class SourcesTextTests(unittest.TestCase):
         self.assertEqual(rec["summary"], "Summary Recovered question. Let $x^2$ be positive.")
         self.assertEqual(rec["problem"]["statement"], "First para.\n\n$$F_{jk}=\\tfrac12$$\n\nSecond para.")
         self.assertEqual(normalize_paragraphs("A **bold** line.\n\nSecond `code` line."), "A bold line.\n\nSecond code line.")
+        self.assertEqual(
+            normalize_summary("The identity is\n\n```math\nx^2 + y^2 = z^2\n```"),
+            "The identity is $$x^2 + y^2 = z^2$$",
+        )
 
 
 if __name__ == "__main__":

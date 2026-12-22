@@ -116,7 +116,7 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(passthrough.get("title"), str):
         passthrough["title"] = S.normalize_title(passthrough["title"])
     if isinstance(passthrough.get("summary"), str) and passthrough["summary"]:
-        passthrough["summary"] = S.trim(S.markdown_text(S.clean(passthrough["summary"])))
+        passthrough["summary"] = S.normalize_summary(passthrough["summary"])
     return _drop_empty(
         {
             # Backfills can arrive years after publication. Leave missing publication dates unknown.

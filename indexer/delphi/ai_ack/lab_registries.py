@@ -168,6 +168,8 @@ def _extract_aixiv_online(
     raw_models = [str(m) for m in (rec.get("ai_models") or [])]
     proc_notes: list[tuple[str, str]] = []
     slugs: list[str] = []
+    contribution_level = ""
+    statement = ""
     if allow_network:
         adata = CC.cached_json(
             f"https://aixiv.online/api/v1/papers/{urllib.parse.quote(key)}",
@@ -178,9 +180,11 @@ def _extract_aixiv_online(
         )
         if isinstance(adata, dict):
             proc = adata.get("ai_process") if isinstance(adata.get("ai_process"), dict) else {}
+            contribution_level = str(proc.get("contribution_level") or "").strip().lower()
+            statement = str(proc.get("statement") or "").strip()
             if proc.get("models"):
                 raw_models.extend(x.strip() for x in str(proc["models"]).split(",") if x.strip())
-            for k_note in ("summary", "description", "notes", "workflow", "harness"):
+            for k_note in ("statement", "summary", "description", "notes", "workflow", "harness"):
                 if proc.get(k_note):
                     proc_notes.append(("aiXiv AI process", str(proc[k_note])))
             repo_obj = adata.get("repository") if isinstance(adata.get("repository"), dict) else {}
@@ -248,13 +252,14 @@ def _extract_aixiv_online(
             url=url,
             extracted_at=today,
         )
-    if rec.get("origin") == "ai-generated":
+    if rec.get("origin") == "ai-generated" or contribution_level.startswith("ai-") or contribution_level in {"ai", "mixed"}:
+        from_proc = bool(contribution_level or statement)
         return _make_payload(
             disclosure="declared",
             providers=["other"],
-            source="venue",
-            section="aiXiv.online submission",
-            quote="Declared as AI-assisted or AI-authored on aiXiv.online.",
+            source="aixiv_process" if from_proc else "venue",
+            section="aiXiv.online AI process" if from_proc else "aiXiv.online submission",
+            quote=statement or f"Declared as {contribution_level or 'AI-assisted or AI-authored'} on aiXiv.online.",
             url=url,
             extracted_at=today,
         )

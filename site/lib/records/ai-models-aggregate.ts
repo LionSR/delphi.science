@@ -210,7 +210,7 @@ export function emptyModelAnalytics(): ModelAnalytics {
 		registries: [],
 		topModels: [],
 		topHarnesses: [],
-		usePeriods: { h1Label: 'Jan–Jun 2026', q4Label: 'Oct 2026 onward', h1Total: 0, q4Total: 0, withQuote: 0 },
+		usePeriods: { h1Label: 'Jan–Jun 2026', q4Label: 'Since Oct 2026', h1Total: 0, q4Total: 0, withQuote: 0 },
 		uses: [],
 		useMonthly: [],
 		availableSources: [],
@@ -455,7 +455,7 @@ export function aggregateBaseRows(
 		topHarnesses,
 		usePeriods: {
 			h1Label: 'Jan–Jun 2026',
-			q4Label: 'Oct 2026 onward',
+			q4Label: 'Since Oct 2026',
 			h1Total,
 			q4Total,
 			withQuote,

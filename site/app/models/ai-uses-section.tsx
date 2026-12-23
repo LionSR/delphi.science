@@ -1,4 +1,4 @@
-// "How AI is used" section on /models: H1 2026 vs Oct 2026 onward comparison bars + provider breakdown by task.
+// "How AI is used" section on /models: H1 2026 vs Since Oct 2026 comparison bars + provider breakdown by task.
 import { Define } from '#app/define.tsx';
 import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import { n as fmt, percent } from '../activity/format.ts';
@@ -39,11 +39,11 @@ export function AiUsesSection({
 					<p className="count">
 						{comparePeriods && reasoning && writing ? (
 							<>
-								Declarations citing calculation, derivation, or proof moved from <strong>{rH1}%</strong> ({usePeriods.h1Label}) to <strong>{rQ4}%</strong> ({usePeriods.q4Label}); writing and editing moved from {wH1}% to {wQ4}%.
+								<strong>{rQ4}%</strong> of declarations since October mention calculations, derivations or proofs. In {usePeriods.h1Label} it was <strong>{rH1}%</strong>. For writing and editing it is {wQ4}%, and was {wH1}%.
 							</>
 						) : (
 							<>
-								Share of {fmt(usePeriods.withQuote)} AI declarations with text mentioning each task.
+								Share of {fmt(usePeriods.withQuote)} AI declarations that mention each use.
 							</>
 						)}
 					</p>
@@ -107,20 +107,20 @@ export function AiUsesSection({
 
 			<p className={styles.note}>
 				{comparePeriods
-					? `Based on ${fmt(usePeriods.h1Total)} declarations in ${usePeriods.h1Label} and ${fmt(usePeriods.q4Total)} from ${usePeriods.q4Label} (${fmt(usePeriods.withQuote)} total with quote text). A single declaration can name several uses.`
-					: `Based on ${fmt(usePeriods.withQuote)} declarations with quote text. A single declaration can name several uses.`}
+					? `Counted from the text of ${fmt(usePeriods.h1Total)} declarations in ${usePeriods.h1Label} and ${fmt(usePeriods.q4Total)} since October, of ${fmt(usePeriods.withQuote)} in all. A declaration can mention several uses.`
+					: `Counted from the text of ${fmt(usePeriods.withQuote)} declarations. A declaration can mention several uses.`}
 			</p>
 
 			{useMonthly.length >= 2 && (
 				<>
-					<h3 className={styles.subhead}>Monthly share over time</h3>
+					<h3 className={styles.subhead}>Share by month</h3>
 					<AiUsesTrendChart uses={uses} useMonthly={useMonthly} />
 				</>
 			)}
 
 			{labs.length > 0 && (
 				<>
-					<h3 className={styles.subhead}>Providers by reported use</h3>
+					<h3 className={styles.subhead}>Providers by use</h3>
 					<ProviderBreakdown
 						labs={labs}
 						rows={uses.map((u) => ({

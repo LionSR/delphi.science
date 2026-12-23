@@ -2,7 +2,6 @@
 // shared across query filtering (`response:talk`), MCP/CLI paths (`responses/talks`), and record pages.
 import type { Db } from '#lib/db.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug, responseCollectionsFor } from './response-collections.ts';
-import { responseVoteTallies, type ResponseVoteTally } from './response-votes.ts';
 
 export const RESPONSE_TYPES = ['talk', 'workshop', 'blog', 'paper', 'forum', 'post'] as const;
 export type ResponseType = (typeof RESPONSE_TYPES)[number];
@@ -397,9 +396,60 @@ export type StreamEntry = {
 	likes?: number;
 	series?: string;
 	collections: string[];
-	votes: ResponseVoteTally;
+	qualityScore: number;
 	targets: StreamTarget[];
 };
+
+const PRESTIGE_DOMAIN_RE = /^https?:\/\/(?:[^/]+\.)?(?:nature\.com|science\.org|quantamagazine\.org|scientificamerican\.com|ams\.org|siam\.org|ias\.edu|online\.kitp\.ucsb\.edu|scgp\.stonybrook\.edu|simons\.berkeley\.edu|simonsfoundation\.org|mis\.mpg\.de|maths\.ox\.ac\.uk|royalsociety\.org|smf\.emath\.fr|ipam\.ucla\.edu|slmath\.org|icerm\.brown\.edu|fields\.utoronto\.ca|math\.nyu\.edu|ihes\.fr|math\.mit\.edu|terrytao\.wordpress\.com)(?:\/|$)/i;
+
+/** Objective quality & relevance score used to surface high-signal talks, workshops, press, and technical assessments first. */
+export function responseQualityScore(entry: {
+	type: ResponseType;
+	url: string;
+	stance: string;
+	quote: string;
+	duration?: number;
+	views?: number;
+	likes?: number;
+	series?: string;
+	collections: string[];
+	targets: { stance: string; origin: string }[];
+}): number {
+	let score = 0;
+	// 1. Format weight (substantive talks, workshops, papers, and scholarly articles over bare social posts)
+	const formatWeight: Record<ResponseType, number> = { talk: 2.0, workshop: 1.8, paper: 1.6, blog: 1.3, forum: 1.1, post: 0 };
+	score += formatWeight[entry.type] ?? 0;
+
+	// 2. Pedigree / institutional or named mathematician collection signal
+	if (entry.collections.length > 0) score += 2.8;
+	if (entry.series) score += 0.6;
+	if (PRESTIGE_DOMAIN_RE.test(entry.url)) score += 1.4;
+
+	// 3. Technical stance signal (concrete refutations, questions, simplifications, confirmations, extensions)
+	const stances = new Set([entry.stance, ...entry.targets.map((t) => t.stance)].filter(Boolean));
+	if (stances.has('refutes') || stances.has('questions') || stances.has('simplifies')) score += 2.4;
+	else if (stances.has('confirms') || stances.has('extends') || stances.has('solves')) score += 2.0;
+	else if (stances.has('reacts')) score += 0.4;
+
+	// 4. Depth signal for talks/videos (full seminars & live readings beat short clips)
+	if (entry.duration && entry.duration > 0) {
+		if (entry.duration >= 2700) score += 3.2;      // 45+ min full seminar / live reading
+		else if (entry.duration >= 1200) score += 2.4; // 20-45 min lecture / deep walkthrough
+		else if (entry.duration >= 600) score += 1.4;  // 10-20 min explainer
+		else if (entry.duration >= 240) score += 0.6;  // 4-10 min overview
+	}
+
+	// 5. Prominence / engagement signal (logarithmic so niche seminars stay competitive with viral videos)
+	if (entry.views && entry.views > 0) score += Math.min(3.0, Math.log10(1 + entry.views) * 0.6);
+	if (entry.likes && entry.likes > 0) score += Math.min(2.0, Math.log10(1 + entry.likes) * 0.55);
+
+	// 6. Excerpt & multi-paper relevance signal
+	if (entry.quote && entry.quote.trim().length >= 60) score += 0.8;
+	if (entry.targets.length > 1) score += Math.min(1.5, Math.log2(entry.targets.length) * 0.7);
+	if (entry.targets.some((t) => t.origin === 'ai-generated')) score += 0.4;
+
+	return Math.round(score * 100) / 100;
+}
 
 export type ResponseStreamPayload = {
 	counts: Record<ResponseType, number> & { total: number };
@@ -515,7 +565,7 @@ export async function responseStream(
 				...(row.likes ? { likes: row.likes } : {}),
 				...(row.series ? { series: row.series } : {}),
 				collections: [],
-				votes: { up: 0, down: 0, score: 0 },
+				qualityScore: 0,
 				targets: [target],
 			});
 		} else {
@@ -533,11 +583,10 @@ export async function responseStream(
 	const allEntries = [...grouped.values()].map((entry) => {
 		entry.targets.sort((a, b) => a.id.localeCompare(b.id));
 		const stances = new Set(entry.targets.map((t) => t.stance).filter(Boolean));
-		return {
-			...entry,
-			stance: stances.size === 1 ? [...stances][0] : '',
-			collections: responseCollectionsFor(entry),
-		};
+		const stanceVal = stances.size === 1 ? [...stances][0] : '';
+		const collections = responseCollectionsFor(entry);
+		const finalized = { ...entry, stance: stanceVal, collections };
+		return { ...finalized, qualityScore: responseQualityScore(finalized) };
 	});
 
 	const collectionCounts: Record<string, number> = Object.fromEntries(RESPONSE_COLLECTIONS.map((c) => [c.slug, 0]));
@@ -580,24 +629,20 @@ export async function responseStream(
 	}
 
 	const filtered = opts.type ? inStance.filter((e) => e.type === opts.type) : inStance;
-	const tallies = await responseVoteTallies(db, filtered.map((e) => e.urlKey));
-	for (const entry of filtered) {
-		entry.votes = tallies.get(entry.urlKey) ?? { up: 0, down: 0, score: 0 };
-	}
 
 	filtered.sort((a, b) => {
 		if (sort === 'top') {
-			const s = b.votes.score - a.votes.score;
-			if (s !== 0) return s;
-			const u = b.votes.up - a.votes.up;
-			if (u !== 0) return u;
-			const l = (b.likes ?? 0) - (a.likes ?? 0);
-			if (l !== 0) return l;
+			const q = b.qualityScore - a.qualityScore;
+			if (q !== 0) return q;
 			const v = (b.views ?? 0) - (a.views ?? 0);
 			if (v !== 0) return v;
+			const dur = (b.duration ?? 0) - (a.duration ?? 0);
+			if (dur !== 0) return dur;
 		} else if (sort === 'deep') {
 			const dur = (b.duration ?? 0) - (a.duration ?? 0);
 			if (dur !== 0) return dur;
+			const q = b.qualityScore - a.qualityScore;
+			if (q !== 0) return q;
 			const t = b.targets.length - a.targets.length;
 			if (t !== 0) return t;
 		} else if (sort === 'viewed') {
@@ -605,6 +650,8 @@ export async function responseStream(
 			if (v !== 0) return v;
 			const l = (b.likes ?? 0) - (a.likes ?? 0);
 			if (l !== 0) return l;
+			const q = b.qualityScore - a.qualityScore;
+			if (q !== 0) return q;
 		}
 		const d = b.date.localeCompare(a.date);
 		if (d !== 0) return d;

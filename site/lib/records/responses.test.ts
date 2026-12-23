@@ -10,13 +10,13 @@ import {
 	inferResponseType,
 	listResponses,
 	resolveResponseTypeQuery,
+	responseQualityScore,
 	responseStream,
 	youtubeEmbedUrl,
 	youtubeStartSeconds,
 	youtubeVideoId,
 	youtubeWatchUrl,
 } from './responses.ts';
-import { myResponseVotes, responseVoteTallies, voteResponse } from './response-votes.ts';
 import { getTool } from '#lib/api/mcp-tools.ts';
 import { migratedDb } from '#lib/testing.ts';
 
@@ -196,7 +196,7 @@ test('responseStream preserves URL path case and per-target stances on mixed ass
 	]);
 });
 
-test('response collections, quality sorting, voting, and collection MCP paths work end-to-end', async () => {
+test('response collections, objective quality ranking, and collection MCP paths work end-to-end', async () => {
 	assert.equal(canonicalResponseKey('https://youtu.be/f2EMyFdd5Qs?t=30'), 'yt:f2EMyFdd5Qs');
 	assert.equal(canonicalResponseKey('https://WWW.Example.org/Path/'), 'https://example.org/Path');
 	assert.equal(formatDuration(4414), '1:13:34');
@@ -241,26 +241,27 @@ test('response collections, quality sorting, voting, and collection MCP paths wo
 					views: 64000,
 					likes: 2800,
 				},
+				{
+					kind: 'x',
+					type: 'post',
+					url: 'https://x.com/someone/status/123',
+					author: 'Someone',
+					date: '2026-12-15',
+					stance: 'reacts',
+				},
 			],
 		},
 	]);
 
-	// Upvote, flip, and toggle off on a response.
-	const voter = { login: 'alice', agent: '' };
-	const up = await voteResponse(pg, 'https://www.youtube.com/watch?v=f2EMyFdd5Qs', voter, 1);
-	assert.deepEqual(up, { up: 1, down: 0, score: 1 });
-	const mine = await myResponseVotes(pg, 'alice', ['yt:f2EMyFdd5Qs', 'yt:uMrZxpr8gWE']);
-	assert.equal(mine.get('yt:f2EMyFdd5Qs'), 1);
-	assert.equal(mine.get('yt:uMrZxpr8gWE'), undefined);
-
-	// Sort by top rated puts voted talk first; sort by deep puts longest first; sort by viewed puts highest views first.
+	// Quality ranking puts deep institutional/mathematician talks ahead of bare X posts even when X is newer.
 	const byTop = await responseStream(pg, { sort: 'top' });
 	assert.equal(byTop.items[0].youtubeId, 'f2EMyFdd5Qs');
-	assert.equal(byTop.items[0].votes.up, 1);
+	assert.ok(byTop.items[0].qualityScore > byTop.items[2].qualityScore);
+	assert.equal(byTop.items[2].type, 'post');
 	assert.equal(byTop.collectionCounts.ias, 1);
 	assert.equal(byTop.collectionCounts['terence-tao'], 1);
 	assert.equal(byTop.stanceCounts.confirms, 1);
-	assert.equal(byTop.stanceCounts.reacts, 1);
+	assert.equal(byTop.stanceCounts.reacts, 2);
 
 	const byDeep = await responseStream(pg, { sort: 'deep' });
 	assert.equal(byDeep.items[0].youtubeId, 'f2EMyFdd5Qs');
@@ -272,10 +273,21 @@ test('response collections, quality sorting, voting, and collection MCP paths wo
 	assert.equal(taoOnly.total, 1);
 	assert.equal(taoOnly.items[0].youtubeId, 'uMrZxpr8gWE');
 
-	// Toggle off vote returns to 0.
-	const cleared = await voteResponse(pg, 'yt:f2EMyFdd5Qs', voter, 1);
-	assert.deepEqual(cleared, { up: 0, down: 0, score: 0 });
-	assert.equal((await responseVoteTallies(pg, ['yt:f2EMyFdd5Qs'])).size, 0);
+	assert.ok(responseQualityScore({
+		type: 'blog',
+		url: 'https://www.nature.com/articles/d41586-026-00001-x',
+		stance: 'reacts',
+		quote: 'A detailed Nature report examining the formal verification and reception of the proof.',
+		collections: [],
+		targets: [{ stance: 'reacts', origin: 'ai-generated' }],
+	}) > responseQualityScore({
+		type: 'post',
+		url: 'https://x.com/example/status/1',
+		stance: 'reacts',
+		quote: '',
+		collections: [],
+		targets: [{ stance: 'reacts', origin: 'ai-generated' }],
+	}));
 
 	// MCP/CLI collection paths.
 	const cols = await getTool(pg, { id: 'responses/collections' }, null, 'mcp') as unknown as { id: string; body: string };

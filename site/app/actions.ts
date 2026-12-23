@@ -1,7 +1,7 @@
 'use server';
 // Server actions behind the site's forms.
 import { isSection, type Section } from '#lib/posts/sections.ts';
-import { revalidatePath, revalidateTag } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from '#lib/db.ts';
@@ -20,7 +20,6 @@ import { QueryError } from '#lib/errors.ts';
 import { COOKIE, me, safeNext, signedIn } from '#lib/accounts/session.ts';
 import { recordPath } from '#lib/view.ts';
 import { myVotes, unvote, vote } from '#lib/records/votes.ts';
-import { voteResponse } from '#lib/records/response-votes.ts';
 import { proposeCitation } from '#lib/records/proposals.ts';
 import { createSession, revokeAgentKey, revokeKey } from '#lib/accounts/keys.ts';
 import { isReviewer, reviewLogin } from '#lib/accounts/review.ts';
@@ -108,20 +107,6 @@ export async function acceptOn(form: FormData) {
 	const topic = Number(form.get('topic')), back = `/forum/${topic}`;
 	const who = await signedIn(back);
 	await thenBack(back, async () => accept(await db(), topic, Number(form.get('post')), who, FORUM));
-}
-
-export async function voteOnResponse(form: FormData) {
-	const back = safeNext(form.get('back')) || '/responses';
-	const who = await signedIn(back);
-	const key = text(form, 'key').trim();
-	const rawVal = Number(form.get('value'));
-	const value: 1 | -1 | 0 = rawVal === 1 ? 1 : rawVal === -1 ? -1 : 0;
-	await thenBack(back, async () => {
-		await voteResponse(await db(), key, who, value);
-		revalidateTag('response-votes', 'max');
-		revalidatePath('/responses');
-		if (back.startsWith('/r/')) revalidatePath(back.split('#')[0].split('?')[0]);
-	});
 }
 
 // ---- Spaces (/ws). Plain forms: each acts and comes back, with no script needed. ----

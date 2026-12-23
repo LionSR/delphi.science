@@ -1,18 +1,14 @@
-// /responses: external responses (digestion talks, workshops, blog posts, follow-up papers,
-// forum threads, and X posts), grouped into curated collections with quality signals and voting.
+// /responses: external responses (digestion talks, workshops, blog posts, science press,
+// follow-up papers, forum threads, and X posts), grouped into curated collections and ranked by quality & relevance.
 import type { Metadata } from 'next';
 import type { IconName } from '#app/glyph.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { PageSide, SideList, type SideLink } from '#app/page-side.tsx';
-import { ResponseVote } from '#app/response-vote.tsx';
 import { Stance } from '#app/stance.tsx';
 import { YouTubeEmbed } from '#app/youtube-embed.tsx';
-import { me } from '#lib/accounts/session.ts';
-import { db } from '#lib/db.ts';
 import { Pager, pageParam } from '#lib/pager.ts';
 import { publicResponseStream } from '#lib/records/public.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
-import { myResponseVotes, responseVoteTallies } from '#lib/records/response-votes.ts';
 import {
 	formatCompactCount,
 	RESPONSE_SORTS,
@@ -50,8 +46,8 @@ const STANCE_FILTERS: readonly { id: string; label: string; icon: IconName }[] =
 ];
 
 const SORT_OPTIONS: readonly { id: ResponseSort; label: string; icon: IconName }[] = [
+	{ id: 'top', label: 'Top', icon: 'star' },
 	{ id: 'newest', label: 'Newest', icon: 'feed' },
-	{ id: 'top', label: 'Top rated', icon: 'star' },
 	{ id: 'deep', label: 'Deep dives', icon: 'book' },
 	{ id: 'viewed', label: 'Most viewed', icon: 'chart' },
 ];
@@ -59,12 +55,12 @@ const SORT_OPTIONS: readonly { id: ResponseSort; label: string; icon: IconName }
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
 	const { type, stance, collection, sort, scope, page } = await searchParams;
 	const col = responseCollectionBySlug(collection);
-	const filtered = Boolean(type || stance || collection || (sort && sort !== 'newest') || scope || pageParam(page) > 1);
+	const filtered = Boolean(type || stance || collection || (sort && sort !== 'top') || scope || pageParam(page) > 1);
 	return pageMetadata({
 		title: col ? `${col.shortTitle} — Responses` : 'Responses',
 		description: col
 			? col.description
-			: `Talks, workshops, blog posts, follow-up papers, and discussions linked to indexed research on ${NAME}.`,
+			: `Talks, workshops, blog posts, science press, and follow-up papers on indexed research at ${NAME}.`,
 		path: '/responses',
 		alternates: {
 			'application/json': '/api/v1/get/responses',
@@ -79,22 +75,19 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 	const stance = STANCE_FILTERS.some((s) => s.id === raw.stance) ? (raw.stance ?? '') : '';
 	const activeCollection = responseCollectionBySlug(raw.collection);
 	const collection = activeCollection?.slug ?? '';
-	const sort: ResponseSort = raw.sort && (RESPONSE_SORTS as readonly string[]).includes(raw.sort) ? (raw.sort as ResponseSort) : 'newest';
+	const sort: ResponseSort = raw.sort && (RESPONSE_SORTS as readonly string[]).includes(raw.sort) ? (raw.sort as ResponseSort) : 'top';
 	const aiOnly = raw.scope === 'ai';
 	const page = pageParam(raw.page);
 
-	const [data, user] = await Promise.all([
-		publicResponseStream({ type, stance: stance || undefined, collection: collection || undefined, sort, aiOnly, page, limit: 30 }),
-		me(),
-	]);
-	const keys = data.items.map((i) => i.urlKey);
-	const [liveVotes, mine] = keys.length
-		? await Promise.all([
-			responseVoteTallies(await db(), keys),
-			user ? myResponseVotes(await db(), user.login, keys) : Promise.resolve(new Map<string, 1 | -1>()),
-		])
-		: [new Map(), new Map<string, 1 | -1>()];
-
+	const data = await publicResponseStream({
+		type,
+		stance: stance || undefined,
+		collection: collection || undefined,
+		sort,
+		aiOnly,
+		page,
+		limit: 30,
+	});
 	const activeType = responseTypeInfo(type);
 
 	const hrefFor = (next: { type?: ResponseType | ''; stance?: string; collection?: string; sort?: ResponseSort; scope?: string; page?: number }) => {
@@ -107,20 +100,18 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 		if (t) p.set('type', t);
 		if (s) p.set('stance', s);
 		if (c) p.set('collection', c);
-		if (so && so !== 'newest') p.set('sort', so);
+		if (so && so !== 'top') p.set('sort', so);
 		if (sc) p.set('scope', sc);
 		if (next.page && next.page > 1) p.set('page', String(next.page));
 		const qs = p.toString();
 		return `/responses${qs ? `?${qs}` : ''}`;
 	};
 
-	const currentUrl = hrefFor({ page });
-
 	const pagerParams: Record<string, string> = {};
 	if (type) pagerParams.type = type;
 	if (stance) pagerParams.stance = stance;
 	if (collection) pagerParams.collection = collection;
-	if (sort !== 'newest') pagerParams.sort = sort;
+	if (sort !== 'top') pagerParams.sort = sort;
 	if (aiOnly) pagerParams.scope = 'ai';
 
 	const visibleCollections = RESPONSE_COLLECTIONS.filter(
@@ -138,7 +129,7 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 		})),
 	];
 
-	const hasFilters = Boolean(type || stance || collection || aiOnly || sort !== 'newest');
+	const hasFilters = Boolean(type || stance || collection || aiOnly || sort !== 'top');
 
 	return (
 		<article className="page-grid responses-page">
@@ -150,7 +141,7 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 						? activeCollection.shortTitle
 						: activeType
 							? `${activeType.label}s`
-							: 'Talks, workshops, blog posts, and follow-up papers on indexed research'}
+							: 'Talks, workshops, blog posts, science press, and follow-up papers'}
 					{' '}· {data.total.toLocaleString('en')} {data.total === 1 ? 'response' : 'responses'}
 					{aiOnly ? ' on AI-generated papers' : ''}
 					{stance ? ` (${STANCE_FILTERS.find((s) => s.id === stance)?.label.toLowerCase()})` : ''}
@@ -243,22 +234,14 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 							const likesText = formatCompactCount(item.likes);
 							return (
 								<li key={item.urlKey} className="response-card">
-									<div className="response-card-top">
-										<div className="response-card-head">
-											{typeLabel ? <span className="pill">{typeLabel}</span> : null}
-											<Stance stance={item.stance} />
-											{item.author ? <span className="response-card-author">{item.author}</span> : null}
-											{item.site && item.site !== 'YouTube' ? <span className="response-card-site">{item.site}</span> : null}
-											{item.date ? <time className="response-card-date" dateTime={item.date}>{date(item.date)}</time> : null}
-											{viewsText ? <span className="response-card-signal">{viewsText} views</span> : null}
-											{likesText ? <span className="response-card-signal">{likesText} likes</span> : null}
-										</div>
-										<ResponseVote
-											urlKey={item.urlKey}
-											tally={liveVotes.get(item.urlKey) ?? item.votes}
-											mine={mine.get(item.urlKey)}
-											back={currentUrl}
-										/>
+									<div className="response-card-head">
+										{typeLabel ? <span className="pill">{typeLabel}</span> : null}
+										<Stance stance={item.stance} />
+										{item.author ? <span className="response-card-author">{item.author}</span> : null}
+										{item.site && item.site !== 'YouTube' ? <span className="response-card-site">{item.site}</span> : null}
+										{item.date ? <time className="response-card-date" dateTime={item.date}>{date(item.date)}</time> : null}
+										{viewsText ? <span className="response-card-signal">{viewsText} views</span> : null}
+										{likesText ? <span className="response-card-signal">{likesText} likes</span> : null}
 									</div>
 
 									{item.youtubeId ? (

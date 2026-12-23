@@ -218,6 +218,15 @@ export const RESPONSE_COLLECTIONS: readonly ResponseCollection[] = [
 		url: 'https://www.youtube.com/@numberphile',
 		match: (e) => low(e.series).includes('numberphile') || low(e.site).includes('numberphile'),
 	},
+	{
+		slug: 'science-press',
+		title: 'Science Press — Nature, Science & Quanta',
+		shortTitle: 'Nature / Quanta / Press',
+		kind: 'series',
+		icon: 'book',
+		description: 'Reporting and analysis from Nature, Science, Quanta Magazine, Scientific American, MIT Technology Review, and society publications.',
+		match: (e) => /nature\.com|science\.org|quantamagazine\.org|scientificamerican\.com|technologyreview\.com|newscientist\.com|ams\.org|siam\.org|physics\.aps\.org|cerncourier\.com/i.test(e.url) || /\b(nature|quanta|science magazine|scientific american|mit technology review)\b/i.test(e.site),
+	},
 ];
 
 const BY_SLUG = new Map<string, ResponseCollection>(RESPONSE_COLLECTIONS.map((c) => [c.slug, c]));

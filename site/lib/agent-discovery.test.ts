@@ -4,7 +4,7 @@ import { AI_DISCOVERY, apiCatalog, apiSearchPath, DISCOVERY_QUERIES, feedPath, j
 import { mcpServerCard } from './api/mcp-card.ts';
 import { VERBS } from './api/openapi.ts';
 import { aiPapersMarkdown, missionsMarkdown } from './records/discovery.ts';
-import { problemsHub, problemsJsonLd, problemsMarkdown } from './records/problems.ts';
+import { problemSectionHref, problemsHub, problemsJsonLd, problemsMarkdown, selectProblemSection } from './records/problems.ts';
 import { search } from './records/query.ts';
 import { load } from './records/load.ts';
 import { migratedDb } from './testing.ts';
@@ -137,6 +137,11 @@ test('problemsHub aggregates problem catalogs and renders JSON-LD and Markdown',
 		});
 		assert.equal(data.catalogs.length, 3);
 		assert.deepEqual(data.collections.map((c) => c.slug), ['kourovka', 'millennium']);
+		assert.equal(problemSectionHref('open'), '/problems');
+		assert.equal(problemSectionHref('physics'), '/problems?tab=physics');
+		assert.equal(selectProblemSection(data.sections).id, 'open');
+		assert.equal(selectProblemSection(data.sections, 'physics').id, 'physics');
+		assert.equal(selectProblemSection(data.sections, 'unknown').id, 'open');
 		const md = problemsMarkdown(data);
 		assert.match(md, /Total problems: 3 \| Open: 2 \| Partially solved: 1 \| Solved: 0 \| Lean-formalized: 1/);
 		assert.match(md, /Millennium Prize Problems/);

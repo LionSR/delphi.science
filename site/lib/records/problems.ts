@@ -110,6 +110,16 @@ export type ProblemsHubData = {
 	sections: ProblemSection[];
 };
 
+export function problemSectionHref(id: string): string {
+	return !id || id === 'open' ? '/problems' : `/problems?tab=${encodeURIComponent(id)}`;
+}
+
+export function selectProblemSection(sections: readonly ProblemSection[], tab?: string): ProblemSection {
+	const key = (tab ?? '').trim().toLowerCase();
+	const matched = key ? sections.find((s) => s.id === key) : undefined;
+	return matched ?? sections.find((s) => s.total > 0) ?? sections[0];
+}
+
 // Share a snapshot across catalog, subject, collection counts, and the browse sections.
 // Keep statements and abstracts out of the scan, then load the selected IDs.
 export async function problemsHub(db: Db, limit = 10): Promise<ProblemsHubData> {

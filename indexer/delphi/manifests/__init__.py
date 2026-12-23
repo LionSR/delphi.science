@@ -1,4 +1,4 @@
-"""Offline parsers for repository manifests and citation metadata backing `indexer/repo_parsers.py`.
+"""Offline parsers for repository manifests and citation metadata.
 
 - `yaml_util`     — shared fast PyYAML `CSafeLoader` / `SafeLoader` wrapper with safe fallbacks
 - `lake`          — Lean 4 `lakefile.toml`, `lakefile.lean`, and `lake-manifest.json` parsers

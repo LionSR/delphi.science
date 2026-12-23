@@ -1,6 +1,7 @@
 // Pure, client-safe AI provider & llm-zoo model version catalog, alias resolution, and record normalization.
 // Safe to import in 'use client' components: zero database or server-only dependencies.
 import taxonomy from './ai-models.json' with { type: 'json' };
+import type { AiUseId } from './ai-uses.ts';
 
 export type AiProviderInfo = {
 	readonly id: string;
@@ -41,12 +42,15 @@ export type AiAcknowledgement = {
 	source: string;
 	url?: string;
 	extracted_at?: string;
+	uses?: AiUseId[];
+	uses_by?: string;
+	models_by?: string;
+	source_hash?: string;
 };
 
-export const AI_PROVIDERS: readonly AiProviderInfo[] = taxonomy.providers;
+const AI_PROVIDERS: readonly AiProviderInfo[] = taxonomy.providers;
 export const AI_FAMILIES: readonly AiFamilyInfo[] = taxonomy.families;
 export const AI_MODELS: readonly AiModelInfo[] = taxonomy.models as unknown as AiModelInfo[];
-export const AI_PROVIDER_IDS: readonly string[] = AI_PROVIDERS.map((p) => p.id);
 
 const PROVIDER_BY_ID = new Map<string, AiProviderInfo>(AI_PROVIDERS.map((p) => [p.id, p]));
 const PROVIDER_ORDER = new Map<string, number>(AI_PROVIDERS.map((p, idx) => [p.id, idx]));
@@ -185,7 +189,7 @@ export function sortProviders(ids: Iterable<string>): string[] {
 }
 
 /** Normalizes a raw model string (with optional effort notes/parentheticals) into its canonical llm-zoo AiModelInfo. */
-export function matchCatalogModel(raw: string): AiModelInfo | null {
+function matchCatalogModel(raw: string): AiModelInfo | null {
 	const s = raw.trim();
 	if (!s || NON_AI_TOOL_RE.test(s)) return null;
 
@@ -293,7 +297,7 @@ export function recordAiDisclosure(record: Record<string, unknown>): AiDisclosur
 	return '';
 }
 
-/** True when a record should display AI model logos or an explicit "No AI declared" chip beside its author row. */
+/** True when a record should display AI model logos or an explicit "States no AI use" chip beside its author row. */
 export function hasAuthorRowAiBadge(record: Record<string, unknown>): boolean {
 	const state = recordAiDisclosure(record);
 	return state === 'declared' || state === 'explicit_none';

@@ -1,0 +1,35 @@
+# Drains durable metadata tasks in bounded batches. New arXiv entries enqueue themselves in Postgres.
+name: Metadata tasks
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Maximum tasks to process
+        required: false
+        default: '5000'
+        type: string
+
+concurrency:
+  group: metadata-tasks
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Process queued metadata
+        run: python3 indexer/tasks.py work --limit "${{ inputs.limit || '5000' }}"
+      - name: Report queue state
+        run: python3 indexer/tasks.py stats

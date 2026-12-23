@@ -4,7 +4,7 @@ import { AI_DISCOVERY, apiCatalog, apiSearchPath, DISCOVERY_QUERIES, feedPath, j
 import { mcpServerCard } from './api/mcp-card.ts';
 import { VERBS } from './api/openapi.ts';
 import { aiPapersMarkdown, missionsMarkdown } from './records/discovery.ts';
-import { problemsHub, problemsJsonLd, problemsMarkdown } from './records/problems.ts';
+import { problemSectionHref, problemsHub, problemsJsonLd, problemsMarkdown, selectProblemSection } from './records/problems.ts';
 import { search } from './records/query.ts';
 import { load } from './records/load.ts';
 import { migratedDb } from './testing.ts';
@@ -76,7 +76,7 @@ test('plain-text collection and mission mirrors include rich metadata for agents
 
 	const missionsMd = missionsMarkdown({
 		missions: [{
-			id: 'github/org__repo', source: 'github', title: 'Spectral Gap Mission', authors: ['Org'],
+			id: 'github/org__repo', slug: 'repo', source: 'github', title: 'Spectral Gap Mission', authors: ['Org'],
 			url: 'https://github.com/org/repo', repo: 'https://github.com/org/repo', published: '2026-12-01', citations: 3,
 			mission: { kind: 'certification', title: 'Spectral Gap Mission', summary: 'Certify finite-volume gaps.', tasks: [{ id: 'task-1', title: 'Model A', paper: 'arxiv/2501.00001' }] },
 			reproductions: { total: 1, reproduced: 0, partial: 0, discrepancy: 1, failed: 0, verified: 1 },
@@ -102,7 +102,7 @@ test('plain-text collection and mission mirrors include rich metadata for agents
 		counts: { missions: 1, open_tasks: 1, reproductions: 2, discrepancies: 2, formal: 1, experimental: 0, disproved: 1 },
 	});
 	assert.match(missionsMd, /### Spectral Gap Mission \(github\/org__repo\)/);
-	assert.match(missionsMd, /`task-1`: Model A \[target: arxiv\/2501\.00001\] \(claimed\/discussed in forum\/9\)/);
+	assert.match(missionsMd, /`task-1` \(open problem\): Model A \[target: arxiv\/2501\.00001\] \(discussed in forum\/9\)/);
 	assert.match(missionsMd, /discrepancy \(verified\)/);
 	assert.match(missionsMd, /Sign flip in Eq\. 4/);
 	assert.match(missionsMd, /disproved \(Lean-checked\) via Prove2me/);
@@ -117,23 +117,43 @@ test('problemsHub aggregates problem catalogs and renders JSON-LD and Markdown',
 			{
 				id: 'iqoqi-oqp/demo-open', source: 'iqoqi-oqp', title: 'Open Quantum Problem',
 				url: 'https://oqp.iqoqi.oeaw.ac.at/demo-open', division: 'physics', subject: 'quant-ph',
-				problem: { status: 'open', statement: 'Does the bound hold for all bipartite states?' },
+				problem: { status: 'open', collection: 'iqoqi-oqp', statement: 'Does the bound hold for all bipartite states?' },
 			},
 			{
 				id: 'formal-conjectures/Demo', source: 'formal-conjectures', title: 'Formalized Open Conjecture',
 				url: 'https://github.com/google-deepmind/formal-conjectures', division: 'math', subject: 'math.NT',
-				formalized: true, problem: { status: 'open', statement: 'Every even n > 2...' },
+				formalized: true, problem: { status: 'open', collection: 'millennium', prize: '$1,000,000', statement: 'Every even n > 2...' },
+			},
+			{
+				id: 'unsolvedmath/P-1', source: 'unsolvedmath', title: 'Partially Resolved Conjecture',
+				url: 'https://huggingface.co/datasets/ulamai/UnsolvedMath?problem=P-1', division: 'cs', subject: 'cs.CC',
+				problem: { status: 'partial', collection: 'kourovka', verification: 'checker', claimed_solved: true, statement: 'Known for k <= 3.' },
 			},
 		]);
 		const data = await problemsHub(db, 10);
-		assert.deepEqual(data.counts, { total: 2, open: 2, solved: 0, formalized: 1 });
-		assert.equal(data.catalogs.length, 2);
+		assert.deepEqual(data.counts, {
+			total: 3, open: 2, partial: 1, solved: 0, formalized: 1,
+			checker: 1, claimed_solved: 1, disputed: 0, prize: 1, cited: 0, discussed: 0,
+		});
+		assert.equal(data.catalogs.length, 3);
+		assert.deepEqual(data.collections.map((c) => c.slug), ['kourovka', 'millennium']);
+		assert.equal(problemSectionHref('open'), '/problems');
+		assert.equal(problemSectionHref('physics'), '/problems?tab=physics');
+		assert.equal(selectProblemSection(data.sections).id, 'open');
+		assert.equal(selectProblemSection(data.sections, 'physics').id, 'physics');
+		assert.equal(selectProblemSection(data.sections, 'unknown').id, 'open');
 		const md = problemsMarkdown(data);
-		assert.match(md, /Total problems: 2 \| Open: 2 \| Solved: 0 \| Lean-formalized: 1/);
+		assert.match(md, /Total problems: 3 \| Open: 2 \| Partially solved: 1 \| Solved: 0 \| Lean-formalized: 1/);
+		assert.match(md, /Millennium Prize Problems/);
 		assert.match(md, /Does the bound hold for all bipartite states\?/);
 		const ld = problemsJsonLd(data);
 		assert.equal(ld['@type'], 'CollectionPage');
-		assert.equal((ld.mainEntity as { numberOfItems: number }).numberOfItems, 2);
+		assert.equal((ld.mainEntity as { numberOfItems: number }).numberOfItems, 3);
+		assert.equal((await search(db, 'is:problem is:partial')).total, 1);
+		assert.equal((await search(db, 'is:problem collection:millennium')).total, 1);
+		assert.equal((await search(db, 'is:problem is:prize')).total, 1);
+		assert.equal((await search(db, 'is:problem is:checker')).total, 1);
+		assert.equal((await search(db, 'is:problem is:claimed-solved')).total, 1);
 		const page = await problemsHub(db, 1);
 		for (const section of page.sections) {
 			const result = await search(db, section.query, { sort: section.sort, limit: 1 });
@@ -143,10 +163,13 @@ test('problemsHub aggregates problem catalogs and renders JSON-LD and Markdown',
 			`UPDATE open_index.records SET record = jsonb_set(record, '{problem,status}', '"solved"') WHERE id = 'formal-conjectures/Demo'`,
 		);
 		await db.query("UPDATE open_index.records SET record = record - 'problem' WHERE id = 'iqoqi-oqp/demo-open'");
-		assert.deepEqual((await problemsHub(db)).counts, { total: 1, open: 0, solved: 1, formalized: 1 });
+		assert.deepEqual((await problemsHub(db)).counts, {
+			total: 2, open: 0, partial: 1, solved: 1, formalized: 1,
+			checker: 1, claimed_solved: 1, disputed: 0, prize: 1, cited: 0, discussed: 0,
+		});
 		assert.equal((await search(db, 'is:open OR source:iqoqi-oqp')).total, 1);
 		assert.equal((await search(db, 'NOT is:problem')).total, 1);
-		await db.query("DELETE FROM open_index.records WHERE id = 'formal-conjectures/Demo'");
+		await db.query("DELETE FROM open_index.records WHERE id IN ('formal-conjectures/Demo', 'unsolvedmath/P-1')");
 		assert.equal((await search(db, 'is:problem')).total, 0);
 	} finally {
 		await db.close();

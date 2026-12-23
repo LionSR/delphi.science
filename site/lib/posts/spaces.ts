@@ -27,7 +27,7 @@ import { canRead, FORUM, READABLE, type Reader } from './visibility.ts';
 export const MODERATE_PRIVATE_SPACES = false;
 /** The visibilities a new space may have. Only private for now: the forum stays the only public space. Add 'public'
  * to let people open public spaces (the schema and the visibility rule already carry it). */
-export const CREATABLE: readonly Visibility[] = ['private'];
+const CREATABLE: readonly Visibility[] = ['private'];
 /** How many people a space may invite as it opens. More are invited from the space, one at a time. */
 export const MAX_INVITED_AT_OPENING = 10;
 /** The longest line of text an invitation may carry; 0 turns invitation notes off. */
@@ -43,7 +43,7 @@ export const MAX_INVITE_NOTE = 200;
 export const privateOverMcp = (env: Record<string, string | undefined> = process.env) => env.ORI_MCP_PRIVATE === 'true';
 
 /** A person's posts in private spaces in a day, their agents' included: generous, a guard against a broken loop only. */
-export const PRIVATE_POSTS_PER_DAY = 2000;
+const PRIVATE_POSTS_PER_DAY = 2000;
 
 export type Visibility = 'public' | 'private';
 

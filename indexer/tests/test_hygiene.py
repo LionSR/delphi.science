@@ -10,16 +10,18 @@ INDEXER = Path(__file__).resolve().parents[1]
 if str(INDEXER) not in sys.path:
     sys.path.insert(0, str(INDEXER))
 
-import citation_common as CC
 import hygiene as H
 from delphi.hygiene import author_aliases as HAA
 from delphi.hygiene import authors as HAU
 from delphi.hygiene import citations as HCIT
+from delphi.hygiene import records as HREC
+import delphi.hygiene.author_aliases as author_aliases  # noqa: E402
+import delphi.db.citations as citation_db  # noqa: E402
 
 
 class HygieneTests(unittest.TestCase):
     def test_normalize_citation_row_fixes_openalex_url(self) -> None:
-        row = CC._normalize_citation_row({
+        row = citation_db._normalize_citation_row({
             "citing_key": "https://openalex.org/W7245704047",
             "cited_id": "github/alpha-squared-labs__Lean-Goldbach",
         })
@@ -90,7 +92,7 @@ class HygieneTests(unittest.TestCase):
             ("j", "cirac"): {"i"},
             ("dean", "menezes"): {"m"},
         }
-        edges = H.build_author_aliases(
+        edges = author_aliases.build_author_aliases(
             authors,
             surname_freq=surname_freq,
             all_first_last_middles=all_fl_middles,
@@ -114,24 +116,6 @@ class HygieneTests(unittest.TestCase):
         for neg_id in range(21, 37):
             self.assertNotIn(neg_id, mapping, f"Author #{neg_id} must NOT be aliased")
             self.assertNotIn(neg_id, mapping.values(), f"Author #{neg_id} must NOT be a merge target")
-
-    def test_facade_reexports_submodule_symbols(self) -> None:
-        self.assertIs(H.AuthorAliasEdge, HAA.AuthorAliasEdge)
-        self.assertIs(H.build_author_aliases, HAA.build_author_aliases)
-        self.assertIs(H._index_author_profiles, HAA._index_author_profiles)
-        self.assertIs(H._collect_author_alias_candidates, HAA._collect_author_alias_candidates)
-        self.assertIs(H._merge_alias_components, HAA._merge_alias_components)
-        self.assertIs(H._select_canonical_winners, HAA._select_canonical_winners)
-        self.assertIs(H._follow_merged_into, HCIT._follow_merged_into)
-        self.assertIs(H._rewrite_citation_citing_key, HCIT._rewrite_citation_citing_key)
-        self.assertIs(H.sync_citation_hygiene, HCIT.sync_citation_hygiene)
-        self.assertIs(H.sync_citation_counts, HCIT.sync_citation_counts)
-        self.assertIs(H.AI_CITATIONS_SOURCES, HAU.AI_CITATIONS_SOURCES)
-        self.assertIs(H._resync_dirty_record_authors, HAU._resync_dirty_record_authors)
-        self.assertIs(H.fetch_author_alias_inputs, HAU.fetch_author_alias_inputs)
-        self.assertIs(H.apply_author_aliases, HAU.apply_author_aliases)
-        self.assertIs(H.prune_orphan_authors, HAU.prune_orphan_authors)
-        self.assertIs(H.sync_author_hygiene, HAU.sync_author_hygiene)
 
     def test_decomposed_author_alias_helpers(self) -> None:
         # _middles_compatible
@@ -236,6 +220,24 @@ class HygieneTests(unittest.TestCase):
 
         with self.assertRaises(SystemExit):
             H.main(["--dry-run", "--phase", "bogus"])
+
+    def test_record_hygiene_cleans_payload_and_backfills_problem_subject(self) -> None:
+        dirty = {
+            "id": "physics-commons/PC-090523",
+            "title": "**Winding number forces universal synchronisation**",
+            "summary": "## Summary **Primary question.** Prove $`x^2 > 0`$.",
+            "domain": "Quantum information",
+            "problem": {"statement": "**Primary question.**\n\n```math\nF_{jk}=\\tfrac12\n```"},
+        }
+        cleaned = HREC._clean_record_payload("physics-commons", "", "Quantum information", dirty)
+        self.assertIsNotNone(cleaned)
+        new_rec, new_title, new_subject, new_div = cleaned  # type: ignore[misc]
+        self.assertEqual(new_title, "Winding number forces universal synchronisation")
+        self.assertEqual(new_rec["summary"], "Summary Primary question. Prove $x^2 > 0$.")
+        self.assertEqual(new_rec["problem"]["statement"], "Primary question.\n\n$$F_{jk}=\\tfrac12$$")
+        self.assertEqual(new_subject, "quant-ph")
+        self.assertEqual(new_div, "physics")
+        self.assertIsNone(HREC._clean_record_payload("physics-commons", new_subject, "Quantum information", new_rec))
 
 
 if __name__ == "__main__":

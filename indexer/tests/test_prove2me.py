@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for indexer/prove2me.py (Prove2me Lean 4 verification and discrepancy adapter)."""
+"""Unit tests for indexer/delphi/prove2me (Prove2me Lean 4 verification and discrepancy adapter)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,16 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import prove2me as P  # noqa: E402
+import delphi.citations.external.backfill as backfill
+import delphi.citations.resolver as resolver_mod
+import delphi.db.store as store
+import delphi.prove2me.client as client_mod
+import delphi.prove2me.matching as matching_mod
+import delphi.prove2me.parse as parse_mod
+import delphi.prove2me.persist as persist_mod
+import delphi.prove2me.reports as reports_mod
+import delphi.prove2me.urls as urls_mod
+import delphi.db.citations as citation_db
 
 
 class _FakeResponse:
@@ -61,7 +70,7 @@ class TestProve2me(unittest.TestCase):
         envs = {
             "0df444a360eaa60ab8c11dca51a86af692955474": {"toolchain": "leanprover/lean4:v4.33.1"},
         }
-        reports = P.mission_to_reproduction_reports(mission, resources, milestones, environments=envs)
+        reports = reports_mod.mission_to_reproduction_reports(mission, resources, milestones, environments=envs)
         self.assertEqual(len(reports), 1)
         rep = reports[0]
         self.assertEqual(rep["target_id"], "arxiv/1907.00847")
@@ -100,7 +109,7 @@ class TestProve2me(unittest.TestCase):
                 }
             ]
         }
-        reports = P.mission_to_reproduction_reports(mission, [], milestones, milestone_histories=histories)
+        reports = reports_mod.mission_to_reproduction_reports(mission, [], milestones, milestone_histories=histories)
         self.assertEqual(len(reports), 1)
         rep = reports[0]
         self.assertEqual(rep["target_id"], "hexagon/2612.03822")
@@ -130,7 +139,7 @@ class TestProve2me(unittest.TestCase):
             "goals": [{"theorem_id": "t1", "status": "Proved"}],
         }
         self.assertEqual(
-            P.mission_to_reproduction_reports(private, [{"type": "paper", "url": "https://arxiv.org/abs/2501.00001"}], []),
+            reports_mod.mission_to_reproduction_reports(private, [{"type": "paper", "url": "https://arxiv.org/abs/2501.00001"}], []),
             [],
         )
 
@@ -144,7 +153,7 @@ class TestProve2me(unittest.TestCase):
                 {"theorem_id": "t2", "status": "Open"},
             ],
         }
-        reports = P.mission_to_reproduction_reports(
+        reports = reports_mod.mission_to_reproduction_reports(
             partial,
             [{"type": "paper", "url": "https://arxiv.org/abs/2501.00001"}],
             [{"id": "ms-1", "title": "Step 1", "completed": True}, {"id": "ms-2", "title": "Step 2", "completed": False}],
@@ -158,8 +167,8 @@ class TestProve2me(unittest.TestCase):
         self.assertIn("1/2 milestones completed", reports[0]["coverage"])
 
     def test_mission_url_parsing_fallback_target_and_theorem_mathlib_enrichment(self) -> None:
-        self.assertEqual(P.mission_id_from_url("https://prove2.me/missions/abc-123/?tab=goals"), "abc-123")
-        self.assertEqual(P.mission_id_from_url("https://prove2.me/theorems/thm-1"), "")
+        self.assertEqual(urls_mod.mission_id_from_url("https://prove2.me/missions/abc-123/?tab=goals"), "abc-123")
+        self.assertEqual(urls_mod.mission_id_from_url("https://prove2.me/theorems/thm-1"), "")
 
         mission = {
             "id": "abc-123",
@@ -175,7 +184,7 @@ class TestProve2me(unittest.TestCase):
             looked_up.append(tid)
             return {"id": tid, "mathlib_rev": "deadbeef1234567"}
 
-        reports = P.mission_to_reproduction_reports(
+        reports = reports_mod.mission_to_reproduction_reports(
             mission,
             [],
             [],
@@ -211,14 +220,14 @@ class TestProve2me(unittest.TestCase):
                 return _FakeResponse({"milestones": [{"id": "ms100"}, {"id": "ms101"}]})
             return _FakeResponse({})
 
-        client = P.Prove2meClient("pk_test", sleep_fn=sleeps.append, urlopen_fn=fake_urlopen)
+        client = client_mod.Prove2meClient("pk_test", sleep_fn=sleeps.append, urlopen_fn=fake_urlopen)
         resources = client.mission_resources("m-big")
         milestones = client.mission_milestones("m-big")
         self.assertEqual(len(resources), 101)
         self.assertEqual(len(milestones), 102)
         self.assertEqual(sleeps, [1.0])
 
-        stale = P.stale_prove2me_keys(
+        stale = urls_mod.stale_prove2me_keys(
             [
                 ("arxiv/1907.00847", "https://prove2.me/missions/m-1"),
                 ("arxiv/2001.00001", "https://prove2.me/missions/m-old"),
@@ -228,8 +237,7 @@ class TestProve2me(unittest.TestCase):
         self.assertEqual(stale, [("arxiv/2001.00001", "https://prove2.me/missions/m-old")])
 
     def test_shared_reproduction_and_store_persistence_helpers(self) -> None:
-        import citation_common as CC
-        import store
+        import delphi.db.store as store
 
         class _FakeCur:
             def __init__(self) -> None:
@@ -240,7 +248,7 @@ class TestProve2me(unittest.TestCase):
                 self.calls.append((sql, params))
 
         cur = _FakeCur()
-        n = CC.upsert_reproductions(
+        n = citation_db.upsert_reproductions(
             [{
                 "target_id": "arxiv/1907.00847",
                 "artifact_url": "https://prove2.me/missions/m-1",
@@ -255,7 +263,7 @@ class TestProve2me(unittest.TestCase):
         self.assertEqual(len(cur.calls), 1)
         self.assertIn("INSERT INTO open_index.reproductions", cur.calls[0][0])
 
-        pruned = CC.prune_manifest_reproductions(
+        pruned = citation_db.prune_manifest_reproductions(
             platform="prove2me",
             keep_keys=[("arxiv/1907.00847", "https://prove2.me/missions/m-1")],
             cursor=cur,
@@ -264,7 +272,7 @@ class TestProve2me(unittest.TestCase):
         self.assertIn("metrics->>'platform' = %s", cur.calls[1][0])
 
         with self.assertRaises(ValueError):
-            CC.prune_manifest_reproductions(keep_keys=[], cursor=cur)
+            citation_db.prune_manifest_reproductions(keep_keys=[], cursor=cur)
 
         self.assertTrue(store.patch_record_json(cur, "github/LionSR__gaussianx", {"mission": {"kind": "reproduction"}}))
         self.assertTrue(store.add_record_formalization(cur, "arxiv/1907.00847", "https://prove2.me/missions/m-1", mark_verified=True))
@@ -275,31 +283,31 @@ class TestProve2me(unittest.TestCase):
 
     def test_slug_encoding_uuid_mission_url_and_canonical_urls(self) -> None:
         name = "Gadjev (2026): two-sided estimates for the finite Hardy constant in l_p"
-        slug = P.encode_mission_slug(name)
+        slug = urls_mod.encode_mission_slug(name)
         self.assertEqual(slug, "Gadjev_(2026)%3A_two-sided_estimates_for_the_finite_Hardy_constant_in_l~up")
-        self.assertEqual(P.decode_mission_slug(slug), name)
+        self.assertEqual(urls_mod.decode_mission_slug(slug), name)
         self.assertEqual(
-            P._mission_url("0207574b-726e-468d-ab32-e32578652546", name),
+            urls_mod._mission_url("0207574b-726e-468d-ab32-e32578652546", name),
             f"https://prove2.me/missions/{slug}",
         )
         self.assertEqual(
-            P.canonical_prove2me_url("https://www.prove2.me/missions/Test_Mission?invite=1#goal"),
+            urls_mod.canonical_prove2me_url("https://www.prove2.me/missions/Test_Mission?invite=1#goal"),
             "https://prove2.me/missions/Test_Mission",
         )
-        self.assertEqual(P.canonical_prove2me_url("https://example.org/missions/Foo"), "")
+        self.assertEqual(urls_mod.canonical_prove2me_url("https://example.org/missions/Foo"), "")
 
     def test_norm_title_handles_latex_backticks_and_greek(self) -> None:
         self.assertEqual(
-            P.norm_title(r"Sharp even frame potentials\\[2pt]with a prescribed second moment"),
+            parse_mod.norm_title(r"Sharp even frame potentials\\[2pt]with a prescribed second moment"),
             "sharp even frame potentials with a prescribed second moment",
         )
         self.assertEqual(
-            P.norm_title(r"The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $`\mathrm{Re}(s) > 1/2`$"),
-            P.norm_title(r"The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $\mathrm{Re}(s) > 1/2$"),
+            parse_mod.norm_title(r"The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $`\mathrm{Re}(s) > 1/2`$"),
+            parse_mod.norm_title(r"The Quasi-Riemann Hypothesis: A Zero-Free Half-Plane $\mathrm{Re}(s) > 1/2$"),
         )
         self.assertEqual(
-            P.norm_title(r"Exact derandomization of logarithmic space: $\mathsf{L} = \mathsf{RL} = \mathsf{BPL}$"),
-            P.norm_title("Exact derandomization of logarithmic space: L = RL = BPL"),
+            parse_mod.norm_title(r"Exact derandomization of logarithmic space: $\mathsf{L} = \mathsf{RL} = \mathsf{BPL}$"),
+            parse_mod.norm_title("Exact derandomization of logarithmic space: L = RL = BPL"),
         )
 
     def test_public_catalog_and_detail_parsers(self) -> None:
@@ -319,7 +327,7 @@ class TestProve2me(unittest.TestCase):
             '31:["$","span",null,{"children":["Page ",2," of ",10]}]'
         )
         extra = '<a href="/missions/Gadjev_(2026)%3A_two-sided_estimates_in_l~up">link</a>'
-        ms, cur, total = P.parse_catalog_page(_rsc_html(cat_payload, extra))
+        ms, cur, total = parse_mod.parse_catalog_page(_rsc_html(cat_payload, extra))
         self.assertEqual((cur, total, len(ms)), (2, 10, 1))
         self.assertEqual(ms[0]["url"], "https://prove2.me/missions/Gadjev_(2026)%3A_two-sided_estimates_in_l~up")
 
@@ -335,7 +343,7 @@ class TestProve2me(unittest.TestCase):
             '26:["$","section",null,{"children":[["$","div",null,{"children":["Goal"," · ",["$","$L29",null,{"text":"Theorem 1.2 — shadow tomography"}]]}],'
             '["$","span",null,{"className":"h-mh-status h-mh-status-proved","children":"PROVED"}]]}]'
         )
-        det = P.parse_mission_detail(_rsc_html(det_payload), "https://prove2.me/missions/Shadow")
+        det = parse_mod.parse_mission_detail(_rsc_html(det_payload), "https://prove2.me/missions/Shadow")
         self.assertEqual(det["outcome"], "proved")
         self.assertEqual(det["goals"], ["Theorem 1.2 — shadow tomography"])
         self.assertEqual(det["goal_ids"]["arxivs"], ["2608.06345"])
@@ -343,12 +351,12 @@ class TestProve2me(unittest.TestCase):
         self.assertEqual(det["all_ids"]["arxivs"], ["2608.06345", "1509.07127"])
 
         thm_payload = '["$","span",null,{"className":"h-pedia-status h-pedia-status-proved","children":"Proved"}]'
-        self.assertEqual(P.parse_theorem_detail(_rsc_html(thm_payload), "https://prove2.me/theorems/t1")["outcome"], "proved")
+        self.assertEqual(parse_mod.parse_theorem_detail(_rsc_html(thm_payload), "https://prove2.me/theorems/t1")["outcome"], "proved")
 
     def test_verify_match_guards_and_public_report_generation(self) -> None:
         empty_ids = {"arxivs": [], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
         # 1. Exact title + author corroboration (e.g. STOC submission without arXiv ID in mission text).
-        ok, reason = P.verify_match(
+        ok, reason = matching_mod.verify_match(
             {"id": "m1", "name": "Quantum circuit compilation with constant overhead", "missionType": "ResearchPaper"},
             {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": empty_ids, "all_ids": empty_ids,
              "primary_text": "Zhang, Tan, Kothari, Gosset and Gidney (STOC 2027).",
@@ -362,7 +370,7 @@ class TestProve2me(unittest.TestCase):
 
         # 2. Distinct OpenAI papers (Spherical vs Ising) must NOT cross-match.
         oai_ids = {**empty_ids, "openai_paths": ["preprints/The-free-energy-of-the-spherical-random-perceptron/paper.pdf"]}
-        ok_ising, _ = P.verify_match(
+        ok_ising, _ = matching_mod.verify_match(
             {"id": "m2", "name": "The free energy of the spherical random perceptron", "missionType": "ResearchPaper"},
             {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": oai_ids, "all_ids": oai_ids,
              "primary_text": "OpenAI spherical random perceptron.", "full_text": "OpenAI spherical random perceptron."},
@@ -374,7 +382,7 @@ class TestProve2me(unittest.TestCase):
         self.assertFalse(ok_ising)
 
         # 3. OpenAI mission must not match an unrelated non-OpenAI arXiv paper mentioned in References.
-        ok_cat, reason_cat = P.verify_match(
+        ok_cat, reason_cat = matching_mod.verify_match(
             {"id": "m3", "name": "Catalan’s constant is irrational — OpenAI Lean", "missionType": "ResearchPaper"},
             {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": empty_ids,
              "all_ids": {**empty_ids, "arxivs": ["2609.04176"]}, "primary_text": "OpenAI Lean proof.", "full_text": "Ref: 2609.04176."},
@@ -385,7 +393,7 @@ class TestProve2me(unittest.TestCase):
         self.assertEqual(reason_cat, "openai_mission_non_openai_record")
 
         # 4. Public proved match produces audited Prove2Me reproduction report and strips ?invite=1 from formalizations.
-        rep = P.public_match_to_reproduction_report(
+        rep = reports_mod.public_match_to_reproduction_report(
             "arxiv/2608.06345",
             {"id": "u1", "name": "Shadow Tomography", "url": "https://prove2.me/missions/Shadow_Tomography",
              "audited": True, "theoremCount": 53, "contributorCount": 13, "captain": "Iris Ye"},
@@ -400,7 +408,7 @@ class TestProve2me(unittest.TestCase):
         self.assertEqual(rep["metrics"]["captain"], "Iris Ye")
         self.assertEqual(rep["metrics"]["goal_titles"], ["Theorem 1.2"])
         self.assertEqual(
-            P.merge_formalizations_list(["https://prove2.me/missions/Shadow_Tomography?invite=1"], "https://prove2.me/missions/Shadow_Tomography"),
+            urls_mod.merge_formalizations_list(["https://prove2.me/missions/Shadow_Tomography?invite=1"], "https://prove2.me/missions/Shadow_Tomography"),
             ["https://prove2.me/missions/Shadow_Tomography"],
         )
 
@@ -434,14 +442,14 @@ class TestProve2me(unittest.TestCase):
             "title": "The ternary Goldbach conjecture is true",
             "authors": ["Harald Andres Helfgott"],
         }
-        ok_tao, _ = P.verify_match(mission, detail, tao_rec, "detail_arxiv")
-        ok_helf, _ = P.verify_match(mission, detail, helfgott_rec, "detail_arxiv")
+        ok_tao, _ = matching_mod.verify_match(mission, detail, tao_rec, "detail_arxiv")
+        ok_helf, _ = matching_mod.verify_match(mission, detail, helfgott_rec, "detail_arxiv")
         self.assertTrue(ok_tao)
         self.assertFalse(ok_helf)
 
     def test_long_uuid_mission_url_uses_untruncated_name_and_year_guard_blocks_predecessor(self) -> None:
         long_name = "A" * 160 + " Final Theorem"
-        reports = P.mission_to_reproduction_reports(
+        reports = reports_mod.mission_to_reproduction_reports(
             {
                 "id": "0207574b-726e-468d-ab32-e32578652546",
                 "name": long_name,
@@ -459,7 +467,7 @@ class TestProve2me(unittest.TestCase):
         self.assertTrue(reports[0]["metrics"]["mission_name"].endswith("…"))
 
         empty = {"arxivs": [], "dois": [], "hexagons": [], "openai_paths": [], "gh_repos": []}
-        ok, reason = P.verify_match(
+        ok, reason = matching_mod.verify_match(
             {"id": "m-jepa", "name": "Platonic Representation Theorem for JEPAs (Balestriero–LeCun 2026)", "missionType": "ResearchPaper"},
             {
                 "outcome": "proved",
@@ -488,18 +496,18 @@ class TestProve2me(unittest.TestCase):
         missions = [{"id": f"m{i}", "url": f"https://prove2.me/missions/Mission_{i}"} for i in range(10)]
         with tempfile.TemporaryDirectory() as td:
             cdir = Path(td)
-            day1 = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 21))
-            day2 = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 22))
+            day1 = matching_mod.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 21))
+            day2 = matching_mod.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 22))
             self.assertEqual(len(day1), 4)
             self.assertEqual(len(day2), 4)
             self.assertNotEqual([m["id"] for m in day1], [m["id"] for m in day2])
 
             (cdir / "mission").mkdir(parents=True, exist_ok=True)
             for m in missions[:6]:
-                cp = P._mission_detail_cache_path(m["url"], cache_dir=cdir)
+                cp = client_mod._mission_detail_cache_path(m["url"], cache_dir=cdir)
                 assert cp is not None
                 cp.write_text("{}")
-            picked = P.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 21))
+            picked = matching_mod.select_backfill_batch(missions, 4, cache_dir=cdir, today=dt.date(2026, 12, 21))
             self.assertEqual(sorted(m["id"] for m in picked), ["m6", "m7", "m8", "m9"])
 
     def test_prune_stale_prove2me_missions_keeps_emitted_and_skips_empty_or_dry_run(self) -> None:
@@ -543,9 +551,9 @@ class TestProve2me(unittest.TestCase):
                 self.commits += 1
 
         conn = _FakeConn()
-        self.assertEqual(P._prune_stale_prove2me_missions(conn, set(), dry_run=False), 0)
-        self.assertEqual(P._prune_stale_prove2me_missions(conn, {("arxiv/1", "https://prove2.me/missions/Active")}, dry_run=True), 0)
-        pruned = P._prune_stale_prove2me_missions(conn, {("arxiv/1", "https://prove2.me/missions/Active")}, dry_run=False)
+        self.assertEqual(persist_mod._prune_stale_prove2me_missions(conn, set(), dry_run=False), 0)
+        self.assertEqual(persist_mod._prune_stale_prove2me_missions(conn, {("arxiv/1", "https://prove2.me/missions/Active")}, dry_run=True), 0)
+        pruned = persist_mod._prune_stale_prove2me_missions(conn, {("arxiv/1", "https://prove2.me/missions/Active")}, dry_run=False)
         self.assertEqual(pruned, 1)
         self.assertEqual(conn.cur.deleted, [("arxiv/2", "https://prove2.me/missions/Reopened")])
         self.assertEqual(conn.commits, 1)
@@ -553,8 +561,6 @@ class TestProve2me(unittest.TestCase):
     def test_backfill_formalized_arxiv_preserves_adapts_relationship_and_same_group(self) -> None:
         import argparse
         from unittest import mock
-        import citations as C
-        import external_citations as EXT
 
         class _Res:
             def __init__(self, rows: list[Any]) -> None:
@@ -609,11 +615,11 @@ class TestProve2me(unittest.TestCase):
 
         conn = _Conn()
         captured_cits: list[dict[str, Any]] = []
-        with mock.patch.object(EXT.store, "conn", return_value=conn), \
-             mock.patch.object(EXT, "promote_arxiv_targets", return_value=[]), \
-             mock.patch.object(C, "load_resolver", return_value=_FakeResolver()), \
-             mock.patch.object(EXT.CC, "upsert_citations", side_effect=lambda rows, **kw: (captured_cits.extend(rows), len(rows))[1]):
-            rc = EXT.cmd_backfill_formalized_arxiv(argparse.Namespace(limit=10, dry_run=False))
+        with mock.patch.object(store, "conn", return_value=conn), \
+             mock.patch.object(backfill, "promote_arxiv_targets", return_value=[]), \
+             mock.patch.object(resolver_mod, "load_resolver", return_value=_FakeResolver()), \
+             mock.patch.object(citation_db, "upsert_citations", side_effect=lambda rows, **kw: (captured_cits.extend(rows), len(rows))[1]):
+            rc = backfill.cmd_backfill_formalized_arxiv(argparse.Namespace(limit=10, dry_run=False))
         self.assertEqual(rc, 0)
         # Adaptation must NOT mark original record formalized/verified, nor emit outcome='reproduced'/verified=True.
         self.assertEqual(conn.cur.record_updates[0][:4], [False, False, False, False])
@@ -688,13 +694,13 @@ class TestProve2me(unittest.TestCase):
             def cursor(self) -> _Cur:
                 return self.cur
 
-        rep = P.public_match_to_reproduction_report(
+        rep = reports_mod.public_match_to_reproduction_report(
             "arxiv/2601.00001",
             {"id": "m-1", "name": "Test Mission", "url": "https://prove2.me/missions/Test_Mission"},
             {"url": "https://prove2.me/missions/Test_Mission", "outcome": "proved", "goal_statuses": ["PROVED"], "goals": ["Main"]},
         )
         conn = _Conn()
-        synced, rec_p, ent_p = P._persist_reports(conn, [rep], dry_run=False)
+        synced, rec_p, ent_p = persist_mod._persist_reports(conn, [rep], dry_run=False)
         self.assertEqual((synced, rec_p, ent_p), (1, 1, 1))
         self.assertIsInstance(conn.cur.repro_batches[0][5][0], Jsonb)
         self.assertEqual(conn.cur.record_batches[0][2][0].obj["formalizations"], ["https://prove2.me/missions/Test_Mission"])

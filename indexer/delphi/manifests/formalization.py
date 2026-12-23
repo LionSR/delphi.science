@@ -41,7 +41,7 @@ _README_FORMALIZES_RE = re.compile(
     re.I,
 )
 _INLINE_HEXAGON_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagon\s+preprint\s+)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
-_PAPER_TARGET_PREFIXES = ("arxiv/", "hexagon/", "openai-math/", "anthropic-science/", "aixiv-online/", "doi/")
+_PAPER_TARGET_PREFIXES = ("arxiv/", "iacr/", "hexagon/", "openai-math/", "anthropic-science/", "anthropic-crypto-notes/", "aixiv-online/", "doi/")
 
 
 def _yaml_source_relation(raw_rel: str, role: str, target_id: str | None) -> str:
@@ -124,18 +124,27 @@ def _parse_status_and_results(status: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _add_clean_str_or_list(val: Any, out: list[str], seen: set[str]) -> None:
+    items = val if isinstance(val, list) else ([val] if isinstance(val, str) else [])
+    for item in items:
+        ms = S.clean(str(item))
+        if ms and ms not in seen:
+            seen.add(ms)
+            out.append(ms)
+
+
 def _parse_automation_models(automation: dict[str, Any]) -> list[str]:
-    """Extracts deduplicated model names from `automation.methods[].models`."""
+    """Extracts deduplicated model/framework names from `automation.models`, `automation.framework`, and `automation.methods[]`."""
     models: list[str] = []
     seen_models: set[str] = set()
+    _add_clean_str_or_list(automation.get("models"), models, seen_models)
+    _add_clean_str_or_list(automation.get("framework"), models, seen_models)
     for meth in automation.get("methods") or []:
         if not isinstance(meth, dict):
             continue
-        for mod in meth.get("models") or []:
-            ms = S.clean(str(mod))
-            if ms and ms not in seen_models:
-                seen_models.add(ms)
-                models.append(ms)
+        _add_clean_str_or_list(meth.get("models"), models, seen_models)
+        for key in ("framework", "harness", "tool"):
+            _add_clean_str_or_list(meth.get(key), models, seen_models)
     return models
 
 
@@ -167,6 +176,8 @@ def _parse_per_target_meta(sources: Any, role: str) -> dict[str, dict[str, Any]]
                 entry_meta["audit_url"] = sa
         if endorse := S.clean(str(src.get("author_endorsement") or "")):
             entry_meta["author_endorsement"] = endorse
+        if sv := S.clean(str(src.get("arxiv_version") or src.get("version") or "")):
+            entry_meta["source_version"] = sv
         if entry_meta:
             per_target[tid] = entry_meta
     return per_target
@@ -191,12 +202,32 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
     status = doc.get("status") if isinstance(doc.get("status"), dict) else {}
     review = doc.get("review") if isinstance(doc.get("review"), dict) else {}
     automation = doc.get("automation") if isinstance(doc.get("automation"), dict) else {}
+    fidelity = doc.get("fidelity") if isinstance(doc.get("fidelity"), dict) else {}
 
     role = S.clean(str(repo.get("role") or "")).lower()
     review_status, audit_url = _parse_review_meta(review, status, proj)
     status_info = _parse_status_and_results(status)
     models = _parse_automation_models(automation)
+    automation_method = S.clean(str(automation.get("method") or "")).lower()
+    automation_notes = S.clean(str(automation.get("notes") or ""))
+    divergences = S.clean(str(fidelity.get("divergences") or ""))
     per_target = _parse_per_target_meta(doc.get("sources"), role)
+
+    source_version = ""
+    author_endorsement = ""
+    # Only fall back to top-level version/endorsement from `formalizes` targets (never background refs).
+    if len(per_target) == 1:
+        sole = next(iter(per_target.values()))
+        source_version = str(sole.get("source_version") or "")
+        author_endorsement = str(sole.get("author_endorsement") or "")
+    else:
+        for tmeta in per_target.values():
+            if not source_version and tmeta.get("source_version"):
+                source_version = str(tmeta["source_version"])
+            if not author_endorsement and tmeta.get("author_endorsement"):
+                author_endorsement = str(tmeta["author_endorsement"])
+            if source_version and author_endorsement:
+                break
 
     # Strictly verified only when: not statement-only, 0 sorries (repo-level or every main_result),
     # standard axioms only (across both repo-level and main_results), AND backed by comparator or
@@ -219,8 +250,13 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
         "has_comparator": status_info["has_comparator"],
         "main_results": status_info["main_results"],
         "review_status": review_status,
+        "automation_method": automation_method,
+        "automation_notes": automation_notes,
         "models": models,
         "audit_url": audit_url,
+        "divergences": divergences,
+        "source_version": source_version,
+        "author_endorsement": author_endorsement,
         "per_target": per_target,
         "verified_by_yaml": verified_by_yaml,
     }

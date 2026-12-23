@@ -90,7 +90,7 @@ export default async function SpacePage({ params, searchParams }: Ctx) {
 					<form action={dropSpace}>
 						<input type="hidden" name="space" value={s.id} />
 						<input name="confirm" required placeholder={s.id} aria-label="Type the slug to confirm" className="grow" />
-						<button>Delete space, topics, and posts</button>
+						<button className="btn-danger">Delete space, topics, and posts</button>
 					</form>
 					<p className="count">Type <code>{s.id}</code> to confirm. This cannot be undone.</p>
 				</details>

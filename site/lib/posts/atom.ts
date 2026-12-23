@@ -6,7 +6,7 @@ import { NAME, recordPath, SITE } from '#lib/view.ts';
 export type FeedEntry = { seq: number; kind: string; path: string; by: string; agent: string; at: string; subject: string; text: string };
 
 // Control characters XML 1.0 does not allow are dropped.
-const xml = (s: unknown) => String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const xml = (s: unknown) => String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The page that shows an entry: the record's page, or the post's place in its thread. */
 export function pageOf(e: { kind: string; path: string }): string {
@@ -25,6 +25,7 @@ export function atom({ self, title, entries }: { self: string; title: string; en
 <id>${xml(self)}</id>
 <link rel="self" type="application/atom+xml" href="${xml(self)}"/>
 <link rel="alternate" type="text/html" href="${xml(SITE)}"/>
+<icon>${xml(SITE)}/apple-icon</icon>
 <updated>${updated}</updated>
 ${entries.map((e) => `<entry>
 <id>${xml(`${SITE}/log#${e.seq}`)}</id>

@@ -97,7 +97,7 @@ const LOGOUT = () => `delphi logout\n\n${wrap(OPS.revokeAgentKey.summary, 0)}\n\
 const overview = () => `delphi <command> [arguments]    ${api.info.title}, ${SERVER}
 
 Everything has a path: ${fields(OPS.get)[0].description.replace(/^.*?A path: /, '')}
-Missions and citations: missions, missions/discrepancies, missions/reproductions, <record id>/citations (get or post).
+Missions, responses, and citations: missions, missions/discrepancies, missions/reproductions, responses/talks, responses/workshops, responses/blogs, <record id>/citations (get or post).
 Private spaces, signed in: ws (yours), ws/<slug>, a topic ws/<slug>/12, a post ws/<slug>/12/502, ws/<slug>/members.
 
 ${table([...VERBS.map((v) => [v, OPS[v].summary + (needsSignIn(OPS[v]) ? ' (needs sign-in)' : '')]),
@@ -249,7 +249,10 @@ const oneLine = (v) => String(v).replace(/\s+/g, ' ').trim();
 function brief(v) {
 	if (v === null || typeof v !== 'object') return oneLine(v);
 	if (typeof v.id === 'string' || typeof v.id === 'number') return String(v.id);
-	if (v.url) return [v.date ?? v.linked, v.stance, v.author, v.url].filter(Boolean).map(oneLine).join(' ');
+	if (v.url) {
+		const head = [v.type ? `[${oneLine(v.type)}]` : '', v.date ?? v.linked, v.stance, v.author, v.url].filter(Boolean).map(oneLine).join(' ');
+		return v.title ? `${head} — "${oneLine(v.title)}"` : head;
+	}
 	if (typeof v.text === 'string') return oneLine(v.text);
 	return Object.entries(v).filter(([, x]) => x !== null && typeof x !== 'object').map(([k, x]) => `${k}=${oneLine(x)}`).join(' ');
 }

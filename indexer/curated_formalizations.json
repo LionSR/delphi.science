@@ -142,6 +142,12 @@
       "source_record_id": "github/kim-em__erdos-unit-distance",
       "branch": "master",
       "evidence": ["github", "formalization-yaml"]
+    },
+    "gbdl/ds-frontier": {
+      "source_record_id": "github/gbdl__ds-frontier",
+      "toolchain": "Lean v4.35.0",
+      "audit_url": "https://github.com/gbdl/ds-frontier/blob/main/Lean-equations.md",
+      "evidence": ["github"]
     }
   },
   "links": [
@@ -260,6 +266,22 @@
       "artifact_label": "Examples/Wielandt/PauliWielandt.lean",
       "coverage": "Quantum Wielandt inequality and tight cyclic/Pauli separation examples (0 sorries, 0 custom axioms)",
       "goal_titles": ["threePauliTensor_qIndex_lt_iIndex"]
+    },
+    {
+      "repo": "LionSR/TNLean",
+      "target_id": "arxiv/1606.00608",
+      "file": "TNLean/MPS/CanonicalForm/BNTExistence.lean",
+      "artifact_label": "CanonicalForm/BNTExistence.lean",
+      "coverage": "Matrix product density operator canonical form, block-normal tensors, and renormalization fixed points (0 sorries, 0 custom axioms)",
+      "goal_titles": ["BNTExistence (CPSV16 canonical form & MPDO fixed points)"]
+    },
+    {
+      "repo": "LionSR/QICLean",
+      "target_id": "web/wolf-quantum-channels-2012",
+      "file": "QICLean.lean",
+      "artifact_label": "QICLean.lean",
+      "coverage": "Formalization of Wolf's Quantum Channels & Operations: Guided Tour across channels, Kraus/Choi, entropy, quantum Perron–Frobenius, and spectral theory (0 sorries, 0 custom axioms)",
+      "goal_titles": ["QICLean (Wolf 2012 Quantum Channels & Operations)"]
     },
     {
       "repo": "LionSR/QICLean",
@@ -671,6 +693,19 @@
       "artifact_label": "ErdosUnitDistance.lean",
       "coverage": "Lean 4 proof library for integral points on norm-one tori and the Erdős unit-distance exponent (0 sorries, standard axioms)",
       "goal_titles": ["Erdős unit-distance exponent"]
+    },
+    {
+      "repo": "gbdl/ds-frontier",
+      "target_id": "arxiv/2612.30255",
+      "file": "appendix-f/CheckBundle.lean",
+      "artifact_label": "appendix-f/CheckBundle.lean",
+      "coverage": "Lean 4 verification of Appendix F wall gauge field periods, flux congruences, trace reductions, and conditional EFT energy estimates for the twist-four M-theory de Sitter compactification (13 axiom reports, standard axioms)",
+      "goal_titles": [
+        "OM5.BundleSection24.integral_wall",
+        "OM5.BundleCanonical.compatible_wall",
+        "generic_wall_background",
+        "generic_wall_trace_reduction"
+      ]
     }
   ]
 }

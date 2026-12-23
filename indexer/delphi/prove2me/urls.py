@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from pathlib import Path
 from typing import Any
 
-import delphi.common as CC
-from delphi.core.constants import HERE, ROOT
+import delphi.core as CC
+from delphi.core.constants import ROOT
 
 MISSION_URL_RE = re.compile(r"^https?://(?:www\.)?prove2\.me/missions/([^/?#]+)", re.IGNORECASE)
 RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
@@ -21,7 +20,7 @@ USER_AGENT = "Delphi.science/1.0 (+https://delphi.science; formal-verification-s
 
 PAPER_SOURCES = frozenset({
     "arxiv", "hexagon", "openai-math", "app", "cogentic", "yang-mills-group",
-    "anthropic-science", "zenodo", "doi", "web",
+    "anthropic-science", "anthropic-crypto-notes", "zenodo", "doi", "web",
 })
 PROBLEM_SOURCES = frozenset({
     "formal-conjectures", "unsolvedmath", "open-problem-garden", "iqoqi-oqp",

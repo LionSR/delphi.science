@@ -30,50 +30,11 @@ import argparse
 import sys
 from typing import Iterable
 
-import citation_common as CC
-import citations as C
-import sources as S
-import store
-
-from delphi.citations.arxiv.discover import (  # noqa: E402
-    INSPIRE_FULLTEXT_QUERIES,
-    INSPIRE_LIT,
-    LOCAL_ABSTRACT_PATTERN,
-    LOCAL_RECENT_LAB_PATTERN,
-    OPENALEX_ARXIV_SOURCE,
-    OPENALEX_FULLTEXT_QUERIES,
-    OPENALEX_WORKS,
-    VENDOR_DOMAINS,
-    _api_json,
+from delphi.citations.arxiv.discover import (
     cmd_discover,
-    discover_inspire_candidates,
-    discover_local_arxiv_candidates,
-    discover_openalex_candidates,
-    openalex_arxiv_id,
-    openalex_authors,
 )
-from delphi.citations.arxiv.resolve import (  # noqa: E402
-    AI_TARGET_SOURCES,
-    _date_compatible,
+from delphi.citations.arxiv.resolve import (
     cmd_stats,
-    load_ai_resolver,
-    resolve_arxiv_ai_citations,
-    upsert_citations,
-)
-from delphi.citations.arxiv.source_parse import (  # noqa: E402
-    AI_VENUE_HINT_RE,
-    ARXIV_DOI_RE,
-    ARXIV_URL_RE,
-    CACHE,
-    HREF_RE,
-    LTX_BIBITEM_RE,
-    OAI_FOLDER_RE,
-    _arxiv_fetch,
-    _detect_direct_url,
-    build_openai_folder_map,
-    extract_one_arxiv,
-    parse_arxiv_html,
-    parse_arxiv_source_archive,
 )
 
 
@@ -103,5 +64,4 @@ def main(argv: Iterable[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.modules.setdefault("arxiv_citations", sys.modules[__name__])
     sys.exit(main())

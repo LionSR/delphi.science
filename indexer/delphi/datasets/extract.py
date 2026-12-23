@@ -12,8 +12,7 @@ import delphi.core as CC
 import delphi.core.taxonomy as TX
 import delphi.sources as S
 
-ROOT = CC.ROOT
-CACHE = ROOT / ".cache" / "data-links"
+CACHE = CC.ROOT / ".cache" / "data-links"
 REPO_SEARCH_TERMS = (
     "zenodo", "github.com", "huggingface.co/datasets", "figshare",
     "edmond.mpg.de", "osf.io", "dataverse", "datadryad",

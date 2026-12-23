@@ -8,6 +8,7 @@ type Preview = Pick<
 	Item,
 	'title' | 'source' | 'subject' | 'published' | 'origin' | 'verified' | 'formalized' | 'formalizations' | 'withdrawn'
 > & {
+	summary: string | null;
 	authors: string[] | null;
 	remaining: number;
 	disputed: boolean;
@@ -20,13 +21,13 @@ export async function recordPreview(db: Db, id: string) {
 	const limit = 6;
 	const { rows } = await db.query<Preview>(
 		`SELECT r.title, r.source, r.subject, r.origin, r.verified, r.formalized, r.withdrawn, r.disputed,
-		        r.citations_count AS citations, r.discussed, card.published, card.formalizations,
+		        r.citations_count AS citations, r.discussed, card.published, card.formalizations, left(card.summary, 1200) AS summary,
 		        CASE WHEN jsonb_typeof(card.authors) = 'array'
 		             THEN jsonb_path_query_array(card.authors, '$[0 to ${limit - 1}]') END AS authors,
 		        CASE WHEN jsonb_typeof(card.authors) = 'array'
 		             THEN greatest(0, jsonb_array_length(card.authors) - ${limit}) ELSE 0 END AS remaining
 		 FROM open_index.records r
-		 CROSS JOIN LATERAL jsonb_to_record(r.record) AS card(authors jsonb, published text, formalizations jsonb)
+		 CROSS JOIN LATERAL jsonb_to_record(r.record) AS card(authors jsonb, published text, summary text, formalizations jsonb)
 		 WHERE r.id = ${NAMED}`,
 		[id],
 	);

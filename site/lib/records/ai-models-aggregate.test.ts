@@ -250,4 +250,13 @@ describe('ai-models-aggregate pure helpers', () => {
 		assert.deepEqual(full.availableDivisions, [{ division: 'math', n: 1 }]);
 		assert.equal(full.disclosure.checked, 1);
 	});
+
+	test('uses by field count arXiv declarations since October, in fields with at least 30', () => {
+		const rows = (n: number, over: Partial<AnalyticsBaseRow>) => Array.from({ length: n }, () => baseRow({ ai_uses: ['code'], ...over }));
+		const { useFields } = aggregateBaseRows([
+			...rows(20, {}), ...rows(10, { ai_uses: ['reasoning', 'writing'] }),
+			...rows(5, { published: '2026-05-01' }), ...rows(40, { source: 'hexagon' }), ...rows(29, { subject: 'math.AG' }),
+		]);
+		assert.deepEqual(useFields, [{ field: 'math.CO', total: 30, byUse: { code: 20, reasoning: 10, writing: 10 } }]);
+	});
 });

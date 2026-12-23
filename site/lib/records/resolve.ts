@@ -49,6 +49,7 @@ const SUMMARY_CHARS = 600;
 const DAILY = [
 	/^(?:https?:\/\/)?github\.com\/SakanaAI\/AI-Scientist\/(?:blob|tree)\/main\/example_papers\//i,
 	/^(?:https?:\/\/)?github\.com\/openai\/math\/(?:blob|tree)\/main\/preprints\//i,
+	/^(?:https?:\/\/)?github\.com\/anthropics\/crypto-notes\/(?:blob|tree)\/[^/]+\/notes\/\d{6}-/i,
 	/^(?:https?:\/\/)?github\.com\/google-research\/google-research\/(?:blob|tree)\/[^/]+\/cogentic_research_papers\//i,
 	/^(?:https?:\/\/)?github\.com\/yang-mills-group\//i,
 	/^(?:https?:\/\/)?github\.com\/[\w.-]+\/[\w.-]+\/blob\/[^/]+\/(?:[\w./-]+?\/)?formalization\.yaml$/i,
@@ -162,6 +163,37 @@ const SOURCES: Source[] = [
 				url: `https://arxiv.org/abs/${id}`, title: clean(xmlTags(e, 'title')[0]),
 				authors: xmlTags(e, 'author').map((a) => clean(xmlTags(a, 'name')[0])).filter(Boolean), summary: summarize(xmlTags(e, 'summary')[0]), domain,
 				tags: [...e.matchAll(/<category[^>]*term="([^"]+)"/g)].map((m) => m[1]), published: isoDate(xmlTags(e, 'published')[0]),
+			});
+		},
+	},
+	{
+		name: 'iacr',
+		patterns: [/^(?:https?:\/\/)?(?:www\.)?eprint\.iacr\.org\/(\d{4}\/\d+)(?:\.pdf)?\/?$/i, /^(?:iacr|eprint):(\d{4}\/\d+)$/i],
+		key: (m) => m[1].replace('/', '__'),
+		async read(key, get) {
+			const ep = key.replace('__', '/');
+			const xml = await (await get(`https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=${encodeURIComponent(`oai:eprint.iacr.org:${ep}`)}`)).text();
+			const err = xml.match(/<error\s+code="([^"]+)"[^>]*>([\s\S]*?)<\/error>/i);
+			if (err) {
+				if (err[1] === 'idDoesNotExist') throw new NotFound(`iacr/${key}`);
+				throw new Error(`IACR OAI-PMH error (${err[1]}): ${clean(err[2])}`);
+			}
+			const rec = xmlTags(xml, 'record')[0] ?? '';
+			if (!rec || /<header\b[^>]*status="deleted"/i.test(rec)) throw new NotFound(`iacr/${key}`);
+			const dates = xmlTags(rec, 'dc:date').map((d) => d.trim()).filter(Boolean).sort();
+			const tags = [...new Set(xmlTags(rec, 'dc:subject').map((s) => clean(s)).filter(Boolean))].slice(0, 12);
+			const license = xmlTags(rec, 'dc:rights').map((s) => clean(s)).find(Boolean) ?? '';
+			return entry('iacr', key, {
+				url: `https://eprint.iacr.org/${ep}`,
+				pdf: `https://eprint.iacr.org/${ep}.pdf`,
+				title: clean(xmlTags(rec, 'dc:title').join(' ')),
+				authors: xmlTags(rec, 'dc:creator').map((a) => clean(a)).filter(Boolean),
+				summary: summarize(xmlTags(rec, 'dc:description').join(' ')),
+				domain: 'cs.CR',
+				tags,
+				published: isoDate(dates[0] ?? ''),
+				updated: isoDate(dates.at(-1) ?? ''),
+				...(license ? { license } : {}),
 			});
 		},
 	},

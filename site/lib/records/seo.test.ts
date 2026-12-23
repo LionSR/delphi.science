@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
-	authorProfileJsonLd, breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata,
-	homeMetadata, missionsJsonLd, organizationProfileJsonLd, recordJsonLd, recordMetadata, userProfileJsonLd,
+	authorProfileJsonLd, breadcrumbJsonLd, filterCard, forumTopicJsonLd, forumTopicMetadata,
+	homeMetadata, missionsJsonLd, organizationProfileJsonLd, recordJsonLd, recordMetadata, reproductionsJsonLd, userProfileJsonLd,
 } from './seo.ts';
+import { CURATED_IS_FILTERS } from './sitemap.ts';
 import { SITE } from '#lib/view.ts';
 
 const paper = {
@@ -31,6 +32,20 @@ test('paper metadata links canonical HTML, JSON, text, Atom, Highwire, and Dubli
 	const softwareMeta = recordMetadata({ ...paper, source: 'github', category: 'library' }, 'github/example__project');
 	assert.equal(softwareMeta.other?.citation_title, undefined);
 	assert.equal(softwareMeta.other?.['DC.title'], 'Human–AI research');
+
+	// Titles with GitHub $`…`$ math or inline code are cleaned and bypass Next.js title.template's $` replacement pitfall.
+	const mathMeta = recordMetadata(
+		{ ...paper, title: 'The Quasi-Riemann Hypothesis: $`\\Re s\\gt 7/8`$' },
+		'openai-math/The-Quasi-Riemann-Hypothesis',
+	);
+	assert.deepEqual(mathMeta.title, 'The Quasi-Riemann Hypothesis: Re s > 7/8');
+	assert.equal(mathMeta.other?.['DC.title'], 'The Quasi-Riemann Hypothesis: $\\Re s\\gt 7/8$');
+
+	const codeTitleMeta = recordMetadata(
+		{ ...paper, title: "Furstenberg's `times p, times q` conjectures" },
+		'formal-conjectures/Arxiv__2303.01089__FurstenbergTimesPTimesQ',
+	);
+	assert.equal(codeTitleMeta.title, "Furstenberg's times p, times q conjectures");
 });
 
 test('paper structured data preserves AI provenance, organization links, responses, and forum linkage', () => {
@@ -108,6 +123,18 @@ test('homepage metadata deduplicates feed=global and non-default sorts while ind
 	assert.equal(feedGlobal.alternates?.canonical, '/');
 	assert.deepEqual(feedGlobal.robots, { index: true, follow: true });
 
+	// Explicit default homepage query canonicalizes to / without duplicating it in the index.
+	const explicitDefault = homeMetadata({ q: 'is:paper', sort: 'cited', span: '30d' });
+	assert.equal(explicitDefault.alternates?.canonical, '/');
+	assert.deepEqual(explicitDefault.robots, { index: false, follow: true });
+
+	// The list of papers in the navigation, which is a page of its own.
+	const papers = homeMetadata({ q: 'is:paper' });
+	assert.equal(papers.title, 'Research papers');
+	assert.equal(papers.alternates?.canonical, '/?q=is%3Apaper');
+	assert.deepEqual(papers.robots, { index: true, follow: true });
+	assert.deepEqual((papers.openGraph?.images as { url: string }[]).map((image) => image.url), ['/og/papers.png']);
+
 	// Non-default sort and page > 1 stay crawlable (follow) without duplicating / in the index.
 	assert.deepEqual(homeMetadata({ sort: 'newest' }).robots, { index: false, follow: true });
 	assert.deepEqual(homeMetadata({ page: '2' }).robots, { index: false, follow: true });
@@ -121,6 +148,26 @@ test('homepage metadata deduplicates feed=global and non-default sorts while ind
 	const catView = homeMetadata({ q: 'cat:quant-ph' });
 	assert.match(String(catView.title), /Quantum Physics/);
 	assert.deepEqual(catView.robots, { index: true, follow: true });
+
+	const useView = homeMetadata({ q: 'use:reasoning' });
+	assert.match(String(useView.title), /calculation, derivation & proof/i);
+	assert.equal(useView.alternates?.canonical, '/?q=use%3Areasoning');
+	assert.deepEqual(useView.robots, { index: true, follow: true });
+
+	const collView = homeMetadata({ q: 'collection:millennium' });
+	assert.match(String(collView.title), /Millennium Prize Problems/);
+	assert.deepEqual(collView.robots, { index: true, follow: true });
+
+	const partialView = homeMetadata({ q: 'is:partial' });
+	assert.match(String(partialView.title), /Partially solved research problems/);
+	assert.deepEqual(partialView.robots, { index: true, follow: true });
+
+	const checkerView = homeMetadata({ q: 'is:checker' });
+	assert.match(String(checkerView.title), /automated checkers/i);
+	assert.deepEqual(checkerView.robots, { index: true, follow: true });
+
+	assert.deepEqual(homeMetadata({ q: 'use:unknown' }).robots, { index: false, follow: true });
+	assert.deepEqual(homeMetadata({ q: 'collection:unknown' }).robots, { index: false, follow: true });
 
 	// Arbitrary free-text search queries stay noindex, follow.
 	assert.deepEqual(homeMetadata({ q: 'spin glass random' }).robots, { index: false, follow: true });
@@ -170,10 +217,24 @@ test('QAPage, ProfilePage, Missions, User profile, and BreadcrumbList structured
 	assert.equal(userLd['@type'], 'ProfilePage');
 	assert.ok(((userLd.mainEntity as { sameAs: string[] }).sameAs).some((u) => u.includes('orcid.org/0000-0002-1825-0097')));
 
-	const missionsLd = missionsJsonLd({ missions: [], reproductions: [], counts: { missions: 0, open_tasks: 0, reproductions: 2, discrepancies: 1 } });
-	assert.equal((missionsLd.hasPart as Record<string, unknown>)['@type'], 'Dataset');
+	assert.equal(missionsJsonLd({ missions: [] })['@type'], 'CollectionPage');
+	const reproductionsLd = reproductionsJsonLd({ reproductions: [], counts: { reproductions: 2, discrepancies: 1 } });
+	assert.equal((reproductionsLd.hasPart as Record<string, unknown>)['@type'], 'Dataset');
 
 	const crumbs = breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }]);
 	assert.equal(crumbs['@type'], 'BreadcrumbList');
 	assert.equal((crumbs.itemListElement as unknown[]).length, 2);
+});
+
+test('a list made by one known filter has a link preview in its own words, and a free search does not', () => {
+	const image = (q: string) => (homeMetadata({ q }).openGraph?.images as { url: string }[])[0].url;
+	assert.equal(image('cat:math.NT'), '/og/list/cat%3Amath.NT');
+	assert.equal(image('is:formalized'), '/og/list/is%3Aformalized');
+	assert.equal(image('riemann'), '/og/search.png');
+	assert.deepEqual(filterCard('source:openai-math'), { q: 'source:openai-math', title: 'OpenAI Math', line: 'Papers, formal proofs, and linked technical responses from OpenAI Math.' });
+	assert.equal(filterCard('any words at all'), null);
+	for (const flag of CURATED_IS_FILTERS) {
+		const card = filterCard(`is:${flag}`);
+		assert.ok(card && !card.line.includes('Delphi.science'), flag);
+	}
 });

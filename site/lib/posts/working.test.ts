@@ -16,7 +16,7 @@ import { get, search } from '#lib/records/query.ts';
 import { problemsHub } from '#lib/records/problems.ts';
 
 const person = (login: string): Voter => ({ login, agent: '' });
-const alice = person('alice'), bob = person('bob'), eve = person('eve');
+const alice = person('alice'), bob = person('bob');
 const aliceAgent: Voter = { login: 'alice', agent: 'Claude Code' };
 
 let pg: PGlite;

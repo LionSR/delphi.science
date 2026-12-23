@@ -2,8 +2,8 @@
 """Lean 4 formalization linker and CLI for Delphi (`open_index.reproductions`).
 
 Collects Lean 4 formalization evidence across four streams:
-1. `sync-curated` (`indexer/formal_curated.py`): primary-source-verified entries in `curated_formalizations.json`.
-2. `sync-corpora` (`indexer/formal_corpora.py`): multi-package `formalization.yaml` monorepos (Formal Papers, LeanPool).
+1. `sync-curated` (`delphi.formal.curated`): primary-source-verified entries in `curated_formalizations.json`.
+2. `sync-corpora` (`delphi.formal.corpora`): multi-package `formalization.yaml` monorepos (Formal Papers, LeanPool).
 3. `sync` (this module):
    - Palomar registry entries and GitHub/Lean companions from `record->'formalized_by'`, `formalizations[]`,
      and `open_index.citations WHERE relation = 'formalizes'` (with live `formalization.yaml` epistemic checks).
@@ -29,10 +29,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Iterable
 
-import citation_common as CC
-import formal_corpora as FC
-import formal_curated as FCUR
-import repo_parsers as RP
+import delphi.core as CC
+import delphi.db.citations as citation_db
+import delphi.formal.corpora as FC
+import delphi.formal.curated as FCUR
+import delphi.manifests as RP
 
 SYNC_TAG = "lean-links"
 # Re-exported constants & builders for callers and unit tests.
@@ -40,7 +41,7 @@ CURATED_SYNC_TAG = FCUR.CURATED_SYNC_TAG
 CURATED_MANIFEST = FCUR.CURATED_MANIFEST
 FORMAL_PAPERS_SYNC_TAG = FC.FORMAL_PAPERS_SYNC_TAG
 LEAN_POOL_SYNC_TAG = FC.LEAN_POOL_SYNC_TAG
-PAPER_SOURCES = FC.PAPER_SOURCES
+PAPER_SOURCES = CC.PAPER_SOURCES
 build_formal_paper_report = FC.build_formal_paper_report
 build_lean_pool_report = FC.build_lean_pool_report
 
@@ -182,7 +183,7 @@ def parse_arxiv_feed(xml_text: str) -> tuple[int, list[dict[str, str]]]:
 
 def fetch_arxiv_candidates(since: dt.date, until: dt.date, *, max_results: int = 6000) -> tuple[list[dict[str, str]], bool]:
     """Pages through the arXiv API; returns (entries, complete) where complete=False on any failed page."""
-    import sources as S
+    import delphi.sources as S
 
     query = urllib.parse.quote(arxiv_query(since, until), safe=":()[]")
     start, total, out = 0, max_results, []
@@ -759,9 +760,9 @@ def build_reports(evidence: Iterable[dict[str, Any]], record_ids: set[str]) -> l
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    import store
+    import delphi.db.store as store
 
-    CC.GH_TOKEN = CC.GH_TOKEN or CC.github_token()
+    CC.set_github_token(CC.active_github_token() or CC.github_token())
     today = dt.date.today()
     since = dt.date.fromisoformat(args.since) if args.since else dt.date(today.year, 1, 1)
     dry_run = bool(args.dry_run)
@@ -780,9 +781,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
     promoted = 0
     missing = [t[6:] for t in target_ids if t.startswith("arxiv/") and t not in indexed and t not in SKIP_TARGET_IDS]
     if args.index_targets and missing:
-        import external_citations as EXT
+        from delphi.citations.external.arxiv_promote import promote_arxiv_targets
 
-        promoted_items = EXT.promote_arxiv_targets(
+        promoted_items = promote_arxiv_targets(
             c,
             missing[: args.index_limit],
             added_by="harvest:lean-formalization-target",
@@ -793,7 +794,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     gh_ids = sorted({f"github/{e['repo'].replace('/', '__')}" for e in evidence if e.get("platform") == "github" and e.get("repo")})
     record_ids = {r[0] for r in c.execute("SELECT id FROM open_index.records WHERE id = ANY(%s) AND NOT gone", [gh_ids]).fetchall()}
-    existing_rich = CC.existing_rich_formal_pairs(c, fallback_syncs=(SYNC_TAG,))
+    existing_rich = citation_db.existing_rich_formal_pairs(c, fallback_syncs=(SYNC_TAG,))
     # Avoid fetching formalization.yaml for unindexed targets, entries already covered by richer syncs, or verified Palomar keys.
     palomar_checked_keys = {
         (e["target_id"], e.get("key") or e["url"])
@@ -835,7 +836,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
     else:
         with c.cursor() as cur:
             if reports:
-                CC.upsert_reproductions(reports, cursor=cur, only_overwrite_sync=SYNC_TAG)
+                citation_db.upsert_reproductions(reports, cursor=cur, only_overwrite_sync=SYNC_TAG)
                 patched = store.add_record_formalizations(cur, formal_pairs)
             if complete and not args.skip_arxiv:
                 existing = cur.execute(

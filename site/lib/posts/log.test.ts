@@ -1,5 +1,5 @@
-// The log's events (supabase/migrations/20261117130000_events.sql) and its query: one event per record and per post,
-// none on a reload, the cursor kept across the migration, and each term of the query.
+// The log's events (open_index.events) and its query: one event per record and per post,
+// none on a reload, and each term of the query.
 import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
@@ -63,7 +63,7 @@ describe('the log query', () => {
 		await load(db, [QP, NT, APP]);
 		const onQp = await comment(db, QP.id, ada, { body: 'The area law here is sharp.' }, yes);
 		const reply = await comment(db, QP.id, bob, { body: 'It fails at criticality.', parent: onQp.id }, yes);
-		const review = await comment(db, APP.id, bob, { body: `The lemma is the one in ${NT.id}, restated.`, review: true }, yes);
+		const review = await comment(db, APP.id, bob, { body: `Model: Codex 5\n\nThe lemma is the one in ${NT.id}, restated.`, review: true }, yes);
 		const topic = await startTopic(db, ada, { title: 'Is grokking a phase transition?', body: `Compare ${QP.id} on entanglement.`, section: 'methods' }, yes);
 		const answer = await post(db, { topic: topic.id }, bob, { body: 'The order parameter is not defined.' }, yes);
 		const remark = await post(db, { topic: topic.id }, eve, { body: 'It is, in the mean-field limit.', parent: answer.id }, yes);

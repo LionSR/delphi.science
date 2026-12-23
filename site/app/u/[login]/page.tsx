@@ -3,15 +3,16 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { db } from '#lib/db.ts';
 import { fetchArxivAuthorPapers } from '#lib/accounts/arxiv-author.ts';
-import { connectedAgentCount } from '#lib/accounts/keys.ts';
+import { agentKeys, connectedAgentCount } from '#lib/accounts/keys.ts';
 import { MAX_AFFILIATION, MAX_ARXIV_INPUT, MAX_BIO, MAX_NAME, MAX_URL, ownName, toPublicProfile, type OwnProfile } from '#lib/accounts/people.ts';
 import { normalizeProfileLogin, profile, profileCounts, TABS, type Tab } from '#lib/accounts/profile.ts';
 import { ProfileView, type ProfileTab } from '#lib/accounts/profile-view.ts';
+import { profilePath } from '#lib/accounts/public-author.ts';
 import { me } from '#lib/accounts/session.ts';
-import { savePublicName } from '#app/actions.ts';
+import { dropKey, savePublicName } from '#app/actions.ts';
 import { JsonLd } from '#app/json-ld.tsx';
 import { breadcrumbJsonLd, cleanSnippet, pageMetadata, userProfileJsonLd } from '#lib/records/seo.ts';
-import { NAME } from '#lib/view.ts';
+import { date, NAME } from '#lib/view.ts';
 import { pageParam } from '#lib/pager.ts';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 			description,
 			path: `/u/${encodeURIComponent(login)}`,
 			type: 'profile',
+			ownImage: true,
 			noIndex: Boolean(tab && tab !== 'all') || page > 1,
 		});
 	} catch {
@@ -60,8 +62,37 @@ function ProfileEditor({ login, own, notice }: { login: string; own: OwnProfile;
 				</div>
 				<button className="btn-primary">Save profile</button>
 			</form>
-			<p className="meta"><span>Shown publicly on your profile. Saving overrides name and affiliation imported from GitHub; an arXiv public author link or ORCID populates the Papers tab.</span></p>
+			<p className="meta"><span>Your profile is public. The name and affiliation you save here replace those from GitHub. An arXiv author link or ORCID fills the Papers tab.</span></p>
 		</details>
+	);
+}
+
+type AgentKey = Awaited<ReturnType<typeof agentKeys>>[number];
+
+function ConnectionsTab({ login, keys }: { login: string; keys: AgentKey[] }) {
+	const now = Date.now();
+	const back = `${profilePath(login)}?tab=connections`;
+	return (
+		<section className="prose" aria-label="Connected agents and clients">
+			<p className="count">Set up a client on <a href="/connect">Connect</a> or enter a verification code on <a href="/keys/approve">Approve connection</a>.</p>
+			{keys.length === 0 ? (
+				<p className="count">No active connections yet. See <a href="/connect">Connect</a> to add a plugin, CLI, or MCP client.</p>
+			) : (
+				keys.map((k) => (
+					<form key={k.hash} action={dropKey} className="meta">
+						<input type="hidden" name="hash" value={k.hash} />
+						<input type="hidden" name="back" value={back} />
+						<strong>{k.agent}</strong>
+						<span>Connected {date(k.created_at)}</span>
+						{k.revoked_at ? <span>Revoked {date(k.revoked_at)}</span>
+							: new Date(k.expires_at).getTime() > now
+								? <><span>Expires {date(k.expires_at)}</span><button className="btn-danger" aria-label={`Revoke ${k.agent}`}>Revoke</button></>
+								: <span>Expired {date(k.expires_at)}</span>}
+					</form>
+				))
+			)}
+			<p className="count">Connections expire after 90 days. Connected clients can act under your account and access your private spaces until revoked.</p>
+		</section>
 	);
 }
 
@@ -69,22 +100,29 @@ export default async function Profile({ params, searchParams }: Context) {
 	let login: string;
 	try { login = normalizeProfileLogin((await params).login); } catch { notFound(); }
 	const { page: rawPage, tab: rawTab, notice } = await searchParams;
-	const tab: ProfileTab = rawTab === 'papers' ? 'papers' : (TABS as readonly string[]).includes(rawTab as string) ? rawTab as Tab : 'all';
 	const d = await db();
+	const viewer = await me();
+	const owner = viewer?.login.toLowerCase() === login.toLowerCase();
+	const tab: ProfileTab = rawTab === 'connections' && owner
+		? 'connections'
+		: rawTab === 'papers'
+			? 'papers'
+			: (TABS as readonly string[]).includes(rawTab as string) ? rawTab as Tab : 'all';
+	const nonActivity = tab === 'papers' || tab === 'connections';
 	// A failure to load the activity shows "temporarily unavailable" with a retry link.
-	const [row, page, counts, viewer, connectedAgents] = await Promise.all([
+	const [row, page, counts, connectedAgents, keys] = await Promise.all([
 		readProfile(login),
-		tab === 'papers'
+		nonActivity
 			? Promise.resolve(null)
 			: profile(d, login, { tab: !rawTab && !rawPage ? 'landing' : tab, page: pageParam(rawPage) }).catch(() => null),
-		tab === 'papers' ? profileCounts(d, login).catch(() => undefined) : Promise.resolve(undefined),
-		me(),
+		nonActivity ? profileCounts(d, login).catch(() => undefined) : Promise.resolve(undefined),
 		connectedAgentCount(d, login).catch(() => undefined),
+		tab === 'connections' && owner && viewer ? agentKeys(d, viewer.login).catch(() => []) : Promise.resolve([]),
 	]);
 	const who = row ? toPublicProfile(row) : undefined;
-	const owner = viewer?.login.toLowerCase() === login.toLowerCase();
 	const papers = tab === 'papers' && who?.arxiv_id ? await fetchArxivAuthorPapers(d, who.arxiv_id) : null;
 	const editor = owner && row ? <ProfileEditor login={login} own={row} notice={notice} /> : null;
+	const connections = tab === 'connections' && owner ? <ConnectionsTab login={login} keys={keys} /> : null;
 	return (
 		<>
 			<JsonLd data={userProfileJsonLd(login, who)} />
@@ -104,6 +142,7 @@ export default async function Profile({ params, searchParams }: Context) {
 				connectedAgents={connectedAgents}
 				owner={owner}
 				editor={editor}
+				connections={connections}
 			/>
 		</>
 	);

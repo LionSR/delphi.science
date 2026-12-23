@@ -28,7 +28,16 @@ FEED = {
     "a": "http://www.w3.org/2005/Atom",
     "dc": "http://purl.org/dc/elements/1.1/",
     "content": "http://purl.org/rss/1.0/modules/content/",
+    "media": "http://search.yahoo.com/mrss/",
+    "rss1": "http://purl.org/rss/1.0/",
+    "yt": "http://www.youtube.com/xml/schemas/2015",
 }
+
+
+class YouTubeChannel(TypedDict, total=False):
+    name: str
+    channel_id: str
+    author: str
 
 
 class Blog(TypedDict, total=False):
@@ -84,8 +93,17 @@ def posts(feed: bytes) -> Iterator[dict[str, str]]:
             "link": t(it, "link"),
             "title": t(it, "title"),
             "author": t(it, "dc:creator"),
-            "date": rss_date(t(it, "pubDate")),
+            "date": rss_date(t(it, "pubDate", "dc:date")),
             "body": body(it, "content:encoded", "description"),
+        }
+    # RSS 1.0 / RDF feeds (e.g. Nature, Science) use the rss/1.0 namespace for <item> elements.
+    for it in root.iter(f"{{{FEED['rss1']}}}item"):
+        yield {
+            "link": t(it, "rss1:link"),
+            "title": t(it, "rss1:title"),
+            "author": t(it, "dc:creator"),
+            "date": rss_date(t(it, "dc:date")),
+            "body": body(it, "content:encoded", "rss1:description"),
         }
     owner = t(root, "a:author/a:name")
     for it in root.iter(f"{{{FEED['a']}}}entry"):
@@ -95,8 +113,28 @@ def posts(feed: bytes) -> Iterator[dict[str, str]]:
             "title": t(it, "a:title"),
             "author": t(it, "a:author/a:name") or owner,
             "date": S.iso_date(t(it, "a:published", "a:updated")),
-            "body": body(it, "a:content", "a:summary"),
+            "body": body(it, "a:content", "a:summary", "media:group/media:description"),
         }
+
+
+def youtube_feed_metrics(feed: bytes) -> dict[str, dict[str, int]]:
+    """Extracts live view and like counts per 11-character YouTube video ID from an official Atom RSS feed."""
+    root = ET.fromstring(feed)
+    metrics: dict[str, dict[str, int]] = {}
+    for it in root.iter(f"{{{FEED['a']}}}entry"):
+        vid = (it.findtext("yt:videoId", "", FEED) or "").strip()
+        if not vid:
+            continue
+        m: dict[str, int] = {}
+        stats = it.find(".//media:statistics", FEED)
+        if stats is not None and (v := stats.attrib.get("views", "")).isdigit() and int(v) > 0:
+            m["views"] = int(v)
+        rating = it.find(".//media:starRating", FEED)
+        if rating is not None and (c := rating.attrib.get("count", "")).isdigit() and int(c) > 0:
+            m["likes"] = int(c)
+        if m:
+            metrics[vid] = m
+    return metrics
 
 
 def fetch_feed(url: str) -> bytes:
@@ -209,6 +247,46 @@ class FediverseFeedStrategy(FeedStrategy):
                     records=records,
                     full=clean_body,
                     author=self.account["author"],
+                )
+            )
+        return out
+
+
+class YouTubeFeedStrategy(FeedStrategy):
+    """Academic seminar, institute, or researcher YouTube channel polled via YouTube's public Atom RSS feed."""
+
+    category = "youtube"
+
+    def __init__(self, channel: YouTubeChannel, *, fetch_fn: Callable[[str], bytes] | None = None):
+        feed_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={channel['channel_id']}"
+        super().__init__(feed_url, fetch_fn=fetch_fn)
+        self.channel = channel
+        self.name = f"YouTube ({channel['name']})"
+
+    def find(self, ctx: SearchContext) -> list[Candidate]:
+        out: list[Candidate] = []
+        for p in posts(self.fetch(self.feed_url)):
+            if not in_window(p["date"], ctx.start, ctx.end):
+                continue
+            body = p["body"] or ""
+            title = S.clean(p["title"])
+            full = f"{title} {body}"
+            raw_urls = [u.rstrip(".,;:)") for u in re.findall(r"https?://[^\s<>\"'()\[\]`]+", body)]
+            records = list(dict.fromkeys([*named(full), *linked_ids(raw_urls)]))
+            if not records and not MENTIONS.search(full):
+                continue
+            who = self.channel.get("author") or p["author"] or self.channel["name"]
+            out.append(
+                candidate(
+                    p["link"],
+                    title,
+                    [who],
+                    p["date"],
+                    S.trim(S.clean(body), 1200),
+                    f"YouTube ({self.channel['name']})",
+                    records=records,
+                    full=full,
+                    author=self.channel.get("author", ""),
                 )
             )
         return out

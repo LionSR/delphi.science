@@ -18,7 +18,6 @@ from delphi.index.common import (
     ROOT,
     SITE,
     _drop_empty,
-    facade,
     load,
     pick,
     rid,
@@ -34,16 +33,16 @@ from delphi.index.discuss import disputed, published_reception, reception_state
 
 # Entry fields served as they are; to_item adds id, tags, published, category, subject and problem status.
 PASSTHROUGH = (
-    "source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref",
+    "source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref", "published_at",
     "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
     "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
-    "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories",
+    "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "languages", "code_tools", "languages_by", "repositories",
     "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json",
 )
 _PREFIXES_PATH = ROOT / "site" / "lib" / "records" / "prefixes.json"
 PREFIXES: dict[str, str] = json.loads(_PREFIXES_PATH.read_text())["prefixes"] if _PREFIXES_PATH.exists() else {}
 # An X post's text is shown by X's own embed, so it is never served.
-X_FIELDS = ("kind", "url", "author", "handle", "date", "added", "stance")
+X_FIELDS = ("kind", "type", "url", "author", "handle", "date", "added", "stance")
 
 
 def load_entries() -> list[dict[str, Any]]:
@@ -51,20 +50,12 @@ def load_entries() -> list[dict[str, Any]]:
     return S.get_json(APP_INDEX, max_age=3600)
 
 
-def _call_load_entries() -> list[dict[str, Any]]:
-    fac = facade()
-    fn = getattr(fac, "load_entries", None) if fac is not None else None
-    if fn is not None and fn is not load_entries:
-        return fn()
-    return load_entries()
-
-
 def repo_key(url: str) -> str:
     return url.lower().rstrip("/")
 
 
 def app_repos() -> dict[str, str]:
-    return {repo_key(e["repo_url"]): e["id"] for e in _call_load_entries()}
+    return {repo_key(e["repo_url"]): e["id"] for e in load_entries()}
 
 
 def app_entry(p: dict[str, Any]) -> dict[str, Any]:
@@ -99,20 +90,38 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
         # Existing catalogue rows are not reinserted by harvest. Backfill on ordinary builds.
         e = S.IqoqiOqp.with_synopsis(e)
     subject = TX.subject_of(e.get("domain"), r.get("subject"))
+    if not subject and e.get("problem"):
+        from delphi.hygiene.records import _resolve_problem_subject
+
+        subject = _resolve_problem_subject(
+            str(e.get("source") or ""),
+            str(e.get("domain") or ""),
+            title=str(e.get("title") or ""),
+            tags=[str(t) for t in (e.get("tags") or [])],
+        )
     links = e.get("discussion") or []
     problem = e.get("problem")
-    if problem and any(d.get("stance") == "solves" for d in links):
-        problem = {**problem, "status": "solved"}
+    if problem:
+        problem = dict(problem)
+        if any(d.get("stance") == "solves" for d in links):
+            problem["status"] = "solved"
+        if isinstance(problem.get("statement"), str) and problem["statement"]:
+            problem["statement"] = S.normalize_paragraphs(problem["statement"])
     is_repo = e.get("source") in ("github", "lean") or (e.get("source") == "zenodo" and e.get("domain") == "software")
     is_dataset = e.get("source") == "zenodo" and e.get("domain") == "dataset"
     cat = r.get("category")
     if cat is None or (cat in ("research", "dataset") and is_repo) or (cat in ("research", "library") and is_dataset):
         cat = "library" if is_repo else "dataset" if is_dataset else "research"
+    passthrough = {k: e.get(k) for k in PASSTHROUGH}
+    if isinstance(passthrough.get("title"), str):
+        passthrough["title"] = S.normalize_title(passthrough["title"])
+    if isinstance(passthrough.get("summary"), str) and passthrough["summary"]:
+        passthrough["summary"] = S.normalize_summary(passthrough["summary"])
     return _drop_empty(
         {
             # Backfills can arrive years after publication. Leave missing publication dates unknown.
             "id": rid(e),
-            **{k: e.get(k) for k in PASSTHROUGH},
+            **passthrough,
             "problem": problem,
             "discussion": [served_link(d) for d in links],
             "disputed": disputed(links) or (problem or {}).get("disputed") or None,
@@ -128,16 +137,14 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
 
 def build_listing(e: dict[str, Any]) -> dict[str, Any] | None:
     """A stored listing for the build; reviewed problem aliases still contribute metadata to their canonical record."""
-    fac = facade()
-    reviewed_dups = getattr(fac, "REVIEWED_DUPLICATES", REVIEWED_DUPLICATES) if fac is not None else REVIEWED_DUPLICATES
-    if e.get("merged_into") and e.get("problem") and any(rid(e) in group for group in reviewed_dups):
+    if e.get("merged_into") and e.get("problem") and any(rid(e) in group for group in REVIEWED_DUPLICATES):
         e = {k: v for k, v in e.items() if k != "merged_into"}
     return to_item(e)
 
 
 def items(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """APP papers (oldest first), then every other entry, newest first."""
-    kept = one_per_problem([it for e in [*map(app_entry, _call_load_entries()), *entries] if (it := build_listing(e))])
+    kept = one_per_problem([it for e in [*map(app_entry, load_entries()), *entries] if (it := build_listing(e))])
     kept = consolidate_repos(kept)
     kept = consolidate_papers(kept)
     crosslink(kept)
@@ -152,10 +159,7 @@ def dumps(obj: Any) -> str:
 
 
 def build() -> int:
-    fac = facade()
-    dist_dir = getattr(fac, "DIST", DIST) if fac is not None else DIST
-    load_fn = getattr(fac, "load", load) if fac is not None else load
-    entries = [e for _, e in load_fn()]
+    entries = [e for _, e in load()]
     all_items = items(entries)
     if unknown := {it["source"] for it in all_items} - PREFIXES.keys():
         raise SystemExit(f"no prefix for {', '.join(sorted(unknown))}: add it to site/lib/records/prefixes.json (prefixes are never renamed)")
@@ -171,8 +175,8 @@ def build() -> int:
         "counts": dict(counts),
         "items": all_items,
     }
-    dist_dir.mkdir(exist_ok=True)
-    (dist_dir / "index.json").write_text(dumps(index_obj))
+    DIST.mkdir(exist_ok=True)
+    (DIST / "index.json").write_text(dumps(index_obj))
     TX.write_json()
     print(f"built dist/index.json: {len(all_items)} items " + ", ".join(f"{names.get(k, k)} {v}" for k, v in counts.most_common()))
     if stale := [rid(e) for e in entries if reception_state(e) == "stale"]:

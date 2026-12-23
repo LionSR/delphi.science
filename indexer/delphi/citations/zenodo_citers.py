@@ -9,7 +9,7 @@ import time
 from collections import Counter
 from typing import Any, Callable
 
-import delphi.common as CC
+import delphi.core as CC
 import delphi.db.store as store
 import delphi.sources as S
 from delphi.citations.repo_discover import upsert_external_citations
@@ -17,9 +17,11 @@ from delphi.citations.repo_discover import upsert_external_citations
 # OpenAlex source for Zenodo deposits. Filter on the primary location, which is how the
 # 2026-12-20 backfill was collected (https://openalex.org/S4306400562).
 OPENALEX_ZENODO_SOURCE = "s4306400562"
-OPENALEX_WORKS = CC.OPENALEX_WORKS
 ZENODO_CITER_SINCE = "2026-01-01"
-ZENODO_CITER_DOMAINS = frozenset({"quant-ph", "hep-th", "hep-lat", "math-ph"})
+ZENODO_CITER_DOMAINS = frozenset({
+    "quant-ph", "hep-th", "hep-lat", "math-ph",
+    "cs.CC", "cs.DS", "cs.DM", "cs.GT", "cs.LO", "cs.CG", "cs.FL", "cs.PL", "cs.SC", "cs.CR", "cs.DC",
+})
 # Bare "formal" and "formalism" are not this class. British spelling, a double hyphen
 # in Yang--Mills, a hyphen in spectral-gap, and "formally verified" / "formal verification" are.
 ZENODO_CITER_TITLE = re.compile(
@@ -30,12 +32,6 @@ ZENODO_CITER_TITLE = re.compile(
 )
 ZENODO_CITER_JOB = "harvest:zenodo-citers"
 _OPENALEX_SELECT = "id,doi,title,publication_date,authorships,ids,referenced_works"
-
-oa_short = CC.oa_short
-_openalex_works_url = CC.openalex_works_url
-_arxiv_id_from_work = CC.openalex_arxiv_id
-_openalex_citing_key = CC.openalex_citing_key
-_openalex_authors = CC.openalex_authors
 
 
 def in_zenodo_citer_class(paper: dict[str, Any], *, since: str = ZENODO_CITER_SINCE) -> bool:
@@ -76,13 +72,13 @@ def openalex_ids_for_arxiv(aids: list[str], get_json: Callable[[str], Any], *, b
             "per-page": min(200, max(len(chunk), 25)),
             "select": "id,doi,cited_by_count",
         }
-        data = get_json(_openalex_works_url(params)) or {}
+        data = get_json(CC.openalex_works_url(params)) or {}
         for w in data.get("results") or []:
             if not isinstance(w, dict):
                 continue
-            aid = _arxiv_id_from_work(w)
+            aid = CC.openalex_arxiv_id(w)
             count = int(w.get("cited_by_count") or 0)
-            oid = oa_short(w.get("id"))
+            oid = CC.oa_short(w.get("id"))
             if not aid or not oid or count <= 0:
                 continue
             prev = best.get(aid)
@@ -120,10 +116,10 @@ def collect_zenodo_citing_works(
                 "cursor": cursor,
                 "select": _OPENALEX_SELECT,
             }
-            data = get_json(_openalex_works_url(params)) or {}
+            data = get_json(CC.openalex_works_url(params)) or {}
             results = [w for w in (data.get("results") or []) if isinstance(w, dict)]
             for w in results:
-                wid = oa_short(w.get("id"))
+                wid = CC.oa_short(w.get("id"))
                 if not wid or wid in seen:
                     continue
                 seen.add(wid)
@@ -152,9 +148,9 @@ def zenodo_citer_rows(
     """
     rows: dict[tuple[str, str, str], dict[str, Any]] = {}
     for w in works:
-        ckey, csrc, curl = _openalex_citing_key(w)
+        ckey, csrc, curl = CC.openalex_citing_key(w)
         title = S.clean(str(w.get("title") or ""))
-        authors = _openalex_authors(w)
+        authors = CC.openalex_authors(w)
         if csrc != "zenodo" or not ckey or not title or CC.is_suspicious_zenodo_record(
             title,
             authors=authors,
@@ -162,7 +158,7 @@ def zenodo_citer_rows(
             published=S.iso_date(w.get("publication_date")),
         ):
             continue
-        refs = {oa_short(r) for r in (w.get("referenced_works") or [])}
+        refs = {CC.oa_short(r) for r in (w.get("referenced_works") or [])}
         for oa_id, target in targets_by_oa.items():
             cited_id = str(target.get("id") or "")
             if oa_id not in refs or not cited_id.startswith("arxiv/"):

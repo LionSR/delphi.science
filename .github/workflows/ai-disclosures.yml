@@ -1,8 +1,8 @@
-# Daily and on-demand AI disclosure & model acknowledgement crawl.
+# Daily and on-demand AI declaration & model crawl.
 # Runs entirely on key-free public sources: INSPIRE-HEP full text (with adaptive bisection),
 # arXiv metadata comments (including cat:math.*), arXiv HTML/TeX/PDF, local pure-math cohorts,
 # and non-arXiv registries (Hexagon, aiXiv.online, Palomar, GitHub, Zenodo, Lean, APP).
-name: AI disclosures
+name: AI declarations
 
 on:
   schedule:
@@ -130,6 +130,18 @@ jobs:
         continue-on-error: true
         run: python3 indexer/ai_acknowledgements.py crawl-arxiv --since 2026-01-01 --cohort ai-authors --division math --skip-existing --limit 250 --workers 8
 
+      - name: Scheduled daily formalized CS/TCS sweep
+        id: cs_formalized
+        if: ${{ github.event_name == 'schedule' }}
+        continue-on-error: true
+        run: python3 indexer/ai_acknowledgements.py crawl-arxiv --since 2026-01-01 --cohort formalized --division cs --skip-existing --limit 150 --workers 8
+
+      - name: Scheduled daily repeat AI-author CS/TCS sweep
+        id: cs_ai_authors
+        if: ${{ github.event_name == 'schedule' }}
+        continue-on-error: true
+        run: python3 indexer/ai_acknowledgements.py crawl-arxiv --since 2026-01-01 --cohort ai-authors --division cs --skip-existing --limit 150 --workers 8
+
       - name: Manual non-arXiv sync
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_non_arxiv }}
         run: python3 indexer/ai_acknowledgements.py crawl-non-arxiv --skip-checked --fetch-readmes --workers 6
@@ -190,7 +202,9 @@ jobs:
             steps.non_arxiv.outcome == 'failure' ||
             steps.arxiv_recent.outcome == 'failure' ||
             steps.math_formalized.outcome == 'failure' ||
-            steps.math_ai_authors.outcome == 'failure'
+            steps.math_ai_authors.outcome == 'failure' ||
+            steps.cs_formalized.outcome == 'failure' ||
+            steps.cs_ai_authors.outcome == 'failure'
           )
         run: |
           echo '::error::One or more scheduled AI disclosure sync steps failed.'

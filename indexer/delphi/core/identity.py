@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import html
 import re
-import sys
 import unicodedata
 from collections.abc import Iterable
 from datetime import date as dt_date, timedelta
@@ -30,6 +29,7 @@ from delphi.core.constants import (
     GH_REPO_RE,
     GH_URL_RE,
     HEX_RE,
+    IACR_RE,
     LEAN_INFRA_REPOS,
     LEAN_STDLIB_NAMES,
     NON_REPO_GH_OWNERS,
@@ -399,26 +399,22 @@ def authors_overlap(
 
 def _detect_source_url(u: str) -> tuple[str, str] | None:
     """Uses `delphi.sources.detect` when available, with pure-stdlib fallback."""
-    S: Any = sys.modules.get("delphi.sources")
-    if S is None and "sources" not in sys.modules:
+    try:
+        from delphi.sources import detect
+    except ImportError:
+        detect = None
+    if detect is not None:
         try:
-            import delphi.sources as S
-        except ImportError:
-            S = None
-    elif S is None:
-        S = sys.modules.get("sources")
-    if S is not None and hasattr(S, "detect"):
-        try:
-            src, key = S.detect(u)
-            if src.name != "web":
-                return src.name, key
+            src, key = detect(u)
         except ValueError:
-            pass
-        return None
+            return None
+        return (src.name, key) if src.name != "web" else None
     if m := HEX_RE.search(u):
         return "hexagon", strip_ver(m[1])
     if m := AIXIV_ONLINE_RE.search(u):
         return "aixiv-online", strip_ver(m[1])
+    if m := IACR_RE.search(u):
+        return "iacr", m[1].replace("/", "__")
     if m := ARXIV_RE.search(u):
         return "arxiv", strip_ver(m[1])
     if m := re.search(r"zenodo\.org/records?/(\d+)", u, re.I):
@@ -466,6 +462,9 @@ def canonical_target(
     if m := AIXIV_ONLINE_RE.search(raw_text):
         aid = strip_ver(m[1])
         return f"aixiv-online/{aid}", f"https://aixiv.online/abs/{aid}", norm_doi
+    if m := IACR_RE.search(raw_text):
+        ep = m[1]
+        return f"iacr/{ep.replace('/', '__')}", f"https://eprint.iacr.org/{ep}", norm_doi
     if m := ARXIV_RE.search(raw_text):
         aid = strip_ver(m[1])
         return f"arxiv/{aid}", f"https://arxiv.org/abs/{aid}", norm_doi

@@ -31,7 +31,7 @@ export function QueriesForm({ text, revision, max }: { text: string; revision: s
 				</p>
 				<label>Other category codes (space-separated) <input name="codes" placeholder="math.NT cs.LG" autoCapitalize="off" /></label>
 			</details>
-			<button disabled={pending}>Save</button>
+			<button className="btn-primary" disabled={pending}>Save</button>
 		</form>
 	);
 }

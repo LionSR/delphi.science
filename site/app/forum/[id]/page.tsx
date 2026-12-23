@@ -18,6 +18,7 @@ import { OwnerEdit } from '#app/owner-edit.tsx';
 import { newInThread } from '#lib/accounts/queries.ts';
 import { NewInThread, NewMark, seqParam } from '#lib/feed-view.ts';
 import { PostText } from '#app/post-text.tsx';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata } from '#lib/records/seo.ts';
 import { spacesOn } from '#lib/posts/spaces.ts';
@@ -110,13 +111,14 @@ export default async function Question({ params, searchParams }: Ctx) {
 		<article>
 			<JsonLd data={forumTopicJsonLd(t, names)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[t.section], path: forumPath(t.section) }, { name: t.title, path: `/forum/${t.id}` }])} />
-			<p className="meta"><a href="/forum">Forum</a><a href={forumPath(t.section)}>{SECTIONS[t.section]}</a><span>{t.accepted_id ? 'answered' : 'open'} · <code>forum/{t.id}</code></span></p>
-			<h1>{t.title}</h1>
+			<Breadcrumbs items={[{ label: 'Forum', href: '/forum' }, { label: SECTIONS[t.section], href: forumPath(t.section) }, { label: `forum/${t.id}` }]} />
+			<h1>{tex(t.title)}</h1>
 			{notice && <p className="count">{notice}</p>}
 			<NewInThread ids={fresh} order={all.map((p) => p.id)} />
 
 			<Entry {...thread} p={t.question} mine={mine.get(t.question.id)} className="post" meta={
 				<p className="meta">
+					<span>{t.accepted_id ? 'answered' : 'open'}</span>
 					<span>posted by {by(t.question, names)}</span>
 					<time dateTime={t.question.at}>{date(t.question.at)}</time>
 					<NewMark show={fresh.has(t.question.id)} />
@@ -163,8 +165,8 @@ export default async function Question({ params, searchParams }: Ctx) {
 
 			<h2>Your reply</h2>
 			<PostForm kind="answer" owner={owner} topic={t.id} back={`/forum/${t.id}`} label="Reply" button="Post reply"
-				placeholder="Give an argument, reference, computation, or checkable evidence. To link a paper or repo, write its ID (e.g. arxiv/2406.01234)." />
-			<p className="count">Replies are checked for substance before publication (<a href="/moderation">Moderation</a>). To work on this privately first, <a href={workOn}>open a private space</a>.</p>
+				placeholder="An argument, reference, computation or other evidence. To link a work, write its ID, such as arxiv/2406.01234." />
+			<p className="count">Replies are checked before publication (<a href="/moderation">Moderation</a>). To work on this in private first, <a href={workOn}>open a private space</a>.</p>
 		</article>
 	);
 }

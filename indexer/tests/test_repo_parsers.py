@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for indexer/repo_parsers.py and indexer/delphi/manifests/*."""
+"""Unit tests for indexer/delphi/manifests/*."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import repo_parsers as RP  # noqa: E402
-from delphi.manifests import citation_cff, formalization, lake, software, yaml_util  # noqa: E402
+from delphi.manifests import citation_cff, formalization, lake, software, yaml_util
+import delphi.manifests as RP
 
 
 class TestYamlUtil(unittest.TestCase):
@@ -398,38 +398,12 @@ class TestSoftwareParsers(unittest.TestCase):
         self.assertEqual(reports[0]["outcome"], "partial")
         self.assertEqual(reports[0]["artifact_url"], "https://github.com/alice/my_sim/blob/main/reproduction.yaml")
         self.assertEqual(reports[0]["discrepancy"], "Factor of 2 in Eq. (4)")
-        self.assertTrue(reports[0]["verified"])
+        self.assertFalse(reports[0]["verified"], "a repository cannot verify its own report")
         self.assertEqual(r_refs[0]["relation"], "reproduces")
         self.assertEqual(software.parse_reproduction_manifest("bad: [", "github/a__b"), ([], []))
 
 
 class TestRepoParsersFacade(unittest.TestCase):
-    def test_facade_reexports_all_canonical_symbols(self) -> None:
-        self.assertIs(RP._safe_yaml_load, yaml_util.safe_yaml_load)
-        self.assertIs(RP.safe_yaml_load, yaml_util.safe_yaml_load)
-        self.assertIs(RP.safe_yaml_dict, yaml_util.safe_yaml_dict)
-        self.assertIs(RP.parse_lakefile_toml, lake.parse_lakefile_toml)
-        self.assertIs(RP.parse_lakefile_lean, lake.parse_lakefile_lean)
-        self.assertIs(RP.parse_lakefile_refs, lake.parse_lakefile_refs)
-        self.assertIs(RP.parse_lake_manifest_entries, lake.parse_lake_manifest_entries)
-        self.assertIs(RP.parse_lake_manifest, lake.parse_lake_manifest)
-        self.assertIs(RP.parse_lake_manifest_refs, lake.parse_lake_manifest_refs)
-        self.assertIs(RP.parse_citation_cff_metadata, citation_cff.parse_citation_cff_metadata)
-        self.assertIs(RP.parse_citation_cff_companion_and_refs, citation_cff.parse_citation_cff_companion_and_refs)
-        self.assertIs(RP.parse_citation_cff_refs, citation_cff.parse_citation_cff_refs)
-        self.assertIs(RP._INLINE_HEXAGON_RE, formalization._INLINE_HEXAGON_RE)
-        self.assertIs(RP.STANDARD_LEAN_AXIOMS, formalization.STANDARD_LEAN_AXIOMS)
-        self.assertIs(RP.STATEMENT_ONLY_ROLES, formalization.STATEMENT_ONLY_ROLES)
-        self.assertIs(RP.SKIP_FORMALIZE_TARGETS, formalization.SKIP_FORMALIZE_TARGETS)
-        self.assertIs(RP.HUMAN_REVIEW_STATUSES, formalization.HUMAN_REVIEW_STATUSES)
-        self.assertIs(RP.parse_formalization_yaml_meta, formalization.parse_formalization_yaml_meta)
-        self.assertIs(RP.parse_formalization_yaml_refs, formalization.parse_formalization_yaml_refs)
-        self.assertIs(RP.extract_readme_formalizes, formalization.extract_readme_formalizes)
-        self.assertIs(RP.parse_notice_attributions, software.parse_notice_attributions)
-        self.assertIs(RP.parse_pyproject_deps, software.parse_pyproject_deps)
-        self.assertIs(RP.parse_git_manifest_urls, software.parse_git_manifest_urls)
-        self.assertIs(RP.parse_reproduction_manifest, software.parse_reproduction_manifest)
-
     def test_citation_cff_skips_whitespace_only_doi_identifier(self) -> None:
         cff = (
             "cff-version: 1.2.0\n"

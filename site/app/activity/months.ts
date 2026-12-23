@@ -8,6 +8,9 @@ export function yearEnding(end: string) {
 	);
 }
 
+/** The months that citation trends show, ending this month. */
+export const recentMonths = () => yearEnding(new Date().toISOString().slice(0, 7)).slice(-6);
+
 export function monthlyValues(row: SourceHistory, months: string[], cumulative = false) {
 	let total = 0;
 	if (cumulative) {

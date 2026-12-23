@@ -8,13 +8,11 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import delphi.common as CC
+import delphi.core as CC
 import delphi.db.store as store
 import delphi.sources as S
 
 CROSSREF_REF_BASE = 1_000_000
-normalize_doi = CC.normalize_doi
-normalize_orcid = CC.normalize_orcid
 
 
 def crossref_url(doi: str) -> str:
@@ -34,7 +32,7 @@ def parse_crossref_author(author: dict[str, Any], position: int) -> dict[str, An
         "name": name,
         "raw_byline": name,
         "kind": "organization" if literal and not (given or family) else "person",
-        "orcid": normalize_orcid(str(author.get("ORCID") or author.get("orcid") or "")),
+        "orcid": CC.normalize_orcid(str(author.get("ORCID") or author.get("orcid") or "")),
         "verified": bool(author.get("authenticated-orcid")),
         "affiliations": [a for a in affiliations if a],
         "raw_metadata": author,
@@ -42,7 +40,7 @@ def parse_crossref_author(author: dict[str, Any], position: int) -> dict[str, An
 
 
 def parse_crossref_reference(ref: dict[str, Any], index: int, record_id: str, evidence_url: str) -> dict[str, Any]:
-    doi = normalize_doi(str(ref.get("DOI") or ref.get("doi") or ""))
+    doi = CC.normalize_doi(str(ref.get("DOI") or ref.get("doi") or ""))
     title = S.clean(str(ref.get("article-title") or ref.get("series-title") or ref.get("volume-title") or ""))
     raw = S.clean(str(ref.get("unstructured") or title or doi or ref.get("key") or "Crossref reference"))
     parsed = {k: ref.get(k) for k in ("key", "author", "year", "journal-title", "volume", "first-page") if ref.get(k)}
@@ -64,7 +62,7 @@ def parse_crossref_reference(ref: dict[str, Any], index: int, record_id: str, ev
 
 
 def parse_crossref_work(work: dict[str, Any], record_id: str = "") -> dict[str, Any]:
-    doi = normalize_doi(str(work.get("DOI") or ""))
+    doi = CC.normalize_doi(str(work.get("DOI") or ""))
     evidence_url = crossref_url(doi) if doi else ""
     raw_title = work.get("title")
     title = raw_title[0] if isinstance(raw_title, list) and raw_title else raw_title if isinstance(raw_title, str) else ""
@@ -83,7 +81,7 @@ def parse_crossref_work(work: dict[str, Any], record_id: str = "") -> dict[str, 
 
 
 def fetch_crossref(doi: str) -> dict[str, Any]:
-    normalized = normalize_doi(doi)
+    normalized = CC.normalize_doi(doi)
     if not normalized:
         raise ValueError(f"invalid DOI {doi!r}")
     url = crossref_url(normalized)
@@ -159,7 +157,5 @@ def sync_crossref(record_id: str, work: dict[str, Any]) -> tuple[int, int, int]:
         from delphi.citations.resolver import load_resolver
         from delphi.citations.storage import upsert_batch
 
-        load_fn = CC.facade_attr("citations", "load_resolver", load_resolver)
-        upsert_fn = CC.facade_attr("citations", "upsert_batch", upsert_batch)
-        reference_count = upsert_fn(parsed["references"], load_fn(), False)[0]
+        reference_count = upsert_batch(parsed["references"], load_resolver(), False)[0]
     return len(seen), orcids, reference_count

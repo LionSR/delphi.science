@@ -7,6 +7,7 @@ import { aiWorksLabel } from './scope-labels.ts';
 type SourceOption = { value: string; label: string };
 
 export function AuthorControls({
+	action = '/authors',
 	q,
 	activeSource,
 	sources,
@@ -14,6 +15,7 @@ export function AuthorControls({
 	works,
 	sort,
 }: {
+	action?: string;
 	q: string;
 	activeSource: string;
 	sources: SourceOption[];
@@ -28,24 +30,24 @@ export function AuthorControls({
 	return (
 		<form
 			key={`${q}\0${activeSource}\0${kind}\0${works}\0${sort}`}
-			action="/authors"
+			action={action}
 			className="author-controls"
 			method="get"
 		>
 			<div className="author-controls-search">
 				<div className="author-search-field">
 					<label htmlFor="author-query">Search</label>
-					<input id="author-query" name="q" type="search" defaultValue={q} placeholder="Levent Alpöge, OpenAI" autoComplete="off" />
+					<input id="author-query" name="q" type="search" defaultValue={q} placeholder="Person or organization" autoComplete="off" />
 				</div>
-				<button className="btn-primary">Apply</button>
+				<button>Search</button>
 			</div>
 			<div className="author-controls-filters">
 				<div>
 					<label htmlFor="author-works">Cited works</label>
 					<select id="author-works" name="works" defaultValue={works} onChange={submitForm}>
 						<option value="">All works</option>
-						<option value="non-arxiv">Non-arXiv (AI and formal)</option>
-						<option value="ai-generated">AI-generated only</option>
+						<option value="non-arxiv">AI and formal sources</option>
+						<option value="ai-generated">AI-generated works</option>
 					</select>
 				</div>
 				<div>

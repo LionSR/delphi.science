@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import lean_links as L  # noqa: E402
+import lean_links as L
+import delphi.db.citations as citation_db
 
 
 FEED = """<?xml version="1.0" encoding="UTF-8"?>
@@ -282,7 +283,6 @@ class BuildReportsTest(unittest.TestCase):
         self.assertEqual(rep["source_record_id"], "github/LionSR__TNLean")
 
     def test_upsert_reproductions_only_overwrite_sync_guard(self) -> None:
-        import citation_common as CC
 
         calls: list[tuple[str, list]] = []
 
@@ -296,7 +296,7 @@ class BuildReportsTest(unittest.TestCase):
             "target_id": "arxiv/2612.2", "platform": "github", "repo": "y/lean-proof",
             "url": "https://github.com/y/lean-proof", "key": "github:y/lean-proof", "evidence": "arxiv-comment",
         }], set())[0]
-        written = CC.upsert_reproductions([rep], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
+        written = citation_db.upsert_reproductions([rep], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
         self.assertEqual(written, 1)
         self.assertEqual(len(calls), 1)
         self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
@@ -305,7 +305,7 @@ class BuildReportsTest(unittest.TestCase):
         # Multi-row payloads batch via jsonb_to_recordset and deduplicate conflict keys inside the batch.
         calls.clear()
         rep2 = {**rep, "target_id": "arxiv/2612.3"}
-        written_b = CC.upsert_reproductions([rep, rep, rep2], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
+        written_b = citation_db.upsert_reproductions([rep, rep, rep2], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
         self.assertEqual(len(calls), 1)
         self.assertIn("jsonb_to_recordset", calls[0][0])
         self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
@@ -315,7 +315,7 @@ class BuildReportsTest(unittest.TestCase):
 
 class FormalizationYamlAndCorporaTest(unittest.TestCase):
     def test_parse_formalization_yaml_respects_relationship_role_and_skip_targets(self) -> None:
-        import repo_parsers as RP
+        import delphi.manifests as RP
 
         yaml_text = """
 version: "v0.4"
@@ -354,7 +354,7 @@ sources:
         self.assertEqual(stmt_refs[0]["relation"], "cites")
 
     def test_parse_formalization_yaml_meta_epistemic_bar(self) -> None:
-        import repo_parsers as RP
+        import delphi.manifests as RP
 
         agent_yaml = """
 status:
@@ -453,7 +453,7 @@ review:
         self.assertEqual(rep_lp["artifact_url"], "https://github.com/LeanPool/lean-pool/tree/main/LeanPool/ABCConjecture")
 
     def test_curated_manifest_is_valid_and_unique(self) -> None:
-        import formal_curated as FCUR
+        import delphi.formal.curated as FCUR
 
         data = FCUR.load_curated_reports()
         self.assertGreaterEqual(len(data), 50)
@@ -472,7 +472,7 @@ review:
             FCUR.expand_curated_manifest({"repos": {}, "links": [{"repo": "missing/repo", "target_id": "arxiv/1", "file": "A.lean", "coverage": "x"}]})
 
     def test_resolve_yaml_targets_shared_across_corpora(self) -> None:
-        import formal_corpora as FC
+        import delphi.formal.corpora as FC
 
         indexed = {"arxiv/2601.00032", "openai-math/The-abc-conjecture", "arxiv/2501.99999"}
         doi_to_id = {"10.1234/example": "arxiv/2501.99999"}
@@ -501,7 +501,7 @@ sources:
         )
 
     def test_store_add_record_formalizations_dedupes_and_batches(self) -> None:
-        import store
+        import delphi.db.store as store
 
         calls: list[tuple[str, list]] = []
 
@@ -530,7 +530,7 @@ sources:
 
 class CategoricalFormalizationTest(unittest.TestCase):
     def test_parse_yaml_meta_per_result_sorries_axioms_and_per_target(self) -> None:
-        import repo_parsers as RP
+        import delphi.manifests as RP
 
         # Per-result sorry_count: 0 with comparator & standard axioms (no top-level sorry_count)
         per_result_ok = """
@@ -579,7 +579,7 @@ review:
         self.assertEqual(meta_cond["extra_axioms"], ["PrimeGap186.kloosterman_bound"])
 
     def test_extract_readme_formalizes_arxiv_and_hexagon_with_guards(self) -> None:
-        import repo_parsers as RP
+        import delphi.manifests as RP
 
         # Anthropic 3sum-apsp style README
         readme_3sum = """
@@ -841,6 +841,233 @@ review:
         self.assertEqual(enriched[0]["location"], "Theorems 1-3")
         self.assertIn(root_url, seen_urls)
         self.assertIn("https://raw.githubusercontent.com/LionSR/QICLean/main/QICLean/ManyBody/formalization.yaml", seen_urls)
+
+
+class DiscrepancyProtocolTest(unittest.TestCase):
+    def test_curated_discrepancies_manifest_loads_and_attaches_cleanly(self) -> None:
+        import delphi.formal as F
+
+        repos, by_key = F.load_discrepancy_manifest()
+        self.assertIn("LionSR/MIPStarRE", repos)
+        self.assertIn("LionSR/QICLean", repos)
+        self.assertIn("LionSR/TNLean", repos)
+        self.assertEqual(len(by_key[("LionSR/MIPStarRE", "arxiv/2009.12982")]), 25)
+
+        reports = F.load_curated_reports()
+        mip = next(
+            r for r in reports
+            if r["target_id"] == "arxiv/2009.12982" and r["source_record_id"] == "github/LionSR__MIPStarRE"
+        )
+        # All 25 MIPStarRE gaps were judged minor by Zhengfeng Ji (max S3/C5), so outcome stays proved ("reproduced").
+        # Only substantive source findings (S2+) surface on Delphi (11); S1 nitpicks (7) and formalization notes (7) stay in the repo archive.
+        self.assertEqual(mip["outcome"], "reproduced")
+        self.assertEqual(mip["metrics"]["max_severity"], 3)
+        self.assertEqual(mip["metrics"]["max_confidence"], 5)
+        self.assertEqual(mip["metrics"]["source_finding_count"], 11)
+        self.assertEqual(mip["metrics"]["minor_note_count"], 7)
+        self.assertEqual(mip["metrics"]["formalization_note_count"], 7)
+        self.assertEqual(len(mip["metrics"]["discrepancies"]), 11)
+        self.assertTrue(all(d["target"] == "source" and d["severity"] >= 2 for d in mip["metrics"]["discrepancies"]))
+        self.assertTrue(mip["discrepancy"].startswith("[S3/C5]"))
+        k_bound = next(d for d in mip["metrics"]["discrepancies"] if d["id"] == "issue-906-main-formal-k-bound")
+        self.assertEqual(k_bound["source_url"], "https://arxiv.org/html/2009.12982v1#S6.Thmtheorem1")
+        self.assertEqual(k_bound["location"], "Thm 6.1")
+
+        # arXiv PDF page and HTML text-fragment fallback URLs resolve cleanly too.
+        self.assertEqual(
+            F.resolve_source_url({"id": "p", "source_page": 42}, target_id="arxiv/2009.12982", source_version="v1"),
+            "https://arxiv.org/pdf/2009.12982v1#page=42",
+        )
+        self.assertEqual(
+            F.resolve_source_url({"id": "q", "source_quote": "k >= md"}, target_id="arxiv/2009.12982", source_version="arXiv:2009.12982v1"),
+            "https://arxiv.org/html/2009.12982v1#:~:text=k%20%3E%3D%20md",
+        )
+
+        alvv = next(
+            r for r in reports
+            if r["target_id"] == "arxiv/1602.08828" and r["source_record_id"] == "github/LionSR__TNLean"
+        )
+        self.assertEqual(alvv["outcome"], "reproduced")
+        self.assertEqual(alvv["metrics"]["max_severity"], 3)
+        self.assertEqual(alvv["metrics"]["max_confidence"], 3)
+
+    def test_discrepancy_outcome_gating_and_target_filtering(self) -> None:
+        import delphi.formal as F
+
+        base = {
+            "target_id": "arxiv/2601.00001",
+            "source_record_id": "github/lab__lean",
+            "library_id": "github/lab__lean",
+            "artifact_url": "https://github.com/lab/lean/blob/main/Main.lean",
+            "coverage": "Main theorem proved",
+            "outcome": "reproduced",
+            "verified": True,
+            "metrics": {"kind": "formal"},
+        }
+        # Formalization-side notes never attach to paper discrepancies or flip outcome.
+        only_formal = F.attach_discrepancies_to_report(base, [
+            F.normalize_finding({
+                "id": "internal-1", "repo": "lab/lean", "target_id": "arxiv/2601.00001",
+                "target": "formalization", "severity": 5, "confidence": 5, "title": "Internal refactor",
+            }),
+        ])
+        self.assertEqual(only_formal["outcome"], "reproduced")
+        self.assertNotIn("discrepancies", only_formal["metrics"])
+        self.assertEqual(only_formal["metrics"]["formalization_note_count"], 1)
+
+        # High severity with low AI-only confidence (C2) must NOT promote outcome to "discrepancy".
+        low_conf = F.attach_discrepancies_to_report(base, [
+            F.normalize_finding({
+                "id": "ai-1", "repo": "lab/lean", "target_id": "arxiv/2601.00001",
+                "target": "source", "severity": 4, "confidence": 2, "confirmed_by": "none",
+                "title": "Unaudited AI counterexample",
+            }),
+        ])
+        self.assertEqual(low_conf["outcome"], "reproduced")
+
+        # High severity (S4) with human check (C3) promotes outcome to "discrepancy".
+        confirmed_major = F.attach_discrepancies_to_report(base, [
+            F.normalize_finding({
+                "id": "major-1", "repo": "lab/lean", "target_id": "arxiv/2601.00001",
+                "target": "source", "severity": 4, "confidence": 3, "confirmed_by": "formalizer",
+                "title": "Main theorem loses headline regime",
+            }),
+        ])
+        self.assertEqual(confirmed_major["outcome"], "discrepancy")
+        self.assertEqual(confirmed_major["metrics"]["max_severity"], 4)
+        self.assertEqual(confirmed_major["metrics"]["max_confidence"], 3)
+
+        # An unaudited S5/C1 note must NOT suppress an S4/C5 confirmed major finding's badge score.
+        mixed_major = F.attach_discrepancies_to_report(base, [
+            F.normalize_finding({
+                "id": "ai-s5", "repo": "lab/lean", "target_id": "arxiv/2601.00001",
+                "target": "source", "severity": 5, "confidence": 1, "confirmed_by": "none",
+                "title": "Unaudited S5 AI claim",
+            }),
+            F.normalize_finding({
+                "id": "confirmed-s4", "repo": "lab/lean", "target_id": "arxiv/2601.00001",
+                "target": "source", "severity": 4, "confidence": 5, "confirmed_by": "author",
+                "title": "Author-confirmed S4 restriction",
+            }),
+        ])
+        self.assertEqual(mixed_major["outcome"], "discrepancy")
+        self.assertEqual(mixed_major["metrics"]["max_severity"], 4)
+        self.assertEqual(mixed_major["metrics"]["max_confidence"], 5)
+        self.assertEqual(mixed_major["metrics"]["discrepancies"][0]["id"], "confirmed-s4")
+
+    def test_formal_papers_divergence_parsing_and_muted_c1_linking(self) -> None:
+        import delphi.manifests as RP
+
+        yaml_ref_only = """
+sources:
+  - id: "https://arxiv.org/abs/2601.00032"
+    relationship: "formalizes"
+    arxiv_version: "v1"
+    author_endorsement: "not-contacted"
+status:
+  sorry_count: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+fidelity:
+  divergences: "See README.md#formalization-notes"
+review:
+  status: "agent-reviewed"
+"""
+        meta = RP.parse_formalization_yaml_meta(yaml_ref_only)
+        self.assertEqual(meta["divergences"], "See README.md#formalization-notes")
+        self.assertEqual(meta["source_version"], "v1")
+        self.assertEqual(meta["author_endorsement"], "not-contacted")
+
+        rep = L.build_formal_paper_report(
+            target_id="arxiv/2601.00032",
+            year="2026",
+            pkg_rel_dir="arxiv/2601.00032",
+            meta=meta,
+            source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        self.assertEqual(rep["outcome"], "partial")
+        self.assertEqual(
+            rep["metrics"]["notes_url"],
+            "https://github.com/google-deepmind/formal-papers-2026/blob/main/arxiv/2601.00032/README.md#formalization-notes",
+        )
+        self.assertEqual(rep["metrics"]["source_version"], "v1")
+        self.assertNotIn("discrepancies", rep["metrics"])
+
+        meta_inline = {
+            **meta,
+            "divergences": "Minor repairable binomial sign omission in Section 2; see ## Formalization Notes in README.md.",
+        }
+        rep_inline = L.build_formal_paper_report(
+            target_id="arxiv/2601.01019",
+            year="2026",
+            pkg_rel_dir="arxiv/2601.01019",
+            meta=meta_inline,
+            source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        self.assertEqual(rep_inline["outcome"], "partial")
+        self.assertEqual(rep_inline["metrics"]["divergences"], "Minor repairable binomial sign omission in Section 2")
+        self.assertEqual(rep_inline["metrics"]["max_confidence"], 1)
+        self.assertEqual(rep_inline["metrics"]["discrepancies"][0]["confidence"], 1)
+        self.assertEqual(rep_inline["metrics"]["discrepancies"][0]["confirmed_by"], "none")
+
+        # Explicit "None..." declarations emit neither notes_url nor inline discrepancies.
+        rep_none = L.build_formal_paper_report(
+            target_id="arxiv/2601.00916",
+            year="2026",
+            pkg_rel_dir="arxiv/2601.00916",
+            meta={**meta, "divergences": "None for arXiv:2601.00916v4; see README.md#formalization-notes."},
+            source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        self.assertNotIn("notes_url", rep_none["metrics"])
+        self.assertNotIn("divergences", rep_none["metrics"])
+
+        # Boilerplate "See README.md (Formalization Notes)" emits notes_url only (no redundant inline discrepancy).
+        rep_paren = L.build_formal_paper_report(
+            target_id="arxiv/2601.01962",
+            year="2026",
+            pkg_rel_dir="arxiv/2601.01962",
+            meta={**meta, "divergences": "See README.md (Formalization Notes)"},
+            source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        self.assertIn("notes_url", rep_paren["metrics"])
+        self.assertNotIn("divergences", rep_paren["metrics"])
+        self.assertNotIn("discrepancies", rep_paren["metrics"])
+
+        # Background references must not leak arxiv_version / author_endorsement onto the formalized target.
+        yaml_multi = """
+sources:
+  - id: "https://arxiv.org/abs/1901.00001"
+    relationship: "background"
+    arxiv_version: "v7"
+    author_endorsement: "confirmed"
+  - id: "https://arxiv.org/abs/2601.00032"
+    relationship: "formalizes"
+    arxiv_version: "v1"
+    author_endorsement: "not-contacted"
+  - id: "https://arxiv.org/abs/2601.00099"
+    relationship: "formalizes"
+    arxiv_version: "v3"
+    author_endorsement: "author-verified"
+status:
+  sorry_count: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+fidelity:
+  divergences: "See README.md#formalization-notes"
+review:
+  status: "agent-reviewed"
+"""
+        meta_multi = RP.parse_formalization_yaml_meta(yaml_multi)
+        rep_a = L.build_formal_paper_report(
+            target_id="arxiv/2601.00032", year="2026", pkg_rel_dir="arxiv/2601.00032",
+            meta=meta_multi, source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        rep_b = L.build_formal_paper_report(
+            target_id="arxiv/2601.00099", year="2026", pkg_rel_dir="arxiv/2601.00099",
+            meta=meta_multi, source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        self.assertEqual(rep_a["metrics"]["source_version"], "v1")
+        self.assertEqual(rep_a["metrics"]["author_endorsement"], "not-contacted")
+        self.assertEqual(rep_b["metrics"]["source_version"], "v3")
+        self.assertEqual(rep_b["metrics"]["author_endorsement"], "author-verified")
 
 
 if __name__ == "__main__":

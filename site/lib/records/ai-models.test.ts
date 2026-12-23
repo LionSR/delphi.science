@@ -17,6 +17,7 @@ import {
 	resolveModelQuery,
 	resolveProviderAlias,
 	topModelCounts,
+	useCounts,
 } from './ai-models.ts';
 import { load, type Item } from './load.ts';
 import { compile, search } from './query.ts';
@@ -86,6 +87,15 @@ describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
 		assert.deepEqual(resolveModelQuery('Astra 6.3'), {
 			kind: 'model', id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', provider: 'openai',
 		});
+		assert.deepEqual(resolveModelQuery('GPT-Ada'), {
+			kind: 'model', id: 'gpt-ada', label: 'GPT-Ada', provider: 'openai',
+		});
+		assert.deepEqual(resolveModelQuery('Claude Opus 5.6'), {
+			kind: 'model', id: 'claude-opus-5.6', label: 'Claude Opus 5.6', provider: 'anthropic',
+		});
+		assert.deepEqual(resolveModelQuery('Sonnet 5.6'), {
+			kind: 'model', id: 'claude-sonnet-5.6', label: 'Claude Sonnet 5.6', provider: 'anthropic',
+		});
 		assert.deepEqual(resolveModelQuery('Gemini Neon 4'), {
 			kind: 'model', id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'google',
 		});
@@ -123,6 +133,11 @@ describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
 	test('normalizes specific model labels and expands parent families', () => {
 		assert.deepEqual(normalizeModelFamily('gpt-6.3-astra (Codex)'), { label: 'GPT-6.3 Astra', provider: 'openai' });
 		assert.deepEqual(normalizeModelFamily('claude-fable-5-2'), { label: 'Claude Fable 5.2', provider: 'anthropic' });
+		assert.deepEqual(normalizeModelFamily('DeepSeek-V3.2'), { label: 'DeepSeek-V3', provider: 'deepseek' });
+		assert.deepEqual(normalizeModelFamily('Kimi K2'), { label: 'Kimi K2', provider: 'moonshot' });
+		assert.deepEqual(normalizeModelFamily('Kimi K2 Thinking'), { label: 'Kimi K2 Thinking', provider: 'moonshot' });
+		assert.deepEqual(normalizeModelFamily('QwQ-32B'), { label: 'QwQ', provider: 'alibaba' });
+		assert.deepEqual(normalizeModelFamily('Anthropic'), { label: 'Claude', provider: 'anthropic' });
 		assert.equal(normalizeModelFamily('Python 3'), null);
 		assert.equal(normalizeModelFamily('Lean 4'), null);
 
@@ -421,6 +436,7 @@ describe('AI model search across all registries and indexed /models analytics in
 					{ id: second, n: 2 },
 					{ id: undated, n: 0 },
 				],
+				top: [2, 2],
 			});
 			assert.deepEqual(family.independent, {
 				h: 1,
@@ -430,6 +446,7 @@ describe('AI model search across all registries and indexed /models analytics in
 					{ id: paper, n: 2 },
 					{ id: second, n: 1 },
 				],
+				top: [2, 1],
 			});
 			assert.deepEqual(stats.impact.families.map((r) => r.id).sort(), ['claude-opus', 'gpt-6']);
 			assert.equal(stats.impact.versions.find((r) => r.id === 'gpt-6.2-astra')?.all.h, 2);
@@ -467,6 +484,33 @@ describe('AI model search across all registries and indexed /models analytics in
 			assert.deepEqual(await snapshot(), before);
 		} finally {
 			await pg.query('ALTER TABLE open_index.record_ai_models DROP CONSTRAINT reject_new');
+		}
+	});
+
+	test('load retries transient Postgres 55P03 lock timeouts and succeeds on a later attempt', async () => {
+		const retryDb = await migratedDb();
+		try {
+			let failures = 0;
+			const flakyDb = {
+				query: retryDb.query.bind(retryDb),
+				async transaction<T>(fn: (tx: Parameters<Parameters<typeof retryDb.transaction>[0]>[0]) => Promise<T>): Promise<T> {
+					if (failures === 0) {
+						failures++;
+						throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+					}
+					return retryDb.transaction(fn);
+				},
+			};
+			const item: Item = {
+				id: 'arxiv/2612.90099', source: 'arxiv', url: 'https://arxiv.org/abs/2612.90099',
+				title: 'Retried after lock timeout', authors: ['A. Author'], published: '2026-12-22', category: 'research',
+			};
+			assert.equal(await load(flakyDb, [item]), 1);
+			assert.equal(failures, 1);
+			const saved = (await retryDb.query<{ title: string }>('SELECT title FROM open_index.records WHERE id = $1', [item.id])).rows[0];
+			assert.equal(saved.title, 'Retried after lock timeout');
+		} finally {
+			await retryDb.close();
 		}
 	});
 
@@ -521,5 +565,71 @@ describe('AI model search across all registries and indexed /models analytics in
 		assert.equal(palomarOnly.availableDivisions.find((d) => d.division === 'math')?.n, 1);
 		assert.deepEqual(palomarOnly.topModels[0].sources, { palomar: 1 });
 		assert.equal(palomarOnly.topModels[0].id, 'claude-opus-5.5');
+	});
+
+	test('indexes ai_acknowledgement.uses into record_ai_usage for use: search, useCounts, and period analytics', async () => {
+		await load(pg, [
+			{
+				id: 'arxiv/2604.10001',
+				source: 'arxiv',
+				title: 'H1 Writing Paper',
+				url: 'https://arxiv.org/abs/2604.10001',
+				published: '2026-04-12',
+				division: 'physics',
+				subject: 'hep-th',
+				ai_providers: ['openai'],
+				ai_models: ['GPT-6.3 Astra'],
+				ai_acknowledgement: {
+					source: 'arxiv_tex',
+					quote: 'ChatGPT was used for editing and plotting figures.',
+					uses: ['writing', 'code'],
+					uses_by: 'rules',
+				},
+			},
+			{
+				id: 'arxiv/2611.10002',
+				source: 'arxiv',
+				title: 'Q4 Proof Paper',
+				url: 'https://arxiv.org/abs/2611.10002',
+				published: '2026-11-18',
+				division: 'physics',
+				subject: 'quant-ph',
+				ai_providers: ['anthropic'],
+				ai_models: ['Claude Opus 5.5'],
+				ai_acknowledgement: {
+					source: 'arxiv_tex',
+					quote: 'Claude assisted with derivations, proofs, and Lean 4 formalization.',
+					uses: ['reasoning', 'formalization'],
+					uses_by: 'helium',
+				},
+			},
+		]);
+
+		const reasoningRes = await search(pg, 'use:reasoning');
+		assert.deepEqual(reasoningRes.results.map((r) => r.id), ['arxiv/2611.10002']);
+		const aliasRes = await search(pg, 'use:proof');
+		assert.deepEqual(aliasRes.results.map((r) => r.id), ['arxiv/2611.10002']);
+		const codeRes = await search(pg, 'use:figures');
+		assert.deepEqual(codeRes.results.map((r) => r.id), ['arxiv/2604.10001']);
+		await assert.rejects(() => search(pg, 'use:nonexistent'), /unknown AI use/);
+
+		const counts = await useCounts(pg);
+		assert.deepEqual(counts.map((c) => c.use).sort(), ['code', 'formalization', 'reasoning', 'writing']);
+
+		const stats = await modelAnalytics(pg, { source: 'arxiv', division: 'physics' });
+		assert.equal(stats.usePeriods.h1Total, 1);
+		assert.equal(stats.usePeriods.q4Total, 2);
+		const rUse = stats.uses.find((u) => u.id === 'reasoning');
+		assert.ok(rUse && rUse.total === 1 && rUse.h1 === 0 && rUse.q4 === 1 && rUse.byProvider.anthropic === 1);
+		const wUse = stats.uses.find((u) => u.id === 'writing');
+		assert.ok(wUse && wUse.total === 1 && wUse.h1 === 1 && wUse.q4 === 0 && wUse.byProvider.openai === 1);
+		assert.deepEqual(
+			stats.useMonthly.map((m) => ({ ym: m.ym, total: m.total, byUse: m.byUse })),
+			[
+				{ ym: '2026-04', total: 1, byUse: { writing: 1, code: 1 } },
+				{ ym: '2026-11', total: 1, byUse: { reasoning: 1, formalization: 1 } },
+				{ ym: '2026-12', total: 1, byUse: {} },
+			],
+		);
 	});
 });

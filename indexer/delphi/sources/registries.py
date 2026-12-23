@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import datetime as dt
 import functools
-import io
-import json
 import re
-import tarfile
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterator
 
-import delphi.core.taxonomy as TX
 import delphi.sources as S
 from delphi.sources import (
     BLOCKED_VENUE_META_RE,
@@ -22,12 +19,13 @@ from delphi.sources import (
     blocked,
     clean,
     iso_date,
+    iso_time,
     markdown_text,
     readme_lead,
-    today,
     trim,
 )
-from delphi.sources.general import ArXiv, GitHub, owner_name
+from delphi.sources.general import owner_name
+
 
 class OpenAIMath(Source):
     """github.com/openai/math: manuscripts by an OpenAI model, grouped into result families.
@@ -191,11 +189,23 @@ class Palomar(Source):
         return self._entry(found[0], self._full(found[0]))
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        cursor = None
+        """Newest first, each result not yet indexed. A cursor belongs to one revision of the registry: when a result
+        is registered during the read, the next page answers HTTP 409 and the read starts again."""
+        cursor, restarts = None, 0
+        seen: set[str] = set()
         while True:
             qs = "order=registered" + (f"&q={urllib.parse.quote(query)}" if query else "") + (f"&cursor={cursor}" if cursor else "")
-            page = S.get_json(f"{self.DATA}/api/v1/results?{qs}", max_age=3600)
+            try:
+                page = S.get_json(f"{self.DATA}/api/v1/results?{qs}", max_age=0 if restarts else 3600)
+            except SourceError as err:
+                if "HTTP 409" not in str(err) or restarts == 5:
+                    raise
+                cursor, restarts = None, restarts + 1
+                continue
             for e in page.get("entries", []):
+                if e["id"] in seen or f"{self.name}/{e['id']}" in self.stored:
+                    continue
+                seen.add(e["id"])
                 yield self._entry(e, self._full(e))
             cursor = page.get("next")
             if not cursor:
@@ -302,6 +312,8 @@ class Formalization(Source):
             published=published or iso_date(info.get("created_at")),
             updated=updated or iso_date(info.get("pushed_at")),
             formalized=True,
+            languages=["lean"],
+            languages_by="github",
             formalizes=papers,
             ai_models=models,
             license=str(proj.get("license") or (info.get("license") or {}).get("spdx_id") or ""),
@@ -351,6 +363,124 @@ class AnthropicScience(Source):
             raise SourceError("https://www.anthropic.com/science: no posts found; the page layout may have changed")
         for key in keys[:limit]:
             yield self.fetch(key)
+
+
+class AnthropicCryptoNotes(Source):
+    """github.com/anthropics/crypto-notes: numbered cryptography, complexity, and mathematics notes authored by Claude."""
+
+    name, label, origin = "anthropic-crypto-notes", "Anthropic Crypto Notes", "ai-generated"
+    REPO = "anthropics/crypto-notes"
+    RAW = f"https://raw.githubusercontent.com/{REPO}/main"
+    INDEX_FOLDER = "000017-index-of-encryption-and-complexity-notes"
+    RELEASE_DATE = "2026-12-22"
+    patterns = [
+        rf"^(?:https?://)?(?:github\.com/{REPO}/(?:blob|tree)/[^/]+|raw\.githubusercontent\.com/{REPO}/[^/]+)/notes/(\d{{6}}-[\w.-]+)(?:/.*)?$",
+    ]
+    NOTE_DIR_RE = re.compile(r"^\d{6}-[\w.-]+$")
+    TITLE_PREFIX_RE = re.compile(r"^#+\s*\d{4,}:\s*")
+    LOCAL_PDF_RE = re.compile(r"\]\((?:\./)?([^)\s#:/]+\.pdf)\)", re.I)
+    LOCAL_LEAN_RE = re.compile(r"\]\((?:\./)?(?:lean(?:/|\)|#)|SOUNDNESS\.md(?:\)|#))")
+    MATH_HEADING_SUBJECTS: dict[str, str] = {
+        "circuit lower bounds": "cs.CC",
+        "time, memory and depth": "cs.CC",
+        "the length of proofs": "cs.CC",
+        "algorithms": "cs.DS",
+        "hardness by reduction": "cs.CC",
+        "questions with no algorithm": "cs.LO",
+        "groups": "math.GR",
+        "codes and randomness": "cs.IT",
+        "polynomials": "math.NT",
+        "combinatorics and geometry": "math.CO",
+        "quantum information": "quant-ph",
+    }
+    LEAD_PREFIX_SUBJECTS: dict[str, str] = {
+        "000139-": "cs.CC",
+        "000140-": "quant-ph",
+        "000141-": "cs.CC",
+        "000142-": "math.GT",
+    }
+
+    @functools.cached_property
+    def _subjects(self) -> dict[str, str]:
+        mapping: dict[str, str] = {}
+        try:
+            math_md = S.get_text(f"{self.RAW}/notes/{self.INDEX_FOLDER}/mathematics.md", max_age=3600)
+        except (NotFound, SourceError):
+            return mapping
+        current = "cs.CC"
+        for line in math_md.splitlines():
+            if line.startswith("### "):
+                heading = line[4:].strip().lower()
+                current = self.MATH_HEADING_SUBJECTS.get(heading, "cs.CC")
+                continue
+            for folder in re.findall(r"\.\./(\d{6}-[\w.-]+)/README\.md", line):
+                if folder in mapping:
+                    continue
+                subj = next((code for pref, code in self.LEAD_PREFIX_SUBJECTS.items() if folder.startswith(pref)), current)
+                mapping[folder] = subj
+        return mapping
+
+    def _subject_for(self, folder: str) -> str:
+        return self._subjects.get(folder, "cs.CR")
+
+    def _parse_readme(self, folder: str, readme: str) -> dict[str, Any]:
+        h1 = next((line.strip() for line in readme.splitlines() if line.startswith("# ")), "")
+        title = self.TITLE_PREFIX_RE.sub("", h1).strip() if h1 else re.sub(r"^\d{6}-", "", folder).replace("-", " ")
+        # Lead prose before the first section heading, skipping the H1 and "By Claude." attribution line.
+        before_h2 = re.split(r"^##\s+", readme, maxsplit=1, flags=re.M)[0]
+        paras: list[str] = []
+        for block in re.split(r"\n\s*\n", before_h2):
+            b = block.strip()
+            if not b or b.startswith("#") or b.lower() in ("by claude.", "by claude"):
+                continue
+            paras.append(b)
+            if sum(len(p) for p in paras) >= 500:
+                break
+        summary = "\n\n".join(paras)
+        pdf_match = self.LOCAL_PDF_RE.search(readme)
+        pdf_url = f"https://github.com/{self.REPO}/blob/main/notes/{folder}/{pdf_match[1]}" if pdf_match else ""
+        formalized = folder != self.INDEX_FOLDER and bool(self.LOCAL_LEAN_RE.search(readme))
+        return self.entry(
+            folder,
+            url=f"https://github.com/{self.REPO}/tree/main/notes/{folder}",
+            pdf=pdf_url,
+            repo=f"https://github.com/{self.REPO}",
+            title=title,
+            authors=["Anthropic"],
+            summary=summary,
+            domain=self._subject_for(folder),
+            published=self.RELEASE_DATE,
+            ai_models=["Claude"],
+            license="MIT OR CC0-1.0",
+            **({"formalized": True} if formalized else {}),
+        )
+
+    def fetch(self, key: str) -> dict[str, Any]:
+        if not self.NOTE_DIR_RE.match(key) or key.startswith("000000-"):
+            raise NotFound(f"{self.REPO}: {key}")
+        try:
+            readme = S.get_text(f"{self.RAW}/notes/{key}/README.md", max_age=3600)
+        except (NotFound, SourceError) as exc:
+            raise NotFound(f"{self.REPO}: {key}") from exc
+        return self._parse_readme(key, readme)
+
+    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
+        listing = S.get_json(f"https://api.github.com/repos/{self.REPO}/contents/notes", max_age=3600)
+        folders = sorted(
+            item["name"]
+            for item in listing
+            if item.get("type") == "dir" and self.NOTE_DIR_RE.match(str(item.get("name") or "")) and not str(item.get("name") or "").startswith("000000-")
+        )
+        if not folders:
+            raise SourceError(f"https://github.com/{self.REPO}/tree/main/notes: no note directories found")
+        yielded = 0
+        for folder in folders:
+            if yielded >= limit:
+                break
+            if f"{self.name}/{folder}" in self.stored:
+                continue
+            yield self.fetch(folder)
+            yielded += 1
 
 
 class Cogentic(Source):
@@ -456,6 +586,10 @@ class YangMillsGroup(Source):
         head, lead = readme_lead(S.get_text(readme["download_url"], max_age=3600)) if readme else ("", "")
         pdf = next((f["html_url"] for f in files if f["name"].lower().endswith(".pdf")), "")
         day = self.DAY.findall(received)
+        import delphi.code_languages as CL
+
+        lang_map = S.get_json(f"{api}/languages", max_age=3600)
+        gh_langs = CL.normalize_linguist_languages(lang_map if isinstance(lang_map, dict) else {})
         return self.entry(
             repo,
             url=info["html_url"],
@@ -466,7 +600,8 @@ class YangMillsGroup(Source):
             summary=trim(info.get("description") or markdown_text(lead)),
             published=dt.datetime.strptime(" ".join(day[-1]), "%d %B %Y").date().isoformat() if day else "",
             updated=iso_date(info.get("pushed_at")),
-            formalized="Lean" in S.get_json(f"{api}/languages", max_age=3600),
+            formalized="Lean" in (lang_map if isinstance(lang_map, dict) else {}),
+            **({"languages": gh_langs, "languages_by": "github"} if gh_langs else {}),
             license=(info.get("license") or {}).get("spdx_id") or "",
         )
 
@@ -519,6 +654,7 @@ class Hexagon(Source):
             domain=w.get("subject") or "",
             tags=[*(w.get("crossListSubjects") or []), *(f"msc:{m}" for m in w.get("mscCodes") or []), *(w.get("tags") or [])][:12],
             published=iso_date(w.get("publishedAt") or w.get("createdAt")),
+            published_at=iso_time(w.get("publishedAt")),
             updated=iso_date(w.get("versionCreatedAt")),
             version=w.get("versionNumber"),
             doi=w.get("doi") or "",
@@ -551,16 +687,21 @@ class Hexagon(Source):
         return self._entry(latest)
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        """Newest first, one record per work. The detail record adds the formalization links the list leaves out."""
+        """Newest first, each work not yet indexed. The detail record adds the formalization links the list leaves out;
+        without it the list record is enough to index the work."""
+        import delphi.core as CC
+
+        def detail(w: dict[str, Any]) -> dict[str, Any]:
+            return (CC.cached_json(f"{self.API}/{w['id'].removeprefix('hexagon:')}", "hexagon-works") or {}).get("work") or {}
+
         cursor = None
         while True:
             page = S.get_json(f"{self.API}?limit=100" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else ""), max_age=3600)
-            for w in page.get("works", []):
-                try:
-                    w = {**w, **self._detail(w["id"].removeprefix("hexagon:"))}
-                except (NotFound, SourceError):
-                    pass  # the list record is enough to index it
-                yield self._entry(w)
+            new = [w for w in page.get("works", []) if f"{self.name}/{w['identifier']}" not in self.stored]
+            with ThreadPoolExecutor(max_workers=CC.HOST_CONCURRENCY["hexagonmath.org"]) as pool:
+                details = list(pool.map(detail, new))
+            for w, more in zip(new, details):
+                yield self._entry({**w, **more})
             pg = page.get("page") or {}
             cursor = pg.get("next_cursor")
             if not pg.get("has_more") or not cursor:

@@ -19,24 +19,14 @@ import json
 import os
 import re
 import sys
-import time
-import urllib.request
 from pathlib import Path
 from typing import Any, Iterable
 
-import sources as S
+import delphi.db.store as store
+import delphi.sources as S
 from delphi.responses.x_strategies import (
     DEFAULT_XAI_DELAY,
     DEFAULT_XAI_MODEL,
-    HANDLE_FROM_URL,
-    HREF_URL,
-    NOT_RETWEETS,
-    RESEARCHER,
-    SEARCH,
-    SKIP_HANDLES,
-    STATUS_URL,
-    XAI_RATE_LIMIT,
-    XAI_RESPONSES,
     Records,
     XApiSearchStrategy,
     XRunResult,
@@ -44,17 +34,10 @@ from delphi.responses.x_strategies import (
     XSearchStrategy,
     XaiHandleSweepStrategy,
     XaiQueryStrategy,
-    approved_handles,
     deduplicate_retweets,
     expand_shortlink,
-    extract_xai_status_ids,
-    handle_batch_prompt,
-    norm,
     verify_oembed,
-    x_api_posts,
     x_api_search,
-    xai_posts,
-    xai_prompt,
     xai_search,
 )
 
@@ -64,11 +47,12 @@ QUERIES: list[tuple[str, list[str]]] = [
     (str(item["query"]), [str(r) for r in item.get("records") or []])
     for item in json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
 ]
-LAB_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "cogentic", "hexagon", "palomar", "web", "lean")
+LAB_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "cogentic", "hexagon", "palomar", "web", "lean")
 SOURCE_QUALIFIERS = {
     "openai-math": '(OpenAI OR Lean OR Sutherland OR "arithmetic tensor")',
     "yang-mills-group": "(OpenAI OR Yang-Mills OR Lean)",
     "anthropic-science": "(Anthropic OR Claude OR Lean)",
+    "anthropic-crypto-notes": "(Anthropic OR Claude OR crypto-notes OR Lean)",
     "lean": "(Lean OR formalization OR Claude OR OpenAI)",
     "cogentic": "(Cogentic OR Google OR DeepMind)",
     "hexagon": "(Hexagon OR hexagonmath OR Lean)",
@@ -76,11 +60,6 @@ SOURCE_QUALIFIERS = {
     "web": "(proof OR Lean OR OpenAI OR Claude)",
     "github": "(Lean OR formalization OR PaperLib OR formal-papers OR OpenAI OR DeepMind)",
 }
-
-# Backward-compatible aliases preserving existing patchable hooks on this module
-search = x_api_search
-posts = x_api_posts
-
 
 def record_query(entry: dict[str, Any]) -> str:
     """Builds a focused X search query from a record's title and source lab."""
@@ -211,14 +190,12 @@ def report(
 
 
 def lab_entries() -> list[dict[str, Any]]:
-    import index as I  # needs the database only here
-    return [e for _, e in I.load("source = ANY(%s)", [list(LAB_SOURCES)])]
+    return [e for _, e in store.load("source = ANY(%s)", [list(LAB_SOURCES)])]
 
 
 def citation_counts() -> dict[str, int]:
     """Citation counts from open_index.records for prioritizing dynamic queries; empty when unavailable."""
     try:
-        import store
         if not (store.URL or os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL")):
             return {}
         rows = store.conn().execute(
@@ -286,7 +263,7 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     strategies: list[XSearchStrategy] = []
     if backend == "x":
-        strategies.append(XApiSearchStrategy(queries, x_token, search_fn=search))
+        strategies.append(XApiSearchStrategy(queries, x_token, search_fn=x_api_search))
     else:
         strategies.append(
             XaiQueryStrategy(

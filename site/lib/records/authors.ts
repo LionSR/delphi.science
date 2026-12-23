@@ -1,32 +1,35 @@
-// Author-level citation impact from indexed AI research sources, backed by open_index.authors and record_authors.
+// Author-level citation impact from indexed AI works, backed by open_index.authors and record_authors.
 // Single source of truth for /authors, /authors/[name], and /sitemap/authors.xml using Google Scholar semantics:
-// every distinct eligible (cited_id, citing_key) edge from AI_RESEARCH_SOURCE_LIST counts once, including self-citations.
+// every distinct eligible (cited_id, citing_key) edge from an AI work (isAiWorkSql) counts once, including self-citations.
 import type { Db } from '#lib/db.ts';
-import { AI_RESEARCH_SOURCE_LIST, isAiResearchSource } from './citations.ts';
+import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, isAiWorkSql } from './citations.ts';
 import { versionIds, versionUsage } from './model-usage.ts';
 
 export const AI_CITATIONS_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
 
-/** True for works published in an AI, formal-proof, or research-software source, or explicitly marked ai-generated. */
-export function isAiResearchWork(source: string, origin = ''): boolean {
-	return isAiResearchSource(source) || origin === 'ai-generated';
-}
-
 export type AuthorKind = 'person' | 'organization' | 'software-agent';
-export type WorkAuthor = { key: string; name: string; kind: AuthorKind };
+type WorkAuthor = { key: string; name: string; kind: AuthorKind };
 export type RecordAuthorLink = WorkAuthor & { record_id: string; position: number; has_profile?: boolean };
 
 /** Canonical keys of AI labs, systems, and autonomous math/science collectives treated as AI authors. */
-export const AI_AUTHOR_KEYS = [
+const AI_AUTHOR_KEYS = [
 	'openai', 'open-ai', 'anthropic', 'google', 'google-deepmind', 'deepmind',
 	'xai', 'mistral', 'mistral-ai', 'meta-ai', 'axiommath', 'harmonic',
 	'aristotle', 'claude', 'gemini', 'cogentic', 'yang-mills-group',
 ] as const;
 
+/** The model provider that an AI lab's author key belongs to, as named in AI declarations. */
+const AUTHOR_PROVIDERS: Partial<Record<string, string>> = {
+	openai: 'openai', 'open-ai': 'openai', anthropic: 'anthropic', google: 'google', 'google-deepmind': 'google',
+	deepmind: 'google', xai: 'xai', mistral: 'mistral', 'mistral-ai': 'mistral', 'meta-ai': 'meta',
+	axiommath: 'axiom', harmonic: 'harmonic',
+};
+export const authorProvider = (key: string): string => AUTHOR_PROVIDERS[key] ?? '';
+
 const AI_AUTHOR_KEY_LIST = [...AI_AUTHOR_KEYS];
 const AI_AUTHOR_KEY_SET = new Set<string>(AI_AUTHOR_KEYS);
 
-export function isAiAuthor(key: string, kind: AuthorKind): boolean {
+function isAiAuthor(key: string, kind: AuthorKind): boolean {
 	return kind === 'software-agent' || AI_AUTHOR_KEY_SET.has(key);
 }
 
@@ -38,7 +41,7 @@ export const CITED_PERSON_FROM = `
 	JOIN open_index.record_authors ra ON ra.record_id = r.id
 	JOIN open_index.authors raw_a ON raw_a.id = ra.author_id
 	JOIN open_index.authors a ON a.id = coalesce(raw_a.canonical_id, raw_a.id) AND a.kind = 'person'
-	WHERE wc.eligible AND wc.citing_source = ANY($1)
+	WHERE wc.eligible AND ${citedByAiSql('wc', '$1')}
 `;
 
 export type AuthorWork = {
@@ -63,9 +66,9 @@ export type AuthorWork = {
 	monthly: Record<string, number>;
 };
 
-export type Coauthor = { key: string; name: string; works: number };
+type Coauthor = { key: string; name: string; works: number };
 
-export type CitedAuthorSummary = {
+type CitedAuthorSummary = {
 	key: string;
 	name: string;
 	kind: AuthorKind;
@@ -74,7 +77,7 @@ export type CitedAuthorSummary = {
 	works: number;
 };
 
-export type AuthorScopeOption = { value: string; label: string };
+type AuthorScopeOption = { value: string; label: string };
 
 export type AuthorProfile = {
 	key: string;
@@ -160,10 +163,19 @@ export function authorKey(name: string): string {
 	return folded(name).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 }
 
-export function authorPath(key: string, source = '', works: AuthorWorkScope = ''): string {
+export function authorPath(key: string, scope: AuthorProfileScope): string;
+export function authorPath(key: string, source?: string, works?: AuthorWorkScope): string;
+export function authorPath(key: string, sourceOrScope: string | AuthorProfileScope = '', works: AuthorWorkScope = ''): string {
+	const scope: AuthorProfileScope = typeof sourceOrScope === 'string'
+		? { source: sourceOrScope, works }
+		: sourceOrScope;
 	const params = new URLSearchParams();
-	if (source) params.set('source', source);
-	if (works) params.set('works', works);
+	if (scope.source) params.set('source', scope.source);
+	const workScope = parseAuthorWorkScope(scope.works);
+	if (workScope) params.set('works', workScope);
+	if (scope.release) params.set('release', scope.release);
+	if (scope.family) params.set('family', scope.family);
+	if (scope.field) params.set('field', scope.field);
 	const qs = params.toString();
 	return `/authors/${encodeURIComponent(key)}${qs ? `?${qs}` : ''}`;
 }
@@ -297,6 +309,7 @@ type AuthoredWorkRow = {
 	same_as: string[] | null;
 	companion_ids: string[] | null;
 	is_ai_work: boolean;
+	is_non_arxiv: boolean;
 	is_ai_generated: boolean;
 	member_sources: string[] | null;
 	ai_providers: string[] | null;
@@ -319,15 +332,72 @@ type OutgoingSummaryRow = {
 	cited_authors: Omit<CitedAuthorSummary, 'aiAuthor'>[];
 };
 
+export type AuthorProfileScope = {
+	source?: string;
+	works?: AuthorWorkScope;
+	release?: string;
+	family?: string;
+	field?: string;
+};
+
+export type AuthorProfileScopeArgs = [
+	key: string,
+	source: string,
+	works: AuthorWorkScope,
+	release: string,
+	family: string,
+	field: string,
+];
+
+/** Unpacks a scope object into primitive string arguments so reference-based caches (such as React.cache) deduplicate equal scopes. */
+export function cacheAuthorProfileByScope<T>(
+	load: (key: string, scope: Required<AuthorProfileScope>) => T,
+	memoize: (fn: (...args: AuthorProfileScopeArgs) => T) => (...args: AuthorProfileScopeArgs) => T,
+): (key: string, scope?: AuthorProfileScope) => T {
+	const cached = memoize((key, source, works, release, family, field) =>
+		load(key, { source, works, release, family, field }),
+	);
+	return (key: string, scope: AuthorProfileScope = {}) =>
+		cached(
+			key,
+			scope.source ?? '',
+			parseAuthorWorkScope(scope.works),
+			scope.release ?? '',
+			scope.family ?? '',
+			scope.field ?? '',
+		);
+}
+
+function matchesAuthorWorkScope(row: Pick<AuthoredWorkRow, 'published' | 'family' | 'subject'>, scope: AuthorProfileScope): boolean {
+	return (!scope.release || (row.published ?? '').slice(0, 7) === scope.release)
+		&& (!scope.family || row.family === scope.family)
+		&& (!scope.field || row.subject === scope.field);
+}
+
+function matchesAuthorWorkKind(isNonArxiv: boolean, isAiGenerated: boolean, workScope: AuthorWorkScope): boolean {
+	return !workScope || (workScope === 'non-arxiv' && isNonArxiv) || (workScope === 'ai-generated' && isAiGenerated);
+}
+
+function authorScopeOptions(rows: Pick<AuthoredWorkRow, 'published' | 'family' | 'family_title' | 'subject'>[]) {
+	const releaseOptions = [...new Set(rows.map((row) => row.published?.slice(0, 7) ?? '').filter(Boolean))]
+		.sort((a, b) => b.localeCompare(a))
+		.map((value) => ({ value, label: value }));
+	const familyByKey = new Map<string, string>();
+	for (const row of rows) {
+		if (row.family && !familyByKey.has(row.family)) familyByKey.set(row.family, row.family_title || `Family ${row.family}`);
+	}
+	const familyOptions = [...familyByKey].map(([value, label]) => ({ value, label }));
+	const fieldOptions = [...new Set(rows.map((row) => row.subject).filter(Boolean))]
+		.sort()
+		.map((value) => ({ value, label: value }));
+	return { releaseOptions, familyOptions, fieldOptions };
+}
+
 /** Loads a unified Google-Scholar-style profile for any person, organization, or software agent, plus its citing sources and per-scope citation counts. */
 export async function authorProfileWithSources(
 	d: Db,
 	key: string,
-	source = '',
-	works: AuthorWorkScope = '',
-	release = '',
-	family = '',
-	field = '',
+	scope: AuthorProfileScope = {},
 ): Promise<{
 	profile: AuthorProfile;
 	allCitingSources: Record<string, number>;
@@ -335,7 +405,8 @@ export async function authorProfileWithSources(
 	citingModels: ReturnType<typeof versionUsage>;
 	scopeCounts: AuthorScopeCounts;
 } | null> {
-	const scope = parseAuthorWorkScope(works);
+	const { source = '', release = '', family = '', field = '' } = scope;
+	const workScope = parseAuthorWorkScope(scope.works);
 	const entity = (await d.query<EntityRow>(
 		`SELECT coalesce(ca.id, a.id) AS id,
 		        coalesce(ca.key, a.key) AS key,
@@ -377,7 +448,8 @@ export async function authorProfileWithSources(
 			 work_meta AS (
 			   SELECT wm.work_id, array_agg(wm.record_id) AS member_ids,
 			          array_agg(mr.id) FILTER (WHERE mr.id IS NOT NULL) AS visible_ids,
-			          bool_or(mr.source = ANY($2) OR mr.origin = 'ai-generated') AS is_ai_work,
+			          bool_or(${isAiWorkSql('mr', '$2')}) AS is_ai_work,
+			          bool_or(mr.source = ANY($2) OR mr.origin = 'ai-generated') AS is_non_arxiv,
 			          bool_or(mr.origin = 'ai-generated') AS is_ai_generated,
 			          array_agg(DISTINCT mr.source) FILTER (WHERE mr.id IS NOT NULL) AS member_sources,
 			          coalesce(array_agg(DISTINCT mr.id ORDER BY mr.id) FILTER (WHERE mr.id <> wm.work_id), ARRAY[]::text[]) AS companion_ids
@@ -404,6 +476,7 @@ export async function authorProfileWithSources(
 			        p.ai_disclosure,
 			        wm.companion_ids,
 			        wm.is_ai_work,
+			        wm.is_non_arxiv,
 			        wm.is_ai_generated,
 			        wm.member_sources,
 			        aw.author_name,
@@ -446,7 +519,7 @@ export async function authorProfileWithSources(
 			      LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
 			      WHERE c.cited_id = ANY(wm.member_ids)
 			        AND c.eligible
-			        AND c.citing_source = ANY($2)
+			        AND ${citedByAiSql('c', '$2')}
 			        AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> aw.work_id
 			    )
 			 ORDER BY p.published DESC NULLS LAST, p.id`,
@@ -484,7 +557,7 @@ export async function authorProfileWithSources(
 			   LEFT JOIN open_index.work_records cwr ON cwr.record_id = coalesce(c.citing_id, c.citing_key)
 			   LEFT JOIN open_index.records citing ON citing.id = c.citing_id
 			   WHERE c.eligible
-			     AND c.citing_source = ANY($1)
+			     AND ${citedByAiSql('c', '$1')}
 			     AND coalesce(cwr.work_id, c.citing_id, c.citing_key) <> m.work_id
 			   ORDER BY m.work_id, coalesce(cwr.work_id, c.citing_id, c.citing_key),
 			            (c.citing_id = coalesce(cwr.work_id, c.citing_id, c.citing_key)) DESC NULLS LAST,
@@ -580,35 +653,23 @@ export async function authorProfileWithSources(
 	const scopeCounts: AuthorScopeCounts = { all: 0, nonArxiv: 0, aiGenerated: 0 };
 	const inScope = new Set<string>();
 	for (const row of workRows) {
+		if (matchesAuthorWorkKind(row.is_non_arxiv, row.is_ai_generated, workScope)) inScope.add(row.work_id);
+		if (!matchesAuthorWorkScope(row, scope)) continue;
 		const c = citesByWork.get(row.work_id) ?? 0;
 		scopeCounts.all += c;
-		if (row.is_ai_work) scopeCounts.nonArxiv += c;
+		if (row.is_non_arxiv) scopeCounts.nonArxiv += c;
 		if (row.is_ai_generated) scopeCounts.aiGenerated += c;
-		if (!scope || (scope === 'non-arxiv' && row.is_ai_work) || (scope === 'ai-generated' && row.is_ai_generated)) inScope.add(row.work_id);
 	}
 
 	const allCitingSources: Record<string, number> = {};
 	for (const row of citationRows) if (inScope.has(row.id)) addCount(allCitingSources, row.citing_source, Number(row.n));
 
-	const releaseOptions = [...new Set(workRows.map((row) => row.published?.slice(0, 7) ?? '').filter(Boolean))]
-		.sort((a, b) => b.localeCompare(a))
-		.map((value) => ({ value, label: value }));
-	const familyByKey = new Map<string, string>();
-	for (const row of workRows) {
-		if (row.family && !familyByKey.has(row.family)) familyByKey.set(row.family, row.family_title || `Family ${row.family}`);
-	}
-	const familyOptions = [...familyByKey].map(([value, label]) => ({ value, label }));
-	const fieldOptions = [...new Set(workRows.map((row) => row.subject).filter(Boolean))]
-		.sort()
-		.map((value) => ({ value, label: value }));
+	const { releaseOptions, familyOptions, fieldOptions } = authorScopeOptions(workRows);
 
 	type WorkBucket = AuthorWork & { authorName: string; personAuthors: WorkAuthor[]; isAiWork: boolean; isAiGenerated: boolean; memberSources: string[] };
 	const worksById = new Map<string, WorkBucket>();
 	for (const row of workRows) {
-		if (!inScope.has(row.work_id)) continue;
-		if (release && (row.published ?? '').slice(0, 7) !== release) continue;
-		if (family && row.family !== family) continue;
-		if (field && row.subject !== field) continue;
+		if (!inScope.has(row.work_id) || !matchesAuthorWorkScope(row, scope)) continue;
 		const workAuthors = Array.isArray(row.work_authors) ? row.work_authors : [];
 		const sameAsRaw = [
 			...(Array.isArray(row.same_as) ? row.same_as : []),
@@ -664,7 +725,7 @@ export async function authorProfileWithSources(
 
 	const allWorks = [...worksById.values()];
 	const citedWorks = allWorks.filter((work) => work.citations > 0);
-	const aiWorkCount = allWorks.filter((work) => (scope === 'ai-generated' ? work.isAiGenerated : work.isAiWork)).length;
+	const aiWorkCount = allWorks.filter((work) => (workScope === 'ai-generated' ? work.isAiGenerated : work.isAiWork)).length;
 	const hasWorkFilter = Boolean(release || family || field);
 	if (!isOrg && !hasWorkFilter && citedWorks.length === 0) return null;
 
@@ -746,19 +807,15 @@ export async function authorProfileWithSources(
 export async function authorProfile(
 	d: Db,
 	key: string,
-	source = '',
-	works: AuthorWorkScope = '',
-	release = '',
-	family = '',
-	field = '',
+	scope: AuthorProfileScope = {},
 ): Promise<AuthorProfile | null> {
-	return (await authorProfileWithSources(d, key, source, works, release, family, field))?.profile ?? null;
+	return (await authorProfileWithSources(d, key, scope))?.profile ?? null;
 }
 
 export async function authorCitationSources(d: Db): Promise<string[]> {
 	return (await d.query<{ source: string }>(
-		`SELECT DISTINCT citing_source AS source FROM open_index.citations
-		 WHERE eligible AND citing_source = ANY($1) ORDER BY source`,
+		`SELECT DISTINCT citing_source AS source FROM open_index.citations c
+		 WHERE eligible AND ${citedByAiSql('c', '$1')} ORDER BY source`,
 		[AI_CITATIONS_SOURCES],
 	)).rows.map((row) => row.source);
 }
@@ -825,7 +882,7 @@ export async function recordAuthorLinks(d: Db, recordIds: string[], view: 'full'
 		     JOIN open_index.work_citations wc ON wc.cited_id = coalesce(member.record_id, r2.id)
 		     WHERE (ea.id = pe.entity_id OR ea.canonical_id = pe.entity_id)
 		       AND wc.eligible
-		       AND wc.citing_source = ANY($2)
+		       AND ${citedByAiSql('wc', '$2')}
 		   )
 		 )
 		 SELECT b.record_id, b.key, b.name, b.kind, b.position,
@@ -845,6 +902,39 @@ export function groupAuthorLinks(rows: RecordAuthorLink[]) {
 		const links = out.get(row.record_id) ?? [];
 		links.push(row);
 		out.set(row.record_id, links);
+	}
+	return out;
+}
+
+/** Resolves candidate author names to live Delphi.science author profiles (keyed by requested authorKey). */
+export async function resolveAuthorProfiles(
+	d: Db,
+	names: readonly string[],
+): Promise<Map<string, { key: string; name: string; kind: AuthorKind }>> {
+	const keys = [...new Set(names.map((n) => authorKey(n)).filter(Boolean))];
+	const out = new Map<string, { key: string; name: string; kind: AuthorKind }>();
+	if (!keys.length) return out;
+	const { rows } = await d.query<{
+		requested_key: string;
+		key: string;
+		name: string;
+		kind: AuthorKind;
+	}>(
+		`SELECT a.key AS requested_key,
+		        coalesce(c.key, a.key) AS key,
+		        coalesce(c.name, a.name) AS name,
+		        coalesce(c.kind, a.kind) AS kind
+		 FROM open_index.authors a
+		 LEFT JOIN open_index.authors c ON c.id = a.canonical_id
+		 WHERE a.key = ANY($1::text[])
+		   AND EXISTS (
+		     SELECT 1 FROM open_index.author_directory_stats s
+		     WHERE s.scope = '' AND s.source = '' AND s.author_id = coalesce(a.canonical_id, a.id)
+		   )`,
+		[keys],
+	);
+	for (const row of rows) {
+		out.set(row.requested_key, { key: row.key, name: row.name, kind: row.kind });
 	}
 	return out;
 }

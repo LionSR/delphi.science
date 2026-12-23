@@ -1,4 +1,4 @@
-// The homepage's primary orders as tabs: top (by votes), most cited, most starred, and newest
+// The homepage's primary orders as tabs: top (by votes), most cited, most starred, recently discussed, and newest
 // (plus relevance when a text search is ordered by relevance). Top has a vote-window picker (today, this week,
 // this month, all time); the other ranking views have a publication time-span picker. Switching keeps the query
 // and starts at page 1. Plain createElement, so lib/home-order.test.ts runs without a JSX build.
@@ -9,7 +9,7 @@ import { TIME_SPANS, type TimeSpan } from '#lib/records/query.ts';
 const SPAN_SORTS = new Set(['stars', 'cited', 'mentions', 'responded']);
 
 /** Vote windows for the Top tab: day/week/month rank votes cast in the window; score ranks all votes ever cast. */
-export const TOP_WINDOWS = [
+const TOP_WINDOWS = [
 	{ sort: 'day', label: 'Today' },
 	{ sort: 'week', label: 'This week' },
 	{ sort: 'month', label: 'This month' },
@@ -31,6 +31,7 @@ export function HomeOrder({ q, sort, span = '', feed = '' }: { q: string; sort: 
 		createElement('a', { href: href(q, topSort, feed), 'aria-current': isTopSort(sort) ? 'page' : undefined }, 'Top'),
 		createElement('a', { href: href(q, 'cited', feed, keepSpan('cited')), 'aria-current': sort === 'cited' ? 'page' : undefined }, 'Most cited'),
 		createElement('a', { href: href(q, 'stars', feed, keepSpan('stars')), 'aria-current': sort === 'stars' ? 'page' : undefined }, 'Most starred'),
+		createElement('a', { href: href(q, 'responded', feed, keepSpan('responded')), 'aria-current': sort === 'responded' ? 'page' : undefined }, 'Recently discussed'),
 		createElement('a', { href: href(q, 'newest', feed, keepSpan('newest')), 'aria-current': sort === 'newest' ? 'page' : undefined }, 'Newest'),
 	);
 }
@@ -64,7 +65,7 @@ export function HomeTimeSpan({
 	feed?: string;
 }) {
 	if (!span && !SPAN_SORTS.has(sort)) return null;
-	const targetSort = sortParam ?? sort;
+	const targetSort = sortParam || sort;
 	return createElement(
 		'nav',
 		{ className: 'tabs subtabs home-span', 'aria-label': 'Publication time span' },

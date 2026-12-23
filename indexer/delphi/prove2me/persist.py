@@ -8,8 +8,6 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import delphi.db.store as store
-
 from .urls import merge_formalizations_list, mission_id_from_url, stale_prove2me_keys
 
 
@@ -35,11 +33,6 @@ def _record_linked_prove2me_missions(c: Any) -> dict[str, list[str]]:
         if record_id not in lst:
             lst.append(record_id)
     return by_mission
-
-
-def _patch_record_formalization(cur: Any, target_id: str, artifact_url: str, mark_verified: bool) -> bool:
-    """Monotonically updates formalized/verified/formalizations on both open_index.records and open_index.entries."""
-    return store.add_record_formalization(cur, target_id, artifact_url, mark_verified=mark_verified)
 
 
 def _persist_reports(c: Any, reports: list[dict[str, Any]], *, dry_run: bool = False) -> tuple[int, int, int]:

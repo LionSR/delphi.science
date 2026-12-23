@@ -14,7 +14,7 @@ import { approveDevice } from '#lib/accounts/device.ts';
 import { voterFromKey } from '#lib/accounts/keys.ts';
 import { load } from '#lib/records/load.ts';
 import { allowRouteImports, migratedDb, useDb } from '#lib/testing.ts';
-import { spec } from './openapi.ts';
+import { routeOf } from './route-of.ts';
 
 allowRouteImports();
 
@@ -24,17 +24,6 @@ const RECORD = 'app/cli-record', QUIET = 'app/cli-quiet';
 
 let pg: PGlite, server: Server, url = '', home = '';
 const priorFetch = globalThis.fetch, priorKey = process.env.DEEPSEEK_API_KEY;
-
-/** The route file and params for a request path, as Next would pick them: a verb's path id is a catch-all. */
-function route(path: string) {
-	const verb = path.match(/^\/api\/v1\/(get|post|edit|vote)\/(.+)$/);
-	if (verb) return { file: `/api/v1/${verb[1]}/[...id]`, params: { id: verb[2].split('/').map(decodeURIComponent) } as Record<string, string | string[]> };
-	const tmpl = Object.keys(spec.paths).filter((p) => new RegExp(`^${p.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(path))
-		.sort((a, b) => (a.match(/\{/g)?.length ?? 0) - (b.match(/\{/g)?.length ?? 0))[0];
-	if (!tmpl) return undefined;
-	const parts = tmpl.split('/'), given = path.split('/');
-	return { file: tmpl.replace(/\{([^}]+)\}/g, '[$1]'), params: Object.fromEntries(parts.flatMap((p, n) => (p.startsWith('{') ? [[p.slice(1, -1), decodeURIComponent(given[n])]] : []))) };
-}
 
 before(async () => {
 	// The moderation model, faked: it accepts everything but text that says "filler".
@@ -50,7 +39,7 @@ before(async () => {
 	await load(pg, [RECORD, QUIET].map((id) => ({ id, source: 'app', title: `A finite-chain computation (${id})`, url: `https://example.org/${id}`, summary: 'We compute the endpoint terms of an open chain.', published: '2026-11-01' })));
 	server = createServer(async (req, res) => {
 		const at = new URL(req.url!, 'http://localhost');
-		const found = route(at.pathname);
+		const found = routeOf(at.pathname);
 		const chunks: Buffer[] = [];
 		for await (const c of req) chunks.push(c as Buffer);
 		const handler = found && (await import(`${APP.href}${found.file}/route.ts`))[req.method!];
@@ -143,7 +132,7 @@ describe('the command line', () => {
 		assert.match(comment, new RegExp(`^${RECORD}/\\d+$`));
 		assert.deepEqual([header(made, 'Voter'), header(made, 'Agent')], ['Ada', 'Test CLI']);
 		assert.ok(made.endsWith('\n\nThe second lemma needs the boundary term.\n'));
-		const review = JSON.parse(await ok(['post', RECORD, '--review', '--json'], 'Checked sections 2 and 3 line by line.'));
+		const review = JSON.parse(await ok(['post', RECORD, '--review', '--json'], 'Model: Test 1\n\nChecked sections 2 and 3 line by line.'));
 		assert.equal(review.review, true);
 		// Headers in the text say where it goes, as a file an agent wrote would.
 		const topic = await ok(['post'], 'Id: forum\nTitle: Which seed reproduces table 3?\n\nHas anyone rerun app/cli-record?\n\nI get 0.412 with seed 7.\n');

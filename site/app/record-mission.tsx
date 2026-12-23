@@ -1,13 +1,41 @@
 // Agent reproduction mission runner, open task queue, and structured reproduction lists on mission and record pages.
 import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
-import type { ReproductionReport } from '#lib/records/citations.ts';
+import { Icon } from '#app/glyph.tsx';
+import { externalCitingUrl, type ReproductionReport } from '#lib/records/citations.ts';
 import {
-	claimTaskHref, CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof,
-	matchTaskClaims, reproductionPaperStatus, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskPaperLink,
-	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask,
+	CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof,
+	hasSection, missionPath, openTasks, reportedDetails, reproductionPaperStatus, REPRODUCTIONS_PATH, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskAnchor, taskPaperLink, taskTopicHref,
+	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask, type TaskSection,
 } from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
+
+export type ReportFilter = { outcome?: string; verification?: string; library?: string };
+
+/** The reports of every mission, narrowed. */
+export function reportsHref(filter: ReportFilter = {}): string {
+	const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v && v !== 'all')).toString();
+	return `${REPRODUCTIONS_PATH}${q ? `?${q}` : ''}#reports`;
+}
+
+/** What a count of open tasks counts, after the number. */
+export function openLabel(section: TaskSection, n: number): string {
+	if (section === 'problem') return n === 1 ? 'open problem' : 'open problems';
+	return n === 1 ? 'result to reproduce' : 'results to reproduce';
+}
+
+/** How many tasks of each kind a mission has open. */
+export function MissionCounts({ mission, children }: { mission: MissionData; children?: ReactNode }) {
+	return (
+		<p className="mission-card-stats">
+			{(['reproduction', 'problem'] as const).filter((s) => hasSection(mission, s)).map((s) => {
+				const { count } = openTasks(mission, s);
+				return count > 0 ? <span key={s}><strong>{count}</strong> {openLabel(s, count)}</span> : null;
+			})}
+			{children}
+		</p>
+	);
+}
 
 function outcomePillClass(rep: ReproductionReport): string {
 	const { severity } = reproductionScores(rep);
@@ -43,11 +71,9 @@ function formalArtifactLabel(rep: ReproductionReport, formal: NonNullable<Return
 function outcomeLabel(rep: ReproductionReport): string {
 	const formal = formalVerificationInfo(rep);
 	if (formal) {
-		if (isFormalDisproof(rep)) return 'disproved';
-		if (isLinkedFormalization(rep)) return 'linked';
-		if (rep.outcome === 'reproduced') return 'proved';
-		if (rep.outcome === 'partial' && !rep.verified) return 'Lean linked';
-		return rep.outcome;
+		if (isLinkedFormalization(rep) && !isFormalDisproof(rep)) return 'linked';
+		if (rep.outcome === 'partial' && !rep.verified && formalMetric(rep, 'status') !== 'reported') return 'Lean linked';
+		return formalOutcome(rep);
 	}
 	const exp = experimentalRealizationInfo(rep);
 	if (exp) {
@@ -72,26 +98,40 @@ function taskDisplayTitle(t: MissionTask): { label: string; slug: string | null 
 	return { label: title, slug: t.id };
 }
 
+/** Where to read a paper: its page here, or its source when `indexed` does not have it. */
+export function paperLinkOf(paper: string, indexed?: ReadonlySet<string>): { href: string; external: boolean } {
+	const link = taskPaperLink(paper);
+	return !indexed || link.external || indexed.has(paper) ? link : { href: externalCitingUrl(paper), external: true };
+}
+
 export function MissionTaskList({
 	missionId,
+	missionHref = '',
 	tasks,
 	claimsFor,
-	limit = 60,
+	allTasks = tasks,
+	indexed,
 }: {
 	missionId: string;
+	/** The page of the mission, when the list is on another page. */
+	missionHref?: string;
 	tasks: MissionTask[];
+	/** Every task of the mission, to give the title of a task that another one uses. */
+	allTasks?: MissionTask[];
 	claimsFor: (taskId: string) => ForumClaim[];
-	limit?: number;
+	/** The papers that have a page here, if known. */
+	indexed?: ReadonlySet<string>;
 }) {
+	const titles = new Map(allTasks.map((t) => [t.id, t.title || t.id]));
 	return (
 		<ol className="mission-task-list">
-			{tasks.slice(0, limit).map((t) => {
+			{tasks.map((t) => {
 				const claims = claimsFor(t.id);
-				const paperLink = t.paper ? taskPaperLink(t.paper) : null;
+				const paperLink = t.paper ? paperLinkOf(t.paper, indexed) : null;
 				const { label, slug } = taskDisplayTitle(t);
-				const tagParts = [t.kind, t.group].filter(Boolean);
+				const tagParts = [t.kind === 'open problem' ? '' : t.kind, t.group].filter(Boolean);
 				return (
-					<li key={t.id} className="mission-task">
+					<li key={t.id} id={missionHref ? undefined : taskAnchor(t.id)} className="mission-task">
 						<div className="mission-task-head">
 							<div className="mission-task-id">
 								{t.url ? (
@@ -114,13 +154,21 @@ export function MissionTaskList({
 							<div className="mission-task-actions">
 								{claims.slice(0, 2).map((c) => (
 									<a key={c.id} className="pill accent" href={`/forum/${c.id}`} title={c.title}>
-										{c.open ? 'in progress' : 'discussed'} · #{c.id}
+										{c.open ? 'topic' : 'answered topic'} #{c.id}
 									</a>
 								))}
-								<a className="mission-claim" href={claimTaskHref(missionId, t)}>Claim</a>
+								<a className="mission-claim" href={taskTopicHref(missionId, t)}>Discuss</a>
 							</div>
 						</div>
+						{t.why ? <p className="mission-task-summary">{tex(t.why)}</p> : null}
 						{t.summary ? <p className="mission-task-summary">{tex(t.summary)}</p> : null}
+						{t.uses?.length ? (
+							<p className="mission-task-summary">
+								<strong>Uses:</strong>{' '}
+								{t.uses.map((id, i) => <span key={id}>{i > 0 ? ', ' : ''}<a href={`${missionHref}#${taskAnchor(id)}`}>{tex(titles.get(id) ?? id)}</a></span>)}
+							</p>
+						) : null}
+						{t.adds ? <p className="mission-task-summary"><strong>Adds to the library:</strong> {tex(t.adds)}</p> : null}
 					</li>
 				);
 			})}
@@ -146,38 +194,108 @@ function compactCompute(compute: string, runtime: string): string {
 	return parts.join(' · ');
 }
 
+function confirmedByLabel(confirmedBy?: string): string {
+	if (confirmedBy === 'author') return 'confirmed by source author';
+	if (confirmedBy === 'erratum') return 'confirmed in published erratum';
+	if (confirmedBy === 'auditor') return 'confirmed by independent audit';
+	if (confirmedBy === 'formalizer') return 'checked by formalizer';
+	if (confirmedBy === 'none') return 'unaudited AI note';
+	return '';
+}
+
 function FindingsList({ rep, max = 3 }: { rep: ReproductionReport; max?: number }) {
 	const entries = discrepancyEntries(rep);
 	if (!entries.length) return null;
+	const formal = formalVerificationInfo(rep);
+	const moreUrl = formal?.auditUrl || formal?.notesUrl || rep.artifact_url;
 	const shown = entries.slice(0, max);
 	const extra = entries.length - shown.length;
 	return (
 		<ul className="repro-findings">
-			{shown.map((entry, idx) => (
-				<li key={entry.id ?? `${entry.title}:${idx}`}>
-					{entry.severity ? (
-						<span className={`score-pill sev-${entry.severity}`} title={`S${entry.severity}: ${SEVERITY_MEANING[entry.severity] ?? ''}`}>
-							S{entry.severity}
-						</span>
-					) : null}
-					{entry.confidence ? (
-						<span className="score-pill conf" title={`C${entry.confidence}: ${CONFIDENCE_MEANING[entry.confidence] ?? ''}`}>
-							C{entry.confidence}
-						</span>
-					) : null}
-					{entry.url ? (
-						<a className="external" href={entry.url} rel="external">{tex(entry.title)}</a>
-					) : (
-						<span>{tex(entry.title)}</span>
-					)}
-				</li>
-			))}
-			{extra > 0 && rep.artifact_url ? (
+			{shown.map((entry, idx) => {
+				const confNote = confirmedByLabel(entry.confirmedBy);
+				const confTitle = [
+					entry.confidence ? `C${entry.confidence}: ${CONFIDENCE_MEANING[entry.confidence] ?? ''}` : '',
+					confNote,
+				].filter(Boolean).join(' · ');
+				const tagText = entry.confirmedBy === 'author'
+					? (entry.status === 'open' ? 'author-confirmed · open' : 'author-confirmed')
+					: entry.confirmedBy === 'none'
+						? 'AI unaudited'
+						: entry.status === 'open'
+							? 'open'
+							: '';
+				return (
+					<li key={entry.id ?? `${entry.title}:${idx}`}>
+						{entry.severity ? (
+							<span className={`score-pill sev-${entry.severity}`} title={`S${entry.severity}: ${SEVERITY_MEANING[entry.severity] ?? ''}`}>
+								S{entry.severity}
+							</span>
+						) : null}
+						{entry.confidence ? (
+							<span className="score-pill conf" title={confTitle}>
+								C{entry.confidence}
+							</span>
+						) : null}
+						{entry.url ? (
+							<a className="external" href={entry.url} rel="external">{tex(entry.title)}</a>
+						) : (
+							<span>{tex(entry.title)}</span>
+						)}
+						{entry.sourceUrl ? (
+							<a
+								className="repro-verification external"
+								href={entry.sourceUrl}
+								rel="external"
+								title={`Jump to cited passage${entry.sourceVersion ? ` (${entry.sourceVersion})` : ''}`}
+							>
+								{entry.location && entry.location.length <= 24 ? entry.location : 'arXiv passage'}
+							</a>
+						) : null}
+						{tagText ? <span className="repro-verification">{tagText}</span> : null}
+					</li>
+				);
+			})}
+			{extra > 0 && moreUrl ? (
 				<li className="repro-findings-more">
-					<a className="external" href={rep.artifact_url} rel="external">+{extra} more in report</a>
+					<a className="external" href={moreUrl} rel="external">+{extra} more in report</a>
 				</li>
 			) : null}
 		</ul>
+	);
+}
+
+/** Whether someone else than its author checked a report. A linked one says nothing: nobody reported a result there. */
+function verifiedLabel(rep: ReproductionReport, formal: boolean): string {
+	if (rep.verified) return formal ? 'Lean-checked' : 'verified';
+	return formalMetric(rep, 'status') === 'reported' ? 'not verified' : '';
+}
+
+/** Up to this many results of one report are listed; the rest are in the report. */
+const MAX_CLAIMS = 8;
+
+/** What the author states about a report: each result checked, and the AI used. */
+function ReportedDetails({ rep }: { rep: ReproductionReport }) {
+	const { version, ai, claims = [] } = reportedDetails(rep);
+	if (!version && !ai && !claims.length) return null;
+	return (
+		<>
+			{claims.length > 0 && (
+				<ul className="repro-claims">
+					{claims.slice(0, MAX_CLAIMS).map((c, i) => (
+						<li key={`${c.target}:${i}`}>
+							<span>{tex(c.target)}</span>: {c.evidence ? <a className="external" href={c.evidence} rel="external">{c.outcome}</a> : c.outcome}
+							{c.limits ? <span className="count"> {tex(c.limits)}</span> : null}
+						</li>
+					))}
+					{claims.length > MAX_CLAIMS ? <li className="count">{claims.length - MAX_CLAIMS} more in the report</li> : null}
+				</ul>
+			)}
+			<p className="meta" title="As the author states it">
+				{version ? <span>Paper version {version}</span> : null}
+				{ai ? <span>{ai.length ? `AI: ${ai.map((a) => (a.agent ? `${a.model} in ${a.agent}` : a.model)).join(', ')}` : 'No AI used'}</span> : null}
+			</p>
+		</>
 	);
 }
 
@@ -219,7 +337,7 @@ export function ReproductionList({
 				].filter(Boolean).join(' · ');
 				const src = renderSource?.(rep);
 				const verificationLabel = compact ? [
-					rep.verified ? (formal ? 'Lean-checked' : 'verified') : '',
+					verifiedLabel(rep, Boolean(formal)),
 					formal?.audited === true ? 'audited' : formal?.audited === false ? 'audit pending' : '',
 				].filter(Boolean).join(' · ') : '';
 				const verificationTitle = formal?.audited === true
@@ -235,15 +353,15 @@ export function ReproductionList({
 								{scope ? <span className="repro-scope">{tex(scope)}</span> : null}
 							</span>
 							<span className="repro-badges">
-								{!compact && showMode ? <span className="pill muted">{modeLabel}</span> : null}
+								{showMode ? <span className="pill muted">{modeLabel}</span> : null}
 								<span className={outcomePillClass(rep)}>
-									{compact && showMode ? `${modeLabel} · ${outcomeLabel(rep)}` : outcomeLabel(rep)}
+									<Icon name={outcomePillClass(rep).includes('accent') ? 'check' : outcomePillClass(rep).includes('warn') ? 'alert' : 'part'} />{outcomeLabel(rep)}
 								</span>
 								{compact ? (
 									verificationLabel ? <span className="repro-verification" title={verificationTitle}>{verificationLabel}</span> : null
 								) : (
 									<>
-										{rep.verified ? <span className="pill">{formal ? 'Lean-checked' : 'verified'}</span> : null}
+										{verifiedLabel(rep, Boolean(formal)) ? <span className={rep.verified ? 'pill' : 'pill muted'}>{verifiedLabel(rep, Boolean(formal))}</span> : null}
 										{formal?.audited === true ? (
 											<span className="pill" title="Mission goal statements and definitions audited for faithfulness">audited</span>
 										) : formal?.audited === false ? (
@@ -253,7 +371,8 @@ export function ReproductionList({
 								)}
 							</span>
 						</div>
-						{(src || rep.artifact_url || compute) && (
+						{!compact && rep.coverage && rep.coverage !== scope ? <p className="repro-coverage">{tex(rep.coverage)}</p> : null}
+						{(src || rep.artifact_url || formal?.notesUrl || compute) && (
 							<p className="meta">
 								{src}
 								{rep.artifact_url ? (
@@ -261,10 +380,24 @@ export function ReproductionList({
 										{formal ? (formal.artifactLabel || formalArtifactLabel(rep, formal)) : artifactLinkText}
 									</a>
 								) : null}
+								{formal?.notesUrl ? (
+									<a
+										className="external"
+										href={formal.notesUrl}
+										rel="external"
+										title={formal.reviewStatus === 'agent-reviewed'
+											? 'Autonomous AI formalization notes (not human-audited; not a claim of errors in the source paper)'
+											: 'Formalization notes'}
+									>
+										{formal.reviewStatus === 'agent-reviewed'
+											? `Formalization notes (AI unaudited${formal.sourceVersion ? ` · ${formal.sourceVersion}` : ''})`
+											: `Formalization notes${formal.sourceVersion ? ` (${formal.sourceVersion})` : ''}`}
+									</a>
+								) : null}
 								{compute ? <span>{compute}</span> : null}
 							</p>
 						)}
-						{exp && rep.coverage ? <p className="repro-compute">{tex(rep.coverage)}</p> : null}
+						{!compact && <ReportedDetails rep={rep} />}
 						{formal?.goalTitles && formal.goalTitles.length > 0 ? (
 							<p className="repro-compute">
 								{formal.goalTitles.length === 1 ? 'Goal: ' : 'Goals: '}
@@ -280,7 +413,7 @@ export function ReproductionList({
 	);
 }
 
-export function shortLibraryLink(rep: ReproductionReport): ReactNode {
+function shortLibraryLink(rep: ReproductionReport): ReactNode {
 	const exp = experimentalRealizationInfo(rep);
 	if (exp) {
 		if (rep.source_record_id) {
@@ -300,7 +433,7 @@ export function shortLibraryLink(rep: ReproductionReport): ReactNode {
 	return rep.submitted_by ? <span>@{rep.submitted_by}</span> : null;
 }
 
-/** Compact source label for `/missions` ledger rows (uses short experiment/hardware label instead of full paper title). */
+/** Compact source label for the list of all reports (uses short experiment/hardware label instead of full paper title). */
 export function compactReportSourceLink(rep: ReproductionReport): ReactNode {
 	const exp = experimentalRealizationInfo(rep);
 	if (exp && rep.source_record_id) {
@@ -310,97 +443,35 @@ export function compactReportSourceLink(rep: ReproductionReport): ReactNode {
 	return shortLibraryLink(rep);
 }
 
-/** Library/repository runner prompt, open task queue with forum claims, and papers reproduced using this codebase. */
-export function RecordMissionSection({
-	id,
-	record,
-	libRepros,
-	missionTopics = [],
-}: {
+/** On the page of a repository: its mission in short, a prompt if it has none but agents can use it, and the papers it reproduced. */
+export function RecordMissionSection({ id, slug, record, libRepros }: {
 	id: string;
+	/** The slug of its mission's page, if it has a mission. */
+	slug?: string;
 	record: Record<string, unknown>;
 	libRepros: ReproductionReport[];
-	missionTopics?: ForumClaim[];
 }) {
 	const mission = record.mission as MissionData | undefined;
-	const showRunner = Boolean(
-		mission || (record.agent_ready && record.repo && (record.source === 'github' || record.source === 'app')),
-	);
-	if (!showRunner && libRepros.length === 0) return null;
-	const tasks = mission?.tasks ?? [];
-	const openCount = mission?.stats?.open_tasks ?? tasks.length ?? mission?.queue?.length ?? 0;
-	const defaultPrompt = defaultMissionPrompt({
-		id,
-		repo: typeof record.repo === 'string' ? record.repo : null,
-		url: String(record.url ?? ''),
-		mission,
-		site: SITE,
-	});
+	const promptOnly = !mission && Boolean(record.agent_ready && record.repo && (record.source === 'github' || record.source === 'app'));
+	if (!mission && !promptOnly && libRepros.length === 0) return null;
 
 	return (
-		<section id="mission" className="record-section" aria-label="Reproduction workflow">
-			<div className="author-section-heading">
-				<div>
-					{mission?.kind ? <p className="author-kicker">{mission.kind}</p> : null}
-					<h2>{mission?.title ? tex(mission.title) : 'Run with your agent'}</h2>
-				</div>
-				<a href="/missions">All missions</a>
-			</div>
-			{mission?.summary ? <p className="mission-summary">{tex(mission.summary)}</p> : null}
-			{(openCount > 0 || mission?.stats?.completed || mission?.stats?.discrepancies || mission?.queue_url || mission?.contribute_url || mission?.forum_topic) && (
-				<div className="mission-links">
-					{mission?.forum_topic ? <a className="mission-primary-link" href={`/forum/${mission.forum_topic}`}>Forum thread</a> : null}
-					{mission?.queue_url ? <a className="external" href={mission.queue_url} rel="external">Task list</a> : null}
-					{mission?.contribute_url ? <a className="external" href={mission.contribute_url} rel="external">Contribute</a> : null}
-					{openCount > 0 ? <span className="mission-stat-inline"><strong>{openCount}</strong> open</span> : null}
-					{mission?.stats?.completed ? (
-						libRepros.length > 0 ? (
-							<a className="mission-stat-inline" href={`/missions?library=${encodeURIComponent(id)}#reports`}><strong>{mission.stats.completed}</strong> completed</a>
-						) : (
-							<span className="mission-stat-inline"><strong>{mission.stats.completed}</strong> completed</span>
-						)
-					) : null}
-					{mission?.stats?.discrepancies ? (
-						<a className="pill warn" href={`/missions?library=${encodeURIComponent(id)}&outcome=discrepancy#reports`}>
-							{mission.stats.discrepancies} {mission.stats.discrepancies === 1 ? 'discrepancy' : 'discrepancies'}
-						</a>
-					) : null}
-				</div>
-			)}
-			{tasks.length === 0 && mission?.queue && mission.queue.length > 0 && (
-				<p className="meta">
-					<span>Open targets</span>
-					{mission.queue.slice(0, 15).map((q) => {
-						const link = taskPaperLink(q);
-						return <a key={q} href={link.href} className={link.external ? 'external' : undefined} rel={link.external ? 'external' : undefined}><code>{q}</code></a>;
-					})}
-				</p>
-			)}
-			{(showRunner || tasks.length > 0) && (
-				<div className="mission-disclosures">
-					{showRunner && (
-						<details className="mission-disclosure">
-							<summary>
-								<span>Copy agent prompt</span>
-								{mission?.skill ? <span className="mission-disclosure-hint">{mission.skill}</span> : null}
-							</summary>
-							<CopyBlock text={defaultPrompt} label="Copy prompt" />
-						</details>
-					)}
-					{tasks.length > 0 && (
-						<details className="mission-disclosure">
-							<summary>
-								<span>Open tasks</span>
-								<span className="mission-disclosure-hint">{tasks.length}{openCount > tasks.length ? ` of ${openCount}` : ''}</span>
-							</summary>
-							<MissionTaskList
-								missionId={id}
-								tasks={tasks}
-								claimsFor={(taskId) => matchTaskClaims(taskId, missionTopics, mission?.forum_topic)}
-							/>
-						</details>
-					)}
-				</div>
+		<section id="mission" className="record-section" aria-label={mission ? 'Mission' : 'Reproductions'}>
+			{mission && slug ? (
+				<>
+					<div className="author-section-heading">
+						<h2><a href={missionPath(slug)}>{tex(mission.title || 'Mission')}</a></h2>
+						<a href="/missions">All missions</a>
+					</div>
+					{mission.summary ? <p className="mission-summary">{tex(mission.summary)}</p> : null}
+					<MissionCounts mission={mission} />
+				</>
+			) : null}
+			{promptOnly && (
+				<>
+					<h2>Reproduce with your agent</h2>
+					<CopyBlock text={defaultMissionPrompt({ id, repo: String(record.repo), url: String(record.url ?? ''), site: SITE })} label="Copy prompt" />
+				</>
 			)}
 			{libRepros.length > 0 && (() => {
 				const libDiscrepancies = libRepros.filter((r) => r.outcome === 'discrepancy').length;
@@ -411,11 +482,11 @@ export function RecordMissionSection({
 							<p className="count">
 								{libDiscrepancies > 0 && (
 									<>
-										<a href={`/missions?library=${encodeURIComponent(id)}&outcome=discrepancy#reports`}>Discrepancies ({libDiscrepancies})</a>
+										<a href={reportsHref({ library: id, outcome: 'discrepancy' })}>Discrepancies ({libDiscrepancies})</a>
 										{' · '}
 									</>
 								)}
-								<a href={`/missions?library=${encodeURIComponent(id)}#reports`}>All reports</a>
+								<a href={reportsHref({ library: id })}>All reports</a>
 							</p>
 						</div>
 						<ReproductionList
@@ -432,19 +503,19 @@ export function RecordMissionSection({
 /** Reproductions and open follow-up mission tasks targeting this paper (rendered below the abstract). */
 export function RecordReproductionsSection({
 	reproductions,
-	openTasks = [],
+	tasks = [],
 }: {
 	reproductions: ReproductionReport[];
-	openTasks?: PaperMissionTask[];
+	tasks?: PaperMissionTask[];
 }) {
-	if (reproductions.length === 0 && openTasks.length === 0) return null;
+	if (reproductions.length === 0 && tasks.length === 0) return null;
 
 	// Group open tasks by mission so each mission's tasks render cleanly with one header.
-	const byMission = new Map<string, { missionId: string; title: string; forumTopic?: number; tasks: MissionTask[]; claims: Map<string, ForumClaim[]> }>();
-	for (const item of openTasks) {
+	const byMission = new Map<string, { missionId: string; href: string; title: string; forumTopic?: number; tasks: MissionTask[]; claims: Map<string, ForumClaim[]> }>();
+	for (const item of tasks) {
 		let group = byMission.get(item.mission_id);
 		if (!group) {
-			group = { missionId: item.mission_id, title: item.mission_title, forumTopic: item.forum_topic, tasks: [], claims: new Map() };
+			group = { missionId: item.mission_id, href: missionPath(item.mission_slug), title: item.mission_title, forumTopic: item.forum_topic, tasks: [], claims: new Map() };
 			byMission.set(item.mission_id, group);
 		}
 		group.tasks.push(item.task);
@@ -470,10 +541,10 @@ export function RecordReproductionsSection({
 					: (reproductions.length === 1 ? 'Reproduction' : `Reproductions (${reproductions.length})`);
 
 	const allReportsHref = allFormal
-		? '/missions?verification=formal#reports'
+		? reportsHref({ verification: 'formal' })
 		: allExperimental
-			? '/missions?verification=experimental#reports'
-			: '/missions#reports';
+			? reportsHref({ verification: 'experimental' })
+			: reportsHref();
 	const allReportsLabel = allExperimental ? 'All experiments' : 'All reports';
 
 	return (
@@ -481,7 +552,7 @@ export function RecordReproductionsSection({
 			{reproductions.length > 0 && (
 				<>
 					<div className="author-section-heading">
-						<h2>{reproHeading}</h2>
+						<h2><Icon name="check" />{reproHeading}</h2>
 						<p className="count">
 							{hasProve2Me && (
 								<>
@@ -499,20 +570,20 @@ export function RecordReproductionsSection({
 					/>
 				</>
 			)}
-			{openTasks.length > 0 && (
+			{tasks.length > 0 && (
 				<div className={reproductions.length > 0 ? 'mission-record-repros' : undefined}>
 					{reproductions.length > 0
-						? <h3>Open follow-up {openTasks.length === 1 ? 'task' : 'tasks'} ({openTasks.length})</h3>
-						: <h2>Open reproduction {openTasks.length === 1 ? 'task' : 'tasks'} ({openTasks.length})</h2>}
+						? <h3>Open {tasks.length === 1 ? 'task' : 'tasks'} ({tasks.length})</h3>
+						: <h2>Open {tasks.length === 1 ? 'task' : 'tasks'} ({tasks.length})</h2>}
 					{[...byMission.values()].map((group) => (
 						<div key={group.missionId} className="paper-mission-tasks">
 							<p className="meta">
-								<span>Mission: <a href={recordPath(group.missionId)}><strong>{group.title}</strong></a></span>
+								<span>Mission: <a href={group.href}><strong>{tex(group.title)}</strong></a></span>
 								{group.forumTopic ? <a href={`/forum/${group.forumTopic}`}>Forum thread</a> : null}
-								<a href={`/missions#${group.missionId.replaceAll('/', '-')}`}>Mission tasks</a>
 							</p>
 							<MissionTaskList
 								missionId={group.missionId}
+								missionHref={group.href}
 								tasks={group.tasks}
 								claimsFor={(tid) => group.claims.get(tid) ?? []}
 							/>
@@ -532,7 +603,7 @@ export function RecordImplementedSection({ implementations }: { implementations:
 			<div className="author-section-heading">
 				<h2>{implementations.length === 1 ? 'Implements theory proposal' : `Implements theory proposals (${implementations.length})`}</h2>
 				<p className="count">
-					<a href="/missions?verification=experimental#reports">All experiments</a>
+					<a href={reportsHref({ verification: 'experimental' })}>All experiments</a>
 				</p>
 			</div>
 			<ReproductionList

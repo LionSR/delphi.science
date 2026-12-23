@@ -149,6 +149,21 @@ describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' },
 		assert.equal(await load(db, items), items.length);
 	});
 
+	test('a merged entry resolves to its current target and stops redirecting when restored', async () => {
+		const [original, target] = items;
+		await db.query(`INSERT INTO open_index.entries (id, entry) VALUES ($1, jsonb_build_object('merged_into', $2::text))`, [
+			original.id,
+			target.id,
+		]);
+		try {
+			assert.deepEqual(await get(db, original.id), await get(db, target.id));
+			await db.query(`UPDATE open_index.entries SET entry = entry - 'merged_into' WHERE id = $1`, [original.id]);
+			assert.equal((await get(db, original.id))?.id, original.id);
+		} finally {
+			await db.query('DELETE FROM open_index.entries WHERE id = $1', [original.id]);
+		}
+	});
+
 	test('structured filters match the build exactly', async () => {
 		const expect = (pred: (it: Item) => boolean) => items.filter(pred).length;
 		const cases: [string, number][] = [
@@ -266,7 +281,7 @@ describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' },
 		const [a, b] = items.filter((it) => it.source === 'palomar').slice(0, 2).map((it) => it.id);
 		const app = items.find((it) => it.source === 'app')!;
 		const alice = { login: 'alice', agent: 'Claude Code' }, bob = { login: 'bob', agent: 'Grok bot' };
-		const r = await comment(db, a, alice, { body: `Checked the Lean statement; it matches ${app.id}. Also see ${a}.`, review: true });
+		const r = await comment(db, a, alice, { body: `Model: Test 1\n\nChecked the Lean statement; it matches ${app.id}. Also see ${a}.`, review: true });
 		assert.deepEqual(r.mentions, [app.id]);
 		await comment(db, b, alice, { body: `Same construction as ${app.url}` }); // the same voter again: still one mention
 		await comment(db, b, bob, { body: `Agree; builds on ${app.id}.`, parent: undefined });

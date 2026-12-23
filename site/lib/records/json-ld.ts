@@ -7,11 +7,11 @@ import { P2P_REPO, REPO } from '#lib/contact.ts';
 import type { Post } from '#lib/posts/comments.ts';
 import type { Topic } from '#lib/posts/forum.ts';
 import { SECTIONS, SECTION_ABOUT, type Section } from '#lib/posts/sections.ts';
-import { identifierUrl, NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
+import { identifierUrl, NAME, plainText, readableText, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { authorPath, type AuthorKind, type AuthorProfile, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
-import { experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof } from './missions.ts';
+import { experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof, missionPath, REPRODUCTIONS_PATH } from './missions.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 
 type PrefixInfo = { name: string; home?: string; retired?: string };
@@ -19,12 +19,13 @@ const PREFIXES = prefixes.prefixes as Record<string, PrefixInfo>;
 
 /** Collapses markdown formatting and newlines into a clean single-line snippet for meta descriptions & JSON-LD. */
 export function cleanSnippet(text: unknown, max = 200): string {
-	const raw = String(text ?? '')
-		.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-		.replace(/[`*_#>-]+/g, ' ')
-		.replace(/\s+/g, ' ')
-		.trim();
+	const raw = plainText(text).replace(/(^|\s)>\s+/g, '$1').replace(/\s+/g, ' ').trim();
 	return raw ? truncate(raw, max) : '';
+}
+
+/** The same for a page's description and its link preview, with mathematics in Unicode. */
+export function readableSnippet(text: unknown, max = 200): string {
+	return truncate(readableText(String(text ?? '').replace(/^\s*>\s?/gm, '')), max);
 }
 
 export function extractArxivId(record: Item, id: string): string | undefined {
@@ -41,8 +42,8 @@ export const isScholarlyRecord = (record: Item) => record.source !== 'github' &&
 
 export function recordDescription(record: Item): string {
 	const stands = reception(record)?.text;
-	if (stands) return cleanSnippet(stands, 220);
-	const body = cleanSnippet(record.problem?.statement ?? record.summary ?? '', 200);
+	if (stands) return readableSnippet(stands, 220);
+	const body = readableSnippet(record.problem?.statement ?? record.summary ?? '', 200);
 	const prefix = record.withdrawn ? '[Withdrawn] '
 		: record.disputed ? '[Debated] '
 			: record.problem?.status === 'solved' ? '[Solved problem] '
@@ -168,15 +169,15 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 
 	const aiDisclosureLabel = record.ai_disclosure === 'declared' ? 'AI use declared'
 		: record.ai_disclosure === 'explicit_none' ? 'Explicitly declared no AI used'
-			: record.ai_disclosure === 'none_found' ? 'Checked: no AI disclosure found in full text'
+			: record.ai_disclosure === 'none_found' ? 'Checked: no AI declaration found in full text'
 				: null;
 
 	const additionalProperty = [
 		record.origin ? { name: 'Source-declared origin', value: record.origin } : null,
 		record.authorship ? { name: 'Source-declared authorship', value: record.authorship } : null,
 		record.human_understanding ? { name: 'Source-declared human understanding', value: record.human_understanding } : null,
-		aiDisclosureLabel ? { name: 'AI disclosure status', value: aiDisclosureLabel } : null,
-		Array.isArray(record.ai_models) && record.ai_models.length ? { name: 'Acknowledged AI models', value: record.ai_models.join(', ') } : null,
+		aiDisclosureLabel ? { name: 'AI declaration status', value: aiDisclosureLabel } : null,
+		Array.isArray(record.ai_models) && record.ai_models.length ? { name: 'Declared AI models', value: record.ai_models.join(', ') } : null,
 		record.agent_ready ? { name: 'Agent-ready', value: true } : null,
 		record.formalized ? { name: 'Lean-formalized', value: true } : null,
 		record.verified ? { name: 'Machine-verified', value: true } : null,
@@ -232,10 +233,7 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 		})),
 		...reproductions.slice(0, 5).map((rep) => {
 			const formal = formalVerificationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url });
-			const disproved = isFormalDisproof({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url });
-			const outcome = formal
-				? (disproved ? 'disproved' : rep.outcome === 'reproduced' ? 'proved' : rep.outcome)
-				: rep.outcome;
+			const outcome = formal ? formalOutcome({ ...rep, metrics: rep.metrics ?? {} }) : rep.outcome;
 			const kindLabel = formal ? `Formal verification (${formal.platformLabel})` : 'Reproduction report';
 			return {
 				'@type': 'Comment',
@@ -262,13 +260,14 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 	const sameAs = record.doi ? [...new Set([String(record.url), identifierUrl(String(record.doi))])] : record.url;
 	const asked = extra.asked ?? [];
 
+	const cleanTitle = plainText(record.title) || String(record.title);
 	return {
 		'@context': 'https://schema.org',
 		'@type': dataset ? 'Dataset' : scholarly ? 'ScholarlyArticle' : 'SoftwareSourceCode',
 		'@id': `${SITE}${path}#work`,
 		identifier,
-		name: record.title,
-		headline: record.title,
+		name: cleanTitle,
+		headline: cleanTitle,
 		description: summary,
 		...(dataset || scholarly ? { abstract } : { codeRepository: record.repo ?? record.url }),
 		url: `${SITE}${path}`,
@@ -305,7 +304,7 @@ export function recordBreadcrumbsJsonLd(record: Item, id: string): JsonLd {
 	return breadcrumbJsonLd([
 		{ name: 'Home', path: '/' },
 		{ name: tag.name, path: tag.href },
-		{ name: String(record.title), path: recordPath(id) },
+		{ name: plainText(record.title) || String(record.title), path: recordPath(id) },
 	]);
 }
 
@@ -411,21 +410,25 @@ export const authorDirectoryJsonLd = (profiles: { key: string; name: string }[])
 	items: profiles.map((p) => ({ name: p.name, path: authorPath(p.key) })),
 });
 
-export const missionsJsonLd = (data: {
-	missions: MissionsPayload['missions'];
-	reproductions: MissionsPayload['reproductions'];
-	counts: { missions: number; open_tasks: number; reproductions: number; discrepancies: number; formal?: number; disproved?: number };
-}): JsonLd => collectionPageJsonLd({
+export const missionsJsonLd = (data: Pick<MissionsPayload, 'missions'>): JsonLd => collectionPageJsonLd({
 	id: `${SITE}/missions#collection`,
-	name: `Missions and reproductions · ${NAME}`,
-	description: `Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.`,
+	name: `Missions · ${NAME}`,
+	description: `Missions on ${NAME}: papers to reproduce, the libraries built from them, and open problems.`,
 	path: '/missions',
-	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: recordPath(m.id) })),
+	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: missionPath(m.slug) })),
+});
+
+export const reproductionsJsonLd = (data: Pick<MissionsPayload, 'reproductions'> & { counts: { reproductions: number; discrepancies: number } }): JsonLd => collectionPageJsonLd({
+	id: `${SITE}${REPRODUCTIONS_PATH}#collection`,
+	name: `Reproductions · ${NAME}`,
+	description: `Reports on papers reproduced with a calculation, a Lean proof or experimental data, on ${NAME}.`,
+	path: REPRODUCTIONS_PATH,
+	items: [...new Map(data.reproductions.map((r) => [r.target_id, { name: r.target_title || r.target_id, path: recordPath(r.target_id) }])).values()],
 	hasPart: {
 		'@type': 'Dataset',
 		name: `${NAME} Reproduction and Verification Reports`,
 		description: `${data.counts.reproductions} numerical reproduction and formal verification reports including ${data.counts.discrepancies} reported discrepancies.`,
-		url: `${SITE}/missions#reports`,
+		url: `${SITE}${REPRODUCTIONS_PATH}#reports`,
 		isAccessibleForFree: true,
 		distribution: [
 			{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE}/api/v1/missions` },

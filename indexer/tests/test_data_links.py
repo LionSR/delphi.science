@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import data_links as D  # noqa: E402
+import delphi.datasets as D  # noqa: E402
 
 
 class CanonicalRepositoryTest(unittest.TestCase):

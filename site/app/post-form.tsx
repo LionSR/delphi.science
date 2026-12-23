@@ -85,6 +85,7 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 					value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /> : <textarea name="body" rows={rows} maxLength={MAX_BODY} required placeholder={placeholder} aria-label={label}
 					value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />}
 				{kind === 'record' && <label><input type="checkbox" name="review" checked={draft.review} onChange={(e) => setDraft({ ...draft, review: e.target.checked })} /> This is a review</label>}
+				{kind === 'record' && draft.review && <p className="count">{copy.reviewHelp}</p>}
 				{kind !== 'submission' && <p className="count">{copy.syntaxHelp}</p>}
 
 				{feedback && result.status === 'failed' && <div className="post-feedback" role="alert">
@@ -97,9 +98,9 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 					if (stored(() => adoptGuestDraft(sessionStorage, formKey, owner, alternate))) setDraft(alternate);
 					setAlternate(undefined);
 				}}>{copy.restoreDraft}</button>}
-				<button disabled={pending}>{pending ? copy.pending : owner ? button : `Sign in and ${button.toLowerCase()}`}</button>
+				<button className="btn-primary" disabled={pending}>{pending ? copy.pending : owner ? button : `Sign in and ${button.toLowerCase()}`}</button>
 				{ready && (draft.title || draft.body) && (
-					<p className="count" aria-live="polite">{saved ? copy.draftSaved : 'Draft stays in this form while open.'}</p>
+					<p className="count" aria-live="polite">{saved ? copy.draftSaved : 'Your draft is kept only while this page is open.'}</p>
 				)}
 			</fieldset>
 		</form>

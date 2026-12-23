@@ -57,11 +57,9 @@ def promote_doi_targets(
     dry_run: bool = False,
 ) -> list[dict[str, Any]]:
     """Promotes unindexed DOI records (`doi/<prefix>__<suffix>`) via doi.org CSL-JSON with OpenAlex fallback."""
-    import delphi.common as CC
     from delphi.index import to_item as _to_item
     import delphi.sources as S
 
-    to_item_fn = CC.facade_attr("index", "to_item", _to_item)
 
     clean_keys = list(dict.fromkeys(k.strip().lower() for k in doi_keys if k and "__" in k))
     if not clean_keys:
@@ -110,7 +108,7 @@ def promote_doi_targets(
             print(f"  [skip-doi-fetch] doi/{key}", flush=True)
             continue
         entry = {**raw, "added": day, "added_by": added_by, "refreshed": day}
-        item = to_item_fn(entry)
+        item = _to_item(entry)
         if not item:
             continue
         entry_pairs.append((item["id"], entry))
@@ -132,9 +130,7 @@ def sync_curated(
 ) -> dict[str, int]:
     """Syncs curated experimental realizations into `open_index.reproductions` and `open_index.citations`."""
     import delphi.citations.external.arxiv_promote as AP
-    import delphi.common as CC
 
-    promote_arxiv_fn = CC.facade_attr("external_citations", "promote_arxiv_targets", AP.promote_arxiv_targets)
 
     entries = load_curated_reports(manifest_path)
     c = store.conn()
@@ -155,7 +151,7 @@ def sync_curated(
     if index_missing:
         missing_arxiv = [rid[6:] for rid in needed_ids if rid.startswith("arxiv/") and rid not in existing_meta]
         if missing_arxiv:
-            promoted_items = promote_arxiv_fn(
+            promoted_items = AP.promote_arxiv_targets(
                 c,
                 missing_arxiv,
                 added_by="harvest:experiment-link",
@@ -423,10 +419,8 @@ def _sync_candidate_rows(
     dry_run: bool,
 ) -> int:
     import delphi.citations.external.arxiv_promote as AP
-    import delphi.common as CC
     import delphi.sources as S
 
-    promote_arxiv_fn = CC.facade_attr("external_citations", "promote_arxiv_targets", AP.promote_arxiv_targets)
 
     print(f"experiment-links: scanning {len(candidates)} experimental arXiv candidates...", flush=True)
     if not candidates:
@@ -520,7 +514,7 @@ def _sync_candidate_rows(
         to_promote.extend(sid[6:] for sid in sorted({row[0] for row, _, _ in raw_links}) if sid.startswith("arxiv/") and sid not in rec_meta)
     to_promote = list(dict.fromkeys(to_promote))[: int(index_limit)]
     if to_promote:
-        promoted_items = promote_arxiv_fn(
+        promoted_items = AP.promote_arxiv_targets(
             c,
             to_promote,
             added_by="harvest:experiment-target",

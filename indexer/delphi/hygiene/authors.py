@@ -16,7 +16,7 @@ from delphi.works.matching import record_gh_slug_and_owner
 
 AI_CITATIONS_SOURCES = [
     "openai-math", "hexagon", "palomar", "app", "cogentic",
-    "yang-mills-group", "anthropic-science", "lean", "github",
+    "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "lean", "github",
 ]
 
 _ORPHAN_AUTHORS_WHERE = """
@@ -167,13 +167,16 @@ def _compute_global_name_stats(
 
 
 def _fetch_ai_citation_counts(conn: Any) -> dict[int, int]:
-    """Fetches per-author citation counts originating from core AI/formal/code sources."""
+    """Fetches per-author citation counts from AI works, by the site's rule (isAiWorkSql in citations.ts)."""
     cited_rows = conn.execute(
         """
         WITH ai_cites AS (
           SELECT DISTINCT wc.cited_work_id AS work_id, wc.citing_work_id
           FROM open_index.work_citations wc
-          WHERE wc.eligible AND wc.citing_source = ANY(%s)
+          WHERE wc.eligible AND (wc.citing_source = ANY(%s) OR EXISTS (
+            SELECT 1 FROM open_index.records ai
+            WHERE ai.id = wc.citing_id
+              AND (ai.origin = 'ai-generated' OR ai.ai_disclosure = 'declared' OR cardinality(ai.ai_providers) > 0)))
         ),
         work_members AS (
           SELECT c.work_id, c.work_id AS record_id FROM (SELECT DISTINCT work_id FROM ai_cites) c

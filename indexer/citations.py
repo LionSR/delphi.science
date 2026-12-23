@@ -17,137 +17,48 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import itertools
 import math
-import re
 import sys
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable
 
-from psycopg.types.json import Jsonb
+import psycopg
 
-import citation_common as CC
-import delphi.citations.extractors as _extractors
-import software_citations as SW
-import sources as S
-import store
-
-# Re-export canonical primitives and delegated helpers for callers and unit tests.
-from citation_common import (
-    APP_RE,
-    ARXIV_RE,
-    BARE_YYMM_RE,
-    CACHE,
-    COMMUNITY_GH_ORGS,
-    DEFAULT_SOURCES,
-    DOI_RE,
-    FC_LEAN_RE,
-    GENERIC_AUTHORS,
-    GH_REPO_RE,
-    GH_SUBPATH_RE,
-    HERE,
-    HEX_RE,
-    HOST_CONCURRENCY,
-    OAI_FAMILY_RE,
-    OWNER_REPO_RE,
-    PALOMAR_RE,
-    PROBLEM_LIST_SOURCES,
-    ROOT,
-    STOP,
-    TWO_LETTER_NON_SURNAMES,
-    URL_RE,
-    VALID_RELATIONS,
-    YEAR_RE,
-    canonical_target,
-    clean_url,
-    extract_urls,
-    fold_latex_text,
-    full_names,
-    github_repo,
-    github_token,
-    norm_title,
-    parse_bibtex,
-    parse_tex_bibitems,
-    strip_ver,
-    surnames,
-    title_words,
-)
+import delphi.core as CC
+import delphi.db.store as store
 from delphi.citations.extractors import (
     EXTRACTORS,
-    GH_TOKEN,
-    cached_bytes,
-    cached_json,
-    cached_text,
-    extract_aixiv_online,
-    extract_github_like,
-    extract_hexagon,
-    extract_openai_math,
-    extract_palomar,
-    extract_repo,
-    extract_zenodo,
     openai_math_tree,
-    parse_pdf_references,
-    parse_reference_text,
 )
 from delphi.citations.llm_resolve import (
-    RESOLVE_PROMPT,
     cmd_inspect_unresolved,
     cmd_resolve_llm,
 )
 from delphi.citations.resolver import (
-    _BARE_URL_SKIP_HOSTS,
-    _OAI_LEAN_MODULE_MAP,
-    _OAI_LEAN_PATH_RE,
-    Resolver,
-    _bare_host_path,
-    _split_camel,
-    _url_lookup_keys,
     load_resolver,
 )
 from delphi.citations.storage import (
-    build_citation_row,
     cmd_resolve,
-    is_shared_readme_ref,
     load_shared_github_repos,
-    prune_shared_readme_citations,
-    sync_internal_links,
     upsert_batch,
 )
-from external_citations import (
-    AI_CITED_SOURCES,
-    citing_arxiv_id_from_key,
+from delphi.citations.external.backfill import (
     cmd_backfill_formalized_arxiv,
     cmd_index_cited_ai,
     cmd_index_cited_arxiv,
     cmd_index_citing_arxiv,
-    cmd_sync_openalex,
-    cmd_verify_proposals,
-    openalex_doi_for_record,
-    parse_openalex_citing_work,
-    parse_openalex_work,
-    promotable_ai_target,
-    verify_proposal_evidence,
 )
-from software_citations import (
-    GENERIC_REPO_NAMES,
-    LEAN_STDLIB_NAMES,
-    LEAN_STDLIB_REPOS,
+from delphi.citations.external.openalex import cmd_sync_openalex
+from delphi.citations.external.proposals import cmd_verify_proposals
+from delphi.citations.software import (
     cmd_sync_reproductions,
-    extract_lean_deps_from_repo,
-    parse_citation_cff_refs,
-    parse_git_manifest_urls,
-    parse_lake_manifest,
-    parse_lakefile_lean,
-    parse_lakefile_toml,
-    parse_pyproject_deps,
-    parse_reproduction_manifest,
 )
+from delphi.prove2me.sync import cmd_sync_prove2me
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
-    global GH_TOKEN
-    GH_TOKEN = github_token()
-    _extractors.GH_TOKEN = GH_TOKEN
+    CC.set_github_token(CC.github_token())
     sources = [s.strip() for s in args.sources.split(",") if s.strip()]
     unknown = [s for s in sources if s not in EXTRACTORS]
     if unknown:
@@ -205,24 +116,49 @@ def cmd_extract(args: argparse.Namespace) -> int:
     if shared_repos:
         print(f"Guarding {len(shared_repos):,} shared umbrella GitHub repos from readme_url fan-out.", flush=True)
 
-    total_refs = total_cits = done = empty = 0
+    total_refs = total_cits = done = empty = failed = 0
     batch_refs: list[dict[str, Any]] = []
     CHUNK = 100
 
-    def extract_one(rec: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
-        return rec["id"], EXTRACTORS[rec["source"]](rec)
+    def extract_one(rec: dict[str, Any]) -> tuple[str, list[dict[str, Any]] | None]:
+        try:
+            return rec["id"], EXTRACTORS[rec["source"]](rec)
+        except Exception as err:  # one unreadable record must not stop the records queued after it
+            print(f"  failed {rec['id']}: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
+            return rec["id"], None
+
+    def store_batch(refs: list[dict[str, Any]]) -> tuple[int, int, int]:
+        """Stores the references and returns how many, their edges, and how many records failed. If the database refuses
+        the batch, each record is stored on its own, so that one does not hold back the others."""
+        try:
+            return *upsert_batch(refs, resolver, args.dry_run, shared_repos=shared_repos), 0
+        except (psycopg.DataError, psycopg.IntegrityError):
+            pass
+        nr = nc = bad = 0
+        for rid, own in itertools.groupby(refs, key=lambda r: r["citing_id"]):
+            try:
+                r, c = upsert_batch(list(own), resolver, args.dry_run, shared_repos=shared_repos)
+            except (psycopg.DataError, psycopg.IntegrityError) as err:
+                print(f"  failed {rid}: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
+                bad += 1
+            else:
+                nr, nc = nr + r, nc + c
+        return nr, nc, bad
 
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         for rid, refs in pool.map(extract_one, targets):
             done += 1
-            if not refs:
+            if refs is None:  # nothing is stored, so the next run reads it again
+                failed += 1
+            elif not refs:
                 empty += 1
             else:
                 batch_refs.extend(refs)
             if done % CHUNK == 0 or done == len(targets):
-                nr, nc = upsert_batch(batch_refs, resolver, args.dry_run, shared_repos=shared_repos)
+                nr, nc, bad = store_batch(batch_refs)
                 total_refs += nr
                 total_cits += nc
+                failed += bad
                 batch_refs.clear()
                 print(
                     f"  progress {done}/{len(targets)} records "
@@ -231,8 +167,8 @@ def cmd_extract(args: argparse.Namespace) -> int:
                 )
 
     mode = "[dry-run] " if args.dry_run else ""
-    print(f"{mode}Done: {done} records processed, {total_refs:,} references, {total_cits:,} resolved citation edges.")
-    return 0
+    print(f"{mode}Done: {done} records processed, {total_refs:,} references, {total_cits:,} resolved citation edges, {failed} failed.")
+    return 1 if failed else 0
 
 
 def cmd_stats(_: argparse.Namespace) -> int:
@@ -287,7 +223,7 @@ def parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     ex = sub.add_parser("extract", help="extract references from core records and resolve into citations")
-    ex.add_argument("--sources", default=",".join(DEFAULT_SOURCES))
+    ex.add_argument("--sources", default=",".join(CC.DEFAULT_SOURCES))
     ex.add_argument("--fraction", type=float, help="fraction of each source to extract (e.g. 0.2 for 20%%)")
     ex.add_argument("--limit", type=int, help="max records per source to extract")
     ex.add_argument("--workers", type=int, default=12)
@@ -345,7 +281,7 @@ def parser() -> argparse.ArgumentParser:
     bf.add_argument("--dry-run", action="store_true")
 
     ic = sub.add_parser("index-citing-arxiv", help="auto-index human arXiv papers (any category) that cite indexed AI/formal/code works")
-    ic.add_argument("--sources", default=",".join(AI_CITED_SOURCES))
+    ic.add_argument("--sources", default=",".join(CC.AI_CITED_SOURCES))
     ic.add_argument("--limit", type=int, default=100)
     ic.add_argument("--dry-run", action="store_true")
 
@@ -363,12 +299,6 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _cmd_sync_prove2me(args: argparse.Namespace) -> int:
-    import prove2me as P
-
-    return P.cmd_sync_prove2me(args)
-
-
 def main(argv: Iterable[str] | None = None) -> int:
     args = parser().parse_args(list(argv) if argv is not None else None)
     dispatch = {
@@ -379,7 +309,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         "sync-openalex": cmd_sync_openalex,
         "verify-proposals": cmd_verify_proposals,
         "sync-reproductions": cmd_sync_reproductions,
-        "sync-prove2me": _cmd_sync_prove2me,
+        "sync-prove2me": cmd_sync_prove2me,
         "backfill-formalized-arxiv": cmd_backfill_formalized_arxiv,
         "index-citing-arxiv": cmd_index_citing_arxiv,
         "index-cited-ai": cmd_index_cited_ai,
@@ -390,5 +320,4 @@ def main(argv: Iterable[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.modules.setdefault("citations", sys.modules[__name__])
     sys.exit(main())

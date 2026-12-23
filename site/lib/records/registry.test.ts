@@ -1,7 +1,6 @@
 // Submitting links and the forum, on real Postgres (PGlite) with the migrations as written. Sources are
 // faked, so this needs no network and no build of the index.
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { comment as actualComment, post as actualPost } from '#lib/posts/comments.ts';
@@ -11,7 +10,6 @@ import { load } from './load.ts';
 import { get } from './query.ts';
 import { detect, itemOf, resolve } from './resolve.ts';
 import { submit as actualSubmit } from './submit.ts';
-import { vote } from './votes.ts';
 import { migratedDb } from '#lib/testing.ts';
 
 const yes: Moderator = async () => ({ decision: 'ACCEPT', reason: 'Test fixture only.', verification_needed: false });
@@ -41,8 +39,29 @@ function fake(table: Record<string, string | object>) {
 	f.calls = 0;
 	return f as typeof f & typeof fetch;
 }
+const IACR_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+  <GetRecord><record>
+    <header><identifier>oai:eprint.iacr.org:2026/001</identifier></header>
+    <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:title>The Cokernel Pairing</dc:title>
+      <dc:creator>Krijn Reijnders</dc:creator>
+      <dc:subject>Public-key cryptography</dc:subject>
+      <dc:description>We study a new pairing beyond the Weil and Tate pairing.</dc:description>
+      <dc:date>2026-01-01T00:01:03Z</dc:date>
+      <dc:date>2026-09-01T15:33:33Z</dc:date>
+      <dc:rights>https://creativecommons.org/licenses/by/4.0/</dc:rights>
+    </oai_dc:dc></metadata>
+  </record></GetRecord>
+</OAI-PMH>`;
+const IACR_MISSING = `<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+  <error code="idDoesNotExist">No matching records</error>
+</OAI-PMH>`;
 const SOURCES = fake({
 	'https://export.arxiv.org/api/query?id_list=1706.03762': ATOM,
+	'https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=oai%3Aeprint.iacr.org%3A2026%2F001': IACR_XML,
+	'https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=oai%3Aeprint.iacr.org%3A2099%2F999': IACR_MISSING,
 	'https://api.github.com/repos/karpathy/nanoGPT': REPO,
 	'https://api.github.com/repos/karpathy/nanoGPT/contents/': [{ name: 'README.md' }, { name: 'AGENTS.md' }],
 	'https://api.github.com/repos/someone/tiny': { ...REPO, full_name: 'someone/tiny', html_url: 'https://github.com/someone/tiny', name: 'tiny', stargazers_count: 0 },
@@ -104,12 +123,17 @@ describe('reading a link', () => {
 		const id = (u: string) => { const h = detect(u); return h && `${h.source.name}/${h.key}`; };
 		assert.equal(id('https://arxiv.org/abs/1706.03762v7'), 'arxiv/1706.03762');
 		assert.equal(id('arXiv:2406.01234'), 'arxiv/2406.01234');
+		assert.equal(id('https://eprint.iacr.org/2026/001'), 'iacr/2026__001');
+		assert.equal(id('https://eprint.iacr.org/2026/001.pdf'), 'iacr/2026__001');
+		assert.equal(id('iacr:2026/001'), 'iacr/2026__001');
+		assert.equal(id('eprint:2026/001'), 'iacr/2026__001');
 		assert.equal(id('github.com/owner/repo.git'), 'github/owner__repo');
 		assert.equal(id('https://github.com/o/r/tree/main/src'), 'github/o__r');
 		assert.equal(id('10.1038/nature14539'), 'doi/10.1038__nature14539');
 		assert.equal(id('10.5281/zenodo.123456'), 'zenodo/123456');
 		// The harvester's own adapters read these, so the site does not.
 		assert.equal(id('https://github.com/openai/math/blob/main/preprints/X/paper.pdf'), null);
+		assert.equal(id('https://github.com/anthropics/crypto-notes/tree/main/notes/000001-threshold-ml-dsa'), null);
 		assert.equal(id('https://github.com/google-research/google-research/tree/master/cogentic_research_papers/logrank_conjecture'), null);
 		assert.equal(id('https://github.com/yang-mills-group/OpenAI-YM-20261028'), null);
 		assert.equal(id('PALOMAR-2026-10-17-000014'), null);
@@ -227,6 +251,10 @@ describe('submitting and the forum, on Postgres', () => {
 		const ax = await submit(db, 'https://aixiv.online/abs/2612.07844', bo, SOURCES);
 		assert.equal(ax.status, 'listed');
 		assert.equal(ax.id, 'aixiv-online/2612.07844');
+		const ep = await submit(db, 'https://eprint.iacr.org/2026/001', bo, SOURCES);
+		assert.equal(ep.status, 'listed');
+		assert.equal(ep.id, 'iacr/2026__001');
+		await assert.rejects(submit(db, 'https://eprint.iacr.org/2099/999', bo, SOURCES), /not found or is not public/);
 		await assert.rejects(submit(db, 'https://github.com/astral-sh/uv', bo, SOURCES), /venue is not supported/);
 		await assert.rejects(submit(db, 'https://github.com/casey/just', bo, SOURCES), /venue is not supported/);
 		await assert.rejects(submit(db, 'https://github.com/containers/bubblewrap', bo, SOURCES), /venue is not supported/);
@@ -276,42 +304,6 @@ describe('submitting and the forum, on Postgres', () => {
 		await accept(db, t.id, first.id, ada);
 		assert.equal((await topic(db, t.id, null))?.accepted_id, null, 'accepting again takes it back');
 		await assert.rejects(accept(db, t.id, after.question.id, ada), /not an answer/);
-	});
-
-	test('Zenodo cleanup migration preserves records with score=0 votes and cleans outgoing citations', async () => {
-		const sql = readFileSync(new URL('../../supabase/migrations/20261221000100_drop_unfiltered_zenodo_harvest.sql', import.meta.url), 'utf8');
-		const mk = (id: string, title: string) => ({
-			id, source: 'zenodo', url: `https://zenodo.org/records/${id.split('/')[1]}`, title,
-		});
-		await load(db, [
-			mk('zenodo/900001', 'Emoji reacted Zenodo paper'),
-			mk('zenodo/900002', 'Balanced vote Zenodo paper'),
-			mk('zenodo/900003', 'Unengaged Zenodo paper'),
-		]);
-		for (const id of ['zenodo/900001', 'zenodo/900002', 'zenodo/900003']) {
-			await db.query(
-				`INSERT INTO open_index.entries (id, entry) VALUES ($1, jsonb_build_object('key', $2::text, 'source', 'zenodo', 'added_by', 'harvest:zenodo-publications'))`,
-				[id, id.split('/')[1]],
-			);
-		}
-		await vote(db, 'zenodo/900001', ada, { emoji: '👀' }, yes);
-		await vote(db, 'zenodo/900002', ada, { value: 1 }, yes);
-		await vote(db, 'zenodo/900002', bo, { value: -1 }, yes);
-		await db.query(
-			`INSERT INTO open_index.citations (citing_key, citing_id, citing_source, cited_id, relation, extractor)
-			 VALUES ('zenodo/900003', 'zenodo/900003', 'zenodo', 'app/APP-1', 'cites', 'test')`,
-		);
-		// Both voted records have net score = 0.
-		assert.equal((await db.query<{ score: number }>("SELECT score FROM open_index.records WHERE id = 'zenodo/900001'")).rows[0].score, 0);
-		assert.equal((await db.query<{ score: number }>("SELECT score FROM open_index.records WHERE id = 'zenodo/900002'")).rows[0].score, 0);
-
-		await db.exec(sql);
-
-		assert.ok(await get(db, 'zenodo/900001'), 'emoji-only voted record must survive');
-		assert.ok(await get(db, 'zenodo/900002'), 'balanced +1/-1 voted record must survive');
-		assert.equal(await get(db, 'zenodo/900003'), null, 'unengaged firehose record must be dropped');
-		const ghosts = (await db.query("SELECT 1 FROM open_index.citations WHERE citing_key = 'zenodo/900003'")).rows;
-		assert.equal(ghosts.length, 0, 'outgoing citations from dropped Zenodo record must be removed');
 	});
 
 });

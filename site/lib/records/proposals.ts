@@ -25,16 +25,14 @@ export {
 	isEvidenceAnchoredToCiting,
 	verifyEvidence,
 	type EvidenceFetcher,
-	type EvidenceVerdict,
 	type EvidenceVerifier,
-	type RecordMeta,
 };
 
 export const CITATION_RELATIONS = ['cites', 'formalizes', 'implements', 'adapts', 'extends', 'uses', 'reproduces', 'background'] as const;
-export type CitationRelation = (typeof CITATION_RELATIONS)[number];
+type CitationRelation = (typeof CITATION_RELATIONS)[number];
 
 export const REPRODUCTION_OUTCOMES = ['reproduced', 'partial', 'discrepancy', 'failed'] as const;
-export type ReproductionOutcome = (typeof REPRODUCTION_OUTCOMES)[number];
+type ReproductionOutcome = (typeof REPRODUCTION_OUTCOMES)[number];
 
 export type ProposalInput = {
 	citing_id: string;

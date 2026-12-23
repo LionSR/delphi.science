@@ -211,9 +211,11 @@ export async function denyApp(form: FormData) {
 }
 
 export async function dropKey(form: FormData) {
-	const who = await signedIn('/keys');
+	const rawBack = String(form.get('back') ?? '');
+	const back = rawBack.startsWith('/') && !rawBack.startsWith('//') ? rawBack : '/keys';
+	const who = await signedIn(back);
 	await revokeAgentKey(await db(), who.login, String(form.get('hash')));
-	redirect('/keys');
+	redirect(back);
 }
 
 /** The signed-in person's own public profile fields, from their profile page. */
@@ -293,7 +295,7 @@ export async function submitCitationProposal(form: FormData) {
 			runtime: text(form, 'runtime'),
 		}, who);
 		revalidatePath(recordPath(res.cited_id));
-		if (res.relation === 'reproduces') revalidatePath('/missions');
+		if (res.relation === 'reproduces') revalidatePath('/missions/reproductions');
 		notice = res.message;
 	} catch (e) {
 		if (!(e instanceof QueryError)) throw e;

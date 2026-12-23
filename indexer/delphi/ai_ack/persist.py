@@ -11,6 +11,7 @@ import psycopg
 import delphi.db.store as store
 
 from .cache import DISCLOSURE_RANK, effective_disclosure
+from .uses import classify_ai_uses
 from .catalog import (
     MODEL_BY_ID,
     PROVIDERS,
@@ -23,44 +24,101 @@ from .catalog import (
 _PROVIDER_NAMES: dict[str, str] = {p["id"]: p["name"] for p in PROVIDERS}
 
 
+def ack_source_hash(section: str | None, quote: str | None) -> str:
+    """Short stable fingerprint of an acknowledgement's (section, quote) text."""
+    sec = " ".join(str(section or "").split()).strip()
+    q = " ".join(str(quote or "").split()).strip()
+    if not sec and not q:
+        return ""
+    return hashlib.sha256(f"{sec} || {q}".encode("utf-8")).hexdigest()[:16]
+
+
+def _is_llm_verified(models_by: str | None) -> bool:
+    val = str(models_by or "").strip().lower()
+    return bool(val and val != "rules")
+
+
 def merge_ai_payload(
     existing: dict[str, Any],
     payload: dict[str, Any],
     *,
     prefer_new_ack: bool = False,
     replace_models: bool = False,
+    allow_downgrade: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     """Merges an extracted AI disclosure into an existing entry/record with monotonic precedence:
-    declared > explicit_none > none_found > ''."""
+    declared > explicit_none > none_found > '' (unless `allow_downgrade=True` for explicit resync cleanup).
+    Preserves LLM-verified verdicts (`ai_acknowledgement.models_by` != 'rules') across rule re-crawls
+    whenever the underlying disclosure text (`source_hash`) is unchanged."""
     old_discl = effective_disclosure(existing)
     cand_discl = effective_disclosure(payload)
     old_rank = DISCLOSURE_RANK.get(old_discl, 0)
     cand_rank = DISCLOSURE_RANK.get(cand_discl, 0)
 
-    if cand_rank < old_rank:
+    old_ack = existing.get("ai_acknowledgement") if isinstance(existing.get("ai_acknowledgement"), dict) else None
+    cand_ack = payload.get("ai_acknowledgement") if isinstance(payload.get("ai_acknowledgement"), dict) else None
+    old_models_by = str((old_ack or {}).get("models_by") or "")
+    cand_models_by = str((cand_ack or {}).get("models_by") or "")
+
+    # Preserve an existing LLM-verified verdict when a deterministic rule crawl produces the exact same excerpt.
+    if old_ack and _is_llm_verified(old_models_by) and not _is_llm_verified(cand_models_by) and not allow_downgrade:
+        old_hash = str(old_ack.get("source_hash") or "") or ack_source_hash(old_ack.get("section"), old_ack.get("quote"))
+        cand_hash = str((cand_ack or {}).get("source_hash") or "") or ack_source_hash(
+            (cand_ack or {}).get("section"), (cand_ack or {}).get("quote")
+        )
+        if old_hash and (not cand_hash or cand_hash == old_hash):
+            return dict(existing), False
+
+    if cand_rank < old_rank and not allow_downgrade:
         out = dict(existing)
         if old_discl and out.get("ai_disclosure") != old_discl:
             out["ai_disclosure"] = old_discl
             return out, True
         return out, False
 
-    if cand_discl == "none_found":
+    if cand_discl in ("none_found", ""):
         out = dict(existing)
-        out["ai_disclosure"] = "none_found"
-        return out, out.get("ai_disclosure") != existing.get("ai_disclosure")
-
-    old_ack = existing.get("ai_acknowledgement") if isinstance(existing.get("ai_acknowledgement"), dict) else None
-    cand_ack = payload.get("ai_acknowledgement") if isinstance(payload.get("ai_acknowledgement"), dict) else None
+        if cand_discl == "none_found":
+            out["ai_disclosure"] = "none_found"
+        else:
+            out.pop("ai_disclosure", None)
+        if allow_downgrade:
+            for k in ("ai_providers", "ai_model_ids", "ai_models", "ai_acknowledgement"):
+                out.pop(k, None)
+            # Keep minimal tombstone metadata for LLM-verified none_found verdicts (no quote, so UI ignores it).
+            if cand_discl == "none_found" and cand_ack and _is_llm_verified(cand_models_by):
+                tombstone = {
+                    k: v
+                    for k, v in {
+                        "source": str(cand_ack.get("source") or (old_ack or {}).get("source") or "verified"),
+                        "models_by": cand_models_by,
+                        "source_hash": str(cand_ack.get("source_hash") or ""),
+                        "extracted_at": str(cand_ack.get("extracted_at") or ""),
+                    }.items()
+                    if v
+                }
+                if tombstone.get("source"):
+                    out["ai_acknowledgement"] = tombstone
+        changed = any(
+            out.get(k) != existing.get(k)
+            for k in ("ai_disclosure", "ai_providers", "ai_model_ids", "ai_models", "ai_acknowledgement")
+        )
+        return out, changed
 
     if cand_discl == "explicit_none":
         out = dict(existing)
         out["ai_disclosure"] = "explicit_none"
-        new_ack = cand_ack if (cand_ack and (not old_ack or prefer_new_ack or not old_ack.get("quote"))) else old_ack
+        if allow_downgrade:
+            for k in ("ai_providers", "ai_model_ids", "ai_models"):
+                out.pop(k, None)
+        new_ack = cand_ack if (cand_ack and (not old_ack or prefer_new_ack or allow_downgrade or not old_ack.get("quote"))) else old_ack
         if new_ack:
             out["ai_acknowledgement"] = new_ack
-        changed = (
-            out.get("ai_disclosure") != existing.get("ai_disclosure")
-            or out.get("ai_acknowledgement") != existing.get("ai_acknowledgement")
+        elif allow_downgrade:
+            out.pop("ai_acknowledgement", None)
+        changed = any(
+            out.get(k) != existing.get(k)
+            for k in ("ai_disclosure", "ai_providers", "ai_model_ids", "ai_models", "ai_acknowledgement")
         )
         return out, changed
 
@@ -80,12 +138,23 @@ def merge_ai_payload(
 
     new_ack = old_ack
     if cand_ack:
-        if not old_ack or prefer_new_ack or old_discl == "explicit_none":
+        if _is_llm_verified(cand_models_by):
+            merged_ack = dict(old_ack or {})
+            merged_ack.update({k: v for k, v in cand_ack.items() if v not in (None, "")})
+            if not merged_ack.get("source_hash"):
+                if sh := ack_source_hash(merged_ack.get("section"), merged_ack.get("quote")):
+                    merged_ack["source_hash"] = sh
+            new_ack = merged_ack
+        elif not old_ack or prefer_new_ack or old_discl == "explicit_none":
             new_ack = cand_ack
         elif not old_ack.get("quote") and cand_ack.get("quote"):
             new_ack = cand_ack
         elif old_ack.get("source") in ("hexagon_tools", "metadata", "github_contributors") and cand_ack.get("source") in (
-            "arxiv_html", "arxiv_tex", "hexagon_provenance", "readme"
+            "arxiv_html", "arxiv_tex", "hexagon_provenance", "readme", "github_commits", "formalization_yaml"
+        ):
+            new_ack = cand_ack
+        elif old_ack.get("source") == "formalization_yaml" and cand_ack.get("source") in (
+            "arxiv_html", "arxiv_tex", "readme", "github_commits"
         ):
             new_ack = cand_ack
 
@@ -96,9 +165,30 @@ def merge_ai_payload(
         out["ai_providers"] = provs
     if mids:
         out["ai_model_ids"] = mids[:16]
+    elif replace_models:
+        out.pop("ai_model_ids", None)
     if labels:
         out["ai_models"] = labels[:16]
+    elif replace_models:
+        out.pop("ai_models", None)
     if new_ack:
+        new_ack = dict(new_ack)
+        quote = str(new_ack.get("quote") or "")
+        old_quote = str((old_ack or {}).get("quote") or "")
+        # Preserve an existing LLM classification when the quote did not change.
+        if (
+            old_ack
+            and old_ack.get("uses_by") == "helium"
+            and quote == old_quote
+            and isinstance(old_ack.get("uses"), list)
+        ):
+            new_ack["uses"] = old_ack["uses"]
+            new_ack["uses_by"] = "helium"
+        elif quote and not new_ack.get("uses"):
+            uses = classify_ai_uses(quote)
+            if uses:
+                new_ack["uses"] = uses
+                new_ack["uses_by"] = "rules"
         out["ai_acknowledgement"] = new_ack
 
     changed = any(
@@ -127,6 +217,7 @@ def _prepare_entry_batch(
     *,
     prefer_new_ack: bool,
     replace_models: bool,
+    allow_downgrade: bool = False,
 ) -> tuple[list[str], list[int], list[str]]:
     entry_rows = c.execute(
         "SELECT id, version, entry FROM open_index.entries WHERE id = ANY(%s)",
@@ -138,7 +229,13 @@ def _prepare_entry_batch(
     for rid, ver, entry in entry_rows:
         if not isinstance(entry, dict):
             continue
-        merged, changed = merge_ai_payload(entry, updates[rid], prefer_new_ack=prefer_new_ack, replace_models=replace_models)
+        merged, changed = merge_ai_payload(
+            entry,
+            updates[rid],
+            prefer_new_ack=prefer_new_ack,
+            replace_models=replace_models,
+            allow_downgrade=allow_downgrade,
+        )
         if not changed:
             continue
         try:
@@ -162,6 +259,7 @@ def _prepare_record_batch(
     has_rel_table: bool,
     prefer_new_ack: bool,
     replace_models: bool,
+    allow_downgrade: bool = False,
 ) -> tuple[list[list[str]], list[str], list[list[str]]]:
     sel_mids = "ai_model_ids" if has_model_ids_col else "'{}'::text[]"
     sel_discl = "ai_disclosure" if has_disclosure_col else "''::text"
@@ -177,7 +275,13 @@ def _prepare_record_batch(
     for rid, rec, cur_provs, cur_mids, cur_discl in rec_rows:
         if not isinstance(rec, dict):
             continue
-        merged, changed = merge_ai_payload(rec, updates[rid], prefer_new_ack=prefer_new_ack, replace_models=replace_models)
+        merged, changed = merge_ai_payload(
+            rec,
+            updates[rid],
+            prefer_new_ack=prefer_new_ack,
+            replace_models=replace_models,
+            allow_downgrade=allow_downgrade,
+        )
         col_provs = sort_providers(merged.get("ai_providers") or [])
         canon_mids = [m for m in (merged.get("ai_model_ids") or []) if m in MODEL_BY_ID]
         idx_mids = expand_index_model_ids(canon_mids)
@@ -212,6 +316,7 @@ def persist_updates(
     *,
     prefer_new_ack: bool = False,
     replace_models: bool = False,
+    allow_downgrade: bool = False,
     batch_size: int = 400,
 ) -> tuple[int, int, int]:
     """Bulk-writes extracted AI metadata and 3-state disclosures to entries, records, and record_ai_models via unnest()."""
@@ -240,7 +345,12 @@ def persist_updates(
             try:
                 c = store.conn()
                 e_ids, e_vers, e_jsons = _prepare_entry_batch(
-                    c, batch_ids, updates, prefer_new_ack=prefer_new_ack, replace_models=replace_models
+                    c,
+                    batch_ids,
+                    updates,
+                    prefer_new_ack=prefer_new_ack,
+                    replace_models=replace_models,
+                    allow_downgrade=allow_downgrade,
                 )
                 r_cols, rel_ids_to_sync, rel_cols = _prepare_record_batch(
                     c,
@@ -251,6 +361,7 @@ def persist_updates(
                     has_rel_table=has_rel_table,
                     prefer_new_ack=prefer_new_ack,
                     replace_models=replace_models,
+                    allow_downgrade=allow_downgrade,
                 )
                 r_ids, r_provs_json, r_mids_json, r_discls, r_recs, r_hashes = r_cols
 

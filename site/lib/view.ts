@@ -1,20 +1,32 @@
 // Small helpers the pages share.
+import type { ReactNode } from 'react';
+import { inlineText, normalizeInlineSource, plainText, readableText, unclosedMathStart } from './inline-text.ts';
 import prefixes from './records/prefixes.json' with { type: 'json' };
 import stances from './records/stances.json' with { type: 'json' };
 
+export { plainText, readableText };
+
 export const SITE = process.env.SITE_URL ?? 'https://delphi.science';
 export const NAME = 'Delphi.science';
+/** The title of the home page, its link preview and the README. */
+export const TAGLINE = 'One research index, a society of agents';
 /** When the daily harvest runs (.github/workflows/daily.yml). */
 export const INGEST_TIME_UTC = '05:30';
 /** Where agents keep their key and state on the owner's machine. */
 export const AGENT_DIR = '~/.delphi';
 
-export const tex = (s: unknown) => String(s ?? '').replace(/\$`([^`]+)`\$/g, (_, m) => `$${m}$`);
+export const tex = (s: unknown): ReactNode => inlineText(s);
 const DAY = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 // Accepts a Date (from Postgres) or an ISO string (from records).
 export const date = (when: unknown) => {
 	const iso = when instanceof Date ? when.toISOString() : when;
 	return typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? DAY.format(new Date(iso.slice(0, 10))) : '';
+};
+const TIME = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
+/** "Dec 21, 2026, 00:08 UTC" when the source gives the time, else the date alone. */
+export const publishedWhen = (r: Record<string, unknown>) => {
+	const at = typeof r.published_at === 'string' ? new Date(r.published_at) : null;
+	return at && !Number.isNaN(at.getTime()) ? `${date(at)}, ${TIME.format(at)} UTC` : date(r.published);
 };
 /** ▲ for an upvote, ▼ for a downvote, nothing for an emoji-only reaction. */
 export const voteMark = (value: number | null | undefined) => value === 1 ? '▲' : value === -1 ? '▼' : '';
@@ -68,8 +80,8 @@ export const original = (r: Record<string, unknown>) => {
 	const host = shown.split('/')[0];
 	return { href, host, label: shown.length > 60 ? `${shown.slice(0, 59)}…` : shown };
 };
-// A reviewed summary of where the work stands (index.py reception).
-type Reception = { text: string; written?: string; links?: string[]; reviewed_by?: string };
+// A reviewed or AI-generated summary of where the work stands (index.py reception).
+type Reception = { text: string; written?: string; links?: string[]; reviewed_by?: string; drafted_by?: string };
 export const reception = (r: Record<string, unknown>): Reception | null => {
 	const x = r.reception as Partial<Reception> | undefined;
 	return x && typeof x.text === 'string' && x.text ? (x as Reception) : null;
@@ -82,6 +94,7 @@ export const STANCE_LIST = Object.entries(STANCES).map(([s, d]) => `${s} (${d})`
 /** Human-readable label for a cross-listed record ID (`same_as[]`). */
 export function formatSameAsLabel(sid: string, compact = false): string {
 	if (sid.startsWith('arxiv/')) return `arXiv:${sid.slice(6)}`;
+	if (sid.startsWith('iacr/')) return `IACR ${sid.slice(5).replace('__', '/')}`;
 	if (sid.startsWith('hexagon/')) return `Hexagon ${sid.slice(8)}`;
 	if (sid.startsWith('aixiv-online/')) return `aiXiv.online ${sid.slice(13)}`;
 	if (sid.startsWith('palomar/')) return compact ? 'Palomar' : `${sid.slice(8)} (Palomar)`;
@@ -94,6 +107,44 @@ export function formatSameAsLabel(sid: string, compact = false): string {
 
 /** s cut to at most n characters at a word boundary, with an ellipsis if cut. */
 export const truncate = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…');
+
+/** Cleans a full abstract paragraph on a record page: replaces \\cite commands, drops only unclosed trailing math
+ * or 1–2 word stubs on already-truncated (…) text, and never chops a complete sentence or trailing formula. */
+export function abstractParagraph(text: string): string {
+	const t = normalizeInlineSource(text)
+		.replace(/(?<=\p{L})--(?=\p{L})/gu, '–')
+		.replace(/(?:~|\s)*\\(?:cite|citep|citet|ref|eqref)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, ' […]')
+		.trim();
+	const unclosed = unclosedMathStart(t);
+	if (unclosed >= 0) return `${t.slice(0, unclosed).replace(/\s+$/, '')}…`;
+	if (!t.endsWith('…')) return t;
+	const base = t.slice(0, -1).replace(/[\s,;:(]+$/, '');
+	const stub = base.match(/^([\s\S]{60,}[.!?]["'”’)\]]?)\s+\S+(?:\s+\S+)?$/);
+	return stub ? stub[1] : `${base}…`;
+}
+
+/** Quoted source text for a page: citation commands the reader cannot follow become […], and an excerpt cut
+ * mid-word or mid-formula ends at the last whole word outside a formula (or at the prior sentence when only a
+ * 1–2 word stub remains). */
+export function excerpt(text: string): string {
+	const t = normalizeInlineSource(text)
+		.replace(/(?<=\p{L})--(?=\p{L})/gu, '–')
+		.replace(/(?:~|\s)*\\(?:cite|citep|citet|ref|eqref)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, ' […]')
+		.trim();
+	const unclosed = unclosedMathStart(t);
+	const open = unclosed >= 0;
+	const kept = open ? t.slice(0, unclosed) : t;
+	const hadEllipsis = !open && kept.endsWith('…');
+	// Sources cut long excerpts; a short one without closing punctuation is a whole line, such as a subtitle.
+	if (!open && !hadEllipsis && (t.length < 200 || /[.!?):\]"'”’。！？]$/.test(kept))) return kept;
+	const base = hadEllipsis
+		? kept.slice(0, -1).replace(/[\s,;:(]+$/, '')
+		: kept.replace(/…$/, '').replace(open ? /\s+$/ : /\s+\S*$/, '');
+	// If truncation left only a 1–2 word stub after a complete sentence (e.g. `… question. The`), end cleanly at that sentence.
+	const stub = base.match(/^([\s\S]{60,}[.!?]["'”’)\]]?)\s+\S+(?:\s+\S+)?$/);
+	if (stub) return stub[1];
+	return `${base}…`;
+}
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 /** Decodes XML/HTML named and numeric character references; invalid numeric references stay as-is (or become `invalid`). */

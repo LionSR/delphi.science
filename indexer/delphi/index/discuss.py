@@ -7,9 +7,17 @@ import json
 import re
 import shlex
 import sys
+import urllib.parse
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import psycopg
+
+import delphi.db.store as store
 import delphi.sources as S
+from delphi.sources.discussion import YOUTUBE_HOSTS, discussion_link as _DEFAULT_DISCUSSION_LINK, infer_response_type
+from delphi.sources.media_whitelist import check_media_link, extract_youtube_channel
 from delphi.index.common import (
     BATCH,
     DISPUTING,
@@ -27,9 +35,9 @@ from delphi.index.common import (
 )
 from delphi.index.deepseek import LABELER_ERRORS, MODEL, ask, canned_replies, validate_labeler
 
-KEPT = ("added", "stance")  # a link's fields set by a person, kept when the link is read again
-DESCRIBED = ("title", "author", "date")  # a web link's description; discuss --title/--author/--date give or correct it
-DISCUSSED = "jsonb_typeof(entry->'discussion') = 'array' AND jsonb_array_length(entry->'discussion') > 0"
+KEPT = ("added", "stance", "type", "duration", "views", "likes", "series")  # a link's fields set by a person or metadata enrichment, kept when the link is read again
+DESCRIBED = ("title", "author", "date", "type", "site")  # a web link's description; discuss --title/--author/--date/--type give or correct it
+DISCUSSED = "entry ? 'discussion' AND jsonb_typeof(entry->'discussion') = 'array' AND jsonb_array_length(entry->'discussion') > 0"
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")  # a GitHub login
 
 
@@ -62,17 +70,48 @@ def reread(old: dict[str, Any], fresh: dict[str, Any]) -> dict[str, Any]:
     return {**fresh, **kept, **pick(old, KEPT)}
 
 
-def recheck(links: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rereads each link. A deleted link is dropped; an unreachable one is kept unchanged."""
+Read = dict[str, Any] | Exception  # what a link shows now, or why it could not be read
+
+
+def read_link(url: str) -> Read:
+    try:
+        return S.discussion_link(url)
+    except (S.NotFound, ValueError, S.SourceError) as err:
+        return err
+
+
+def read_site(urls: list[str]) -> list[tuple[str, Read]]:
+    """One site's links in turn. After two in a row get no answer, which takes a minute each, the rest are not tried."""
+    out: list[tuple[str, Read]] = []
+    for url in urls:
+        down = len(out) >= 2 and all(isinstance(r, S.Unreachable) for _, r in out[-2:])
+        out.append((url, S.Unreachable("not tried, the site is not answering") if down else read_link(url)))
+    return out
+
+
+def read_links(urls: list[str]) -> dict[str, Read]:
+    """Each distinct link read once. Sites are read side by side, the links of one site one after another."""
+    sites: dict[str, list[str]] = defaultdict(list)
+    for url in dict.fromkeys(urls):
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        # Every Stack Exchange site is read through one API, and x.com and twitter.com through another.
+        sites["stackexchange" if host in S.STACKEXCHANGE else "x" if host in S.X_HOSTS else host].append(url)
+    with ThreadPoolExecutor(8) as pool:
+        return dict(pair for site in pool.map(read_site, sorted(sites.values(), key=len, reverse=True)) for pair in site)
+
+
+def recheck(links: list[dict[str, Any]], read: dict[str, Read] | None = None) -> list[dict[str, Any]]:
+    """Each link as it reads now. A deleted link is dropped; an unreachable one, or one not in `read`, is kept unchanged."""
     out = []
     for d in links:
-        try:
-            out.append(reread(d, S.discussion_link(d["url"])))
-        except S.NotFound:
+        now = read_link(d["url"]) if read is None else read.get(d["url"], d)
+        if isinstance(now, S.NotFound):
             print(f"dropped  {d['url']}")
-        except (ValueError, S.SourceError) as err:
-            print(f"kept     {d['url']}: {err}", file=sys.stderr)
+        elif isinstance(now, Exception):
+            print(f"kept     {d['url']}: {now}", file=sys.stderr)
             out.append(d)
+        else:
+            out.append(d if now is d else reread(d, now))
     return out
 
 
@@ -117,10 +156,18 @@ def propose_stances(records: list[str], labeler: str) -> int:
 
 def recheck_all(records: list[str], dry_run: bool) -> int:
     """Rereads every record's links (or the named records'), so a deleted post is removed within a day."""
-    todo = [(p, e) for p, e in load(DISCUSSED) if not records or rid(e) in records]
+    def discussed() -> list[tuple[store.Ref, dict[str, Any]]]:
+        return [(p, e) for p, e in load(DISCUSSED) if not records or rid(e) in records]
+
+    read = read_links([d["url"] for _, e in discussed() for d in e["discussion"]])
+    try:
+        todo = discussed()  # again: other jobs change entries meanwhile
+    except psycopg.OperationalError:  # the pooler can close a connection left idle while the links are read
+        store.reset()
+        todo = discussed()
     n = dropped = 0
     for ref, e in todo:
-        links = recheck(e["discussion"])
+        links = recheck(e["discussion"], read)
         n += len(e["discussion"])
         dropped += len(e["discussion"]) - len(links)
         if links != e["discussion"] and not dry_run:
@@ -136,10 +183,14 @@ def discuss(
     dry_run: bool,
     stance: str | None = None,
     described: dict[str, str] | None = None,
+    allow_unlisted: bool = False,
 ) -> int:
     """Attaches links about a record, or removes them with drop. With a stance, new links get it, and links
     already attached get it without being read again. `described` (--title, --author, --date) supplies what a
-    page does not say about itself, as with a PDF; a web page with no title is not attached."""
+    page does not say about itself, as with a PDF; a web page with no title is not attached.
+
+    Gated media platforms (YouTube, podcasts, video hosts) and talk/workshop venues are checked against
+    `indexer/media_whitelist.json` unless `allow_unlisted=True`."""
     described = _drop_empty(described or {})
     if not urls:
         print("name the links to attach, or use --recheck")
@@ -160,21 +211,99 @@ def discuss(
                 links = [changed if x is old else x for x in links]
                 print(f"= {stance or 'described':<10} {old['url']}")
                 continue
+            meta: dict[str, str] = {}
             try:
-                d = S.discussion_link(url)
-            except (ValueError, S.NotFound, S.SourceError) as err:
+                if S.discussion_link is not _DEFAULT_DISCUSSION_LINK:
+                    d = S.discussion_link(url)
+                else:
+                    d, meta = S.discussion_link_with_meta(url)
+            except S.SourceError as err:
+                if described.get("title") and described.get("author"):
+                    host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+                    d = {"kind": "web", "url": url.strip(), "site": described.get("site") or host}
+                else:
+                    print(f"skipped {url}: {err}", file=sys.stderr)
+                    continue
+            except (ValueError, S.NotFound) as err:
                 print(f"skipped {url}: {err}", file=sys.stderr)
                 continue
             if d.get("kind") == "web" and not (described.get("title") or d.get("title")):
                 print(f"skipped {url}: the page gives no title (a PDF?); give --title and --author", file=sys.stderr)
                 continue
+            candidate_link = {**d, **described}
             same = next((x for x in links if S.identity(x["url"]) == S.identity(d["url"])), None)
-            new = {**d, **described, "added": S.today(), **pick(old or same or {}, KEPT)}
+            if not allow_unlisted and not old and not same:
+                verdict = check_media_link(
+                    candidate_link["url"],
+                    link=candidate_link,
+                    channel_id=meta.get("channel_id", ""),
+                    channel_handle=meta.get("channel_handle", ""),
+                    response_type=described.get("type") or infer_response_type(candidate_link),
+                    strict_youtube_identity=True,
+                )
+                if not verdict.allowed:
+                    print(f"skipped {url}: {verdict.reason}", file=sys.stderr)
+                    continue
+            new = {**candidate_link, "added": S.today(), **pick(old or same or {}, KEPT)}
             links = [x for x in links if x is not same and x is not old] + [with_stance(new, stance)]
             print(f"+ {d.get('author') or d.get('site')}: {(d.get('text') or d.get('title') or d['url'])[:90]}")
     e["discussion"] = sorted(links, key=lambda d: d.get("date", ""))
     if not dry_run:
         save(ref, e)
+    return 0
+
+
+def _resolve_youtube_oembed(url: str) -> tuple[str, tuple[str, str, str]]:
+    """Returns `(url, (channel_id, channel_handle, channel_name))` from YouTube's public oEmbed API."""
+    try:
+        q = urllib.parse.urlencode({"url": url, "format": "json"})
+        data = S.get_json(f"https://www.youtube.com/oembed?{q}", cache=False)
+        cid, handle = extract_youtube_channel("", data if isinstance(data, dict) else None)
+        return url, (cid, handle, S.clean((data or {}).get("author_name")))
+    except (S.NotFound, S.SourceError, ValueError):
+        return url, ("", "", "")
+
+
+def audit_media_whitelist(records: list[str] | None = None, *, resolve_youtube: bool = True) -> int:
+    """Checks stored discussion links against `indexer/media_whitelist.json` and reports unlisted media/talk sources."""
+    selected = [(p, e) for p, e in load(DISCUSSED) if not records or rid(e) in records]
+    yt_meta: dict[str, tuple[str, str, str]] = {}
+    if resolve_youtube:
+        yt_urls = sorted({
+            d["url"]
+            for _, e in selected
+            for d in (e.get("discussion") or [])
+            if d.get("url") and (urllib.parse.urlsplit(d["url"]).hostname or "").lower() in YOUTUBE_HOSTS
+        })
+        if yt_urls:
+            with ThreadPoolExecutor(8) as pool:
+                yt_meta = dict(pool.map(_resolve_youtube_oembed, yt_urls))
+
+    gated = unlisted = 0
+    for _, e in selected:
+        rec_id = rid(e)
+        for d in e.get("discussion") or []:
+            url = d.get("url") or ""
+            if not url:
+                continue
+            cid, handle, cname = yt_meta.get(url, ("", "", ""))
+            check_d = {**d, "author": cname or d.get("author", "")} if cname else d
+            verdict = check_media_link(
+                url,
+                link=check_d,
+                channel_id=cid,
+                channel_handle=handle,
+                response_type=infer_response_type(d),
+                strict_youtube_identity=bool(cid or handle),
+            )
+            if not verdict.gated:
+                continue
+            gated += 1
+            if not verdict.allowed:
+                unlisted += 1
+                who = cname or d.get("author") or d.get("site") or "?"
+                print(f"unlisted  {rec_id}  {who}  {url}  ({verdict.reason})")
+    print(f"audited {gated} gated media/talk links across {len(selected)} records: {unlisted} unlisted")
     return 0
 
 
@@ -185,17 +314,22 @@ def basis(links: list[dict[str, Any]]) -> str:
 
 
 def reception_state(e: dict[str, Any]) -> str | None:
-    """published, draft (not reviewed), stale (links changed since), or None."""
+    """published (human-reviewed or auto AI summary), draft (unreviewed), stale (links changed since), or None."""
     r = e.get("reception")
     if not r:
         return None
     if r.get("basis") != basis(e.get("discussion") or []):
         return "stale"
-    return "published" if r.get("reviewed_by") and r.get("text") else "draft"
+    return "published" if r.get("text") and (r.get("reviewed_by") or r.get("auto")) else "draft"
 
 
 def published_reception(e: dict[str, Any]) -> dict[str, Any] | None:
-    return pick(e["reception"], ("text", "written", "links", "reviewed_by")) if reception_state(e) == "published" else None
+    if reception_state(e) != "published":
+        return None
+    r = e["reception"]
+    if r.get("reviewed_by"):
+        return pick(r, ("text", "written", "links", "reviewed_by"))
+    return pick(r, ("text", "written", "links", "drafted_by"))
 
 
 def draft_reception(e: dict[str, Any], labeler: str) -> dict[str, Any]:

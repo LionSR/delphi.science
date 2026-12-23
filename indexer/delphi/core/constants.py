@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +16,7 @@ CACHE = ROOT / ".cache" / "citations"
 
 DEFAULT_SOURCES = (
     "hexagon", "aixiv-online", "palomar", "openai-math", "app", "cogentic",
-    "yang-mills-group", "anthropic-science", "zenodo", "github", "lean",
+    "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "zenodo", "github", "lean",
 )
 PROBLEM_LIST_SOURCES = frozenset({
     "open-problem-garden", "unsolvedmath", "formal-conjectures",
@@ -29,16 +28,16 @@ VALID_OUTCOMES = frozenset({"reproduced", "partial", "discrepancy", "failed"})
 
 AI_CITED_SOURCES = (
     "openai-math", "hexagon", "aixiv-online", "palomar", "app", "cogentic",
-    "yang-mills-group", "anthropic-science", "lean", "github",
+    "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "lean", "github",
 )
 AI_TARGET_SOURCES: frozenset[str] = frozenset({
     "openai-math", "hexagon", "aixiv-online", "palomar", "anthropic-science",
-    "cogentic", "yang-mills-group", "app", "lean", "web",
+    "anthropic-crypto-notes", "cogentic", "yang-mills-group", "app", "lean", "web",
 })
 # Core paper/preprint sources eligible as formalization targets (excludes problem lists and repos).
 PAPER_SOURCES = (
-    "arxiv", "openai-math", "hexagon", "app",
-    "anthropic-science", "cogentic", "yang-mills-group", "web",
+    "arxiv", "iacr", "openai-math", "hexagon", "app",
+    "anthropic-science", "anthropic-crypto-notes", "cogentic", "yang-mills-group", "web",
 )
 # Broader paper sources including Zenodo & aiXiv (used for cross-source work unification).
 ALL_PAPER_SOURCES: frozenset[str] = frozenset((*PAPER_SOURCES, "aixiv-online", "zenodo"))
@@ -271,6 +270,7 @@ ARXIV_RE = re.compile(
 )
 ARXIV_DOI_RE = re.compile(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
 ARXIV_URL_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
+IACR_RE = re.compile(r"\b(?:iacr[:\s]+|eprint[:\s]+|eprint\.iacr\.org/)(\d{4}/\d+)\b", re.I)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s,;}\])>\"']+)", re.I)
 URL_RE = re.compile(r"https?://[^\s<>\"'}\])\\]+")
 HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
@@ -289,11 +289,3 @@ STOP = set(
     "a an and are as at be by for from in into is it of on or our the this to via we with without new "
     "proof proofs paper note result results theorem conjecture problem problems open some two one via over".split()
 )
-
-
-def facade_attr(module_name: str, attr_name: str, default: Any) -> Any:
-    """Returns `getattr(sys.modules[module_name], attr_name)` if a legacy facade is loaded, else `default`."""
-    mod = sys.modules.get(module_name)
-    if mod is not None and hasattr(mod, attr_name):
-        return getattr(mod, attr_name)
-    return default

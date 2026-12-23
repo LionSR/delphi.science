@@ -1,0 +1,16 @@
+.periods { display: flex; gap: 1.5rem; }
+.periods a { padding: 0.5rem 0; color: var(--muted); }
+.periods a[aria-current] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
+.key { margin: 1rem 0; color: var(--muted); font-size: var(--small); }
+.key span { white-space: nowrap; margin-left: 0.5rem; }
+.key i, .teams i { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; }
+.recent { background: var(--accent); }
+.earlier { background: color-mix(in srgb, var(--subtle) 55%, transparent); }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--rule); }
+.count { font-size: 1.5rem; line-height: 1.5rem; text-align: right; font-variant-numeric: tabular-nums; }
+.title { color: var(--ink); font-weight: 600; text-decoration: none; }
+.title:hover { color: var(--accent); text-decoration: underline; }
+.teams { display: flex; flex-wrap: wrap; gap: 0.25rem; max-width: 37.25rem; margin: 0.5rem 0; }
+.list p, .note { margin: 0; color: var(--muted); font-size: var(--small); }
+.note { max-width: var(--measure); margin-top: 1.5rem; }

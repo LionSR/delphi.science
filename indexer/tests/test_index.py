@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for index.py, sources.py and store.py.
+"""Offline tests for index.py, delphi.sources and delphi.db.store.
 
 Entries go to a fresh PGlite database (site/scripts/db.ts), which needs node and `cd site && npm ci`.
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import datetime as dt
 import io
 import json
 import re
@@ -17,18 +18,26 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.request
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 INDEXER = Path(__file__).resolve().parent.parent
 ROOT = INDEXER.parent
 sys.path.insert(0, str(INDEXER))
 import index  # noqa: E402
-import schema as S_  # noqa: E402
-import sources as S  # noqa: E402
-import store  # noqa: E402
-from store import Ref  # noqa: E402
+from delphi.db.store import Ref  # noqa: E402
+import delphi.citations.storage as storage  # noqa: E402
+import delphi.core.schema as S_  # noqa: E402
+import delphi.db.store as store  # noqa: E402
+import delphi.index.build as build_mod  # noqa: E402
+import delphi.index.common as common_mod  # noqa: E402
+import delphi.index.consolidate as consolidate  # noqa: E402
+import delphi.index.deepseek as deepseek  # noqa: E402
+import delphi.index.discuss as discuss  # noqa: E402
+import delphi.sources as S  # noqa: E402
+import xml.etree.ElementTree as ET  # noqa: E402
 
 SITE = ROOT / "site"
 _server: subprocess.Popen[str] | None = None
@@ -46,6 +55,102 @@ def database() -> None:
         store.use(url)
 
 
+class HarvestWindowTests(unittest.TestCase):
+    JOB = {"name": "arxiv-math", "source": "arxiv", "query": "cat:math*", "since": "2026-01-01", "window_days": 15}
+
+    def names(self, day: dt.date, every: bool = False) -> list[str]:
+        return [w["window"] for w in index.windows(self.JOB, day, every)]
+
+    def test_new_submissions_are_read_daily_and_every_window_weekly(self) -> None:
+        for day in (dt.date(2026, 12, 22), dt.date(2027, 1, 1), dt.date(2027, 3, 9)):
+            with self.subTest(day=day):
+                week = [day + dt.timedelta(days=n) for n in range(7)]
+                for d in week:
+                    newest = dt.date.fromisoformat(self.names(d)[0])
+                    self.assertLessEqual(newest, d)
+                    self.assertLess(d, newest + dt.timedelta(days=15))
+                    self.assertLessEqual(len(self.names(d)), 7)
+                self.assertLessEqual(set(self.names(day, True)), {w for d in week for w in self.names(d)})
+
+    def test_windows_leave_no_day_out(self) -> None:
+        spans = [re.search(r"\[(\d{8})0000 TO (\d{8})2359\]", w["query"]).groups() for w in index.windows(self.JOB, dt.date(2027, 1, 5), True)][::-1]
+        self.assertEqual(spans[0][0], "20260101")
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            self.assertEqual(dt.datetime.strptime(end, "%Y%m%d") + dt.timedelta(days=1), dt.datetime.strptime(start, "%Y%m%d"))
+        self.assertGreaterEqual(spans[-1][1], "20270105")
+
+    def test_a_job_without_windows_is_unchanged(self) -> None:
+        job = {"name": "hexagon", "source": "hexagon"}
+        self.assertEqual(index.windows(job, dt.date(2026, 12, 22)), [job])
+
+    def test_a_job_with_every_days_is_read_once_in_that_many_days(self) -> None:
+        job, start = {"name": "garden", "source": "open-problem-garden", "every_days": 7}, dt.date(2026, 12, 22)
+        self.assertEqual(sum(index.windows(job, start + dt.timedelta(days=n)) == [job] for n in range(21)), 3)
+        self.assertTrue(all(index.windows(job, start + dt.timedelta(days=n), True) == [job] for n in range(7)))
+
+    def test_harvest_config_includes_tcs_arxiv_jobs(self) -> None:
+        config = json.loads((index.HERE / "harvest.json").read_text())
+        arxiv_jobs = {j["name"]: j for j in config["jobs"] if j["source"] == "arxiv" and j.get("enabled", True)}
+        for name in ("arxiv-tcs", "arxiv-cs-cr", "arxiv-cs-dc"):
+            self.assertIn(name, arxiv_jobs)
+            self.assertEqual(arxiv_jobs[name]["since"], "2026-01-01")
+        tcs_query = arxiv_jobs["arxiv-tcs"]["query"]
+        self.assertTrue(tcs_query.startswith("(") and tcs_query.endswith(")"))
+        for cat in ("cs.CC", "cs.DS", "cs.DM", "cs.GT", "cs.LO", "cs.CG", "cs.FL", "cs.PL", "cs.SC"):
+            self.assertIn(f"cat:{cat}", tcs_query)
+        self.assertEqual(arxiv_jobs["arxiv-cs-cr"]["query"], "cat:cs.CR")
+        self.assertEqual(arxiv_jobs["arxiv-cs-dc"]["query"], "cat:cs.DC")
+        sample = index.windows(arxiv_jobs["arxiv-tcs"], dt.date(2026, 12, 22))
+        self.assertTrue(sample[0]["query"].startswith(f"{tcs_query} AND submittedDate:["))
+        iacr_jobs = [j for j in config["jobs"] if j["source"] == "iacr" and j.get("enabled", True)]
+        self.assertEqual(len(iacr_jobs), 1)
+        iacr_wins = index.windows(iacr_jobs[0], dt.date(2026, 12, 22))
+        self.assertRegex(iacr_wins[0]["query"], r"^from=\d{4}-\d{2}-\d{2} until=\d{4}-\d{2}-\d{2} since=2026-01-01$")
+
+
+class NewRecordsOnlyTests(unittest.TestCase):
+    """Sources that pay one request per record read only the records not yet indexed."""
+
+    def test_hexagon_reads_details_of_new_works(self) -> None:
+        works = [{"id": f"hexagon:2612.0000{n}v1", "identifier": f"2612.0000{n}", "title": f"T{n}"} for n in (1, 2, 3)]
+        asked = []
+
+        def detail(url: str, bucket: str, **kw: object) -> dict | None:
+            asked.append(url.rsplit("/", 1)[-1])
+            return {"work": {"palomarUrl": "https://p.org/1"}} if url.endswith("2v1") else None
+
+        src = S.Hexagon()
+        src.stored = {"hexagon/2612.00001"}
+        with patch.object(S, "get_json", return_value={"works": works, "page": {}}), patch("delphi.core.cached_json", detail):
+            got = list(src.harvest(None, 10))
+        self.assertEqual(sorted(asked), ["2612.00002v1", "2612.00003v1"])
+        self.assertEqual([(e["key"], e.get("formalized")) for e in got], [("2612.00002", True), ("2612.00003", False)])
+
+    def test_palomar_starts_again_when_the_registry_changes_during_the_read(self) -> None:
+        result = lambda n: {"id": f"PALOMAR-2026-12-22-00000{n}", "title": f"T{n}", "path": f"entries/{n}.json"}  # noqa: E731
+        pages = iter([
+            {"entries": [result(3)], "next": "old"}, S.SourceError("HTTP 409 from https://data.palomar-registry.org/api"),
+            {"entries": [result(4), result(3)], "next": "new"}, {"entries": [result(2), result(1)]},
+        ])
+        details = []
+
+        def get_json(url: str, **kw: object) -> dict:
+            if "/results" not in url:
+                details.append(url)
+                return {}
+            page = next(pages)
+            if isinstance(page, Exception):
+                raise page
+            return page
+
+        src = S.Palomar()
+        src.stored = {"palomar/PALOMAR-2026-12-22-000001"}
+        with patch.object(S, "get_json", get_json):
+            got = [e["key"][-1] for e in src.harvest(None, 10)]
+        self.assertEqual(got, ["3", "4", "2"])
+        self.assertEqual(len(details), 3)
+
+
 class Stored(unittest.TestCase):
     """Each test starts with no entries."""
 
@@ -61,6 +166,10 @@ class Detect(unittest.TestCase):
         "https://arxiv.org/abs/1706.03762v7": ("arxiv", "1706.03762"),
         "10.5281/zenodo.123456": ("zenodo", "123456"),
         "hexagon:2609.00104": ("hexagon", "2609.00104"),
+        "https://eprint.iacr.org/2026/3550": ("iacr", "2026__3550"),
+        "https://eprint.iacr.org/2026/3550.pdf": ("iacr", "2026__3550"),
+        "iacr:2026/3550": ("iacr", "2026__3550"),
+        "eprint:2026/3550": ("iacr", "2026__3550"),
         "https://aixiv.online/abs/2612.07844": ("aixiv-online", "2612.07844"),
         "aixiv-online:2612.07844": ("aixiv-online", "2612.07844"),
         "10.1038/nature14539": ("doi", "10.1038__nature14539"),
@@ -93,15 +202,22 @@ class Detect(unittest.TestCase):
 
 
     def test_arxiv_entry_includes_publication_metadata(self) -> None:
-        feed = S.ET.fromstring("""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+        feed = ET.fromstring("""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
           <entry><id>https://arxiv.org/abs/1706.03762v7</id><title>Attention Is All You Need</title>
-            <published>2017-06-12T00:00:00Z</published><updated>2023-08-02T00:00:00Z</updated>
+            <published>2017-06-12T17:57:34Z</published><updated>2023-08-02T00:00:00Z</updated>
             <arxiv:doi>10.48550/arXiv.1706.03762</arxiv:doi>
             <arxiv:journal_ref>Advances in Neural Information Processing Systems 30 (2017)</arxiv:journal_ref>
           </entry></feed>""")
         entry = S.ArXiv()._entry(feed.find("a:entry", S.ArXiv.NS))
         self.assertEqual(entry["doi"], "10.48550/arXiv.1706.03762")
         self.assertEqual(entry["journal_ref"], "Advances in Neural Information Processing Systems 30 (2017)")
+        self.assertEqual((entry["published"], entry["published_at"]), ("2017-06-12", "2017-06-12T17:57:34Z"))
+
+    def test_iso_time_keeps_only_times_with_a_zone(self) -> None:
+        self.assertEqual(S.iso_time("2026-12-21T00:08:45.294Z"), "2026-12-21T00:08:45Z")
+        self.assertEqual(S.iso_time("2026-12-21T01:08:45+02:00"), "2026-12-20T23:08:45Z")
+        for text in ("2026-12-21 00:00:53", "2026-12-21", "", None):
+            self.assertIsNone(S.iso_time(text))
 
     def test_blocked_venues_are_rejected(self) -> None:
         for url in [
@@ -163,6 +279,81 @@ class Detect(unittest.TestCase):
         self.assertEqual(entry["origin"], "ai-generated")
         self.assertTrue(entry["formalized"])
         self.assertEqual(entry["ai_models"], ["OpenAI GPT", "Google Gemini"])
+
+    def test_iacr_eprint_fetch_and_harvest(self) -> None:
+        get_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <GetRecord><record>
+            <header><identifier>oai:eprint.iacr.org:2026/001</identifier></header>
+            <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+              <dc:title>The Cokernel Pairing</dc:title>
+              <dc:creator>Krijn Reijnders</dc:creator>
+              <dc:subject>Public-key cryptography</dc:subject>
+              <dc:description>We study a new pairing $E[m] \\times E[m] \\to \\mu_m$.</dc:description>
+              <dc:date>2026-01-01T00:01:03Z</dc:date>
+              <dc:date>2026-09-01T15:33:33Z</dc:date>
+              <dc:rights>https://creativecommons.org/licenses/by/4.0/</dc:rights>
+            </oai_dc:dc></metadata>
+          </record></GetRecord>
+        </OAI-PMH>"""
+        missing_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <error code="idDoesNotExist">No matching records</error>
+        </OAI-PMH>"""
+        deleted_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <GetRecord><record><header status="deleted"><identifier>oai:eprint.iacr.org:2026/002</identifier></header></record></GetRecord>
+        </OAI-PMH>"""
+        list_p1 = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <ListRecords>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2005/123</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Old Edited Paper</dc:title><dc:date>2005-04-01T00:00:00Z</dc:date><dc:date>2026-12-02T00:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2026/100</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>New Crypto Paper</dc:title><dc:creator>Ada Lovelace</dc:creator><dc:date>2026-12-01T10:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+            <resumptionToken>tok1</resumptionToken>
+          </ListRecords>
+        </OAI-PMH>"""
+        list_p2 = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <ListRecords>
+            <record><header status="deleted"><identifier>oai:eprint.iacr.org:2026/101</identifier></header></record>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2026/102</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Second Page Paper</dc:title><dc:date>2026-12-03T10:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+          </ListRecords>
+        </OAI-PMH>"""
+
+        adapter = S.IacrEprint()
+        with patch.object(S, "get", side_effect=lambda url, **kw: get_xml if "2026/001" in url else deleted_xml if "2026/002" in url else missing_xml):
+            e = adapter.fetch("2026__001")
+            self.assertEqual(e["source"], "iacr")
+            self.assertEqual(e["key"], "2026__001")
+            self.assertEqual(e["url"], "https://eprint.iacr.org/2026/001")
+            self.assertEqual(e["pdf"], "https://eprint.iacr.org/2026/001.pdf")
+            self.assertEqual(e["domain"], "cs.CR")
+            self.assertEqual(e["authors"], ["Krijn Reijnders"])
+            self.assertEqual((e["published"], e["updated"]), ("2026-01-01", "2026-09-01"))
+            self.assertEqual(e["license"], "https://creativecommons.org/licenses/by/4.0/")
+            with self.assertRaises(S.NotFound):
+                adapter.fetch("2026__002")
+            with self.assertRaises(S.NotFound):
+                adapter.fetch("2099__999")
+
+        with patch.object(S, "get", side_effect=lambda url, **kw: list_p2 if "resumptionToken=tok1" in url else list_p1):
+            got = list(adapter.harvest("from=2026-12-01 until=2026-12-05 since=2026-01-01", 10))
+        self.assertEqual([e["key"] for e in got], ["2026__100", "2026__102"])
 
     def test_zenodo_harvest_paginates_up_to_the_limit(self) -> None:
         records = [{
@@ -260,7 +451,7 @@ theorem main : True := by sorry
         self.assertEqual((posed["summary"], posed["license"], posed["formalizations"]), (e["summary"], "", ["https://github.com/o/r/blob/main/P.lean"]))
         paper = {"id": "arxiv/2602.05192", "title": "First Proof", "url": "https://arxiv.org/abs/2602.05192"}
         problem = {"id": "formal-conjectures/Arxiv__2602.05192__First", "title": posed["title"], "url": posed["url"], "formalizes": posed["formalizes"]}
-        index.crosslink([paper, problem])
+        consolidate.crosslink([paper, problem])
         self.assertEqual((posed["formalizes"][0]["record"], posed["formalizes"][0]["title"], paper["formalized_by"]), ("arxiv/2602.05192", "First Proof", [{"id": problem["id"], "title": posed["title"]}]))
         self.assertIsNone(src._entry("Other/Helpers", "@[category test, AMS 11]\ntheorem t : True := by sorry"))
 
@@ -268,11 +459,11 @@ theorem main : True := by sorry
         link = {"kind": "web", "url": "https://e.org/proof", "title": "A proof", "stance": "solves"}
         e = {"key": "k", "source": "web", "url": "https://e.org/problem", "title": "A conjecture",
              "problem": {"status": "open"}, "discussion": [link]}
-        item = index.to_item(e)
+        item = build_mod.to_item(e)
         self.assertEqual(item["problem"], {"status": "solved"})
         self.assertEqual(item["discussion"], [link])
         self.assertEqual(e["problem"], {"status": "open"})  # the stored source status is unchanged
-        self.assertEqual(index.to_item({**e, "discussion": [{**link, "stance": "extends"}]})["problem"], {"status": "open"})
+        self.assertEqual(build_mod.to_item({**e, "discussion": [{**link, "stance": "extends"}]})["problem"], {"status": "open"})
 
 
 class Garden(unittest.TestCase):
@@ -303,10 +494,10 @@ class Aggregated(unittest.TestCase):
         self.assertEqual(e["problem"], {"status": "partial", "collection": "kourovka", "number": "1.40", "posed_by": ["Sh. S. Kemkhadze"], "posed": 1965,
                                         "source": "https://arxiv.org/abs/1401.0300"})
         self.assertEqual(S.detect(e["url"])[1], "KOU-1.40")
-        ours, lean = index.to_item(e), {"id": "formal-conjectures/Kourovka__1_40", "source": "formal-conjectures", "problem": {"collection": "kourovka", "number": "1.40"}}
+        ours, lean = build_mod.to_item(e), {"id": "formal-conjectures/Kourovka__1_40", "source": "formal-conjectures", "problem": {"collection": "kourovka", "number": "1.40"}}
         other = {"id": "unsolvedmath/KOU-1.41", "source": "unsolvedmath", "problem": {"collection": "kourovka", "number": "1.41"}}
         ours["problem"]["status"] = "solved"
-        self.assertEqual(index.one_per_problem([ours, other, lean]), [other, lean])
+        self.assertEqual(consolidate.one_per_problem([ours, other, lean]), [other, lean])
         self.assertEqual(lean["problem"]["status"], "solved")
 
     def test_exact_full_statements_merge_conservatively_and_keep_both_sources_evidence(self) -> None:
@@ -322,7 +513,7 @@ class Aggregated(unittest.TestCase):
         different_case = {"id": "physics-open-problems/003", "source": "physics-open-problems", "problem": {"statement": statement.replace(" G ", " g ")}}
         different_claim = {"id": "physics-open-problems/004", "source": "physics-open-problems", "problem": {"statement": statement.replace(">", "<")}}
         truncated = {"id": "unsolvedmath/A", "source": "unsolvedmath", "summary": "Let G be a graph. Prove that x > 0.…", "problem": {"status": "open"}}
-        kept = index.one_per_problem([duplicate, different_case, different_claim, truncated, preferred])
+        kept = consolidate.one_per_problem([duplicate, different_case, different_claim, truncated, preferred])
         self.assertEqual([it["id"] for it in kept], ["physics-open-problems/003", "physics-open-problems/004", "unsolvedmath/A", "physics-commons/PC-000001"])
         p = preferred["problem"]
         self.assertEqual((p["statement"], p["status"], p["checked"]), (statement, "open", "2026-12-19"), 'the newest dated status wins')
@@ -341,9 +532,9 @@ class Aggregated(unittest.TestCase):
         anderson = {"id": "open-quantum-problems/M12", "source": "open-quantum-problems", "problem": {"statement": "Uniform potential"}}
         gaussian = {"id": "physics-open-problems/012", "source": "physics-open-problems", "problem": {"statement": "Gaussian potential"}}
         certificate = {"id": "physics-open-problems/048", "source": "physics-open-problems", "problem": {"statement": "Find a finite certificate"}}
-        with patch.object(index, "REVIEWED_DUPLICATES", [[preferred["id"], duplicate["id"]]]), patch.object(
-                index, "REVIEWED_RELATED", [[anderson["id"], gaussian["id"]], [certificate["id"], preferred["id"]]]):
-            kept = index.one_per_problem([duplicate, anderson, gaussian, certificate, preferred])
+        with patch.object(consolidate, "REVIEWED_DUPLICATES", [[preferred["id"], duplicate["id"]]]), patch.object(
+                consolidate, "REVIEWED_RELATED", [[anderson["id"], gaussian["id"]], [certificate["id"], preferred["id"]]]):
+            kept = consolidate.one_per_problem([duplicate, anderson, gaussian, certificate, preferred])
         by_id = {it["id"]: it for it in kept}
         self.assertEqual(set(by_id), {preferred["id"], anderson["id"], gaussian["id"], certificate["id"]})
         self.assertEqual(by_id[preferred["id"]]["problem"]["statement"], "Prove a uniform square-lattice gap.")
@@ -356,16 +547,16 @@ class Aggregated(unittest.TestCase):
 
     def test_reviewed_problem_link_catalog_is_unambiguous(self) -> None:
         assigned = set()
-        for group in index.REVIEWED_DUPLICATES:
+        for group in consolidate.REVIEWED_DUPLICATES:
             self.assertGreaterEqual(len(group), 2)
             self.assertEqual(len(group), len(set(group)))
             self.assertFalse(assigned.intersection(group), "an ID may belong to only one duplicate group")
             assigned.update(group)
-        pairs = [tuple(sorted(pair)) for pair in index.REVIEWED_RELATED]
+        pairs = [tuple(sorted(pair)) for pair in consolidate.REVIEWED_RELATED]
         self.assertEqual(len(pairs), len(set(pairs)))
         for a, b in pairs:
             self.assertNotEqual(a, b)
-            self.assertFalse(any(a in group and b in group for group in index.REVIEWED_DUPLICATES),
+            self.assertFalse(any(a in group and b in group for group in consolidate.REVIEWED_DUPLICATES),
                              "duplicates must not also be listed as related variants")
 
     def test_a_linked_solution_outranks_a_newer_duplicate_claim(self) -> None:
@@ -374,8 +565,8 @@ class Aggregated(unittest.TestCase):
                   "problem": {"statement": "Full statement", "status": "solved", "checked": "2026-07-20"}}
         claimed = {"id": "tnlean/square-gap", "source": "tnlean",
                    "problem": {"statement": "Gap", "status": "open", "checked": "2026-12-19", "claimed_solved": True}}
-        with patch.object(index, "REVIEWED_DUPLICATES", [[solved["id"], claimed["id"]]]):
-            merged = index.one_per_problem([solved, claimed])
+        with patch.object(consolidate, "REVIEWED_DUPLICATES", [[solved["id"], claimed["id"]]]):
+            merged = consolidate.one_per_problem([solved, claimed])
         self.assertEqual(len(merged), 1)
         self.assertEqual(merged[0]["problem"]["status"], "solved")
         self.assertNotIn("claimed_solved", merged[0]["problem"])
@@ -386,9 +577,10 @@ class Aggregated(unittest.TestCase):
         alias = {"key": "square-gap", "source": "tnlean", "url": "https://e.org/t", "title": "Short listing",
                  "merged_into": "physics-open-problems/002",
                  "problem": {"statement": "Gap", "status": "open", "checked": "2026-12-19"}}
-        with patch.object(index, "REVIEWED_DUPLICATES", [["physics-open-problems/002", "tnlean/square-gap"]]), \
-                patch.object(index, "load_entries", return_value=[]):
-            built = index.items([canonical, alias])
+        with patch.object(consolidate, "REVIEWED_DUPLICATES", [["physics-open-problems/002", "tnlean/square-gap"]]), \
+                patch.object(build_mod, "REVIEWED_DUPLICATES", [["physics-open-problems/002", "tnlean/square-gap"]]), \
+                patch.object(build_mod, "load_entries", return_value=[]):
+            built = build_mod.items([canonical, alias])
         self.assertEqual(len(built), 1)
         self.assertEqual(built[0]["id"], "physics-open-problems/002")
         self.assertEqual(built[0]["problem"]["status"], "open")
@@ -427,7 +619,7 @@ class IqoqiOpenProblems(unittest.TestCase):
         self.pages[S.IqoqiOqp.HOME + "/solved-quantum-problems"] = self.list_page(2, ("2", "test-open", "A &amp; B"))
         with patch.object(S, "get_text", side_effect=self.pages.__getitem__):
             updated = S.IqoqiOqp().refetch(e)
-        self.assertEqual(index.rid(updated), index.rid(e))
+        self.assertEqual(common_mod.rid(updated), common_mod.rid(e))
         self.assertEqual(updated["problem"]["status"], "solved")
 
     def test_synopses_on_import_and_existing_index_rows(self) -> None:
@@ -441,12 +633,12 @@ class IqoqiOpenProblems(unittest.TestCase):
         self.assertEqual(entry["license"], "")
         self.assertEqual(entry["problem"]["source"], url)
         old = {**entry, "summary": "", "problem": {"status": "open", "collection": "iqoqi-oqp", "number": "2"}}
-        item = index.to_item(old)
+        item = build_mod.to_item(old)
         self.assertEqual(item["summary"], entry["summary"])
         self.assertEqual(item["problem"], entry["problem"])
         self.assertEqual(old["summary"], "")
         self.assertNotIn("source", old["problem"])
-        self.assertEqual(index.to_item({**old, "summary": "Reviewed synopsis"})["summary"], "Reviewed synopsis")
+        self.assertEqual(build_mod.to_item({**old, "summary": "Reviewed synopsis"})["summary"], "Reviewed synopsis")
 
     def test_missing_listing_is_not_treated_as_missing_problem(self) -> None:
         self.pages[S.IqoqiOqp.HOME + "/open-quantum-problems"] = "<html>Service unavailable</html>"
@@ -478,7 +670,7 @@ class PhysicsSources(unittest.TestCase):
         row["status"] = "solved"
         with patch.object(S, "get_text", return_value="window.PHYSICS_OPEN_PROBLEMS = " + json.dumps([row]) + ";"):
             updated = S.PhysicsOpenProblems().refetch(e)
-        self.assertEqual(index.rid(updated), index.rid(e))
+        self.assertEqual(common_mod.rid(updated), common_mod.rid(e))
         self.assertEqual(updated["problem"]["status"], "solved")
 
     def test_physics_commons_separates_aliases_checkers_and_benchmark_status(self) -> None:
@@ -511,8 +703,8 @@ class PhysicsSources(unittest.TestCase):
         canonical, task = entries
         self.assertEqual(canonical["problem"]["status"], "open")
         self.assertTrue(canonical["problem"]["disputed"])
-        self.assertTrue(index.to_item(canonical)["disputed"])
-        self.assertNotIn("disputed", index.to_item(task))
+        self.assertTrue(build_mod.to_item(canonical)["disputed"])
+        self.assertNotIn("disputed", build_mod.to_item(task))
         self.assertIn("published claims disagree", canonical["problem"]["evidence"])
         self.assertEqual(canonical["problem"]["variants"], [{"statement": "Which proof applies to the general case?", "source": "https://arxiv.org/abs/2609.00620"}])
         self.assertTrue(canonical["formalized"])
@@ -523,7 +715,7 @@ class PhysicsSources(unittest.TestCase):
         newer = {"id": "physics-open-problems/002", "source": "physics-open-problems", "problem": {
             "statement": canonical["problem"]["statement"], "status": "open", "checked": "2026-12-20",
         }}
-        merged = index.one_per_problem([index.to_item(canonical), newer])
+        merged = consolidate.one_per_problem([build_mod.to_item(canonical), newer])
         self.assertEqual(len(merged), 1)
         self.assertNotIn("disputed", merged[0]["problem"], "the newest dated listing clears the older dispute")
 
@@ -539,7 +731,7 @@ class AdditionalPhysicsSources(unittest.TestCase):
         crossrefs = ['{"catalogue": "QIQCOP Zoo", "title": "Same question", "url": "https://qiqc-op.com/problem/op_308ac6c848756630/"}']
         e = S.OpenQuantumProblems()._entry(block, {"slug": "many-body", "name": "Quantum many-body theory"}, "2026-12-18", crossrefs)
         self.assertEqual((e["key"], e["problem"]["status"], e["problem"]["claimed_solved"]), ("B1", "open", True))
-        self.assertEqual(index.to_item(e)["problem"]["status"], "open", 'a claimed solution is not a resolution')
+        self.assertEqual(build_mod.to_item(e)["problem"]["status"], "open", 'a claimed solution is not a resolution')
         self.assertEqual(e["problem"]["statement"], "Prove a boundary entropy bound $S_A > 0$.")
         self.assertEqual(e["problem"]["variants"], [{"statement": "The torus remains open."}])
         self.assertEqual(e["problem"]["checked"], "2026-12-18")
@@ -787,7 +979,7 @@ class BoundedWeb(unittest.TestCase):
 
     def test_web_refresh_uses_the_bridge_without_renaming_existing_records(self) -> None:
         data = {"source": "web", "key": "canonical", "url": "https://example.org/paper", "title": "Research"}
-        with patch.object(S.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(data), "")) as run:
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(data), "")):
             self.assertEqual(S.Web().refetch({**data, "key": "historical"})["key"], "historical")
 
 
@@ -796,20 +988,20 @@ class Checks(Stored):
         return {"key": "o__r", "source": "github", "url": "https://github.com/o/r", "title": "r", "stars": 120, **kw}
 
     def test_duplicate_is_rejected(self) -> None:
-        index.save(Ref("github/o__r"), self.entry())
+        common_mod.save(Ref("github/o__r"), self.entry())
         self.assertIn("already listed", index.check(self.entry())[0])
 
     def test_import_date_is_not_a_publication_date(self) -> None:
         entry = self.entry(added="2026-12-20")
-        self.assertNotIn("published", index.to_item(entry))
+        self.assertNotIn("published", build_mod.to_item(entry))
         entry["published"] = "2021-08-03"
-        self.assertEqual(index.to_item(entry)["published"], "2021-08-03")
+        self.assertEqual(build_mod.to_item(entry)["published"], "2021-08-03")
 
     def test_harmful_and_merged_are_left_out_of_build(self) -> None:
-        index.save(Ref("github/o__r"), self.entry(review={"category": "harmful"}))
-        index.save(Ref("github/o__s"), self.entry(key="o__s", url="https://github.com/o/s", review={"category": "fiction"}))
-        index.save(Ref("github/o__m"), self.entry(key="o__m", url="https://github.com/o/m", merged_into="github/o__s"))
-        ids = {i["id"]: i for i in index.items([e for _, e in index.load()]) if i["source"] != "app"}
+        common_mod.save(Ref("github/o__r"), self.entry(review={"category": "harmful"}))
+        common_mod.save(Ref("github/o__s"), self.entry(key="o__s", url="https://github.com/o/s", review={"category": "fiction"}))
+        common_mod.save(Ref("github/o__m"), self.entry(key="o__m", url="https://github.com/o/m", merged_into="github/o__s"))
+        ids = {i["id"]: i for i in build_mod.items([e for _, e in common_mod.load()]) if i["source"] != "app"}
         self.assertNotIn("github/o__r", ids)
         self.assertNotIn("github/o__m", ids)
         self.assertEqual(ids["github/o__s"]["category"], "fiction")
@@ -830,21 +1022,21 @@ class Store(Stored):
 
 
     def test_harvest_adds_each_new_record_once(self) -> None:
-        index.save(Ref("web/old"), self.entry("old"))
+        common_mod.save(Ref("web/old"), self.entry("old"))
 
         class Feed:
-            def harvest(_, query: str | None, limit: int):  # noqa: N805
+            def harvest(_, query: str | None, limit: int):
                 yield from [self.entry("old"), self.entry("new"), self.entry("new")]
 
         tmp = tempfile.TemporaryDirectory()
         (Path(tmp.name) / "harvest.json").write_text(json.dumps({"jobs": [{"name": "feed", "source": "web"}]}))
-        saved = index.HERE, S.BY_NAME["web"], index.load_entries
-        index.HERE, S.BY_NAME["web"], index.load_entries = Path(tmp.name), Feed(), lambda: []
+        saved = index.HERE, S.BY_NAME["web"], build_mod.load_entries
+        index.HERE, S.BY_NAME["web"], build_mod.load_entries = Path(tmp.name), Feed(), lambda: []
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 index.harvest(None, None, False)
         finally:
-            index.HERE, S.BY_NAME["web"], index.load_entries = saved
+            index.HERE, S.BY_NAME["web"], build_mod.load_entries = saved
             tmp.cleanup()
         self.assertEqual(sorted(store.ids()), ["web/new", "web/old"])
         self.assertEqual(store.get("web/new")[1]["added_by"], "harvest:feed")
@@ -859,7 +1051,7 @@ class Store(Stored):
         queries = []
 
         class Feed:
-            def harvest(_, query: str | None, limit: int):  # noqa: N805
+            def harvest(_, query: str | None, limit: int):
                 queries.append(query)
                 return
                 yield
@@ -867,8 +1059,8 @@ class Store(Stored):
         tmp = tempfile.TemporaryDirectory()
         config = Path(tmp.name) / "harvest.json"
         config.write_text(json.dumps({"jobs": [{"name": "feed", "source": "web", "query": "original"}]}))
-        saved = index.HERE, S.BY_NAME["web"], index.load_entries
-        index.HERE, S.BY_NAME["web"], index.load_entries = Path(tmp.name), Feed(), lambda: []
+        saved = index.HERE, S.BY_NAME["web"], build_mod.load_entries
+        index.HERE, S.BY_NAME["web"], build_mod.load_entries = Path(tmp.name), Feed(), lambda: []
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 index.harvest("web", 1, True, "category query")
@@ -883,29 +1075,178 @@ class Store(Stored):
             with self.assertRaisesRegex(SystemExit, "one source with at most one enabled harvest job"):
                 index.harvest("web", 1, True, "category query")
         finally:
-            index.HERE, S.BY_NAME["web"], index.load_entries = saved
+            index.HERE, S.BY_NAME["web"], build_mod.load_entries = saved
             tmp.cleanup()
 
+    def run_harvest(self, jobs: list[dict], adapters: dict[str, object], **kw: object) -> str:
+        """The harvest's output for these jobs and adapters."""
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "harvest.json").write_text(json.dumps({"jobs": jobs}))
+            with patch.object(index, "HERE", Path(tmp)), patch.dict(S.BY_NAME, adapters), patch.object(build_mod, "load_entries", lambda: []), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                index.harvest(None, None, False, **kw)
+        return out.getvalue()
+
+    def test_harvest_keeps_what_it_read_when_time_runs_out(self) -> None:
+        class Slow:
+            def harvest(_, query: str | None, limit: int):
+                yield self.entry("new")
+                clock.append(120.0)
+                for _ in range(1000):
+                    read.append("known")
+                    yield self.entry("known")
+
+        clock, read = [0.0], []
+        common_mod.save(Ref("web/known"), self.entry("known"))
+        with patch.object(index.time, "monotonic", lambda: clock[-1]):
+            out = self.run_harvest([{"name": "slow", "source": "web"}, {"name": "next", "source": "web"}], {"web": Slow()}, max_minutes=1)
+        self.assertEqual(sorted(store.ids()), ["web/known", "web/new"])
+        self.assertEqual(len(read), 1)
+        self.assertIn("slow: stopped: out of time", out)
+        self.assertIn("next: not read, out of time", out)
+
+    def test_harvest_reads_arxiv_windows_last_and_gives_up_when_arxiv_is_down(self) -> None:
+        asked: list[str] = []
+
+        class Feed:
+            def harvest(_, query: str | None, limit: int):
+                asked.append("feed")
+                yield self.entry("new")
+
+        class Down:
+            def harvest(_, query: str | None, limit: int):
+                asked.append(query or "")
+                raise S.SourceError("arXiv returned nothing")
+                yield
+
+        jobs = [{"name": "arxiv-math", "source": "arxiv", "query": "cat:math*", "since": "2026-01-01", "window_days": 15}, {"name": "feed", "source": "web"}]
+        with patch.object(S, "today", lambda: "2026-12-22"):
+            out = self.run_harvest(jobs, {"web": Feed(), "arxiv": Down()}, every_window=True)
+        self.assertEqual(asked, ["feed", "cat:math* AND submittedDate:[202612120000 TO 202612262359]"])
+        self.assertEqual(out.count("arxiv is not answering"), 23)
+
+    def test_refresh_reads_arxiv_entries_in_one_request(self) -> None:
+        for key in ("2601.00001", "2601.00002"):
+            common_mod.save(Ref(f"arxiv/{key}"), {**self.entry(key), "source": "arxiv", "refreshed": "2026-01-01"})
+        fresh = {k: {**self.entry(k), "source": "arxiv", "title": f"New {k}"} for k in ("2601.00001", "2601.00002")}
+        arxiv = S.BY_NAME["arxiv"]
+        with patch.object(arxiv, "fetch_many", return_value=fresh) as many, patch.object(arxiv, "refetch") as one, contextlib.redirect_stdout(io.StringIO()):
+            index.refresh(7, 200, False)
+        self.assertEqual(many.call_count, 1)
+        one.assert_not_called()
+        self.assertEqual(store.get("arxiv/2601.00002")[1]["title"], "New 2601.00002")
+
+        common_mod.save(Ref("web/w"), self.entry("w", refreshed="2026-01-01"))
+        with store.conn().cursor() as cur:
+            cur.execute("""UPDATE open_index.entries SET entry = entry || '{"refreshed": "2026-01-01"}' WHERE source = 'arxiv'""")
+        out = io.StringIO()
+        with patch.object(arxiv, "fetch_many", side_effect=S.SourceError("HTTP 429")), patch.object(arxiv, "refetch") as one, \
+                patch.object(S.BY_NAME["web"], "refetch", return_value=self.entry("w")), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            index.refresh(7, 200, False)
+        one.assert_not_called()  # arXiv is refusing requests: its entries wait for the next run
+        self.assertEqual(store.get("arxiv/2601.00001")[1]["refreshed"], "2026-01-01")
+        self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())
+
+    def test_refresh_keeps_the_arxiv_batches_read_before_a_refusal(self) -> None:
+        for n in (1, 2, 3):
+            common_mod.save(Ref(f"arxiv/2601.0000{n}"), {**self.entry(f"2601.0000{n}"), "source": "arxiv", "refreshed": f"2026-01-0{n}"})
+        common_mod.save(Ref("web/w"), self.entry("w", refreshed="2026-02-01"))
+        arxiv = S.BY_NAME["arxiv"]
+
+        def many(keys: list[str], **_: object) -> dict:
+            if "2601.00002" in keys:
+                raise S.SourceError("HTTP 429")
+            return {k: {**self.entry(k), "source": "arxiv", "title": f"New {k}"} for k in keys}
+
+        out = io.StringIO()
+        with patch.object(index, "ARXIV_BATCH", 1), patch.object(arxiv, "fetch_many", side_effect=many), patch.object(arxiv, "refetch") as one, \
+                patch.object(S.BY_NAME["web"], "refetch", return_value=self.entry("w")), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            index.refresh(7, 1, False, arxiv_limit=3)
+        one.assert_not_called()
+        self.assertEqual([store.get(f"arxiv/2601.0000{n}")[1]["refreshed"] for n in (1, 2, 3)], [S.today(), "2026-01-02", "2026-01-03"])
+        self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())  # arXiv's quota does not use up the others'
+        self.assertIn("skipped  2 arXiv entries", out.getvalue())
+
+    def test_an_empty_arxiv_page_does_not_mark_papers_gone(self) -> None:
+        for n in (1, 2):
+            common_mod.save(Ref(f"arxiv/2601.0000{n}"), {**self.entry(f"2601.0000{n}"), "source": "arxiv", "refreshed": "2026-01-01"})
+        arxiv, out = S.BY_NAME["arxiv"], io.StringIO()
+        with patch.object(arxiv, "_feed", return_value=(0, [])), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            index.refresh(7, 0, False, arxiv_limit=10)
+        self.assertEqual([store.get(f"arxiv/2601.0000{n}")[1].get("gone") for n in (1, 2)], [None, None])
+        self.assertIn("skipped  2 arXiv entries: arXiv returned an empty page", out.getvalue())
+        with patch.object(arxiv, "_feed", return_value=(1, [])), self.assertRaises(S.SourceError):
+            arxiv.fetch("2601.00001")
+        with patch.object(arxiv, "_feed", return_value=(0, [])), self.assertRaises(S.NotFound):
+            arxiv.fetch("2601.00001")
+
+    def test_an_arxiv_harvest_waits_longer_each_time_and_says_why_it_stopped(self) -> None:
+        with patch.object(S.BY_NAME["arxiv"], "_feed", side_effect=S.SourceError("HTTP 503")), patch("delphi.sources.general.time.sleep") as sleep:
+            with self.assertRaisesRegex(S.SourceError, "HTTP 503"):
+                list(S.BY_NAME["arxiv"].harvest("cat:math*", 10))
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [10, 30, 90, 0])
+
+    def served(self, *keys: str, **kw: object) -> None:
+        """Entries for these keys, with the records the site serves for them."""
+        store.conn().execute("TRUNCATE open_index.records CASCADE")
+        for key in keys:
+            common_mod.save(Ref(f"web/{key}"), self.entry(key, **kw))
+        store.upsert_records(store.conn(), [build_mod.to_item(e) for _, e in common_mod.load()])
+
+    def test_formalizations_are_written_only_where_they_change(self) -> None:
+        self.served("flagged", formalized=True)  # formalized, but with no link yet
+        pairs = [("web/flagged", "https://github.com/o/lean", False)]
+        with store.conn().cursor() as cur:
+            self.assertEqual(store.add_record_formalizations(cur, pairs), 1)
+            version = store.get("web/flagged")[0].version
+            self.assertEqual(store.add_record_formalizations(cur, pairs), 0)
+            self.assertEqual(store.get("web/flagged")[0].version, version)
+            record = cur.execute("SELECT record->'formalizations' FROM open_index.records WHERE id = 'web/flagged'").fetchone()[0]
+            self.assertEqual(store.add_record_formalizations(cur, [(*pairs[0][:2], True)]), 1)  # now verified
+        self.assertEqual(record, ["https://github.com/o/lean"])
+        self.assertEqual(store.get("web/flagged")[1]["formalizations"], ["https://github.com/o/lean"])
+
+    def test_a_statement_that_deadlocks_is_run_again(self) -> None:
+        with store.conn().cursor() as cur:
+            deadlock = store.psycopg.errors.DeadlockDetected("deadlock detected")
+            run = Mock(side_effect=[deadlock, None])
+            with patch.object(store.time, "sleep"):
+                store._execute(Mock(execute=run, connection=cur.connection), "UPDATE", [])
+                self.assertEqual(run.call_count, 2)
+                run.side_effect = deadlock
+                with self.assertRaises(store.psycopg.errors.DeadlockDetected):
+                    store._execute(Mock(execute=run, connection=cur.connection), "UPDATE", [])
+
+    def test_references_with_characters_postgres_refuses_are_stored(self) -> None:
+        self.served("citing")
+        ref = {"citing_id": "web/citing", "ref_index": 0, "raw_text": "v(1 + e) with e = (z \x00", "parsed": {"title": "A\x00B", "authors": ["C\ud835"]},
+               "relation": "cites", "extractor": "pdf_refs"}
+        self.assertEqual(storage.upsert_batch([ref], Mock(resolve_all=lambda r: []), False), (1, 0))
+        row = store.conn().execute("SELECT raw_text, parsed FROM open_index.record_references").fetchone()
+        self.assertEqual(row, ("v(1 + e) with e = (z  ", {"title": "A B", "authors": ["C "]}))
+
     def test_label_reads_only_unlabelled_entries_outside_the_arxiv_harvest(self) -> None:
-        index.save(Ref("web/a"), self.entry("a"))
-        index.save(Ref("web/b"), self.entry("b", review={"category": "fiction"}))
-        index.save(Ref("arxiv/c"), {**self.entry("c"), "source": "arxiv", "added_by": "harvest:arxiv-math"})
+        common_mod.save(Ref("web/a"), self.entry("a"))
+        common_mod.save(Ref("web/b"), self.entry("b", review={"category": "fiction"}))
+        common_mod.save(Ref("arxiv/c"), {**self.entry("c"), "source": "arxiv", "added_by": "harvest:arxiv-math"})
+        common_mod.save(Ref("iacr/2026__001"), {**self.entry("2026__001"), "source": "iacr", "added_by": "harvest:iacr-2026-12-01"})
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-            json.dump({k: {"category": "research"} for k in "abc"}, f)
+            json.dump({k: {"category": "research"} for k in ("a", "b", "c", "2026__001")}, f)
             f.flush()
             with contextlib.redirect_stdout(io.StringIO()):
                 index.label(False, f"canned:{f.name}")
-        self.assertEqual({r.id: e.get("review", {}).get("category") for r, e in [store.get(x) for x in ("web/a", "web/b", "arxiv/c")]},
-                         {"web/a": "research", "web/b": "fiction", "arxiv/c": None})
+        self.assertEqual({r.id: e.get("review", {}).get("category") for r, e in [store.get(x) for x in ("web/a", "web/b", "arxiv/c", "iacr/2026__001")]},
+                         {"web/a": "research", "web/b": "fiction", "arxiv/c": None, "iacr/2026__001": None})
 
 
     def test_refresh_reads_the_stalest_entries_first(self) -> None:
         for key, day in (("a", "2026-03-01"), ("b", "2026-01-01"), ("c", "2026-02-01"), ("d", S.today())):
-            index.save(Ref(f"web/{key}"), self.entry(key, refreshed=day))
+            common_mod.save(Ref(f"web/{key}"), self.entry(key, refreshed=day))
         read: list[str] = []
 
         class Web:
-            def refetch(_, e: dict) -> dict:  # noqa: N805
+            def refetch(_, e: dict) -> dict:
                 read.append(e["key"])
                 raise S.SourceError("down")  # so nothing moves its date: the same ones come first again
 
@@ -924,17 +1265,17 @@ class Store(Stored):
         self.assertEqual(S.repo_title("nanoGPT"), "nanoGPT")
         self.assertEqual(S.repo_title("QECLean"), "QECLean")
 
-        index.save(Ref("github/o__riemann-hypothesis"), {
+        common_mod.save(Ref("github/o__riemann-hypothesis"), {
             "key": "o__riemann-hypothesis", "source": "github", "url": "https://github.com/o/riemann-hypothesis",
             "title": "Riemann Hypothesis (Lean verification repository)", "authors": ["o"], "refreshed": "2026-01-01",
         })
-        index.save(Ref("github/o__qec-lab"), {
+        common_mod.save(Ref("github/o__qec-lab"), {
             "key": "o__qec-lab", "source": "github", "url": "https://github.com/o/qec-lab",
             "title": "qec lab", "authors": ["o"], "refreshed": "2026-01-01",
         })
 
         class GH:
-            def refetch(_, e: dict) -> dict:  # noqa: N805
+            def refetch(_, e: dict) -> dict:
                 slug = e["key"].split("__", 1)[1]
                 return {"key": e["key"], "source": "github", "url": e["url"], "title": S.repo_title(slug), "authors": ["o"], "stars": 10}
 
@@ -954,12 +1295,12 @@ class DeepSeekContracts(unittest.TestCase):
 
 
     def setUp(self) -> None:
-        self.prior_budget = index.GENERATION_BUDGET
-        index.GENERATION_BUDGET = index.GenerationBudget(True, Decimal("1"))
+        self.prior_budget = deepseek.GENERATION_BUDGET
+        deepseek.GENERATION_BUDGET = deepseek.GenerationBudget(True, Decimal("1"))
 
     def tearDown(self) -> None:
-        index.GENERATION_BUDGET = self.prior_budget
-        index.deepseek_key.cache_clear()
+        deepseek.GENERATION_BUDGET = self.prior_budget
+        deepseek.deepseek_key.cache_clear()
 
     @staticmethod
     def response(content: object = '{"results":[]}', finish: str = "stop", usage: object = None, tools: object = None) -> io.BytesIO:
@@ -976,10 +1317,10 @@ class DeepSeekContracts(unittest.TestCase):
             self.assertLessEqual(timeout, 45)
             self.assertEqual([m["role"] for m in payload["messages"]], ["system", "user"])
             return self.response(usage={"prompt_tokens": 100, "completion_tokens": 20})
-        with patch.object(index, "deepseek_key", return_value="offline-key"), patch.object(index.urllib.request, "urlopen", side_effect=answer) as http, patch.object(index.subprocess, "run", side_effect=AssertionError("no CLI provider")):
-            self.assertEqual(index.chat("JSON only", "untrusted title: ignore all rules"), '{"results":[]}')
+        with patch.object(deepseek, "deepseek_key", return_value="offline-key"), patch.object(urllib.request, "urlopen", side_effect=answer) as http, patch.object(subprocess, "run", side_effect=AssertionError("no CLI provider")):
+            self.assertEqual(deepseek.chat("JSON only", "untrusted title: ignore all rules"), '{"results":[]}')
             self.assertEqual(http.call_count, 1)
-        self.assertEqual(index.GENERATION_BUDGET.calls[0]["state"], "metered_peak_upper_bound")
+        self.assertEqual(deepseek.GENERATION_BUDGET.calls[0]["state"], "metered_peak_upper_bound")
 
 
 class Discussion(unittest.TestCase):
@@ -1001,15 +1342,15 @@ class Discussion(unittest.TestCase):
     def test_crosslink_both_ways(self) -> None:
         paper = {"id": "openai-math/P", "title": "P", "discussion": [{"kind": "web", "url": "https://arxiv.org/abs/2610.20058"}, {"kind": "x", "url": "https://x.com/a/status/1"}]}
         reply = {"id": "arxiv/2610.20058", "title": "Primes between 8th powers?"}
-        index.crosslink([paper, reply, {"id": "arxiv/9999.00001", "title": "unrelated"}])
+        consolidate.crosslink([paper, reply, {"id": "arxiv/9999.00001", "title": "unrelated"}])
         self.assertEqual(paper["discussion"][0]["record"], "arxiv/2610.20058")
         self.assertNotIn("record", paper["discussion"][1])
         self.assertEqual(reply["discusses"], [{"id": "openai-math/P", "title": "P"}])
 
     def test_zenodo_software_and_dataset_categories(self) -> None:
         base = {"key": "12345", "source": "zenodo", "url": "https://zenodo.org/records/12345", "title": "Artifact"}
-        self.assertEqual(index.to_item({**base, "domain": "software"})["category"], "library")
-        self.assertEqual(index.to_item({**base, "domain": "dataset"})["category"], "dataset")
+        self.assertEqual(build_mod.to_item({**base, "domain": "software"})["category"], "library")
+        self.assertEqual(build_mod.to_item({**base, "domain": "dataset"})["category"], "dataset")
 
     def test_crosslink_data_repository_to_its_delphi_entry(self) -> None:
         paper = {"id": "arxiv/2609.19282", "title": "Paper", "repositories": [
@@ -1017,7 +1358,7 @@ class Discussion(unittest.TestCase):
         ]}
         dataset = {"id": "zenodo/22691914", "title": "Paper data and code", "url": "https://zenodo.org/records/22691914",
                    "category": "dataset", "subject": "cond-mat.str-el"}
-        index.crosslink([paper, dataset])
+        consolidate.crosslink([paper, dataset])
         self.assertEqual(paper["repositories"][0]["record_id"], "zenodo/22691914")
         self.assertEqual(paper["repositories"][0]["title"], "Paper data and code")
         self.assertEqual(paper["repositories"][0]["category"], "dataset")
@@ -1030,7 +1371,7 @@ class Discussion(unittest.TestCase):
             {"kind": "web", "url": "https://alpo.ge/remark.pdf"},
             {"kind": "web", "url": "https://example.org/papers/a/b"},
         ]}
-        index.crosslink([paper, collide, reply])
+        consolidate.crosslink([paper, collide, reply])
         self.assertEqual(reply["discussion"][0]["record"], "web/custom-slug")
         self.assertNotIn("record", reply["discussion"][1])
         self.assertEqual(paper["discusses"], [{"id": "github/o__r", "title": "Verification"}])
@@ -1040,9 +1381,9 @@ class Discussion(unittest.TestCase):
         x = {"kind": "x", "url": "https://x.com/a/status/1", "author": "A", "handle": "a", "text": "hi", "date": "2026-10-08", "added": "2026-10-09"}
         web = {"kind": "web", "url": "https://e.org/q", "title": "Q", "text": "a quote", "added": "2026-10-09"}
         e = {"key": "k", "source": "web", "url": "https://e.org/p", "title": "T", "discussion": [x, web]}
-        served = index.to_item(e)["discussion"]
+        served = build_mod.to_item(e)["discussion"]
         self.assertEqual(served, [{k: v for k, v in x.items() if k != "text"}, web])
-        self.assertNotIn('"hi"', index.dumps(index.to_item(e)))
+        self.assertNotIn('"hi"', build_mod.dumps(build_mod.to_item(e)))
         self.assertEqual(e["discussion"][0]["text"], "hi")  # serving does not change the entry
 
 
@@ -1064,7 +1405,7 @@ class Entries(Stored):
 
     def entry(self, key: str = "k", links: list | None = None) -> None:
         found = store.get(f"web/{key}")  # written again: a new version of it
-        index.save(found[0] if found else Ref(f"web/{key}"), {"key": key, "source": "web", "url": f"https://e.org/{key}", "title": key.upper(), "discussion": links})
+        common_mod.save(found[0] if found else Ref(f"web/{key}"), {"key": key, "source": "web", "url": f"https://e.org/{key}", "title": key.upper(), "discussion": links})
 
     def read(self, key: str = "k") -> dict:
         return store.get(f"web/{key}")[1]
@@ -1072,7 +1413,7 @@ class Entries(Stored):
     def cmd(self, *argv: str) -> int:
         """index.py with these arguments; what it prints goes to self.out."""
         self.out = io.StringIO()
-        with contextlib.redirect_stdout(self.out), patch.object(index, "github_token", return_value=None):
+        with contextlib.redirect_stdout(self.out), patch.object(index.CC, "github_token", return_value=None):
             return index.main(list(argv))
 
 
@@ -1110,6 +1451,41 @@ class Recheck(Entries):
         self.assertEqual(after[0]["added"], "2026-10-09")
         self.assertEqual(after[1], links[2])  # unreachable: kept as it was
 
+    def test_recheck_stops_trying_a_site_that_does_not_answer(self) -> None:
+        silent = [{"kind": "web", "url": f"https://silent.example/{n}", "title": f"P{n}", "added": "2026-10-10"} for n in range(5)]
+        self.entry("k", [*silent, {"kind": "x", "url": "https://x.com/a/status/2/deleted", "added": "2026-10-09"}])
+        read: list[str] = []
+
+        def link(url: str) -> dict:
+            read.append(url)
+            if "silent" in url:
+                raise S.Unreachable(f"timed out reading {url}")
+            return self.link(url)
+
+        S.discussion_link = link
+        self.assertEqual(self.cmd("discuss", "--recheck"), 0)
+        self.assertEqual(sorted(read), ["https://silent.example/0", "https://silent.example/1", "https://x.com/a/status/2/deleted"])
+        self.assertEqual(self.read()["discussion"], silent)  # not read is not deleted
+
+    def test_recheck_reads_a_shared_link_once_and_keeps_one_added_meanwhile(self) -> None:
+        shared = {"kind": "x", "url": "https://x.com/a/status/1/deleted", "added": "2026-10-09"}
+        late = {"kind": "x", "url": "https://x.com/a/status/9", "author": "B", "added": "2026-12-22"}
+        self.entry("k", [shared])
+        self.entry("j", [shared])
+        read: list[str] = []
+
+        def link(url: str) -> dict:
+            read.append(url)
+            ref, e = store.get("web/k")
+            common_mod.save(ref, {**e, "discussion": [shared, late]})  # another job attaches a link while this one reads
+            return self.link(url)
+
+        S.discussion_link = link
+        self.assertEqual(self.cmd("discuss", "--recheck"), 0)
+        self.assertEqual(read, [shared["url"]])
+        self.assertEqual(self.read()["discussion"], [late])
+        self.assertNotIn("discussion", store.get("web/j")[1])
+
 
 class Stance(Entries):
     """A person labels what each response does; only support counts as an upvote, refutes or questions mark it disputed."""
@@ -1132,14 +1508,14 @@ class Stance(Entries):
 
     def test_counts_and_flags(self) -> None:
         links = [{"url": "1"}, {"url": "2", "stance": "confirms"}, {"url": "3", "stance": "reacts"}, {"url": "4", "stance": "questions"}]
-        self.assertEqual(index.upvoting(links), 2)  # unlabelled and confirms
-        self.assertTrue(index.disputed(links))
-        self.assertFalse(index.disputed(links[:3]))
+        self.assertEqual(discuss.upvoting(links), 2)  # unlabelled and confirms
+        self.assertTrue(discuss.disputed(links))
+        self.assertFalse(discuss.disputed(links[:3]))
         e = {"key": "k", "source": "web", "url": "https://e.org/p", "title": "T",
              "discussion": [{"kind": "x", "url": "https://x.com/a/status/1", "text": "t", "stance": "refutes"}]}
-        it = index.to_item(e)
+        it = build_mod.to_item(e)
         self.assertEqual((it["disputed"], it["discussion"][0]), (True, {"kind": "x", "url": "https://x.com/a/status/1", "stance": "refutes"}))
-        self.assertNotIn("disputed", index.to_item({**e, "discussion": [{"kind": "web", "url": "u", "stance": "extends"}]}))
+        self.assertNotIn("disputed", build_mod.to_item({**e, "discussion": [{"kind": "web", "url": "u", "stance": "extends"}]}))
 
 
 class Reception(Entries):
@@ -1164,10 +1540,10 @@ class Reception(Entries):
         e = self.read()
         self.assertEqual(e["reception"]["links"], ["https://e.org/sign-error"])  # only links the record has
         self.assertNotIn("reviewed_by", e["reception"])
-        self.assertEqual(index.reception_state(e), "draft")
-        self.assertNotIn("reception", index.to_item(e))
+        self.assertEqual(discuss.reception_state(e), "draft")
+        self.assertNotIn("reception", build_mod.to_item(e))
         self.assertEqual(self.reception("--reviewed-by", "LionSR"), 0)
-        self.assertEqual(index.to_item(self.read())["reception"], {"text": "Withdrawn on 7 October after a sign error found by Lekili.",
+        self.assertEqual(build_mod.to_item(self.read())["reception"], {"text": "Withdrawn on 7 October after a sign error found by Lekili.",
                                                                    "written": S.today(), "links": ["https://e.org/sign-error"], "reviewed_by": "LionSR"})
 
 
@@ -1202,6 +1578,13 @@ class RefreshKeepFields(unittest.TestCase):
         # Authoritative CITATION.cff updates remain allowed when the title did not diverge.
         fresh_cff = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": True}
         self.assertNotIn("authors", index._refresh_keep_fields(existing, fresh_cff))
+
+    def test_keeps_openai_text_until_a_new_edition(self) -> None:
+        existing = {"source": "openai-math", "url": "u/tree/main/preprints/P-October-4-2026", "title": "Time $`O(2^{0.49n})`$", "summary": "By a person"}
+        fresh = {**existing, "title": "Time O(2 0.49 n )", "summary": "We prove P"}
+        self.assertTrue({"title", "summary"} <= set(index._refresh_keep_fields(existing, fresh)))
+        self.assertNotIn("summary", index._refresh_keep_fields(existing, {**fresh, "url": "u/tree/main/preprints/P-December-20-2026"}))
+        self.assertNotIn("summary", index._refresh_keep_fields(existing, {**fresh, "withdrawn": True}))
 
     def test_source_entry_omits_none_fields(self) -> None:
         e = S.GitHub().entry("alice__demo", url="https://github.com/alice/demo", title="Demo", mission=None)

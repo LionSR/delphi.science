@@ -64,7 +64,7 @@ export const GET = counted('GET /read', async (request: Request) => {
 			release = get('release'),
 			family = get('family'),
 			field = get('field');
-		const profile = await publicAuthorProfile(authorKey(get('name')), source, works, release, family, field);
+		const profile = await publicAuthorProfile(authorKey(get('name')), { source, works, release, family, field });
 		if (profile) {
 			const list = sortAndPageWorks(profile.works, get('sort'), page);
 			const filters = { source, works, sort: list.sort, release, family, field };

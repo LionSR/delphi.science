@@ -3,19 +3,16 @@
 from __future__ import annotations
 
 import functools
-import json
 import re
-import sys
 import urllib.parse
 from collections import defaultdict
-from pathlib import Path
 from typing import Any
 
 import delphi.citations.software as SW
-import delphi.common as CC
+import delphi.core as CC
 import delphi.sources as S
 from delphi.citations.software import extract_lean_deps_from_repo
-from delphi.common import (
+from delphi.core import (
     OWNER_REPO_RE,
     VALID_RELATIONS,
     canonical_target,
@@ -23,67 +20,6 @@ from delphi.common import (
     parse_bibtex,
     parse_tex_bibitems,
 )
-
-GH_TOKEN: str | None = None
-
-
-def _facade() -> Any:
-    mod = sys.modules.get("citations")
-    if mod is not None:
-        return mod
-    main_mod = sys.modules.get("__main__")
-    main_file = getattr(main_mod, "__file__", None) if main_mod is not None else None
-    if main_file and Path(str(main_file)).name == "citations.py":
-        return main_mod
-    return None
-
-
-def cached_bytes(url: str, bucket: str, timeout: int = 15, retries: int = 4) -> bytes | None:
-    """Fetches a URL with persistent disk caching under .cache/citations/<bucket>/, per-host concurrency cap, and retry."""
-    fac = _facade()
-    token = getattr(fac, "GH_TOKEN", None) if fac is not None else None
-    if token is None:
-        token = GH_TOKEN
-    return CC.cached_bytes(url, bucket, timeout=timeout, retries=retries, token=token)
-
-
-def _call_cached_bytes(*args: Any, **kwargs: Any) -> bytes | None:
-    fac = _facade()
-    fn = getattr(fac, "cached_bytes", None) if fac is not None else None
-    if fn is not None and fn is not cached_bytes:
-        return fn(*args, **kwargs)
-    return cached_bytes(*args, **kwargs)
-
-
-def cached_json(url: str, bucket: str, timeout: int = 12) -> Any:
-    raw = _call_cached_bytes(url, bucket, timeout=timeout)
-    if not raw:
-        return None
-    try:
-        return json.loads(raw.decode("utf-8", "replace"))
-    except json.JSONDecodeError:
-        return None
-
-
-def _call_cached_json(*args: Any, **kwargs: Any) -> Any:
-    fac = _facade()
-    fn = getattr(fac, "cached_json", None) if fac is not None else None
-    if fn is not None and fn is not cached_json:
-        return fn(*args, **kwargs)
-    return cached_json(*args, **kwargs)
-
-
-def cached_text(url: str, bucket: str, timeout: int = 12) -> str | None:
-    raw = _call_cached_bytes(url, bucket, timeout=timeout)
-    return raw.decode("utf-8", "replace") if raw else None
-
-
-def _call_cached_text(*args: Any, **kwargs: Any) -> str | None:
-    fac = _facade()
-    fn = getattr(fac, "cached_text", None) if fac is not None else None
-    if fn is not None and fn is not cached_text:
-        return fn(*args, **kwargs)
-    return cached_text(*args, **kwargs)
 
 
 def extract_hexagon(rec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -93,7 +29,7 @@ def extract_hexagon(rec: dict[str, Any]) -> list[dict[str, Any]]:
     urls += [f"https://hexagonmath.org/api/v1/works/{key}", f"https://hexagonmath.org/api/v1/works/{key}v1"]
     work = None
     for u in urls:
-        data = _call_cached_json(u, "hexagon")
+        data = CC.cached_json(u, "hexagon")
         if data and isinstance(data.get("work"), dict):
             work = data["work"]
             break
@@ -132,7 +68,7 @@ def extract_palomar(rec: dict[str, Any]) -> list[dict[str, Any]]:
     if not json_url:
         key = rec["id"].split("/", 1)[1]
         json_url = f"https://data.palomar-registry.org/entries/{key}.json"
-    full = _call_cached_json(json_url, "palomar")
+    full = CC.cached_json(json_url, "palomar")
     if not isinstance(full, dict):
         return []
     prov = full.get("provenance") or {}
@@ -195,13 +131,13 @@ def extract_palomar(rec: dict[str, Any]) -> list[dict[str, Any]]:
 
 @functools.lru_cache(maxsize=1)
 def openai_math_tree() -> dict[str, list[str]]:
-    root = _call_cached_json("https://api.github.com/repos/openai/math/git/trees/main", "github-tree", timeout=20)
+    root = CC.cached_json("https://api.github.com/repos/openai/math/git/trees/main", "github-tree", timeout=20)
     if not root:
         return {}
     pre = next((x["sha"] for x in root.get("tree") or [] if x["path"] == "preprints"), None)
     if not pre:
         return {}
-    tree = _call_cached_json(f"https://api.github.com/repos/openai/math/git/trees/{pre}?recursive=1", "github-tree", timeout=25)
+    tree = CC.cached_json(f"https://api.github.com/repos/openai/math/git/trees/{pre}?recursive=1", "github-tree", timeout=25)
     by_folder: dict[str, list[str]] = defaultdict(list)
     for item in (tree or {}).get("tree") or []:
         if item.get("type") == "blob":
@@ -226,7 +162,7 @@ def extract_openai_math(rec: dict[str, Any]) -> list[dict[str, Any]]:
     bibs = sorted(p for p in paths if p.endswith(".bib"))
     out = []
     if bibs:
-        text = _call_cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(bibs[0])}", "openai-math")
+        text = CC.cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(bibs[0])}", "openai-math")
         if not text:
             return []
         for idx, item in enumerate(parse_bibtex(text)):
@@ -254,9 +190,9 @@ def extract_openai_math(rec: dict[str, Any]) -> list[dict[str, Any]]:
         return out
 
     texs = [p for p in paths if p.endswith(".tex")]
-    texs.sort(key=lambda x: (0 if "ref" in x.lower() else 1 if x.endswith(("paper.tex", "main.tex")) else 2, len(x)))
+    texs.sort(key=lambda x: (0 if re.search(r"ref|bib", x.rsplit("/", 1)[-1], re.I) else 1 if x.endswith(("paper.tex", "main.tex")) else 2, len(x)))
     for tp in texs[:4]:
-        text = _call_cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(tp)}", "openai-math")
+        text = CC.cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(tp)}", "openai-math")
         if not text:
             continue
         found = parse_tex_bibitems(text)
@@ -329,18 +265,10 @@ def parse_pdf_references(pdf_bytes: bytes) -> list[dict[str, Any]]:
     return parse_reference_text(full if matches else "\n\n".join(pages[-3:]))
 
 
-def _call_parse_pdf_references(pdf_bytes: bytes) -> list[dict[str, Any]]:
-    fac = _facade()
-    fn = getattr(fac, "parse_pdf_references", None) if fac is not None else None
-    if fn is not None and fn is not parse_pdf_references:
-        return fn(pdf_bytes)
-    return parse_pdf_references(pdf_bytes)
-
-
 def extract_zenodo(rec: dict[str, Any]) -> list[dict[str, Any]]:
     """Extracts structured Zenodo references, or the bibliography in the primary manuscript PDF."""
     key = rec["id"].split("/", 1)[1]
-    data = _call_cached_json(f"https://zenodo.org/api/records/{key}", "zenodo", timeout=20)
+    data = CC.cached_json(f"https://zenodo.org/api/records/{key}", "zenodo", timeout=20)
     if not isinstance(data, dict):
         return []
     metadata = data.get("metadata") or {}
@@ -389,9 +317,9 @@ def extract_zenodo(rec: dict[str, Any]) -> list[dict[str, Any]]:
     )
     for f in pdfs[:3]:
         pdf_url = (f.get("links") or {}).get("self") or ""
-        if not pdf_url or not (pdf_bytes := _call_cached_bytes(pdf_url, "pdf", timeout=30)):
+        if not pdf_url or not (pdf_bytes := CC.cached_bytes(pdf_url, "pdf", timeout=30)):
             continue
-        for item in _call_parse_pdf_references(pdf_bytes):
+        for item in parse_pdf_references(pdf_bytes):
             pf = dict(item["parsed"])
             tid, turl, doi = canonical_target(raw_text=item["raw_text"])
             if doi:
@@ -415,7 +343,7 @@ def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
     """Extracts references from Anthropic Science, Cogentic PDFs, or GitHub/Lean/APP/Yang–Mills repos."""
     src = rec["source"]
     if src == "anthropic-science":
-        html_text = _call_cached_text(rec["url"], "web")
+        html_text = CC.cached_text(rec["url"], "web")
         if not html_text:
             return []
         urls = list(dict.fromkeys(clean_url(m[1]) for m in re.finditer(r'href=["\']?(https?://[^"\'\s>]+)', html_text)))
@@ -437,13 +365,13 @@ def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
                 })
         return out
 
-    # Cogentic lives inside the huge google-research monorepo: fetch its PDF directly instead of the monorepo tree.
-    if src == "cogentic":
+    # Cogentic & Anthropic Crypto Notes live inside huge monorepos: fetch their PDFs directly instead of listing the monorepo tree.
+    if src in ("cogentic", "anthropic-crypto-notes"):
         pdf_url = (rec["record"] or {}).get("pdf") or ""
         raw_pdf = pdf_url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/")
-        if raw_pdf and (pdf_bytes := _call_cached_bytes(raw_pdf, "pdf", timeout=25)):
+        if raw_pdf and (pdf_bytes := CC.cached_bytes(raw_pdf, "pdf", timeout=25)):
             out = []
-            for idx, item in enumerate(_call_parse_pdf_references(pdf_bytes)):
+            for idx, item in enumerate(parse_pdf_references(pdf_bytes)):
                 tid, turl, doi = canonical_target(raw_text=item["raw_text"])
                 pf = {**item["parsed"], **({"doi": doi} if doi else {})}
                 out.append({
@@ -475,10 +403,10 @@ def extract_aixiv_online(rec: dict[str, Any]) -> list[dict[str, Any]]:
     if has_bib:
         return refs
     pdf_url = str((rec["record"] or {}).get("pdf") or "").strip()
-    if pdf_url and (pdf_bytes := _call_cached_bytes(pdf_url, "pdf", timeout=25)):
+    if pdf_url and (pdf_bytes := CC.cached_bytes(pdf_url, "pdf", timeout=25)):
         seen = {(r.get("target_id"), r.get("target_url")) for r in refs if r.get("target_id") or r.get("target_url")}
         out = list(refs)
-        for item in _call_parse_pdf_references(pdf_bytes):
+        for item in parse_pdf_references(pdf_bytes):
             tid, turl, doi = canonical_target(raw_text=item["raw_text"])
             if (tid or turl) and (tid, turl) in seen:
                 continue
@@ -508,6 +436,7 @@ EXTRACTORS = {
     "cogentic": extract_github_like,
     "yang-mills-group": extract_github_like,
     "anthropic-science": extract_github_like,
+    "anthropic-crypto-notes": extract_github_like,
     "zenodo": extract_zenodo,
     "github": extract_repo,
     "lean": extract_repo,

@@ -10,8 +10,29 @@ export const divisionOf = (c: string) =>
 /** Whether a code is one the taxonomy names. */
 export const isNamedSubject = (c: string) => c in taxonomy.names;
 
+/** A subject's name, or its code when the taxonomy has no name for it. */
+export const subjectName = (c: string): string => (taxonomy.names as Record<string, string>)[c] ?? c;
+
+/** A subject as arXiv writes it: "Number Theory (math.NT)". */
+export const subjectLabel = (c: string) => {
+	const name = (taxonomy.names as Record<string, string>)[c];
+	return name ? `${name} (${c})` : c;
+};
+
 /** Whether a string looks like a subject code and is one the taxonomy knows, by name or by division. */
 export const isSubjectCode = (c: string) => /^[a-z]+(?:-[a-z]+)?(?:\.[A-Za-z-]+)?$/.test(c) && (isNamedSubject(c) || divisionOf(c) !== 'other');
 
 /** The code for a subject's name, case-insensitively, if the taxonomy has it. */
-export const subjectNamed = (name: string): string | undefined => (taxonomy.from_name as Record<string, string>)[name.toLowerCase()];
+export const subjectNamed = (name: string): string | undefined => {
+	const map = taxonomy.from_name as Record<string, string>;
+	const low = name.trim().toLowerCase();
+	if (low in map) return map[low];
+	const idx = low.indexOf('›');
+	if (idx >= 0) {
+		const tail = low.slice(idx + 1).trim();
+		if (tail in map) return map[tail];
+		const head = low.slice(0, idx).trim();
+		if (head in map) return map[head];
+	}
+	return undefined;
+};

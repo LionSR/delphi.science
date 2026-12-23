@@ -1,5 +1,6 @@
 import type { Item } from '#lib/api/schema.ts';
 import { recordPath, tex } from '#lib/view.ts';
+import { CodeLanguageBadges } from './code-language-badges.tsx';
 
 type RepositoryLink = NonNullable<Item['repositories']>[number];
 
@@ -44,6 +45,7 @@ export function RecordRepositories({ repositories }: { repositories: RepositoryL
 							</div>
 							<p className="meta">
 								<span>{platform}</span>
+								{repository.languages?.length ? <CodeLanguageBadges languages={repository.languages} maxLanguages={3} /> : null}
 								{repository.subject ? <code>{repository.subject}</code> : null}
 								{repository.record_id ? <a className="external" href={repository.url} rel="external">View on {platform}</a> : null}
 							</p>

@@ -18,8 +18,8 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import citation_common as CC
-import store
+import delphi.core as CC
+import delphi.db.store as store
 from delphi.ai_ack.cache import ai_cache
 from delphi.ai_ack.catalog import MODEL_BY_ID, match_free_text_models
 from delphi.ai_ack.registries import GITHUB_AI_BOT_MODELS
@@ -214,17 +214,25 @@ def parse_commit(commit: dict[str, Any], repo: str) -> list[dict[str, Any]]:
         if email := re.search(r"<([^>]+)>", value):
             identity = email.group(1).split("@", 1)[0]
         identity = re.sub(r"^\d+\+", "", identity.strip().lower())
-        if tool_id := GITHUB_AI_BOT_MODELS.get(identity):
-            events.append(make_event(
-                repo, evidence_kind="commit_trailer", source_ref=f"{sha}:{index}", evidence_url=url,
-                role="contributed", contributor=contributor, disclosed_at=disclosed_at,
-                raw_evidence=trailer, tool_ids=[tool_id],
-            ))
-            continue
-        events.extend(events_from_disclosure(
+        extracted = events_from_disclosure(
             trailer, repo, evidence_kind="commit_trailer", source_ref=f"{sha}:{index}", evidence_url=url,
             contributor=contributor, disclosed_at=disclosed_at,
-        ))
+        )
+        if tool_id := GITHUB_AI_BOT_MODELS.get(identity):
+            if extracted:
+                for event in extracted:
+                    if tool_id not in event["tool_ids"]:
+                        event["tool_ids"] = [*event["tool_ids"], tool_id]
+                        event["evidence_key"] = event_key(event)
+                events.extend(extracted)
+            else:
+                events.append(make_event(
+                    repo, evidence_kind="commit_trailer", source_ref=f"{sha}:{index}", evidence_url=url,
+                    role="contributed", contributor=contributor, disclosed_at=disclosed_at,
+                    raw_evidence=trailer, tool_ids=[tool_id],
+                ))
+            continue
+        events.extend(extracted)
     return events
 
 
@@ -246,11 +254,16 @@ def parse_history(document: str, repo: str, evidence_url: str) -> list[dict[str,
         chunks = [("History", history)]
     events: list[dict[str, Any]] = []
     for index, (name, text) in enumerate(chunks):
-        disclosed = re.search(r"\b20\d{2}-\d{2}-\d{2}\b", text)
-        events.extend(events_from_disclosure(
-            text, repo, evidence_kind="history", source_ref=f"{index}:{name}", evidence_url=evidence_url,
-            disclosed_at=disclosed.group(0) if disclosed else None,
-        ))
+        chunk_date = re.search(r"\b20\d{2}-\d{2}-\d{2}\b", text)
+        for p_idx, paragraph in enumerate(re.split(r"\n\s*\n", text)):
+            excerpt = clean_excerpt(paragraph, 1600)
+            if not excerpt or not AI_ATTRIBUTION_RE.search(excerpt):
+                continue
+            disclosed = re.search(r"\b20\d{2}-\d{2}-\d{2}\b", excerpt) or chunk_date
+            events.extend(events_from_disclosure(
+                excerpt, repo, evidence_kind="history", source_ref=f"{index}:{name}:{p_idx}", evidence_url=evidence_url,
+                disclosed_at=disclosed.group(0) if disclosed else None,
+            ))
     return events
 
 
@@ -448,7 +461,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.repo and not repo:
         parser.error("invalid GitHub owner/repository")
     repo = (repo or "").lower()
-    CC.GH_TOKEN = CC.github_token()
+    CC.set_github_token(CC.github_token())
 
     linked = linked_repositories(repo) if args.all_linked or not args.dry_run else {}
     if repo:

@@ -1,21 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Define } from '#app/define.tsx';
+import { useRef, useState } from 'react';
 import { count, n, percent } from '../activity/format.ts';
 import { monthLabel } from '../activity/months.ts';
 import { placeLabels } from '../activity/slopes.ts';
 import { adoptionSeries, adoptionWindow, trendEnd, type AdoptionData, type Layer } from './adoption.ts';
+import { niceCeiling, useSvgWidth } from './chart-utils.ts';
 import { familyName } from './model-labels.ts';
 import styles from './adoption.module.css';
 
 const layers = { versions: 'Versions', providers: 'Providers', tools: 'Harnesses' };
 const palette = ['google', 'anthropic', 'openai', 'harmonic', 'minimax'];
-
-function ceiling(v: number) {
-	const magnitude = 10 ** Math.floor(Math.log10(v));
-	const step = [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].find((s) => v <= s * magnitude) ?? 10;
-	return Math.ceil(step * magnitude);
-}
 
 export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionData & { current: string; initialTrend?: string }) {
 	const families = Object.keys(data.versionMonths)
@@ -33,8 +29,8 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 	if (!layer)
 		return (
 			<section className="record-section" id="adoption">
-				<h2>Adoption over time</h2>
-				<p>No dated declarations for this selection.</p>
+				<h2>Model use over time</h2>
+				<p>No work in this selection has a publication date.</p>
 			</section>
 		);
 	const dataSet = adoptionSeries(data, layer, family);
@@ -43,7 +39,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 	const lookUp = layer === 'versions' ? 'version' : layer === 'providers' ? 'provider' : 'harness';
 	const chosen = series.some((line) => line.id === include) ? include : '';
 	const denominator =
-		layer === 'versions' ? (family ? 'a specific ' + familyName(family) + ' version' : 'a specific model version') : 'AI';
+		layer === 'versions' ? (family ? 'name a ' + familyName(family) + ' version' : 'name a model version') : 'declare AI use';
 	function reset() {
 		setInclude('');
 		setCompare(false);
@@ -52,13 +48,9 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 
 	return (
 		<section className="record-section" id="adoption" aria-labelledby="timeline-heading">
-			<h2 id="timeline-heading">Adoption over time</h2>
-			<p className="count">
-				By publication or creation month; revisions can acknowledge newer models.
-				{last === current && <> {monthLabel(current, true)} is in progress.</>}
-			</p>
+			<h2 id="timeline-heading">Model use over time <Define term="month" /></h2>
 			<div className={styles.controls}>
-				<div role="group" aria-label="Compare declarations by">
+				<div role="group" aria-label="Compare works by">
 					{available.map((key) => (
 						<button
 							type="button"
@@ -109,7 +101,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 				)}
 				{chosen && ranked.length > 1 && (
 					<button type="button" aria-pressed={compare} onClick={() => setCompare(!compare)}>
-						{compare ? 'Show alone' : 'Compare'}
+						{compare ? 'Show alone' : 'Compare with others'}
 					</button>
 				)}
 				{dates.length > 1 && (
@@ -136,7 +128,7 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 						Works
 					</button>
 					<button type="button" aria-pressed={share} onClick={() => setShare(true)}>
-						Share %
+						Share
 					</button>
 				</div>
 			</div>
@@ -150,12 +142,9 @@ export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionD
 					initialFocus={chosen}
 				/>
 			) : (
-				<p className="count">No dated {lookUp} declarations in this period.</p>
+				<p className="count">No work published in this period names a {lookUp}.</p>
 			)}
-			<p className={styles.note}>
-				Shares are out of each month’s works naming {denominator}; one work can name several {layers[layer].toLowerCase()}.
-				{series.length > 1 && <> Select a series to highlight it.</>}
-			</p>
+			{share && <p className={styles.note}>Share of the works each month that {denominator}.</p>}
 		</section>
 	);
 }
@@ -183,13 +172,7 @@ function Timeline({
 		initialFocus ? months.findLastIndex((m) => series.some((s) => s.id === initialFocus && s.months[m])) : months.length - 1,
 	);
 	const svg = useRef<SVGSVGElement>(null);
-	const [width, setWidth] = useState(760);
-	useEffect(() => {
-		if (!svg.current) return;
-		const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
-		observer.observe(svg.current);
-		return () => observer.disconnect();
-	}, []);
+	const width = useSvgWidth(svg);
 	const ym = months[active],
 		total = totals[ym] ?? 0;
 	const color = (i: number) => (layer === 'providers' ? series[i].id : palette[i]);
@@ -199,7 +182,7 @@ function Timeline({
 	};
 	const peak = Math.max(0, ...series.flatMap((line) => months.map((m) => value(line, m))));
 	const solo = series.length === 1;
-	const max = share ? (solo ? Math.min(100, 10 ** Math.ceil(Math.log10(peak || 1))) : 100) : ceiling(Math.max(1, peak));
+	const max = share ? (solo ? Math.min(100, 10 ** Math.ceil(Math.log10(peak || 1))) : 100) : niceCeiling(peak);
 	const ticks = [...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => (share ? max * f : Math.round(max * f))))];
 	const W = Math.max(240, width),
 		H = solo ? 172 : W < 500 ? 205 : 258;
@@ -312,7 +295,7 @@ function Timeline({
 					})}
 				</svg>
 			) : (
-				<p className="count">Only one publication month is available.</p>
+				<p className="count">All of these works were published in one month.</p>
 			)}
 			<figcaption className="trend-readout" aria-live="polite">
 				<div className="trend-month">
@@ -329,7 +312,7 @@ function Timeline({
 						→
 					</button>
 					<span>
-						{count(total, 'work')} {layer === 'versions' ? 'with a version' : 'naming AI'}
+						{count(total, 'work')} {layer === 'versions' ? 'naming a version' : 'declaring AI use'}
 					</span>
 				</div>
 				{solo ? (

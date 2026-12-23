@@ -20,8 +20,8 @@ import delphi.sources as S
 LABS: dict[str, tuple[str, ...]] = {
     "OpenAI": ("openai-math", "yang-mills-group"),
     "GPT": ("openai-math", "yang-mills-group"),
-    "Anthropic": ("anthropic-science", "lean"),
-    "Claude": ("anthropic-science", "lean"),
+    "Anthropic": ("anthropic-science", "anthropic-crypto-notes", "lean"),
+    "Claude": ("anthropic-science", "anthropic-crypto-notes", "lean"),
     "Cogentic": ("cogentic",),
     "DeepMind": ("cogentic", "github", "lean"),
     "Gemini": ("cogentic", "github", "lean"),
@@ -37,9 +37,9 @@ MENTIONS = re.compile(rf"\b(?:{'|'.join(LABS)})\b")
 # arXiv categories whose papers name the labs as vendors of the models they study, not as authors of a result.
 VENDOR_CATEGORIES = ("cs.AI", "cs.CL", "cs.LG", "cs.SE", "cs.HC", "cs.CY", "cs.MA", "cs.IR", "cs.RO", "cs.CV")
 # Sources of papers. A bibliography cites them as ordinary references; the citation finders take the ones an abstract names.
-PAPERS = ("arxiv/", "doi/")
-# Records matched only by link or citation, not by title: arXiv has tens of thousands of papers.
-SKIP_SOURCES = {"arxiv"}
+PAPERS = ("arxiv/", "doi/", "iacr/")
+# Records matched only by link or citation, not by title: arXiv and IACR ePrint have tens of thousands of papers.
+SKIP_SOURCES = {"arxiv", "iacr"}
 MIN_CONFIDENCE = 0.45
 STOP = set(
     "a an and are as at be by for from in into is it of on or our the this to via we with without new "
@@ -52,11 +52,11 @@ RESPONSE_RE = re.compile(
     re.I,
 )
 HEXAGON_RESPONSE_RE = RESPONSE_RE
-FLAGSHIP_SOURCES = ("openai-math", "cogentic", "anthropic-science", "yang-mills-group", "lean", "web")
+FLAGSHIP_SOURCES = ("openai-math", "cogentic", "anthropic-science", "anthropic-crypto-notes", "yang-mills-group", "lean", "web")
 CITATION_CITING_SOURCES = ("arxiv", "hexagon", "palomar", "github")
 CITATION_CITED_SOURCES = (
     "openai-math", "hexagon", "palomar", "cogentic", "anthropic-science",
-    "lean", "web", "yang-mills-group", "github", "arxiv",
+    "anthropic-crypto-notes", "lean", "web", "yang-mills-group", "github", "arxiv",
 )
 CITATION_RELATIONS = ("cites", "formalizes", "extends", "reproduces")
 FEED_HEADERS = {

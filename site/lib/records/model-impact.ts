@@ -1,5 +1,5 @@
 import { hIndex } from './authors.ts';
-import { AI_RESEARCH_SOURCE_LIST } from './citations.ts';
+import { AI_RESEARCH_SOURCE_LIST, citedByAiSql } from './citations.ts';
 
 export type ImpactLevel = 'families' | 'versions' | 'providers' | 'tools';
 export type ImpactCounts = {
@@ -8,19 +8,21 @@ export type ImpactCounts = {
 	cited: number;
 	// Enough evidence for both sides of the h threshold. Never send a whole citation graph to the browser.
 	boundary: { id: string; n: number }[];
+	// Citations of the most cited works, for the chart.
+	top: number[];
 };
-export type ImpactRow = { id: string; works: number; all: ImpactCounts; independent: ImpactCounts };
+type ImpactRow = { id: string; works: number; all: ImpactCounts; independent: ImpactCounts };
 export type ModelImpact = Record<ImpactLevel, ImpactRow[]>;
 type Work = { id: string; all: number; independent: number };
 export type Credit = { work: Work } & Record<ImpactLevel, string[]>;
 
-// Same eligible, directed work pairs and citing sources as the author directory.
+// Same eligible, directed work pairs and AI works as the author directory.
 // If any eligible edge between the two works is marked same-group, the pair is not independent.
 export const impactSources = [...AI_RESEARCH_SOURCE_LIST];
 export const impactCte = (sourceParam: string) => `pairs AS (
 	SELECT cited_work_id, citing_work_id, bool_or(same_group) AS same_group
-	FROM open_index.work_citations
-	WHERE eligible AND citing_source = ANY(${sourceParam})
+	FROM open_index.work_citations wc
+	WHERE eligible AND ${citedByAiSql('wc', sourceParam)}
 	GROUP BY 1, 2
 ), impact AS (
 	SELECT cited_work_id, count(*)::int AS citations,
@@ -36,6 +38,7 @@ function score(works: Work[], scope: 'all' | 'independent'): ImpactCounts {
 		citations: ranked.reduce((s, w) => s + w.n, 0),
 		cited: ranked.filter((w) => w.n > 0).length,
 		boundary: ranked.slice(0, h + 1),
+		top: ranked.slice(0, 64).map((w) => w.n).filter((n) => n > 0),
 	};
 }
 

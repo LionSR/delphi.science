@@ -36,6 +36,7 @@ from delphi.core.constants import (
     GH_URL_RE,
     HERE,
     HEX_RE,
+    IACR_RE,
     LEAN_INFRA_REPOS,
     LEAN_STDLIB_NAMES,
     LEAN_STDLIB_REPOS,
@@ -65,13 +66,14 @@ from delphi.core.constants import (
     ZENODO_SUSPICIOUS_RE,
 )
 from delphi.core.http import (
-    GH_TOKEN,
     HOST_CONCURRENCY,
     HOST_DELAY,
     cached_bytes,
     cached_json,
+    active_github_token,
     cached_text,
     github_token,
+    set_github_token,
 )
 from delphi.core.identity import (
     UnionFind,
@@ -149,7 +151,6 @@ __all__ = [
     "GENERIC_REPO_NAMES",
     "GH_REPO_RE",
     "GH_SUBPATH_RE",
-    "GH_TOKEN",
     "GH_URL_RE",
     "HERE",
     "HEX_RE",
@@ -186,6 +187,7 @@ __all__ = [
     "ZENODO_BLOCKED_VENUE_RE",
     "ZENODO_EXCLUDED_LANGUAGES",
     "ZENODO_SUSPICIOUS_RE",
+    "active_github_token",
     "authors_overlap",
     "cached_bytes",
     "cached_json",
@@ -228,6 +230,7 @@ __all__ = [
     "schema",
     "schema_check",
     "schema_problems",
+    "set_github_token",
     "strip_arxiv_version",
     "strip_ver",
     "subject_of",

@@ -11,18 +11,13 @@ from typing import Any
 
 from psycopg.types.json import Jsonb
 
-import delphi.citations.software as SW
-import delphi.common as CC
+import delphi.core as CC
 import delphi.db.store as store
 import delphi.sources as S
-from delphi.citations.external import facade_attr
-
-AI_CITED_SOURCES = CC.AI_CITED_SOURCES
-MONOREPO_ROOTS = CC.MONOREPO_ROOTS
 
 _PROMOTABLE_AI_SOURCES = [
     "hexagon", "palomar", "openai-math", "cogentic",
-    "yang-mills-group", "anthropic-science", "zenodo", "github",
+    "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "zenodo", "github",
 ]
 
 ARXIV_ID_RE = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?$", re.IGNORECASE)
@@ -44,30 +39,25 @@ def promotable_ai_target(target_id: str) -> tuple[str, str] | None:
     src, key = target_id.split("/", 1)
     if src not in _PROMOTABLE_AI_SOURCES:
         return None
-    cc = facade_attr("CC", CC)
-    sw = facade_attr("SW", SW)
-    s_mod = facade_attr("S", S)
-    monorepo_roots = facade_attr("MONOREPO_ROOTS", MONOREPO_ROOTS)
     if src == "github":
         repo = key.replace("__", "/", 1).lower()
-        if not cc.norm_gh_repo(repo) or repo in sw.LEAN_STDLIB_REPOS or repo in monorepo_roots or cc.is_non_research_infra(repo):
+        if not CC.norm_gh_repo(repo) or repo in CC.LEAN_STDLIB_REPOS or repo in CC.MONOREPO_ROOTS or CC.is_non_research_infra(repo):
             return None
-    return (src, key) if src in s_mod.BY_NAME else None
+    return (src, key) if src in S.BY_NAME else None
 
 
 def _upsert_promoted_entry(cur: Any, entry: dict[str, Any], item: dict[str, Any]) -> None:
     """Persists a promoted entry to open_index.entries and open_index.records in a single consistent shape."""
-    store_mod = facade_attr("store", store)
-    if not store_mod.get(item["id"]):
+    if not store.get(item["id"]):
         try:
-            store_mod.save(store_mod.Ref(item["id"]), entry)
-        except store_mod.Conflict:
+            store.save(store.Ref(item["id"]), entry)
+        except store.Conflict:
             pass
-    store_mod.upsert_record(cur, item)
+    store.upsert_record(cur, item)
 
 
 def _cache_path() -> Path:
-    return facade_attr("ARXIV_META_CACHE", ARXIV_META_CACHE)
+    return ARXIV_META_CACHE
 
 
 def _load_arxiv_meta_cache() -> dict[str, dict[str, Any]]:
@@ -111,9 +101,7 @@ def fetch_arxiv_metadata_batch(
     clean = _clean_arxiv_ids(arxiv_ids)
     if not clean:
         return {}
-    load_cache = facade_attr("_load_arxiv_meta_cache", _load_arxiv_meta_cache)
-    save_cache = facade_attr("_save_arxiv_meta_cache", _save_arxiv_meta_cache)
-    disk_cache = load_cache()
+    disk_cache = _load_arxiv_meta_cache()
     out: dict[str, dict[str, Any]] = {}
     to_fetch: list[str] = []
     for aid in clean:
@@ -124,8 +112,7 @@ def fetch_arxiv_metadata_batch(
     if not to_fetch:
         return out
 
-    s_mod = facade_attr("S", S)
-    arxiv = s_mod.ArXiv()
+    arxiv = S.ArXiv()
     added = 0
     for start in range(0, len(to_fetch), batch):
         chunk = to_fetch[start : start + batch]
@@ -134,7 +121,7 @@ def fetch_arxiv_metadata_batch(
             try:
                 fetched = arxiv.fetch_many(chunk, batch=len(chunk))
                 break
-            except s_mod.SourceError as err:
+            except S.SourceError as err:
                 if attempt + 1 < retries:
                     time.sleep(sleep_s * (attempt + 1))
                 else:
@@ -143,17 +130,16 @@ def fetch_arxiv_metadata_batch(
         disk_cache.update(fetched)
         added += len(fetched)
         if start + batch < len(to_fetch) and (start // batch + 1) % 20 == 0:
-            save_cache(disk_cache)
+            _save_arxiv_meta_cache(disk_cache)
             print(f"  fetched {min(start + batch, len(to_fetch))}/{len(to_fetch)} arXiv metadata entries...", flush=True)
     if added:
-        save_cache(disk_cache)
+        _save_arxiv_meta_cache(disk_cache)
     return out
 
 
 def fetch_arxiv_batch(aids: list[str]) -> dict[str, dict[str, Any]]:
     """Compatibility alias for batch-fetching arXiv metadata."""
-    fetch_fn = facade_attr("fetch_arxiv_metadata_batch", fetch_arxiv_metadata_batch)
-    return fetch_fn(aids)
+    return fetch_arxiv_metadata_batch(aids)
 
 
 def _existing_arxiv_record_ids(conn: Any, candidate_rids: list[str]) -> set[str]:
@@ -199,7 +185,6 @@ def promote_arxiv_targets(
     """
     from delphi.index import to_item as _to_item
 
-    to_item_fn = CC.facade_attr("index", "to_item", _to_item)
 
     clean_ids = _clean_arxiv_ids(arxiv_ids)
     if not clean_ids:
@@ -216,12 +201,9 @@ def promote_arxiv_targets(
                 fetched[aid] = prefetched[aid]
     to_fetch = [aid for aid in missing if aid not in fetched]
     if to_fetch:
-        fetch_fn = facade_attr("fetch_arxiv_metadata_batch", fetch_arxiv_metadata_batch)
-        fetched.update(fetch_fn(to_fetch))
+        fetched.update(fetch_arxiv_metadata_batch(to_fetch))
 
-    s_mod = facade_attr("S", S)
-    store_mod = facade_attr("store", store)
-    day = s_mod.today()
+    day = S.today()
     entry_pairs: list[tuple[str, dict[str, Any]]] = []
     items: list[dict[str, Any]] = []
     for aid in missing:
@@ -229,16 +211,16 @@ def promote_arxiv_targets(
         if not raw:
             continue
         entry = {**raw, "added": day, "added_by": added_by, "refreshed": day}
-        item = to_item_fn(entry)
+        item = _to_item(entry)
         if not item:
             continue
         entry_pairs.append((item["id"], entry))
         items.append(item)
 
     if not dry_run and items:
-        store_mod.add_all(entry_pairs)
+        store.add_all(entry_pairs)
         with conn.cursor() as cur:
-            store_mod.upsert_records(cur, items)
+            store.upsert_records(cur, items)
         conn.commit()
     return items
 
@@ -258,8 +240,7 @@ def promote_missing_arxiv_targets(
     ))
     if not missing_aids:
         return 0
-    promote_fn = facade_attr("promote_arxiv_targets", promote_arxiv_targets)
-    return len(promote_fn(conn, missing_aids, added_by=added_by, dry_run=dry_run))
+    return len(promote_arxiv_targets(conn, missing_aids, added_by=added_by, dry_run=dry_run))
 
 
 def _collect_unlinked_formalizes(
@@ -268,7 +249,6 @@ def _collect_unlinked_formalizes(
     limit: int,
 ) -> tuple[list[tuple[str, str, str, str, bool, Any, list[dict[str, Any]], list[str]]], list[str]]:
     """Queries records whose `formalizes[]` has unlinked `arxiv:` identifiers."""
-    cc = facade_attr("CC", CC)
     rows = conn.execute(
         """
         SELECT r.id, r.source, r.title, r.url, r.verified, r.published, r.record->'formalizes'
@@ -297,7 +277,7 @@ def _collect_unlinked_formalizes(
             m = re.match(r"^arxiv:(.+)$", ident, re.IGNORECASE)
             if not m:
                 continue
-            aid = cc.strip_arxiv_version(m.group(1))
+            aid = CC.strip_arxiv_version(m.group(1))
             if not ARXIV_ID_RE.match(aid):
                 continue
             rec_aids.append(aid)

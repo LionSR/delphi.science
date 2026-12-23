@@ -8,7 +8,7 @@ export type AdoptionData = Pick<ModelAnalytics, 'monthly' | 'versionMonths'> & {
 };
 export type Layer = 'versions' | 'providers' | 'tools';
 type Series = { id: string; name: string; months: Record<string, number> };
-export const familyOf = (id: string) => modelInfo(id)?.family || id;
+const familyOf = (id: string) => modelInfo(id)?.family || id;
 
 /** A record may name several releases, so never sum the curves to compute a share. */
 export function adoptionSeries({ monthly, versionMonths, versions, tools }: AdoptionData, layer: Layer, family: string) {

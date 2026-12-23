@@ -13,7 +13,9 @@ from typing import Any, Iterator
 
 import delphi.core.taxonomy as TX
 import delphi.sources as S
-from delphi.sources import MetaParser, NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
+from delphi.core.constants import HERE
+from delphi.sources import NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
+
 
 class IqoqiOqp(Source):
     """IQOQI listing metadata plus separately authored Delphi synopses."""
@@ -30,7 +32,7 @@ class IqoqiOqp(Source):
     @staticmethod
     @functools.cache
     def synopses() -> dict[str, str]:
-        return json.loads((S.HERE / "iqoqi-synopses.json").read_text(encoding="utf-8"))
+        return json.loads((HERE / "iqoqi-synopses.json").read_text(encoding="utf-8"))
 
     @classmethod
     def with_synopsis(cls, entry: dict[str, Any]) -> dict[str, Any]:
@@ -177,6 +179,52 @@ class PhysicsOpenProblems(Source):
         url = f"https://arxiv.org/abs/{arxiv[1]}" if arxiv else f"https://doi.org/{doi[0].rstrip('.')}" if doi else ""
         return {k: v for k, v in (("title", citation), ("url", url), ("role", "reference")) if v}
 
+    @staticmethod
+    def _area_code(area: str) -> str:
+        """Maps a Physics Open Problems area string to a canonical arXiv subject code."""
+        code = TX.subject_of(area)
+        if code:
+            return code
+        low = area.lower()
+        for needle, arxiv_code in (
+            ("quantum information", "quant-ph"),
+            ("quantum code", "quant-ph"),
+            ("quantum foundations", "quant-ph"),
+            ("nonlocality", "quant-ph"),
+            ("quantum dynamics", "quant-ph"),
+            ("tensor network", "quant-ph"),
+            ("quantum gas", "cond-mat.quant-gas"),
+            ("boson", "cond-mat.quant-gas"),
+            ("superconduct", "cond-mat.supr-con"),
+            ("random matrices", "math-ph"),
+            ("disorder", "cond-mat.dis-nn"),
+            ("glass", "cond-mat.dis-nn"),
+            ("percolation", "cond-mat.stat-mech"),
+            ("statistical mechanics", "cond-mat.stat-mech"),
+            ("quasicrystal", "cond-mat.stat-mech"),
+            ("critical", "cond-mat.stat-mech"),
+            ("deterministic dynamics", "math.DS"),
+            ("stochastic", "cond-mat.stat-mech"),
+            ("fluid", "physics.flu-dyn"),
+            ("active matter", "cond-mat.soft"),
+            ("spectral-geometry", "math.SP"),
+            ("spectral", "math-ph"),
+            ("polaron", "math-ph"),
+            ("coulomb", "math-ph"),
+            ("density functional", "cond-mat.str-el"),
+            ("hall", "cond-mat.str-el"),
+            ("electron", "cond-mat.str-el"),
+            ("fermion", "cond-mat.str-el"),
+            ("magnet", "cond-mat.str-el"),
+            ("moiré", "cond-mat.str-el"),
+            ("lattice", "cond-mat.str-el"),
+            ("harmonic analysis", "math.CA"),
+            ("discrete", "math.CO"),
+        ):
+            if needle in low:
+                return arxiv_code
+        return "cond-mat"
+
     def _entry(self, p: dict[str, Any]) -> dict[str, Any]:
         statement = str(p.get("problem") or "").strip()
         if not statement:
@@ -291,7 +339,7 @@ class PhysicsCommons(Source):
         ) if v}
         return self.entry(
             key, url=f"{self.HOME}{p.get('page') or f'#commons/p/{key}'}", json=self.OWN_DATA if own else self.DATA,
-            title=clean(p.get("title")), summary=trim(statement), domain=fields.get(p.get("field"), p.get("field") or ""),
+            title=clean(markdown_text(p.get("title") or "")), summary=trim(markdown_text(statement)), domain=fields.get(p.get("field"), p.get("field") or ""),
             tags=p.get("tags") or [], license="CC-BY-4.0; Wikipedia-derived material CC-BY-SA-4.0",
             formalized=verification == "lean", problem=problem,
         )
@@ -452,7 +500,7 @@ class OpenQuantumProblems(Source):
                                 "Lean formalization reported; build not rerun by the catalogue" if lean_url else "") if x]
         return self.entry(
             key, url=f"{self.HOME}/p/{key}", repo=self.REPO,
-            title=clean(self._string(block, "title")), summary=trim(statement), domain=category["name"], tags=[horizon],
+            title=clean(self._string(block, "title")), summary=trim(statement), domain=TX.subject_of(category["name"]) or "quant-ph", tags=[horizon],
             authors=["Jean-Philippe Bruneton (editor)"], updated=checked, license="CC-BY-4.0", formalized=bool(lean_url),
             formalizations=[lean_url] if lean_url else [],
             problem={k: v for k, v in (

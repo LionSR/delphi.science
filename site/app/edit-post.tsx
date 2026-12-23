@@ -62,7 +62,7 @@ export function EditPost({ id, owner, body, revision }: { id: number; owner: str
 			{feedback && <div role="alert"><PostFeedbackText feedback={feedback} /></div>}
 			{draft.revision !== revision && <p role="status">This post was updated since you started editing. Cancel to reload the latest text.</p>}
 			<div className="edit-actions">
-				<button disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>
+				<button className="btn-primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>
 				<button type="button" disabled={pending} onClick={cancel}>Cancel</button>
 			</div>
 		</fieldset>

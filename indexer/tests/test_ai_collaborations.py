@@ -19,7 +19,7 @@ INDEXER = Path(__file__).resolve().parent.parent
 ROOT = INDEXER.parent
 sys.path.insert(0, str(INDEXER))
 import ai_collaborations as AC  # noqa: E402
-import store  # noqa: E402
+import delphi.db.store as store  # noqa: E402
 
 _server: subprocess.Popen[str] | None = None
 REPO = "lionsr/certifiedgaps"
@@ -191,6 +191,30 @@ Re-checked on x86_64 Linux, merged into main 52ddcdc, by a Claude Code agent (Cl
         self.assertEqual(history[0]["model_id"], "claude-opus-5.5")
         self.assertEqual(history[0]["role"], "reviewed")
         self.assertEqual(history[0]["disclosed_at"], "2026-12-17")
+
+    def test_bot_trailer_preserves_explicit_model_name(self) -> None:
+        commit = {
+            "sha": "def456",
+            "html_url": "https://github.com/example/proof/commit/def456",
+            "author": {"login": "ada"},
+            "commit": {
+                "message": "Prove lemma\n\nCo-authored-by: Claude Opus 5.5 <123+claude[bot]@users.noreply.github.com>",
+                "author": {"name": "Ada", "date": "2026-12-20T10:00:00Z"},
+            },
+        }
+        events = AC.parse_commit(commit, "example/proof")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["model_id"], "claude-opus-5.5")
+        self.assertEqual(events[0]["tool_ids"], ["claude-code"])
+        self.assertEqual(events[0]["evidence_level"], "exact_model")
+
+    def test_history_requires_explicit_attribution(self) -> None:
+        doc = (
+            "# Protocol\n\n## History\n\n### 2026-12-20\n\n"
+            "Added benchmarks comparing Claude Opus 5.5 against Gemini 4 Neon.\n"
+        )
+        events = AC.parse_history(doc, "example/proof", "https://github.com/example/proof/blob/main/AGENTS.md")
+        self.assertEqual(events, [])
 
     def test_all_records_linking_a_repo_are_marked_idempotently(self) -> None:
         database()

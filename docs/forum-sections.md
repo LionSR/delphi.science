@@ -46,10 +46,8 @@ in Methods and tools about quant-ph records, including replies when the opening 
 To follow multiple sections, run `delphi log -q '(section:methods OR section:reproduction) cat:quant-ph' --new`.
 This query uses one log cursor for both sections.
 
-## Migration and rollback
+## Storage
 
-Apply `20261119000000_forum_sections.sql` before deploying the application. It adds a non-null text column with the constant default `general`, a five-value check constraint, and an index on `(section, last_at DESC, id DESC)`. Existing rows and inserts from old code become General. It makes no grants or policies and changes nothing about votes, attribution, accepted answers or spaces.
-
-Old application code runs against the migrated schema, so rolling the application back does not require dropping the column. New code requires the migration. The DDL takes a table lock and builds the index.
+`open_index.topics.section` is a non-null text column with the default `general` and a five-value check constraint, so a new section needs a migration. An insert that names no section goes to General. Sections change nothing about permissions, votes, attribution, accepted answers or spaces.
 
 Tests: `node --test --experimental-strip-types lib/posts/sections.test.ts` in `site/`.

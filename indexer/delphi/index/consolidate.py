@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import unicodedata
@@ -9,7 +10,7 @@ from typing import Any
 
 import delphi.core as _CC
 import delphi.sources as S
-from delphi.index.common import HERE, facade
+from delphi.core.constants import HERE
 
 _PROBLEM_LINKS_PATH = HERE / "problem-links.json"
 PROBLEM_LINKS: dict[str, Any] = (
@@ -28,6 +29,7 @@ _DISCLOSURE_RANK: dict[str, int] = {"": 0, "none_found": 1, "explicit_none": 2, 
 PAPER_CONSOLIDATION_PRIORITY: dict[str, int] = {
     "app": 0,
     "arxiv": 1,
+    "iacr": 2,
     "hexagon": 2,
     "aixiv-online": 3,
     "palomar": 4,
@@ -155,12 +157,8 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     The first ID in a reviewed group supplies the preferred statement; otherwise source order decides. Duplicates
     contribute the newest dated status (most resolved when undated), evidence, references, variants and their ids.
     Reviewed related pairs stay separate and are linked bidirectionally."""
-    fac = facade()
-    reviewed_dups = getattr(fac, "REVIEWED_DUPLICATES", REVIEWED_DUPLICATES) if fac is not None else REVIEWED_DUPLICATES
-    reviewed_related = getattr(fac, "REVIEWED_RELATED", REVIEWED_RELATED) if fac is not None else REVIEWED_RELATED
-
     rank = {s.name: i for i, s in enumerate(S.SOURCES)}
-    preferred_by_id = {record: group[0] for group in reviewed_dups for record in group}
+    preferred_by_id = {record: group[0] for group in REVIEWED_DUPLICATES for record in group}
     resolution = {"open": 0, "partial": 1, "solved": 2}
     parent = list(range(len(all_items)))
 
@@ -176,7 +174,7 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             parent[b] = a
 
     by_id = {it["id"]: i for i, it in enumerate(all_items)}
-    for group in reviewed_dups:
+    for group in REVIEWED_DUPLICATES:
         present = [by_id[record] for record in group if record in by_id]
         for i in present[1:]:
             join(present[0], i)
@@ -220,7 +218,7 @@ def one_per_problem(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             problem["related"] = related
         else:
             problem.pop("related", None)
-    for a, b in reviewed_related:
+    for a, b in REVIEWED_RELATED:
         a, b = canonical.get(a, a), canonical.get(b, b)
         if a == b or a not in kept_by_id or b not in kept_by_id:
             continue
@@ -434,14 +432,31 @@ def consolidate_repos(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [replaced.get(i, it) for i, it in enumerate(all_items) if i not in dropped]
 
 
+def _is_retroactive_formalization(keep: dict[str, Any], dup: dict[str, Any]) -> bool:
+    """True when `dup` is a later Palomar formalization of an earlier paper whose AI tooling should not be attributed to the original paper."""
+    if keep.get("source") == "palomar" or dup.get("source") != "palomar":
+        return False
+    keep_pub = str(keep.get("published") or "")[:10]
+    dup_pub = str(dup.get("published") or "")[:10]
+    if keep_pub and keep_pub < "2026-01-01":
+        return True
+    if len(keep_pub) == 10 and len(dup_pub) == 10:
+        try:
+            return (dt.date.fromisoformat(dup_pub) - dt.date.fromisoformat(keep_pub)).days > 30
+        except ValueError:
+            return False
+    return False
+
+
 def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> dict[str, Any]:
     """Merges exact-same-paper duplicate listings across venues into one canonical record."""
     out = dict(keep)
     ordered = sorted(dups, key=lambda d: (PAPER_CONSOLIDATION_PRIORITY.get(str(d.get("source") or ""), 99), str(d.get("id") or "")))
+    ai_dups = [d for d in ordered if not _is_retroactive_formalization(keep, d)]
     for flag in ("formalized", "verified", "agent_ready"):
         if any(d.get(flag) for d in ordered):
             out[flag] = True
-    if not out.get("origin") and any(d.get("origin") == "ai-generated" for d in ordered):
+    if not out.get("origin") and any(d.get("origin") == "ai-generated" for d in ai_dups):
         out["origin"] = "ai-generated"
     for field in ("subject", "division", "domain", "pdf", "doi", "journal_ref", "repo", "trust",
                   "authorship", "human_understanding", "mission"):
@@ -449,11 +464,14 @@ def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> 
             val = next((d.get(field) for d in ordered if d.get(field)), None)
             if val:
                 out[field] = val
-    for list_field in ("ai_models", "ai_providers", "ai_model_ids", "formalizations"):
-        vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for d in ordered for x in (d.get(list_field) or []))]))
+    for list_field in ("ai_models", "ai_providers", "ai_model_ids"):
+        vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for d in ai_dups for x in (d.get(list_field) or []))]))
         if vals:
             out[list_field] = vals
-    _merge_ai_disclosure_and_ack(out, keep, ordered)
+    form_vals = list(dict.fromkeys([*(out.get("formalizations") or []), *(x for d in ordered for x in (d.get("formalizations") or []))]))
+    if form_vals:
+        out["formalizations"] = form_vals
+    _merge_ai_disclosure_and_ack(out, keep, ai_dups)
     repos_by_url: dict[str, dict[str, Any]] = {}
     for src in [out, *ordered]:
         for repo in src.get("repositories") or []:

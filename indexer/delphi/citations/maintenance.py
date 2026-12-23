@@ -10,7 +10,7 @@ import urllib.request
 from collections import Counter
 from typing import Any
 
-import delphi.common as CC
+import delphi.core as CC
 import delphi.db.store as store
 from delphi.citations.repo_extract import is_notice_path
 
@@ -30,9 +30,23 @@ def _gh_graphql(query: str, token: str) -> dict[str, Any]:
         return json.loads(resp.read().decode("utf-8", "replace"))
 
 
+# The files in which a repository lists its tasks and its reports.
+MANIFESTS = ("mission.yaml", "reproduction.yaml")
+MANIFEST_FIELDS = " ".join(f'm{i}: object(expression: "HEAD:{name}") {{ __typename }}' for i, name in enumerate(MANIFESTS))
+
+
+def new_manifest(node: dict[str, Any]) -> str:
+    """The manifest a repository has at its root, in an answer that asked for MANIFEST_FIELDS."""
+    return next((name for i, name in enumerate(MANIFESTS) if node.get(f"m{i}")), "")
+
+
 def cmd_sync_stars(args: argparse.Namespace) -> int:
-    """Batch-syncs GitHub star counts via GraphQL for github, standalone lean, app, and single-repo palomar records."""
-    token = CC.facade_attr("citations", "github_token", CC.github_token)()
+    """Batch-syncs GitHub star counts via GraphQL for github, standalone lean, app, and single-repo palomar records.
+
+    It also notes a mission.yaml or reproduction.yaml that a listed repository has added since it was read. Without
+    that, sync-reproductions would not look at the repository until its weekly refresh.
+    """
+    token = CC.github_token()
     if not token:
         print("Error: GITHUB_TOKEN / GH_TOKEN / gh auth required for GraphQL star sync.", file=sys.stderr)
         return 1
@@ -84,13 +98,22 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
         targets.append((rid, slug, cur_stars, col_stars))
 
     print(f"Syncing GitHub stars via GraphQL for {len(targets):,} repo-backed records ({len(clear_ids)} monorepo clears)...", flush=True)
+    unread = {
+        r[0] for r in c.execute(
+            """
+            SELECT id FROM open_index.records
+            WHERE NOT gone AND source IN ('github', 'app') AND NOT record ? 'mission' AND coalesce(record->>'reproduction_manifest', '') = ''
+            """
+        ).fetchall()
+    }
     updates: list[tuple[str, int]] = []
+    manifests: list[tuple[str, str]] = []
     for start in range(0, len(targets), 50):
         chunk = targets[start:start + 50]
         fields = []
-        for i, (_rid, slug, _cur, _col) in enumerate(chunk):
+        for i, (rid, slug, _cur, _col) in enumerate(chunk):
             owner, name = slug.split("/", 1)
-            fields.append(f'r{i}: repository(owner: "{owner.replace(chr(34), "")}", name: "{name.replace(chr(34), "")}") {{ stargazerCount }}')
+            fields.append(f'r{i}: repository(owner: "{owner.replace(chr(34), "")}", name: "{name.replace(chr(34), "")}") {{ stargazerCount {MANIFEST_FIELDS if rid in unread else ""} }}')
         try:
             payload = _gh_graphql("query { " + " ".join(fields) + " }", token)
         except Exception as err:
@@ -99,6 +122,8 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
         data = payload.get("data") or {}
         for i, (rid, _slug, cur_stars, col_stars) in enumerate(chunk):
             node = data.get(f"r{i}")
+            if isinstance(node, dict) and (manifest := new_manifest(node)):
+                manifests.append((rid, manifest))
             if isinstance(node, dict) and isinstance(node.get("stargazerCount"), int):
                 st = max(0, int(node["stargazerCount"]))
                 if st != cur_stars or st != col_stars:
@@ -106,8 +131,13 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
 
     mode = "[dry-run] " if args.dry_run else ""
     print(f"{mode}Star changes: {len(updates):,} updated, {len(clear_ids):,} monorepo stars cleared.", flush=True)
+    for rid, manifest in manifests:
+        print(f"{mode}New manifest: {rid} has {manifest}", flush=True)
     if args.dry_run:
         return 0
+    with c.cursor() as cur:
+        for rid, manifest in manifests:
+            store.patch_record_json(cur, rid, {"reproduction_manifest": manifest})
     if clear_ids:
         if has_col:
             c.execute("UPDATE open_index.records SET stars = 0, record = record - 'stars' WHERE id = ANY(%s)", [clear_ids])

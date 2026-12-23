@@ -1,4 +1,4 @@
-"""Prove2Me Lean 4 formal-verification mission sync package backing `indexer/prove2me.py`."""
+"""Prove2Me Lean 4 formal-verification mission sync, run by `indexer/citations.py sync-prove2me`."""
 
 from __future__ import annotations
 

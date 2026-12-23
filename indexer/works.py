@@ -21,53 +21,13 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import defaultdict
-from pathlib import Path
 from typing import Iterable
 
-HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
-
-import store  # noqa: E402
-from delphi.works.edges import (  # noqa: E402
-    PAPER_SOURCES,
-    SAME_SOURCE_DUP_SOURCES,
-    _detect_umbrellas_and_citations,
-    _edges_companion_repos,
-    _edges_declared_links,
-    _edges_exact_and_same_source,
-    _edges_lab_announcements,
-    _lab_family,
-    _normalize_live_records,
-    _same_author_same_source,
-)
-from delphi.works.graph import (  # noqa: E402
-    WORK_PRIMARY_PRIORITY,
-    _UnionFind,
-    _assemble_work_groups,
+import delphi.db.store as store
+from delphi.works.graph import (
     _group_normalized,
     _grouping_inputs,
-    _primary_sort_key,
-    _relation_for_member,
     apply_work_groups,
-    build_work_groups,
-    fetch_inputs,
-)
-from delphi.works.matching import (  # noqa: E402
-    LinkEvidence,
-    WorkGroup,
-    _ascii_lower,
-    _distinctive_slug_tokens,
-    _is_org_only_author,
-    _parse_author_parts,
-    _pub_year,
-    _title_token_jaccard,
-    count_shared_person_authors,
-    norm_gh_slug,
-    norm_summary_prefix,
-    norm_title,
-    person_author_match,
-    record_gh_slug_and_owner,
 )
 
 

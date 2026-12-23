@@ -11,32 +11,33 @@ INDEXER = Path(__file__).resolve().parents[1]
 if str(INDEXER) not in sys.path:
     sys.path.insert(0, str(INDEXER))
 
-import works as W
 from delphi.works import edges as WE
 from delphi.works import graph as WG
 from delphi.works import matching as WM
+import delphi.works.graph as graph_mod  # noqa: E402
+import delphi.works.matching as matching_mod  # noqa: E402
 
 
 class WorkGroupingTests(unittest.TestCase):
     def test_norm_title_handles_latex_and_greek(self) -> None:
-        self.assertEqual(W.norm_title("Ridout's theorem for $π$"), W.norm_title(r"Ridout's theorem for $\pi$"))
+        self.assertEqual(matching_mod.norm_title("Ridout's theorem for $π$"), matching_mod.norm_title(r"Ridout's theorem for $\pi$"))
         self.assertEqual(
-            W.norm_title("The local character of $G$-closure for nonconvex integral functionals}"),
-            W.norm_title("The Local Character of G-Closure for Nonconvex Integral Functionals"),
+            matching_mod.norm_title("The local character of $G$-closure for nonconvex integral functionals}"),
+            matching_mod.norm_title("The Local Character of G-Closure for Nonconvex Integral Functionals"),
         )
         self.assertEqual(
-            W.norm_title("Trifferent codes have exponential growth strictly below $3/2$"),
-            W.norm_title("Trifferent codes have exponential growth strictly below 3/2"),
+            matching_mod.norm_title("Trifferent codes have exponential growth strictly below $3/2$"),
+            matching_mod.norm_title("Trifferent codes have exponential growth strictly below 3/2"),
         )
 
     def test_full_work_inputs_remain_usable_by_library_callers(self) -> None:
         row = ("web/paper", "web", "A result", None, None, None, [], [], [], "https://example.org/paper", "A short abstract.")
         conn = Mock()
         conn.execute.return_value.fetchall.side_effect = [[row], []]
-        records, citations = W.fetch_inputs(conn)
+        records, citations = graph_mod.fetch_inputs(conn)
         self.assertEqual(records[0]["url"], row[-2])
         self.assertEqual(records[0]["summary"], row[-1])
-        self.assertEqual(W.build_work_groups(records, citations), ([], []))
+        self.assertEqual(graph_mod.build_work_groups(records, citations), ([], []))
 
     def test_summary_matching_after_batched_fetch(self) -> None:
         rows = [
@@ -53,16 +54,16 @@ class WorkGroupingTests(unittest.TestCase):
         self.assertEqual(evidence[0].detail, "summary match")
 
     def test_person_author_match_handles_variants_and_rejects_common_surname_collision(self) -> None:
-        self.assertTrue(W.person_author_match("Lin Hanlin; Zheng Hao", "Hanlin Lin; Hao Zheng"))
-        self.assertTrue(W.person_author_match("Francisco J. Fernández", "Fernández Fernández Francisco Javier"))
-        self.assertTrue(W.person_author_match("Michael Reale, Ph.D.", "Michael Reale"))
-        self.assertTrue(W.person_author_match("V. Shakhmurov R. Shahmurov", "Rishad Shahmurov; Veli Shakhmurov"))
-        self.assertTrue(W.person_author_match("Baiying Liu", "liubaiying101", "", "liubaiying101"))
-        self.assertTrue(W.person_author_match("Tao Hu; Quanyu Tang", "taohu-hub; QuanyuTang"))
+        self.assertTrue(matching_mod.person_author_match("Lin Hanlin; Zheng Hao", "Hanlin Lin; Hao Zheng"))
+        self.assertTrue(matching_mod.person_author_match("Francisco J. Fernández", "Fernández Fernández Francisco Javier"))
+        self.assertTrue(matching_mod.person_author_match("Michael Reale, Ph.D.", "Michael Reale"))
+        self.assertTrue(matching_mod.person_author_match("V. Shakhmurov R. Shahmurov", "Rishad Shahmurov; Veli Shakhmurov"))
+        self.assertTrue(matching_mod.person_author_match("Baiying Liu", "liubaiying101", "", "liubaiying101"))
+        self.assertTrue(matching_mod.person_author_match("Tao Hu; Quanyu Tang", "taohu-hub; QuanyuTang"))
         # Common surname with different given names MUST NOT match!
-        self.assertFalse(W.person_author_match("Mengyu Cao; Hong Liu", "Heng Li; Xizhi Liu"))
-        self.assertFalse(W.person_author_match("Zhi-Wei Sun", "OpenAI"))
-        self.assertFalse(W.person_author_match("Georgios Papas", "Manvir Jaswal"))
+        self.assertFalse(matching_mod.person_author_match("Mengyu Cao; Hong Liu", "Heng Li; Xizhi Liu"))
+        self.assertFalse(matching_mod.person_author_match("Zhi-Wei Sun", "OpenAI"))
+        self.assertFalse(matching_mod.person_author_match("Georgios Papas", "Manvir Jaswal"))
 
     def test_groups_companion_repos_and_exact_title_mirrors(self) -> None:
         records = [
@@ -202,7 +203,7 @@ class WorkGroupingTests(unittest.TestCase):
             {"citing_id": "github/LionSR__LDT-comparator", "cited_id": "arxiv/2009.12982", "relation": "formalizes", "same_group": True, "context": ""},
         ]
 
-        groups, _ = W.build_work_groups(records, citations)
+        groups, _ = graph_mod.build_work_groups(records, citations)
         by_wid = {g.work_id: dict(g.members) for g in groups}
 
         self.assertEqual(by_wid.get("arxiv/2607.09632"), {
@@ -275,25 +276,6 @@ class WorkGroupingTests(unittest.TestCase):
             "palomar/PALOMAR-2026-08-20-000001",
         ):
             self.assertNotIn(singleton, all_grouped, f"{singleton} must remain a distinct work")
-
-    def test_facade_reexports_submodule_symbols(self) -> None:
-        self.assertIs(W.norm_title, WM.norm_title)
-        self.assertIs(W.norm_summary_prefix, WM.norm_summary_prefix)
-        self.assertIs(W.norm_gh_slug, WM.norm_gh_slug)
-        self.assertIs(W.record_gh_slug_and_owner, WM.record_gh_slug_and_owner)
-        self.assertIs(W.person_author_match, WM.person_author_match)
-        self.assertIs(W.count_shared_person_authors, WM.count_shared_person_authors)
-        self.assertIs(W.LinkEvidence, WM.LinkEvidence)
-        self.assertIs(W.WorkGroup, WM.WorkGroup)
-        self.assertIs(W.PAPER_SOURCES, WE.PAPER_SOURCES)
-        self.assertIs(W.SAME_SOURCE_DUP_SOURCES, WE.SAME_SOURCE_DUP_SOURCES)
-        self.assertIs(W._normalize_live_records, WE._normalize_live_records)
-        self.assertIs(W._detect_umbrellas_and_citations, WE._detect_umbrellas_and_citations)
-        self.assertIs(W.WORK_PRIMARY_PRIORITY, WG.WORK_PRIMARY_PRIORITY)
-        self.assertIs(W._assemble_work_groups, WG._assemble_work_groups)
-        self.assertIs(W.build_work_groups, WG.build_work_groups)
-        self.assertIs(W.fetch_inputs, WG.fetch_inputs)
-        self.assertIs(W.apply_work_groups, WG.apply_work_groups)
 
     def test_decomposed_matching_helpers(self) -> None:
         # record_gh_slug_and_owner: repo URL preferred, github/ record ID fallback

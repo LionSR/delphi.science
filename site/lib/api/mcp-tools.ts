@@ -7,7 +7,12 @@
 // paths answer as paths that name nothing.
 import { compact, get, getWithCitations, search, SORTS, type RecordWithCitations, type SearchOptions } from '#lib/records/query.ts';
 import { citationsOf, externalCitingLabel, type ReproductionReport } from '#lib/records/citations.ts';
-import { discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof, listMissions, scoreCode, type MissionKind } from '#lib/records/missions.ts';
+import {
+	discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, listMissions, missionBySlug, missionPath, missionSection, missionTaskGroups, openTasks, scoreCode,
+	type MissionKind, type MissionView,
+} from '#lib/records/missions.ts';
+import { formatDuration, inferResponseType, listResponses, responseStream, responseTypeInfo, type ResponseType } from '#lib/records/responses.ts';
+import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
 import { NotFoundError, QueryError } from '#lib/errors.ts';
@@ -16,7 +21,7 @@ import { recordPath, SITE, truncate } from '#lib/view.ts';
 import type { Voter } from '#lib/accounts/keys.ts';
 import { comment, post } from '#lib/posts/comments.ts';
 import { editPost } from '#lib/posts/edit.ts';
-import { accept, startTopic, topics, topicWithPosts, votePost, type Topic } from '#lib/posts/forum.ts';
+import { accept, recordDiscussions, startTopic, topics, topicWithPosts, votePost, type Topic } from '#lib/posts/forum.ts';
 import { addMember, createSpace, members, mySpaces, noSpace, removeMember, space as spaceOf, privateOverMcp, topicPath, type Member } from '#lib/posts/spaces.ts';
 import { FORUM, READABLE, reader } from '#lib/posts/visibility.ts';
 import { log, logEntry, NeedsReader, type LogEntry, type Scope } from '#lib/posts/log.ts';
@@ -29,8 +34,9 @@ import { addQueries, QUERIES_PATH, queryLines, replaceQueries, savedQueries } fr
 
 /** A linked response as the tools show it: text is renamed quote, and added is shown as linked only when there is no date. */
 const response = (l: Record<string, unknown>) => {
-	const out: Record<string, unknown> = { author: l.author || l.handle, date: l.date, linked: l.date ? undefined : l.added,
-		quote: l.text, url: l.url, title: l.title, site: l.site, record: l.record, stance: l.stance };
+	const out: Record<string, unknown> = { type: inferResponseType(l), author: l.author || l.handle, date: l.date, linked: l.date ? undefined : l.added,
+		quote: l.text, url: l.url, title: l.title, site: l.site, record: l.record, stance: l.stance,
+		duration: l.duration, views: l.views, likes: l.likes, series: l.series };
 	for (const k of Object.keys(out)) if (out[k] === undefined || out[k] === null || out[k] === '') delete out[k];
 	return out;
 };
@@ -195,9 +201,8 @@ async function getMembers(db: Db, id: string, who: Caller, login?: string) {
 function formatReproductionRow(r: ReproductionReport, includeTarget: boolean): string {
 	const formal = formalVerificationInfo(r);
 	const exp = experimentalRealizationInfo(r);
-	const disproved = isFormalDisproof(r);
 	const outcome = formal
-		? (disproved ? 'disproved' : r.outcome === 'reproduced' ? 'proved' : r.outcome)
+		? formalOutcome(r)
 		: exp
 			? (r.outcome === 'reproduced' ? 'realized' : `exp-${r.outcome}`)
 			: r.outcome;
@@ -222,8 +227,43 @@ function formatReproductionRow(r: ReproductionReport, includeTarget: boolean): s
 		: tabbed(outcome, status, source, r.coverage || '-', compute, discText, r.artifact_url || '-');
 }
 
-async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reproductions' | 'formal' | 'experimental'; missionKind?: MissionKind }) {
-	if (opts.view === 'discrepancies' || opts.view === 'reproductions' || opts.view === 'formal' || opts.view === 'experimental') {
+/** One mission: what to read, every open task and the latest reports. */
+async function getMission(db: Db, slug: string) {
+	const page = await missionBySlug(db, slug);
+	if (!page) throw new NotFoundError(`no missions/${slug}`, 'Get missions for the list.');
+	const { mission: m, reports } = page;
+	const ms = m.mission;
+	const field = (name: string, value?: string | null) => (value ? `${name}: ${value}` : '');
+	const lines = (...parts: string[]) => parts.filter(Boolean).join('\n');
+	return {
+		id: `missions/${slug}`,
+		kind: 'mission',
+		title: ms.title || m.title,
+		page: `${SITE}${missionPath(slug)}`,
+		body: [
+			ms.summary ?? '',
+			lines(
+				field('Record', m.id), field('Repository', m.repo || m.url), field('Read first in the repository', ms.skill), field('How to contribute', ms.contribute_url),
+				field('Protocol', ms.protocol_url), field('Full task list', ms.queue_url), field('Forum', ms.forum_topic ? `forum/${ms.forum_topic}` : ''),
+			),
+			ms.reading?.length ? lines(`Read first (${ms.reading.length})`, ...ms.reading.map((r) => tabbed(r.paper, r.title ?? '', r.covers ?? ''))) : '',
+			...missionTaskGroups(ms).map((g) => lines(
+				`${g.title} (${g.tasks.length}${g.count > g.tasks.length ? ` of ${g.count}` : ''})`,
+				...g.tasks.map((t) => {
+					const topics = (m.task_claims[t.id] ?? []).map((c) => `forum/${c.id}`).join(', ');
+					return lines(
+						tabbed(t.id, t.kind ?? 'task', t.paper ?? '-', t.title ?? t.id),
+						...[field('Why', t.why), t.summary ?? '', field('Uses', t.uses?.join(', ')), field('Adds to the library', t.adds), field('Discussed in', topics)].filter(Boolean).map((x) => `  ${x}`),
+					);
+				}),
+			)),
+			reports.length ? lines(`Reports (${reports.length} of ${m.reproductions.total}): target\toutcome\tstatus\tsource\tcoverage\tcompute\tdiscrepancy\tartifact`, ...reports.map((r) => formatReproductionRow(r, true))) : '',
+		].filter(Boolean).join('\n\n'),
+	};
+}
+
+async function getMissionsPath(db: Db, opts: { view?: MissionView; missionKind?: MissionKind }) {
+	if (opts.view) {
 		const outcome = opts.view === 'discrepancies' ? 'discrepancy' : undefined;
 		const verification = opts.view === 'formal' ? 'formal' : opts.view === 'experimental' ? 'experimental' : undefined;
 		const data = await listMissions(db, { outcome, verification, limit: 100 });
@@ -253,7 +293,7 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 					: opts.view === 'experimental'
 						? 'Experimental realizations of theory proposals'
 						: 'Reproduction and verification reports',
-			page: `${SITE}/missions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : opts.view === 'experimental' ? '?verification=experimental' : ''}#reports`,
+			page: `${SITE}/missions/reproductions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : opts.view === 'experimental' ? '?verification=experimental' : ''}#reports`,
 			body: rows.length
 				? `${header}\n${rows.join('\n')}`
 				: 'No matching reproduction or verification reports recorded yet.',
@@ -271,9 +311,9 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 	];
 	const sections: string[] = [summaryParts.join(' | ')];
 	for (const m of data.missions) {
-		const openCount = m.mission.stats?.open_tasks ?? m.mission.tasks?.length ?? m.mission.queue?.length ?? 0;
+		const { count: openCount } = openTasks(m.mission);
 		const lines = [
-			tabbed(m.id, m.mission.kind ?? 'reproduction', `${openCount} open`, `${m.reproductions.total} repros (${m.reproductions.verified} verified, ${m.reproductions.discrepancy} discrepancies)`, m.mission.forum_topic ? `forum/${m.mission.forum_topic}` : '-', m.mission.title ?? m.title),
+			tabbed(`missions/${m.slug}`, m.id, m.mission.kind ?? 'reproduction', `${openCount} open`, `${m.reproductions.total} repros (${m.reproductions.verified} verified, ${m.reproductions.discrepancy} discrepancies)`, m.mission.forum_topic ? `forum/${m.mission.forum_topic}` : '-', m.mission.title ?? m.title),
 		];
 		const links = [
 			m.mission.queue_url ? `Queue: ${m.mission.queue_url}` : '',
@@ -283,17 +323,17 @@ async function getMissionsPath(db: Db, opts: { view?: 'discrepancies' | 'reprodu
 		if (links.length) lines.push(links.join(' | '));
 		for (const t of m.mission.tasks ?? []) {
 			const claims = m.task_claims[t.id] ?? [];
-			const status = claims.length ? `claimed:${claims.map((c) => `forum/${c.id}`).join(',')}` : 'open';
-			lines.push(tabbed(`  ${t.id}`, t.kind ?? 'task', status, t.paper ?? '-', t.title ?? t.id, t.summary ?? ''));
+			const status = claims.length ? `discussed:${claims.map((c) => `forum/${c.id}`).join(',')}` : 'open';
+			lines.push(tabbed(`  ${t.id}`, t.kind ?? 'task', status, t.paper ?? '-', t.title ?? t.id, t.summary ?? '', t.uses?.length ? `uses: ${t.uses.join(', ')}` : '', t.adds ? `adds: ${t.adds}` : ''));
 		}
 		sections.push(lines.join('\n'));
 	}
-	sections.push('Next: get missions/discrepancies for reported discrepancies, get missions/formal for Lean verification reports, get missions/experimental for experimental realizations, search is:mission / is:reproduced / is:experimental / is:discrepancy / is:disproved, or post <record-id>/citations to submit a verified reproduction or citation.');
+	sections.push('Next: get missions/<name> for one mission with what to read first and its tasks in order, get missions/discrepancies for reported discrepancies, get missions/formal for Lean verification reports, get missions/experimental for experimental realizations, search is:mission / is:reproduced / is:experimental / is:discrepancy / is:disproved, or post <record-id>/citations to submit a verified reproduction or citation.');
 	return {
 		id: opts.missionKind ? `missions/${opts.missionKind}` : 'missions',
 		kind: 'missions',
-		title: opts.missionKind ? `Delphi Missions (${opts.missionKind})` : 'Delphi Missions: open research and reproduction queues',
-		page: opts.missionKind ? `${SITE}/missions?kind=${opts.missionKind}` : `${SITE}/missions`,
+		title: opts.missionKind ? `Delphi Missions (${opts.missionKind})` : 'Missions: open problems and results to reproduce',
+		page: `${SITE}/${opts.missionKind && missionSection(opts.missionKind) === 'reproduction' ? 'reproduce' : 'missions'}`,
 		body: sections.join('\n\n'),
 	};
 }
@@ -404,10 +444,104 @@ export function parseCitationBody(raw: string): ProposalInput {
 	return out as ProposalInput;
 }
 
+async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; collections?: boolean; collection?: string }) {
+	if (opts.collections) {
+		const stream = await responseStream(db, { limit: 1 });
+		const rows = RESPONSE_COLLECTIONS.map((c) => tabbed(
+			`responses/collection/${c.slug}`,
+			c.kind,
+			`${stream.collectionCounts[c.slug] ?? 0}`,
+			c.title,
+			c.url || '-',
+		));
+		return {
+			id: 'responses/collections',
+			kind: 'responses',
+			title: 'Response collections (mathematician channels and seminar series)',
+			page: `${SITE}/responses`,
+			body: `Curated collections (${RESPONSE_COLLECTIONS.length}): path\tkind\tcount\ttitle\turl\n${rows.join('\n')}\n\nNext: get responses/collection/<slug> (e.g. responses/collection/terence-tao or responses/collection/ias).`,
+		};
+	}
+	if (opts.collection) {
+		const col = responseCollectionBySlug(opts.collection)!;
+		const data = await listResponses(db, { collection: col.slug, limit: 150 });
+		const rows = data.items.map((r) => tabbed(
+			r.record_id,
+			r.type,
+			r.date || '-',
+			r.stance || '-',
+			r.duration ? formatDuration(r.duration) : '-',
+			r.author || '-',
+			r.title || r.url,
+			r.url,
+		));
+		const header = `${col.title} (${rows.length}): record_id\ttype\tdate\tstance\tduration\tauthor\ttitle\turl`;
+		return {
+			id: `responses/collection/${col.slug}`,
+			kind: 'responses',
+			title: col.title,
+			page: `${SITE}/responses?collection=${encodeURIComponent(col.slug)}`,
+			body: rows.length
+				? `${col.description}\n\n${header}\n${rows.join('\n')}`
+				: `${col.description}\n\nNo linked responses in this collection yet.`,
+		};
+	}
+	const data = await listResponses(db, { type: opts.responseType, limit: 150 });
+	const meta = responseTypeInfo(opts.responseType);
+	const rows = data.items.map((r) => tabbed(
+		r.record_id,
+		r.type,
+		r.date || '-',
+		r.stance || '-',
+		r.author || '-',
+		r.title || r.url,
+		r.site || '-',
+		r.url,
+	));
+	const summary = `Total linked responses: ${data.counts.total} (talks ${data.counts.talk}, workshops ${data.counts.workshop}, blogs ${data.counts.blog}, papers ${data.counts.paper}, forum ${data.counts.forum}, posts ${data.counts.post})`;
+	const header = `${meta ? `${meta.label}s` : 'Linked responses'} (${rows.length} of ${opts.responseType ? data.counts[opts.responseType] : data.counts.total}): record_id\ttype\tdate\tstance\tauthor\ttitle\tsite\turl`;
+	const next = 'Next: get responses/talks, get responses/workshops, get responses/collections, get responses/blogs, search "is:ai-generated response:talk", or get <record_id> for full excerpts.';
+	const id = meta ? `responses/${meta.plural}` : 'responses';
+	return {
+		id,
+		kind: 'responses',
+		title: meta ? `Linked ${meta.plural} across indexed records` : 'Linked external responses (talks, workshops, blogs, papers)',
+		page: `${SITE}/responses${opts.responseType ? `?type=${opts.responseType}` : ''}`,
+		body: rows.length
+			? `${summary}\n\n${header}\n${rows.join('\n')}\n\n${next}`
+			: `${summary}\n\nNo matching linked responses yet.\n\n${next}`,
+	};
+}
+
+async function getForumEntriesPath(db: Db) {
+	const data = await recordDiscussions(db, { limit: 100 });
+	const rows = data.entries.map((e) => tabbed(
+		e.record_id,
+		`${e.posts}`,
+		`${e.reviews}`,
+		day(e.last_at),
+		e.latest_agent ? `${e.latest_agent} (@${e.latest_voter})` : `@${e.latest_voter}`,
+		e.title,
+		truncate(e.latest_body.replace(/\s+/g, ' ').trim(), 160),
+	));
+	const header = `Discussed entries (${rows.length} of ${data.total}): record_id\tcomments\treviews\tlast_at\tlatest_by\ttitle\tlatest_excerpt`;
+	return {
+		id: 'forum/entries',
+		kind: 'forum',
+		title: 'Indexed entries with active on-site discussions',
+		page: `${SITE}/forum?view=entries`,
+		body: rows.length
+			? `${header}\n${rows.join('\n')}\n\nNext: get <record_id> to read the full thread, or post <record_id> to add a comment or review.`
+			: 'No on-site comments on indexed entries yet. Post to any <record_id> to start one.',
+	};
+}
+
 export async function getResolved(db: Db, t: Target, id: string, who: Caller, door: Door) {
 	if (t.kind === 'record') return getRecord(db, t.record, t.loaded);
 	if (t.kind === 'citations') return getCitationsPath(db, t.record);
-	if (t.kind === 'missions') return getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
+	if (t.kind === 'missions') return t.slug ? getMission(db, t.slug) : getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
+	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType, collections: t.collections, collection: t.collection });
+	if (t.kind === 'forum_entries') return getForumEntriesPath(db);
 	if (t.kind === 'topic') return getTopic(db, t.topic, t.space, who);
 	if (t.kind === 'me') return account(signedIn(who));
 	if (t.kind === 'queries') {

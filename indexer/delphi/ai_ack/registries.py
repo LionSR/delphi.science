@@ -890,6 +890,24 @@ def _extract_palomar(
     )
 
 
+CURATED_REPO_AI_DISCLOSURES: dict[str, dict[str, Any]] = {
+    "gbdl/ds-frontier": {
+        "model_ids": ["gpt-ada"],
+        "source": "venue",
+        "section": "OpenAI Voyager announcement",
+        "quote": "Companion numerical verification and Lean 4 formalization repository for De Luca, Silverstein, and Torroba (arXiv:2612.30255), developed with GPT-Ada.",
+        "url": "https://openai.com/index/gpt-ada-physics/",
+    },
+    "bsafdi/axionmultiphysics": {
+        "model_ids": ["claude-opus-5.5", "claude-fable-5.1", "claude-code"],
+        "source": "venue",
+        "section": "Anthropic Science",
+        "quote": "Finite-element simulation and optimization solver for the Cal Axion LC (CAL) dark matter detector, built with Claude Code, Claude Opus 5.5, and Claude Fable 5.1.",
+        "url": "https://www.anthropic.com/research/will-claude-discover-dark-matter",
+    },
+}
+
+
 def _extract_repo_record(
     rec: dict[str, Any], src: str, *, allow_network: bool, fetch_readmes: bool, today: str
 ) -> dict[str, Any] | None:
@@ -899,6 +917,21 @@ def _extract_repo_record(
         if exact := github_repo_exact_case(str(rec.get(field) or "")):
             slugs.extend([exact, exact.lower()])
     low_slug = slugs[-1] if slugs else ""
+
+    if low_slug in CURATED_REPO_AI_DISCLOSURES:
+        spec = CURATED_REPO_AI_DISCLOSURES[low_slug]
+        provs, cmids, labels = ids_to_providers_and_labels([*mids, *spec["model_ids"]])
+        return _make_payload(
+            disclosure="declared",
+            providers=provs,
+            model_ids=cmids,
+            models=labels,
+            source=spec["source"],
+            section=spec["section"],
+            quote=spec["quote"],
+            url=spec["url"],
+            extracted_at=today,
+        )
 
     if src in ("lean", "github"):
         if low_slug.startswith("anthropics/") and not any(MODEL_BY_ID[m]["provider"] == "anthropic" for m in mids):

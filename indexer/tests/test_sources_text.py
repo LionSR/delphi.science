@@ -164,6 +164,36 @@ class SourcesTextTests(unittest.TestCase):
         finally:
             S.DEADLINE = prev
 
+    def test_html_sup_sub_and_nested_markdown_normalization(self) -> None:
+        self.assertEqual(
+            normalize_title("The sum of two public permutations is a random function, to almost 2<sup>n</sup> queries"),
+            "The sum of two public permutations is a random function, to almost $2^{n}$ queries",
+        )
+        self.assertEqual(
+            normalize_title("Monotone circuits for perfect matching need size 2<sup>Ω(n)</sup>"),
+            "Monotone circuits for perfect matching need size $2^{\\Omega(n)}$",
+        )
+        self.assertEqual(
+            normalize_title("Factoring polynomials over finite fields deterministically in time *n*<sup>O(log log *n*)</sup>, under GRH"),
+            "Factoring polynomials over finite fields deterministically in time $n^{O(\\log \\log n)}$, under GRH",
+        )
+        self.assertEqual(
+            normalize_title("Polyhedra have diameter *n*<sup>O(√log *d*)</sup>"),
+            "Polyhedra have diameter $n^{O(\\sqrt{\\log d})}$",
+        )
+        self.assertEqual(
+            normalize_title("Random 3-CNFs are hard for resolution over parities, up to nearly *n*² clauses"),
+            "Random 3-CNFs are hard for resolution over parities, up to nearly n² clauses",
+        )
+        self.assertEqual(
+            normalize_title("Our 1<sup>st</sup> and 2<sup>nd</sup> theorems on *s*<sub>i</sub> and 2^(*n*<sup>0.8</sup>)"),
+            "Our 1st and 2nd theorems on $s_{i}$ and $2^{n^{0.8}}$",
+        )
+        self.assertEqual(
+            normalize_summary("> **Theorem.** We push the bound from 3*n* to **5.23*n*** and **3*n*/2 − O(log *n*)**."),
+            "Theorem. We push the bound from 3n to 5.23n and 3n/2 − O(log n).",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

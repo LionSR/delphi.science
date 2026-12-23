@@ -1,4 +1,12 @@
 {
+  "seeds": [
+    "https://arxiv.org/abs/2611.23374",
+    "https://github.com/bsafdi/axionMultiPhysics",
+    "https://github.com/gbdl/ds-frontier",
+    "https://github.com/anthropics/FlashProve",
+    "https://www.anthropic.com/research/progress-on-flashprove",
+    "https://www.anthropic.com/research/ai-changing-ai-research"
+  ],
   "jobs": [
     { "name": "palomar", "source": "palomar", "limit": 2000 },
     { "name": "anthropic-lean", "source": "lean", "query": "anthropics/formal-math anthropics/fermats-last-theorem", "limit": 20 },

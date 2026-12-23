@@ -165,6 +165,40 @@ def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | Non
     prev_deadline = S.DEADLINE
     S.DEADLINE = deadline if max_minutes else None
     try:
+        # Curated seed URLs (zero HTTP cost once already in `known`).
+        seeds = config.get("seeds") or []
+        if seeds and not only and query is None:
+            seed_new: list[tuple[str, dict[str, Any]]] = []
+            for url in seeds:
+                if time.monotonic() > deadline:
+                    _warn("seeds: stopped: out of time")
+                    break
+                try:
+                    src, key = S.detect(url)
+                except ValueError as e:
+                    _warn(f"seeds: skipped {url}: {e}")
+                    continue
+                if f"{src.name}/{key}" in known:
+                    continue
+                try:
+                    entry = src.fetch_url(url) if src.name == "web" else src.fetch(key)
+                except S.HarvestDeadline:
+                    _warn("seeds: stopped: out of time")
+                    break
+                except (S.SourceError, S.NotFound) as e:
+                    _warn(f"seeds: skipped {url}: {e}")
+                    continue
+                if listed_as(entry, known, repos):
+                    continue
+                known.add(rid(entry))
+                entry.update(added=S.today(), added_by="harvest:seeds", refreshed=S.today())
+                seed_new.append((rid(entry), _drop_empty(entry)))
+                if dry_run:
+                    print(f"  + {rid(entry)}  {entry['title'][:80]}")
+            if seed_new:
+                n_seed = len(seed_new) if dry_run else store.add_all(seed_new)
+                print(f"seeds: {n_seed} new")
+                total += n_seed
         for job in jobs:
             name, src = job["name"], S.BY_NAME[job["source"]]
             if (late := time.monotonic() > deadline) or ("window" in job and job["source"] in unanswered):

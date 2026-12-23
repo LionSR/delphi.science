@@ -1,7 +1,8 @@
 // The pictures shown with a shared link (next/og, which draws a flexbox subset of CSS). docs/design-system.md describes them.
-// Two shapes: a page of the site is a temple on navy with the page's mark inside; a work, person or topic is a sheet of paper on navy.
+// Two shapes: a page of the site is the temple on navy with the page's icon inside; a work, person or topic is a sheet of paper on navy.
 import type { ReactNode } from 'react';
 import { type IconName, iconPath } from '#app/glyph.tsx';
+import { MARK, SCENE, TEMPLE } from '#lib/mark.ts';
 import { NAME } from '#lib/view.ts';
 
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -27,30 +28,26 @@ const SERIF = 'STIX, STIX Extended, STIX Greek, DejaVu Sans';
 const SANS = 'Inter, Inter Extended, Inter Greek, DejaVu Sans';
 const MARGIN = 56;
 
-/** The site's mark (app/logo.tsx). */
-export function OgMark({ size = 56, color = OG_COLORS.ink as string, stroke = 7 }: { size?: number; color?: string; stroke?: number }) {
-	return (
-		<svg width={size} height={size} viewBox="0 0 120 120" fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round">
-			<path d="M10 44L60 14l50 30zM18 54h84M60 74v-6M92 74v-6M14 110h92" />
-			<circle cx="28" cy="84" r="10" />
-			<rect x="50" y="74" width="20" height="20" rx="3.5" />
-			<rect x="82" y="74" width="20" height="20" rx="3.5" />
-			{[24.4, 31.6, 56.4, 63.6, 88.4, 95.6].map((x) => <circle key={x} cx={x} cy="84" r="2.2" fill={color} stroke="none" />)}
-		</svg>
-	);
-}
+/** The site's mark (lib/mark.ts). */
+export const OgMark = ({ size = 56, color = OG_COLORS.ink }: { size?: number; color?: string }) => (
+	<svg width={size} height={size} viewBox="0 0 32 32"><path d={MARK} fill={color} /></svg>
+);
 
-/** The temple of the mark with its columns, and `icon` standing between them. */
-function Temple({ icon, size }: { icon: IconName; size: number }) {
-	const columns = [22, 32, 88, 98];
-	return (
-		<svg width={size} height={size} viewBox="0 0 120 120" fill="none" stroke={OG_COLORS.line} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-			<path d="M8 38L60 8l52 30zM14 44h92M10 104h100M4 111h112" />
-			<path d={columns.map((x) => `M${x - 3} 44v60M${x + 3} 44v60`).join('')} />
-			<g transform="translate(40 55) scale(2.5)" stroke={OG_COLORS.onGround} strokeWidth="1.1"><path d={iconPath(icon)} /></g>
-		</svg>
-	);
-}
+/** The mark with `icon` in place of its middle column. */
+const Temple = ({ icon, size }: { icon: IconName; size: number }) => (
+	<svg width={size} height={size} viewBox="0 0 32 32">
+		<path d={TEMPLE} fill={OG_COLORS.line} />
+		<g transform="translate(10.4 14) scale(0.7)" fill="none" stroke={OG_COLORS.onGround} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><path d={iconPath(icon)} /></g>
+	</svg>
+);
+
+/** The home-page picture: a person and an agent talking about a paper. */
+const Scene = ({ width }: { width: number }) => (
+	<svg width={width} height={width / 2} viewBox="0 0 72 36">
+		<path d={SCENE.temple} fill={OG_COLORS.line} />
+		<path d={SCENE.inside} fill={OG_COLORS.onGround} />
+	</svg>
+);
 
 /** Navy ground with the site's name at the top left and `kicker` at the top right. */
 function Ground({ kicker, children }: { kicker?: string; children: ReactNode }) {
@@ -68,7 +65,7 @@ function Ground({ kicker, children }: { kicker?: string; children: ReactNode }) 
 	);
 }
 
-/** A page of the site. The home page shows the mark itself, people and agents under the roof. */
+/** A page of the site. The home page has its own picture. */
 export function OgPage({ title, line, icon, kicker }: { title: string; line: string; icon?: IconName; kicker?: string }) {
 	const size = title.length > 44 ? 58 : title.length > 24 ? 68 : title.length > 14 ? 80 : 100;
 	return (
@@ -78,7 +75,7 @@ export function OgPage({ title, line, icon, kicker }: { title: string; line: str
 					<div style={{ fontFamily: SERIF, fontSize: size, fontWeight: 600, lineHeight: 1.1, textWrap: 'balance' }}>{title}</div>
 					<div style={{ fontSize: 31, lineHeight: 1.4, color: OG_COLORS.onGroundMuted }}>{line}</div>
 				</div>
-				{icon ? <Temple icon={icon} size={400} /> : <OgMark size={400} color={OG_COLORS.line} stroke={2.4} />}
+				{icon ? <Temple icon={icon} size={400} /> : <Scene width={460} />}
 			</div>
 		</Ground>
 	);

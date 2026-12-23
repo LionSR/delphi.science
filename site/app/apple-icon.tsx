@@ -14,10 +14,10 @@ export default function AppleIcon() {
 					display: 'flex',
 					alignItems: 'center',
 					justifyContent: 'center',
-					background: OG_COLORS.paper,
+					background: OG_COLORS.ground,
 				}}
 			>
-				<OgMark size={132} />
+				<OgMark size={124} color={OG_COLORS.onGround} />
 			</div>
 		),
 		{ ...size },

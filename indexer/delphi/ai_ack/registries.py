@@ -712,8 +712,13 @@ def _extract_anthropic_science(
             r"<main\b[^>]*>(.*?)</main>", body, flags=re.S | re.I
         )
         text_probe += S.clean(focused.group(1) if focused else body)[:60000]
-    _, all_mids, _ = match_free_text_models(text_probe)
-    anthropic_mids = [mid for mid in all_mids if MODEL_BY_ID[mid]["provider"] == "anthropic"] or ["claude"]
+    # Scan per sentence so an unrelated phrase like "without AI" elsewhere in a long essay
+    # does not trigger NEGATION_SENTENCE_RE across the whole article.
+    found_mids: list[str] = []
+    for sent in re.split(r"(?<=[.!?])\s+", text_probe):
+        _, mids, _ = match_free_text_models(sent, force_ai_ctx=True)
+        found_mids.extend(mid for mid in mids if MODEL_BY_ID[mid]["provider"] == "anthropic")
+    anthropic_mids = found_mids or ["claude"]
     provs, mids, labels = ids_to_providers_and_labels(anthropic_mids)
     return _make_payload(
         disclosure="declared",

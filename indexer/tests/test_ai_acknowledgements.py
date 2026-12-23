@@ -120,6 +120,28 @@ class TestDeclaredModelNormalization(unittest.TestCase):
         self.assertEqual(mids, ["claude-opus-5.6", "claude-sonnet-5.6"])
         self.assertEqual(mods, ["Claude Opus 5.6", "Claude Sonnet 5.6"])
 
+    def test_anthropic_science_extracts_models_per_sentence_despite_negation_elsewhere(self) -> None:
+        from unittest.mock import patch
+        import delphi.ai_ack.registries as reg
+
+        html_doc = (
+            "<html><body><article>"
+            "<p>I opened up Claude Code on our supercomputer and asked Claude Opus 5.5 to build the solver.</p>"
+            "<p>This would have taken years without AI.</p>"
+            "<p>Later I prompted Claude Fable 5.1 on the geometry duality.</p>"
+            "</article></body></html>"
+        ).encode("utf-8")
+        with patch.object(reg.CC, "cached_bytes", return_value=html_doc):
+            out = reg._extract_anthropic_science(
+                {"title": "Will Claude discover dark matter?", "summary": "Guest post.", "url": "https://www.anthropic.com/research/test-dark-matter"},
+                "test-dark-matter",
+                allow_network=True,
+                today="2026-12-23",
+            )
+        self.assertEqual(out["ai_providers"], ["anthropic"])
+        self.assertEqual(out["ai_model_ids"], ["claude-fable-5.1", "claude-opus-5.5", "claude-code"])
+        self.assertEqual(out["ai_models"], ["Claude Fable 5.1", "Claude Opus 5.5", "Claude Code"])
+
 
 class TestFreeTextExtraction(unittest.TestCase):
     def test_texra_is_a_harness_even_when_a_model_is_also_named(self) -> None:

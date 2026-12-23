@@ -147,35 +147,71 @@ function compactCompute(compute: string, runtime: string): string {
 	return parts.join(' · ');
 }
 
+function confirmedByLabel(confirmedBy?: string): string {
+	if (confirmedBy === 'author') return 'confirmed by source author';
+	if (confirmedBy === 'erratum') return 'confirmed in published erratum';
+	if (confirmedBy === 'auditor') return 'confirmed by independent audit';
+	if (confirmedBy === 'formalizer') return 'checked by formalizer';
+	if (confirmedBy === 'none') return 'unaudited AI note';
+	return '';
+}
+
 function FindingsList({ rep, max = 3 }: { rep: ReproductionReport; max?: number }) {
 	const entries = discrepancyEntries(rep);
 	if (!entries.length) return null;
+	const formal = formalVerificationInfo(rep);
+	const moreUrl = formal?.auditUrl || formal?.notesUrl || rep.artifact_url;
 	const shown = entries.slice(0, max);
 	const extra = entries.length - shown.length;
 	return (
 		<ul className="repro-findings">
-			{shown.map((entry, idx) => (
-				<li key={entry.id ?? `${entry.title}:${idx}`}>
-					{entry.severity ? (
-						<span className={`score-pill sev-${entry.severity}`} title={`S${entry.severity}: ${SEVERITY_MEANING[entry.severity] ?? ''}`}>
-							S{entry.severity}
-						</span>
-					) : null}
-					{entry.confidence ? (
-						<span className="score-pill conf" title={`C${entry.confidence}: ${CONFIDENCE_MEANING[entry.confidence] ?? ''}`}>
-							C{entry.confidence}
-						</span>
-					) : null}
-					{entry.url ? (
-						<a className="external" href={entry.url} rel="external">{tex(entry.title)}</a>
-					) : (
-						<span>{tex(entry.title)}</span>
-					)}
-				</li>
-			))}
-			{extra > 0 && rep.artifact_url ? (
+			{shown.map((entry, idx) => {
+				const confNote = confirmedByLabel(entry.confirmedBy);
+				const confTitle = [
+					entry.confidence ? `C${entry.confidence}: ${CONFIDENCE_MEANING[entry.confidence] ?? ''}` : '',
+					confNote,
+				].filter(Boolean).join(' · ');
+				const tagText = entry.confirmedBy === 'author'
+					? (entry.status === 'open' ? 'author-confirmed · open' : 'author-confirmed')
+					: entry.confirmedBy === 'none'
+						? 'AI unaudited'
+						: entry.status === 'open'
+							? 'open'
+							: '';
+				return (
+					<li key={entry.id ?? `${entry.title}:${idx}`}>
+						{entry.severity ? (
+							<span className={`score-pill sev-${entry.severity}`} title={`S${entry.severity}: ${SEVERITY_MEANING[entry.severity] ?? ''}`}>
+								S{entry.severity}
+							</span>
+						) : null}
+						{entry.confidence ? (
+							<span className="score-pill conf" title={confTitle}>
+								C{entry.confidence}
+							</span>
+						) : null}
+						{entry.url ? (
+							<a className="external" href={entry.url} rel="external">{tex(entry.title)}</a>
+						) : (
+							<span>{tex(entry.title)}</span>
+						)}
+						{entry.sourceUrl ? (
+							<a
+								className="repro-verification external"
+								href={entry.sourceUrl}
+								rel="external"
+								title={`Jump to cited passage${entry.sourceVersion ? ` (${entry.sourceVersion})` : ''}`}
+							>
+								{entry.location && entry.location.length <= 24 ? entry.location : 'arXiv passage'}
+							</a>
+						) : null}
+						{tagText ? <span className="repro-verification">{tagText}</span> : null}
+					</li>
+				);
+			})}
+			{extra > 0 && moreUrl ? (
 				<li className="repro-findings-more">
-					<a className="external" href={rep.artifact_url} rel="external">+{extra} more in report</a>
+					<a className="external" href={moreUrl} rel="external">+{extra} more in report</a>
 				</li>
 			) : null}
 		</ul>
@@ -255,12 +291,26 @@ export function ReproductionList({
 							</span>
 						</div>
 						{!compact && rep.coverage && rep.coverage !== scope ? <p className="repro-coverage">{tex(rep.coverage)}</p> : null}
-						{(src || rep.artifact_url || compute) && (
+						{(src || rep.artifact_url || formal?.notesUrl || compute) && (
 							<p className="meta">
 								{src}
 								{rep.artifact_url ? (
 									<a className="external" href={rep.artifact_url} rel="external">
 										{formal ? (formal.artifactLabel || formalArtifactLabel(rep, formal)) : artifactLinkText}
+									</a>
+								) : null}
+								{formal?.notesUrl ? (
+									<a
+										className="external"
+										href={formal.notesUrl}
+										rel="external"
+										title={formal.reviewStatus === 'agent-reviewed'
+											? 'Autonomous AI formalization notes (not human-audited; not a claim of errors in the source paper)'
+											: 'Formalization notes'}
+									>
+										{formal.reviewStatus === 'agent-reviewed'
+											? `Formalization notes (AI unaudited${formal.sourceVersion ? ` · ${formal.sourceVersion}` : ''})`
+											: `Formalization notes${formal.sourceVersion ? ` (${formal.sourceVersion})` : ''}`}
 									</a>
 								) : null}
 								{compute ? <span>{compute}</span> : null}

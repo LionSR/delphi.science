@@ -17,13 +17,22 @@ from typing import Any
 
 import delphi.core as CC
 import delphi.db.citations as citation_db
+from delphi.formal.discrepancies import (
+    CURATED_DISCREPANCIES_MANIFEST,
+    attach_discrepancies_to_report,
+    load_discrepancy_manifest,
+)
 
 CURATED_SYNC_TAG = "curated-formalization"
 CURATED_MANIFEST = CC.HERE / "curated_formalizations.json"
 SUPERSEDED_SYNCS = ("lean-links", "formalizes-backfill")
 
 
-def expand_curated_manifest(raw: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]:
+def expand_curated_manifest(
+    raw: dict[str, Any] | list[dict[str, Any]],
+    *,
+    discrepancies_by_key: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
     """Normalizes the compact `{repos, links}` manifest (or a flat list) into reproduction reports."""
     if isinstance(raw, list):
         return [dict(item) for item in raw]
@@ -84,7 +93,7 @@ def expand_curated_manifest(raw: dict[str, Any] | list[dict[str, Any]]) -> list[
         if goals:
             metrics["goal_titles"] = goals
 
-        out.append({
+        report = {
             "target_id": target_id,
             "source_record_id": srid,
             "library_id": lib_id,
@@ -93,15 +102,30 @@ def expand_curated_manifest(raw: dict[str, Any] | list[dict[str, Any]]) -> list[
             "outcome": outcome,
             "verified": verified,
             "metrics": metrics,
-        })
+        }
+        if discrepancies_by_key:
+            findings = discrepancies_by_key.get((repo_key, target_id)) or discrepancies_by_key.get((gh_repo, target_id))
+            if findings:
+                report = attach_discrepancies_to_report(report, findings)
+        out.append(report)
     return out
 
 
-def load_curated_reports(manifest_path: Path | None = None) -> list[dict[str, Any]]:
-    """Reads and expands `curated_formalizations.json` into normalized reproduction reports."""
+def load_curated_reports(
+    manifest_path: Path | None = None,
+    *,
+    discrepancies_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Reads and expands `curated_formalizations.json` (plus calibrated discrepancies) into reproduction reports."""
     path = manifest_path or CURATED_MANIFEST
     raw = json.loads(path.read_text(encoding="utf-8"))
-    return expand_curated_manifest(raw)
+    disc_path = discrepancies_path if discrepancies_path is not None else (
+        CURATED_DISCREPANCIES_MANIFEST if manifest_path is None and CURATED_DISCREPANCIES_MANIFEST.exists() else None
+    )
+    disc_by_key: dict[tuple[str, str], list[dict[str, Any]]] | None = None
+    if disc_path is not None and disc_path.exists():
+        _, disc_by_key = load_discrepancy_manifest(disc_path)
+    return expand_curated_manifest(raw, discrepancies_by_key=disc_by_key)
 
 
 def sync_curated(

@@ -200,6 +200,7 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
     status = doc.get("status") if isinstance(doc.get("status"), dict) else {}
     review = doc.get("review") if isinstance(doc.get("review"), dict) else {}
     automation = doc.get("automation") if isinstance(doc.get("automation"), dict) else {}
+    fidelity = doc.get("fidelity") if isinstance(doc.get("fidelity"), dict) else {}
 
     role = S.clean(str(repo.get("role") or "")).lower()
     review_status, audit_url = _parse_review_meta(review, status, proj)
@@ -207,7 +208,24 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
     models = _parse_automation_models(automation)
     automation_method = S.clean(str(automation.get("method") or "")).lower()
     automation_notes = S.clean(str(automation.get("notes") or ""))
+    divergences = S.clean(str(fidelity.get("divergences") or ""))
     per_target = _parse_per_target_meta(doc.get("sources"), role)
+
+    source_version = ""
+    author_endorsement = ""
+    for src in doc.get("sources") or []:
+        if not isinstance(src, dict):
+            continue
+        if not source_version:
+            sv = S.clean(str(src.get("arxiv_version") or src.get("version") or ""))
+            if sv:
+                source_version = sv
+        if not author_endorsement:
+            ae = S.clean(str(src.get("author_endorsement") or ""))
+            if ae:
+                author_endorsement = ae
+        if source_version and author_endorsement:
+            break
 
     # Strictly verified only when: not statement-only, 0 sorries (repo-level or every main_result),
     # standard axioms only (across both repo-level and main_results), AND backed by comparator or
@@ -234,6 +252,9 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
         "automation_notes": automation_notes,
         "models": models,
         "audit_url": audit_url,
+        "divergences": divergences,
+        "source_version": source_version,
+        "author_endorsement": author_endorsement,
         "per_target": per_target,
         "verified_by_yaml": verified_by_yaml,
     }

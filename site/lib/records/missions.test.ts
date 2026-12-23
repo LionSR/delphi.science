@@ -701,4 +701,58 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.match(String(expSeo.title), /Experimentally realized/i);
 		assert.equal(expSeo.alternates?.canonical, '/?q=is%3Aexperimental');
 	});
+
+	test('formal discrepancy protocol: formalization-target filtering, S/C badge gating, and AI notes metadata', () => {
+		const entries = discrepancyEntries({
+			discrepancy: '',
+			artifact_url: 'https://github.com/LionSR/MIPStarRE/blob/main/MIPStarRE/LDT/Test/MainTheorem/MainFormal.lean',
+			metrics: {
+				kind: 'formal',
+				discrepancies: [
+					{ id: 'internal-1', target: 'formalization', severity: 5, confidence: 5, title: 'Internal design note' },
+					{ id: 'issue-422', target: 'source', severity: 2, confidence: 5, confirmed_by: 'author', status: 'resolved', title: 'Missing 0 < k boundary' },
+					{ id: 'issue-906', target: 'source', severity: 3, confidence: 5, confirmed_by: 'author', status: 'resolved', location: 'Thm 6.1', source_url: 'https://arxiv.org/html/2009.12982v1#S6.Thmtheorem1', title: 'Requires k >= 400md', url: 'https://sirui-lu.com/MIPStarRE/paper-gaps/issue-906-main-formal-k-bound.pdf' },
+				],
+			},
+		});
+		assert.deepEqual(entries.map((e) => [e.id, e.severity, e.confidence, e.confirmedBy, e.sourceUrl]), [
+			['issue-906', 3, 5, 'author', 'https://arxiv.org/html/2009.12982v1#S6.Thmtheorem1'],
+			['issue-422', 2, 5, 'author', undefined],
+		]);
+
+		// Formal Papers notes_url + source_version metadata parses cleanly.
+		const fpInfo = formalVerificationInfo({
+			artifact_url: 'https://github.com/google-deepmind/formal-papers-2026/tree/main/arxiv/2601.00032',
+			metrics: {
+				kind: 'formal',
+				platform: 'github',
+				platform_label: 'google-deepmind/formal-papers',
+				review_status: 'agent-reviewed',
+				source_version: 'v1',
+				notes_url: 'https://github.com/google-deepmind/formal-papers-2026/blob/main/arxiv/2601.00032/README.md#formalization-notes',
+				audit_url: 'https://sirui-lu.com/MIPStarRE/paper-gaps/',
+			},
+		});
+		assert.equal(fpInfo?.reviewStatus, 'agent-reviewed');
+		assert.equal(fpInfo?.sourceVersion, 'v1');
+		assert.match(String(fpInfo?.notesUrl), /README\.md#formalization-notes$/);
+		assert.equal(fpInfo?.auditUrl, 'https://sirui-lu.com/MIPStarRE/paper-gaps/');
+
+		// Formal discrepancy badges gate warn vs muted on S4+/C3+, matching gaussianx numerical badges.
+		const minorFormalDisc = reproBadges({
+			total: 1, reproduced: 0, partial: 0, discrepancy: 1, failed: 0, verified: 1,
+			outcomeScores: { discrepancy: { severity: 3, confidence: 5 } },
+			libraries: [{ id: 'github/LionSR__MIPStarRE', label: 'MIPStarRE', outcomes: ['discrepancy'], kind: 'formal' }],
+		});
+		assert.equal(minorFormalDisc[0]?.cls, 'pill muted');
+		assert.equal(minorFormalDisc[0]?.text, 'formal discrepancy · S3/C5 · via MIPStarRE');
+
+		const majorFormalDisc = reproBadges({
+			total: 1, reproduced: 0, partial: 0, discrepancy: 1, failed: 0, verified: 1,
+			outcomeScores: { discrepancy: { severity: 4, confidence: 4 } },
+			libraries: [{ id: 'github/LionSR__TNLean', label: 'TNLean', outcomes: ['discrepancy'], kind: 'formal' }],
+		});
+		assert.equal(majorFormalDisc[0]?.cls, 'pill warn');
+		assert.equal(majorFormalDisc[0]?.text, 'formal discrepancy · S4/C4 · via TNLean');
+	});
 });

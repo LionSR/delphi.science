@@ -268,6 +268,22 @@
       "goal_titles": ["threePauliTensor_qIndex_lt_iIndex"]
     },
     {
+      "repo": "LionSR/TNLean",
+      "target_id": "arxiv/1606.00608",
+      "file": "TNLean/MPS/CanonicalForm/BNTExistence.lean",
+      "artifact_label": "CanonicalForm/BNTExistence.lean",
+      "coverage": "Matrix product density operator canonical form, block-normal tensors, and renormalization fixed points (0 sorries, 0 custom axioms)",
+      "goal_titles": ["BNTExistence (CPSV16 canonical form & MPDO fixed points)"]
+    },
+    {
+      "repo": "LionSR/QICLean",
+      "target_id": "web/wolf-quantum-channels-2012",
+      "file": "QICLean.lean",
+      "artifact_label": "QICLean.lean",
+      "coverage": "Formalization of Wolf's Quantum Channels & Operations: Guided Tour across channels, Kraus/Choi, entropy, quantum Perron–Frobenius, and spectral theory (0 sorries, 0 custom axioms)",
+      "goal_titles": ["QICLean (Wolf 2012 Quantum Channels & Operations)"]
+    },
+    {
       "repo": "LionSR/QICLean",
       "target_id": "hexagon/2612.03328",
       "file": "QICLean/ManyBody/Entropy/GibbsMarkov/GlobalMarkov.lean",

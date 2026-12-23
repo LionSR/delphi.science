@@ -226,6 +226,10 @@ jobs:
       - name: Crawl non-arXiv AI declarations
         if: ${{ !cancelled() }}
         run: python3 indexer/ai_acknowledgements.py crawl-non-arxiv --days 14 --skip-checked --fetch-readmes --workers 6
+      - name: Sync linked-repository AI collaboration evidence
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: python3 indexer/ai_collaborations.py --all-linked --max-repos 5 --max-prs 100 --max-commits 100 --refresh
       - name: Crawl recent arXiv AI declarations
         if: ${{ !cancelled() }}
         run: python3 indexer/ai_acknowledgements.py crawl-arxiv --days 14 --workers 6 --skip-existing

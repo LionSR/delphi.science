@@ -190,7 +190,7 @@ def extract_openai_math(rec: dict[str, Any]) -> list[dict[str, Any]]:
         return out
 
     texs = [p for p in paths if p.endswith(".tex")]
-    texs.sort(key=lambda x: (0 if "ref" in x.lower() else 1 if x.endswith(("paper.tex", "main.tex")) else 2, len(x)))
+    texs.sort(key=lambda x: (0 if re.search(r"ref|bib", x.rsplit("/", 1)[-1], re.I) else 1 if x.endswith(("paper.tex", "main.tex")) else 2, len(x)))
     for tp in texs[:4]:
         text = CC.cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(tp)}", "openai-math")
         if not text:

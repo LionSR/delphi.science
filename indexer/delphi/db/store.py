@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import time
 from typing import Any, Iterable, NamedTuple
 
 import psycopg
@@ -124,10 +125,17 @@ def add_all(entries: list[tuple[str, dict[str, Any]]]) -> int:
     for start in range(0, len(entries), INSERT_BATCH):
         batch = entries[start:start + INSERT_BATCH]
         data = [checked(i, e) for i, e in batch]
-        with conn().cursor() as cur:
-            cur.execute("INSERT INTO open_index.entries (id, entry) SELECT * FROM unnest(%s::text[], %s::jsonb[]) ON CONFLICT (id) DO NOTHING",
-                        [[i for i, _ in batch], data])
-            added += cur.rowcount
+        for attempt in (1, 2):
+            try:
+                with conn().cursor() as cur:
+                    cur.execute("INSERT INTO open_index.entries (id, entry) SELECT * FROM unnest(%s::text[], %s::jsonb[]) ON CONFLICT (id) DO NOTHING",
+                                [[i for i, _ in batch], data])
+                    added += cur.rowcount
+                break
+            except psycopg.OperationalError:  # the pooler can close a connection left idle while a source is read
+                if attempt == 2:
+                    raise
+                reset()
     return added
 
 
@@ -236,13 +244,26 @@ def patch_record_json(cur: Any, record_id: str, patch: dict[str, Any]) -> bool:
     return updated
 
 
+def _execute(cur: Any, sql: str, params: list[Any]) -> None:
+    """Runs one statement again if it deadlocks with another job's: Postgres undid it, and the other one went on."""
+    for attempt in range(3):
+        try:
+            cur.execute(sql, params)
+            return
+        except psycopg.errors.DeadlockDetected:
+            if attempt == 2 or cur.connection.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                raise  # inside a transaction only the caller can start over
+            time.sleep(1 + attempt)
+
+
 def add_record_formalizations(
     cur: Any,
     pairs: Iterable[tuple[str, str, bool]],
     *,
     batch_size: int = 500,
 ) -> int:
-    """Batch-updates formalized/verified/formalizations[] monotonically across records and entries."""
+    """Batch-updates formalized/verified/formalizations[] monotonically across records and entries, where they change.
+    Returns how many records changed."""
     dedup: dict[tuple[str, str], bool] = {}
     for rid, url, ver in pairs:
         if not rid or not url:
@@ -261,7 +282,8 @@ def add_record_formalizations(
         b_rids = rids[i : i + batch_size]
         b_urls = urls[i : i + batch_size]
         b_vers = vers[i : i + batch_size]
-        cur.execute(
+        _execute(
+            cur,
             """
             WITH batch AS (
               SELECT rid,
@@ -291,11 +313,20 @@ def add_record_formalizations(
                 )
             FROM batch b
             WHERE r.id = b.rid
+              AND (
+                NOT (r.formalized AND r.record @> '{"formalized": true}')
+                OR (b.any_ver AND NOT (r.verified AND r.record @> '{"verified": true}'))
+                OR NOT (
+                  jsonb_typeof(r.record->'formalizations') = 'array'
+                  AND (r.record->'formalizations') @> to_jsonb(b.new_urls)
+                ) IS TRUE
+              )
             """,
             [b_rids, b_urls, b_vers],
         )
         updated += cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
-        cur.execute(
+        _execute(
+            cur,
             """
             WITH batch AS (
               SELECT rid,
@@ -331,7 +362,7 @@ def add_record_formalizations(
                 OR NOT (
                   jsonb_typeof(e.entry->'formalizations') = 'array'
                   AND (e.entry->'formalizations') @> to_jsonb(b.new_urls)
-                )
+                ) IS TRUE
               )
             """,
             [b_rids, b_urls, b_vers],

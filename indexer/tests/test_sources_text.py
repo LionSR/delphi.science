@@ -152,6 +152,18 @@ class SourcesTextTests(unittest.TestCase):
         self.assertEqual(qrec["domain"], "quant-ph")
         self.assertNotIn("formalized", qrec)
 
+    def test_harvest_deadline_aborts_source_reads(self) -> None:
+        import time
+        import delphi.sources as S
+
+        prev = S.DEADLINE
+        S.DEADLINE = time.monotonic() - 1.0
+        try:
+            with self.assertRaises(S.HarvestDeadline):
+                S.get("https://example.invalid/unreachable", cache=False)
+        finally:
+            S.DEADLINE = prev
+
 
 if __name__ == "__main__":
     unittest.main()

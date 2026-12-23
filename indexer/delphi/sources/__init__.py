@@ -35,6 +35,14 @@ class SourceError(Exception):
     """The source answered, but not in the shape this adapter expects."""
 
 
+class Unreachable(SourceError):
+    """The site did not answer at all."""
+
+
+class HarvestDeadline(Exception):
+    """Raised inside source HTTP reads once a harvest run's wall-clock deadline passes."""
+
+
 # ---- HTTP: cached, with a per-host delay ----
 
 _last_hit: dict[str, float] = {}
@@ -52,6 +60,17 @@ DELAY = {
     "api.x.ai": 0.5,
 }
 TOKEN: str | None = None  # GitHub token, set by index.py
+DEADLINE: float | None = None  # Monotonic wall-clock deadline during harvest, set by index.py
+
+
+def _check_deadline() -> float:
+    """Raises HarvestDeadline if DEADLINE has passed; returns remaining seconds (or 45.0 if unbounded)."""
+    if DEADLINE is None:
+        return 45.0
+    left = DEADLINE - time.monotonic()
+    if left <= 0:
+        raise HarvestDeadline("out of time")
+    return left
 
 
 def cache_path(url: str, *, accept: str | None = None, data: bytes | None = None) -> Path:
@@ -72,12 +91,15 @@ def get(
     headers: dict[str, str] | None = None,
 ) -> bytes:
     """The body at url; with data, the body of a POST of that JSON. Extra headers are not part of the cache key."""
+    _check_deadline()
     host = urllib.parse.urlsplit(url).hostname or ""
     path = cache_path(url, accept=accept, data=data)
     if cache and path.exists() and time.time() - path.stat().st_mtime < max_age:
         return path.read_bytes()
     wait = DELAY.get(host, 0.2) - (time.time() - _last_hit.get(host, 0))
     if wait > 0:
+        if DEADLINE is not None and time.monotonic() + wait > DEADLINE:
+            raise HarvestDeadline("out of time")
         time.sleep(wait)
     headers = {"User-Agent": USER_AGENT, **(headers or {})}
     if data is not None:
@@ -89,12 +111,15 @@ def get(
     try:
         for attempt in (1, 2):  # retry once: arXiv sometimes times out
             try:
-                with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=45) as r:
+                timeout = min(45.0, max(1.0, _check_deadline()))
+                with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as r:
                     body = r.read()
                 break
             except (TimeoutError, ConnectionResetError):
                 if attempt == 2:
-                    raise SourceError(f"timed out reading {url}") from None
+                    raise Unreachable(f"timed out reading {url}") from None
+                if DEADLINE is not None and time.monotonic() + 5 > DEADLINE:
+                    raise HarvestDeadline("out of time") from None
                 time.sleep(5)
             except urllib.error.HTTPError as e:
                 if e.code not in (429, 503) or attempt == 2:
@@ -103,13 +128,15 @@ def get(
                 # OpenAlex sends a day-long Retry-After once the shared free budget is spent.
                 if host == "api.openalex.org" and delay > 60:
                     raise
+                if DEADLINE is not None and time.monotonic() + delay > DEADLINE:
+                    raise HarvestDeadline("out of time") from None
                 time.sleep(delay)  # rate limited or transient 503: wait once and retry
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):
             raise NotFound(url) from None
         raise SourceError(f"HTTP {e.code} from {url}") from None
     except urllib.error.URLError as e:
-        raise SourceError(f"cannot reach {url}: {e.reason}") from None
+        raise Unreachable(f"cannot reach {url}: {e.reason}") from None
     finally:
         _last_hit[host] = time.time()
     if cache:

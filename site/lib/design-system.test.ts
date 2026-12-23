@@ -31,6 +31,7 @@ test('every page in the sitemap has a link preview of its own', () => {
 	}
 	assert.equal(new Set(CARD_FILES).size, Object.keys(PAGE_CARDS).length);
 	assert.equal(pageImage('/?q=is%3Apaper').url, '/og/papers.png');
+	assert.equal(pageImage('/?q=riemann').url, '/og/search.png');
 	assert.equal(pageImage('/').url, '/opengraph-image');
 	assert.equal(pageImage('/no-such-page').url, '/opengraph-image');
 	assert.equal(cardByFile('nope.png'), undefined);

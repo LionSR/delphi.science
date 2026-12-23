@@ -11,8 +11,8 @@ const SYMBOLS: Record<string, string> = {
 /** Set between spaces, as TeX sets a relation. */
 const RELATION = /^[≤≥<>≠≪≫≈∼≃≅≡∝≲≳→←↔↦↪⇒⇔∈∉⊂⊆⊃]$/;
 const DOUBLE_STRUCK: Record<string, string> = { C: 'ℂ', E: '𝔼', F: '𝔽', H: 'ℍ', N: 'ℕ', P: 'ℙ', Q: 'ℚ', R: 'ℝ', T: '𝕋', Z: 'ℤ' };
-const RAISED: Record<string, string> = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ' };
-const LOWERED: Record<string, string> = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '−': '₋', '(': '₍', ')': '₎', i: 'ᵢ', j: 'ⱼ', n: 'ₙ', m: 'ₘ', k: 'ₖ' };
+const RAISED: Record<string, string> = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ' };
+const LOWERED: Record<string, string> = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '−': '₋', '=': '₌', '(': '₍', ')': '₎', i: 'ᵢ', j: 'ⱼ', n: 'ₙ', m: 'ₘ', k: 'ₖ' };
 
 /** A script in Unicode where every character has one, otherwise after its ^ or _ and in brackets when long. */
 function script(mark: '^' | '_', body: string): string {
@@ -48,5 +48,7 @@ export function mathToText(tex: string): string {
 		if (before === s) s = s.replace(/\{([^{}]*)\}/, '$1');
 	}
 	return s.replace(/([_^])([\p{L}\p{N}*∗⋆†′])/gu, (_, mark: '^' | '_', body: string) => script(mark, body))
+		// A sum stands apart from its first term.
+		.replace(/([∑∏∫](?:[\u00b2\u00b3\u00b9\u1d62\u2070-\u209c\u2c7c]|[_^](?:\([^()]*\)|[\p{L}\p{N}]))+)(?=[\p{L}(])(?![\u1d62\u2070-\u209c\u2c7c])/gu, '$1 ')
 		.replace(/\\([A-Za-z]+)/g, '$1').replace(/\u0001/g, '{').replace(/\u0002/g, '}').replace(/\s+/g, ' ').trim();
 }

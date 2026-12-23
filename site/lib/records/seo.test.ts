@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
-	authorProfileJsonLd, breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata,
+	authorProfileJsonLd, breadcrumbJsonLd, filterCard, forumTopicJsonLd, forumTopicMetadata,
 	homeMetadata, missionsJsonLd, organizationProfileJsonLd, recordJsonLd, recordMetadata, reproduceJsonLd, userProfileJsonLd,
 } from './seo.ts';
+import { CURATED_IS_FILTERS } from './sitemap.ts';
 import { SITE } from '#lib/view.ts';
 
 const paper = {
@@ -223,4 +224,17 @@ test('QAPage, ProfilePage, Missions, User profile, and BreadcrumbList structured
 	const crumbs = breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }]);
 	assert.equal(crumbs['@type'], 'BreadcrumbList');
 	assert.equal((crumbs.itemListElement as unknown[]).length, 2);
+});
+
+test('a list made by one known filter has a link preview in its own words, and a free search does not', () => {
+	const image = (q: string) => (homeMetadata({ q }).openGraph?.images as { url: string }[])[0].url;
+	assert.equal(image('cat:math.NT'), '/og/list/cat%3Amath.NT');
+	assert.equal(image('is:formalized'), '/og/list/is%3Aformalized');
+	assert.equal(image('riemann'), '/og/search.png');
+	assert.deepEqual(filterCard('source:openai-math'), { q: 'source:openai-math', title: 'OpenAI Math', line: 'Papers, formal proofs, and linked technical responses from OpenAI Math.' });
+	assert.equal(filterCard('any words at all'), null);
+	for (const flag of CURATED_IS_FILTERS) {
+		const card = filterCard(`is:${flag}`);
+		assert.ok(card && !card.line.includes('Delphi.science'), flag);
+	}
 });

@@ -23,9 +23,12 @@ export default async function AuthorOpenGraphImage({ params }: { params: Promise
 			: [[aiWorksLabel(), profile.aiWorks], ['AI citations', profile.citations], ['References', profile.references], ['Cited authors', profile.citedAuthorCount]];
 	const months = yearEnding(new Date().toISOString().slice(0, 7)).map((month) => profile?.monthly[month] ?? 0);
 
+	const charted = months.filter(Boolean).length > 1;
+	if (!profile) return new ImageResponse(<OgSheet kicker={kind} title={truncate(key, 72)} text="This author is not in the index." />, { ...size, ...(await ogOptions(null)) });
+
 	return new ImageResponse(
 		(
-			<OgSheet kicker={kind} title={truncate(profile?.name ?? key, 72)}>
+			<OgSheet kicker={kind} title={truncate(profile.name, 72)} corner={!charted}>
 				<div style={{ display: 'flex', gap: 28, marginTop: 34 }}>
 					{metrics.map(([label, value]) => (
 						<div key={label} style={{ display: 'flex', flexDirection: 'column', flex: 1, paddingTop: 14, borderTop: `2px solid ${OG_COLORS.rule}` }}>
@@ -34,11 +37,11 @@ export default async function AuthorOpenGraphImage({ params }: { params: Promise
 						</div>
 					))}
 				</div>
-				{months.filter(Boolean).length > 1 ? (
+				{charted ? (
 					<div style={{ display: 'flex', flex: 1, alignItems: 'flex-end', marginTop: 24 }}><OgBars values={months} width={1000} height={150} /></div>
 				) : null}
 			</OgSheet>
 		),
-		{ ...size, ...(await ogOptions(profile ? 'records' : null)) },
+		{ ...size, ...(await ogOptions('records')) },
 	);
 }

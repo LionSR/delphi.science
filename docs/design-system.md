@@ -48,6 +48,7 @@ Delphi's mark is a temple whose columns are a person, with a round head, between
 
 - **The mark** stands alone in one colour: the header, the browser tab, and white on navy as the icon on a phone and in the plugin.
 - **The temple with an icon** has a person and an agent as its columns, and between them the icon of a page.
+- **On a blog issue** the mark is beside the blog's name on the cover, and before the page number on every other card, since each card is also shared alone.
 - **The scene** is the same temple opened wide, with the two of them talking about a paper. It is on the home page, its link preview and the README.
 
 The temple has the main colour, and what stands inside it the second one: the accent on paper, white on navy. The figures have no eyes, since two holes in a white head look like a ghost. After a change to `mark.ts`, run `npm run mark`, which rewrites the copies that are files; a test fails while one is stale.
@@ -57,7 +58,8 @@ The temple has the main colour, and what stands inside it the second one: the ac
 Every page has a picture for shared links, 1200 × 630, drawn by `site/lib/og.tsx`:
 
 - **A page of the site** is the temple on navy with the page's icon between the columns. Its title, line and icon are in `PAGE_CARDS` (`site/lib/og-cards.ts`), and `pageMetadata` adds the picture. A new page needs a row there; a test fails without it.
-- **A work, author, topic, mission or person** is a sheet of paper on navy, drawn from the database by the `opengraph-image.tsx` beside the page.
+- **A list made by one filter**, such as `/?q=cat:math.NT`, is the same temple with the filter's title and icon (`filterCard`, `filterIcon`). A free search has the card of the search page, so nobody can put words of their own on a picture from the site.
+- **A work, author, topic, mission or person** is a sheet of paper on navy. Long text fades out at the lower edge, and where little is written the mark stands in the corner. It is drawn from the database by the `opengraph-image.tsx` beside the page.
 - **A blog issue** uses its saved cover (`npm run blog-cards`).
 
 Pictures, page titles and search descriptions cannot typeset TeX, so they show mathematics as Unicode (`readableText`).

@@ -14,7 +14,7 @@ import { divisionCounts, sourceCounts } from './query.ts';
 const RETIRED_PREFIXES = new Set(
 	Object.entries(prefixes.prefixes as Record<string, { retired?: string }>).filter(([, info]) => Boolean(info.retired)).map(([k]) => k),
 );
-const CURATED_IS_FILTERS = ['paper', 'ai-generated', 'ai-acknowledged', 'ai-declared', 'no-ai-declared', 'no-ai-disclosure', 'multi-model', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'prove2me', 'problem', 'partial', 'mission', 'reproduced', 'discrepancy', 'disproved'];
+export const CURATED_IS_FILTERS = ['paper', 'ai-generated', 'ai-acknowledged', 'ai-declared', 'no-ai-declared', 'no-ai-disclosure', 'multi-model', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'prove2me', 'problem', 'partial', 'mission', 'reproduced', 'discrepancy', 'disproved'];
 
 export const MAX_URLS = 50_000;
 export const PAGES = [

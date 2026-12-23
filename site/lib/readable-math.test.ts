@@ -15,6 +15,9 @@ test('mathematics in titles reads without TeX', () => {
 		['$\\frac{ {a}+b}{\\mathrm{lcm}(a,b)}$', '(a+b)/(lcm(a,b))'],
 		['$\\frac 1 2\\binom{2m}{m}$', '1/2(2m choose m)'],
 		['$C^*$', 'C*'],
+		['$\\sum_{m=1}^{n}a_m^2$', '∑ₘ₌₁ⁿ aₘ²'],
+		['$\\sum_{m=1}^{n} a_m$', '∑ₘ₌₁ⁿ aₘ'],
+		['$\\sum_{p}x_p$', '∑_p x_p'],
 		['${n \\choose k}\\to\\infty$', 'n choose k → ∞'],
 	]) assert.equal(mathToText(tex), text);
 	assert.equal(readableText('A $2^{n}$ bound for **SAT**, with a $500 prize'), 'A 2ⁿ bound for SAT, with a $500 prize');

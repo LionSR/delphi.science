@@ -215,6 +215,7 @@ export function blogAtom(posts: Post[]): string {
 <id>${SITE}/blog</id>
 <link rel="self" type="application/atom+xml" href="${SITE}/blog.atom"/>
 <link rel="alternate" type="text/html" href="${SITE}/blog"/>
+<icon>${SITE}/apple-icon</icon>
 <updated>${time(posts[0])}</updated>
 <author><name>${xml(NAME)}</name></author>
 ${posts.map((post) => `<entry>

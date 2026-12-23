@@ -2,6 +2,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { JsonLd } from '#app/json-ld.tsx';
+import { Logo } from '#app/logo.tsx';
 import { blogPostJsonLd, type Post, postDate, postImage, postIssue, postPages, postPath } from '#lib/blog.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { SITE } from '#lib/view.ts';
@@ -17,7 +18,10 @@ export function issueMetadata(post: Post): Metadata {
 	return { ...page, openGraph: { ...page.openGraph, type: 'article', publishedTime: post.published, images }, twitter: { ...page.twitter, images } };
 }
 
-const PageNumber = ({ n }: { n: number }) => <a href={`#p${n}`} className={styles.page} data-page aria-label={`Page ${n}`}>{n}</a>;
+/** The number at the foot of a card. The mark stands before it on every card but the cover, which has it at the top: each card is also shared alone. */
+const PageNumber = ({ n, mark = true }: { n: number; mark?: boolean }) => (
+	<a href={`#p${n}`} className={styles.page} aria-label={`Page ${n}`}>{mark ? <Logo /> : null}<span data-page>{n}</span></a>
+);
 
 /** `pictures` gives every card of the post its colour and picture. */
 export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: Record<keyof P['cards'], [Colour, ReactNode]> }) {
@@ -29,7 +33,7 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 			<JsonLd data={blogPostJsonLd(post)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Blog', path: '/blog' }, { name: post.title, path: postPath(post) }])} />
 			<header id={`p${first}`} className={`${styles.card} ${styles[look]} ${styles[colour]}`}>
-				<div className={styles.brand}><a href="/blog">Delphi Blog</a><span>{postIssue(post)}</span><time dateTime={post.published}>{postDate(post)}</time></div>
+				<div className={styles.brand}><a href="/blog"><Logo />Delphi Blog</a><span>{postIssue(post)}</span><time dateTime={post.published}>{postDate(post)}</time></div>
 				<div className={styles.body}>
 					<div>
 						<h1>{post.title}</h1>
@@ -39,7 +43,7 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 					<div className={styles.picture}>{cover}</div>
 				</div>
 				<ShareCard image={postImage(post, first)} page={first} />
-				<PageNumber n={first} />
+				<PageNumber n={first} mark={false} />
 			</header>
 			{Object.entries(post.cards).map(([key, card], i) => {
 				const [background, picture] = pictures[key as keyof P['cards']];

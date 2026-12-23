@@ -6,6 +6,7 @@ export type PageCard = { title: string; line: string; icon?: IconName };
 
 export const PAGE_CARDS = {
 	'/papers': { title: 'Papers', line: 'Human, AI-assisted and AI-generated papers, with the citations, checks and responses that followed.', icon: 'paper' },
+	'/search': { title: 'Search', line: 'Papers, code, problems and formal proofs, with the citations, checks and responses that followed.', icon: 'search' },
 	'/ai-papers': { title: 'AI and human–AI papers', line: 'Papers whose source declares AI authorship, and papers written by people and AI together.', icon: 'chip' },
 	'/responses': { title: 'Responses', line: 'Talks, workshops, blog posts, science press and follow-up papers on indexed research.', icon: 'response' },
 	'/problems': { title: 'Open problems', line: 'Open and solved problems in mathematics, physics and computer science, many stated in Lean.', icon: 'problem' },
@@ -44,7 +45,8 @@ export const cardByFile = (file: string) => BY_FILE.get(file);
 /** The og:image of the page at `path`, whose search parameters do not change the picture. Other addresses show the site's own card. */
 export function pageImage(path: string) {
 	const { pathname, searchParams } = new URL(path, 'https://delphi.science');
-	const key = pathname === '/' && searchParams.has('q') ? '/papers' : pathname;
+	const q = pathname === '/' && searchParams.get('q');
+	const key = q ? (q === 'is:paper' ? '/papers' : '/search') : pathname;
 	const card: PageCard | undefined = PAGE_CARDS[key as CardPath];
 	return { url: card ? `/og/${cardFile(key)}` : '/opengraph-image', width: 1200, height: 630, alt: card ? `${card.title}. ${card.line}` : 'Delphi.science, the open research index' };
 }

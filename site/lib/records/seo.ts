@@ -46,6 +46,8 @@ export function pageMetadata(opts: {
 	keywords?: string[];
 	/** The page has an opengraph-image.tsx beside it, which Next.js adds. */
 	ownImage?: boolean;
+	/** The picture of a page whose address alone does not say which it is. */
+	image?: ReturnType<typeof pageImage>;
 }): Metadata {
 	const fullTitle = opts.absoluteTitle ? opts.title : `${opts.title} · ${NAME}`;
 	// Next.js title.template uses String.replace('%s', title), which interprets $` / $& / $' / $$ as special patterns.
@@ -65,7 +67,7 @@ export function pageMetadata(opts: {
 			description: opts.description,
 			url: opts.path,
 			// Without a picture here the page has none: its openGraph replaces the layout's, picture included. X's card copies it.
-			...(opts.ownImage ? {} : { images: [pageImage(opts.path)] }),
+			...(opts.ownImage ? {} : { images: [opts.image ?? pageImage(opts.path)] }),
 		},
 		twitter: {
 			card: 'summary_large_image',
@@ -271,6 +273,12 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 	return null;
 }
 
+/** The words on the link preview of the list that one known filter makes (app/og/list). */
+export function filterCard(q: string): { q: string; title: string; line: string } | null {
+	const filter = describeCleanFilter(q);
+	return filter && { q: filter.canonicalQ, title: filter.title.replace(/ · (?:Works|Research problems)$/, ''), line: filter.description.replace(`, on ${NAME}`, '').replace(` indexed on ${NAME}`, '').replace(` on ${NAME}`, '') };
+}
+
 /** Metadata for / — deduplicates feed=global, default sorts, time spans, and pagination while indexing curated filters. */
 export function homeMetadata(params: { q?: string; sort?: string; span?: string; page?: string; feed?: string }): Metadata {
 	if (params.feed === 'mine') {
@@ -300,6 +308,7 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 		title: curated ? curated.title : `${q.slice(0, 100)} · Search`,
 		description: curated ? curated.description : `AI, human–AI, and research papers matching ${q.slice(0, 180)}.`,
 		path: canonicalPath,
+		...(curated && curated.canonicalQ !== 'is:paper' ? { image: { ...pageImage('/'), url: `/og/list/${encodeURIComponent(curated.canonicalQ)}`, alt: curated.description } } : {}),
 		alternates: { 'application/atom+xml': atomHref },
 		noIndex: !(curated && !sort && !span && pageNum === 1),
 	});

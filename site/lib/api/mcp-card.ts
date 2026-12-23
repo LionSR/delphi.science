@@ -74,7 +74,7 @@ export function mcpServerCard(site = SITE) {
 				problemsText: `${site}/problems.txt`,
 				missions: `${site}/missions`,
 				missionsText: `${site}/missions.txt`,
-				reproduce: `${site}/reproduce`,
+				reproductions: `${site}/missions/reproductions`,
 				authors: `${site}/authors`,
 			},
 			exampleQueries: Object.values(DISCOVERY_QUERIES).map(({ id, title, query, sort }) => ({ id, title, query, sort })),

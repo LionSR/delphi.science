@@ -7,11 +7,11 @@ const config: NextConfig = {
 	serverExternalPackages: ['@electric-sql/pglite', 'mathjax-full', 'rehype-mathjax'],
 	// Older links split the archive and number across two segments. Keep them working.
 	async redirects() {
-		// The reports were on /missions until it was split; a filtered address there meant them.
+		// The reports were on /missions, then on /reproduce. A filtered address on /missions meant them.
 		const reports = [{ key: 'outcome' }, { key: 'verification' }, { key: 'library' }, { key: 'kind', value: 'reproduction' }].map((query) => ({
-			source: '/missions', has: [{ type: 'query' as const, ...query }], destination: '/reproduce', permanent: true,
+			source: '/missions', has: [{ type: 'query' as const, ...query }], destination: '/missions/reproductions', permanent: true,
 		}));
-		return [{ source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
+		return [{ source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, { source: '/reproduce', destination: '/missions/reproductions', permanent: true }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
 			source: `${base}/arxiv/:archive([A-Za-z.-]+)/:number(\\d{7})`,
 			destination: `${base}/arxiv/:archive%2F:number`,
 			permanent: true,

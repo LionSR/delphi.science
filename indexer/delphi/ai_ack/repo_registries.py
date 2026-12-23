@@ -170,7 +170,6 @@ def _extract_palomar(
 def _extract_repo_record(
     rec: dict[str, Any], src: str, *, allow_network: bool, fetch_readmes: bool, today: str
 ) -> dict[str, Any] | None:
-    _, mids, _ = normalize_declared_models(rec.get("ai_models") or [])
     slugs: list[str] = []
     for field in ("repo", "url"):
         if exact := github_repo_exact_case(str(rec.get(field) or "")):
@@ -179,7 +178,7 @@ def _extract_repo_record(
 
     if low_slug in CURATED_REPO_AI_DISCLOSURES:
         spec = CURATED_REPO_AI_DISCLOSURES[low_slug]
-        provs, cmids, labels = ids_to_providers_and_labels([*mids, *spec["model_ids"]])
+        provs, cmids, labels = ids_to_providers_and_labels(spec["model_ids"])
         return _make_payload(
             disclosure="declared",
             providers=provs,
@@ -191,12 +190,6 @@ def _extract_repo_record(
             url=spec["url"],
             extracted_at=today,
         )
-
-    if src in ("lean", "github"):
-        if low_slug.startswith("anthropics/") and not any(MODEL_BY_ID[m]["provider"] == "anthropic" for m in mids):
-            mids.append("claude")
-        elif low_slug.startswith("google-deepmind/formal-quantum") and not any(MODEL_BY_ID[m]["provider"] == "google" for m in mids):
-            mids.append("gemini")
 
     texts: list[tuple[str, str]] = []
     if rec.get("summary"):
@@ -216,16 +209,27 @@ def _extract_repo_record(
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
     declared_hit = hit is not None and hit["ai_disclosure"] == "declared"
+    commit_hit = reg_attr("github_ai_commit_models", _default_github_ai_commit_models)(slugs, allow_network=allow_network)
+    coauthors = reg_attr("github_ai_coauthors", _default_github_ai_coauthors)(slugs, allow_network=allow_network)
+
+    mids: list[str] = []
     if declared_hit:
         mids.extend(hit["ai_model_ids"])
     if yaml_hit:
         mids.extend(yaml_hit["ai_model_ids"])
-    commit_hit = reg_attr("github_ai_commit_models", _default_github_ai_commit_models)(slugs, allow_network=allow_network)
     if commit_hit:
         mids.extend(commit_hit["ai_model_ids"])
-    coauthors = reg_attr("github_ai_coauthors", _default_github_ai_coauthors)(slugs, allow_network=allow_network)
     if coauthors:
         mids.extend(coauthors["ai_model_ids"])
+    # Fall back to stored ai_models only when no repository files/commits yielded models.
+    if not mids and not (readme_url or yaml_hit or commit_hit or coauthors):
+        _, mids, _ = normalize_declared_models(rec.get("ai_models") or [])
+
+    if src in ("lean", "github"):
+        if low_slug.startswith("anthropics/") and not any(MODEL_BY_ID[m]["provider"] == "anthropic" for m in mids):
+            mids.append("claude")
+        elif low_slug.startswith("google-deepmind/formal-quantum") and not any(MODEL_BY_ID[m]["provider"] == "google" for m in mids):
+            mids.append("gemini")
     provs, mids, labels = ids_to_providers_and_labels(mids)
     fallback_url = readme_url or str(rec.get("repo") or rec.get("url") or "")
 

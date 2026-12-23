@@ -27,7 +27,7 @@ import { Icon } from './glyph.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
-import { resolveHomeParams } from '#lib/records/home-sort.ts';
+import { homePagerParams, resolveHomeParams } from '#lib/records/home-sort.ts';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
 import { openFeed, QUERIES_PATH, queryLines, savedQueries } from '#lib/accounts/queries.ts';
@@ -93,7 +93,8 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		);
 	}
 
-	const { isDefault, q, sort, sortParam, span } = resolveHomeParams(params);
+	const resolved = resolveHomeParams(params);
+	const { isDefault, q, sort, sortParam, span } = resolved;
 	const isLanding = isDefault && page === 1 && !params.feed;
 	const showWelcome = isLanding && !person;
 
@@ -117,7 +118,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		publicFeedCards(recordIds),
 	]);
 	const months = recentMonths();
-	const pagerParams: Record<string, string> = isDefault ? {} : { q, sort: sortParam, span };
+	const pagerParams = homePagerParams(resolved);
 	const here = pageHref('/', pagerParams, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();

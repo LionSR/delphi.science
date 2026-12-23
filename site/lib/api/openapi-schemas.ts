@@ -42,9 +42,10 @@ export const coreSchemas = {
 		record: { type: 'string', description: 'Record ID when the response is itself indexed.' },
 		stance: { type: 'string', enum: Object.keys(STANCES), description: `Editor-assigned stance: ${STANCE_LIST}. Omitted if unlabelled.` },
 	} },
-	Reception: { type: 'object', description: 'Human-reviewed 1-2 sentence status summary of the record based on its linked responses. Omitted if unreviewed or invalidated by newer links.', properties: {
+	Reception: { type: 'object', description: '1-2 sentence status summary of the record based on its linked responses (human-reviewed or AI-generated). Omitted if unreviewed draft or invalidated by newer links.', properties: {
 		text: { type: 'string' }, written: { type: 'string', format: 'date' }, links: { type: 'array', items: { type: 'string' }, description: 'Supporting URLs from discussion[].' },
-		reviewed_by: { type: 'string', description: 'GitHub login of the reviewer.' },
+		reviewed_by: { type: 'string', description: 'GitHub login of the human reviewer, when editor-reviewed.' },
+		drafted_by: { type: 'string', description: 'Automated summarizer identifier when published as an AI-generated summary.' },
 	} },
 	Formalizes: { type: 'object', required: ['identifier'], properties: {
 		identifier: { type: 'string', description: 'Target paper or result identifier (arXiv ID, DOI, or URL).' }, title: { type: 'string' }, record: { type: 'string', description: 'Record ID when the target is itself indexed; that record then lists this one under formalized_by.' },
@@ -210,9 +211,9 @@ export const coreSchemas = {
 				site: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, date: { type: 'string', format: 'date' }, added: { type: 'string', format: 'date' },
 				stance: { type: 'string', enum: Object.keys(STANCES) },
 			} } },
-			reception: { type: 'object', additionalProperties: false, required: ['text', 'links', 'basis'], description: 'Stored reception summary (draft or reviewed) and supporting link hash.', properties: {
+			reception: { type: 'object', additionalProperties: false, required: ['text', 'links', 'basis'], description: 'Stored reception summary (draft, auto-published AI summary, or human-reviewed) and supporting link hash.', properties: {
 				text: { type: 'string', minLength: 1 }, written: { type: 'string', format: 'date' }, links: { type: 'array', items: { type: 'string' } },
-				reviewed_by: { type: 'string' }, drafted_by: { type: 'string' }, basis: { type: 'string', description: 'SHA-1 prefix of linked URLs and stances at review time.' },
+				reviewed_by: { type: 'string' }, drafted_by: { type: 'string' }, auto: { type: 'boolean' }, basis: { type: 'string', description: 'SHA-1 prefix of linked URLs and stances at review time.' },
 			} },
 		} },
 	Record: { type: 'object', required: ['id', 'title', 'url', 'source'], properties: {

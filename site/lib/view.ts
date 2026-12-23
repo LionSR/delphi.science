@@ -78,8 +78,8 @@ export const original = (r: Record<string, unknown>) => {
 	const host = shown.split('/')[0];
 	return { href, host, label: shown.length > 60 ? `${shown.slice(0, 59)}…` : shown };
 };
-// A reviewed summary of where the work stands (index.py reception).
-type Reception = { text: string; written?: string; links?: string[]; reviewed_by?: string };
+// A reviewed or AI-generated summary of where the work stands (index.py reception).
+type Reception = { text: string; written?: string; links?: string[]; reviewed_by?: string; drafted_by?: string };
 export const reception = (r: Record<string, unknown>): Reception | null => {
 	const x = r.reception as Partial<Reception> | undefined;
 	return x && typeof x.text === 'string' && x.text ? (x as Reception) : null;

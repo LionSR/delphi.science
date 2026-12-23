@@ -230,17 +230,22 @@ def basis(links: list[dict[str, Any]]) -> str:
 
 
 def reception_state(e: dict[str, Any]) -> str | None:
-    """published, draft (not reviewed), stale (links changed since), or None."""
+    """published (human-reviewed or auto AI summary), draft (unreviewed), stale (links changed since), or None."""
     r = e.get("reception")
     if not r:
         return None
     if r.get("basis") != basis(e.get("discussion") or []):
         return "stale"
-    return "published" if r.get("reviewed_by") and r.get("text") else "draft"
+    return "published" if r.get("text") and (r.get("reviewed_by") or r.get("auto")) else "draft"
 
 
 def published_reception(e: dict[str, Any]) -> dict[str, Any] | None:
-    return pick(e["reception"], ("text", "written", "links", "reviewed_by")) if reception_state(e) == "published" else None
+    if reception_state(e) != "published":
+        return None
+    r = e["reception"]
+    if r.get("reviewed_by"):
+        return pick(r, ("text", "written", "links", "reviewed_by"))
+    return pick(r, ("text", "written", "links", "drafted_by"))
 
 
 def draft_reception(e: dict[str, Any], labeler: str) -> dict[str, Any]:

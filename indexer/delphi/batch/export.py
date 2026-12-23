@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from delphi.ai_ack.catalog import MODELS
+from delphi.index.discuss import basis
 
 CORE_TAG_SOURCES = (
     "github",
@@ -155,12 +156,14 @@ def export_receptions(conn: Any, *, min_discussions: int = 2) -> list[dict[str, 
             [min_discussions],
         )
         for rec_id, title, summary, withdrawn, disc in cur.fetchall():
+            disc_list = list(disc or [])
             out.append(
                 {
                     "id": rec_id,
                     "title": (title or "")[:200],
                     "summary": (summary or "")[:300],
                     "withdrawn": withdrawn,
+                    "basis": basis(disc_list),
                     "responses": [
                         {
                             "url": d.get("url", ""),
@@ -172,7 +175,7 @@ def export_receptions(conn: Any, *, min_discussions: int = 2) -> list[dict[str, 
                             "title": (d.get("title") or "")[:180],
                             "text": (d.get("text") or "")[:400],
                         }
-                        for d in (disc or [])[:12]
+                        for d in disc_list[:12]
                     ],
                 }
             )

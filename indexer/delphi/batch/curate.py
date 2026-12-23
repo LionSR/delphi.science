@@ -241,55 +241,104 @@ def apply_reception_drafts(
     *,
     drafted_by: str = "helium",
     written: str | None = None,
+    auto: bool = False,
     dry_run: bool = False,
 ) -> dict[str, int]:
-    """Stores unreviewed `reception` drafts into `open_index.entries` (preserves human review gate)."""
+    """Stores `reception` summaries in `open_index.entries` (and live `records` when `auto=True`).
+
+    When `auto=True`, summaries are published as AI-generated (`auto: True`, `drafted_by` set,
+    no `reviewed_by`) and automatically withheld if `discussion[]` later changes (`basis` mismatch).
+    If a draft payload carries an exported `basis`, auto-publishing verifies it still matches the
+    current `discussion[]` snapshot so summaries generated before new responses are skipped.
+    In draft mode (`auto=False`), existing receptions (human-reviewed or auto-published) are never overwritten.
+    """
     today = written or dt.date.today().isoformat()
     rec_ids = sorted(drafts.keys())
     if not rec_ids:
-        return {"eligible": 0, "entries": 0}
+        return {"eligible": 0, "stale_skipped": 0, "entries": 0, "records": 0}
 
+    entry_guard = (
+        "(NOT (e.entry ? 'reception') OR coalesce(e.entry->'reception'->>'reviewed_by', '') = '')"
+        if auto
+        else "NOT (e.entry ? 'reception')"
+    )
     draft_rows: list[dict[str, Any]] = []
+    record_rows: list[dict[str, Any]] = []
+    stale_skipped = 0
     with conn.cursor() as cur:
-        cur.execute("SELECT id, entry FROM open_index.entries WHERE id = ANY(%s) AND NOT (entry ? 'reception')", [rec_ids])
+        cur.execute(
+            f"""
+            SELECT e.id, e.entry
+            FROM open_index.entries e
+            WHERE e.id = ANY(%s) AND {entry_guard}
+            """,
+            [rec_ids],
+        )
         for rec_id, ent in cur.fetchall():
             disc = list(ent.get("discussion") or [])
             if not disc:
                 continue
+            current_basis = basis(disc)
             valid_urls = {d.get("url") for d in disc if d.get("url")}
             item = drafts[rec_id]
+            expected_basis = str(item.get("basis") or "").strip()
+            if expected_basis and expected_basis != current_basis:
+                stale_skipped += 1
+                continue
             text = str(item.get("text") or "").strip()[:RECEPTION_CHARS]
             if not text:
                 continue
             links = [u for u in (item.get("links") or []) if u in valid_urls] or sorted(valid_urls)
-            draft_rows.append(
-                {
-                    "id": rec_id,
-                    "reception": {
-                        "text": text,
-                        "links": links,
-                        "drafted_by": drafted_by,
-                        "written": today,
-                        "basis": basis(disc),
-                    },
-                }
-            )
-        written_cnt = 0
+            entry_recp: dict[str, Any] = {
+                "text": text,
+                "links": links,
+                "drafted_by": drafted_by,
+                "written": today,
+                "basis": current_basis,
+            }
+            if auto:
+                entry_recp["auto"] = True
+                record_rows.append(
+                    {
+                        "id": rec_id,
+                        "reception": {
+                            "text": text,
+                            "written": today,
+                            "links": links,
+                            "drafted_by": drafted_by,
+                        },
+                    }
+                )
+            draft_rows.append({"id": rec_id, "reception": entry_recp})
+        ent_written = rec_written = 0
         if not dry_run and draft_rows:
             cur.execute(
-                """
+                f"""
                 UPDATE open_index.entries AS e
-                SET entry = jsonb_set(e.entry, '{reception}', v.reception, true),
+                SET entry = jsonb_set(e.entry, '{{reception}}', v.reception, true),
                     version = e.version + 1,
                     updated_at = now()
                 FROM jsonb_to_recordset(%s::jsonb) AS v(id text, reception jsonb)
-                WHERE e.id = v.id AND NOT (e.entry ? 'reception')
+                WHERE e.id = v.id AND {entry_guard}
                 """,
                 (json.dumps(draft_rows, ensure_ascii=False),),
             )
-            written_cnt = cur.rowcount
+            ent_written = cur.rowcount
+            if auto and record_rows:
+                cur.execute(
+                    """
+                    UPDATE open_index.records AS r
+                    SET record = jsonb_set(r.record, '{reception}', v.reception, true),
+                        updated_at = now()
+                    FROM jsonb_to_recordset(%s::jsonb) AS v(id text, reception jsonb)
+                    WHERE r.id = v.id
+                      AND coalesce(r.record->'reception'->>'reviewed_by', '') = ''
+                    """,
+                    (json.dumps(record_rows, ensure_ascii=False),),
+                )
+                rec_written = cur.rowcount
 
-    return {"eligible": len(draft_rows), "entries": written_cnt}
+    return {"eligible": len(draft_rows), "stale_skipped": stale_skipped, "entries": ent_written, "records": rec_written}
 
 
 def apply_problem_statuses(

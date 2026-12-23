@@ -121,6 +121,89 @@ class BatchCurateTests(unittest.TestCase):
         self.assertTrue(any("'claimed_solved'" in s for s in executed))
         self.assertTrue(any("- 'reception'" in s for s in executed))
 
+    def test_auto_reception_publishes_without_reviewed_by_and_invalidates_on_stale_basis(self) -> None:
+        from delphi.index import discuss
+
+        disc = [{"url": "https://example.org/a", "stance": "confirms"}]
+        entry = {
+            "discussion": disc,
+            "reception": {
+                "text": "Independent Lean checks passed.",
+                "written": "2026-12-23",
+                "links": ["https://example.org/a"],
+                "drafted_by": "helium",
+                "auto": True,
+                "basis": discuss.basis(disc),
+            },
+        }
+        self.assertEqual(discuss.reception_state(entry), "published")
+        pub = discuss.published_reception(entry)
+        self.assertEqual(
+            pub,
+            {
+                "text": "Independent Lean checks passed.",
+                "written": "2026-12-23",
+                "links": ["https://example.org/a"],
+                "drafted_by": "helium",
+            },
+        )
+        # Adding a new discussion link invalidates the auto summary until regenerated.
+        entry["discussion"] = [*disc, {"url": "https://example.org/b", "stance": "questions"}]
+        self.assertEqual(discuss.reception_state(entry), "stale")
+        self.assertIsNone(discuss.published_reception(entry))
+
+    def test_apply_reception_drafts_preserves_existing_in_draft_mode_and_checks_basis(self) -> None:
+        from delphi.batch.curate import apply_reception_drafts
+        from delphi.index import discuss
+
+        disc = [{"url": "https://example.org/a", "stance": "confirms"}]
+        executed: list[str] = []
+
+        class Cur:
+            rowcount = 0
+
+            def __enter__(self) -> "Cur":
+                return self
+
+            def __exit__(self, *_a: object) -> None:
+                return None
+
+            def execute(self, sql: str, _params: object = None) -> None:
+                executed.append(sql)
+
+            def fetchall(self) -> list[tuple[object, ...]]:
+                return [("r/1", {"discussion": disc})]
+
+        class Conn:
+            def cursor(self) -> Cur:
+                return Cur()
+
+        # Draft mode must guard with NOT (e.entry ? 'reception') so auto-published summaries are preserved.
+        res_draft = apply_reception_drafts(
+            Conn(), {"r/1": {"text": "Draft text.", "links": ["https://example.org/a"]}}, auto=False, dry_run=True
+        )
+        self.assertEqual(res_draft["eligible"], 1)
+        self.assertIn("NOT (e.entry ? 'reception')", executed[-1])
+        self.assertNotIn("reviewed_by", executed[-1])
+
+        # Stale exported basis must be skipped rather than stamped with the new discussion basis.
+        res_stale = apply_reception_drafts(
+            Conn(),
+            {"r/1": {"text": "Old summary.", "links": ["https://example.org/a"], "basis": "000000000000"}},
+            auto=True,
+            dry_run=True,
+        )
+        self.assertEqual((res_stale["eligible"], res_stale["stale_skipped"]), (0, 1))
+
+        # Matching basis is accepted.
+        res_ok = apply_reception_drafts(
+            Conn(),
+            {"r/1": {"text": "Fresh summary.", "links": ["https://example.org/a"], "basis": discuss.basis(disc)}},
+            auto=True,
+            dry_run=True,
+        )
+        self.assertEqual((res_ok["eligible"], res_ok["stale_skipped"]), (1, 0))
+
     def test_cli_parser_exposes_audit_export_and_apply(self) -> None:
         parser = batch_curate.build_parser()
         a1 = parser.parse_args(["audit"])

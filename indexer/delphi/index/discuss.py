@@ -33,8 +33,8 @@ from delphi.index.common import (
 )
 from delphi.index.deepseek import LABELER_ERRORS, MODEL, ask, canned_replies, validate_labeler
 
-KEPT = ("added", "stance")  # a link's fields set by a person, kept when the link is read again
-DESCRIBED = ("title", "author", "date")  # a web link's description; discuss --title/--author/--date give or correct it
+KEPT = ("added", "stance", "type")  # a link's fields set by a person, kept when the link is read again
+DESCRIBED = ("title", "author", "date", "type", "site")  # a web link's description; discuss --title/--author/--date/--type give or correct it
 DISCUSSED = "entry ? 'discussion' AND jsonb_typeof(entry->'discussion') = 'array' AND jsonb_array_length(entry->'discussion') > 0"
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")  # a GitHub login
 
@@ -207,7 +207,14 @@ def discuss(
                 continue
             try:
                 d = S.discussion_link(url)
-            except (ValueError, S.NotFound, S.SourceError) as err:
+            except S.SourceError as err:
+                if described.get("title") and described.get("author"):
+                    host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+                    d = {"kind": "web", "url": url.strip(), "site": described.get("site") or host}
+                else:
+                    print(f"skipped {url}: {err}", file=sys.stderr)
+                    continue
+            except (ValueError, S.NotFound) as err:
                 print(f"skipped {url}: {err}", file=sys.stderr)
                 continue
             if d.get("kind") == "web" and not (described.get("title") or d.get("title")):

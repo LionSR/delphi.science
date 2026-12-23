@@ -21,7 +21,7 @@ from .base import (
     named,
     parse_line_dates,
 )
-from .feeds import FediverseAccount
+from .feeds import FediverseAccount, YouTubeChannel
 
 SUTHERLAND = "https://math.mit.edu/~drew/"
 SERFATY_HUB = "https://serfatysylvia.github.io/AI-proofs-commentary/"
@@ -57,6 +57,22 @@ def load_hubs(path: Path) -> tuple[list[Hub], list[FediverseAccount]]:
         ):
             raise ValueError(f"{path.name}: not a fediverse entry: {f!r}")
     return hubs, fedi
+
+
+def load_youtube(path: Path) -> list[YouTubeChannel]:
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text())
+    channels = data.get("youtube") or []
+    for c in channels:
+        if not (
+            set(c) <= set(YouTubeChannel.__annotations__)
+            and isinstance(c.get("name"), str)
+            and isinstance(c.get("channel_id"), str)
+            and isinstance(c.get("author", ""), str)
+        ):
+            raise ValueError(f"{path.name}: not a youtube channel entry: {c!r}")
+    return channels
 
 
 def github_recent_files(repo: str, start: dt.date, end: dt.date, *, max_commits: int = 10) -> dict[str, str]:

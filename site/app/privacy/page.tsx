@@ -51,7 +51,7 @@ export default function Privacy() {
 				<li><b>GitHub</b>: OAuth sign-in and requested retrieval of public Git objects, under GitHub’s privacy policy.</li>
 				<li><b>Google and X</b>: requested public document exports or official post-embed metadata.</li>
 				<li><b>DeepSeek</b>: quality screening of public contributions, topic classification, and draft summaries from public material.</li>
-				<li><b>Embedded assets</b>: pages load MathJax from jsDelivr (<code>cdn.jsdelivr.net</code>). Work pages containing X links load <code>platform.twitter.com/widgets.js</code> with <code>data-dnt=&quot;true&quot;</code>, which shares your IP address and browser headers with X under X’s privacy policy.</li>
+				<li><b>Embedded assets</b>: pages load MathJax from jsDelivr (<code>cdn.jsdelivr.net</code>). Work pages containing X links load <code>platform.twitter.com/widgets.js</code> with <code>data-dnt=&quot;true&quot;</code>, which shares your IP address and browser headers with X under X’s privacy policy. Work pages containing YouTube talks display video thumbnails from <code>i.ytimg.com</code> and load YouTube’s privacy-enhanced player (<code>www.youtube-nocookie.com</code>) only when you click play.</li>
 			</ul>
 
 			<h2 id="how-long-we-keep-it">Data retention</h2>

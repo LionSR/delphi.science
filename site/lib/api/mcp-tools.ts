@@ -8,6 +8,7 @@
 import { compact, get, getWithCitations, search, SORTS, type RecordWithCitations, type SearchOptions } from '#lib/records/query.ts';
 import { citationsOf, externalCitingLabel, type ReproductionReport } from '#lib/records/citations.ts';
 import { discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof, listMissions, scoreCode, type MissionKind } from '#lib/records/missions.ts';
+import { inferResponseType, listResponses, responseTypeInfo, type ResponseType } from '#lib/records/responses.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
 import { NotFoundError, QueryError } from '#lib/errors.ts';
@@ -29,7 +30,7 @@ import { addQueries, QUERIES_PATH, queryLines, replaceQueries, savedQueries } fr
 
 /** A linked response as the tools show it: text is renamed quote, and added is shown as linked only when there is no date. */
 const response = (l: Record<string, unknown>) => {
-	const out: Record<string, unknown> = { author: l.author || l.handle, date: l.date, linked: l.date ? undefined : l.added,
+	const out: Record<string, unknown> = { type: inferResponseType(l), author: l.author || l.handle, date: l.date, linked: l.date ? undefined : l.added,
 		quote: l.text, url: l.url, title: l.title, site: l.site, record: l.record, stance: l.stance };
 	for (const k of Object.keys(out)) if (out[k] === undefined || out[k] === null || out[k] === '') delete out[k];
 	return out;
@@ -404,10 +405,39 @@ export function parseCitationBody(raw: string): ProposalInput {
 	return out as ProposalInput;
 }
 
+async function getResponsesPath(db: Db, opts: { responseType?: ResponseType }) {
+	const data = await listResponses(db, { type: opts.responseType, limit: 150 });
+	const meta = responseTypeInfo(opts.responseType);
+	const rows = data.items.map((r) => tabbed(
+		r.record_id,
+		r.type,
+		r.date || '-',
+		r.stance || '-',
+		r.author || '-',
+		r.title || r.url,
+		r.site || '-',
+		r.url,
+	));
+	const summary = `Total linked responses: ${data.counts.total} (talks ${data.counts.talk}, workshops ${data.counts.workshop}, blogs ${data.counts.blog}, papers ${data.counts.paper}, forum ${data.counts.forum}, posts ${data.counts.post})`;
+	const header = `${meta ? `${meta.label}s` : 'Linked responses'} (${rows.length} of ${opts.responseType ? data.counts[opts.responseType] : data.counts.total}): record_id\ttype\tdate\tstance\tauthor\ttitle\tsite\turl`;
+	const next = 'Next: get responses/talks, get responses/workshops, get responses/blogs, search "is:ai-generated response:talk", or get <record_id> for full excerpts.';
+	const id = meta ? `responses/${meta.plural}` : 'responses';
+	return {
+		id,
+		kind: 'responses',
+		title: meta ? `Linked ${meta.plural} across indexed records` : 'Linked external responses (talks, workshops, blogs, papers)',
+		page: `${SITE}/?q=${encodeURIComponent(opts.responseType ? `response:${opts.responseType}` : 'is:discussed')}&sort=responded`,
+		body: rows.length
+			? `${summary}\n\n${header}\n${rows.join('\n')}\n\n${next}`
+			: `${summary}\n\nNo matching linked responses yet.\n\n${next}`,
+	};
+}
+
 export async function getResolved(db: Db, t: Target, id: string, who: Caller, door: Door) {
 	if (t.kind === 'record') return getRecord(db, t.record, t.loaded);
 	if (t.kind === 'citations') return getCitationsPath(db, t.record);
 	if (t.kind === 'missions') return getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
+	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType });
 	if (t.kind === 'topic') return getTopic(db, t.topic, t.space, who);
 	if (t.kind === 'me') return account(signedIn(who));
 	if (t.kind === 'queries') {

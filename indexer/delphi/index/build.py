@@ -42,7 +42,7 @@ PASSTHROUGH = (
 _PREFIXES_PATH = ROOT / "site" / "lib" / "records" / "prefixes.json"
 PREFIXES: dict[str, str] = json.loads(_PREFIXES_PATH.read_text())["prefixes"] if _PREFIXES_PATH.exists() else {}
 # An X post's text is shown by X's own embed, so it is never served.
-X_FIELDS = ("kind", "url", "author", "handle", "date", "added", "stance")
+X_FIELDS = ("kind", "type", "url", "author", "handle", "date", "added", "stance")
 
 
 def load_entries() -> list[dict[str, Any]]:

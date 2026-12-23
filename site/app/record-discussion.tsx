@@ -7,14 +7,17 @@ import { OwnerEdit } from '#app/owner-edit.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { PostText } from '#app/post-text.tsx';
 import { claims, Stance } from '#app/stance.tsx';
+import { YouTubeEmbed } from '#app/youtube-embed.tsx';
 import type { PublicName } from '#lib/accounts/people.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { NewInThread, NewMark } from '#lib/feed-view.ts';
 import type { Post } from '#lib/posts/comments.ts';
+import { inferResponseType, responseTypeInfo, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from '#lib/records/responses.ts';
 import { date, excerpt, recordPath, STANCES, tex } from '#lib/view.ts';
 
 export type DiscussionLink = {
 	kind: string;
+	type?: string;
 	url: string;
 	author?: string;
 	handle?: string;
@@ -46,37 +49,77 @@ function StanceCounts({ links }: { links: DiscussionLink[] }) {
 /** What others wrote about the work elsewhere. */
 export function RecordResponses({ links }: { links: DiscussionLink[] }) {
 	if (!links.length) return null;
-	const articles = bySubstance(links.filter((l) => l.kind !== 'x'));
+	const nonX = links.filter((l) => l.kind !== 'x');
+	const videos = bySubstance(nonX.filter((l) => Boolean(youtubeVideoId(l.url))));
+	const articles = bySubstance(nonX.filter((l) => !youtubeVideoId(l.url)));
 	const posts = bySubstance(links.filter((l) => l.kind === 'x'));
 	const anchor = responseAnchors(links);
 	return (
 		<section id="discussed" className="record-section">
 			<h2><Icon name="response" />Responses</h2>
 			<StanceCounts links={links} />
-			<FoldList
-				className="works"
-				first={8}
-				more={(n) => `Show ${n} more responses`}
-				items={articles.map((l) => (
-					<li key={l.url} id={anchor.get(l)} className="work-row">
-						<div>
-						<a className="work-title" href={l.record ? recordPath(l.record) : l.url} rel={l.record ? undefined : 'external'}>{tex(l.title || l.url)}</a>
-						<p className="meta">
-							<Stance stance={l.stance} />
-							{l.author ? <span>{l.author}</span> : null}
-						</p>
-						{l.text ? <p className="excerpt">{tex(excerpt(l.text))}</p> : null}
-						</div>
-						<p className="work-facts">
-							{l.site ? <a href={l.url} rel="external">{l.site}</a> : null}
-							{l.date ? <time dateTime={l.date}>{date(l.date)}</time> : null}
-						</p>
-					</li>
-				))}
-			/>
+			{articles.length > 0 && (
+				<FoldList
+					className="works"
+					first={8}
+					more={(n) => `Show ${n} more responses`}
+					items={articles.map((l) => {
+						const rtype = inferResponseType(l);
+						const typeLabel = rtype === 'talk' || rtype === 'workshop' ? responseTypeInfo(rtype)?.label : undefined;
+						return (
+						<li key={l.url} id={anchor.get(l)} className="work-row">
+							<div>
+							<a className="work-title" href={l.record ? recordPath(l.record) : l.url} rel={l.record ? undefined : 'external'}>{tex(l.title || l.url)}</a>
+							<p className="meta">
+								{typeLabel ? <span className="pill">{typeLabel}</span> : null}
+								<Stance stance={l.stance} />
+								{l.author ? <span>{l.author}</span> : null}
+							</p>
+							{l.text ? <p className="excerpt">{tex(excerpt(l.text))}</p> : null}
+							</div>
+							<p className="work-facts">
+								{l.site ? <a href={l.url} rel="external">{l.site}</a> : null}
+								{l.date ? <time dateTime={l.date}>{date(l.date)}</time> : null}
+							</p>
+						</li>
+						);
+					})}
+				/>
+			)}
+			{videos.length > 0 && (
+				<>
+					{(articles.length > 0 || posts.length > 0) && <h3>Talks and videos</h3>}
+					<FoldList
+						className="youtube-grid"
+						first={4}
+						more={(n) => `Show ${n} more ${n === 1 ? 'talk' : 'talks'}`}
+						items={videos.map((l) => {
+							const vid = youtubeVideoId(l.url)!;
+							const start = youtubeStartSeconds(l.url);
+							const watchUrl = youtubeWatchUrl(vid, start);
+							const title = l.title || watchUrl;
+							return (
+								<li key={l.url} id={anchor.get(l)} className="youtube-card">
+									<YouTubeEmbed videoId={vid} title={title} start={start} />
+									<div className="youtube-meta">
+										<a className="work-title" href={watchUrl} rel="external">{tex(title)}</a>
+										<p className="meta">
+											<Stance stance={l.stance} />
+											{l.author ? <span>{l.author}</span> : null}
+											{l.site && l.site !== 'YouTube' ? <span>{l.site}</span> : null}
+											{l.date ? <time dateTime={l.date}>{date(l.date)}</time> : null}
+										</p>
+										{l.text ? <p className="excerpt">{tex(excerpt(l.text))}</p> : null}
+									</div>
+								</li>
+							);
+						})}
+					/>
+				</>
+			)}
 			{posts.length > 0 && (
 				<>
-					{articles.length > 0 && <h3>Posts on X</h3>}
+					{(articles.length > 0 || videos.length > 0) && <h3>Posts on X</h3>}
 					{posts.map((l) => (
 						<div key={l.url} id={anchor.get(l)}>
 							{claims(l.stance) ? <p className="meta"><Stance stance={l.stance} /></p> : null}

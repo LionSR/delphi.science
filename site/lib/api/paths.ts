@@ -16,10 +16,12 @@ import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
 import { getWithCitations, NAMED, type RecordWithCitations } from '#lib/records/query.ts';
 import { MISSION_KINDS, type MissionKind } from '#lib/records/missions.ts';
+import { resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#lib/records/responses.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
 export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'source'; source: string }
 	| { kind: 'missions'; view?: 'discrepancies' | 'reproductions' | 'formal' | 'experimental'; missionKind?: MissionKind }
+	| { kind: 'responses'; responseType?: ResponseType }
 	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
 	| { kind: 'spaces' } | { kind: 'space'; space: string } | { kind: 'members'; space: string } | { kind: 'member'; space: string; login: string };
@@ -66,6 +68,12 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 		if (parts.length === 2 && (parts[1] === 'discrepancies' || parts[1] === 'reproductions' || parts[1] === 'formal' || parts[1] === 'experimental')) return { kind: 'missions', view: parts[1] };
 		if (parts.length === 2 && (MISSION_KINDS as readonly string[]).includes(parts[1])) return { kind: 'missions', missionKind: parts[1] as MissionKind };
 		throw new NotFoundError(`no ${path}`, `Use missions, missions/discrepancies, missions/formal, missions/experimental, missions/reproductions, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
+	}
+	if (parts[0] === 'responses') {
+		if (parts.length === 1) return { kind: 'responses' };
+		const respType = parts.length === 2 ? resolveResponseTypeQuery(parts[1]) : null;
+		if (respType) return { kind: 'responses', responseType: respType };
+		throw new NotFoundError(`no ${path}`, `Use responses, responses/talks, responses/workshops, responses/blogs, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
 	}
 	if (parts[0] === 'forum') {
 		if (parts.length === 2 && isSection(parts[1])) return { kind: 'forum', section: parts[1] };

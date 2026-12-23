@@ -14,6 +14,7 @@ import { aiPaperSections } from './discovery.ts';
 import { modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { feedCards } from './cards.ts';
 import { listMissions } from './missions.ts';
+import { feedResponses, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
 import { subjectTree } from './subjects.ts';
@@ -44,6 +45,15 @@ const cachedCards = cachedPublic('feed-cards-v3', 60, AUTHORS, async (ids: strin
 
 export async function publicFeedCards(ids: string[]) {
 	return new Map(ids.length ? await cachedCards(ids) : []);
+}
+
+const cachedFeedResponses = cachedPublic(
+	'feed-responses-v1', 60, RECORDS,
+	async (ids: string[], preferredType: ResponseType | '') => feedResponses(await db(), ids, preferredType || undefined),
+);
+
+export async function publicFeedResponses(ids: string[], preferredType?: ResponseType) {
+	return new Map(ids.length ? await cachedFeedResponses(ids, preferredType ?? '') : []);
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

@@ -36,6 +36,7 @@ from typing import Any, Iterable
 import delphi.core as CC
 import delphi.index.deepseek as deepseek
 import delphi.sources as S
+from delphi.sources.discussion import RESPONSE_TYPES
 import delphi.db.store as store
 import delphi.core.taxonomy as TX
 
@@ -413,6 +414,8 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--title", help="the link's title, for a page that does not give one (a PDF note on a home page)")
     d.add_argument("--author", help="who wrote it, for a page that does not say (a PDF)")
     d.add_argument("--date", type=lambda s: dt.date.fromisoformat(s).isoformat(), help="YYYY-MM-DD, for a page that does not say")
+    d.add_argument("--type", choices=list(RESPONSE_TYPES), help="response format (talk, workshop, blog, paper, forum, post)")
+    d.add_argument("--site", help="override site/venue name (e.g. IAS, KITP, Simons Institute)")
     d.add_argument("--propose-stances", action="store_true", help="the labelling agent proposes stances for unlabelled links (or the named records'); prints them as commands, writes nothing")
     d.add_argument("--labeler", default="deepseek", type=_arg_type(validate_labeler), help="for --propose-stances: deepseek, or canned:<file.json>")
 
@@ -465,7 +468,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             if not args.record:
                 ap.error("discuss needs a record id, or --recheck or --propose-stances")
             return discuss(args.record, args.urls, args.drop, args.dry_run, args.stance,
-                           {"title": args.title, "author": args.author, "date": args.date})
+                           {"title": args.title, "author": args.author, "date": args.date, "type": args.type, "site": args.site})
         if args.cmd == "reception":
             return reception(args.record, args.draft, args.text, args.reviewed_by, args.links, args.labeler, args.dry_run)
         return build()

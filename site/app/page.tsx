@@ -5,7 +5,8 @@ import { db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { timeSpanLabel } from '#lib/records/query.ts';
 import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
-import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
+import { publicFeedCards, publicFeedResponses, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
+import { resolveResponseTypeQuery } from '#lib/records/responses.ts';
 import { } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, recordPath, tally, tex } from '#lib/view.ts';
@@ -21,6 +22,7 @@ import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
+import { ResponseStreamPreview } from './response-stream.tsx';
 import { SourceLink } from './source-link.tsx';
 import { PageSide } from './page-side.tsx';
 import { Icon } from './glyph.tsx';
@@ -113,9 +115,13 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const { sources, subjects, flags, providers, topModels, aiUses } = filters;
 	const { res, error } = found;
 	const recordIds = res?.results.map((r) => String(r.id)) ?? [];
-	const [mine, cards] = await Promise.all([
+	const responseMatch = q.match(/(?:^|[\s(])response:([a-z]+)/i);
+	const preferredResponseType = responseMatch ? resolveResponseTypeQuery(responseMatch[1]) ?? undefined : undefined;
+	const showResponseStream = sort === 'responded' || Boolean(preferredResponseType);
+	const [mine, cards, responsePreviews] = await Promise.all([
 		person && recordIds.length ? myVotes(d, person.login, recordIds) : Promise.resolve(new Map()),
 		publicFeedCards(recordIds),
+		showResponseStream && recordIds.length ? publicFeedResponses(recordIds, preferredResponseType) : Promise.resolve(new Map()),
 	]);
 	const months = recentMonths();
 	const pagerParams = homePagerParams(resolved);
@@ -235,6 +241,9 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										/>
 										<span>{Number(r.discussed ?? 0) > 0 && <Icon name="response" />}{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
 									</p>
+									{showResponseStream && responsePreviews.get(String(r.id)) && (
+										<ResponseStreamPreview recordId={String(r.id)} preview={responsePreviews.get(String(r.id))!} />
+									)}
 								</li>
 							);
 						})}

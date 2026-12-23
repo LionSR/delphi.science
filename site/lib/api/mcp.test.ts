@@ -79,7 +79,7 @@ describe('what the tools return fits their output schemas, closed', { skip: !exi
 		assert.deepEqual(problems(tools.get.outputSchema, { ...rec, secret: 1 }), ['(body) serves secret, which is not documented']);
 		assert.deepEqual(problems(tools.get.outputSchema, { ...rec, discussion: [{ ...rec.discussion[0], kind: 'web' }] }),
 			['/discussion[] serves kind, which is not documented']);
-		for (const id of ['missions', 'missions/discrepancies', `${discussed}/citations`]) {
+		for (const id of ['missions', 'missions/discrepancies', 'responses', 'responses/talks', 'responses/workshops', 'responses/blogs', `${discussed}/citations`]) {
 			assert.deepEqual(problems(tools.get.outputSchema, await call('get', { id })), [], id);
 		}
 	});

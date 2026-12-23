@@ -243,7 +243,7 @@ export const coreSchemas = {
 		mission: { $ref: '#/components/schemas/Mission' },
 		problem: { $ref: '#/components/schemas/Problem' }, formalized: { type: 'boolean' }, formalizes: { type: 'array', description: 'Papers or results formalized by this Lean entry.', items: { $ref: '#/components/schemas/Formalizes' } },
 		formalizations: { type: 'array', items: { type: 'string' }, description: 'Lean formalizations associated with this record.' },
-		verified: { type: 'boolean', description: 'Machine-checked in Lean (Palomar or Prove2Me) or verified by APP.' }, trust: { type: 'string' },
+		verified: { type: 'boolean', description: 'Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository).' }, trust: { type: 'string' },
 		withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, gone: { type: 'boolean', description: 'Upstream URL now returns 404/410.' }, stars: { type: 'integer', description: 'GitHub stars for repository-backed records (sort=stars).' },
 		same_as: { type: 'array', items: { type: 'string' }, description: 'Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record).' },
 		score: { type: 'integer' }, reactions: { type: 'object' }, comments: { type: 'integer' }, reviews: { type: 'integer' },

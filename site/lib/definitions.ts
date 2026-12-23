@@ -23,8 +23,9 @@ export const DECLARATIONS = {
 
 export const STATUSES = {
 	mission: { term: 'Mission', text: 'A list of open tasks: papers to reproduce, bounds to certify or theorems to formalize.' },
-	lean: { term: 'Lean', text: 'The work has a Lean formalization.' },
-	'machine-checked': { term: 'Machine-checked', text: 'The work was checked in Lean by Palomar or Prove2Me, or verified by agenticpapers.app.' },
+	lean: { term: 'Lean', text: 'The work has an associated Lean formalization, which may not have been independently checked.' },
+	'machine-checked': { term: 'Machine-checked', text: 'Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository) without sorry or custom axioms; matching the prose statement still requires audit.' },
+	'lean-checked': { term: 'Lean-checked', text: 'A formal verification report whose Lean 4 proof was accepted by the Lean kernel (distinguished from verified numerical or experimental reproductions).' },
 	reproduced: { term: 'Reproduced', text: 'A report reproduces the numerical results or proves the result formally.' },
 	debated: { term: 'Debated', text: 'At least one linked response refutes or questions the work.' },
 } satisfies Record<string, Definition>;

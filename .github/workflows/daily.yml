@@ -29,6 +29,11 @@ on:
           - discovery
           - ai-models
           - rollups
+      refresh_source:
+        description: Optional source name to force-refresh before build/load (e.g. anthropic-crypto-notes)
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: registry
@@ -61,6 +66,11 @@ jobs:
 
       - name: Harvest
         run: python3 indexer/index.py harvest --max-minutes 30  # leaves time to build and load what was read
+      - name: Force-refresh selected source
+        if: ${{ inputs.refresh_source != '' }}
+        env:
+          REFRESH_SOURCE: ${{ inputs.refresh_source }}
+        run: python3 indexer/index.py refresh --source "$REFRESH_SOURCE" --older-than 0 --limit 500
       - name: Check optional DeepSeek labeling configuration
         id: label_config
         run: |

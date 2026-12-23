@@ -398,7 +398,7 @@ class TestSoftwareParsers(unittest.TestCase):
         self.assertEqual(reports[0]["outcome"], "partial")
         self.assertEqual(reports[0]["artifact_url"], "https://github.com/alice/my_sim/blob/main/reproduction.yaml")
         self.assertEqual(reports[0]["discrepancy"], "Factor of 2 in Eq. (4)")
-        self.assertTrue(reports[0]["verified"])
+        self.assertFalse(reports[0]["verified"], "a repository cannot verify its own report")
         self.assertEqual(r_refs[0]["relation"], "reproduces")
         self.assertEqual(software.parse_reproduction_manifest("bad: [", "github/a__b"), ([], []))
 

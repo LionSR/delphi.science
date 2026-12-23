@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import delphi.ai_ack.arxiv as arxiv_mod
 import delphi.ai_ack.cache as cache_mod

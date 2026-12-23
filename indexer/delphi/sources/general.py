@@ -13,8 +13,9 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any, Iterator
 
-import delphi.sources as S
-from delphi.sources import (
+import delphi.core as CC
+import delphi.sources.base as SB
+from delphi.sources.base import (
     NotFound,
     ROOT,
     Source,
@@ -31,7 +32,7 @@ from delphi.sources import (
 def owner_name(login: str) -> str:
     """A GitHub account's display name (Anthropic for anthropics), or its login when it has none."""
     try:
-        return clean(S.get_json(f"https://api.github.com/users/{login}").get("name")) or login
+        return clean(SB.get_json(f"https://api.github.com/users/{login}").get("name")) or login
     except (NotFound, SourceError):
         return login
 
@@ -68,7 +69,6 @@ RESERVOIR_RESEARCH_KEYWORDS = frozenset({
 
 def _claimed_github_repos() -> set[str]:
     """Lowercased owner/repo slugs already canonically represented by app/* or standalone lean/* records."""
-    import delphi.core as CC
     import delphi.db.store as store
 
     try:
@@ -92,9 +92,8 @@ def _claimed_github_repos() -> set[str]:
 
 def _reservoir_entries(min_stars: int, limit: int, stored: set[str]) -> Iterator[dict[str, Any]]:
     """Harvests Lean 4 research libraries from the official leanprover/reservoir-index tarball (1 HTTP request)."""
-    import delphi.core as CC
 
-    raw = S.get(RESERVOIR_TARBALL)
+    raw = SB.get(RESERVOIR_TARBALL)
     pkgs: list[tuple[int, str, dict[str, Any], dict[str, Any]]] = []
     with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz") as tf:
         for member in tf.getmembers():
@@ -203,7 +202,7 @@ def _formalization_yaml_repos(limit: int, stored: set[str]) -> list[str]:
     max_pages = max(1, min(5, (limit + 99) // 100 + 1))
     for page in range(1, max_pages + 1):
         try:
-            data = S.get_json(f"https://api.github.com/search/code?q={q}&per_page=100&page={page}")
+            data = SB.get_json(f"https://api.github.com/search/code?q={q}&per_page=100&page={page}")
         except (NotFound, SourceError):
             break
         items = data.get("items") if isinstance(data, dict) else None
@@ -234,6 +233,17 @@ _NON_REPO_GH_OWNERS = frozenset({
 })
 
 
+def _is_non_research(full_name: str, entry: dict[str, Any], api: dict[str, Any]) -> bool:
+    """Whether a repository, by its entry and GitHub's own reply, is a tool or listing and not research."""
+    return CC.is_non_research_github_repo(
+        full_name,
+        title=str(entry.get("title") or ""),
+        description=str(entry.get("summary") or api.get("description") or ""),
+        topics=entry.get("tags") or api.get("topics") or (),
+        has_citation_cff=bool(entry.get("citation_cff")),
+    )
+
+
 class GitHub(Source):
     name, label = "github", "GitHub"
     patterns = [r"^(?:https?://)?github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:/.*)?$", r"^(?!10\.\d)([\w.-]+/[\w.-]+)$"]
@@ -246,7 +256,7 @@ class GitHub(Source):
 
     def fetch(self, key: str) -> dict[str, Any]:
         repo = key.replace("__", "/", 1)
-        d = S.get_json(f"https://api.github.com/repos/{repo}")
+        d = SB.get_json(f"https://api.github.com/repos/{repo}")
         if d.get("private"):
             raise NotFound(repo)
         return self.from_api(d)
@@ -255,21 +265,21 @@ class GitHub(Source):
         repo = d["full_name"]
         branch = d.get("default_branch") or "main"
         try:
-            listing = S.get_json(f"https://api.github.com/repos/{repo}/contents/")
+            listing = SB.get_json(f"https://api.github.com/repos/{repo}/contents/")
             files = {f["name"] for f in listing} if isinstance(listing, list) else set()
         except (NotFound, SourceError):
             files = set()
         cff: dict[str, Any] = {}
         if "CITATION.cff" in files:
             try:
-                cff = _parse_citation_cff(S.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff"))
+                cff = _parse_citation_cff(SB.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff"))
             except (NotFound, SourceError):
                 cff = {}
         import delphi.missions as M
 
         def _fetch_raw(rel_path: str) -> str | None:
             try:
-                return S.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{rel_path}")
+                return SB.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{rel_path}")
             except (NotFound, SourceError):
                 return None
 
@@ -308,7 +318,7 @@ class GitHub(Source):
         readme_txt = ""
         if "README.md" in files and (not summary or (is_lean and not has_fyaml)):
             try:
-                readme_txt = S.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/README.md")
+                readme_txt = SB.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/README.md")
                 if not summary:
                     _, para = readme_lead(readme_txt)
                     summary = trim(markdown_text(para))
@@ -375,22 +385,15 @@ class GitHub(Source):
             return
         # Mode 2: Citation-driven discovery from open_index.record_references ("cited:3")
         if m := re.fullmatch(r"cited:(\d+)", q_raw):
-            import delphi.core as CC
 
             repos = _cited_github_repos(min_cites=int(m[1]), limit=limit, stored=self.stored)
             for repo in repos:
                 try:
-                    d = S.get_json(f"https://api.github.com/repos/{repo}")
+                    d = SB.get_json(f"https://api.github.com/repos/{repo}")
                     if d.get("private") or d.get("fork"):
                         continue
                     entry = self.from_api(d)
-                    if CC.is_non_research_github_repo(
-                        d.get("full_name") or repo,
-                        title=str(entry.get("title") or ""),
-                        description=str(entry.get("summary") or d.get("description") or ""),
-                        topics=entry.get("tags") or d.get("topics") or (),
-                        has_citation_cff=bool(entry.get("citation_cff")),
-                    ):
+                    if _is_non_research(d.get("full_name") or repo, entry, d):
                         continue
                     yield entry
                 except (NotFound, SourceError):
@@ -398,7 +401,6 @@ class GitHub(Source):
             return
         # Mode 2b: Public GitHub repositories shipping mathlib-initiative formalization.yaml
         if q_raw == "formalization_yaml" or q_raw.startswith("formalization_yaml:"):
-            import delphi.core as CC
 
             min_stars = 1
             if m := re.search(r"min_stars=(\d+)", q_raw):
@@ -407,19 +409,13 @@ class GitHub(Source):
             yielded = 0
             for repo in repos:
                 try:
-                    d = S.get_json(f"https://api.github.com/repos/{repo}")
+                    d = SB.get_json(f"https://api.github.com/repos/{repo}")
                     if d.get("private") or d.get("fork") or int(d.get("stargazers_count") or 0) < min_stars:
                         continue
                     entry = self.from_api(d)
                     if not entry.get("formalized"):
                         continue
-                    if CC.is_non_research_github_repo(
-                        d.get("full_name") or repo,
-                        title=str(entry.get("title") or ""),
-                        description=str(entry.get("summary") or d.get("description") or ""),
-                        topics=entry.get("tags") or d.get("topics") or (),
-                        has_citation_cff=bool(entry.get("citation_cff")),
-                    ):
+                    if _is_non_research(d.get("full_name") or repo, entry, d):
                         continue
                     yield entry
                     yielded += 1
@@ -441,12 +437,11 @@ class GitHub(Source):
                     continue
             return
         # Mode 4: GitHub repository search query
-        import delphi.core as CC
 
         claimed = _claimed_github_repos()
         stored_low = {s.lower() for s in self.stored}
         q = urllib.parse.quote(q_raw)
-        items = S.get_json(f"https://api.github.com/search/repositories?q={q}&sort=updated&per_page={min(limit, 100)}").get("items", [])
+        items = SB.get_json(f"https://api.github.com/search/repositories?q={q}&sort=updated&per_page={min(limit, 100)}").get("items", [])
         for d in items[:limit]:
             full_name = str(d.get("full_name") or "")
             low = full_name.lower()
@@ -455,13 +450,7 @@ class GitHub(Source):
             if f"github/{low.replace('/', '__')}" in stored_low:
                 continue
             entry = self.from_api(d)
-            if CC.is_non_research_github_repo(
-                full_name,
-                title=str(entry.get("title") or ""),
-                description=str(entry.get("summary") or d.get("description") or ""),
-                topics=entry.get("tags") or d.get("topics") or (),
-                has_citation_cff=bool(entry.get("citation_cff")),
-            ):
+            if _is_non_research(full_name, entry, d):
                 continue
             yield entry
 
@@ -475,15 +464,15 @@ class ArXiv(Source):
     def _feed(self, params: str, cache: bool = True) -> tuple[int, list[ET.Element]]:
         """The total hits and this page's entries. The API reports its own failures as an entry."""
         url = f"https://export.arxiv.org/api/query?{params}"
-        raw = S.get(url, cache=cache)
+        raw = SB.get(url, cache=cache)
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
-            S.invalidate_cache(url)
+            SB.invalidate_cache(url)
             raise SourceError(f"arXiv did not return XML for {params}") from None
         entries = root.findall("a:entry", self.NS)
         if any("/api/errors" in e.findtext("a:id", "", self.NS) for e in entries):
-            S.invalidate_cache(url)
+            SB.invalidate_cache(url)
             raise SourceError(f"arXiv API error for {params}")
         total = int(root.findtext("{http://a9.com/-/spec/opensearch/1.1/}totalResults", "0"))
         return total, [e for e in entries if e.find("a:title", self.NS) is not None]
@@ -571,11 +560,11 @@ class IacrEprint(Source):
 
     def _oai(self, params: str, *, cache: bool = True) -> ET.Element:
         url = f"{self.OAI}?{params}"
-        raw = S.get(url, cache=cache)
+        raw = SB.get(url, cache=cache)
         try:
             root = ET.fromstring(raw)
         except ET.ParseError:
-            S.invalidate_cache(url)
+            SB.invalidate_cache(url)
             raise SourceError(f"IACR OAI-PMH did not return XML for {params}") from None
         return root
 
@@ -711,16 +700,15 @@ class Zenodo(Source):
         )
 
     def fetch(self, key: str) -> dict[str, Any]:
-        return self._entry(S.get_json(f"https://zenodo.org/api/records/{key}"), key=key)
+        return self._entry(SB.get_json(f"https://zenodo.org/api/records/{key}"), key=key)
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        import delphi.core as CC
 
         yielded, page = 0, 1
         seen: set[str] = set()
         while yielded < limit:
             params = urllib.parse.urlencode({"q": query or "", "sort": "mostrecent", "size": 25, "page": page})
-            hits = S.get_json(f"https://zenodo.org/api/records?{params}").get("hits", {}).get("hits", [])
+            hits = SB.get_json(f"https://zenodo.org/api/records?{params}").get("hits", {}).get("hits", [])
             if not hits:
                 return
             for d in hits:
@@ -757,7 +745,7 @@ class HuggingFace(Source):
     def fetch(self, key: str) -> dict[str, Any]:
         kind, rest = key.split("__", 1)
         repo = rest.replace("__", "/", 1)
-        d = S.get_json(f"https://huggingface.co/api/{kind}/{repo}")
+        d = SB.get_json(f"https://huggingface.co/api/{kind}/{repo}")
         page = "" if kind == "models" else f"{kind}/"
         card = d.get("cardData") or {}
         return self.entry(
@@ -786,7 +774,7 @@ class Doi(Source):
 
     def fetch(self, key: str) -> dict[str, Any]:
         doi = key.replace("__", "/")
-        d = S.get_json(f"https://doi.org/{urllib.parse.quote(doi, safe='/')}", accept="application/vnd.citationstyles.csl+json")
+        d = SB.get_json(f"https://doi.org/{urllib.parse.quote(doi, safe='/')}", accept="application/vnd.citationstyles.csl+json")
         parts = ((d.get("issued") or {}).get("date-parts") or [[]])[0]
         return self.entry(
             key,

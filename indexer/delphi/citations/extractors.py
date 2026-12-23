@@ -8,6 +8,7 @@ import urllib.parse
 from collections import defaultdict
 from typing import Any
 
+from delphi.core.pdf import pdf_pages_text
 import delphi.citations.software as SW
 import delphi.core as CC
 import delphi.sources as S
@@ -246,17 +247,7 @@ def parse_reference_text(full: str) -> list[dict[str, Any]]:
 
 def parse_pdf_references(pdf_bytes: bytes) -> list[dict[str, Any]]:
     """Extracts numbered or bracketed reference entries from the References section of a PDF."""
-    try:
-        import io
-        from pypdf import PdfReader  # type: ignore[import-not-found]
-    except ImportError:
-        return []
-    try:
-        reader = PdfReader(io.BytesIO(pdf_bytes))
-        tail_pages = reader.pages[-18:] if len(reader.pages) > 18 else reader.pages
-        pages = [p.extract_text() or "" for p in tail_pages]
-    except Exception:
-        return []
+    pages = pdf_pages_text(pdf_bytes, lambda n: range(max(0, n - 18), n))
     full = "\n\n".join(pages)
     matches = list(re.finditer(
         r"(?im)^\s*(?:\d+\.?\s+)?(?:references|bibliography)(?:\s+and\s+(?:prior\s+art|related\s+work))?\s*$",

@@ -8,8 +8,8 @@ import re
 import urllib.parse
 from typing import Any
 
-import delphi.sources as S
-from delphi.sources import MetaParser, NotFound, SourceError, clean, iso_date, trim
+import delphi.sources.base as SB
+from delphi.sources.base import MetaParser, NotFound, SourceError, clean, iso_date, trim
 from delphi.sources.media_whitelist import extract_youtube_channel
 
 # ---- Discussion: posts and articles about a record ----
@@ -107,7 +107,7 @@ def youtube(url: str, page: str) -> dict[str, str]:
 def youtube_with_meta(url: str, page: str) -> tuple[dict[str, str], dict[str, str]]:
     """Like `youtube()`, also returning verified `(channel_id, channel_handle)` metadata for whitelist checks."""
     try:
-        data = S.get_json("https://www.youtube.com/oembed?" + urllib.parse.urlencode({"url": url, "format": "json"}), cache=False)
+        data = SB.get_json("https://www.youtube.com/oembed?" + urllib.parse.urlencode({"url": url, "format": "json"}), cache=False)
     except (NotFound, SourceError):
         return {}, {}
     when = re.search(r'"publishDate":"(\d{4}-\d{2}-\d{2})', page)
@@ -151,14 +151,14 @@ def stackexchange(host: str, url: str) -> dict[str, str]:
     else:
         return {}
     try:
-        data = S.get_json(f"https://api.stackexchange.com/2.3/{kind}/{post}?site={STACKEXCHANGE[host]}&filter=withbody", cache=False)
+        data = SB.get_json(f"https://api.stackexchange.com/2.3/{kind}/{post}?site={STACKEXCHANGE[host]}&filter=withbody", cache=False)
     except (NotFound, SourceError):
         return {}
     q = (data.get("items") or [{}])[0]
     if not q:
         raise NotFound(url)
     if kind == "answers":  # an answer has no title of its own
-        question = S.get_json(f"https://api.stackexchange.com/2.3/questions/{q['question_id']}?site={STACKEXCHANGE[host]}", cache=False)
+        question = SB.get_json(f"https://api.stackexchange.com/2.3/questions/{q['question_id']}?site={STACKEXCHANGE[host]}", cache=False)
         q["title"] = "Answer to: " + ((question.get("items") or [{}])[0].get("title") or "")
     return stackexchange_item(q)
 
@@ -186,7 +186,7 @@ def discussion_link_with_meta(url: str) -> tuple[dict[str, Any], dict[str, str]]
         if not re.search(r"/status/\d+", url):
             raise ValueError(f"not a post: {url}")
         q = urllib.parse.urlencode({"url": url, "omit_script": "true", "dnt": "true"})
-        link, meta = parse_oembed(S.get_json(f"{OEMBED}?{q}", cache=False)), {}
+        link, meta = parse_oembed(SB.get_json(f"{OEMBED}?{q}", cache=False)), {}
     else:
         link, meta = _web_link_with_meta(url, parts, host)
     return {k: v for k, v in link.items() if v}, meta
@@ -209,11 +209,11 @@ def _web_link_with_meta(url: str, parts: urllib.parse.SplitResult, host: str) ->
         body = b""
     elif host in YOUTUBE_HOSTS:
         try:
-            body = S.get(urllib.parse.urlunsplit(parts._replace(fragment="")), cache=False)
+            body = SB.get(urllib.parse.urlunsplit(parts._replace(fragment="")), cache=False)
         except SourceError:
             body = b""
     else:
-        body = S.get(urllib.parse.urlunsplit(parts._replace(fragment="")), cache=False)
+        body = SB.get(urllib.parse.urlunsplit(parts._replace(fragment="")), cache=False)
     if body.lstrip()[:5] == b"%PDF-":  # a note on someone's home page: its title and author are given by a person
         return {"kind": "web", "url": url, "site": host.removeprefix("www.")}, {}
     page = body.decode("utf-8", "replace")

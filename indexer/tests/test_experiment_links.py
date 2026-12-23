@@ -1,14 +1,11 @@
-"""Unit tests for indexer/experiment_links.py and indexer/curated_experiments.json."""
+"""Unit tests for indexer/experiment_links.py and delphi/data/curated_experiments.json."""
 
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import delphi.experiments as EL  # noqa: E402
+import delphi.experiments as EL
 
 
 SAMPLE_HTML = """

@@ -13,14 +13,16 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from typing import Iterable
 
-from delphi.datasets.sync import (
-    cmd_extract,
-    cmd_sync,
-)
+from delphi.cli import run
+from delphi.datasets.sync import print_repositories, sync_repositories
+
+COMMANDS = {
+    "extract": print_repositories,
+    "sync": sync_repositories,
+}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -29,7 +31,6 @@ def parser() -> argparse.ArgumentParser:
     ex = sub.add_parser("extract", help="print repository links found in arXiv HTML without a database")
     ex.add_argument("arxiv_ids", nargs="+")
     ex.add_argument("--refresh", action="store_true")
-    ex.set_defaults(func=cmd_extract)
     sp = sub.add_parser("sync", help="link repositories on indexed arXiv records")
     sp.add_argument("--ids", help="comma-separated arXiv ids, bypassing OpenAlex discovery")
     sp.add_argument("--days", type=int, default=14)
@@ -41,16 +42,11 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--refresh", action="store_true")
     sp.add_argument("--no-index-repositories", dest="index_repositories", action="store_false")
     sp.add_argument("--dry-run", action="store_true")
-    sp.set_defaults(func=cmd_sync, index_repositories=True)
     return ap
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    args = parser().parse_args(list(argv) if argv is not None else None)
-    if args.cmd == "sync" and not (os.environ.get("SUPABASE_DB_URL") or os.environ.get("DATABASE_URL")):
-        print("data-links: SUPABASE_DB_URL / DATABASE_URL not set; skipping.")
-        return 0
-    return args.func(args)
+    return run(parser(), COMMANDS, argv, needs_database={"sync"})
 
 
 if __name__ == "__main__":

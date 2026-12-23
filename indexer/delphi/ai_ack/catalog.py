@@ -7,15 +7,11 @@ import json
 import re
 from typing import Any, Iterable
 
-import delphi.sources as S
+import delphi.sources.base as SB
 
 from .cache import TAXONOMY_PATH
 
-TAXONOMY: dict[str, Any] = (
-    json.loads(TAXONOMY_PATH.read_text(encoding="utf-8"))
-    if TAXONOMY_PATH.exists()
-    else {"providers": [], "families": [], "models": []}
-)
+TAXONOMY: dict[str, Any] = json.loads(TAXONOMY_PATH.read_text(encoding="utf-8"))
 PROVIDERS: list[dict[str, Any]] = TAXONOMY["providers"]
 MODELS: list[dict[str, Any]] = TAXONOMY.get("models") or []
 
@@ -480,7 +476,7 @@ def normalize_declared_models(raw_items: Iterable[str]) -> tuple[list[str], list
     found_ids: list[str] = []
     extra_providers: list[str] = []
     for raw in raw_items:
-        s = S.clean(str(raw or ""))
+        s = SB.clean(str(raw or ""))
         if not s or NON_AI_TOOL_RE.match(s):
             continue
         nk = norm_key(s)

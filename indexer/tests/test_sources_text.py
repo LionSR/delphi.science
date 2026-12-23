@@ -155,14 +155,15 @@ class SourcesTextTests(unittest.TestCase):
     def test_harvest_deadline_aborts_source_reads(self) -> None:
         import time
         import delphi.sources as S
+        import delphi.sources.base as SB
 
-        prev = S.DEADLINE
-        S.DEADLINE = time.monotonic() - 1.0
+        prev = SB.DEADLINE
+        SB.DEADLINE = time.monotonic() - 1.0
         try:
             with self.assertRaises(S.HarvestDeadline):
                 S.get("https://example.invalid/unreachable", cache=False)
         finally:
-            S.DEADLINE = prev
+            SB.DEADLINE = prev
 
     def test_html_sup_sub_and_nested_markdown_normalization(self) -> None:
         self.assertEqual(

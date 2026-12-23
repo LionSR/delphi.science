@@ -9,6 +9,7 @@ import unicodedata
 import urllib.parse
 from typing import Any
 
+from delphi.core.identity import clean_text
 from .urls import (
     ARXIV_RE,
     DOI_RE,
@@ -28,7 +29,6 @@ from .urls import (
     SITE_BASE,
     STOPWORDS,
     THEOREM_STATUS_RE,
-    _clean,
     canonical_prove2me_url,
     decode_mission_slug,
     encode_mission_slug,
@@ -104,7 +104,7 @@ def decode_next_f(html: str) -> str:
     for raw in NEXT_F_RE.findall(html):
         try:
             out.append(json.loads(f'"{raw}"'))
-        except Exception:
+        except ValueError:
             continue
     return "".join(out)
 
@@ -144,7 +144,7 @@ def parse_catalog_page(html: str) -> tuple[list[dict[str, Any]], int, int]:
             if isinstance(obj, dict) and obj.get("id") and obj.get("name"):
                 missions.append(obj)
             pos = end
-        except Exception:
+        except ValueError:
             pos = start + 1
 
     raw_hrefs = [html_mod.unescape(h) for h in MISSION_HREF_RE.findall(html)]
@@ -205,9 +205,9 @@ def parse_mission_detail(html: str, url: str) -> dict[str, Any]:
     for raw_g in GOAL_TITLE_RE.findall(decoded):
         try:
             g = json.loads(f'"{raw_g}"')
-        except Exception:
+        except ValueError:
             g = raw_g
-        g = _clean(g, 180)
+        g = clean_text(g, 180)
         if g and g not in goals:
             goals.append(g)
 
@@ -259,7 +259,7 @@ def parse_theorem_detail(html: str, url: str) -> dict[str, Any]:
     decoded = decode_next_f(html)
     statuses = [s.strip().upper() for s in THEOREM_STATUS_RE.findall(decoded) if s.strip()]
     m_title = HTML_TITLE_RE.search(html)
-    title = _clean(html_mod.unescape(m_title.group(1)).removesuffix("· Prove2Me"), 200) if m_title else ""
+    title = clean_text(html_mod.unescape(m_title.group(1)).removesuffix("· Prove2Me"), 200) if m_title else ""
     if "PROVED" in statuses:
         outcome = "proved"
     elif "DISPROVED" in statuses:

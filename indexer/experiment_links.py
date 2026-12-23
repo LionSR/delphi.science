@@ -11,48 +11,29 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import re
+import sys
 from pathlib import Path
+from typing import Iterable
 
-from delphi.core.identity import strip_arxiv_version
-from delphi.experiments import (
-    discover_arxiv,
-    extract_implementations,
-    fetch_arxiv_html,
-    sync_curated,
-    sync_db_candidates,
-)
+from delphi.cli import run
+from delphi.experiments.extract import print_implementations
+from delphi.experiments.sync import discover_arxiv, sync_curated, sync_db_candidates
 
-
-def _arxiv_id(value: str) -> str:
-    return strip_arxiv_version(re.sub(r"^arxiv/", "", value.strip()).removesuffix("/"))
-
-
-def cmd_extract(args: argparse.Namespace) -> int:
-    import delphi.sources as S
-
-    for raw_id in args.ids:
-        aid = _arxiv_id(raw_id)
-        page = fetch_arxiv_html(aid, refresh=args.refresh, user_agent=S.USER_AGENT)
-        if not page:
-            print(f"arxiv/{aid}: no LaTeXML HTML available")
-            continue
-        hits = extract_implementations(page, source_arxiv_id=aid)
-        print(f"arxiv/{aid}: {len(hits)} experimental implementation match(es)")
-        for h in hits:
-            target = h.target_id or (f"doi:{h.target_doi}" if h.target_doi else f"title:{h.target_title[:70]}")
-            print(f"  -> {target} [score={h.score} mentions={h.mentions} {h.hardware.platform}: {h.hardware.summary}]")
-            print(f"     {h.quote}")
-    return 0
+COMMANDS = {
+    "sync-curated": sync_curated,
+    "extract": print_implementations,
+    "sync": sync_db_candidates,
+    "discover-arxiv": discover_arxiv,
+}
 
 
-def main(argv: list[str] | None = None) -> int:
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Index experimental realizations of theoretical proposals.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sc = sub.add_parser("sync-curated", help="sync primary-source-verified entries from curated_experiments.json")
-    sc.add_argument("--manifest", type=Path, default=None, help="override manifest JSON path")
-    sc.add_argument("--no-index-missing", action="store_true", help="skip auto-indexing missing arXiv/DOI targets/sources")
+    sc.add_argument("--manifest", dest="manifest_path", metavar="MANIFEST", type=Path, help="override manifest JSON path")
+    sc.add_argument("--no-index-missing", dest="index_missing", action="store_false", help="skip auto-indexing missing arXiv/DOI targets/sources")
     sc.add_argument("--dry-run", action="store_true")
 
     ex = sub.add_parser("extract", help="extract experimental implementation links from arXiv HTML (DB-free)")
@@ -82,39 +63,12 @@ def main(argv: list[str] | None = None) -> int:
     da.add_argument("--min-score", type=int, default=6)
     da.add_argument("--refresh", action="store_true")
     da.add_argument("--dry-run", action="store_true")
+    return ap
 
-    args = ap.parse_args(argv)
-    if args.cmd == "sync-curated":
-        sync_curated(manifest_path=args.manifest, index_missing=not args.no_index_missing, dry_run=bool(args.dry_run))
-        return 0
-    if args.cmd == "extract":
-        return cmd_extract(args)
-    if args.cmd == "discover-arxiv":
-        return discover_arxiv(
-            since=args.since,
-            until=args.until,
-            days=args.days,
-            max_results=args.max_results,
-            workers=args.workers,
-            index_targets=args.index_targets,
-            index_limit=args.index_limit,
-            min_score=args.min_score,
-            refresh=args.refresh,
-            dry_run=args.dry_run,
-        )
-    return sync_db_candidates(
-        ids=args.ids,
-        since=args.since,
-        days=args.days,
-        limit=args.limit,
-        workers=args.workers,
-        index_targets=args.index_targets,
-        index_limit=args.index_limit,
-        min_score=args.min_score,
-        refresh=args.refresh,
-        dry_run=args.dry_run,
-    )
+
+def main(argv: Iterable[str] | None = None) -> int:
+    return run(parser(), COMMANDS, argv)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

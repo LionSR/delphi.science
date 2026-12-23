@@ -6,7 +6,6 @@ import abc
 import datetime as dt
 import functools
 import html
-import os
 import re
 import urllib.parse
 from dataclasses import dataclass, field
@@ -14,6 +13,7 @@ from typing import Any, Callable, Iterable, Literal, TypedDict
 
 import delphi.index as I
 import delphi.sources as S
+import delphi.sources.base as SB
 
 # The AI labs, by the names that mark a text as being about their work, with the sources that hold their records. Names
 # match whole and with their case, so "hexagonal" and "the hexagon of exponents" are not mentions.
@@ -67,9 +67,6 @@ LINK = re.compile(r"""href=["'](https?://[^"']+)|\barXiv:\s?(\d{4}\.\d{4,5})""",
 MONTH_DATE = re.compile(r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})(?:,\s*(\d{4}))?\b")
 MONTHS = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
 
-if not S.TOKEN:
-    S.TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or None
-
 
 class Candidate(TypedDict):
     """An item that may respond to indexed records."""
@@ -116,7 +113,7 @@ def candidate(
 
 def words(text: str | None) -> list[str]:
     """Distinctive words, roughly singularized: Sidorenko's and counterexamples match Sidorenko and counterexample."""
-    found = re.findall(r"[a-z][a-z0-9-]+", S.clean(text).lower().replace("’s", "").replace("'s", ""))
+    found = re.findall(r"[a-z][a-z0-9-]+", SB.clean(text).lower().replace("’s", "").replace("'s", ""))
     return [w[:-1] if w.endswith("s") and not w.endswith("ss") else w for w in found if w not in STOP and len(w) > 2]
 
 

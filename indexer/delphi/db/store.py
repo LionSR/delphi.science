@@ -11,12 +11,15 @@ import json
 import os
 import re
 import time
-from typing import Any, Iterable, NamedTuple
+from typing import Any, Callable, Iterable, NamedTuple, TypeVar
 
 import psycopg
 from psycopg.types.json import Jsonb
 
 from delphi.core import schema
+
+
+T = TypeVar("T")
 
 
 class Ref(NamedTuple):
@@ -48,7 +51,7 @@ def reset() -> None:
     if _conn:
         try:
             _conn.close()
-        except Exception:
+        except psycopg.Error:
             pass
     _conn = None
 
@@ -63,6 +66,19 @@ def conn() -> psycopg.Connection:
         # Supabase's pooler runs in transaction mode, which cannot keep prepared statements between queries.
         _conn = psycopg.connect(url, autocommit=True, prepare_threshold=None)
     return _conn
+
+
+def retrying(run: Callable[[psycopg.Connection], T]) -> T:
+    """run(connection), tried up to three times with a new connection after the pooler drops or refuses one."""
+    for attempt in range(3):
+        try:
+            return run(conn())
+        except (psycopg.OperationalError, psycopg.InterfaceError, psycopg.errors.ReadOnlySqlTransaction):
+            reset()
+            if attempt == 2:
+                raise
+            time.sleep(1.5 * (attempt + 1))
+    raise AssertionError("unreachable")
 
 
 ID_ORDER = 'id COLLATE "C"'
@@ -265,6 +281,33 @@ def patch_record_json(cur: Any, record_id: str, patch: dict[str, Any]) -> bool:
     return updated
 
 
+_FORMALIZATION_BATCH = """
+WITH batch AS (
+  SELECT rid, bool_or(ver) AS any_ver, array_agg(DISTINCT url) AS new_urls
+  FROM unnest(%s::text[], %s::text[], %s::boolean[]) AS t(rid, url, ver)
+  GROUP BY rid
+)"""
+
+
+def _merged_formalizations(document: str) -> str:
+    """SQL for a jsonb column marked formalized (and verified, if any proof is) with the batch's URLs added."""
+    return f"""jsonb_set(
+      {document} || jsonb_build_object('formalized', true)
+        || CASE WHEN b.any_ver THEN jsonb_build_object('verified', true) ELSE '{{}}'::jsonb END,
+      '{{formalizations}}',
+      (
+        SELECT coalesce(jsonb_agg(DISTINCT u), '[]'::jsonb)
+        FROM (
+          SELECT jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof({document}->'formalizations') = 'array' THEN {document}->'formalizations' ELSE '[]'::jsonb END
+          ) AS u
+          UNION ALL
+          SELECT unnest(b.new_urls) AS u
+        ) s
+      )
+    )"""
+
+
 def _execute(cur: Any, sql: str, params: list[Any]) -> None:
     """Runs one statement again if it deadlocks with another job's: Postgres undid it, and the other one went on."""
     for attempt in range(3):
@@ -305,38 +348,17 @@ def add_record_formalizations(
         b_vers = vers[i : i + batch_size]
         _execute(
             cur,
-            """
-            WITH batch AS (
-              SELECT rid,
-                     bool_or(ver) AS any_ver,
-                     array_agg(DISTINCT url) AS new_urls
-              FROM unnest(%s::text[], %s::text[], %s::boolean[]) AS t(rid, url, ver)
-              GROUP BY rid
-            )
+            f"""
+            {_FORMALIZATION_BATCH}
             UPDATE open_index.records r
             SET formalized = true,
                 verified = r.verified OR b.any_ver,
-                record = jsonb_set(
-                  r.record || jsonb_build_object('formalized', true)
-                    || CASE WHEN b.any_ver THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
-                  '{formalizations}',
-                  (
-                    SELECT coalesce(jsonb_agg(DISTINCT u), '[]'::jsonb)
-                    FROM (
-                      SELECT jsonb_array_elements_text(
-                        CASE WHEN jsonb_typeof(r.record->'formalizations') = 'array'
-                          THEN r.record->'formalizations' ELSE '[]'::jsonb END
-                      ) AS u
-                      UNION ALL
-                      SELECT unnest(b.new_urls) AS u
-                    ) s
-                  )
-                )
+                record = {_merged_formalizations('r.record')}
             FROM batch b
             WHERE r.id = b.rid
               AND (
-                NOT (r.formalized AND r.record @> '{"formalized": true}')
-                OR (b.any_ver AND NOT (r.verified AND r.record @> '{"verified": true}'))
+                NOT (r.formalized AND r.record @> '{{"formalized": true}}')
+                OR (b.any_ver AND NOT (r.verified AND r.record @> '{{"verified": true}}'))
                 OR NOT (
                   jsonb_typeof(r.record->'formalizations') = 'array'
                   AND (r.record->'formalizations') @> to_jsonb(b.new_urls)
@@ -348,31 +370,10 @@ def add_record_formalizations(
         updated += cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
         _execute(
             cur,
-            """
-            WITH batch AS (
-              SELECT rid,
-                     bool_or(ver) AS any_ver,
-                     array_agg(DISTINCT url) AS new_urls
-              FROM unnest(%s::text[], %s::text[], %s::boolean[]) AS t(rid, url, ver)
-              GROUP BY rid
-            )
+            f"""
+            {_FORMALIZATION_BATCH}
             UPDATE open_index.entries e
-            SET entry = jsonb_set(
-                  e.entry || jsonb_build_object('formalized', true)
-                    || CASE WHEN b.any_ver THEN jsonb_build_object('verified', true) ELSE '{}'::jsonb END,
-                  '{formalizations}',
-                  (
-                    SELECT coalesce(jsonb_agg(DISTINCT u), '[]'::jsonb)
-                    FROM (
-                      SELECT jsonb_array_elements_text(
-                        CASE WHEN jsonb_typeof(e.entry->'formalizations') = 'array'
-                          THEN e.entry->'formalizations' ELSE '[]'::jsonb END
-                      ) AS u
-                      UNION ALL
-                      SELECT unnest(b.new_urls) AS u
-                    ) s
-                  )
-                ),
+            SET entry = {_merged_formalizations('e.entry')},
                 version = e.version + 1,
                 updated_at = now()
             FROM batch b

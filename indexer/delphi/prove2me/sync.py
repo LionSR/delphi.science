@@ -11,7 +11,6 @@ Core modules live in `delphi.prove2me`:
 
 from __future__ import annotations
 
-import argparse
 import concurrent.futures
 import os
 import re
@@ -24,6 +23,7 @@ import delphi.db.store as store
 from delphi.citations.resolver import load_resolver
 
 from delphi.prove2me.client import (
+    FETCH_ERRORS,
     Prove2meClient,
     fetch_mission_detail_cached,
     fetch_public_catalog,
@@ -335,7 +335,14 @@ def collect_public_backfill_reports(
     return reports, len(promoted_items)
 
 
-def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) -> tuple[set[tuple[str, str]], bool]:
+def _sync_prove2me_api(
+    *,
+    limit: int = 200,
+    with_history: bool = False,
+    index_targets: bool = False,
+    dry_run: bool = False,
+    prune_stale: bool = True,
+) -> tuple[set[tuple[str, str]], bool]:
     """Syncs public Prove2me formalization missions via the authenticated REST API; returns (emitted_keys, complete)."""
     api_key = (os.environ.get("PROVE2ME_API_KEY") or "").strip()
     if not api_key:
@@ -343,14 +350,11 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
         return set(), False
 
     client = Prove2meClient(api_key)
-    limit = int(getattr(args, "limit", 200) or 200)
-    with_history = bool(getattr(args, "with_history", False))
-    index_targets = bool(getattr(args, "index_targets", False))
-    dry_run = bool(getattr(args, "dry_run", False))
+    limit = limit or 200
 
     try:
         envs = client.environments()
-    except Exception:
+    except FETCH_ERRORS:
         envs = {}
     missions = client.list_public_missions(limit=limit)
     truncated = client.last_list_truncated
@@ -371,7 +375,7 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
         except urllib.error.HTTPError as exc:
             if exc.code not in (403, 404):
                 fetch_errors += 1
-        except Exception:
+        except FETCH_ERRORS:
             fetch_errors += 1
 
     all_reports: list[dict[str, Any]] = []
@@ -389,7 +393,7 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
                     if ms_id:
                         try:
                             histories[ms_id] = client.milestone_history(ms_id)
-                        except Exception:
+                        except FETCH_ERRORS:
                             pass
         except (urllib.error.HTTPError, urllib.error.URLError) as exc:
             fetch_errors += 1
@@ -453,10 +457,21 @@ def _sync_prove2me_api(args: argparse.Namespace, *, prune_stale: bool = True) ->
     return emitted_keys, api_complete
 
 
-def cmd_sync_prove2me(args: argparse.Namespace) -> int:
+def sync_prove2me(
+    *,
+    mode: str = "auto",
+    types: str = "ResearchPaper,OpenProblem",
+    workers: int = 6,
+    limit_pages: int = 0,
+    refresh: bool = False,
+    limit: int = 200,
+    with_history: bool = False,
+    index_targets: bool = False,
+    backfill_limit: int = 0,
+    dry_run: bool = False,
+) -> int:
     """Syncs Prove2Me Lean 4 formal verifications (public catalog + optional authenticated API)."""
-    mode = str(getattr(args, "mode", "auto") or "auto").lower()
-    dry_run = bool(getattr(args, "dry_run", False))
+    mode = mode.lower()
     api_key = (os.environ.get("PROVE2ME_API_KEY") or "").strip()
 
     public_emitted: set[tuple[str, str]] = set()
@@ -465,10 +480,8 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
 
     if mode in ("auto", "public"):
         c = store.conn()
-        mission_types = [t.strip() for t in str(getattr(args, "types", "ResearchPaper,OpenProblem") or "ResearchPaper,OpenProblem").split(",") if t.strip()]
-        workers = int(getattr(args, "workers", 6) or 6)
-        limit_pages = int(getattr(args, "limit_pages", 0) or 0)
-        refresh = bool(getattr(args, "refresh", False))
+        mission_types = [t.strip() for t in types.split(",") if t.strip()]
+        workers = workers or 6
         catalog_ttl = 0 if refresh else 12 * 3600
         detail_ttl = 0 if refresh else 24 * 3600
 
@@ -505,8 +518,7 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
             detail_ttl=detail_ttl,
         )
         promoted_arxiv = 0
-        if bool(getattr(args, "index_targets", False)):
-            backfill_limit = int(getattr(args, "backfill_limit", 0) or 0)
+        if index_targets:
             matched_urls = {canonical_prove2me_url(r["artifact_url"]) for r in reports if r.get("artifact_url")}
             bf_reports, promoted_arxiv = collect_public_backfill_reports(
                 c,
@@ -550,10 +562,14 @@ def cmd_sync_prove2me(args: argparse.Namespace) -> int:
                 print(f"  [dry-run] {rep['target_id']} ({rep['outcome']}, aud={rep['metrics'].get('audited')}) {rep['artifact_url']}")
 
     if mode == "api":
-        _sync_prove2me_api(args, prune_stale=True)
+        _sync_prove2me_api(
+            limit=limit, with_history=with_history, index_targets=index_targets, dry_run=dry_run, prune_stale=True,
+        )
     elif mode == "auto":
         if api_key:
-            api_emitted, api_complete = _sync_prove2me_api(args, prune_stale=False)
+            api_emitted, api_complete = _sync_prove2me_api(
+            limit=limit, with_history=with_history, index_targets=index_targets, dry_run=dry_run, prune_stale=False,
+        )
             combined = public_emitted | api_emitted
             if public_complete and api_complete and combined:
                 pruned_auto = _prune_stale_prove2me_missions(c or store.conn(), combined, dry_run=dry_run)

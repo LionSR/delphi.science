@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import re
 import sys
 import time
@@ -12,6 +11,7 @@ from typing import Any, Callable
 import delphi.core as CC
 import delphi.db.store as store
 import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.citations.repo_discover import upsert_external_citations
 
 # OpenAlex source for Zenodo deposits. Filter on the primary location, which is how the
@@ -149,13 +149,13 @@ def zenodo_citer_rows(
     rows: dict[tuple[str, str, str], dict[str, Any]] = {}
     for w in works:
         ckey, csrc, curl = CC.openalex_citing_key(w)
-        title = S.clean(str(w.get("title") or ""))
+        title = SB.clean(str(w.get("title") or ""))
         authors = CC.openalex_authors(w)
         if csrc != "zenodo" or not ckey or not title or CC.is_suspicious_zenodo_record(
             title,
             authors=authors,
             language=str(w.get("language") or ""),
-            published=S.iso_date(w.get("publication_date")),
+            published=SB.iso_date(w.get("publication_date")),
         ):
             continue
         refs = {CC.oa_short(r) for r in (w.get("referenced_works") or [])}
@@ -180,9 +180,9 @@ def zenodo_citer_rows(
                 "confidence": 0.98,
                 "context": f"Cites arXiv:{aid} (OpenAlex)",
                 "citing_title": title[:240],
-                "citing_authors": S.clean(authors)[:240],
+                "citing_authors": SB.clean(authors)[:240],
                 "citing_url": curl,
-                "cited_at": S.iso_date(w.get("publication_date")) or None,
+                "cited_at": SB.iso_date(w.get("publication_date")) or None,
             }
     return list(rows.values())
 
@@ -193,9 +193,9 @@ def fetch_zenodo_record(key: str, *, attempts: int = 4, sleep: Callable[[float],
     for attempt in range(attempts):
         try:
             return S.BY_NAME["zenodo"].fetch(key)
-        except S.NotFound:
+        except SB.NotFound:
             raise
-        except S.SourceError as err:
+        except SB.SourceError as err:
             last = err
             if attempt + 1 == attempts:
                 break
@@ -215,7 +215,7 @@ def collect_zenodo_entries(
 
     Returns `(new entries, citing keys Zenodo does not serve)`.
     """
-    day = today or S.today()
+    day = today or SB.today()
     new: list[tuple[str, dict[str, Any]]] = []
     missing: list[str] = []
     for ckey in keys:
@@ -224,7 +224,7 @@ def collect_zenodo_entries(
         num = ckey.split("/", 1)[1]
         try:
             entry = fetch(num)
-        except S.NotFound:
+        except SB.NotFound:
             missing.append(ckey)
             continue
         # The cited id wins even if a later change to fetch() follows Zenodo's version redirect.
@@ -244,10 +244,10 @@ def collect_zenodo_entries(
 def _openalex_json(url: str) -> dict[str, Any]:
     """OpenAlex JSON, cached for a day. HTTP 429 propagates; sources.get already waits out one Retry-After."""
     try:
-        data = S.get_json(url, max_age=86400)
-    except S.NotFound:
+        data = SB.get_json(url, max_age=86400)
+    except SB.NotFound:
         return {}
-    except S.SourceError as err:
+    except SB.SourceError as err:
         if "429" in str(err):
             raise
         print(f"OpenAlex failed ({err})", file=sys.stderr)
@@ -289,10 +289,17 @@ def load_zenodo_citer_targets(since: str, only: list[str] | None, limit: int | N
     return papers[:limit] if limit else papers
 
 
-def cmd_zenodo_citers(args: argparse.Namespace) -> int:
+def index_zenodo_citers(
+    *,
+    since: str = "2026-01-01",
+    ids: str | None = None,
+    limit: int | None = None,
+    no_upstream: bool = False,
+    dry_run: bool = False,
+) -> int:
     """Finds Zenodo citers of the class, stores the edges, and adds the deposits as records."""
-    only = [p.strip() for p in args.ids.split(",") if p.strip()] if args.ids else None
-    targets = load_zenodo_citer_targets(args.since, only, args.limit)
+    only = [p.strip() for p in ids.split(",") if p.strip()] if ids else None
+    targets = load_zenodo_citer_targets(since, only, limit)
     print(f"{len(targets)} papers to scan", flush=True)
     if not targets:
         return 0
@@ -303,7 +310,7 @@ def cmd_zenodo_citers(args: argparse.Namespace) -> int:
         if by_oa:
             print(f"asking OpenAlex for Zenodo citers of {len(by_oa)} works", flush=True)
         works = collect_zenodo_citing_works(list(by_oa), _openalex_json) if by_oa else []
-    except S.SourceError as err:
+    except SB.SourceError as err:
         print(f"OpenAlex stopped: {err}", file=sys.stderr)
         print("No citation edges were written.", file=sys.stderr)
         return 2
@@ -312,7 +319,7 @@ def cmd_zenodo_citers(args: argparse.Namespace) -> int:
     added = 0
     preview = zenodo_citer_rows(works, by_oa, indexed=set()) if by_oa else []
     keys = sorted({r["citing_key"] for r in preview})
-    if keys and not args.no_upstream and not args.dry_run:
+    if keys and not no_upstream and not dry_run:
         new, missing = collect_zenodo_entries(keys, known=known, fetch=fetch_zenodo_record)
         for rid, entry in new:
             try:
@@ -323,7 +330,7 @@ def cmd_zenodo_citers(args: argparse.Namespace) -> int:
                 print(f"  skip {rid}: {err}", file=sys.stderr)
     # citing_id references open_index.records. A deposit added above is linked once it is served.
     in_records: set[str] = set()
-    if keys and not args.dry_run:
+    if keys and not dry_run:
         in_records = {
             i for (i,) in store.conn().execute(
                 "SELECT id FROM open_index.records WHERE id = ANY(%s)",
@@ -331,9 +338,9 @@ def cmd_zenodo_citers(args: argparse.Namespace) -> int:
             ).fetchall()
         }
     rows = zenodo_citer_rows(works, by_oa, indexed=in_records) if by_oa else []
-    upsert_external_citations(rows, dry_run=args.dry_run)
+    upsert_external_citations(rows, dry_run=dry_run)
     same = sum(1 for r in rows if r["same_group"])
-    mode = "[dry-run] " if args.dry_run else ""
+    mode = "[dry-run] " if dry_run else ""
     print(
         f"{mode}{len(rows)} Zenodo citation edges from {len({r['citing_key'] for r in rows})} works "
         f"onto {len({r['cited_id'] for r in rows})} papers ({same} same-group)",
@@ -342,9 +349,9 @@ def cmd_zenodo_citers(args: argparse.Namespace) -> int:
     for rid, n in Counter(r["cited_id"] for r in rows).most_common(8):
         title = next((t["title"] for t in targets if t["id"] == rid), "")
         print(f"  {n:4d}  {rid}  {title[:70]}", flush=True)
-    if args.dry_run:
+    if dry_run:
         return 0
-    if args.no_upstream:
+    if no_upstream:
         print("edges only; citing deposits were not fetched", flush=True)
         return 0
     print(f"upstream: {added} new records, {len(missing)} not on Zenodo", flush=True)

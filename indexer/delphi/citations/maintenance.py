@@ -2,32 +2,15 @@
 
 from __future__ import annotations
 
-import argparse
-import json
 import re
 import sys
-import urllib.request
 from collections import Counter
 from typing import Any
 
 import delphi.core as CC
+import delphi.db.citations as citation_db
 import delphi.db.store as store
 from delphi.citations.repo_extract import is_notice_path
-
-
-def _gh_graphql(query: str, token: str) -> dict[str, Any]:
-    req = urllib.request.Request(
-        "https://api.github.com/graphql",
-        data=json.dumps({"query": query}).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": "delphi-citations/1.0",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        return json.loads(resp.read().decode("utf-8", "replace"))
 
 
 # The files in which a repository lists its tasks and its reports.
@@ -40,7 +23,7 @@ def new_manifest(node: dict[str, Any]) -> str:
     return next((name for i, name in enumerate(MANIFESTS) if node.get(f"m{i}")), "")
 
 
-def cmd_sync_stars(args: argparse.Namespace) -> int:
+def sync_stars(*, dry_run: bool = False) -> int:
     """Batch-syncs GitHub star counts via GraphQL for github, standalone lean, app, and single-repo palomar records.
 
     It also notes a mission.yaml or reproduction.yaml that a listed repository has added since it was read. Without
@@ -115,8 +98,8 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
             owner, name = slug.split("/", 1)
             fields.append(f'r{i}: repository(owner: "{owner.replace(chr(34), "")}", name: "{name.replace(chr(34), "")}") {{ stargazerCount {MANIFEST_FIELDS if rid in unread else ""} }}')
         try:
-            payload = _gh_graphql("query { " + " ".join(fields) + " }", token)
-        except Exception as err:
+            payload = CC.github_graphql("query { " + " ".join(fields) + " }", token)
+        except (OSError, ValueError) as err:
             print(f"  batch {start}: GraphQL error ({err})", file=sys.stderr)
             continue
         data = payload.get("data") or {}
@@ -129,11 +112,11 @@ def cmd_sync_stars(args: argparse.Namespace) -> int:
                 if st != cur_stars or st != col_stars:
                     updates.append((rid, st))
 
-    mode = "[dry-run] " if args.dry_run else ""
+    mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Star changes: {len(updates):,} updated, {len(clear_ids):,} monorepo stars cleared.", flush=True)
     for rid, manifest in manifests:
         print(f"{mode}New manifest: {rid} has {manifest}", flush=True)
-    if args.dry_run:
+    if dry_run:
         return 0
     with c.cursor() as cur:
         for rid, manifest in manifests:
@@ -636,19 +619,28 @@ def _prune_noisy_edges_and_records(c: Any, dry_run: bool) -> tuple[int, int, int
     return len(pruned), pruned_dev_repos, pruned_zenodo
 
 
-def cmd_consolidate(args: argparse.Namespace) -> int:
+def consolidate_indexed(*, dry_run: bool = False) -> int:
     """Idempotently consolidates 1-to-1 GitHub+Palomar pairs, duplicate Palomar revisions, multi-theorem links, and bogus NOTICE edges."""
     c = store.conn()
-    merged_gh_pal, merged_pal_dups, crosslinked = _consolidate_repo_records(c, args.dry_run)
-    merged_papers = _consolidate_paper_records(c, args.dry_run)
-    linked_companions = _link_companion_repos_and_papers(c, args.dry_run)
-    pruned_edges, pruned_dev_repos, pruned_zenodo = _prune_noisy_edges_and_records(c, args.dry_run)
+    merged_gh_pal, merged_pal_dups, crosslinked = _consolidate_repo_records(c, dry_run)
+    merged_papers = _consolidate_paper_records(c, dry_run)
+    linked_companions = _link_companion_repos_and_papers(c, dry_run)
+    pruned_edges, pruned_dev_repos, pruned_zenodo = _prune_noisy_edges_and_records(c, dry_run)
 
-    mode = "[dry-run] " if args.dry_run else ""
+    mode = "[dry-run] " if dry_run else ""
     print(
         f"{mode}Consolidated {merged_gh_pal} GitHub+Palomar duplicates, {merged_pal_dups} Palomar revisions, "
         f"{merged_papers} cross-source paper duplicates, cross-linked {crosslinked} host repos + {linked_companions} companion records, "
         f"pruned {pruned_edges} noisy provenance edges, {pruned_dev_repos} non-research dev-tool repos, and {pruned_zenodo} suspicious Zenodo records.",
         flush=True,
     )
+    return 0
+
+
+def print_cited_repos(*, min_cites: int = 5, limit: int = 40) -> int:
+    """Lists the unresolved GitHub repositories indexed works cite most, without Lean infrastructure and dedicated monorepos."""
+    kept = citation_db.unresolved_cited_github_repos(min_cites, limit)
+    print(f"Top unresolved research GitHub repos cited by >= {min_cites} indexed works ({len(kept)} found):")
+    for repo, n_cit, n_ref in kept:
+        print(f"  {n_cit:4d} citing ({n_ref:4d} refs)  {repo}")
     return 0

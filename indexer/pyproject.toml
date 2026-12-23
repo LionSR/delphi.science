@@ -17,3 +17,19 @@ all = ["psycopg[binary]>=3.3,<4", "pyyaml>=6.0,<7", "pypdf>=7.0,<8"]
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["delphi*"]
+
+[tool.setuptools.package-data]
+delphi = ["data/*.json", "data/prompts/*.md"]
+
+[tool.delphi]
+# Files the site owns and the library reads, by path under site/; setup.py copies them into a built package.
+site-files = [
+    "openapi.json",
+    "lib/records/ai-models.json",
+    "lib/records/blocklist.json",
+    "lib/records/code-languages.json",
+    "lib/records/learned-aliases.json",
+    "lib/records/prefixes.json",
+    "lib/records/stances.json",
+    "lib/records/taxonomy.json",
+]

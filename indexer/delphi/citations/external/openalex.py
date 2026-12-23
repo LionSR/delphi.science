@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 from collections import defaultdict
 from typing import Any
@@ -143,21 +142,27 @@ def _persist_openalex_chunk(
             citation_db.upsert_citations(citing_payload, mode="ignore", cursor=cur)
 
 
-def cmd_sync_openalex(args: argparse.Namespace) -> int:
+def sync_openalex(
+    *,
+    sources: str = "arxiv,doi,zenodo,github,app",
+    limit: int = 500,
+    ingest_citing: bool = False,
+    max_citing_per_work: int = 25,
+    dry_run: bool = False,
+) -> int:
     """Syncs OpenAlex scholarly citation counts (and optionally citing edges) for human-indexable records."""
     from delphi.citations.resolver import load_resolver
 
-    sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+    sources = [s.strip() for s in sources.split(",") if s.strip()]
     resolver = load_resolver()
     conn = store.conn()
-    doi_to_rids, all_dois = _load_doi_targets(conn, sources, args.limit)
+    doi_to_rids, all_dois = _load_doi_targets(conn, sources, limit)
     print(f"Querying OpenAlex for {len(all_dois):,} DOI-addressable records ({', '.join(sources)})...", flush=True)
     if not all_dois:
         return 0
 
     mailto = os.environ.get("OPENALEX_MAILTO", "admin@delphi.science")
-    ingest_citing = bool(args.ingest_citing)
-    max_citing = int(args.max_citing_per_work) if ingest_citing else 0
+    max_citing = int(max_citing_per_work) if ingest_citing else 0
     updated = edges_added = 0
     for i in range(0, len(all_dois), 50):
         chunk = all_dois[i : i + 50]
@@ -172,7 +177,7 @@ def cmd_sync_openalex(args: argparse.Namespace) -> int:
         )
         updated += len(updates)
         edges_added += len(citing_payload)
-        _persist_openalex_chunk(conn, updates, citing_payload, dry_run=bool(args.dry_run))
-    mode = "[dry-run] " if args.dry_run else ""
+        _persist_openalex_chunk(conn, updates, citing_payload, dry_run=dry_run)
+    mode = "[dry-run] " if dry_run else ""
     print(f"{mode}OpenAlex sync complete: {updated:,} records updated, {edges_added:,} citing edges synced.")
     return 0

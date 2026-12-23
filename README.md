@@ -221,7 +221,7 @@ Local development and tests require no external credentials. Both the site and t
 
    # Terminal 2: build dist/index.json using the printed URL, then run Python and site tests
    SUPABASE_DB_URL="<url printed above>" python3 indexer/index.py build
-   python3 indexer/tests/test_index.py && python3 indexer/tests/test_candidates.py && python3 indexer/tests/test_x_candidates.py
+   python3 -m unittest discover -s indexer/tests -t indexer
    cd site && npm test && npx tsc --noEmit -p .
    ```
 

@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 from typing import Any, Iterable
 
 import delphi.core as CC
 import delphi.db.citations as citation_db
 import delphi.db.store as store
-import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.citations.arxiv.source_parse import AI_VENUE_HINT_RE, _detect_direct_url
 from delphi.citations.resolver import Resolver
 
@@ -98,11 +97,11 @@ def _build_ai_edge(
         "same_group": same,
         "extractor": f"{extractor}:{method}",
         "confidence": round(conf, 3),
-        "context": S.clean(context)[:280],
-        "citing_title": S.clean(ctx["title"])[:240],
-        "citing_authors": S.clean(ctx["authors"])[:240],
+        "context": SB.clean(context)[:280],
+        "citing_title": SB.clean(ctx["title"])[:240],
+        "citing_authors": SB.clean(ctx["authors"])[:240],
         "citing_url": f"https://arxiv.org/abs/{ctx['arxiv_id']}",
-        "cited_at": S.iso_date(ctx["pub_date"]) or None,
+        "cited_at": SB.iso_date(ctx["pub_date"]) or None,
     }
 
 
@@ -217,7 +216,7 @@ def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> Resolver:
     return Resolver(rows)
 
 
-def cmd_stats(_: argparse.Namespace) -> int:
+def print_stats() -> int:
     """Summarizes arXiv vs. AI-repo citations to AI-research records."""
     ai_sources = sorted(CC.AI_TARGET_SOURCES)
     c = store.conn()

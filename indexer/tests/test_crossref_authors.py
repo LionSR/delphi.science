@@ -3,22 +3,14 @@
 
 from __future__ import annotations
 
-import atexit
-import subprocess
-import sys
 import unittest
-from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-INDEXER = Path(__file__).resolve().parent.parent
-ROOT = INDEXER.parent
-sys.path.insert(0, str(INDEXER))
-import delphi.hygiene.crossref as CA  # noqa: E402
-from delphi.core import normalize_orcid  # noqa: E402
-import delphi.db.store as store  # noqa: E402
-
-_server: subprocess.Popen[str] | None = None
+import delphi.hygiene.crossref as CA
+from tests.test_index import database
+from delphi.core import normalize_orcid
+import delphi.db.store as store
 
 WORK = {
     "DOI": "10.1234/Crossref-Pilot",
@@ -37,20 +29,6 @@ WORK = {
     ],
     "is-referenced-by-count": 42,
 }
-
-
-def database() -> None:
-    global _server
-    if _server is None:
-        _server = subprocess.Popen(
-            ["node", "--experimental-strip-types", "scripts/db.ts"], cwd=ROOT / "site",
-            stdout=subprocess.PIPE, text=True,
-        )
-        atexit.register(_server.terminate)
-        url = _server.stdout.readline().strip() if _server.stdout else ""
-        if not url.startswith("postgresql://"):
-            raise RuntimeError("site/scripts/db.ts did not start")
-        store.use(url)
 
 
 class CrossrefPilot(unittest.TestCase):

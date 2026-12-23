@@ -5,11 +5,20 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
 
-_FILE = Path(__file__).resolve()
-HERE = _FILE.parents[2]
-ROOT = _FILE.parents[3] if len(_FILE.parents) > 3 else HERE.parent
+_PACKAGE = Path(__file__).resolve().parents[1]
+_CHECKOUT = _PACKAGE.parents[1]
+DATA = _PACKAGE / "data"
+# The checkout, or the working directory when the library is installed: where .cache and dist go.
+ROOT = _CHECKOUT if (_CHECKOUT / "site").is_dir() else Path.cwd()
+
+
+def site_file(path: str) -> Path:
+    """A file the site owns and the library reads, by its path under site/. A built wheel carries copies (setup.py)."""
+    bundled = DATA / "site" / path
+    return bundled if bundled.exists() else ROOT / "site" / path
+
+
 CACHE = ROOT / ".cache" / "citations"
 
 # ---- Canonical source & relation registries ----
@@ -104,25 +113,9 @@ LEAN_INFRA_REPOS: frozenset[str] = frozenset({
 LEAN_STDLIB_REPOS = LEAN_INFRA_REPOS
 
 
-def _load_blocklist(path: Path | None = None) -> dict[str, list[str]]:
-    """Loads shared site/indexer blocklist JSON when present, falling back safely for standalone installs."""
-    target = path or (ROOT / "site" / "lib" / "records" / "blocklist.json")
-    if target.exists():
-        data: dict[str, Any] = json.loads(target.read_text(encoding="utf-8"))
-        return {
-            "hosts": list(data.get("hosts") or ()),
-            "dev_infra_owners": list(data.get("dev_infra_owners") or ()),
-            "venue_github_owners": list(data.get("venue_github_owners") or ()),
-            "dev_infra_repos": list(data.get("dev_infra_repos") or ()),
-            "venue_metadata_patterns": list(data.get("venue_metadata_patterns") or ()),
-        }
-    return {
-        "hosts": [],
-        "dev_infra_owners": [],
-        "venue_github_owners": [],
-        "dev_infra_repos": [],
-        "venue_metadata_patterns": [],
-    }
+def _load_blocklist() -> dict[str, list[str]]:
+    """The blocklist the site and the library share."""
+    return json.loads(site_file("lib/records/blocklist.json").read_text(encoding="utf-8"))
 
 
 def _compile_venue_pattern(patterns: list[str]) -> re.Pattern[str]:

@@ -1,6 +1,6 @@
 """Primary-source-verified curated Lean 4 formalizations manifest expansion and Postgres sync.
 
-Manifest format (`indexer/curated_formalizations.json`):
+Manifest format (`delphi/data/curated_formalizations.json`):
 - `repos`: per-repository metadata defaults (`source_record_id`, `repo`, `branch`, `toolchain`,
   `audit_url`, `platform`, `platform_label`, `evidence`), so updating a library's toolchain or audit
   URL edits a single place instead of every theorem link.
@@ -24,7 +24,7 @@ from delphi.formal.discrepancies import (
 )
 
 CURATED_SYNC_TAG = "curated-formalization"
-CURATED_MANIFEST = CC.HERE / "curated_formalizations.json"
+CURATED_MANIFEST = CC.DATA / "curated_formalizations.json"
 SUPERSEDED_SYNCS = ("lean-links", "formalizes-backfill")
 
 
@@ -132,7 +132,7 @@ def sync_curated(
     *,
     manifest_path: Path | None = None,
     dry_run: bool = False,
-) -> dict[str, int]:
+) -> int:
     """Syncs curated formalizations into reproductions, citations, records, and entries."""
     import delphi.db.store as store
 
@@ -232,4 +232,4 @@ def sync_curated(
         f"({stats['superseded']} lower-grade duplicates replaced, {stats['patched']} records updated, "
         f"{stats['skipped']} missing targets skipped)."
     )
-    return stats
+    return 0

@@ -5,15 +5,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from delphi.core.identity import clean_text
 import delphi.core as CC
 from delphi.manifests.yaml_util import safe_yaml_dict
 
 VALID_MISSION_KINDS = frozenset({"reproduction", "certification", "formalization", "benchmark", "research"})
 _ARXIV_ID_RE = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})$", re.I)
-
-
-def _clean(text: Any, limit: int = 0) -> str:
-    return CC.clean_text(text, limit)
 
 
 def _dedup_refs(refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -66,16 +63,16 @@ def _clean_reading(raw: Any) -> list[dict[str, str]]:
     """Lecture notes and reviews to read first: a paper, its title and what it covers."""
     out: list[dict[str, str]] = []
     for item in raw if isinstance(raw, list) else []:
-        if not isinstance(item, dict) or not (paper := _paper_id(_clean(item.get("paper"), 160))):
+        if not isinstance(item, dict) or not (paper := _paper_id(clean_text(item.get("paper"), 160))):
             continue
-        entry = {"paper": paper, "title": _clean(item.get("title"), 200), "covers": _clean(item.get("covers"), 240)}
+        entry = {"paper": paper, "title": clean_text(item.get("title"), 200), "covers": clean_text(item.get("covers"), 240)}
         if all(entry["paper"] != other["paper"] for other in out):
             out.append({k: v for k, v in entry.items() if v})
     return out[:20]
 
 
 def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
-    tid = _clean(raw.get("id") or raw.get("slug") or raw.get("paper") or raw.get("target"), 120)
+    tid = clean_text(raw.get("id") or raw.get("slug") or raw.get("paper") or raw.get("target"), 120)
     if not tid:
         return None
     out: dict[str, Any] = {"id": tid}
@@ -92,12 +89,12 @@ def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
         val = ""
         for sk in src_keys:
             if raw.get(sk):
-                val = _clean(raw[sk], lim)
+                val = clean_text(raw[sk], lim)
                 break
         if val:
             out[k] = _paper_id(val) if k == "paper" else val
     raw_uses = raw.get("uses")
-    if isinstance(raw_uses, list) and (uses := [u for u in (_clean(x, 120) for x in raw_uses) if u and u != tid]):
+    if isinstance(raw_uses, list) and (uses := [u for u in (clean_text(x, 120) for x in raw_uses) if u and u != tid]):
         out["uses"] = list(dict.fromkeys(uses))[:20]
     return out
 
@@ -126,15 +123,15 @@ def _finalize_mission(m: dict[str, Any]) -> dict[str, Any]:
         ("prompt", 1600),
         ("skill", 240),
     ):
-        if v := _clean(m.get(k), lim):
+        if v := clean_text(m.get(k), lim):
             out[k] = v
-    kind = _clean(m.get("kind")).lower()
+    kind = clean_text(m.get("kind")).lower()
     if kind in VALID_MISSION_KINDS:
         out["kind"] = kind
     ft = m.get("forum_topic")
     if isinstance(ft, int) and not isinstance(ft, bool) and ft > 0:
         out["forum_topic"] = ft
-    queue = [q for q in (_clean(x, 160) for x in (m.get("queue") or [])) if q]
+    queue = [q for q in (clean_text(x, 160) for x in (m.get("queue") or [])) if q]
     if queue:
         out["queue"] = list(dict.fromkeys(queue))[:50]
     if reading := _clean_reading(m.get("reading")):

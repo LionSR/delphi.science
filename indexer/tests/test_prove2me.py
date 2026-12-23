@@ -5,13 +5,11 @@ from __future__ import annotations
 
 import io
 import json
-import sys
 import unittest
 import urllib.error
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import delphi.citations.external.backfill as backfill
 import delphi.citations.resolver as resolver_mod
 import delphi.db.store as store
@@ -559,7 +557,6 @@ class TestProve2me(unittest.TestCase):
         self.assertEqual(conn.commits, 1)
 
     def test_backfill_formalized_arxiv_preserves_adapts_relationship_and_same_group(self) -> None:
-        import argparse
         from unittest import mock
 
         class _Res:
@@ -619,7 +616,7 @@ class TestProve2me(unittest.TestCase):
              mock.patch.object(backfill, "promote_arxiv_targets", return_value=[]), \
              mock.patch.object(resolver_mod, "load_resolver", return_value=_FakeResolver()), \
              mock.patch.object(citation_db, "upsert_citations", side_effect=lambda rows, **kw: (captured_cits.extend(rows), len(rows))[1]):
-            rc = backfill.cmd_backfill_formalized_arxiv(argparse.Namespace(limit=10, dry_run=False))
+            rc = backfill.backfill_formalized_arxiv(limit=10, dry_run=False)
         self.assertEqual(rc, 0)
         # Adaptation must NOT mark original record formalized/verified, nor emit outcome='reproduced'/verified=True.
         self.assertEqual(conn.cur.record_updates[0][:4], [False, False, False, False])

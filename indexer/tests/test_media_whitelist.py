@@ -15,6 +15,7 @@ sys.path.insert(0, str(INDEXER_DIR))
 import delphi.index.discuss as discuss_mod
 import delphi.sources as S
 import index
+from delphi.core.constants import DATA
 from delphi.responses.hubs import load_youtube
 from delphi.sources.media_whitelist import (
     DEFAULT_WHITELIST_PATH,
@@ -31,7 +32,7 @@ class MediaWhitelistRegistryTests(unittest.TestCase):
         self.assertGreaterEqual(len(wl.podcasts), 8)
         self.assertGreaterEqual(len(wl.conference_hosts), 30)
 
-        hubs = json.loads((INDEXER_DIR / "hubs.json").read_text(encoding="utf-8"))
+        hubs = json.loads((DATA / "hubs.json").read_text(encoding="utf-8"))
         for ch in hubs["youtube"]:
             cid = ch["channel_id"]
             self.assertIn(cid, wl.yt_by_id, f"hubs.json channel {ch['name']} ({cid}) missing from media_whitelist.json")

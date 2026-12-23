@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-import time
 from collections.abc import Iterable
 from typing import Any
 
-import psycopg
 from psycopg.types.json import Jsonb
 
 from delphi.core.constants import DEDICATED_MONOREPOS
@@ -25,20 +23,17 @@ def unresolved_cited_github_repos(
     exclude_repos: set[str] | None = None,
 ) -> list[tuple[str, int, int]]:
     """Returns unresolved research GitHub repos cited by >= min_cites distinct works as (owner/repo, n_citing, n_refs)."""
-    try:
-        rows = store.conn().execute(
-            """
-            SELECT target_id, count(distinct citing_id) AS n_citing, count(*) AS n_refs
-            FROM open_index.record_references
-            WHERE resolved_id IS NULL AND target_id LIKE 'github/%%'
-            GROUP BY 1
-            HAVING count(distinct citing_id) >= %s
-            ORDER BY 2 DESC, 3 DESC, 1
-            """,
-            [min_cites],
-        ).fetchall()
-    except Exception:
-        return []
+    rows = store.conn().execute(
+        """
+        SELECT target_id, count(distinct citing_id) AS n_citing, count(*) AS n_refs
+        FROM open_index.record_references
+        WHERE resolved_id IS NULL AND target_id LIKE 'github/%%'
+        GROUP BY 1
+        HAVING count(distinct citing_id) >= %s
+        ORDER BY 2 DESC, 3 DESC, 1
+        """,
+        [min_cites],
+    ).fetchall()
     stored_low = {s.lower() for s in exclude_stored} if exclude_stored else set()
     claimed_low = {r.lower() for r in exclude_repos} if exclude_repos else set()
     out: list[tuple[str, int, int]] = []
@@ -144,16 +139,7 @@ def upsert_citations(
     if cursor is not None:
         cursor.execute(sql, [Jsonb(payload)])
         return len(payload)
-    for attempt in range(3):
-        try:
-            with store.conn().cursor() as cur:
-                cur.execute(sql, [Jsonb(payload)])
-            return len(payload)
-        except (psycopg.OperationalError, psycopg.errors.ReadOnlySqlTransaction):
-            store.reset()
-            if attempt == 2:
-                raise
-            time.sleep(1.5 * (attempt + 1))
+    store.retrying(lambda conn: conn.execute(sql, [Jsonb(payload)]))
     return len(payload)
 
 
@@ -164,12 +150,7 @@ _REPRO_VERIFIED_SQL = """(excluded.verified OR (
     coalesce(excluded.metrics->>'status', '') = 'reported' AND open_index.reproductions.verified
     AND open_index.reproductions.outcome = excluded.outcome))"""
 
-_REPRO_UPSERT_SQL = f"""
-INSERT INTO open_index.reproductions
-  (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
-   compute, runtime, metrics, source_kind, verified)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
+_REPRO_CONFLICT_SQL = f"""ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
 DO UPDATE SET
   library_id  = excluded.library_id,
   coverage    = excluded.coverage,
@@ -181,6 +162,13 @@ DO UPDATE SET
   verified    = {_REPRO_VERIFIED_SQL},
   updated_at  = now()
 """
+
+_REPRO_UPSERT_SQL = """
+INSERT INTO open_index.reproductions
+  (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
+   compute, runtime, metrics, source_kind, verified)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+""" + _REPRO_CONFLICT_SQL
 
 
 _REPRO_UPSERT_BATCH_SQL = f"""
@@ -195,18 +183,7 @@ FROM jsonb_to_recordset(%s::jsonb) AS x(
   coverage text, outcome text, discrepancy text, compute text, runtime text,
   metrics jsonb, source_kind text, verified boolean
 )
-ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
-DO UPDATE SET
-  library_id  = excluded.library_id,
-  coverage    = excluded.coverage,
-  outcome     = excluded.outcome,
-  discrepancy = excluded.discrepancy,
-  compute     = excluded.compute,
-  runtime     = excluded.runtime,
-  metrics     = excluded.metrics,
-  verified    = {_REPRO_VERIFIED_SQL},
-  updated_at  = now()
-"""
+""" + _REPRO_CONFLICT_SQL
 
 
 def _normalize_repro_row(rep: dict[str, Any]) -> dict[str, Any]:

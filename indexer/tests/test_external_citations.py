@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import citations as C
 from delphi.citations.external import arxiv_promote, backfill, openalex, proposals
 import delphi.citations.resolver as resolver_mod
 import delphi.core as CC
 import delphi.db.store as store
-import delphi.sources as S
+import delphi.sources.base as SB
 import delphi.db.citations as citation_db
 
 
@@ -194,7 +191,7 @@ class TestProposalVerification(unittest.TestCase):
              mock.patch.object(CC, "cached_text", side_effect=_fake_cached_text), \
              mock.patch.object(CC, "cached_json", return_value=None), \
              mock.patch.object(citation_db, "upsert_citations", side_effect=lambda rows, **kw: (upserted.extend(rows), len(rows))[1]):
-            rc = proposals.cmd_verify_proposals(argparse.Namespace(limit=10, dry_run=False))
+            rc = proposals.verify_proposals(limit=10, dry_run=False)
 
         self.assertEqual(rc, 0)
         self.assertIn("https://raw.githubusercontent.com/alice/proof/main/lakefile.toml", fetched_urls)
@@ -246,7 +243,7 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             cache_file = Path(tmpdir) / "arxiv_entries.json"
             with mock.patch.object(arxiv_promote, "ARXIV_META_CACHE", cache_file), \
-                 mock.patch.object(S, "get", return_value=SAMPLE_ARXIV_ATOM_XML) as mock_get:
+                 mock.patch.object(SB, "get", return_value=SAMPLE_ARXIV_ATOM_XML) as mock_get:
                 res = arxiv_promote.fetch_arxiv_metadata_batch([
                     "2612.12345v2",
                     "2612.12345",
@@ -278,11 +275,11 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
             def _flaky_get(url: str, cache: bool = True) -> bytes:
                 calls["n"] += 1
                 if calls["n"] == 1:
-                    raise S.SourceError("transient 503")
+                    raise SB.SourceError("transient 503")
                 return SAMPLE_ARXIV_ATOM_XML
 
             with mock.patch.object(arxiv_promote, "ARXIV_META_CACHE", cache_file), \
-                 mock.patch.object(S, "get", side_effect=_flaky_get), \
+                 mock.patch.object(SB, "get", side_effect=_flaky_get), \
                  mock.patch("delphi.citations.external.arxiv_promote.time.sleep") as mock_sleep:
                 res = arxiv_promote.fetch_arxiv_metadata_batch(["2612.12345"], retries=2, sleep_s=0.01)
             self.assertEqual(calls["n"], 2)
@@ -501,9 +498,9 @@ class TestBackfillAndPromotion(unittest.TestCase):
              mock.patch.object(resolver_mod, "load_resolver", return_value=resolver), \
              mock.patch.object(CC, "cached_json", side_effect=_fake_cached_json), \
              mock.patch.object(citation_db, "upsert_citations", side_effect=lambda rows, **kw: (captured_edges.extend(rows), len(rows))[1]):
-            rc = openalex.cmd_sync_openalex(argparse.Namespace(
+            rc = openalex.sync_openalex(
                 sources="arxiv", limit=10, ingest_citing=True, max_citing_per_work=10, dry_run=False,
-            ))
+            )
 
         self.assertEqual(rc, 0)
         self.assertEqual(len(conn.cur.many_updates), 1)
@@ -545,18 +542,17 @@ class TestExternalCitationCommands(unittest.TestCase):
     def test_cmd_sync_openalex_skips_max_citing_when_not_ingesting(self) -> None:
         conn = mock.Mock()
         conn.execute.return_value.fetchall.return_value = [("arxiv/2612.12345", "arxiv", "")]
-        args = argparse.Namespace(sources="arxiv", limit=10, ingest_citing=False, dry_run=True)
         with mock.patch.object(store, "conn", return_value=conn), \
              mock.patch.object(resolver_mod, "load_resolver", return_value=resolver_mod.Resolver([])), \
              mock.patch.object(CC, "cached_json", return_value={"results": []}):
-            rc = openalex.cmd_sync_openalex(args)
+            rc = openalex.sync_openalex(sources="arxiv", limit=10, ingest_citing=False, dry_run=True)
         self.assertEqual(rc, 0)
 
     def test_fetch_arxiv_metadata_batch_reads_and_saves_cache(self) -> None:
         saved: list[dict[str, Any]] = []
         with mock.patch.object(arxiv_promote, "_load_arxiv_meta_cache", return_value={}) as m_load, \
              mock.patch.object(arxiv_promote, "_save_arxiv_meta_cache", side_effect=lambda d: saved.append(dict(d))), \
-             mock.patch.object(S, "get", return_value=SAMPLE_ARXIV_ATOM_XML):
+             mock.patch.object(SB, "get", return_value=SAMPLE_ARXIV_ATOM_XML):
             out = arxiv_promote.fetch_arxiv_metadata_batch(["2612.12345"])
         m_load.assert_called_once()
         self.assertEqual(len(saved), 1)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import hashlib
+import http.client
 import json
 import sys
 import time
@@ -33,6 +34,10 @@ def _cache_dir(override: Path | None = None) -> Path:
 
 def is_catalog_incomplete() -> bool:
     return _CATALOG_INCOMPLETE
+
+
+# A request that failed, or a reply that is not JSON.
+FETCH_ERRORS = (OSError, http.client.HTTPException, ValueError)
 
 
 class Prove2meClient:
@@ -198,7 +203,7 @@ class Prove2meClient:
         try:
             data = self.get(f"theorems/{urllib.parse.quote(tid, safe='')}")
             thm = data.get("theorem") if isinstance(data.get("theorem"), dict) else (data if data.get("id") else None)
-        except Exception:
+        except FETCH_ERRORS:
             thm = None
         self._theorems[tid] = thm
         return thm
@@ -227,7 +232,7 @@ def fetch_html(url: str, *, retries: int = 3, timeout: int = 25) -> str | None:
             if attempt + 1 >= retries:
                 return None
             time.sleep(1.5 * (2 ** attempt))
-        except Exception:
+        except (OSError, http.client.HTTPException):
             if attempt + 1 >= retries:
                 return None
             time.sleep(1.5 * (2 ** attempt))
@@ -239,7 +244,7 @@ def _cached_fetch_json(cache_path: Path, max_age_s: int, loader: Callable[[], An
         if time.time() - cache_path.stat().st_mtime <= max_age_s:
             try:
                 return json.loads(cache_path.read_text())
-            except Exception:
+            except (OSError, ValueError):
                 pass
     data = loader()
     if data is not None:

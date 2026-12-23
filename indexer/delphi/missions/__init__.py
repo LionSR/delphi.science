@@ -40,7 +40,6 @@ from delphi.missions.discover import (
 )
 from delphi.missions.manifest import (
     VALID_MISSION_KINDS,
-    _clean,
     _clean_stats,
     _clean_task,
     _dedup_refs,
@@ -63,7 +62,6 @@ __all__ = [
     "_base_ref",
     "_benchmark_paper_outcome",
     "_build_benchmark_page_map",
-    "_clean",
     "_clean_markdown",
     "_clean_stats",
     "_clean_task",

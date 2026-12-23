@@ -15,7 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
-from delphi.core.constants import ROOT
+from delphi.core.constants import site_file
 
 from .cache import ai_cache, effective_disclosure, today as today_iso
 from .catalog import (
@@ -31,7 +31,7 @@ from .catalog import (
 from .extract import ACK_HEADING_RE, AI_HEADING_RE
 from .persist import ack_source_hash, persist_updates
 
-LEARNED_ALIASES_PATH = ROOT / "site" / "lib" / "records" / "learned-aliases.json"
+LEARNED_ALIASES_PATH = site_file("lib/records/learned-aliases.json")
 
 REVIEW_REASONS: tuple[str, ...] = (
     "tier3_body",

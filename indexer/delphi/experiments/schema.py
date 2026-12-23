@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from delphi.core.constants import HERE, ROOT, VALID_OUTCOMES
+from delphi.core.constants import DATA, ROOT, VALID_OUTCOMES
 from delphi.core.identity import clean_text
 
 CACHE = ROOT / ".cache" / "experiment-links"
 CURATED_SYNC_TAG = "curated-experiment"
 AUTO_SYNC_TAG = "experiment-links"
-CURATED_MANIFEST = HERE / "curated_experiments.json"
+CURATED_MANIFEST = DATA / "curated_experiments.json"
 
 EXPERIMENTAL_PLATFORMS: dict[str, str] = {
     "trapped-ion": "Trapped-ion",

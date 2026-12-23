@@ -21,7 +21,7 @@ def parse_lakefile_toml(text: str) -> list[dict[str, str]]:
     """Parses direct `[[require]]` dependencies from a Lean 4 `lakefile.toml` using `tomllib`."""
     try:
         doc = tomllib.loads(text)
-    except Exception:
+    except tomllib.TOMLDecodeError:
         return []
     reqs = doc.get("require") or []
     if not isinstance(reqs, list):

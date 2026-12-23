@@ -15,9 +15,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from delphi.core.constants import HERE
+from delphi.core.constants import DATA
 
-DEFAULT_WHITELIST_PATH = HERE / "media_whitelist.json"
+DEFAULT_WHITELIST_PATH = DATA / "media_whitelist.json"
 
 VALID_YOUTUBE_TIERS = frozenset({"institute", "researcher", "scicomm", "podcast"})
 YOUTUBE_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")

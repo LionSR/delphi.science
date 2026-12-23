@@ -14,7 +14,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
-import delphi.sources as S
+import delphi.sources.discussion as SD
+import delphi.sources.base as SB
 
 SEARCH = "https://api.x.com/2/tweets/search/recent"
 XAI_RESPONSES = "https://api.x.ai/v1/responses"
@@ -77,15 +78,15 @@ def x_api_search(query: str, start: dt.datetime, max_results: int, token: str) -
     }
     req = urllib.request.Request(
         f"{SEARCH}?{urllib.parse.urlencode(params)}",
-        headers={"Authorization": f"Bearer {token}", "User-Agent": S.USER_AGENT},
+        headers={"Authorization": f"Bearer {token}", "User-Agent": SB.USER_AGENT},
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
-        raise S.SourceError(f"X API HTTP {e.code} for {query[:40]!r}") from None
+        raise SB.SourceError(f"X API HTTP {e.code} for {query[:40]!r}") from None
     except urllib.error.URLError as e:
-        raise S.SourceError(f"cannot reach the X API: {e.reason}") from None
+        raise SB.SourceError(f"cannot reach the X API: {e.reason}") from None
 
 
 def x_api_posts(reply: dict[str, Any], about: list[str], records: Records) -> list[dict[str, Any]]:
@@ -176,7 +177,7 @@ def xai_search(
         req = urllib.request.Request(
             XAI_RESPONSES,
             data=json.dumps(payload).encode(),
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": S.USER_AGENT},
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": SB.USER_AGENT},
         )
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
@@ -185,9 +186,9 @@ def xai_search(
             if e.code in (429, 500, 502, 503) and attempt < 3:
                 time.sleep(int(e.headers.get("Retry-After") or 6 * attempt))
                 continue
-            raise S.SourceError(f"xAI API HTTP {e.code}") from None
+            raise SB.SourceError(f"xAI API HTTP {e.code}") from None
         except (urllib.error.URLError, TimeoutError) as e:
-            raise S.SourceError(f"cannot reach the xAI API: {getattr(e, 'reason', e)}") from None
+            raise SB.SourceError(f"cannot reach the xAI API: {getattr(e, 'reason', e)}") from None
         ids, _ = extract_xai_status_ids(reply)
         raw_text = "\n".join(
             c.get("text") or ""
@@ -200,9 +201,9 @@ def xai_search(
             if attempt < 3:
                 time.sleep(6 * attempt)
                 continue
-            raise S.SourceError("xAI x_search internal rate limit (429)")
+            raise SB.SourceError("xAI x_search internal rate limit (429)")
         return reply
-    raise S.SourceError("xAI API failed")
+    raise SB.SourceError("xAI API failed")
 
 
 def approved_handles(entries: Iterable[dict[str, Any]]) -> list[str]:
@@ -246,13 +247,13 @@ def verify_oembed(status_id: str) -> dict[str, Any] | None:
     """Verifies a status id live via X's public oEmbed endpoint."""
     q = urllib.parse.urlencode({"url": f"https://x.com/i/status/{status_id}", "omit_script": "true", "dnt": "true"})
     try:
-        data = S.get_json(f"{S.OEMBED}?{q}", cache=False)
-    except (S.NotFound, S.SourceError):
+        data = SB.get_json(f"{SD.OEMBED}?{q}", cache=False)
+    except (SB.NotFound, SB.SourceError):
         return None
-    parsed = S.parse_oembed(data)
+    parsed = SD.parse_oembed(data)
     raw_html = data.get("html") or ""
     p_match = re.search(r"<p[^>]*>(.*?)</p>", raw_html, re.S | re.I)
-    text = S.clean(html.unescape(p_match[1] if p_match else raw_html))
+    text = SB.clean(html.unescape(p_match[1] if p_match else raw_html))
     links = [html.unescape(u) for u in HREF_URL.findall(raw_html)]
     return {**parsed, "id": status_id, "text": text, "links": links}
 
@@ -268,7 +269,7 @@ def expand_shortlink(url: str) -> str:
 
     opener = urllib.request.build_opener(_NoRedirect)
     try:
-        opener.open(urllib.request.Request(url, method="HEAD", headers={"User-Agent": S.USER_AGENT}), timeout=10)
+        opener.open(urllib.request.Request(url, method="HEAD", headers={"User-Agent": SB.USER_AGENT}), timeout=10)
     except urllib.error.HTTPError as e:
         if loc := e.headers.get("Location"):
             return loc
@@ -386,18 +387,15 @@ class XApiSearchStrategy(XSearchStrategy):
             try:
                 reply = self._search_fn(query, ctx.start, ctx.max_results, self.token)
                 result.merge(x_api_posts(reply, about, ctx.records), ctx.known)
-            except S.SourceError as err:
+            except SB.SourceError as err:
                 result.errors.append(str(err))
 
 
-class XaiQueryStrategy(XSearchStrategy):
-    """xAI x_search query strategy with sequential pacing and live X oEmbed verification."""
-
-    name = "xai-queries"
+class XaiStrategy(XSearchStrategy):
+    """What the xAI x_search strategies share: the key, the pause between calls, and reading a reply into posts."""
 
     def __init__(
         self,
-        queries: list[tuple[str, list[str]]],
         api_key: str,
         *,
         model: str = DEFAULT_XAI_MODEL,
@@ -406,86 +404,64 @@ class XaiQueryStrategy(XSearchStrategy):
         verify_fn: Callable[[str], dict[str, Any] | None] = verify_oembed,
         expand_fn: Callable[[str], str] = expand_shortlink,
     ):
-        self.queries = queries
         self.api_key = api_key
         self.model = model
         self.delay = delay
         self._xai_search_fn = xai_search_fn
         self._verify_fn = verify_fn
         self._expand_fn = expand_fn
+
+    def _search(self, prompt: str, about: list[str], ctx: XSearchContext, result: XRunResult, **options: Any) -> None:
+        """Adds the posts one prompt finds to `result`, or its error."""
+        start, end = ctx.start.date(), ctx.end.date()
+        try:
+            reply = self._xai_search_fn(prompt, start, end, self.api_key, self.model, **options)
+            batch = xai_posts(
+                reply,
+                about,
+                ctx.records,
+                start=start,
+                end=end,
+                known=ctx.known,
+                max_results=ctx.max_results,
+                verify_fn=self._verify_fn,
+                expand_fn=self._expand_fn,
+            )
+            result.merge(batch, ctx.known)
+        except SB.SourceError as err:
+            result.errors.append(str(err))
+
+
+class XaiQueryStrategy(XaiStrategy):
+    """xAI Responses API x_search strategy for topical queries (+ live X oEmbed verification)."""
+
+    name = "xai-queries"
+
+    def __init__(self, queries: list[tuple[str, list[str]]], api_key: str, **options: Any):
+        super().__init__(api_key, **options)
+        self.queries = queries
 
     def run(self, ctx: XSearchContext, result: XRunResult) -> None:
         for idx, (query, about) in enumerate(self.queries):
             if idx > 0 and self.delay > 0:
                 time.sleep(self.delay)
-            try:
-                reply = self._xai_search_fn(xai_prompt(query, about, ctx.records), ctx.start.date(), ctx.end.date(), self.api_key, self.model)
-                batch = xai_posts(
-                    reply,
-                    about,
-                    ctx.records,
-                    start=ctx.start.date(),
-                    end=ctx.end.date(),
-                    known=ctx.known,
-                    max_results=ctx.max_results,
-                    verify_fn=self._verify_fn,
-                    expand_fn=self._expand_fn,
-                )
-                result.merge(batch, ctx.known)
-            except S.SourceError as err:
-                result.errors.append(str(err))
+            self._search(xai_prompt(query, about, ctx.records), about, ctx, result)
 
 
-class XaiHandleSweepStrategy(XSearchStrategy):
+class XaiHandleSweepStrategy(XaiStrategy):
     """xAI x_search strategy sweeping approved researcher handles in batches of 10."""
 
     name = "xai-handles"
 
-    def __init__(
-        self,
-        api_key: str,
-        *,
-        handles: list[str] | None = None,
-        model: str = DEFAULT_XAI_MODEL,
-        delay: float = DEFAULT_XAI_DELAY,
-        xai_search_fn: Callable[..., dict[str, Any]] = xai_search,
-        verify_fn: Callable[[str], dict[str, Any] | None] = verify_oembed,
-        expand_fn: Callable[[str], str] = expand_shortlink,
-    ):
-        self.api_key = api_key
+    def __init__(self, api_key: str, *, handles: list[str] | None = None, **options: Any):
+        super().__init__(api_key, **options)
         self.handles = handles
-        self.model = model
-        self.delay = delay
-        self._xai_search_fn = xai_search_fn
-        self._verify_fn = verify_fn
-        self._expand_fn = expand_fn
 
     def run(self, ctx: XSearchContext, result: XRunResult) -> None:
         handles = self.handles if self.handles is not None else approved_handles(ctx.entries)
         for i in range(0, len(handles), 10):
-            hbatch = handles[i:i + 10]
+            batch = handles[i:i + 10]
             if self.delay > 0:
                 time.sleep(self.delay)
-            try:
-                reply = self._xai_search_fn(
-                    handle_batch_prompt(hbatch),
-                    ctx.start.date(),
-                    ctx.end.date(),
-                    self.api_key,
-                    self.model,
-                    allowed_handles=hbatch,
-                )
-                batch = xai_posts(
-                    reply,
-                    [],
-                    ctx.records,
-                    start=ctx.start.date(),
-                    end=ctx.end.date(),
-                    known=ctx.known,
-                    max_results=ctx.max_results,
-                    verify_fn=self._verify_fn,
-                    expand_fn=self._expand_fn,
-                )
-                result.merge(batch, ctx.known)
-            except S.SourceError as err:
-                result.errors.append(str(err))
+            self._search(handle_batch_prompt(batch), [], ctx, result, allowed_handles=batch)
+

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import re
 from datetime import date as dt_date
 from typing import Any
@@ -209,7 +208,7 @@ def _persist_proposal_verdict(
     return False
 
 
-def cmd_verify_proposals(args: argparse.Namespace) -> int:
+def verify_proposals(*, limit: int = 50, dry_run: bool = False) -> int:
     """Runs automated upstream evidence checks on pending open_index.citation_proposals."""
     from delphi.citations.resolver import load_resolver
 
@@ -219,7 +218,7 @@ def cmd_verify_proposals(args: argparse.Namespace) -> int:
     conn = store.conn()
     rows = conn.execute(
         "SELECT id, citing_id, cited_id, relation, evidence_url, note FROM open_index.citation_proposals WHERE status = 'pending' ORDER BY created_at ASC LIMIT %s",
-        [args.limit],
+        [limit],
     ).fetchall()
     print(f"Checking {len(rows)} pending citation proposals...", flush=True)
 
@@ -252,11 +251,11 @@ def cmd_verify_proposals(args: argparse.Namespace) -> int:
             citing_info=citing_info,
             verdict=verdict,
             resolver=resolver,
-            dry_run=bool(args.dry_run),
+            dry_run=dry_run,
         ):
             promoted += 1
         else:
             held += 1
-    mode = "[dry-run] " if args.dry_run else ""
+    mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Done: {promoted} auto-verified, {held} awaiting human review.")
     return 0

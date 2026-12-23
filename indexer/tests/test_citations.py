@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import contextlib
 import io
+from pathlib import Path
 import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import citations as citations_cli
+import delphi.citations.pipeline as pipeline_mod
 import delphi.manifests as RP
 import delphi.citations.external.arxiv_promote as arxiv_promote
 import delphi.citations.external.proposals as proposals
@@ -717,10 +718,10 @@ class TestExtractKeepsGoing(unittest.TestCase):
                 return mock.Mock(fetchall=lambda: found, fetchone=lambda: None)
 
         out = io.StringIO()
-        with mock.patch.object(citations_cli.store, "conn", Conn), mock.patch.object(citations_cli, "load_resolver"), \
-                mock.patch.object(citations_cli, "load_shared_github_repos", return_value=set()), \
-                mock.patch.object(citations_cli, "upsert_batch", return_value=(1, 1)) as upsert, \
-                mock.patch.dict(citations_cli.EXTRACTORS, {"palomar": lambda rec: rec["nope"], "cogentic": lambda rec: [ref]}), \
+        with mock.patch.object(pipeline_mod.store, "conn", Conn), mock.patch.object(pipeline_mod, "load_resolver"), \
+                mock.patch.object(pipeline_mod, "load_shared_github_repos", return_value=set()), \
+                mock.patch.object(pipeline_mod, "upsert_batch", return_value=(1, 1)) as upsert, \
+                mock.patch.dict(pipeline_mod.EXTRACTORS, {"palomar": lambda rec: rec["nope"], "cogentic": lambda rec: [ref]}), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             stored: list = []
             upsert.side_effect = lambda refs, *a, **kw: (stored.extend(refs), (len(refs), 0))[1]
@@ -735,7 +736,7 @@ class TestExtractKeepsGoing(unittest.TestCase):
 
         def upsert(refs: list[dict], *_: object, **__: object) -> tuple[int, int]:
             if any(r["citing_id"] == "cogentic/bad" for r in refs):
-                raise citations_cli.psycopg.errors.ForeignKeyViolation("not present in table")
+                raise pipeline_mod.psycopg.errors.ForeignKeyViolation("not present in table")
             stored.extend(r["citing_id"] for r in refs)
             return len(refs), 0
 
@@ -744,10 +745,10 @@ class TestExtractKeepsGoing(unittest.TestCase):
                 return mock.Mock(fetchall=lambda: rows if params else [], fetchone=lambda: None)
 
         out = io.StringIO()
-        with mock.patch.object(citations_cli.store, "conn", Conn), mock.patch.object(citations_cli, "load_resolver"), \
-                mock.patch.object(citations_cli, "load_shared_github_repos", return_value=set()), \
-                mock.patch.object(citations_cli, "upsert_batch", upsert), \
-                mock.patch.dict(citations_cli.EXTRACTORS, {"cogentic": lambda rec: [{"citing_id": rec["id"], "ref_index": n} for n in range(2)]}), \
+        with mock.patch.object(pipeline_mod.store, "conn", Conn), mock.patch.object(pipeline_mod, "load_resolver"), \
+                mock.patch.object(pipeline_mod, "load_shared_github_repos", return_value=set()), \
+                mock.patch.object(pipeline_mod, "upsert_batch", upsert), \
+                mock.patch.dict(pipeline_mod.EXTRACTORS, {"cogentic": lambda rec: [{"citing_id": rec["id"], "ref_index": n} for n in range(2)]}), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = citations_cli.main(["extract", "--sources", "cogentic", "--force", "--workers", "2"])
         self.assertEqual(stored, ["cogentic/a", "cogentic/a", "cogentic/c", "cogentic/c"])

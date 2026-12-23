@@ -8,23 +8,18 @@ import re
 import unicodedata
 from typing import Any
 
+from delphi.ai_ack.cache import DISCLOSURE_RANK
 import delphi.core as _CC
 import delphi.sources as S
-from delphi.core.constants import HERE
+from delphi.core.constants import DATA
 
-_PROBLEM_LINKS_PATH = HERE / "problem-links.json"
-PROBLEM_LINKS: dict[str, Any] = (
-    json.loads(_PROBLEM_LINKS_PATH.read_text())
-    if _PROBLEM_LINKS_PATH.exists()
-    else {"duplicates": [], "related": []}
-)
+PROBLEM_LINKS: dict[str, Any] = json.loads((DATA / "problem-links.json").read_text())
 REVIEWED_DUPLICATES: list[list[str]] = PROBLEM_LINKS["duplicates"]
 REVIEWED_RELATED: list[list[str]] = PROBLEM_LINKS["related"]
 
 _GH_REPO_RE = _CC.GH_REPO_RE
 _OWNER_REPO_TITLE_RE = _CC.OWNER_REPO_RE
 _CONSOLIDATE_SKIP_MONOREPOS = _CC.DEDICATED_MONOREPOS
-_DISCLOSURE_RANK: dict[str, int] = {"": 0, "none_found": 1, "explicit_none": 2, "declared": 3}
 
 PAPER_CONSOLIDATION_PRIORITY: dict[str, int] = {
     "app": 0,
@@ -251,7 +246,7 @@ def _effective_disclosure(rec: dict[str, Any]) -> str:
 def _merge_ai_disclosure_and_ack(out: dict[str, Any], primary: dict[str, Any], extras: list[dict[str, Any]]) -> None:
     """Selects the winning AI disclosure state (declared > explicit_none > none_found) and an acknowledgement matching it."""
     sources = [primary, *extras]
-    best_discl = max((_effective_disclosure(s) for s in sources), key=lambda v: _DISCLOSURE_RANK.get(v, 0))
+    best_discl = max((_effective_disclosure(s) for s in sources), key=lambda v: DISCLOSURE_RANK.get(v, 0))
     if not best_discl:
         return
     out["ai_disclosure"] = best_discl
@@ -337,7 +332,7 @@ def merge_palomar_into_github(gh: dict[str, Any], pals: list[dict[str, Any]]) ->
 
 
 def plan_repo_consolidation(all_items: list[dict[str, Any]]) -> dict[str, Any]:
-    """Plans repo-level consolidations shared by build-time `consolidate_repos` and DB `cmd_consolidate`.
+    """Plans repo-level consolidations shared by build-time `consolidate_repos` and DB `consolidate_indexed`.
 
     Returns dict with keys:
       - `crosslinks`: list of `(host_idx, [child_idx, ...])` to link via `formalized_by`

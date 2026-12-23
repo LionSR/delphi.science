@@ -16,6 +16,8 @@ import psycopg
 
 import delphi.db.store as store
 import delphi.sources as S
+import delphi.sources.base as SB
+import delphi.sources.discussion as SD
 from delphi.sources.discussion import YOUTUBE_HOSTS, discussion_link as _DEFAULT_DISCUSSION_LINK, infer_response_type
 from delphi.sources.media_whitelist import check_media_link, extract_youtube_channel
 from delphi.index.common import (
@@ -105,7 +107,7 @@ def recheck(links: list[dict[str, Any]], read: dict[str, Read] | None = None) ->
     out = []
     for d in links:
         now = read_link(d["url"]) if read is None else read.get(d["url"], d)
-        if isinstance(now, S.NotFound):
+        if isinstance(now, SB.NotFound):
             print(f"dropped  {d['url']}")
         elif isinstance(now, Exception):
             print(f"kept     {d['url']}: {now}", file=sys.stderr)
@@ -217,14 +219,14 @@ def discuss(
                     d = S.discussion_link(url)
                 else:
                     d, meta = S.discussion_link_with_meta(url)
-            except S.SourceError as err:
+            except SB.SourceError as err:
                 if described.get("title") and described.get("author"):
                     host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
                     d = {"kind": "web", "url": url.strip(), "site": described.get("site") or host}
                 else:
                     print(f"skipped {url}: {err}", file=sys.stderr)
                     continue
-            except (ValueError, S.NotFound) as err:
+            except (ValueError, SB.NotFound) as err:
                 print(f"skipped {url}: {err}", file=sys.stderr)
                 continue
             if d.get("kind") == "web" and not (described.get("title") or d.get("title")):
@@ -244,7 +246,7 @@ def discuss(
                 if not verdict.allowed:
                     print(f"skipped {url}: {verdict.reason}", file=sys.stderr)
                     continue
-            new = {**candidate_link, "added": S.today(), **pick(old or same or {}, KEPT)}
+            new = {**candidate_link, "added": SB.today(), **pick(old or same or {}, KEPT)}
             links = [x for x in links if x is not same and x is not old] + [with_stance(new, stance)]
             print(f"+ {d.get('author') or d.get('site')}: {(d.get('text') or d.get('title') or d['url'])[:90]}")
     e["discussion"] = sorted(links, key=lambda d: d.get("date", ""))
@@ -352,7 +354,7 @@ def draft_reception(e: dict[str, Any], labeler: str) -> dict[str, Any]:
         reply = ask("reception.md", "RECORD", data)
     if not isinstance(reply, dict):
         raise ValueError("the labeler did not reply with an object")
-    text = S.clean(str(reply.get("text", "")))
+    text = SB.clean(str(reply.get("text", "")))
     if not text:
         raise ValueError("the labeler gave no text")
     urls = {d["url"] for d in labelled}
@@ -405,7 +407,7 @@ def reception(
         if draft:
             new = draft_reception(e, labeler)
         elif text is not None:
-            new = {"text": S.clean(text), "links": old.get("links") or [d["url"] for d in attached]}
+            new = {"text": SB.clean(text), "links": old.get("links") or [d["url"] for d in attached]}
         else:
             new = pick(old, ("text", "links", "drafted_by"))
             if not new.get("text"):
@@ -423,7 +425,7 @@ def reception(
     if len(new["text"]) > RECEPTION_CHARS:
         print(f"the text has {len(new['text'])} characters; keep it to one or two sentences, under {RECEPTION_CHARS}")
         return 2
-    e["reception"] = _drop_empty({**new, "written": S.today(), "reviewed_by": None if draft else reviewed_by, "basis": basis(attached)})
+    e["reception"] = _drop_empty({**new, "written": SB.today(), "reviewed_by": None if draft else reviewed_by, "basis": basis(attached)})
     print(json.dumps(e["reception"], indent=2, ensure_ascii=False))
     print(f"state: {reception_state(e)}" + ("" if reviewed_by else f"; a person publishes it with: python3 indexer/index.py reception {record} --reviewed-by <login>"))
     if not dry_run:

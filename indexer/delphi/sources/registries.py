@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import datetime as dt
 import functools
+import itertools
 import re
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterator
 
-import delphi.sources as S
-from delphi.sources import (
+import delphi.sources.base as SB
+from delphi.sources.base import (
     BLOCKED_VENUE_META_RE,
     MetaParser,
     NotFound,
@@ -56,10 +57,10 @@ class OpenAIMath(Source):
 
     @functools.cached_property
     def catalogue(self) -> dict[str, dict[str, Any]]:
-        contents = S.get_text(f"{self.RAW}/CONTENTS.md", max_age=3600)
-        overview = S.get_text(f"{self.RAW}/overview.tex", max_age=3600)
-        lean = S.get_text(f"{self.RAW}/lean/formalization.yaml", max_age=3600)
-        history = S.get_text(f"{self.RAW}/history.md", max_age=3600)
+        contents = SB.get_text(f"{self.RAW}/CONTENTS.md", max_age=3600)
+        overview = SB.get_text(f"{self.RAW}/overview.tex", max_age=3600)
+        lean = SB.get_text(f"{self.RAW}/lean/formalization.yaml", max_age=3600)
+        history = SB.get_text(f"{self.RAW}/history.md", max_age=3600)
 
         discipline, current = {}, ""
         for m in re.finditer(r"\\cataloguesection\{([^}]*)\}\{\d+\}|\\resultentry\{(\d{3})\}", overview):
@@ -106,7 +107,7 @@ class OpenAIMath(Source):
         # Withdrawn manuscripts are gone from CONTENTS.md; history.md names them, and their folders remain.
         withdrawn = re.findall(r"^- (.+)$", history.split("**Withdrawals**", 1)[-1].split("**Fixes**", 1)[0], re.M)
         if withdrawn:
-            folders = [f["name"] for f in S.get_json(f"https://api.github.com/repos/{self.REPO}/contents/preprints", max_age=3600)]
+            folders = [f["name"] for f in SB.get_json(f"https://api.github.com/repos/{self.REPO}/contents/preprints", max_age=3600)]
             for title in withdrawn:
                 hits = sorted(f for f in folders if self._norm(self.DATED.sub("", f)) == self._norm(title))
                 if hits:
@@ -115,7 +116,7 @@ class OpenAIMath(Source):
 
     def _withdrawn(self, folder: str, title: str) -> dict[str, Any]:
         """A withdrawn manuscript, from the withdrawal notice in its folder's README."""
-        notice = S.get_text(f"{self.RAW}/preprints/{folder}/README.md", max_age=3600)
+        notice = SB.get_text(f"{self.RAW}/preprints/{folder}/README.md", max_age=3600)
         body = notice.split("## Archived manuscript", 1)[0]
         body = re.sub(r"^#.*$|^OpenAI\s*$|\*\*Withdrawn on [^*]+\*\*", "", body, flags=re.M)
         on = re.search(r"Withdrawn on ([A-Z][a-z]+ \d{1,2}, \d{4})", notice)
@@ -178,12 +179,12 @@ class Palomar(Source):
 
     def _full(self, e: dict[str, Any]) -> dict[str, Any] | None:
         try:
-            return S.get_json(f"{self.DATA}/{e['path']}") if e.get("path") else None
+            return SB.get_json(f"{self.DATA}/{e['path']}") if e.get("path") else None
         except (NotFound, SourceError):
             return None
 
     def fetch(self, key: str) -> dict[str, Any]:
-        found = S.get_json(f"{self.DATA}/api/v1/results?id={key}").get("entries", [])
+        found = SB.get_json(f"{self.DATA}/api/v1/results?id={key}").get("entries", [])
         if not found:
             raise NotFound(f"Palomar {key}")
         return self._entry(found[0], self._full(found[0]))
@@ -196,7 +197,7 @@ class Palomar(Source):
         while True:
             qs = "order=registered" + (f"&q={urllib.parse.quote(query)}" if query else "") + (f"&cursor={cursor}" if cursor else "")
             try:
-                page = S.get_json(f"{self.DATA}/api/v1/results?{qs}", max_age=0 if restarts else 3600)
+                page = SB.get_json(f"{self.DATA}/api/v1/results?{qs}", max_age=0 if restarts else 3600)
             except SourceError as err:
                 if "HTTP 409" not in str(err) or restarts == 5:
                     raise
@@ -232,17 +233,17 @@ class Formalization(Source):
     def _read(self, repo: str, folder: str) -> dict[str, Any] | None:
         import yaml  # optional dependency, needed only here
 
-        info = S.get_json(f"https://api.github.com/repos/{repo}")
+        info = SB.get_json(f"https://api.github.com/repos/{repo}")
         branch = info.get("default_branch", "main")
         raw = f"https://raw.githubusercontent.com/{repo}/{branch}/" + (f"{folder}/" if folder else "")
         readme = ""
         try:
-            doc = yaml.safe_load(S.get_text(raw + "formalization.yaml")) or {}
+            doc = yaml.safe_load(SB.get_text(raw + "formalization.yaml")) or {}
         except NotFound:
             doc = None
         if doc is None:  # no catalogue file: the folder's README heading and first paragraph
             try:
-                readme = S.get_text(raw + "README.md")
+                readme = SB.get_text(raw + "README.md")
             except NotFound:
                 return None
             head, para = readme_lead(readme)
@@ -287,7 +288,7 @@ class Formalization(Source):
         updated = ""
         if folder and not published:
             try:
-                commits = S.get_json(
+                commits = SB.get_json(
                     f"https://api.github.com/repos/{repo}/commits?path={urllib.parse.quote(folder)}&per_page=100",
                     max_age=3600,
                 )
@@ -330,7 +331,7 @@ class Formalization(Source):
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         for repo in (query or "").split():
-            listing = S.get_json(f"https://api.github.com/repos/{repo}/contents/")
+            listing = SB.get_json(f"https://api.github.com/repos/{repo}/contents/")
             names = {f["name"] for f in listing}
             folders = [""] if "formalization.yaml" in names else [f["name"] for f in listing if f["type"] == "dir" and not f["name"].startswith(".")]
             for folder in folders:
@@ -349,7 +350,7 @@ class AnthropicScience(Source):
 
     def fetch(self, key: str) -> dict[str, Any]:
         url = f"https://www.anthropic.com/research/{key}"
-        m = MetaParser(S.get_text(url))
+        m = MetaParser(SB.get_text(url))
         one = m.one
         return self.entry(
             key, url=url, title=clean(one("og:title") or m.title), authors=["Anthropic"],
@@ -357,7 +358,7 @@ class AnthropicScience(Source):
         )
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        page = S.get_text("https://www.anthropic.com/science", max_age=3600)
+        page = SB.get_text("https://www.anthropic.com/science", max_age=3600)
         keys = list(dict.fromkeys(re.findall(r'href="/research/([a-z0-9-]+)"', page)))
         if not keys:
             raise SourceError("https://www.anthropic.com/science: no posts found; the page layout may have changed")
@@ -404,7 +405,7 @@ class AnthropicCryptoNotes(Source):
     def _subjects(self) -> dict[str, str]:
         mapping: dict[str, str] = {}
         try:
-            math_md = S.get_text(f"{self.RAW}/notes/{self.INDEX_FOLDER}/mathematics.md", max_age=3600)
+            math_md = SB.get_text(f"{self.RAW}/notes/{self.INDEX_FOLDER}/mathematics.md", max_age=3600)
         except (NotFound, SourceError):
             return mapping
         current = "cs.CC"
@@ -459,13 +460,13 @@ class AnthropicCryptoNotes(Source):
         if not self.NOTE_DIR_RE.match(key) or key.startswith("000000-"):
             raise NotFound(f"{self.REPO}: {key}")
         try:
-            readme = S.get_text(f"{self.RAW}/notes/{key}/README.md", max_age=3600)
+            readme = SB.get_text(f"{self.RAW}/notes/{key}/README.md", max_age=3600)
         except (NotFound, SourceError) as exc:
             raise NotFound(f"{self.REPO}: {key}") from exc
         return self._parse_readme(key, readme)
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        listing = S.get_json(f"https://api.github.com/repos/{self.REPO}/contents/notes", max_age=3600)
+        listing = SB.get_json(f"https://api.github.com/repos/{self.REPO}/contents/notes", max_age=3600)
         folders = sorted(
             item["name"]
             for item in listing
@@ -500,7 +501,7 @@ class Cogentic(Source):
     MODEL = re.compile(r"(?:using |used (?:an internal version of )?)(Gemini[\w .-]*?)(?: as the base model|\.(?:\s|$)|[,;\n]| and\b)")
 
     def _entry(self, key: str, folder: str, title: str, pdf: str, published: str, *, shared: bool = False) -> dict[str, Any]:
-        readme = S.get_text(f"{self.RAW}/{folder}/README.md", max_age=3600)
+        readme = SB.get_text(f"{self.RAW}/{folder}/README.md", max_age=3600)
         abstract = re.search(r"^## Abstract\s*$(.*?)(?=^## |\Z)", readme, re.M | re.S)
         lead = re.sub(r"^# .*$", "", re.split(r"^## ", readme, maxsplit=1, flags=re.M)[0], count=1, flags=re.M)
         body = abstract[1] if abstract else lead
@@ -531,7 +532,7 @@ class Cogentic(Source):
     def catalogue(self) -> dict[str, dict[str, Any]]:
         rows: list[tuple[str, str, str, str]] = []
         listed, published = 0, ""
-        for line in S.get_text(f"{self.RAW}/README.md", max_age=3600).splitlines():
+        for line in SB.get_text(f"{self.RAW}/README.md", max_age=3600).splitlines():
             if d := self.DATE.match(line):
                 published = dt.datetime.strptime(d[1], "%B %d, %Y").date().isoformat()
             elif re.match(r"^\*\s+\[", line):
@@ -580,15 +581,15 @@ class YangMillsGroup(Source):
 
     def _entry(self, repo: str, link_text: str, received: str, submitter: str) -> dict[str, Any]:
         api = f"https://api.github.com/repos/{self.ORG}/{repo}"
-        info = S.get_json(api, max_age=3600)
-        files = S.get_json(f"{api}/contents/", max_age=3600)
+        info = SB.get_json(api, max_age=3600)
+        files = SB.get_json(f"{api}/contents/", max_age=3600)
         readme = next((f for f in files if f["name"].lower() == "readme.md"), None)
-        head, lead = readme_lead(S.get_text(readme["download_url"], max_age=3600)) if readme else ("", "")
+        head, lead = readme_lead(SB.get_text(readme["download_url"], max_age=3600)) if readme else ("", "")
         pdf = next((f["html_url"] for f in files if f["name"].lower().endswith(".pdf")), "")
         day = self.DAY.findall(received)
         import delphi.code_languages as CL
 
-        lang_map = S.get_json(f"{api}/languages", max_age=3600)
+        lang_map = SB.get_json(f"{api}/languages", max_age=3600)
         gh_langs = CL.normalize_linguist_languages(lang_map if isinstance(lang_map, dict) else {})
         return self.entry(
             repo,
@@ -607,7 +608,7 @@ class YangMillsGroup(Source):
 
     @functools.cached_property
     def catalogue(self) -> dict[str, dict[str, Any]]:
-        index = S.get_text(f"https://raw.githubusercontent.com/{self.ORG}/submissions/main/README.md", max_age=3600)
+        index = SB.get_text(f"https://raw.githubusercontent.com/{self.ORG}/submissions/main/README.md", max_age=3600)
         records: dict[str, dict[str, Any]] = {}
         submitter = ""
         for line in index.splitlines():
@@ -669,7 +670,7 @@ class Hexagon(Source):
         )
 
     def _detail(self, versioned: str) -> dict[str, Any]:
-        return S.get_json(f"{self.API}/{versioned}")["work"]
+        return SB.get_json(f"{self.API}/{versioned}")["work"]
 
     def fetch(self, key: str) -> dict[str, Any]:
         try:
@@ -696,7 +697,7 @@ class Hexagon(Source):
 
         cursor = None
         while True:
-            page = S.get_json(f"{self.API}?limit=100" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else ""), max_age=3600)
+            page = SB.get_json(f"{self.API}?limit=100" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else ""), max_age=3600)
             new = [w for w in page.get("works", []) if f"{self.name}/{w['identifier']}" not in self.stored]
             with ThreadPoolExecutor(max_workers=CC.HOST_CONCURRENCY["hexagonmath.org"]) as pool:
                 details = list(pool.map(detail, new))
@@ -788,7 +789,7 @@ class AiXivOnline(Source):
         )
 
     def fetch(self, key: str) -> dict[str, Any]:
-        p = S.get_json(f"{self.API}/{urllib.parse.quote(key)}")
+        p = SB.get_json(f"{self.API}/{urllib.parse.quote(key)}")
         if not isinstance(p, dict) or not p.get("aixiv_id"):
             raise NotFound(f"aixiv-online/{key}")
         if p.get("kind") != "native":
@@ -807,41 +808,28 @@ class AiXivOnline(Source):
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         """Yields high-signal native aiXiv.online papers (verified repo, editors' pick, or reproduced)."""
         seen: set[str] = set()
-        yielded = 0
-        # 1. Independently reproduced native papers first.
-        try:
-            rep_page = S.get_json(f"{self.API}?reproduced=1&limit=100", max_age=3600)
-            for p in rep_page.get("papers") or []:
-                aid = re.sub(r"v\d+$", "", str(p.get("aixiv_id") or "").strip(), flags=re.I)
-                if not aid or aid in seen or not self._is_high_signal_native(p):
-                    continue
-                seen.add(aid)
-                yield self._entry(p)
-                yielded += 1
-                if yielded >= limit:
-                    return
-        except (SourceError, NotFound):
-            pass
-
-        # 2. Paginate native submissions (newest first), keeping verified-repo / editors-pick / reproduced packets.
-        offset = 0
-        max_scan = max(limit * 10, 2000)
-        while offset < max_scan and yielded < limit:
-            page = S.get_json(f"{self.API}?kind=native&limit=100&offset={offset}", max_age=3600)
-            batch = page.get("papers") or []
-            if not batch:
+        for p in itertools.chain(self._reproduced(), self._native(max_scan=max(limit * 10, 2000))):
+            aid = re.sub(r"v\d+$", "", str(p.get("aixiv_id") or "").strip(), flags=re.I)
+            if not aid or aid in seen or not self._is_high_signal_native(p):
+                continue
+            seen.add(aid)
+            yield self._entry(p)
+            if len(seen) >= limit:
                 return
-            for p in batch:
-                aid = re.sub(r"v\d+$", "", str(p.get("aixiv_id") or "").strip(), flags=re.I)
-                if not aid or aid in seen or not self._is_high_signal_native(p):
-                    continue
-                seen.add(aid)
-                yield self._entry(p)
-                yielded += 1
-                if yielded >= limit:
-                    return
+
+    def _reproduced(self) -> list[dict[str, Any]]:
+        """Independently reproduced papers; none if the site cannot list them."""
+        try:
+            return SB.get_json(f"{self.API}?reproduced=1&limit=100", max_age=3600).get("papers") or []
+        except (SourceError, NotFound):
+            return []
+
+    def _native(self, max_scan: int) -> Iterator[dict[str, Any]]:
+        """Native submissions, newest first."""
+        for offset in range(0, max_scan, 100):
+            batch = SB.get_json(f"{self.API}?kind=native&limit=100&offset={offset}", max_age=3600).get("papers") or []
+            yield from batch
             if len(batch) < 100:
                 return
-            offset += len(batch)
 
 

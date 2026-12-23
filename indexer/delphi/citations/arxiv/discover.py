@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import time
 import urllib.parse
@@ -11,7 +10,7 @@ from typing import Any, Iterable
 
 import delphi.core as CC
 import delphi.db.store as store
-import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.citations.arxiv.resolve import load_ai_resolver, upsert_citations
 from delphi.citations.arxiv.source_parse import CACHE, build_openai_folder_map, extract_one_arxiv
 
@@ -57,7 +56,7 @@ def _api_json(url: str, bucket: str, *, timeout: int = 20, refresh: bool = False
         timeout=timeout,
         refresh=refresh,
         cache_root=CACHE,
-        user_agent=S.USER_AGENT,
+        user_agent=SB.USER_AGENT,
     )
 
 
@@ -118,9 +117,9 @@ def discover_openalex_candidates(
                 _merge_candidate(
                     found,
                     aid,
-                    title=S.clean(w.get("title") or ""),
+                    title=SB.clean(w.get("title") or ""),
                     authors=openalex_authors(w),
-                    published=S.iso_date(w.get("publication_date") or ""),
+                    published=SB.iso_date(w.get("publication_date") or ""),
                     via_tag="openalex_ft",
                 )
             next_cursor = (data.get("meta") or {}).get("next_cursor")
@@ -157,9 +156,9 @@ def discover_inspire_candidates(
                 if not eprints or not eprints[0].get("value"):
                     continue
                 aid = CC.strip_ver(str(eprints[0]["value"]))
-                title = S.clean(((m.get("titles") or [{}])[0]).get("title") or "")
-                authors = "; ".join(S.clean(a.get("full_name") or "") for a in (m.get("authors") or [])[:12] if a.get("full_name"))
-                pub = S.iso_date(m.get("preprint_date") or "")
+                title = SB.clean(((m.get("titles") or [{}])[0]).get("title") or "")
+                authors = "; ".join(SB.clean(a.get("full_name") or "") for a in (m.get("authors") or [])[:12] if a.get("full_name"))
+                pub = SB.iso_date(m.get("preprint_date") or "")
                 _merge_candidate(found, aid, title=title, authors=authors, published=pub, via_tag="inspire_ft")
             if len(hits) < 100:
                 break
@@ -199,39 +198,48 @@ def discover_local_arxiv_candidates(*, since: str = "2026-08-01", recent_days: i
         aid = rid.split("/", 1)[1]
         found[aid] = {
             "arxiv_id": aid,
-            "title": S.clean(title or ""),
-            "authors": S.clean(authors or ""),
+            "title": SB.clean(title or ""),
+            "authors": SB.clean(authors or ""),
             "published": pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else ""),
             "via": ["local_abstract"],
         }
     return found
 
 
-def _collect_candidates(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
+def _collect_candidates(
+    *,
+    since: str = "2026-08-01",
+    days: int | None = None,
+    arxiv: str | None = None,
+    skip_openalex: bool = False,
+    skip_inspire: bool = False,
+    skip_local: bool = False,
+    refresh: bool = False,
+) -> dict[str, dict[str, Any]]:
     """Gathers candidate arXiv IDs either from `--arxiv` or across OpenAlex, INSPIRE, and local abstracts."""
     candidates: dict[str, dict[str, Any]] = {}
-    if args.arxiv:
-        for raw in args.arxiv.split(","):
+    if arxiv:
+        for raw in arxiv.split(","):
             aid = CC.strip_ver(raw.strip().removeprefix("arxiv/"))
             if aid:
                 candidates[aid] = {"arxiv_id": aid, "title": "", "authors": "", "published": "", "via": ["manual"]}
         return candidates
 
-    since = (dt.date.today() - dt.timedelta(days=args.days)).isoformat() if args.days else args.since
-    if not args.skip_openalex:
-        oa = discover_openalex_candidates(since=since, refresh=args.refresh)
+    since = (dt.date.today() - dt.timedelta(days=days)).isoformat() if days else since
+    if not skip_openalex:
+        oa = discover_openalex_candidates(since=since, refresh=refresh)
         for aid, info in oa.items():
             candidates[aid] = info
         print(f"OpenAlex full-text: {len(oa)} arXiv candidates (since {since})", flush=True)
-    if not args.skip_inspire:
-        ins = discover_inspire_candidates(since=since, refresh=args.refresh)
+    if not skip_inspire:
+        ins = discover_inspire_candidates(since=since, refresh=refresh)
         for aid, info in ins.items():
             if aid not in candidates:
                 candidates[aid] = info
             elif "inspire_ft" not in candidates[aid]["via"]:
                 candidates[aid]["via"].append("inspire_ft")
         print(f"INSPIRE full-text:  {len(ins)} arXiv candidates", flush=True)
-    if not args.skip_local:
+    if not skip_local:
         loc = discover_local_arxiv_candidates(since=since)
         for aid, info in loc.items():
             if aid not in candidates:
@@ -252,26 +260,41 @@ def _dedup_citation_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(dedup.values())
 
 
-def cmd_discover(args: argparse.Namespace) -> int:
+def discover_arxiv_citations(
+    *,
+    since: str = "2026-08-01",
+    days: int | None = None,
+    arxiv: str | None = None,
+    limit: int | None = None,
+    workers: int = 6,
+    skip_openalex: bool = False,
+    skip_inspire: bool = False,
+    skip_local: bool = False,
+    refresh: bool = False,
+    dry_run: bool = False,
+) -> int:
     """Runs the two-stage arXiv -> AI citation discovery funnel and upserts verified edges."""
 
-    candidates = _collect_candidates(args)
+    candidates = _collect_candidates(
+        since=since, days=days, arxiv=arxiv, skip_openalex=skip_openalex, skip_inspire=skip_inspire,
+        skip_local=skip_local, refresh=refresh,
+    )
     resolver = load_ai_resolver(candidates.keys())
     oai_folders = build_openai_folder_map(resolver)
 
     ordered = sorted(candidates.items(), key=lambda kv: (kv[1].get("published") or "", kv[0]), reverse=True)
-    if args.limit:
-        ordered = ordered[: args.limit]
+    if limit:
+        ordered = ordered[: limit]
 
-    print(f"Inspecting bibliographies for {len(ordered)} unique arXiv papers (workers={args.workers})...", flush=True)
+    print(f"Inspecting bibliographies for {len(ordered)} unique arXiv papers (workers={workers})...", flush=True)
     all_rows: list[dict[str, Any]] = []
     mode_counts: dict[str, int] = {}
     papers_with_edges = 0
 
     def _work(item: tuple[str, dict[str, Any]]) -> tuple[str, str, list[dict[str, Any]]]:
-        return extract_one_arxiv(item[0], item[1], resolver, oai_folders, refresh=args.refresh)
+        return extract_one_arxiv(item[0], item[1], resolver, oai_folders, refresh=refresh)
 
-    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         for idx, (_aid, mode, rows) in enumerate(pool.map(_work, ordered), 1):
             mode_counts[mode] = mode_counts.get(mode, 0) + 1
             if rows:
@@ -288,7 +311,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
     # Upsert in chunks of 500 so Postgres triggers stay snappy
     written = 0
     for i in range(0, len(final_rows), 500):
-        written += upsert_citations(final_rows[i : i + 500], dry_run=args.dry_run)
-    action = "Would upsert" if args.dry_run else "Upserted"
+        written += upsert_citations(final_rows[i : i + 500], dry_run=dry_run)
+    action = "Would upsert" if dry_run else "Upserted"
     print(f"{action} {written} citation rows into open_index.citations.")
     return 0

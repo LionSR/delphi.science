@@ -24,28 +24,18 @@ import argparse
 import sys
 from typing import Iterable
 
-import delphi.db.citations as citation_db
+from delphi.citations.maintenance import consolidate_indexed, print_cited_repos, sync_stars
+from delphi.citations.repo_discover import discover_repo_citations
+from delphi.citations.zenodo_citers import ZENODO_CITER_SINCE, index_zenodo_citers
+from delphi.cli import run
 
-from delphi.citations.repo_discover import (
-    cmd_discover,
-)
-from delphi.citations.maintenance import (
-    cmd_consolidate,
-    cmd_sync_stars,
-)
-from delphi.citations.zenodo_citers import (
-    ZENODO_CITER_SINCE,
-    cmd_zenodo_citers,
-)
-
-
-def cmd_suggest_repos(args: argparse.Namespace) -> int:
-    """Lists top unresolved github/* targets already cited in open_index.record_references (excluding Lean infra & dedicated monorepos)."""
-    kept = citation_db.unresolved_cited_github_repos(args.min_cites, args.limit)
-    print(f"Top unresolved research GitHub repos cited by >= {args.min_cites} indexed works ({len(kept)} found):")
-    for repo, n_cit, n_ref in kept:
-        print(f"  {n_cit:4d} citing ({n_ref:4d} refs)  {repo}")
-    return 0
+COMMANDS = {
+    "discover": discover_repo_citations,
+    "sync-stars": sync_stars,
+    "consolidate": consolidate_indexed,
+    "suggest-repos": print_cited_repos,
+    "zenodo-citers": index_zenodo_citers,
+}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -85,15 +75,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Iterable[str] | None = None) -> int:
-    args = parser().parse_args(list(argv) if argv is not None else None)
-    dispatch = {
-        "discover": cmd_discover,
-        "sync-stars": cmd_sync_stars,
-        "consolidate": cmd_consolidate,
-        "zenodo-citers": cmd_zenodo_citers,
-        "suggest-repos": cmd_suggest_repos,
-    }
-    return dispatch[args.cmd](args)
+    return run(parser(), COMMANDS, argv)
 
 
 if __name__ == "__main__":

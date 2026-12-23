@@ -3,12 +3,19 @@
 
 from __future__ import annotations
 
-import sys
+import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import lean_links as L
+import delphi.formal.artifacts as artifacts
+import delphi.formal.corpora as corpora
+import delphi.formal.evidence as evidence
+import delphi.formal.links as links
+import delphi.sources.arxiv_search as arxiv_search
+import delphi.core as CC
+import delphi.sources.base as SB
 import delphi.db.citations as citation_db
 
 
@@ -35,7 +42,7 @@ FEED = """<?xml version="1.0" encoding="UTF-8"?>
 
 class ExtractArtifactsTest(unittest.TestCase):
     def test_github_repo_from_comment(self) -> None:
-        arts = L.extract_artifacts("14 pages. Lean formalization available at https://github.com/Zelaron/bezout-counterexample-lean.")
+        arts = artifacts.extract_artifacts("14 pages. Lean formalization available at https://github.com/Zelaron/bezout-counterexample-lean.")
         self.assertEqual(len(arts), 1)
         self.assertEqual(arts[0]["platform"], "github")
         self.assertEqual(arts[0]["repo"], "Zelaron/bezout-counterexample-lean")
@@ -44,17 +51,17 @@ class ExtractArtifactsTest(unittest.TestCase):
 
     def test_tree_subpath_kept_and_infra_skipped(self) -> None:
         text = "Lean 4 code at https://github.com/foo/bar/tree/main/Proofs; uses https://github.com/leanprover-community/mathlib4"
-        arts = L.extract_artifacts(text)
+        arts = artifacts.extract_artifacts(text)
         self.assertEqual([a["url"] for a in arts], ["https://github.com/foo/bar/tree/main/Proofs"])
 
     def test_proof_commit_in_statement_catalog_is_kept(self) -> None:
         root = "The Lean 4 formalization is at https://github.com/google-deepmind/formal-conjectures"
-        self.assertEqual(L.extract_artifacts(root), [])
+        self.assertEqual(artifacts.extract_artifacts(root), [])
         text = (
             "The Lean proof can be accessed at "
             "https://github.com/google-deepmind/formal-conjectures/pull/3675/commits/a13226b49fd3b897f4c409194f3bcbeb96a08515"
         )
-        arts = L.extract_artifacts(text)
+        arts = artifacts.extract_artifacts(text)
         self.assertEqual(len(arts), 1)
         self.assertEqual(
             arts[0]["url"],
@@ -62,15 +69,15 @@ class ExtractArtifactsTest(unittest.TestCase):
         )
 
     def test_no_lean_mention_means_no_artifact(self) -> None:
-        self.assertEqual(L.extract_artifacts("Code at https://github.com/foo/bar"), [])
+        self.assertEqual(artifacts.extract_artifacts("Code at https://github.com/foo/bar"), [])
 
     def test_weak_lean_mention_is_flagged(self) -> None:
-        arts = L.extract_artifacts("A lean implementation is at https://github.com/foo/bar")
+        arts = artifacts.extract_artifacts("A lean implementation is at https://github.com/foo/bar")
         self.assertEqual(len(arts), 1)
         self.assertFalse(arts[0]["strong"])
 
     def test_ancillary_files(self) -> None:
-        arts = L.extract_artifacts("Lean 4/Mathlib formalisation included as ancillary files (anc/lean)", "2609.32140v1")
+        arts = artifacts.extract_artifacts("Lean 4/Mathlib formalisation included as ancillary files (anc/lean)", "2609.32140v1")
         self.assertEqual(arts, [{
             "platform": "arxiv-anc", "repo": "", "url": "https://arxiv.org/src/2609.32140/anc",
             "key": "arxiv-anc:2609.32140", "strong": True, "declared": False,
@@ -87,7 +94,7 @@ class ExtractArtifactsTest(unittest.TestCase):
             "Finite frame core code, tables, manifests, and Lean checks are ancillary material",
         ):
             with self.subTest(text=text):
-                arts = L.extract_artifacts(text, "2610.24022")
+                arts = artifacts.extract_artifacts(text, "2610.24022")
                 self.assertEqual([a["key"] for a in arts], ["arxiv-anc:2610.24022"])
                 self.assertTrue(arts[0]["strong"])
 
@@ -96,11 +103,20 @@ class FeedAndEvidenceTest(unittest.TestCase):
     def test_arxiv_query_covers_mathlib_titles_and_formalization_comments(self) -> None:
         import datetime as dt
 
-        query = L.arxiv_query(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
+        query = links.lean_query(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
         for field in ("co:formalization", "co:formalisation", "co:formalized", "co:formalised", "ti:mathlib"):
             self.assertIn(field, query)
+
+    @mock.patch("delphi.sources.arxiv_search.time.sleep")
+    def test_search_does_not_sleep_after_the_final_page(self, sleep: mock.Mock) -> None:
+        with mock.patch.object(SB, "get", return_value=FEED.encode()):
+            rows, complete = arxiv_search.search_arxiv("ti:lean", max_results=6000, page_size=500)
+        self.assertTrue(complete)
+        self.assertEqual(len(rows), 2)
+        sleep.assert_not_called()
+
     def test_parse_feed(self) -> None:
-        total, rows = L.parse_arxiv_feed(FEED)
+        total, rows = arxiv_search.parse_arxiv_feed(FEED)
         self.assertEqual(total, 2)
         self.assertEqual([r["id"] for r in rows], ["2612.13971", "2609.32140"])
         self.assertIn("kravitz-lean", rows[0]["comment"])
@@ -108,16 +124,58 @@ class FeedAndEvidenceTest(unittest.TestCase):
     def test_comment_evidence_confirms_weak_links_by_language(self) -> None:
         entries = [
             {"id": "2601.00001", "comment": "A lean implementation: https://github.com/a/notlean", "summary": ""},
-            {"id": "2601.00002", "comment": "A lean proof sketch: https://github.com/b/islean", "summary": ""},
+            {"id": "2601.00002", "comment": "A lean implementation: https://github.com/b/islean", "summary": ""},
             {"id": "2601.00003", "comment": "Lean 4 formalization: https://github.com/c/unknown", "summary": ""},
             {"id": "2601.00004", "comment": "Lean 4 formalization: https://github.com/d/archive", "summary": ""},
         ]
         langs = {"a/notlean": False, "b/islean": True, "c/unknown": None, "d/archive": False}
-        ev = L.comment_evidence(entries, lean_check=lambda repo: langs[repo], workers=1)
+        check = mock.Mock(side_effect=lambda repos: {r: langs[r] for r in repos})
+        ev = evidence.comment_evidence(entries, lean_check=check)
         self.assertEqual(
             sorted(e["target_id"] for e in ev),
             ["arxiv/2601.00002", "arxiv/2601.00003", "arxiv/2601.00004"],
         )
+        check.assert_called_once_with(["a/notlean", "b/islean"])  # the other two declare a Lean formalization
+
+    def test_language_lookup_is_shared_but_only_required_for_undeclared_artifacts(self) -> None:
+        entries = [
+            {"id": "2601.00005", "comment": "Lean 4 formalization: https://github.com/X/Proof", "summary": ""},
+            {"id": "2601.00006", "comment": "A lean implementation: https://github.com/x/proof", "summary": ""},
+            {"id": "2601.00007", "comment": "A lean implementation: https://github.com/X/Proof", "summary": ""},
+        ]
+        check = mock.Mock(side_effect=lambda repos: dict.fromkeys(repos, False))
+        ev = evidence.comment_evidence(entries, lean_check=check)
+        self.assertEqual([e["target_id"] for e in ev], ["arxiv/2601.00005"])
+        self.assertEqual([len(c.args[0]) for c in check.call_args_list], [1])
+
+    def _with_github(self, graphql: mock.Mock, rest: mock.Mock, repos: list[str]) -> list[dict[str, bool | None]]:
+        """Two lookups of the same repositories, sharing one new cache."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("delphi.core.http.CACHE", Path(tmp)), \
+                mock.patch.object(CC, "active_github_token", return_value="token"), \
+                mock.patch.object(CC, "github_graphql", graphql), mock.patch("urllib.request.urlopen", rest):
+            return [evidence.github_are_lean(repos) for _ in range(2)]
+
+    def test_github_graphql_fills_the_rest_cache(self) -> None:
+        def languages(*names: str) -> dict[str, object]:
+            return {"languages": {"edges": [{"size": 1, "node": {"name": n}} for n in names]}}
+
+        graphql = mock.Mock(return_value={
+            "data": {"r0": languages("Lean", "Python"), "r1": languages("Python"), "r2": None},
+            "errors": [{"type": "NOT_FOUND", "path": ["r2"]}],
+        })
+        first, second = self._with_github(graphql, mock.Mock(side_effect=AssertionError("REST")), ["a/lean", "b/python", "c/missing"])
+        self.assertEqual(first, {"a/lean": True, "b/python": False, "c/missing": None})
+        self.assertEqual(second, first)
+        graphql.assert_called_once()
+
+    def test_github_graphql_failure_falls_back_to_rest(self) -> None:
+        def rest(req, timeout):
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = json.dumps({"Lean": 1} if "a/lean" in req.full_url else {"Python": 1}).encode()
+            return reply
+
+        first, _ = self._with_github(mock.Mock(side_effect=OSError("unavailable")), mock.Mock(side_effect=rest), ["a/lean", "b/python"])
+        self.assertEqual(first, {"a/lean": True, "b/python": False})
 
     def test_comment_links_use_title_and_abstract_as_lean_context(self) -> None:
         entries = [
@@ -134,7 +192,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
                 "summary": "The main results include Lean 4 verification.",
             },
         ]
-        ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: dict.fromkeys(repos, False))
         self.assertEqual({e["target_id"] for e in ev}, {"arxiv/2612.13952", "arxiv/2612.17001"})
         self.assertTrue(all(e["evidence"] == "arxiv-comment" for e in ev))
 
@@ -153,7 +211,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
                 "summary": "Lean checks mapped algebraic identities and scalar monotonicities.",
             },
         ]
-        ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: dict.fromkeys(repos, False))
         self.assertEqual({e["key"] for e in ev}, {"arxiv-anc:2612.09573", "arxiv-anc:2601.06363"})
         self.assertEqual(
             {e["target_id"]: e["evidence"] for e in ev},
@@ -175,7 +233,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
                 "summary": "The survey's Lean 4 appendix states the conjecture.",
             },
         ]
-        ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: dict.fromkeys(repos, False))
         self.assertEqual(ev, [])
 
     def test_formalization_comment_can_be_confirmed_by_repository_language(self) -> None:
@@ -207,7 +265,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
             "google-deepmind/formal-papers-2026": True,
             "Slim205/pseudo-formalization": False,
         }
-        ev = L.comment_evidence(entries, lean_check=lambda repo: langs[repo], workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: {r: langs[r] for r in repos})
         self.assertEqual(
             {e["target_id"] for e in ev},
             {"arxiv/2612.18084", "arxiv/2611.00485", "arxiv/2604.01555"},
@@ -226,14 +284,14 @@ class FeedAndEvidenceTest(unittest.TestCase):
                 "summary": "The full generated Lean code is available at https://github.com/optsuite/ReasBook.git.",
             },
         ]
-        ev = L.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: dict.fromkeys(repos, False))
         self.assertEqual({e["target_id"] for e in ev}, {"arxiv/2604.25962", "arxiv/2602.17016"})
 
     def test_companion_relation_filter(self) -> None:
         tid = "arxiv/2612.00001"
-        self.assertTrue(L.companion_formalizes_target(None, tid))
-        self.assertTrue(L.companion_formalizes_target([{"record": tid, "relationship": "formalizes"}], tid))
-        self.assertFalse(L.companion_formalizes_target([{"record": tid, "relationship": "adapts"}], tid))
+        self.assertTrue(evidence.companion_formalizes_target(None, tid))
+        self.assertTrue(evidence.companion_formalizes_target([{"record": tid, "relationship": "formalizes"}], tid))
+        self.assertFalse(evidence.companion_formalizes_target([{"record": tid, "relationship": "adapts"}], tid))
 
 
 class BuildReportsTest(unittest.TestCase):
@@ -246,7 +304,7 @@ class BuildReportsTest(unittest.TestCase):
              "source_record_id": "palomar/PALOMAR-2026-12-01-000001", "title": "Main theorem", "checked": True,
              "evidence": "palomar", "commit": "abc123"},
         ]
-        reports = L.build_reports(evidence, set())
+        reports = links.build_reports(evidence, set())
         self.assertEqual(len(reports), 1)
         rep = reports[0]
         self.assertEqual(rep["outcome"], "reproduced")
@@ -256,12 +314,12 @@ class BuildReportsTest(unittest.TestCase):
         self.assertEqual(rep["metrics"]["evidence"], ["palomar", "arxiv-comment"])
         self.assertEqual(rep["metrics"]["evidence_text"], "Lean formalization: ...")
         self.assertEqual(rep["metrics"]["kind"], "formal")
-        self.assertEqual(rep["metrics"]["sync"], L.SYNC_TAG)
+        self.assertEqual(rep["metrics"]["sync"], links.SYNC_TAG)
 
     def test_author_linked_repo_is_partial_and_unverified(self) -> None:
         evidence = [{"target_id": "arxiv/2612.2", "platform": "github", "repo": "y/lean-proof",
                      "url": "https://github.com/y/lean-proof", "key": "github:y/lean-proof", "evidence": "arxiv-comment"}]
-        rep = L.build_reports(evidence, {"github/y__lean-proof"})[0]
+        rep = links.build_reports(evidence, {"github/y__lean-proof"})[0]
         self.assertEqual(rep["outcome"], "partial")
         self.assertFalse(rep["verified"])
         self.assertEqual(rep["source_record_id"], "github/y__lean-proof")
@@ -270,15 +328,15 @@ class BuildReportsTest(unittest.TestCase):
         self.assertIn("not independently checked", rep["coverage"])
 
     def test_non_arxiv_paper_sources_included_in_lean_links(self) -> None:
-        self.assertIn("openai-math", L.PAPER_SOURCES)
-        self.assertIn("hexagon", L.PAPER_SOURCES)
+        self.assertIn("openai-math", CC.PAPER_SOURCES)
+        self.assertIn("hexagon", CC.PAPER_SOURCES)
         evidence = [
             {"target_id": "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap",
              "platform": "github", "repo": "LionSR/TNLean",
              "url": "https://github.com/LionSR/TNLean", "key": "github:lionsr/tnlean",
              "source_record_id": "github/LionSR__TNLean", "evidence": "companion-record"},
         ]
-        rep = L.build_reports(evidence, {"github/LionSR__TNLean"})[0]
+        rep = links.build_reports(evidence, {"github/LionSR__TNLean"})[0]
         self.assertEqual(rep["target_id"], "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap")
         self.assertEqual(rep["source_record_id"], "github/LionSR__TNLean")
 
@@ -292,20 +350,20 @@ class BuildReportsTest(unittest.TestCase):
             def execute(self, sql: str, params: list) -> None:
                 calls.append((sql, list(params)))
 
-        rep = L.build_reports([{
+        rep = links.build_reports([{
             "target_id": "arxiv/2612.2", "platform": "github", "repo": "y/lean-proof",
             "url": "https://github.com/y/lean-proof", "key": "github:y/lean-proof", "evidence": "arxiv-comment",
         }], set())[0]
-        written = citation_db.upsert_reproductions([rep], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
+        written = citation_db.upsert_reproductions([rep], cursor=_FakeCur(), only_overwrite_sync=links.SYNC_TAG)
         self.assertEqual(written, 1)
         self.assertEqual(len(calls), 1)
         self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
-        self.assertEqual(calls[0][1][-1], L.SYNC_TAG)
+        self.assertEqual(calls[0][1][-1], links.SYNC_TAG)
 
         # Multi-row payloads batch via jsonb_to_recordset and deduplicate conflict keys inside the batch.
         calls.clear()
         rep2 = {**rep, "target_id": "arxiv/2612.3"}
-        written_b = citation_db.upsert_reproductions([rep, rep, rep2], cursor=_FakeCur(), only_overwrite_sync=L.SYNC_TAG)
+        written_b = citation_db.upsert_reproductions([rep, rep, rep2], cursor=_FakeCur(), only_overwrite_sync=links.SYNC_TAG)
         self.assertEqual(len(calls), 1)
         self.assertIn("jsonb_to_recordset", calls[0][0])
         self.assertIn("WHERE coalesce(open_index.reproductions.metrics->>'sync', '') IN ('', %s)", calls[0][0])
@@ -425,13 +483,13 @@ review:
              "url": "https://github.com/proj/kakeya", "key": "github:proj/kakeya",
              "evidence": "formalizes-citation", "yaml_url": ""},
         ]
-        enriched = L.enrich_yaml_citation_evidence(evs, yaml_fetch=lambda repo, _u: yaml_by_repo.get(repo, ""))
+        enriched = evidence.enrich_yaml_citation_evidence(evs, yaml_fetch=lambda repo, _u: yaml_by_repo.get(repo, ""))
         self.assertEqual([e["target_id"] for e in enriched], ["arxiv/2601.14411"])
         self.assertTrue(enriched[0]["checked"])
         self.assertEqual(enriched[0]["goal_titles"], ["Kakeya.main"])
 
     def test_build_formal_paper_report_and_lean_pool_report(self) -> None:
-        rep_agent = L.build_formal_paper_report(
+        rep_agent = corpora.build_formal_paper_report(
             target_id="arxiv/2601.00032",
             year="2026",
             pkg_rel_dir="arxiv/2601.00032",
@@ -444,12 +502,12 @@ review:
         self.assertEqual(rep_agent["metrics"]["megatheorem_count"], 1)
         self.assertIn("not human-audited", rep_agent["coverage"])
 
-        rep_lp = L.build_lean_pool_report(
+        rep_lp = corpora.build_lean_pool_report(
             target_id="openai-math/The-abc-conjecture",
             pkg_rel_dir="LeanPool/ABCConjecture",
             meta={"verified_by_yaml": False, "project_name": "The abc conjecture", "extra_axioms": [], "main_results": []},
         )
-        self.assertEqual(rep_lp["metrics"]["sync"], L.LEAN_POOL_SYNC_TAG)
+        self.assertEqual(rep_lp["metrics"]["sync"], corpora.LEAN_POOL_SYNC_TAG)
         self.assertEqual(rep_lp["artifact_url"], "https://github.com/LeanPool/lean-pool/tree/main/LeanPool/ABCConjecture")
 
     def test_curated_manifest_is_valid_and_unique(self) -> None:
@@ -641,7 +699,7 @@ review:
              "url": "https://github.com/AxiomMath/LogNarayana", "key": "github:axiommath/lognarayana",
              "evidence": "arxiv-comment"},
         ]
-        enriched = L.enrich_yaml_citation_evidence(evs, yaml_fetch=lambda repo, _u: yaml_by_repo.get(repo, ""))
+        enriched = evidence.enrich_yaml_citation_evidence(evs, yaml_fetch=lambda repo, _u: yaml_by_repo.get(repo, ""))
         by_tid = {e["target_id"]: e for e in enriched}
         self.assertTrue(by_tid["arxiv/2611.13479"].get("checked"))
         self.assertEqual(by_tid["arxiv/2611.13479"]["url"], "https://github.com/AxiomMath/LogNarayana/blob/main/Solution/Basic.lean")
@@ -649,7 +707,7 @@ review:
         self.assertFalse(by_tid["arxiv/2611.99999"].get("checked", False))
 
     def test_companion_ev_preserves_lean_subpath(self) -> None:
-        ev = L._companion_ev(
+        ev = evidence._companion_ev(
             "arxiv/2610.06783",
             "lean/anthropics__formal-math__3sum-apsp",
             "lean",
@@ -664,7 +722,7 @@ review:
         assert ev is not None
         self.assertEqual(ev["url"], "https://github.com/anthropics/formal-math/tree/main/3sum-apsp")
         self.assertEqual(ev["key"], "github:anthropics/formal-math/3sum-apsp")
-        self.assertEqual(L._github_subpath(ev["url"]), "3sum-apsp")
+        self.assertEqual(artifacts._github_subpath(ev["url"]), "3sum-apsp")
 
     def test_non_arxiv_paper_evidence_confirms_lean_repos(self) -> None:
         class _FakeConn:
@@ -678,7 +736,7 @@ review:
                 return _Res()
 
         langs = {"alice/lean-proof": True, "bob/python-sim": False}
-        evs = L.non_arxiv_paper_evidence(_FakeConn(), lean_check=lambda r: langs[r], workers=1)
+        evs = evidence.non_arxiv_paper_evidence(_FakeConn(), lean_check=lambda repos: {r: langs[r] for r in repos})
         self.assertEqual([(e["target_id"], e["repo"]) for e in evs], [("hexagon/2612.00001", "alice/lean-proof")])
 
     def test_formalization_yaml_discovery_helper(self) -> None:
@@ -694,7 +752,7 @@ review:
             ]
         }
         with (
-            mock.patch.object(GEN.S, "get_json", return_value=fake_search),
+            mock.patch.object(SB, "get_json", return_value=fake_search),
             mock.patch.object(GEN, "_claimed_github_repos", return_value=set()),
         ):
             repos = GEN._formalization_yaml_repos(limit=10, stored={"github/AxiomMath__AlreadyStored"})
@@ -732,7 +790,7 @@ review:
 
         with (
             mock.patch.object(GEN, "_cited_github_repos", return_value=["lab/py-solver"]),
-            mock.patch.object(GEN.S, "get_json", side_effect=fake_json),
+            mock.patch.object(SB, "get_json", side_effect=fake_json),
         ):
             entries = list(gh.harvest("cited:3", limit=5))
         self.assertEqual(len(entries), 1)
@@ -781,8 +839,8 @@ review:
                 raise GEN.NotFound(url)
 
             with (
-                mock.patch.object(GEN.S, "get_json", side_effect=fake_json),
-                mock.patch.object(GEN.S, "get_text", side_effect=fake_text),
+                mock.patch.object(SB, "get_json", side_effect=fake_json),
+                mock.patch.object(SB, "get_text", side_effect=fake_text),
             ):
                 return gh.from_api(base_repo)
 
@@ -822,9 +880,9 @@ review:
             return root_yaml if url == root_url else ""
 
         file_url = "https://github.com/LionSR/QICLean/blob/main/QICLean/ManyBody/GlobalMarkov.lean"
-        with mock.patch.object(L.CC, "cached_text", side_effect=fake_cached_text):
+        with mock.patch.object(CC, "cached_text", side_effect=fake_cached_text):
             # Sync pass 2 starts from the persisted source-file URL via record-link and must remain checked.
-            enriched = L.enrich_yaml_citation_evidence(
+            enriched = evidence.enrich_yaml_citation_evidence(
                 [{
                     "target_id": "hexagon/2612.03328",
                     "platform": "github",
@@ -977,7 +1035,7 @@ review:
         self.assertEqual(meta["source_version"], "v1")
         self.assertEqual(meta["author_endorsement"], "not-contacted")
 
-        rep = L.build_formal_paper_report(
+        rep = corpora.build_formal_paper_report(
             target_id="arxiv/2601.00032",
             year="2026",
             pkg_rel_dir="arxiv/2601.00032",
@@ -996,7 +1054,7 @@ review:
             **meta,
             "divergences": "Minor repairable binomial sign omission in Section 2; see ## Formalization Notes in README.md.",
         }
-        rep_inline = L.build_formal_paper_report(
+        rep_inline = corpora.build_formal_paper_report(
             target_id="arxiv/2601.01019",
             year="2026",
             pkg_rel_dir="arxiv/2601.01019",
@@ -1010,7 +1068,7 @@ review:
         self.assertEqual(rep_inline["metrics"]["discrepancies"][0]["confirmed_by"], "none")
 
         # Explicit "None..." declarations emit neither notes_url nor inline discrepancies.
-        rep_none = L.build_formal_paper_report(
+        rep_none = corpora.build_formal_paper_report(
             target_id="arxiv/2601.00916",
             year="2026",
             pkg_rel_dir="arxiv/2601.00916",
@@ -1021,7 +1079,7 @@ review:
         self.assertNotIn("divergences", rep_none["metrics"])
 
         # Boilerplate "See README.md (Formalization Notes)" emits notes_url only (no redundant inline discrepancy).
-        rep_paren = L.build_formal_paper_report(
+        rep_paren = corpora.build_formal_paper_report(
             target_id="arxiv/2601.01962",
             year="2026",
             pkg_rel_dir="arxiv/2601.01962",
@@ -1056,11 +1114,11 @@ review:
   status: "agent-reviewed"
 """
         meta_multi = RP.parse_formalization_yaml_meta(yaml_multi)
-        rep_a = L.build_formal_paper_report(
+        rep_a = corpora.build_formal_paper_report(
             target_id="arxiv/2601.00032", year="2026", pkg_rel_dir="arxiv/2601.00032",
             meta=meta_multi, source_record_id="github/google-deepmind__formal-papers-2026",
         )
-        rep_b = L.build_formal_paper_report(
+        rep_b = corpora.build_formal_paper_report(
             target_id="arxiv/2601.00099", year="2026", pkg_rel_dir="arxiv/2601.00099",
             meta=meta_multi, source_record_id="github/google-deepmind__formal-papers-2026",
         )

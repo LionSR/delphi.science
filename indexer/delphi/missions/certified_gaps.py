@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from delphi.core.identity import clean_text
 import delphi.core as CC
 from delphi.manifests.yaml_util import safe_yaml_dict
-from delphi.missions.manifest import _clean, _finalize_mission, _resolve_repo_url
+from delphi.missions.manifest import _finalize_mission, _resolve_repo_url
 
 
 def _build_challenge_task(
@@ -18,7 +19,7 @@ def _build_challenge_task(
     queue_url: str,
 ) -> tuple[dict[str, Any] | None, str]:
     """Builds `(task, target_paper_id)` for a single CertifiedGaps `challenges:` item."""
-    cid = _clean(ch.get("id"), 80)
+    cid = clean_text(ch.get("id"), 80)
     if not cid:
         return None, ""
     link = _resolve_repo_url(str(ch.get("link") or ""), owner_repo, branch)
@@ -28,13 +29,13 @@ def _build_challenge_task(
         if cand and not cand.startswith("github/"):
             tid = cand
     raw_need = str(ch.get("need") or "")
-    need = _clean(raw_need, 340)
+    need = clean_text(raw_need, 340)
     kind = "lean" if "lean 4 kernel" in raw_need.lower() or "unconditional" in raw_need.lower() else "certificate"
     task: dict[str, Any] = {
         "id": cid,
-        "title": _clean(ch.get("title") or cid, 160),
+        "title": clean_text(ch.get("title") or cid, 160),
         "kind": kind,
-        "group": families.get(str(ch.get("family") or ""), _clean(ch.get("family"), 80)),
+        "group": families.get(str(ch.get("family") or ""), clean_text(ch.get("family"), 80)),
         "url": link or queue_url,
         "summary": need,
     }
@@ -51,13 +52,13 @@ def _build_target_record_task(
     queue_url: str,
 ) -> dict[str, Any] | None:
     """Builds a certification task for a `tier: target` leaderboard record."""
-    rid = _clean(rec.get("id"), 80)
+    rid = clean_text(rec.get("id"), 80)
     if not rid:
         return None
-    fam = families.get(str(rec.get("family") or ""), _clean(rec.get("family"), 80))
-    param = _clean(rec.get("parameter"), 60)
+    fam = families.get(str(rec.get("family") or ""), clean_text(rec.get("family"), 80))
+    param = clean_text(rec.get("parameter"), 60)
     est = rec.get("estimate") if isinstance(rec.get("estimate"), dict) else {}
-    summary = _clean(est.get("text") or rec.get("notes") or f"Certify uniform spectral gap for {fam} ({param}).", 340)
+    summary = clean_text(est.get("text") or rec.get("notes") or f"Certify uniform spectral gap for {fam} ({param}).", 340)
     return {
         "id": rid,
         "title": f"{fam}: {param}" if fam and param else (fam or rid),
@@ -89,7 +90,7 @@ def parse_certified_gaps_records_yaml(
         return {}
 
     families = {
-        str(f.get("key") or ""): _clean(f.get("name") or f.get("key"), 120)
+        str(f.get("key") or ""): clean_text(f.get("name") or f.get("key"), 120)
         for f in (doc.get("families") or [])
         if isinstance(f, dict) and f.get("key")
     }

@@ -7,6 +7,7 @@ import urllib.parse
 from typing import Any, Callable
 
 import delphi.sources as S
+import delphi.sources.base as SB
 
 from .base import (
     ARXIV_LABS,
@@ -33,8 +34,8 @@ HEXAGON_FAMILY_RE = re.compile(r"\b(?:Family|BSD26|RH26)\s*(\d{3})?\b", re.I)
 def bibliography(key: str) -> list[str]:
     """The AI-made records a paper's bibliography links, read from its arXiv HTML; none when arXiv has no HTML."""
     try:
-        page = S.get_text(f"https://arxiv.org/html/{key}")
-    except (S.NotFound, S.SourceError):
+        page = SB.get_text(f"https://arxiv.org/html/{key}")
+    except (SB.NotFound, SB.SourceError):
         return []
     return [r for r in named(page) if not r.startswith(PAPERS)]
 
@@ -82,8 +83,8 @@ class IacrEprintStrategy(DiscoveryStrategy):
         for query in self.queries:
             url = f"{IACR_SEARCH}?{urllib.parse.urlencode({'q': query})}"
             try:
-                listing = S.get_text(url, cache=False, headers=FEED_HEADERS)
-            except (S.NotFound, S.SourceError):
+                listing = SB.get_text(url, cache=False, headers=FEED_HEADERS)
+            except (SB.NotFound, SB.SourceError):
                 continue
             for ep in dict.fromkeys(re.findall(rf'href="/({year}/\d+)"', listing)):
                 if ep in seen:
@@ -91,20 +92,20 @@ class IacrEprintStrategy(DiscoveryStrategy):
                 seen.add(ep)
                 ep_url = f"https://eprint.iacr.org/{ep}"
                 try:
-                    page = S.get_text(ep_url, cache=False, headers=FEED_HEADERS)
-                except (S.NotFound, S.SourceError):
+                    page = SB.get_text(ep_url, cache=False, headers=FEED_HEADERS)
+                except (SB.NotFound, SB.SourceError):
                     continue
                 dates = sorted(set(re.findall(r"\b20\d{2}-\d{2}-\d{2}\b", page)))
                 day = next((d for d in reversed(dates) if in_window(d, ctx.start, ctx.end)), "")
                 if not day:
                     continue
-                m = S.MetaParser(page)
-                title = S.clean(m.h1 or m.title or ep)
-                body = S.clean(re.sub(r"<(script|style|nav)[^>]*>.*?</\1>", " ", page, flags=re.S | re.I))
+                m = SB.MetaParser(page)
+                title = SB.clean(m.h1 or m.title or ep)
+                body = SB.clean(re.sub(r"<(script|style|nav)[^>]*>.*?</\1>", " ", page, flags=re.S | re.I))
                 ab_m = re.search(r"\bAbstract\b\s*(.{40,1800})", body)
                 abstract = ab_m[1] if ab_m else body[:1200]
                 authors = [
-                    S.clean(a)
+                    SB.clean(a)
                     for a in re.findall(r'<meta[^>]+name=["\']citation_author["\'][^>]+content=["\']([^"\']+)["\']', page, re.I)
                 ]
                 out.append(
@@ -113,7 +114,7 @@ class IacrEprintStrategy(DiscoveryStrategy):
                         title,
                         authors or ["IACR ePrint"],
                         day,
-                        S.trim(abstract),
+                        SB.trim(abstract),
                         "IACR ePrint",
                         records=named(page),
                         full=f"{title} {abstract}",
@@ -144,7 +145,7 @@ class HexagonRecentStrategy(DiscoveryStrategy):
         self._fetch_page = fetch_page_fn
 
     def find(self, ctx: SearchContext) -> list[Candidate]:
-        fetch = self._fetch_page or (lambda url: S.get_json(url, max_age=1800))
+        fetch = self._fetch_page or (lambda url: SB.get_json(url, max_age=1800))
         api = S.Hexagon.API
         cursor: str | None = None
         seen: set[str] = set()
@@ -153,7 +154,7 @@ class HexagonRecentStrategy(DiscoveryStrategy):
             url = f"{api}?limit={self.page_size}" + (f"&cursor={urllib.parse.quote(cursor)}" if cursor else "")
             try:
                 page = fetch(url)
-            except (S.NotFound, S.SourceError):
+            except (SB.NotFound, SB.SourceError):
                 break
             works = page.get("works") or []
             if not works:
@@ -164,7 +165,7 @@ class HexagonRecentStrategy(DiscoveryStrategy):
                 if not wid or wid in seen:
                     continue
                 seen.add(wid)
-                day = S.iso_date(w.get("published_at") or w.get("published_date") or w.get("created_at") or "")
+                day = SB.iso_date(w.get("published_at") or w.get("published_date") or w.get("created_at") or "")
                 if day:
                     if day >= ctx.start.isoformat():
                         all_older = False
@@ -173,13 +174,13 @@ class HexagonRecentStrategy(DiscoveryStrategy):
                 else:
                     all_older = False
                     day = ctx.end.isoformat()
-                title = S.clean(w.get("title") or "")
-                abstract = S.clean(w.get("abstract") or "")
+                title = SB.clean(w.get("title") or "")
+                abstract = SB.clean(w.get("abstract") or "")
                 blob = f"{title} {abstract}"
                 if not (MENTIONS.search(blob) or re.search(r"\bFamily\s+\d{3}\b", blob, re.I)):
                     continue
                 authors = [
-                    S.clean(a.get("name") if isinstance(a, dict) else str(a))
+                    SB.clean(a.get("name") if isinstance(a, dict) else str(a))
                     for a in (w.get("authors") or [])
                     if a
                 ]
@@ -189,7 +190,7 @@ class HexagonRecentStrategy(DiscoveryStrategy):
                         title,
                         authors or ["Hexagon"],
                         day,
-                        S.trim(abstract),
+                        SB.trim(abstract),
                         "Hexagon",
                         records=named(blob),
                         how="cites",

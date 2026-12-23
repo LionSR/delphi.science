@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from delphi.core.constants import HERE
+from delphi.core.constants import DATA
 
 from .base import (
     ARXIV_LABS,
@@ -171,7 +169,7 @@ def default_registry(
     config_dir: Path | None = None,
 ) -> StrategyRegistry:
     """Builds the default StrategyRegistry covering all response discovery classes."""
-    base_dir = config_dir or HERE
+    base_dir = config_dir or DATA
     blog_list = load_blogs(base_dir / "blogs.json") if blogs is None else blogs
     if hubs is None or fediverse is None:
         loaded_hubs, loaded_fedi = load_hubs(base_dir / "hubs.json")

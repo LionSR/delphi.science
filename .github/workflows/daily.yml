@@ -76,9 +76,9 @@ jobs:
         run: |
           PYTHONPATH=indexer python3 - <<'PY'
           import os
-          import index
+          from delphi.index.deepseek import generation_settings
           try:
-              enabled, cap = index.generation_settings()
+              enabled, cap = generation_settings()
               enabled = enabled and cap > 0
           except ValueError:
               enabled = False

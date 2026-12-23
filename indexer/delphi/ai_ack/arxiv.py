@@ -15,7 +15,7 @@ from typing import Any, Iterable
 
 import delphi.core as CC
 import delphi.db.store as store
-import delphi.sources as S
+import delphi.sources.base as SB
 
 from .cache import INSPIRE_LIT, ai_cache, arxiv_cit_cache, cache_root, effective_disclosure, today as today_iso
 from .catalog import NEGATION_SENTENCE_RE, ids_to_providers_and_labels
@@ -200,7 +200,7 @@ def discover_inspire_arxiv_candidates(
             timeout=20,
             refresh=refresh,
             cache_root=ai_cache(),
-            user_agent=S.USER_AGENT,
+            user_agent=SB.USER_AGENT,
         )
         total_hits = int(((first_data or {}).get("hits") or {}).get("total") or 0)
         d_start = dt.date.fromisoformat(w_start)
@@ -227,7 +227,7 @@ def discover_inspire_arxiv_candidates(
                     timeout=20,
                     refresh=refresh,
                     cache_root=ai_cache(),
-                    user_agent=S.USER_AGENT,
+                    user_agent=SB.USER_AGENT,
                 )
             hits = ((data or {}).get("hits") or {}).get("hits") or []
             for h in hits:
@@ -280,7 +280,7 @@ def discover_arxiv_comment_candidates(
             retries=2,
             refresh=refresh,
             cache_root=ai_cache(),
-            user_agent=S.USER_AGENT,
+            user_agent=SB.USER_AGENT,
             delay=2.0,
         )
         return raw_xml.decode("utf-8", "replace") if raw_xml else None
@@ -300,7 +300,7 @@ def discover_arxiv_comment_candidates(
             if comments_out is not None and aid not in comments_out:
                 cmt_m = re.search(r"<arxiv:comment[^>]*>(.*?)</arxiv:comment>", entry_xml, re.S)
                 if cmt_m:
-                    cmt_txt = S.clean(cmt_m.group(1))
+                    cmt_txt = SB.clean(cmt_m.group(1))
                     if cmt_txt:
                         comments_out[aid] = cmt_txt
         return count
@@ -441,7 +441,7 @@ def fetch_arxiv_html(arxiv_id: str, *, refresh: bool = False, offline: bool = Fa
                 return raw.decode("utf-8", "replace"), url
     if offline:
         return None, url
-    raw = CC.cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+    raw = CC.cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=SB.USER_AGENT)
     if raw and (b"ltx_" in raw[:8000] or b"<article" in raw[:8000] or b"<section" in raw[:8000]):
         return raw.decode("utf-8", "replace"), url
     return None, url
@@ -458,7 +458,7 @@ def fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = Fal
                 raw = cand
                 break
     if raw is None and not offline:
-        raw = CC.cached_bytes(url, "src", timeout=25, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+        raw = CC.cached_bytes(url, "src", timeout=25, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=SB.USER_AGENT)
     if not raw:
         return None, url, None
     if raw.lstrip()[:5] == b"%PDF-":
@@ -495,7 +495,7 @@ def fetch_arxiv_pdf(arxiv_id: str, *, refresh: bool = False, offline: bool = Fal
                 return raw, url
     if offline:
         return None, url
-    raw = CC.cached_bytes(url, "pdf", timeout=30, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=S.USER_AGENT)
+    raw = CC.cached_bytes(url, "pdf", timeout=30, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=SB.USER_AGENT)
     if raw and raw.lstrip()[:5] == b"%PDF-":
         return raw, url
     return None, url
@@ -522,7 +522,7 @@ def build_arxiv_result(hit: dict[str, Any], *, source_kind: str, url: str, today
 
 def extract_arxiv_comment_disclosure(comment: str, *, is_ml: bool) -> dict[str, Any] | None:
     """Checks an arXiv metadata Comment field for an explicit AI disclosure or explicit no-AI statement."""
-    c = S.clean(comment)
+    c = SB.clean(comment)
     if not c or len(c) < 6:
         return None
     sections = (
@@ -623,7 +623,7 @@ def inspect_arxiv_paper(
                     if cmt_hit:
                         return build_arxiv_result(cmt_hit, source_kind="arxiv_comment", url=f"https://arxiv.org/abs/{arxiv_id}", today=today)
                 return res
-        except Exception:
+        except (OSError, ValueError):
             pass
 
     result: dict[str, Any] | None = None

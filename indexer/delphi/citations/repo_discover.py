@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import datetime as dt
 import hashlib
 import json
@@ -19,7 +18,7 @@ import delphi.core as CC
 import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.manifests as RP
-import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.citations.repo_extract import is_notice_path
 from delphi.citations.resolver import Resolver, load_resolver
 
@@ -78,7 +77,7 @@ def _owner_display(login: str) -> str:
     if not login:
         return ""
     u = CC.cached_json(f"https://api.github.com/users/{login}", "github-users") or {}
-    return S.clean(str(u.get("name") or login))
+    return SB.clean(str(u.get("name") or login))
 
 
 def _resolve_citing_repo(
@@ -100,11 +99,11 @@ def _resolve_citing_repo(
             pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else None),
         )
     meta = _repo_metadata(citing_repo)
-    desc = S.trim(meta.get("description"), 120) if meta.get("description") else ""
+    desc = SB.trim(meta.get("description"), 120) if meta.get("description") else ""
     title = f"{citing_repo} — {desc}" if desc else citing_repo
     owner = citing_repo.split("/", 1)[0]
     authors = _owner_display(owner)
-    cited_at = S.iso_date(meta.get("pushed_at")) or S.iso_date(meta.get("created_at")) or None
+    cited_at = SB.iso_date(meta.get("pushed_at")) or SB.iso_date(meta.get("created_at")) or None
     return (
         f"github/{citing_repo.replace('/', '__')}",
         None,
@@ -282,8 +281,8 @@ def discover_github_dependents(
 
 def _date_before_repo(pub_date: str | None, repo_created: str | None) -> bool:
     """True if a citing work's publication date precedes repo creation by > 30 days (impossible citation)."""
-    p = S.iso_date(pub_date)
-    r = S.iso_date(repo_created)
+    p = SB.iso_date(pub_date)
+    r = SB.iso_date(repo_created)
     if not p or not r:
         return False
     try:
@@ -381,10 +380,10 @@ def discover_openalex_and_zenodo(
             "extractor": extractor,
             "confidence": confidence,
             "context": context[:280],
-            "citing_title": S.clean(title)[:240],
-            "citing_authors": S.clean(authors)[:240],
+            "citing_title": SB.clean(title)[:240],
+            "citing_authors": SB.clean(authors)[:240],
             "citing_url": curl,
-            "cited_at": S.iso_date(pub_date) or None,
+            "cited_at": SB.iso_date(pub_date) or None,
         }
 
     # 1a. OpenAlex structured citation graph (`filter=cites:<openalex_id>`) via companion paper/DOI from CITATION.cff.
@@ -461,21 +460,21 @@ def discover_openalex_and_zenodo(
             for hit in (data.get("hits") or {}).get("hits") or []:
                 zid = str(hit.get("id") or "")
                 meta = hit.get("metadata") or {}
-                title = S.clean(str(meta.get("title") or ""))
-                desc = S.clean(str(meta.get("description") or ""))
+                title = SB.clean(str(meta.get("title") or ""))
+                desc = SB.clean(str(meta.get("description") or ""))
                 rel_ids = " ".join(str(r.get("identifier") or "") for r in (meta.get("related_identifiers") or []) if isinstance(r, dict))
                 haystack = f"{title} {desc} {rel_ids}"
                 slug_hit = target_repo.lower() in haystack.lower()
                 name_hit = bool(name_re and name_re.search(haystack))
                 if not slug_hit and (require_slug or not name_hit):
                     continue
-                authors = "; ".join(S.clean(str(c.get("name") or "")) for c in (meta.get("creators") or [])[:10] if c.get("name"))
+                authors = "; ".join(SB.clean(str(c.get("name") or "")) for c in (meta.get("creators") or [])[:10] if c.get("name"))
                 if CC.is_suspicious_zenodo_record(
                     title,
                     authors=authors,
                     summary=desc,
                     language=str(meta.get("language") or ""),
-                    published=S.iso_date(meta.get("publication_date")),
+                    published=SB.iso_date(meta.get("publication_date")),
                 ):
                     continue
                 ckey = f"zenodo/{zid}"
@@ -524,13 +523,10 @@ def _enrich_indexed_citing_ids(rows: list[dict[str, Any]], resolver: Resolver) -
     })
     if not missing:
         return
-    try:
-        found = store.conn().execute(
-            "SELECT id, authors, published FROM open_index.records WHERE id = ANY(%s) AND NOT gone",
-            [missing],
-        ).fetchall()
-    except Exception:
-        return
+    found = store.conn().execute(
+        "SELECT id, authors, published FROM open_index.records WHERE id = ANY(%s) AND NOT gone",
+        [missing],
+    ).fetchall()
     by_id = {rid: (authors or "", pub) for rid, authors, pub in found}
     if not by_id:
         return
@@ -548,12 +544,25 @@ def _enrich_indexed_citing_ids(rows: list[dict[str, Any]], resolver: Resolver) -
                 r["same_group"] = True
 
 
-def cmd_discover(args: argparse.Namespace) -> int:
+def discover_repo_citations(
+    *,
+    ids: str | None = None,
+    sources: str = "github,lean,app",
+    owner: str | None = None,
+    limit: int | None = None,
+    workers: int = 6,
+    skip_github: bool = False,
+    skip_openalex: bool = False,
+    skip_zenodo: bool = False,
+    no_code_refs: bool = False,
+    refresh: bool = False,
+    dry_run: bool = False,
+) -> int:
     tok = CC.github_token()
     CC.set_github_token(tok)
-    if not args.skip_github and not tok:
+    if not skip_github and not tok:
         print("Warning: no GITHUB_TOKEN/gh auth token; skipping GitHub Code Search.", file=sys.stderr)
-        args.skip_github = True
+        skip_github = True
 
     resolver = load_resolver(sources=(
         "github", "lean", "app", "palomar", "zenodo", "doi",
@@ -562,14 +571,14 @@ def cmd_discover(args: argparse.Namespace) -> int:
     repo_to_record = _build_repo_to_record(resolver)
 
     c = store.conn()
-    if args.ids:
-        want_ids = [x.strip() for x in args.ids.split(",") if x.strip()]
+    if ids:
+        want_ids = [x.strip() for x in ids.split(",") if x.strip()]
         rows = c.execute(
             "SELECT id, source, url, record FROM open_index.records WHERE id = ANY(%s) AND NOT gone",
             [want_ids],
         ).fetchall()
     else:
-        sources = [s.strip() for s in args.sources.split(",") if s.strip()]
+        sources = [s.strip() for s in sources.split(",") if s.strip()]
         rows = c.execute(
             """
             SELECT id, source, url, record
@@ -585,10 +594,10 @@ def cmd_discover(args: argparse.Namespace) -> int:
         repo = CC.norm_gh_repo((rec_json or {}).get("repo") or url)
         if not repo or CC.is_non_research_infra(repo) or repo.lower() in CC.DEDICATED_MONOREPOS:
             continue
-        if args.owner and repo.split("/", 1)[0].lower() != args.owner.lower():
+        if owner and repo.split("/", 1)[0].lower() != owner.lower():
             continue
         targets.append((rid, repo, rec_json or {}))
-        if args.limit and len(targets) >= args.limit:
+        if limit and len(targets) >= limit:
             break
 
     print(f"Discovering reverse dependents/citations for {len(targets)} repo-backed records...", flush=True)
@@ -603,23 +612,23 @@ def cmd_discover(args: argparse.Namespace) -> int:
         if rec_json.get("doi"):
             companion.setdefault("doi", rec_json["doi"])
         found: list[dict[str, Any]] = []
-        if not args.skip_github:
+        if not skip_github:
             found.extend(discover_github_dependents(
                 rid, repo, resolver, repo_to_record,
-                include_code_refs=not args.no_code_refs,
-                refresh=args.refresh,
+                include_code_refs=not no_code_refs,
+                refresh=refresh,
             ))
-        if not args.skip_openalex or not args.skip_zenodo:
+        if not skip_openalex or not skip_zenodo:
             found.extend(discover_openalex_and_zenodo(
                 rid, repo, resolver,
                 companion=companion,
-                repo_created=S.iso_date(info.get("created_at")) or None,
-                use_openalex=not args.skip_openalex,
-                use_zenodo=not args.skip_zenodo,
+                repo_created=SB.iso_date(info.get("created_at")) or None,
+                use_openalex=not skip_openalex,
+                use_zenodo=not skip_zenodo,
             ))
         return rid, repo, found
 
-    workers = 1 if not args.skip_github else max(1, args.workers)
+    workers = 1 if not skip_github else max(1, workers)
     if workers > 1:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             results = pool.map(_discover_one, targets)
@@ -634,7 +643,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
                 if len(pending) >= 50 or idx == len(targets):
                     if pending:
                         _enrich_indexed_citing_ids(pending, resolver)
-                        upsert_external_citations(pending, dry_run=args.dry_run)
+                        upsert_external_citations(pending, dry_run=dry_run)
                         pending.clear()
     else:
         for rid, repo, found in (_discover_one(t) for t in targets):
@@ -647,9 +656,9 @@ def cmd_discover(args: argparse.Namespace) -> int:
                 flag = " [same-group]" if e["same_group"] else ""
                 print(f"    + {e['citing_key']} ({e['relation']}, {e['extractor']}){flag}: {e['context']}", flush=True)
             if found:
-                upsert_external_citations(found, dry_run=args.dry_run)
+                upsert_external_citations(found, dry_run=dry_run)
             all_edges.extend(found)
 
-    mode = "[dry-run] " if args.dry_run else ""
+    mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Stored {len(all_edges)} reverse citation edges across {len(targets)} records.")
     return 0

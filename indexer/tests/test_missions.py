@@ -3,13 +3,9 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 import delphi.core.schema as schema
 import delphi.missions as M
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 class TestMissions(unittest.TestCase):

@@ -3,12 +3,9 @@
 
 from __future__ import annotations
 
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import delphi.datasets as D  # noqa: E402
+import delphi.datasets as D
 
 
 class CanonicalRepositoryTest(unittest.TestCase):

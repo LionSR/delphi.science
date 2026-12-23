@@ -17,9 +17,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from delphi.ai_ack.uses import _positive_clauses
-from delphi.core.constants import ROOT
+from delphi.core.constants import site_file
 
-CATALOG_PATH: Path = ROOT / "site" / "lib" / "records" / "code-languages.json"
+CATALOG_PATH: Path = site_file("lib/records/code-languages.json")
 
 
 def _load_catalog() -> dict[str, Any]:

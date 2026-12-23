@@ -27,6 +27,8 @@ def github_token() -> str | None:
         return None
 
 
+NOT_FOUND = b"__404__"
+
 _active_token: str | None = None
 
 
@@ -77,6 +79,22 @@ def _throttle_host(host: str, delay: float) -> None:
         _HOST_LAST[host] = time.time()
 
 
+def cache_path(url: str, bucket: str, cache_root: Path | None = None) -> Path:
+    """Where cached_bytes keeps the reply to `url`; a file holding NOT_FOUND records a 404."""
+    return (cache_root or CACHE) / bucket / hashlib.sha256(url.encode()).hexdigest()[:24]
+
+
+def github_graphql(query: str, token: str) -> dict[str, Any]:
+    """GitHub's reply to a GraphQL query: `data`, and `errors` for the parts that failed."""
+    req = urllib.request.Request(
+        "https://api.github.com/graphql",
+        data=json.dumps({"query": query}).encode(),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": "delphi-citations/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
 def cached_bytes(
     url: str,
     bucket: str,
@@ -90,12 +108,10 @@ def cached_bytes(
     token: str | None = None,
 ) -> bytes | None:
     """Fetches a URL with persistent disk caching, per-host concurrency cap, optional delay, and retry."""
-    root = cache_root if cache_root is not None else CACHE
-    key = hashlib.sha256(url.encode()).hexdigest()[:24]
-    path = root / bucket / key
+    path = cache_path(url, bucket, cache_root)
     if not refresh and path.exists():
         raw = path.read_bytes()
-        return None if raw == b"__404__" else raw
+        return None if raw == NOT_FOUND else raw
     path.parent.mkdir(parents=True, exist_ok=True)
     headers = {"User-Agent": user_agent}
     tok = _active_token if token is None else token
@@ -115,7 +131,7 @@ def cached_bytes(
             return raw
         except urllib.error.HTTPError as err:
             if err.code in (404, 410):
-                path.write_bytes(b"__404__")
+                path.write_bytes(NOT_FOUND)
                 return None
             if err.code in (429, 500, 502, 503, 504) and attempt + 1 < retries:
                 retry_after = err.headers.get("Retry-After") if err.headers else None

@@ -629,6 +629,27 @@ class Resolver:
         return False
 
 
+_RICH_RECORDS_SQL = """
+SELECT r.id, r.source, r.url, r.title, r.authors, r.family, r.published,
+       coalesce(f.doi, ''), coalesce(f.repo, ''),
+       CASE WHEN r.source IN ('github', 'lean', 'app', 'openai-math', 'web')
+            THEN left(r.abstract, 240) ELSE '' END,
+       coalesce(f.repo_owner, ''), coalesce(f.pdf, '')
+FROM open_index.records r
+-- Keep the source scan on the outside. The resolver uses input order for ties.
+LEFT JOIN LATERAL (
+    SELECT doi, repo, repo_owner, pdf FROM open_index.record_resources WHERE id = r.id LIMIT 1
+) f ON true
+WHERE r.source = %s
+"""
+_RECORDS_SQL = """
+SELECT id, source, url, title, authors, family, published,
+       '', '', '', '', ''
+FROM open_index.records
+WHERE source = %s
+"""
+
+
 def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
     # Query per source via the `records_source` B-tree index and avoid detoasting wide JSONB / abstract columns on bulk sources.
     rich_sources = frozenset({
@@ -646,65 +667,24 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
 
     rows: list[tuple[Any, ...]] = []
     for src in src_list:
-        for attempt in range(3):
-            try:
-                c = store.conn()
-                if src in rich_sources:
-                    batch = c.execute(
-                        """
-                        SELECT r.id, r.source, r.url, r.title, r.authors, r.family, r.published,
-                               coalesce(f.doi, ''), coalesce(f.repo, ''),
-                               CASE WHEN r.source IN ('github', 'lean', 'app', 'openai-math', 'web')
-                                    THEN left(r.abstract, 240) ELSE '' END,
-                               coalesce(f.repo_owner, ''), coalesce(f.pdf, '')
-                        FROM open_index.records r
-                        -- Keep the source scan on the outside. The resolver uses input order for ties.
-                        LEFT JOIN LATERAL (
-                            SELECT doi, repo, repo_owner, pdf FROM open_index.record_resources WHERE id = r.id LIMIT 1
-                        ) f ON true
-                        WHERE r.source = %s
-                        """,
-                        [src],
-                    ).fetchall()
-                else:
-                    batch = c.execute(
-                        """
-                        SELECT id, source, url, title, authors, family, published,
-                               '', '', '', '', ''
-                        FROM open_index.records
-                        WHERE source = %s
-                        """,
-                        [src],
-                    ).fetchall()
-                rows.extend(batch)
-                break
-            except Exception:
-                store.reset()
-                if attempt == 2:
-                    raise
+        sql = _RICH_RECORDS_SQL if src in rich_sources else _RECORDS_SQL
+        rows.extend(store.retrying(lambda conn: conn.execute(sql, [src]).fetchall()))
 
     people_surnames: dict[str, set[str]] = {}
-    try:
-        for login, name in store.conn().execute("SELECT login, name FROM open_index.people WHERE coalesce(name, '') <> ''").fetchall():
-            if ss := surnames(name):
-                people_surnames[login.lower()] = ss
-    except Exception:
-        pass
+    for login, name in store.retrying(lambda conn: conn.execute(
+        "SELECT login, name FROM open_index.people WHERE coalesce(name, '') <> ''"
+    ).fetchall()):
+        if ss := surnames(name):
+            people_surnames[login.lower()] = ss
 
-    aliases: dict[str, str] = {}
-    try:
-        for old_id, target_id in store.conn().execute(
-            "SELECT id, entry->>'merged_into' FROM open_index.entries WHERE entry ? 'merged_into' AND coalesce(entry->>'merged_into', '') <> ''"
-        ).fetchall():
-            aliases[old_id] = target_id
-        for canon_id, same_as in store.conn().execute(
-            "SELECT id, record->'same_as' FROM open_index.records WHERE record ? 'same_as'"
-        ).fetchall():
-            if isinstance(same_as, list):
-                for sid in same_as:
-                    if isinstance(sid, str) and sid and sid != canon_id:
-                        aliases.setdefault(sid, canon_id)
-    except Exception:
-        pass
+    aliases: dict[str, str] = dict(store.retrying(lambda conn: conn.execute(
+        "SELECT id, entry->>'merged_into' FROM open_index.entries WHERE entry ? 'merged_into' AND coalesce(entry->>'merged_into', '') <> ''"
+    ).fetchall()))
+    for canon_id, same_as in store.retrying(lambda conn: conn.execute(
+        "SELECT id, record->'same_as' FROM open_index.records WHERE record ? 'same_as'"
+    ).fetchall()):
+        for sid in same_as if isinstance(same_as, list) else []:
+            if isinstance(sid, str) and sid and sid != canon_id:
+                aliases.setdefault(sid, canon_id)
 
     return Resolver(rows, people_surnames=people_surnames, aliases=aliases)

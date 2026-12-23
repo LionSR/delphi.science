@@ -3,14 +3,12 @@
 import datetime as dt
 import gzip
 import io
-import sys
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import arxiv_citations as A
 from delphi.citations.arxiv import discover, resolve, source_parse
 import delphi.citations.resolver as resolver_mod

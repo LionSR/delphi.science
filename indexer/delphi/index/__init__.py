@@ -10,7 +10,7 @@ Submodules:
 
 from __future__ import annotations
 
-from delphi.core.constants import HERE
+from delphi.core.constants import DATA
 from delphi.index.build import dumps, items, to_item
 from delphi.index.common import CATEGORIES, DIST, ROOT, load, rid, save, saved
 from delphi.index.consolidate import (
@@ -31,7 +31,7 @@ __all__ = [
     "DISCUSSED",
     "DIST",
     "GenerationBudget",
-    "HERE",
+    "DATA",
     "ROOT",
     "ask",
     "chat",

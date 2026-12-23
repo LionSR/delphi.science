@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 import delphi.core as CC
-import delphi.sources as S
+import delphi.sources.base as SB
 from delphi.manifests.yaml_util import safe_yaml_dict
 
 STANDARD_LEAN_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
@@ -72,20 +72,20 @@ def _parse_status_and_results(status: dict[str, Any]) -> dict[str, Any]:
     sorry_count = _opt_int(status.get("sorry_count"))
     sorry_in_defs = _opt_int(status.get("sorry_in_definitions"))
     raw_axioms = status.get("axioms") if isinstance(status.get("axioms"), list) else []
-    top_axioms = [S.clean(str(a)) for a in raw_axioms if str(a).strip()]
+    top_axioms = [SB.clean(str(a)) for a in raw_axioms if str(a).strip()]
 
     main_results: list[dict[str, Any]] = []
     has_comparator = False
     for mr in status.get("main_results") or []:
         if not isinstance(mr, dict):
             continue
-        decl = S.clean(str(mr.get("declaration") or ""))
-        fpath = S.clean(str(mr.get("file") or ""))
-        comp = S.clean(str(mr.get("comparator_config") or ""))
+        decl = SB.clean(str(mr.get("declaration") or ""))
+        fpath = SB.clean(str(mr.get("file") or ""))
+        comp = SB.clean(str(mr.get("comparator_config") or ""))
         if comp:
             has_comparator = True
         mr_ax = (
-            [S.clean(str(a)) for a in (mr.get("axioms") or []) if str(a).strip()]
+            [SB.clean(str(a)) for a in (mr.get("axioms") or []) if str(a).strip()]
             if isinstance(mr.get("axioms"), list)
             else []
         )
@@ -127,7 +127,7 @@ def _parse_status_and_results(status: dict[str, Any]) -> dict[str, Any]:
 def _add_clean_str_or_list(val: Any, out: list[str], seen: set[str]) -> None:
     items = val if isinstance(val, list) else ([val] if isinstance(val, str) else [])
     for item in items:
-        ms = S.clean(str(item))
+        ms = SB.clean(str(item))
         if ms and ms not in seen:
             seen.add(ms)
             out.append(ms)
@@ -154,29 +154,29 @@ def _parse_per_target_meta(sources: Any, role: str) -> dict[str, dict[str, Any]]
     for src in sources or []:
         if not isinstance(src, dict):
             continue
-        title = S.clean(str(src.get("title") or ""))
-        ident = S.clean(str(src.get("id") or src.get("url") or ""))
+        title = SB.clean(str(src.get("title") or ""))
+        ident = SB.clean(str(src.get("id") or src.get("url") or ""))
         raw = f"{title} ({ident})".strip() if title and ident else (title or ident)
         tid, _, _ = CC.canonical_target(url=ident if ident.startswith("http") else None, raw_text=raw)
-        rel = _yaml_source_relation(S.clean(str(src.get("relationship") or "")), role, tid)
+        rel = _yaml_source_relation(SB.clean(str(src.get("relationship") or "")), role, tid)
         if not tid or rel != "formalizes":
             continue
         entry_meta: dict[str, Any] = {}
-        if loc := S.clean(str(src.get("location") or src.get("coverage") or "")):
+        if loc := SB.clean(str(src.get("location") or src.get("coverage") or "")):
             entry_meta["location"] = loc
-        if sfile := S.clean(str(src.get("file") or "")).lstrip("/"):
+        if sfile := SB.clean(str(src.get("file") or "")).lstrip("/"):
             entry_meta["file"] = sfile
         raw_decls = src.get("declarations") or src.get("goal_titles")
         if isinstance(raw_decls, list):
-            decls = [S.clean(str(d)) for d in raw_decls if S.clean(str(d))]
+            decls = [SB.clean(str(d)) for d in raw_decls if SB.clean(str(d))]
             if decls:
                 entry_meta["declarations"] = decls[:8]
-        if sa := S.clean(str(src.get("audit_url") or "")):
+        if sa := SB.clean(str(src.get("audit_url") or "")):
             if sa.startswith(("https://", "http://")):
                 entry_meta["audit_url"] = sa
-        if endorse := S.clean(str(src.get("author_endorsement") or "")):
+        if endorse := SB.clean(str(src.get("author_endorsement") or "")):
             entry_meta["author_endorsement"] = endorse
-        if sv := S.clean(str(src.get("arxiv_version") or src.get("version") or "")):
+        if sv := SB.clean(str(src.get("arxiv_version") or src.get("version") or "")):
             entry_meta["source_version"] = sv
         if entry_meta:
             per_target[tid] = entry_meta
@@ -185,8 +185,8 @@ def _parse_per_target_meta(sources: Any, role: str) -> dict[str, dict[str, Any]]
 
 def _parse_review_meta(review: dict[str, Any], status: dict[str, Any], proj: dict[str, Any]) -> tuple[str, str]:
     """Extracts `(review_status, audit_url)` from review/status/project blocks."""
-    review_status = S.clean(str(review.get("status") or ""))
-    audit_url = S.clean(str(review.get("audit_url") or status.get("audit_url") or proj.get("audit_url") or ""))
+    review_status = SB.clean(str(review.get("status") or ""))
+    audit_url = SB.clean(str(review.get("audit_url") or status.get("audit_url") or proj.get("audit_url") or ""))
     if not audit_url.startswith(("https://", "http://")):
         audit_url = ""
     return review_status, audit_url
@@ -204,13 +204,13 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
     automation = doc.get("automation") if isinstance(doc.get("automation"), dict) else {}
     fidelity = doc.get("fidelity") if isinstance(doc.get("fidelity"), dict) else {}
 
-    role = S.clean(str(repo.get("role") or "")).lower()
+    role = SB.clean(str(repo.get("role") or "")).lower()
     review_status, audit_url = _parse_review_meta(review, status, proj)
     status_info = _parse_status_and_results(status)
     models = _parse_automation_models(automation)
-    automation_method = S.clean(str(automation.get("method") or "")).lower()
-    automation_notes = S.clean(str(automation.get("notes") or ""))
-    divergences = S.clean(str(fidelity.get("divergences") or ""))
+    automation_method = SB.clean(str(automation.get("method") or "")).lower()
+    automation_notes = SB.clean(str(automation.get("notes") or ""))
+    divergences = SB.clean(str(fidelity.get("divergences") or ""))
     per_target = _parse_per_target_meta(doc.get("sources"), role)
 
     source_version = ""
@@ -241,7 +241,7 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
     )
 
     return {
-        "project_name": S.clean(str(proj.get("name") or "")),
+        "project_name": SB.clean(str(proj.get("name") or "")),
         "role": role,
         "sorry_count": status_info["sorry_count"],
         "sorry_in_definitions": status_info["sorry_in_definitions"],
@@ -268,19 +268,19 @@ def parse_formalization_yaml_refs(text: str, *, evidence_url: str = "") -> list[
     if not doc:
         return []
     repo = doc.get("repository") if isinstance(doc.get("repository"), dict) else {}
-    role = S.clean(str(repo.get("role") or "")).lower()
+    role = SB.clean(str(repo.get("role") or "")).lower()
     out: list[dict[str, Any]] = []
     for src in doc.get("sources") or []:
         if not isinstance(src, dict):
             continue
-        title = S.clean(str(src.get("title") or ""))
-        ident = S.clean(str(src.get("id") or src.get("url") or ""))
+        title = SB.clean(str(src.get("title") or ""))
+        ident = SB.clean(str(src.get("id") or src.get("url") or ""))
         if not title and not ident:
             continue
         raw = f"{title} ({ident})".strip() if title and ident else (title or ident)
         tid, turl, doi = CC.canonical_target(url=ident if ident.startswith("http") else None, raw_text=raw)
         doi = doi or CC.normalize_doi(ident) or CC.normalize_doi(turl)
-        raw_rel = S.clean(str(src.get("relationship") or ""))
+        raw_rel = SB.clean(str(src.get("relationship") or ""))
         relation = _yaml_source_relation(raw_rel, role, tid)
         parsed = {
             k: str(src[k])

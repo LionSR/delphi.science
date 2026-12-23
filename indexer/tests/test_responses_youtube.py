@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from delphi.core.constants import DATA
 from delphi.responses.base import SearchContext
 from delphi.responses.feeds import YouTubeFeedStrategy, posts, youtube_feed_metrics
 from delphi.responses.hubs import load_youtube
@@ -58,7 +59,7 @@ class TestYouTubeAndResponseTypes(unittest.TestCase):
         self.assertIn("openai-math/A-Counterexample-to-Walls-D2-Problem", cands[0]["records"])
 
     def test_load_youtube_from_hubs_json(self):
-        channels = load_youtube(Path(__file__).resolve().parents[1] / "hubs.json")
+        channels = load_youtube(DATA / "hubs.json")
         self.assertGreaterEqual(len(channels), 10)
         names = {c["name"] for c in channels}
         self.assertIn("Institute for Advanced Study", names)

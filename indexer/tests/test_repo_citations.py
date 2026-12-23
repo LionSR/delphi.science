@@ -4,12 +4,9 @@
 from __future__ import annotations
 
 import json
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import delphi.manifests as RP
 import delphi.citations.maintenance as maintenance
 import delphi.citations.repo_discover as repo_discover
@@ -20,6 +17,8 @@ import delphi.core as CC
 import delphi.db.store as store
 import delphi.index.consolidate as consolidate
 import delphi.sources as S
+import delphi.sources.general as SG
+import delphi.sources.base as SB
 
 
 class TestRepoCitations(unittest.TestCase):
@@ -105,7 +104,7 @@ preferred-citation:
         self.assertEqual(len(refs), 1)
         self.assertEqual(refs[0]["target_id"], "arxiv/2607.07857")
 
-        parsed = S._parse_citation_cff(cff)
+        parsed = SG._parse_citation_cff(cff)
         self.assertEqual(parsed["title"], "TNLean: Tensor-Network Theory and Many-Body Area Laws in Lean 4")
         self.assertEqual(parsed["authors"], ["Sirui Lu", "Erickson Tjoa"])
         self.assertEqual(parsed["doi"], "10.5281/zenodo.25309650")
@@ -125,8 +124,8 @@ preferred-citation:
             "stargazers_count": 52,
             "license": {"spdx_id": "Apache-2.0"},
         }
-        with mock.patch.object(S, "get_json", return_value=[{"name": "lakefile.toml"}, {"name": "CITATION.cff"}, {"name": "AGENTS.md"}]), \
-             mock.patch.object(S, "get_text", return_value=cff):
+        with mock.patch.object(SB, "get_json", return_value=[{"name": "lakefile.toml"}, {"name": "CITATION.cff"}, {"name": "AGENTS.md"}]), \
+             mock.patch.object(SB, "get_text", return_value=cff):
             entry = S.GitHub().from_api(fake_api)
         self.assertEqual(entry["title"], "TNLean: Tensor-Network Theory and Many-Body Area Laws in Lean 4")
         self.assertEqual(entry["authors"], ["Sirui Lu", "Erickson Tjoa"])
@@ -392,7 +391,7 @@ preferred-citation:
 
         gh = S.GitHub()
         gh.stored = {"github/leanprover-community__physlib"}  # lowercase stored copy must dedup Physlib
-        with mock.patch.object(S, "get", return_value=buf.getvalue()):
+        with mock.patch.object(SB, "get", return_value=buf.getvalue()):
             got = list(gh.harvest("reservoir:min_stars=3", 50))
         self.assertEqual([e["key"] for e in got], ["ImperialCollegeLondon__FLT", "acmepjz__lean-iwasawa"])
         self.assertEqual(got[0]["title"], "FLT")
@@ -496,7 +495,6 @@ preferred-citation:
         self.assertIn(("doi/10.1000__rootref", "cites"), targets)
 
     def test_sync_reproductions_preserves_mirror_fork_ineligibility(self) -> None:
-        import argparse
         import delphi.missions as M
         import delphi.citations.software as SW
 
@@ -539,7 +537,7 @@ preferred-citation:
              mock.patch.object(M, "discover_repo_reproductions", return_value=([], refs, {})), \
              mock.patch.object(M, "discover_repo_mission", return_value=("", {})), \
              mock.patch.object(SW.citation_db, "upsert_citations", side_effect=lambda rows, **_kw: (captured.extend(rows), len(rows))[1]):
-            rc = SW.cmd_sync_reproductions(argparse.Namespace(sources="github", ids=rid, limit=1, index_targets=False, dry_run=False))
+            rc = SW.sync_reproductions(sources="github", ids=rid, limit=1, index_targets=False, dry_run=False)
 
         self.assertEqual(rc, 0)
         self.assertEqual(len(captured), 1)
@@ -558,9 +556,9 @@ preferred-citation:
         with mock.patch.object(maintenance.CC, "github_token", return_value="t"), \
              mock.patch.object(maintenance.store, "conn", return_value=conn), \
              mock.patch.object(maintenance.store, "has_column", return_value=True), \
-             mock.patch.object(maintenance, "_gh_graphql", side_effect=graphql), \
+             mock.patch.object(maintenance.CC, "github_graphql", side_effect=graphql), \
              mock.patch.object(maintenance.store, "patch_record_json") as patch:
-            self.assertEqual(maintenance.cmd_sync_stars(mock.Mock(dry_run=False)), 0)
+            self.assertEqual(maintenance.sync_stars(dry_run=False), 0)
         self.assertEqual(asked[0].count("HEAD:mission.yaml"), 1)  # not asked again for the one that is known
         self.assertEqual([c.args[1:] for c in patch.call_args_list], [("github/a__new", {"reproduction_manifest": "mission.yaml"})])
 
@@ -665,7 +663,7 @@ class TestZenodoCiters(unittest.TestCase):
     def test_collect_zenodo_entries_skips_known_and_missing(self) -> None:
         def fetch(key: str) -> dict[str, object]:
             if key == "9":
-                raise S.NotFound(key)
+                raise SB.NotFound(key)
             # Zenodo's API can answer the cited id with a later version. The stored entry keeps the cited id.
             return {"key": "999", "source": "zenodo", "url": "https://zenodo.org/records/999", "title": "T", "authors": ["A"], "doi": "10.5281/zenodo.999"}
 
@@ -685,7 +683,7 @@ class TestZenodoCiters(unittest.TestCase):
         def flaky(key: str) -> dict[str, str]:
             calls["n"] += 1
             if calls["n"] < 3:
-                raise S.SourceError("HTTP 429")
+                raise SB.SourceError("HTTP 429")
             return {"key": key, "title": "ok"}
 
         with mock.patch.object(S.BY_NAME["zenodo"], "fetch", side_effect=flaky):
@@ -697,10 +695,10 @@ class TestZenodoCiters(unittest.TestCase):
 
         def missing(key: str) -> dict[str, str]:
             calls["n"] += 1
-            raise S.NotFound(key)
+            raise SB.NotFound(key)
 
         with mock.patch.object(S.BY_NAME["zenodo"], "fetch", side_effect=missing):
-            with self.assertRaises(S.NotFound):
+            with self.assertRaises(SB.NotFound):
                 zenodo_citers.fetch_zenodo_record("25143240", attempts=4, sleep=lambda _s: None)
         self.assertEqual(calls["n"], 1)
 

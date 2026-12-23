@@ -17,7 +17,7 @@ import delphi.core as CC
 from delphi.manifests.yaml_util import safe_yaml_dict
 
 DISCREPANCY_SCHEMA = "delphi-discrepancies/v1"
-CURATED_DISCREPANCIES_MANIFEST = CC.HERE / "curated_discrepancies.json"
+CURATED_DISCREPANCIES_MANIFEST = CC.DATA / "curated_discrepancies.json"
 MIN_SURFACE_SEVERITY = 2
 
 VALID_TARGETS = frozenset({"source", "formalization"})

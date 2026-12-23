@@ -557,7 +557,7 @@ def cmd_discover(args: argparse.Namespace) -> int:
 
     resolver = load_resolver(sources=(
         "github", "lean", "app", "palomar", "zenodo", "doi",
-        "openai-math", "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "web",
+        "openai-math", "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "web",
     ))
     repo_to_record = _build_repo_to_record(resolver)
 

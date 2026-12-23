@@ -3,6 +3,7 @@
     { "name": "palomar", "source": "palomar", "limit": 2000 },
     { "name": "anthropic-lean", "source": "lean", "query": "anthropics/formal-math anthropics/fermats-last-theorem", "limit": 20 },
     { "name": "anthropic-science", "source": "anthropic-science", "limit": 50 },
+    { "name": "anthropic-crypto-notes", "source": "anthropic-crypto-notes", "limit": 500 },
     { "name": "cogentic", "source": "cogentic", "limit": 200 },
     { "name": "yang-mills-group", "source": "yang-mills-group", "limit": 100 },
     { "name": "deepmind-lean", "source": "lean", "query": "google-deepmind/formal-quantum-computation", "limit": 20 },

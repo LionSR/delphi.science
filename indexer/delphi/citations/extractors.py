@@ -365,8 +365,8 @@ def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
                 })
         return out
 
-    # Cogentic lives inside the huge google-research monorepo: fetch its PDF directly instead of the monorepo tree.
-    if src == "cogentic":
+    # Cogentic & Anthropic Crypto Notes live inside huge monorepos: fetch their PDFs directly instead of listing the monorepo tree.
+    if src in ("cogentic", "anthropic-crypto-notes"):
         pdf_url = (rec["record"] or {}).get("pdf") or ""
         raw_pdf = pdf_url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/")
         if raw_pdf and (pdf_bytes := CC.cached_bytes(raw_pdf, "pdf", timeout=25)):
@@ -436,6 +436,7 @@ EXTRACTORS = {
     "cogentic": extract_github_like,
     "yang-mills-group": extract_github_like,
     "anthropic-science": extract_github_like,
+    "anthropic-crypto-notes": extract_github_like,
     "zenodo": extract_zenodo,
     "github": extract_repo,
     "lean": extract_repo,

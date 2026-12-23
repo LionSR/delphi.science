@@ -28,6 +28,7 @@ from typing import Any
 import delphi.db.store as store
 
 from delphi.ai_ack.arxiv import (
+    CURATED_ARXIV_AI_DISCLOSURES,
     discover_arxiv_comment_candidates,
     discover_cohort_arxiv_candidates,
     discover_inspire_arxiv_candidates,
@@ -59,7 +60,7 @@ from delphi.ai_ack.registries import (
 )
 
 DEFAULT_NON_ARXIV_SOURCES = [
-    "hexagon", "aixiv-online", "openai-math", "anthropic-science", "cogentic",
+    "hexagon", "aixiv-online", "openai-math", "anthropic-science", "anthropic-crypto-notes", "cogentic",
     "yang-mills-group", "palomar", "app", "lean", "github", "zenodo",
 ]
 
@@ -73,7 +74,11 @@ def cmd_crawl_non_arxiv(args: argparse.Namespace) -> int:
     print(f"  cached hexagon={len(hex_cache)}, palomar={len(pal_cache)}", flush=True)
 
     has_discl = store.has_column(c, "records", "ai_disclosure")
-    skip_clause = " AND ai_disclosure = ''" if (getattr(args, "skip_checked", False) and has_discl) else ""
+    skip_clause = (
+        " AND (ai_disclosure = '' OR (source = 'anthropic-science' AND ai_model_ids = ARRAY['claude']))"
+        if (getattr(args, "skip_checked", False) and has_discl)
+        else ""
+    )
     days = int(getattr(args, "days", 0) or 0)
     params: list[Any] = [sources]
     days_clause = ""
@@ -255,6 +260,7 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
     pub_by_aid: dict[str, str] = {}
     already_checked: set[str] = set()
     already_resolved: set[str] = set()
+    curated_needs_update: set[str] = set()
     for rid, subj, pub, cur_mids, cur_discl in rows:
         if "/" not in rid:
             continue
@@ -265,6 +271,11 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
             already_checked.add(aid)
         if cur_mids or cur_discl in ("declared", "explicit_none"):
             already_resolved.add(aid)
+        if aid in CURATED_ARXIV_AI_DISCLOSURES:
+            want = set(CURATED_ARXIV_AI_DISCLOSURES[aid]["model_ids"])
+            have = set(cur_mids or ())
+            if not want.issubset(have):
+                curated_needs_update.add(aid)
     indexed_ids = set(subj_by_aid)
     print(f"Indexed arXiv corpus: {len(indexed_ids)} papers ({len(already_checked)} already checked)", flush=True)
 
@@ -336,9 +347,14 @@ def cmd_crawl_arxiv(args: argparse.Namespace) -> int:
         if args.arxiv
         else _filter_candidates_by_date(candidates.keys(), pub_by_aid, since=since, until=args.until)
     )
+    if not args.arxiv and curated_needs_update:
+        cand_keys = list(dict.fromkeys([*cand_keys, *sorted(curated_needs_update)]))
     cand_list = sorted(cand_keys, reverse=True)
     if args.skip_existing and not args.refresh:
-        cand_list = [aid for aid in cand_list if aid not in already_checked or (aid in arxiv_comments and aid not in already_resolved)]
+        cand_list = [
+            aid for aid in cand_list
+            if aid not in already_checked or aid in curated_needs_update or (aid in arxiv_comments and aid not in already_resolved)
+        ]
     if args.limit:
         cand_list = cand_list[: args.limit]
     print(f"Stage 2: Verifying {len(cand_list)} arXiv candidates (workers={args.workers})...", flush=True)

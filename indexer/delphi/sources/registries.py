@@ -350,6 +350,118 @@ class AnthropicScience(Source):
             yield self.fetch(key)
 
 
+class AnthropicCryptoNotes(Source):
+    """github.com/anthropics/crypto-notes: numbered cryptography, complexity, and mathematics notes authored by Claude."""
+
+    name, label, origin = "anthropic-crypto-notes", "Anthropic Crypto Notes", "ai-generated"
+    REPO = "anthropics/crypto-notes"
+    RAW = f"https://raw.githubusercontent.com/{REPO}/main"
+    INDEX_FOLDER = "000017-index-of-encryption-and-complexity-notes"
+    RELEASE_DATE = "2026-12-22"
+    patterns = [
+        rf"^(?:https?://)?(?:github\.com/{REPO}/(?:blob|tree)/[^/]+|raw\.githubusercontent\.com/{REPO}/[^/]+)/notes/(\d{{6}}-[\w.-]+)(?:/.*)?$",
+    ]
+    NOTE_DIR_RE = re.compile(r"^\d{6}-[\w.-]+$")
+    TITLE_PREFIX_RE = re.compile(r"^#+\s*\d{4,}:\s*")
+    LOCAL_PDF_RE = re.compile(r"\]\((?:\./)?([^)\s#:/]+\.pdf)\)", re.I)
+    LOCAL_LEAN_RE = re.compile(r"\]\((?:\./)?(?:lean(?:/|\)|#)|SOUNDNESS\.md(?:\)|#))")
+    MATH_HEADING_SUBJECTS: dict[str, str] = {
+        "circuit lower bounds": "cs.CC",
+        "time, memory and depth": "cs.CC",
+        "the length of proofs": "cs.CC",
+        "algorithms": "cs.DS",
+        "hardness by reduction": "cs.CC",
+        "questions with no algorithm": "cs.LO",
+        "groups": "math.GR",
+        "codes and randomness": "cs.IT",
+        "polynomials": "math.NT",
+        "combinatorics and geometry": "math.CO",
+        "quantum information": "quant-ph",
+    }
+    LEAD_PREFIX_SUBJECTS: dict[str, str] = {
+        "000139-": "cs.CC",
+        "000140-": "quant-ph",
+        "000141-": "cs.CC",
+        "000142-": "math.GT",
+    }
+
+    @functools.cached_property
+    def _subjects(self) -> dict[str, str]:
+        mapping: dict[str, str] = {}
+        try:
+            math_md = S.get_text(f"{self.RAW}/notes/{self.INDEX_FOLDER}/mathematics.md", max_age=3600)
+        except Exception:
+            return mapping
+        current = "cs.CC"
+        for line in math_md.splitlines():
+            if line.startswith("### "):
+                heading = line[4:].strip().lower()
+                current = self.MATH_HEADING_SUBJECTS.get(heading, "cs.CC")
+                continue
+            for folder in re.findall(r"\.\./(\d{6}-[\w.-]+)/README\.md", line):
+                if folder in mapping:
+                    continue
+                subj = next((code for pref, code in self.LEAD_PREFIX_SUBJECTS.items() if folder.startswith(pref)), current)
+                mapping[folder] = subj
+        return mapping
+
+    def _subject_for(self, folder: str) -> str:
+        return self._subjects.get(folder, "cs.CR")
+
+    def _parse_readme(self, folder: str, readme: str) -> dict[str, Any]:
+        h1 = next((line.strip() for line in readme.splitlines() if line.startswith("# ")), "")
+        title = self.TITLE_PREFIX_RE.sub("", h1).strip() if h1 else re.sub(r"^\d{6}-", "", folder).replace("-", " ")
+        # Lead prose before the first section heading, skipping the H1 and "By Claude." attribution line.
+        before_h2 = re.split(r"^##\s+", readme, maxsplit=1, flags=re.M)[0]
+        paras: list[str] = []
+        for block in re.split(r"\n\s*\n", before_h2):
+            b = block.strip()
+            if not b or b.startswith("#") or b.lower() in ("by claude.", "by claude"):
+                continue
+            paras.append(b)
+            if sum(len(p) for p in paras) >= 500:
+                break
+        summary = "\n\n".join(paras)
+        pdf_match = self.LOCAL_PDF_RE.search(readme)
+        pdf_url = f"https://github.com/{self.REPO}/blob/main/notes/{folder}/{pdf_match[1]}" if pdf_match else ""
+        formalized = folder != self.INDEX_FOLDER and bool(self.LOCAL_LEAN_RE.search(readme))
+        return self.entry(
+            folder,
+            url=f"https://github.com/{self.REPO}/tree/main/notes/{folder}",
+            pdf=pdf_url,
+            repo=f"https://github.com/{self.REPO}",
+            title=title,
+            authors=["Anthropic"],
+            summary=summary,
+            domain=self._subject_for(folder),
+            published=self.RELEASE_DATE,
+            ai_models=["Claude"],
+            license="MIT OR CC0-1.0",
+            **({"formalized": True} if formalized else {}),
+        )
+
+    def fetch(self, key: str) -> dict[str, Any]:
+        if not self.NOTE_DIR_RE.match(key) or key.startswith("000000-"):
+            raise NotFound(f"{self.REPO}: {key}")
+        try:
+            readme = S.get_text(f"{self.RAW}/notes/{key}/README.md", max_age=3600)
+        except Exception as exc:
+            raise NotFound(f"{self.REPO}: {key}") from exc
+        return self._parse_readme(key, readme)
+
+    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
+        listing = S.get_json(f"https://api.github.com/repos/{self.REPO}/contents/notes", max_age=3600)
+        folders = sorted(
+            item["name"]
+            for item in listing
+            if item.get("type") == "dir" and self.NOTE_DIR_RE.match(str(item.get("name") or "")) and not str(item.get("name") or "").startswith("000000-")
+        )
+        if not folders:
+            raise SourceError(f"https://github.com/{self.REPO}/tree/main/notes: no note directories found")
+        for folder in folders[:limit]:
+            yield self.fetch(folder)
+
+
 class Cogentic(Source):
     """google-research/google-research/cogentic_research_papers: papers written by Cogentic (arXiv:2609.40324),
     Google's agent harness for proof discovery, one folder each.

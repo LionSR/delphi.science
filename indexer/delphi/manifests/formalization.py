@@ -41,7 +41,7 @@ _README_FORMALIZES_RE = re.compile(
     re.I,
 )
 _INLINE_HEXAGON_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagon\s+preprint\s+)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
-_PAPER_TARGET_PREFIXES = ("arxiv/", "hexagon/", "openai-math/", "anthropic-science/", "aixiv-online/", "doi/")
+_PAPER_TARGET_PREFIXES = ("arxiv/", "hexagon/", "openai-math/", "anthropic-science/", "anthropic-crypto-notes/", "aixiv-online/", "doi/")
 
 
 def _yaml_source_relation(raw_rel: str, role: str, target_id: str | None) -> str:

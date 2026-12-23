@@ -14,6 +14,7 @@ const shortNames: Record<string, string> = {
 	'formal-conjectures': 'Formal Conj.',
 	app: 'APP',
 	'anthropic-science': 'Anthropic',
+	'anthropic-crypto-notes': 'Anthropic Notes',
 	'iqoqi-oqp': 'IQOQI',
 	'open-problem-garden': 'Problem Garden',
 	'yang-mills-group': 'Yang–Mills',

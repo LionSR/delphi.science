@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import unittest
+
+from delphi.batch.curate import (
+    apply_problem_prizes,
+    apply_problem_statuses,
+    apply_subjects,
+    apply_summaries,
+    apply_tags,
+    clean_tags,
+    validate_problem_statuses,
+    validate_subjects,
+)
+
+
+class BatchCurateTests(unittest.TestCase):
+    def test_clean_tags_normalizes_dedupes_and_caps(self) -> None:
+        self.assertEqual(
+            clean_tags([" Number Theory ", "number-theory", "Lean_4!!", "quantum entanglement", "extra-tag", "sixth"]),
+            ["number-theory", "lean-4", "quantum-entanglement", "extra-tag"],
+        )
+        self.assertEqual(clean_tags(["", "   ", "---"]), [])
+
+    def test_validate_subjects_derives_divisions_and_rejects_unknown(self) -> None:
+        valid, invalid = validate_subjects({
+            "github/a__b": "cs.CR",
+            "github/c__d": "quant-ph",
+            "github/e__f": "math.NT",
+            "github/bad__code": "not.a.code",
+        })
+        self.assertEqual(
+            valid,
+            [
+                {"id": "github/a__b", "subject": "cs.CR", "division": "cs"},
+                {"id": "github/c__d", "subject": "quant-ph", "division": "physics"},
+                {"id": "github/e__f", "subject": "math.NT", "division": "math"},
+            ],
+        )
+        self.assertEqual(invalid, [("github/bad__code", "not.a.code")])
+
+    def test_validate_problem_statuses_filters_non_open_targets(self) -> None:
+        valid, skipped = validate_problem_statuses({
+            "p/1": {"status": "partial", "reason": "Special cases proved."},
+            "p/2": {"status": "open", "reason": "Still open."},
+            "p/3": "solved",
+            "p/4": "claimed-solved",
+            "p/5": "bogus",
+        })
+        self.assertEqual(
+            valid,
+            [
+                {"id": "p/1", "status": "partial"},
+                {"id": "p/3", "status": "solved"},
+                {"id": "p/4", "status": "claimed-solved"},
+            ],
+        )
+        self.assertEqual(skipped, [("p/5", "bogus")])
+
+    def test_dry_run_appliers_never_touch_db(self) -> None:
+        class FailConn:
+            def cursor(self) -> object:
+                raise AssertionError("dry_run must not open a cursor")
+
+        conn = FailConn()
+        self.assertEqual(apply_subjects(conn, {"a/1": "math.CO", "a/2": "invalid"}, dry_run=True), {"valid": 1, "invalid": 1, "records": 0, "entries": 0})
+        self.assertEqual(apply_problem_statuses(conn, {"p/1": "partial", "p/2": "open"}, dry_run=True), {"valid": 1, "skipped": 0, "records": 0, "entries": 0})
+        self.assertEqual(apply_problem_prizes(conn, {"p/1": "$500", "p/2": "  "}, dry_run=True), {"valid": 1, "records": 0, "entries": 0})
+        self.assertEqual(apply_tags(conn, {"a/1": ["Lean 4", "graph theory"]}, dry_run=True), {"valid": 1, "records": 0, "entries": 0})
+        self.assertEqual(apply_summaries(conn, {"a/1": "Short", "a/2": "A concise factual summary describing the problem."}, dry_run=True), {"valid": 1, "records": 0, "entries": 0})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -87,6 +87,15 @@ describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
 		assert.deepEqual(resolveModelQuery('Astra 6.3'), {
 			kind: 'model', id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', provider: 'openai',
 		});
+		assert.deepEqual(resolveModelQuery('GPT-Ada'), {
+			kind: 'model', id: 'gpt-ada', label: 'GPT-Ada', provider: 'openai',
+		});
+		assert.deepEqual(resolveModelQuery('Claude Opus 5.6'), {
+			kind: 'model', id: 'claude-opus-5.6', label: 'Claude Opus 5.6', provider: 'anthropic',
+		});
+		assert.deepEqual(resolveModelQuery('Sonnet 5.6'), {
+			kind: 'model', id: 'claude-sonnet-5.6', label: 'Claude Sonnet 5.6', provider: 'anthropic',
+		});
 		assert.deepEqual(resolveModelQuery('Gemini Neon 4'), {
 			kind: 'model', id: 'gemini-4-neon', label: 'Gemini 4 Neon', provider: 'google',
 		});

@@ -106,7 +106,7 @@ export type RecordCitationHistory = RecordCitations & { independentByDay: Record
 
 export const AI_RESEARCH_SOURCE_LIST = [
 	'openai-math', 'hexagon', 'aixiv-online', 'palomar', 'app', 'cogentic',
-	'yang-mills-group', 'anthropic-science', 'lean', 'github',
+	'yang-mills-group', 'anthropic-science', 'anthropic-crypto-notes', 'lean', 'github',
 ] as const;
 
 const AI_RESEARCH_SOURCES = new Set<string>(AI_RESEARCH_SOURCE_LIST);

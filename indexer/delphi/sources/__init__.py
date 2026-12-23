@@ -481,6 +481,7 @@ from delphi.sources.general import (  # noqa: E402, F401
 )
 from delphi.sources.registries import (  # noqa: E402, F401
     AiXivOnline,
+    AnthropicCryptoNotes,
     AnthropicScience,
     Cogentic,
     Formalization,
@@ -506,7 +507,7 @@ from delphi.sources.problems_physics import (  # noqa: E402, F401
 
 # The first adapter that matches wins, so specific ones come before GitHub, DOI and Web.
 SOURCES: list[Source] = [
-    OpenAIMath(), Palomar(), AnthropicScience(), Cogentic(), YangMillsGroup(), Hexagon(), AiXivOnline(),
+    OpenAIMath(), Palomar(), AnthropicScience(), AnthropicCryptoNotes(), Cogentic(), YangMillsGroup(), Hexagon(), AiXivOnline(),
     ArXiv(), Zenodo(), HuggingFace(), Formalization(), FormalConjectures(), OpenQuantumProblems(),
     TNLeanProblems(), Qiqc(), IqoqiOqp(), PhysicsCommons(), PhysicsOpenProblems(), IampArchive(),
     OpenProblemGarden(), UnsolvedMath(), GitHub(), Doi(), Web(),

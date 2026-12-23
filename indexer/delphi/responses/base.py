@@ -20,8 +20,8 @@ import delphi.sources as S
 LABS: dict[str, tuple[str, ...]] = {
     "OpenAI": ("openai-math", "yang-mills-group"),
     "GPT": ("openai-math", "yang-mills-group"),
-    "Anthropic": ("anthropic-science", "lean"),
-    "Claude": ("anthropic-science", "lean"),
+    "Anthropic": ("anthropic-science", "anthropic-crypto-notes", "lean"),
+    "Claude": ("anthropic-science", "anthropic-crypto-notes", "lean"),
     "Cogentic": ("cogentic",),
     "DeepMind": ("cogentic", "github", "lean"),
     "Gemini": ("cogentic", "github", "lean"),
@@ -52,11 +52,11 @@ RESPONSE_RE = re.compile(
     re.I,
 )
 HEXAGON_RESPONSE_RE = RESPONSE_RE
-FLAGSHIP_SOURCES = ("openai-math", "cogentic", "anthropic-science", "yang-mills-group", "lean", "web")
+FLAGSHIP_SOURCES = ("openai-math", "cogentic", "anthropic-science", "anthropic-crypto-notes", "yang-mills-group", "lean", "web")
 CITATION_CITING_SOURCES = ("arxiv", "hexagon", "palomar", "github")
 CITATION_CITED_SOURCES = (
     "openai-math", "hexagon", "palomar", "cogentic", "anthropic-science",
-    "lean", "web", "yang-mills-group", "github", "arxiv",
+    "anthropic-crypto-notes", "lean", "web", "yang-mills-group", "github", "arxiv",
 )
 CITATION_RELATIONS = ("cites", "formalizes", "extends", "reproduces")
 FEED_HEADERS = {

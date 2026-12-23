@@ -47,11 +47,12 @@ QUERIES: list[tuple[str, list[str]]] = [
     (str(item["query"]), [str(r) for r in item.get("records") or []])
     for item in json.loads(QUERIES_PATH.read_text(encoding="utf-8"))
 ]
-LAB_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "cogentic", "hexagon", "palomar", "web", "lean")
+LAB_SOURCES = ("openai-math", "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "cogentic", "hexagon", "palomar", "web", "lean")
 SOURCE_QUALIFIERS = {
     "openai-math": '(OpenAI OR Lean OR Sutherland OR "arithmetic tensor")',
     "yang-mills-group": "(OpenAI OR Yang-Mills OR Lean)",
     "anthropic-science": "(Anthropic OR Claude OR Lean)",
+    "anthropic-crypto-notes": "(Anthropic OR Claude OR crypto-notes OR Lean)",
     "lean": "(Lean OR formalization OR Claude OR OpenAI)",
     "cogentic": "(Cogentic OR Google OR DeepMind)",
     "hexagon": "(Hexagon OR hexagonmath OR Lean)",

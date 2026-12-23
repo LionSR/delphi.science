@@ -18,7 +18,7 @@ import delphi.db.store as store
 import delphi.sources as S
 
 from .cache import INSPIRE_LIT, ai_cache, arxiv_cit_cache, cache_root, effective_disclosure, today as today_iso
-from .catalog import NEGATION_SENTENCE_RE
+from .catalog import NEGATION_SENTENCE_RE, ids_to_providers_and_labels
 from .extract import extract_disclosure_from_sections, extract_pdf_ack, html_to_sections, tex_to_sections
 from .registries import ML_DOMAINS
 
@@ -51,6 +51,7 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = tuple([
     'ft "claude sonnet"',
     'ft "claude code"',
     'ft "claude 3.5" or ft "claude 3.7" or ft "claude 4" or ft "claude 4.5" or ft "claude 4.6"',
+    'ft "gpt-ada"',
     'ft "gpt-6"',
     'ft "gpt-5.5" or ft "gpt-5.6"',
     'ft "gpt-5.1" or ft "gpt-5.2" or ft "gpt-5.3" or ft "gpt-5.4"',
@@ -91,7 +92,7 @@ INSPIRE_ACK_QUERIES: tuple[str, ...] = tuple([
 
 ARXIV_COMMENT_POSITIVE_QUERIES: tuple[str, ...] = (
     '(co:Claude OR co:ChatGPT OR co:Gemini OR co:Codex)',
-    '(co:GPT-4 OR co:GPT-5 OR co:GPT-6 OR co:DeepSeek OR co:Aristotle OR co:Copilot OR co:Antigravity OR co:TeXRA)',
+    '(co:GPT-4 OR co:GPT-5 OR co:GPT-6 OR co:GPT-Ada OR co:DeepSeek OR co:Aristotle OR co:Copilot OR co:Antigravity OR co:TeXRA)',
     '(co:AI-assisted OR co:"generative AI" OR co:"AI assistance" OR co:"AI disclosure" OR co:"large language model")',
     '(co:Claude OR co:ChatGPT OR co:Gemini OR co:GPT OR co:AI OR co:LLM OR co:Codex OR co:Aristotle OR co:TeXRA) AND cat:math.*',
 )
@@ -117,7 +118,7 @@ INSPIRE_NO_AI_QUERIES: tuple[str, ...] = (
 )
 
 LOCAL_ARXIV_ABSTRACT_RE = (
-    r"\y(?:ChatGPT|GPT-?[456](?:\.\d+)?|Codex|Claude(?:\s+(?:Opus|Sonnet|Fable|Mythos|Code|[\d.]+))?|"
+    r"\y(?:ChatGPT|GPT-?(?:[456](?:\.\d+)?|Ada)|Codex|Claude(?:\s+(?:Opus|Sonnet|Fable|Mythos|Code|[\d.]+))?|"
     r"Gemini(?:\s+(?:[\d.]+|Pro|Neon|Carbon|Hydrogen|Argon|Deep\s*Think))?|DeepSeek|Grok|Kimi|Qwen|GLM-?[45]|MiniMax|"
     r"Muse\s+(?:Spark|Ember)|Aristotle|AxiomProver|AlphaProof|AlphaEvolve|Antigravity|AI-assisted|LLM-assisted|AI\s+assistance)\y"
 )
@@ -548,6 +549,53 @@ def extract_arxiv_comment_disclosure(comment: str, *, is_ml: bool) -> dict[str, 
     return None
 
 
+# Official lab-announced model disclosures for arXiv preprints whose initial v1 text leaves the model unnamed
+# or uses a newly launched model name. Checked before cached arXiv HTML/TeX parses.
+CURATED_ARXIV_AI_DISCLOSURES: dict[str, dict[str, Any]] = {
+    "2612.30255": {
+        "model_ids": ["gpt-ada"],
+        "source": "venue",
+        "section": "OpenAI Voyager announcement",
+        "quote": "OpenAI identified the frontier model used with G. Bruno De Luca, Eva Silverstein, and Gonzalo Torroba to develop this explicit de Sitter model in M theory as GPT-Ada.",
+        "url": "https://openai.com/index/gpt-ada-physics/",
+    },
+    "2612.33953": {
+        "model_ids": ["gpt-ada"],
+        "source": "arxiv_html",
+        "section": "Acknowledgements",
+        "quote": "The results in this manuscript were obtained with the extensive assistance of GPT-Ada, the first model in the OpenAI Voyager program.",
+        "url": "https://arxiv.org/html/2612.33953",
+    },
+    "2611.23374": {
+        "model_ids": ["claude-opus-5.5", "claude-fable-5.1", "claude-code"],
+        "source": "venue",
+        "section": "Anthropic Science",
+        "quote": "Ben Safdi and collaborators used Claude Code with Claude Opus 5.5 and Claude Fable 5.1 to build axionMultiPhysics and optimize the Cal Axion LC (CAL) dark matter detector.",
+        "url": "https://www.anthropic.com/research/will-claude-discover-dark-matter",
+    },
+}
+
+
+def curated_arxiv_result(arxiv_id: str, *, today: str = "") -> dict[str, Any] | None:
+    spec = CURATED_ARXIV_AI_DISCLOSURES.get(strip_ver(arxiv_id))
+    if not spec:
+        return None
+    provs, mids, labels = ids_to_providers_and_labels(spec["model_ids"])
+    return {
+        "ai_disclosure": "declared",
+        "ai_providers": provs,
+        "ai_model_ids": mids,
+        "ai_models": labels,
+        "ai_acknowledgement": {
+            "source": spec["source"],
+            "section": spec["section"],
+            "quote": spec["quote"],
+            "url": spec["url"],
+            "extracted_at": today or today_iso(),
+        },
+    }
+
+
 def inspect_arxiv_paper(
     arxiv_id: str,
     *,
@@ -556,11 +604,13 @@ def inspect_arxiv_paper(
     refresh: bool = False,
     offline: bool = False,
 ) -> dict[str, Any] | None:
+    today = today_iso()
+    if curated := curated_arxiv_result(arxiv_id, today=today):
+        return curated
     parsed_dir = ai_cache() / "parsed"
     parsed_dir.mkdir(parents=True, exist_ok=True)
     cache_file = parsed_dir / f"{arxiv_id.replace('/', '_')}.json"
     is_ml = subject in ML_DOMAINS
-    today = today_iso()
 
     if not refresh and cache_file.exists():
         try:

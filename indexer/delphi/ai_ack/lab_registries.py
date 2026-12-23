@@ -66,7 +66,9 @@ def _extract_hexagon(
         )
         if isinstance(data, dict) and isinstance(data.get("work"), dict):
             work = data["work"]
-    raw_tools = [*(hexagon_tool_strings(work) if work else []), *(str(m) for m in (rec.get("ai_models") or []))]
+    # Use authoritative Hexagon work.tools when available; only fall back to stored rec.ai_models when uncached,
+    # so previously mis-parsed labels never persist across re-extraction.
+    raw_tools = hexagon_tool_strings(work) if work is not None else [str(m) for m in (rec.get("ai_models") or [])]
     provs, mids, labels = normalize_declared_models(raw_tools)
 
     quote = ""
@@ -165,11 +167,12 @@ def _extract_aixiv_online(
     fetch_readmes: bool,
     today: str,
 ) -> dict[str, Any] | None:
-    raw_models = [str(m) for m in (rec.get("ai_models") or [])]
+    raw_models: list[str] = []
     proc_notes: list[tuple[str, str]] = []
     slugs: list[str] = []
     contribution_level = ""
     statement = ""
+    fetched_api = False
     if allow_network:
         adata = CC.cached_json(
             f"https://aixiv.online/api/v1/papers/{urllib.parse.quote(key)}",
@@ -179,6 +182,7 @@ def _extract_aixiv_online(
             user_agent=S.USER_AGENT,
         )
         if isinstance(adata, dict):
+            fetched_api = True
             proc = adata.get("ai_process") if isinstance(adata.get("ai_process"), dict) else {}
             contribution_level = str(proc.get("contribution_level") or "").strip().lower()
             statement = str(proc.get("statement") or "").strip()
@@ -190,6 +194,8 @@ def _extract_aixiv_online(
             repo_obj = adata.get("repository") if isinstance(adata.get("repository"), dict) else {}
             if exact := github_repo_exact_case(str(repo_obj.get("url") or "")):
                 slugs.extend([exact, exact.lower()])
+    if not fetched_api:
+        raw_models.extend(str(m) for m in (rec.get("ai_models") or []))
     if exact := github_repo_exact_case(str(rec.get("repo") or "")):
         slugs.extend([exact, exact.lower()])
 

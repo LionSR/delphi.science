@@ -156,6 +156,8 @@ export const coreSchemas = {
 		extracted_at: { type: 'string', format: 'date' },
 		uses: { type: 'array', items: { type: 'string', enum: ['reasoning', 'code', 'writing', 'formalization', 'literature'] }, description: 'Multi-label research uses described in the declaration.' },
 		uses_by: { type: 'string', description: 'Classifier that assigned uses (e.g. rules or helium).' },
+		models_by: { type: 'string', description: 'Verifier that finalized disclosure and model IDs (e.g. rules, deepseek, or helium).' },
+		source_hash: { type: 'string', description: 'Short content hash of the disclosure text used to preserve verified LLM overrides across rule re-crawls.' },
 	} },
 	RecordCitations: { type: 'object', required: ['id', 'citedBy', 'cites', 'totalCitedBy', 'independentCitedBy', 'arxivCitedBy', 'scholarlyCitedBy', 'softwareCitedBy', 'reproductionCitedBy', 'totalCites'], properties: {
 		id: { type: 'string' },

@@ -44,6 +44,8 @@ export type AiAcknowledgement = {
 	extracted_at?: string;
 	uses?: AiUseId[];
 	uses_by?: string;
+	models_by?: string;
+	source_hash?: string;
 };
 
 const AI_PROVIDERS: readonly AiProviderInfo[] = taxonomy.providers;

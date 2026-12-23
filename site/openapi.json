@@ -4344,6 +4344,14 @@
 					"uses_by": {
 						"type": "string",
 						"description": "Classifier that assigned uses (e.g. rules or helium)."
+					},
+					"models_by": {
+						"type": "string",
+						"description": "Verifier that finalized disclosure and model IDs (e.g. rules, deepseek, or helium)."
+					},
+					"source_hash": {
+						"type": "string",
+						"description": "Short content hash of the disclosure text used to preserve verified LLM overrides across rule re-crawls."
 					}
 				}
 			},

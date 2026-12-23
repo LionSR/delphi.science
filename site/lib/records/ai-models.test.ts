@@ -133,6 +133,11 @@ describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
 	test('normalizes specific model labels and expands parent families', () => {
 		assert.deepEqual(normalizeModelFamily('gpt-6.3-astra (Codex)'), { label: 'GPT-6.3 Astra', provider: 'openai' });
 		assert.deepEqual(normalizeModelFamily('claude-fable-5-2'), { label: 'Claude Fable 5.2', provider: 'anthropic' });
+		assert.deepEqual(normalizeModelFamily('DeepSeek-V3.2'), { label: 'DeepSeek-V3', provider: 'deepseek' });
+		assert.deepEqual(normalizeModelFamily('Kimi K2'), { label: 'Kimi K2', provider: 'moonshot' });
+		assert.deepEqual(normalizeModelFamily('Kimi K2 Thinking'), { label: 'Kimi K2 Thinking', provider: 'moonshot' });
+		assert.deepEqual(normalizeModelFamily('QwQ-32B'), { label: 'QwQ', provider: 'alibaba' });
+		assert.deepEqual(normalizeModelFamily('Anthropic'), { label: 'Claude', provider: 'anthropic' });
 		assert.equal(normalizeModelFamily('Python 3'), null);
 		assert.equal(normalizeModelFamily('Lean 4'), null);
 

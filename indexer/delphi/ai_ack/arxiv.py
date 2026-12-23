@@ -22,7 +22,7 @@ from .catalog import NEGATION_SENTENCE_RE, ids_to_providers_and_labels
 from .extract import extract_disclosure_from_sections, extract_pdf_ack, html_to_sections, tex_to_sections
 from .registries import ML_DOMAINS
 
-PARSER_VERSION = 5
+PARSER_VERSION = 6
 
 
 def _ack_spellings(template: str, terms: Iterable[str]) -> list[str]:

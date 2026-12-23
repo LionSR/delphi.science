@@ -582,5 +582,13 @@ describe('AI model search across all registries and indexed /models analytics in
 		assert.ok(rUse && rUse.total === 1 && rUse.h1 === 0 && rUse.q4 === 1 && rUse.byProvider.anthropic === 1);
 		const wUse = stats.uses.find((u) => u.id === 'writing');
 		assert.ok(wUse && wUse.total === 1 && wUse.h1 === 1 && wUse.q4 === 0 && wUse.byProvider.openai === 1);
+		assert.deepEqual(
+			stats.useMonthly.map((m) => ({ ym: m.ym, total: m.total, byUse: m.byUse })),
+			[
+				{ ym: '2026-04', total: 1, byUse: { writing: 1, code: 1 } },
+				{ ym: '2026-11', total: 1, byUse: { reasoning: 1, formalization: 1 } },
+				{ ym: '2026-12', total: 1, byUse: {} },
+			],
+		);
 	});
 });

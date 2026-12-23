@@ -1,6 +1,7 @@
 // "How AI is used" section on /models: H1 2026 vs Oct 2026 onward comparison bars + provider breakdown by task.
 import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import { n as fmt, percent } from '../activity/format.ts';
+import { AiUsesTrendChart } from './ai-uses-trend.tsx';
 import { ProviderBreakdown } from './provider-charts.tsx';
 import styles from './ai-uses.module.css';
 
@@ -9,11 +10,13 @@ const pctNum = (num: number, den: number) => (den > 0 ? Math.round((100 * num) /
 export function AiUsesSection({
 	uses,
 	usePeriods,
+	useMonthly,
 	labs,
 	searchHref,
 }: {
 	uses: ModelAnalytics['uses'];
 	usePeriods: ModelAnalytics['usePeriods'];
+	useMonthly: ModelAnalytics['useMonthly'];
 	labs: string[];
 	searchHref: (query: string) => string;
 }) {
@@ -106,6 +109,13 @@ export function AiUsesSection({
 					? `Based on ${fmt(usePeriods.h1Total)} declarations in ${usePeriods.h1Label} and ${fmt(usePeriods.q4Total)} from ${usePeriods.q4Label} (${fmt(usePeriods.withQuote)} total with quote text). A single declaration can name several uses.`
 					: `Based on ${fmt(usePeriods.withQuote)} declarations with quote text. A single declaration can name several uses.`}
 			</p>
+
+			{useMonthly.length >= 2 && (
+				<>
+					<h3 className={styles.subhead}>Monthly share over time</h3>
+					<AiUsesTrendChart uses={uses} useMonthly={useMonthly} />
+				</>
+			)}
 
 			{labs.length > 0 && (
 				<>

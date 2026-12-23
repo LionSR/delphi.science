@@ -58,6 +58,7 @@ export async function ModelsView({ searchParams, basePath = '/models' }: { searc
 		topHarnesses,
 		usePeriods,
 		uses,
+		useMonthly,
 		availableSources,
 		availableDivisions,
 		recentAcknowledgements,
@@ -156,7 +157,7 @@ export async function ModelsView({ searchParams, basePath = '/models' }: { searc
 
 				{totals.papers > 0 && (
 					<>
-						<AiUsesSection uses={uses} usePeriods={usePeriods} labs={stackedLabs} searchHref={searchHref} />
+						<AiUsesSection uses={uses} usePeriods={usePeriods} useMonthly={useMonthly} labs={stackedLabs} searchHref={searchHref} />
 
 						<section className="record-section" id="versions" aria-labelledby="specific-models-heading">
 							<h2 id="specific-models-heading">Model versions <Define term="share" /></h2>

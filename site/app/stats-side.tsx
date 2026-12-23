@@ -2,7 +2,7 @@ import { PageSide, SideList, type SideLink } from '#app/page-side.tsx';
 
 export type StatsSection = 'overview' | 'authors' | 'models';
 
-export function StatsSide({ current, onPage }: { current: StatsSection; onPage?: SideLink[] }) {
+export function StatsSide({ current, onPage, sections }: { current: StatsSection; onPage?: SideLink[]; sections?: { title: string; links: SideLink[] } }) {
 	return (
 		<PageSide label="Stats sections" summary="Stats">
 			<SideList
@@ -13,6 +13,7 @@ export function StatsSide({ current, onPage }: { current: StatsSection; onPage?:
 					{ href: '/stats/models', label: 'Models', icon: 'chip', current: current === 'models' },
 				]}
 			/>
+			{sections && <SideList {...sections} />}
 			{onPage && onPage.length > 0 && <SideList title="On this page" links={onPage} />}
 		</PageSide>
 	);

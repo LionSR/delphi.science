@@ -842,6 +842,13 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .models-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 1rem 0; }
 .models-controls form { display: flex; gap: 0.5rem; min-width: 0; align-items: center; margin: 0; }
 .models-search-bar { flex: 1 1 16rem; }
+/* On a narrow screen the side column is folded, so the pages are also linked above the filters. */
+.models-sections { display: none; }
+@media (max-width: 860px) {
+	.models-sections { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: 0.75rem; font-size: var(--small); }
+	.models-sections a { padding: 0.5rem 0; text-decoration: none; }
+	.models-sections a[aria-current] { color: var(--ink); font-weight: 600; }
+}
 .models-filters { flex: 2 1 32rem; font-size: var(--small); }
 .models-controls :is(input, select) { flex: 1; min-width: 0; }
 .models-page .record-section { scroll-margin-block-start: 1rem; }

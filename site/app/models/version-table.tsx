@@ -53,7 +53,7 @@ export function CitingModels({ versions, covered, total }: { versions: VersionUs
 			</summary>
 			<p id="citing-models">Shares are of the {count(covered, 'citation')} from works that name a model version.</p>
 			<VersionTable unit="citations" covered={covered} versions={versions} />
-			<a href="/models#versions">Model versions in all works</a>
+			<a href="/models">Model versions in all works</a>
 		</details>
 	);
 }

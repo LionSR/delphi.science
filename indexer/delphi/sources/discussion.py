@@ -10,6 +10,7 @@ from typing import Any
 
 import delphi.sources as S
 from delphi.sources import MetaParser, NotFound, SourceError, clean, iso_date, trim
+from delphi.sources.media_whitelist import extract_youtube_channel
 
 # ---- Discussion: posts and articles about a record ----
 
@@ -99,10 +100,16 @@ def infer_response_type(link: dict[str, Any]) -> str:
 
 def youtube(url: str, page: str) -> dict[str, str]:
     """A talk on YouTube: the channel as author (oEmbed), the upload date and description from the page."""
+    link, _ = youtube_with_meta(url, page)
+    return link
+
+
+def youtube_with_meta(url: str, page: str) -> tuple[dict[str, str], dict[str, str]]:
+    """Like `youtube()`, also returning verified `(channel_id, channel_handle)` metadata for whitelist checks."""
     try:
         data = S.get_json("https://www.youtube.com/oembed?" + urllib.parse.urlencode({"url": url, "format": "json"}), cache=False)
     except (NotFound, SourceError):
-        return {}
+        return {}, {}
     when = re.search(r'"publishDate":"(\d{4}-\d{2}-\d{2})', page)
     desc = ""
     if m := re.search(r'"shortDescription":"((?:\\.|[^"\\])*)"', page):
@@ -115,7 +122,9 @@ def youtube(url: str, page: str) -> dict[str, str]:
     out = {"title": clean(data.get("title")), "author": clean(data.get("author_name")), "date": when[1] if when else ""}
     if desc:
         out["text"] = desc
-    return out
+    cid, handle = extract_youtube_channel(page, data if isinstance(data, dict) else None)
+    meta = {k: v for k, v in (("channel_id", cid), ("channel_handle", handle)) if v}
+    return out, meta
 
 
 STACKEXCHANGE = {
@@ -164,6 +173,12 @@ def stackexchange_item(q: dict[str, Any]) -> dict[str, str]:
 def discussion_link(url: str) -> dict[str, Any]:
     """Reads a discussion link from the post or page. Raises NotFound when the post or page is gone. A text-fragment URL
     (page#:~:text=a%20passage) quotes that passage."""
+    link, _ = discussion_link_with_meta(url)
+    return link
+
+
+def discussion_link_with_meta(url: str) -> tuple[dict[str, Any], dict[str, str]]:
+    """Like `discussion_link()`, also returning non-persisted source metadata (e.g. YouTube channel ID/handle)."""
     url = url.strip()
     parts = urllib.parse.urlsplit(url)
     host = (parts.hostname or "").lower()
@@ -171,10 +186,10 @@ def discussion_link(url: str) -> dict[str, Any]:
         if not re.search(r"/status/\d+", url):
             raise ValueError(f"not a post: {url}")
         q = urllib.parse.urlencode({"url": url, "omit_script": "true", "dnt": "true"})
-        link = parse_oembed(S.get_json(f"{OEMBED}?{q}", cache=False))
+        link, meta = parse_oembed(S.get_json(f"{OEMBED}?{q}", cache=False)), {}
     else:
-        link = web_link(url, parts, host)
-    return {k: v for k, v in link.items() if v}
+        link, meta = _web_link_with_meta(url, parts, host)
+    return {k: v for k, v in link.items() if v}, meta
 
 
 def page_author(m: MetaParser) -> str:
@@ -189,6 +204,11 @@ def page_author(m: MetaParser) -> str:
 
 
 def web_link(url: str, parts: urllib.parse.SplitResult, host: str) -> dict[str, Any]:
+    link, _ = _web_link_with_meta(url, parts, host)
+    return link
+
+
+def _web_link_with_meta(url: str, parts: urllib.parse.SplitResult, host: str) -> tuple[dict[str, Any], dict[str, str]]:
     # Stack Exchange is read through its API only; YouTube falls back to oEmbed if watch HTML returns 429.
     if host in STACKEXCHANGE:
         body = b""
@@ -200,14 +220,20 @@ def web_link(url: str, parts: urllib.parse.SplitResult, host: str) -> dict[str, 
     else:
         body = S.get(urllib.parse.urlunsplit(parts._replace(fragment="")), cache=False)
     if body.lstrip()[:5] == b"%PDF-":  # a note on someone's home page: its title and author are given by a person
-        return {"kind": "web", "url": url, "site": host.removeprefix("www.")}
+        return {"kind": "web", "url": url, "site": host.removeprefix("www.")}, {}
     page = body.decode("utf-8", "replace")
     who, quoted = passage(page, parts.fragment[len(":~:text="):]) if parts.fragment.startswith(":~:text=") else ("", "")
     if who:  # the URL keeps only the passage; the name goes in author
         url = urllib.parse.urlunsplit(parts._replace(fragment=":~:text=" + parts.fragment.split("-,", 1)[1]))
     m = MetaParser(page)
     one = m.one
-    extra = youtube(url, page) if host in YOUTUBE_HOSTS else stackexchange(host, url) if host in STACKEXCHANGE else {}
+    meta: dict[str, str] = {}
+    if host in YOUTUBE_HOSTS:
+        extra, meta = youtube_with_meta(url, page)
+    elif host in STACKEXCHANGE:
+        extra = stackexchange(host, url)
+    else:
+        extra = {}
     if host in YOUTUBE_HOSTS and not body and not extra:
         raise SourceError(f"could not read YouTube metadata for {url}")
     author = who or page_author(m)
@@ -224,6 +250,6 @@ def web_link(url: str, parts: urllib.parse.SplitResult, host: str) -> dict[str, 
         "text": text,
         "date": extra.get("date") or iso_date(one("article:published_time") or one("citation_publication_date") or one("citation_date")
                                               or one("citation_online_date") or one("date") or one("article:modified_time")),
-    }
+    }, meta
 
 

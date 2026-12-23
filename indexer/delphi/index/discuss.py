@@ -16,6 +16,8 @@ import psycopg
 
 import delphi.db.store as store
 import delphi.sources as S
+from delphi.sources.discussion import YOUTUBE_HOSTS, discussion_link as _DEFAULT_DISCUSSION_LINK, infer_response_type
+from delphi.sources.media_whitelist import check_media_link, extract_youtube_channel
 from delphi.index.common import (
     BATCH,
     DISPUTING,
@@ -181,10 +183,14 @@ def discuss(
     dry_run: bool,
     stance: str | None = None,
     described: dict[str, str] | None = None,
+    allow_unlisted: bool = False,
 ) -> int:
     """Attaches links about a record, or removes them with drop. With a stance, new links get it, and links
     already attached get it without being read again. `described` (--title, --author, --date) supplies what a
-    page does not say about itself, as with a PDF; a web page with no title is not attached."""
+    page does not say about itself, as with a PDF; a web page with no title is not attached.
+
+    Gated media platforms (YouTube, podcasts, video hosts) and talk/workshop venues are checked against
+    `indexer/media_whitelist.json` unless `allow_unlisted=True`."""
     described = _drop_empty(described or {})
     if not urls:
         print("name the links to attach, or use --recheck")
@@ -205,8 +211,12 @@ def discuss(
                 links = [changed if x is old else x for x in links]
                 print(f"= {stance or 'described':<10} {old['url']}")
                 continue
+            meta: dict[str, str] = {}
             try:
-                d = S.discussion_link(url)
+                if S.discussion_link is not _DEFAULT_DISCUSSION_LINK:
+                    d = S.discussion_link(url)
+                else:
+                    d, meta = S.discussion_link_with_meta(url)
             except S.SourceError as err:
                 if described.get("title") and described.get("author"):
                     host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
@@ -220,13 +230,80 @@ def discuss(
             if d.get("kind") == "web" and not (described.get("title") or d.get("title")):
                 print(f"skipped {url}: the page gives no title (a PDF?); give --title and --author", file=sys.stderr)
                 continue
+            candidate_link = {**d, **described}
             same = next((x for x in links if S.identity(x["url"]) == S.identity(d["url"])), None)
-            new = {**d, **described, "added": S.today(), **pick(old or same or {}, KEPT)}
+            if not allow_unlisted and not old and not same:
+                verdict = check_media_link(
+                    candidate_link["url"],
+                    link=candidate_link,
+                    channel_id=meta.get("channel_id", ""),
+                    channel_handle=meta.get("channel_handle", ""),
+                    response_type=described.get("type") or infer_response_type(candidate_link),
+                    strict_youtube_identity=True,
+                )
+                if not verdict.allowed:
+                    print(f"skipped {url}: {verdict.reason}", file=sys.stderr)
+                    continue
+            new = {**candidate_link, "added": S.today(), **pick(old or same or {}, KEPT)}
             links = [x for x in links if x is not same and x is not old] + [with_stance(new, stance)]
             print(f"+ {d.get('author') or d.get('site')}: {(d.get('text') or d.get('title') or d['url'])[:90]}")
     e["discussion"] = sorted(links, key=lambda d: d.get("date", ""))
     if not dry_run:
         save(ref, e)
+    return 0
+
+
+def _resolve_youtube_oembed(url: str) -> tuple[str, tuple[str, str, str]]:
+    """Returns `(url, (channel_id, channel_handle, channel_name))` from YouTube's public oEmbed API."""
+    try:
+        q = urllib.parse.urlencode({"url": url, "format": "json"})
+        data = S.get_json(f"https://www.youtube.com/oembed?{q}", cache=False)
+        cid, handle = extract_youtube_channel("", data if isinstance(data, dict) else None)
+        return url, (cid, handle, S.clean((data or {}).get("author_name")))
+    except (S.NotFound, S.SourceError, ValueError):
+        return url, ("", "", "")
+
+
+def audit_media_whitelist(records: list[str] | None = None, *, resolve_youtube: bool = True) -> int:
+    """Checks stored discussion links against `indexer/media_whitelist.json` and reports unlisted media/talk sources."""
+    selected = [(p, e) for p, e in load(DISCUSSED) if not records or rid(e) in records]
+    yt_meta: dict[str, tuple[str, str, str]] = {}
+    if resolve_youtube:
+        yt_urls = sorted({
+            d["url"]
+            for _, e in selected
+            for d in (e.get("discussion") or [])
+            if d.get("url") and (urllib.parse.urlsplit(d["url"]).hostname or "").lower() in YOUTUBE_HOSTS
+        })
+        if yt_urls:
+            with ThreadPoolExecutor(8) as pool:
+                yt_meta = dict(pool.map(_resolve_youtube_oembed, yt_urls))
+
+    gated = unlisted = 0
+    for _, e in selected:
+        rec_id = rid(e)
+        for d in e.get("discussion") or []:
+            url = d.get("url") or ""
+            if not url:
+                continue
+            cid, handle, cname = yt_meta.get(url, ("", "", ""))
+            check_d = {**d, "author": cname or d.get("author", "")} if cname else d
+            verdict = check_media_link(
+                url,
+                link=check_d,
+                channel_id=cid,
+                channel_handle=handle,
+                response_type=infer_response_type(d),
+                strict_youtube_identity=bool(cid or handle),
+            )
+            if not verdict.gated:
+                continue
+            gated += 1
+            if not verdict.allowed:
+                unlisted += 1
+                who = cname or d.get("author") or d.get("site") or "?"
+                print(f"unlisted  {rec_id}  {who}  {url}  ({verdict.reason})")
+    print(f"audited {gated} gated media/talk links across {len(selected)} records: {unlisted} unlisted")
     return 0
 
 

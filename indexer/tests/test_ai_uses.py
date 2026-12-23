@@ -60,6 +60,16 @@ class AiUsesClassifierTests(unittest.TestCase):
             classify_ai_uses("The project was carried out with Claude (Anthropic) through the Claude Code environment."),
             [],
         )
+        self.assertEqual(
+            classify_ai_uses(
+                "Mathematical and cryptographic proof note drafted and formalized in Lean 4 by Claude in anthropics/crypto-notes."
+            ),
+            ["reasoning", "writing", "formalization"],
+        )
+        self.assertEqual(
+            classify_ai_uses("Mathematical and cryptographic proof note drafted by Claude in anthropics/crypto-notes."),
+            ["reasoning", "writing"],
+        )
 
     def test_flags_negated_and_unmatched_quotes_for_llm_review(self) -> None:
         self.assertTrue(needs_llm_review("Used only for editing, not for proofs.", ["writing"]))

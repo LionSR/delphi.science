@@ -5,13 +5,14 @@ import { DOCUMENT } from '#lib/api/cache.ts';
 import { FORUM } from '#lib/posts/visibility.ts';
 import { recordPath } from '#lib/view.ts';
 import { AI_CITATIONS_SOURCES, authorPath, CITED_PERSON_FROM } from './authors.ts';
+import { AI_USE_IDS } from './ai-uses.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 import { divisionCounts, sourceCounts } from './query.ts';
 
 const RETIRED_PREFIXES = new Set(
 	Object.entries(prefixes.prefixes as Record<string, { retired?: string }>).filter(([, info]) => Boolean(info.retired)).map(([k]) => k),
 );
-const CURATED_IS_FILTERS = ['ai-generated', 'ai-acknowledged', 'ai-declared', 'no-ai-declared', 'no-ai-disclosure', 'multi-model', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'prove2me', 'problem', 'mission', 'reproduced', 'discrepancy', 'disproved'];
+const CURATED_IS_FILTERS = ['ai-generated', 'ai-acknowledged', 'ai-declared', 'no-ai-declared', 'no-ai-disclosure', 'multi-model', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'prove2me', 'problem', 'partial', 'mission', 'reproduced', 'discrepancy', 'disproved'];
 
 export const MAX_URLS = 50_000;
 export const PAGES = [
@@ -112,6 +113,9 @@ export async function sitemapCollections(db: Db, site: string): Promise<Url[]> {
 	}
 	for (const flag of CURATED_IS_FILTERS) {
 		urls.push({ loc: `${site}/?q=${encodeURIComponent(`is:${flag}`)}` });
+	}
+	for (const use of AI_USE_IDS) {
+		urls.push({ loc: `${site}/?q=${encodeURIComponent(`use:${use}`)}` });
 	}
 	return urls;
 }

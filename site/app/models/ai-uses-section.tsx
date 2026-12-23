@@ -1,4 +1,5 @@
 // "How AI is used" section on /models: H1 2026 vs Oct 2026 onward comparison bars + provider breakdown by task.
+import { Define } from '#app/define.tsx';
 import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import { n as fmt, percent } from '../activity/format.ts';
 import { AiUsesTrendChart } from './ai-uses-trend.tsx';
@@ -34,7 +35,7 @@ export function AiUsesSection({
 		<section className="record-section" id="uses" aria-labelledby="ai-uses-heading">
 			<div className="author-section-heading">
 				<div>
-					<h2 id="ai-uses-heading">How AI is used</h2>
+					<h2 id="ai-uses-heading">How AI is used <Define term="ai-uses" /></h2>
 					<p className="count">
 						{comparePeriods && reasoning && writing ? (
 							<>

@@ -136,6 +136,26 @@ test('homepage metadata deduplicates feed=global and non-default sorts while ind
 	assert.match(String(catView.title), /Quantum Physics/);
 	assert.deepEqual(catView.robots, { index: true, follow: true });
 
+	const useView = homeMetadata({ q: 'use:reasoning' });
+	assert.match(String(useView.title), /calculation, derivation & proof/i);
+	assert.equal(useView.alternates?.canonical, '/?q=use%3Areasoning');
+	assert.deepEqual(useView.robots, { index: true, follow: true });
+
+	const collView = homeMetadata({ q: 'collection:millennium' });
+	assert.match(String(collView.title), /Millennium Prize Problems/);
+	assert.deepEqual(collView.robots, { index: true, follow: true });
+
+	const partialView = homeMetadata({ q: 'is:partial' });
+	assert.match(String(partialView.title), /Partially solved research problems/);
+	assert.deepEqual(partialView.robots, { index: true, follow: true });
+
+	const checkerView = homeMetadata({ q: 'is:checker' });
+	assert.match(String(checkerView.title), /automated checkers/i);
+	assert.deepEqual(checkerView.robots, { index: true, follow: true });
+
+	assert.deepEqual(homeMetadata({ q: 'use:unknown' }).robots, { index: false, follow: true });
+	assert.deepEqual(homeMetadata({ q: 'collection:unknown' }).robots, { index: false, follow: true });
+
 	// Arbitrary free-text search queries stay noindex, follow.
 	assert.deepEqual(homeMetadata({ q: 'spin glass random' }).robots, { index: false, follow: true });
 	assert.deepEqual(homeMetadata({ q: 'source:openai-math', sort: 'newest' }).robots, { index: false, follow: true });

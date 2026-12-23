@@ -5,10 +5,12 @@ import { DESCRIPTION, SITE_TITLE } from '#lib/agent-discovery.ts';
 import type { Item } from '#lib/api/schema.ts';
 import { SECTIONS } from '#lib/posts/sections.ts';
 import { idPath, NAME, plainText, recordPath, SITE, source } from '#lib/view.ts';
+import { aiUseInfo, resolveAiUseQuery } from './ai-uses.ts';
 import {
 	cleanSnippet, extractArxivId, isScholarlyRecord, recordDescription, type ForumTopicDetail,
 } from './json-ld.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
+import { COLLECTION_NAMES, collectionName } from './problem-collections.ts';
 import { parseTimeSpan } from './query.ts';
 import taxonomy from './taxonomy.json' with { type: 'json' };
 
@@ -135,6 +137,22 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		title: 'Open and solved research problems',
 		description: `Open and solved mathematics, quantum physics, and theoretical physics problems across problem catalogs on ${NAME}.`,
 	},
+	partial: {
+		title: 'Partially solved research problems',
+		description: `Open research problems with partial progress or special cases settled across indexed catalogs on ${NAME}.`,
+	},
+	'claimed-solved': {
+		title: 'Problems with claimed solutions pending review',
+		description: `Research problems with announced or claimed resolutions pending independent verification on ${NAME}.`,
+	},
+	checker: {
+		title: 'Research problems with automated checkers',
+		description: `Open research problems paired with computable checkers or verification scripts on ${NAME}.`,
+	},
+	prize: {
+		title: 'Prize research problems',
+		description: `Open research problems with listed prizes or bounties across indexed catalogs on ${NAME}.`,
+	},
 	mission: {
 		title: 'Research missions',
 		description: `Repositories and papers with open reproduction, certification, or formalization tasks on ${NAME}.`,
@@ -191,6 +209,30 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 		const key = isMatch[1].toLowerCase();
 		const info = INDEXABLE_IS_FILTERS[key];
 		if (info) return { ...info, canonicalQ: `is:${key}` };
+	}
+	const useMatch = q.match(/^use:([a-z0-9_-]+)$/i);
+	if (useMatch) {
+		const id = resolveAiUseQuery(useMatch[1]);
+		if (id) {
+			const info = aiUseInfo(id)!;
+			return {
+				title: `Works using AI for ${info.label.toLowerCase()}`,
+				description: `Research papers, formal proofs, and code whose AI declarations report ${info.label.toLowerCase()} on ${NAME}.`,
+				canonicalQ: `use:${id}`,
+			};
+		}
+	}
+	const colMatch = q.match(/^(?:is:problem\s+)?collection:([a-z0-9_-]+)$/i);
+	if (colMatch) {
+		const slug = colMatch[1].toLowerCase();
+		if (slug in COLLECTION_NAMES) {
+			const label = collectionName(slug);
+			return {
+				title: `${label} · Research problems`,
+				description: `Open, partially solved, and solved problems from ${label} indexed on ${NAME}.`,
+				canonicalQ: `collection:${slug}`,
+			};
+		}
 	}
 	return null;
 }

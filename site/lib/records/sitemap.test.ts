@@ -102,6 +102,9 @@ describe('sitemap', () => {
 			const collections = await sitemapCollections(db, 'https://delphi.science');
 			assert.ok(collections.some((u) => u.loc === 'https://delphi.science/?q=source%3Aopenai-math'));
 			assert.ok(collections.some((u) => u.loc === 'https://delphi.science/?q=is%3Aproblem'));
+			assert.ok(collections.some((u) => u.loc === 'https://delphi.science/?q=is%3Apartial'));
+			assert.ok(collections.some((u) => u.loc === 'https://delphi.science/?q=use%3Areasoning'));
+			assert.ok(collections.some((u) => u.loc === 'https://delphi.science/?q=use%3Aformalization'));
 
 			const indexEntries = await sitemapIndexEntries(db, 'https://delphi.science');
 			assert.deepEqual(indexEntries.map((e) => e.loc), [

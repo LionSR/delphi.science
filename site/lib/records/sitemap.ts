@@ -21,6 +21,7 @@ export const PAGES = [
 	'',
 	'/ai-papers',
 	'/activity',
+	'/stats/leaderboard',
 	'/blog',
 	...POSTS.map(postPath),
 	'/models',

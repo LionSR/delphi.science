@@ -150,7 +150,7 @@ Public submissions, forum posts, record reviews, and public vote notes pass thro
 | `.github/workflows/daily.yml` | Daily harvest, label, build and Postgres load, with refresh and link recheck beside it, then citation/formalization sync and rollups (05:30 UTC). The jobs after the load run even when it fails, and a step that fails turns its job red without stopping the steps after it. Run one slice with `gh workflow run daily.yml -f task=<slice>` |
 | `.github/workflows/metadata-tasks.yml` | Hourly bounded worker for durable arXiv metadata tasks, with lease recovery and exponential retry backoff |
 | `.github/workflows/ai-disclosures.yml` | Daily (08:15 UTC) and manual key-free AI disclosure crawl: non-arXiv registries, bisected INSPIRE-HEP, arXiv comments (`cat:math.*` and TCS `cs.*`), PDF fallback, and math/CS cohorts |
-| `.github/workflows/responses.yml` | Daily `indexer/candidates.py` run (04:17 UTC, 4-day window) committing deduplicated reports to `reports/responses/` |
+| `.github/workflows/responses.yml` | Daily `indexer/candidates.py` run (04:17 UTC, 4-day window) writing a deduplicated report to the run's summary. Earlier reports are kept in the Actions cache for deduplication, and nothing is committed |
 | `.github/workflows/test.yml` | CI test suite: builds sample index on PGlite, runs Python and site tests, and runs `tsc --noEmit` |
 | `.github/workflows/release-cli.yml` | Publishes `cli/` to npm as `delphi-science` on `cli-v*` tags via OIDC trusted publishing ([cli/PUBLISHING.md](../cli/PUBLISHING.md)) |
 | `.github/workflows/usage-retention.yml` | Optional cleanup of usage counters older than 90 UTC dates ([usage-analytics.md](usage-analytics.md)) |

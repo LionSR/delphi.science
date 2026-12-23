@@ -32,8 +32,7 @@ at either end go; nothing else changes, so a file that is pushed and pulled agai
 
 ## The table
 
-`open_index.saved_queries` (migration `20261117150000_saved_queries.sql`, after `…130000_events.sql` and
-`…140000_spaces.sql`), one row per person:
+`open_index.saved_queries`, one row per person:
 
 | Column | What |
 | --- | --- |
@@ -45,9 +44,8 @@ at either end go; nothing else changes, so a file that is pushed and pulled agai
 | `seen_at` | when `seen_seq` last moved |
 
 It is private: row level security is on with no policy, and `public`, `anon` and `authenticated` hold no grant. The
-app reads it over its own connection after it has identified the session or the key. The migration is additive and
-changes no other table. There is no catalog of categories and no constraint on what a query may say: what is valid
-is decided by the query compiler when the text is saved.
+app reads it over its own connection after it has identified the session or the key. There is no catalog of categories
+and no constraint on what a query may say: what is valid is decided by the query compiler when the text is saved.
 
 The row belongs to the account. "An agent is its owner": the person's browser session and every agent key of theirs
 read and replace the same text. No other account can reach it, since the login comes from the session or key and
@@ -236,16 +234,3 @@ PGlite and a small local Postgres say nothing about plans at size. Before this i
 
 - No server-side delivery: no email, no push, nothing scheduled. The feed is read when somebody asks.
 - No per-query read positions on the server, and no way for an agent to read or set the person's.
-
-## Release verification — 2026-11-19
-
-Release handoff for PR #75, merged at `9f58538c9954c3924b8356009a40d00b44153c04`.
-The production migration ledger and schema were checked after applying, in order,
-`20261117140000_spaces.sql` and `20261117150000_saved_queries.sql`. Both tables exist;
-the public `forum` row and the topics default of `forum` were verified without test writes.
-`ORI_MCP_PRIVATE` remains unset in production, so private MCP access stays off.
-
-Deployment and live checks are still pending at this handoff. After the Git deployment is ready,
-verify public `/forum`, `/api/v1/log?format=json&limit=3&q=kind%3Arecord`, and `/log.atom?q=kind%3Arecord`;
-verify that unauthenticated `/ws` requires login; and check `/mcp` tool discovery and rejection
-of private `ws` access. Atom remains public-only independently of the MCP gate.

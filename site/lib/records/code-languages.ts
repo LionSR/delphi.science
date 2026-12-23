@@ -27,9 +27,6 @@ export type CodeToolMeta = {
 export const CODE_LANGUAGES: readonly CodeLanguageMeta[] = catalog.languages as readonly CodeLanguageMeta[];
 export const CODE_TOOLS: readonly CodeToolMeta[] = catalog.tools as readonly CodeToolMeta[];
 
-export const CODE_LANGUAGE_IDS: readonly string[] = CODE_LANGUAGES.map((l) => l.id);
-export const CODE_TOOL_IDS: readonly string[] = CODE_TOOLS.map((t) => t.id);
-
 const LANG_BY_ID = new Map<string, CodeLanguageMeta>(CODE_LANGUAGES.map((l) => [l.id, l]));
 const TOOL_BY_ID = new Map<string, CodeToolMeta>(CODE_TOOLS.map((t) => [t.id, t]));
 

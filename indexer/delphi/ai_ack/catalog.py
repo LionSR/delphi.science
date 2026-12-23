@@ -17,7 +17,6 @@ TAXONOMY: dict[str, Any] = (
     else {"providers": [], "families": [], "models": []}
 )
 PROVIDERS: list[dict[str, Any]] = TAXONOMY["providers"]
-FAMILIES: list[dict[str, Any]] = TAXONOMY.get("families") or []
 MODELS: list[dict[str, Any]] = TAXONOMY.get("models") or []
 
 PROVIDER_ORDER: dict[str, int] = {p["id"]: idx for idx, p in enumerate(PROVIDERS)}

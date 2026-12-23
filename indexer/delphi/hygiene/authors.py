@@ -16,7 +16,7 @@ from delphi.works.matching import record_gh_slug_and_owner
 
 AI_CITATIONS_SOURCES = [
     "openai-math", "hexagon", "palomar", "app", "cogentic",
-    "yang-mills-group", "anthropic-science", "lean", "github",
+    "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "lean", "github",
 ]
 
 _ORPHAN_AUTHORS_WHERE = """

@@ -428,13 +428,16 @@ for (const cfg of Object.values(zoo.MODEL_CONFIGS)) {
 
 // 2. Curated research-specific models, generic family targets, and coding/agent harnesses
 const EXTRAS = [
-	// OpenAI harnesses & generic targets
+	// OpenAI harnesses, frontier research models & generic targets
+	{ id: 'gpt-ada', provider: 'openai', family: 'gpt-ada', version: 'ada', label: 'GPT-Ada', shortLabel: 'GPT-Ada', kind: 'model', released: '2026-12-21', aliases: ['gpt-ada', 'gpt ada', 'openai gpt-ada'] },
 	{ id: 'chatgpt', provider: 'openai', family: 'chatgpt', version: '', label: 'ChatGPT', shortLabel: 'ChatGPT', kind: 'harness', homepage: 'https://chatgpt.com/', aliases: ['chatgpt', 'chatgpt pro', 'chatgpt plus'] },
 	{ id: 'codex', provider: 'openai', family: 'codex', version: '', label: 'Codex', shortLabel: 'Codex', kind: 'harness', homepage: 'https://openai.com/codex/', aliases: ['codex', 'openai codex', 'codex cli'] },
 	{ id: 'gpt-4', provider: 'openai', family: 'gpt-4', version: '4', label: 'GPT-4', shortLabel: 'GPT-4', kind: 'model', aliases: ['gpt-4', 'gpt 4'] },
 	{ id: 'openai-internal', provider: 'openai', family: 'openai', version: '', label: 'OpenAI (unnamed)', shortLabel: 'OpenAI', kind: 'model', aliases: ['openai', 'openai math', 'openai model', 'openai lyra', 'lyra'] },
 
-	// Anthropic harnesses & generic tier targets
+	// Anthropic models, harnesses & generic tier targets
+	{ id: 'claude-opus-5.6', provider: 'anthropic', family: 'claude-opus', version: '5.6', label: 'Claude Opus 5.6', shortLabel: 'Opus 5.6', kind: 'model', released: '2026-12-21', aliases: ['claude opus 5.6', 'claude-opus-5.6', 'claude-opus-5-6', 'opus 5.6', 'opus-5.6'] },
+	{ id: 'claude-sonnet-5.6', provider: 'anthropic', family: 'claude-sonnet', version: '5.6', label: 'Claude Sonnet 5.6', shortLabel: 'Sonnet 5.6', kind: 'model', released: '2026-12-21', aliases: ['claude sonnet 5.6', 'claude-sonnet-5.6', 'claude-sonnet-5-6', 'sonnet 5.6', 'sonnet-5.6'] },
 	{ id: 'claude-code', provider: 'anthropic', family: 'claude-code', version: '', label: 'Claude Code', shortLabel: 'Claude Code', kind: 'harness', homepage: 'https://claude.com/product/claude-code', aliases: ['claude code', 'claude-code'] },
 	{ id: 'claude-science', provider: 'anthropic', family: 'claude-science', version: '', label: 'Claude Science', shortLabel: 'Claude Science', kind: 'harness', homepage: 'https://www.anthropic.com/news/claude-science-ai-workbench', aliases: ['claude science', 'claude-science'] },
 	{ id: 'claude-opus', provider: 'anthropic', family: 'claude-opus', version: '', label: 'Claude Opus', shortLabel: 'Opus', kind: 'model', aliases: ['claude opus', 'claude-opus'] },

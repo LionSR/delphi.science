@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 import delphi.core.taxonomy as TX
-from delphi.sources import Source, clean, markdown_text, normalize_paragraphs, normalize_summary, normalize_title, trim
+from delphi.sources import AnthropicCryptoNotes, Source, clean, detect, markdown_text, normalize_paragraphs, normalize_summary, normalize_title, trim
 from delphi.sources.problems_physics import PhysicsOpenProblems
 
 
@@ -112,6 +112,45 @@ class SourcesTextTests(unittest.TestCase):
             normalize_summary("The identity is\n\n```math\nx^2 + y^2 = z^2\n```"),
             "The identity is $$x^2 + y^2 = z^2$$",
         )
+
+    def test_anthropic_crypto_notes_detect_and_parse(self) -> None:
+        src, key = detect("https://github.com/anthropics/crypto-notes/tree/main/notes/000018-pke-from-three-xors")
+        self.assertEqual(src.name, "anthropic-crypto-notes")
+        self.assertEqual(key, "000018-pke-from-three-xors")
+
+        adapter = AnthropicCryptoNotes()
+        adapter.__dict__["_subjects"] = {
+            "000210-gowers-u4-polynomial-inverse": "math.NT",
+            "000220-quantum-entropy-new-inequality": "quant-ph",
+        }
+        rec = adapter._parse_readme(
+            "000018-pke-from-three-xors",
+            "# 000018: Public-key encryption from three XORs and an AND gate\n\n"
+            "By Claude.\n\n"
+            "In a secret string *s* of *n* bits, five positions are picked. "
+            "See [the paper](pke-from-three-xors.pdf) and [lean/](lean).\n\n"
+            "## Details\nMore text.",
+        )
+        self.assertEqual(rec["title"], "Public-key encryption from three XORs and an AND gate")
+        self.assertEqual(rec["authors"], ["Anthropic"])
+        self.assertEqual(rec["ai_models"], ["Claude"])
+        self.assertEqual(rec["domain"], "cs.CR")
+        self.assertEqual(rec["origin"], "ai-generated")
+        self.assertTrue(rec["formalized"])
+        self.assertEqual(
+            rec["pdf"],
+            "https://github.com/anthropics/crypto-notes/blob/main/notes/000018-pke-from-three-xors/pke-from-three-xors.pdf",
+        )
+        self.assertTrue(rec["summary"].startswith("In a secret string s of n bits"))
+
+        qrec = adapter._parse_readme(
+            "000220-quantum-entropy-new-inequality",
+            "# 000220: An inequality for quantum entropy beyond strong subadditivity\n\n"
+            "By Claude.\n\n"
+            "We prove an inequality on 28 finite-dimensional systems. See [the paper](quantum-entropy-new-inequality.pdf).\n",
+        )
+        self.assertEqual(qrec["domain"], "quant-ph")
+        self.assertNotIn("formalized", qrec)
 
 
 if __name__ == "__main__":

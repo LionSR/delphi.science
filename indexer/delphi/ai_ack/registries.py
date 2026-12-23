@@ -708,7 +708,10 @@ def _extract_anthropic_science(
     text_probe = f"{rec.get('title') or ''}. {rec.get('summary') or ''} "
     if page_html:
         body = re.sub(r"<(script|style|nav|header|footer|noscript)\b[^>]*>.*?</\1>", " ", page_html, flags=re.S | re.I)
-        text_probe += S.clean(body)[:12000]
+        focused = re.search(r"<article\b[^>]*>(.*?)</article>", body, flags=re.S | re.I) or re.search(
+            r"<main\b[^>]*>(.*?)</main>", body, flags=re.S | re.I
+        )
+        text_probe += S.clean(focused.group(1) if focused else body)[:60000]
     _, all_mids, _ = match_free_text_models(text_probe)
     anthropic_mids = [mid for mid in all_mids if MODEL_BY_ID[mid]["provider"] == "anthropic"] or ["claude"]
     provs, mids, labels = ids_to_providers_and_labels(anthropic_mids)
@@ -723,6 +726,20 @@ def _extract_anthropic_science(
         url=url,
         extracted_at=today,
         max_models=8,
+    )
+
+
+def _extract_anthropic_crypto_notes(rec: dict[str, Any], *, today: str) -> dict[str, Any]:
+    return _make_payload(
+        disclosure="declared",
+        providers=["anthropic"],
+        model_ids=["claude"],
+        models=["Claude"],
+        source="venue",
+        section="Anthropic Crypto Notes",
+        quote="Authored by Claude in anthropics/crypto-notes.",
+        url=str(rec.get("url") or "https://github.com/anthropics/crypto-notes"),
+        extracted_at=today,
     )
 
 
@@ -1052,6 +1069,8 @@ def extract_for_non_arxiv_record(
         return _extract_yang_mills(rec, key, today=today)
     if src == "anthropic-science":
         return _extract_anthropic_science(rec, key, allow_network=allow_network, today=today)
+    if src == "anthropic-crypto-notes":
+        return _extract_anthropic_crypto_notes(rec, today=today)
     if src == "cogentic":
         return _extract_cogentic(rec, today=today)
     if src == "palomar":

@@ -59,9 +59,9 @@ AI_CTX_REQUIRED_ALIASES = frozenset({
     "astra 6", "astra 6.2", "astra 6.3", "astra-6", "astra-6.2", "astra-6.3",
     "sol 5.6", "sol 6", "sol 6.1", "sol 6.2", "sol-5.6", "sol-6", "sol-6.1", "sol-6.2",
     "terra 5.6", "terra 6.1", "luna 5.6", "luna 6",
-    "opus 4", "opus 4.5", "opus 4.6", "opus 4.7", "opus 4.8", "opus 5", "opus 5.5",
+    "opus 4", "opus 4.5", "opus 4.6", "opus 4.7", "opus 4.8", "opus 5", "opus 5.5", "opus 5.6",
     "fable 5", "fable 5.1", "fable 5.2", "mythos 5", "mythos 5.1", "mythos 5.2",
-    "sonnet 3.5", "sonnet 3.7", "sonnet 4", "sonnet 4.5", "sonnet 4.6", "sonnet 5", "sonnet 5.5",
+    "sonnet 3.5", "sonnet 3.7", "sonnet 4", "sonnet 4.5", "sonnet 4.6", "sonnet 5", "sonnet 5.5", "sonnet 5.6",
     "haiku 3.5", "haiku 4.5", "haiku 5.5",
     "muse spark", "muse ember", "muse wonder",
 })
@@ -82,7 +82,7 @@ FAST_MODEL_PREFILTER_RE = re.compile(
 AI_CONTEXT_RE = re.compile(
     r"\b(?:ai|a\.i\.|artificial\s+intelligence|llms?|large[- ]language[- ]models?|language\s+models?|"
     r"generative[- ]ai|ai[- ]assisted|ai[- ]generated|ai[- ]based\s+tools?|chatbot|coding\s+agent|ai\s+assistant|writing\s+assistant|"
-    r"openai|anthropic|deepmind|chatgpt|gpt[- ]?[456]|codex|claude\s*[\(\s]+(?:opus|sonnet|haiku|fable|mythos|code|anthropic|\d)|"
+    r"openai|anthropic|deepmind|chatgpt|gpt[- ]?(?:[456]|ada)|codex|claude\s*[\(\s]+(?:opus|sonnet|haiku|fable|mythos|code|anthropic|\d)|"
     r"gemini\s+[234]|deepseek|grok|kimi|qwen|glm|minimax|lean\s*4?|formaliz\w*|proofread\w*|draft\w*|manuscript|typeset\w*|"
     r"code\s+generation|codebase|code\s+debugging|language\s+(?:editing|polishing|refinement|revision)|copy-?editing|"
     r"shorten(?:ing)?\s+the\s+proof|assist(?:ed|ing|ance)?\s+(?:in|with)\s+(?:the\s+)?(?:proof|writing|editing|coding|drafting|formatting)|"

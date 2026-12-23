@@ -17,6 +17,7 @@ import {
 	resolveModelQuery,
 	resolveProviderAlias,
 	topModelCounts,
+	useCounts,
 } from './ai-models.ts';
 import { load, type Item } from './load.ts';
 import { compile, search } from './query.ts';
@@ -523,5 +524,63 @@ describe('AI model search across all registries and indexed /models analytics in
 		assert.equal(palomarOnly.availableDivisions.find((d) => d.division === 'math')?.n, 1);
 		assert.deepEqual(palomarOnly.topModels[0].sources, { palomar: 1 });
 		assert.equal(palomarOnly.topModels[0].id, 'claude-opus-5.5');
+	});
+
+	test('indexes ai_acknowledgement.uses into record_ai_usage for use: search, useCounts, and period analytics', async () => {
+		await load(pg, [
+			{
+				id: 'arxiv/2604.10001',
+				source: 'arxiv',
+				title: 'H1 Writing Paper',
+				url: 'https://arxiv.org/abs/2604.10001',
+				published: '2026-04-12',
+				division: 'physics',
+				subject: 'hep-th',
+				ai_providers: ['openai'],
+				ai_models: ['GPT-6.3 Astra'],
+				ai_acknowledgement: {
+					source: 'arxiv_tex',
+					quote: 'ChatGPT was used for editing and plotting figures.',
+					uses: ['writing', 'code'],
+					uses_by: 'rules',
+				},
+			},
+			{
+				id: 'arxiv/2611.10002',
+				source: 'arxiv',
+				title: 'Q4 Proof Paper',
+				url: 'https://arxiv.org/abs/2611.10002',
+				published: '2026-11-18',
+				division: 'physics',
+				subject: 'quant-ph',
+				ai_providers: ['anthropic'],
+				ai_models: ['Claude Opus 5.5'],
+				ai_acknowledgement: {
+					source: 'arxiv_tex',
+					quote: 'Claude assisted with derivations, proofs, and Lean 4 formalization.',
+					uses: ['reasoning', 'formalization'],
+					uses_by: 'helium',
+				},
+			},
+		]);
+
+		const reasoningRes = await search(pg, 'use:reasoning');
+		assert.deepEqual(reasoningRes.results.map((r) => r.id), ['arxiv/2611.10002']);
+		const aliasRes = await search(pg, 'use:proof');
+		assert.deepEqual(aliasRes.results.map((r) => r.id), ['arxiv/2611.10002']);
+		const codeRes = await search(pg, 'use:figures');
+		assert.deepEqual(codeRes.results.map((r) => r.id), ['arxiv/2604.10001']);
+		await assert.rejects(() => search(pg, 'use:nonexistent'), /unknown AI use/);
+
+		const counts = await useCounts(pg);
+		assert.deepEqual(counts.map((c) => c.use).sort(), ['code', 'formalization', 'reasoning', 'writing']);
+
+		const stats = await modelAnalytics(pg, { source: 'arxiv', division: 'physics' });
+		assert.equal(stats.usePeriods.h1Total, 1);
+		assert.equal(stats.usePeriods.q4Total, 2);
+		const rUse = stats.uses.find((u) => u.id === 'reasoning');
+		assert.ok(rUse && rUse.total === 1 && rUse.h1 === 0 && rUse.q4 === 1 && rUse.byProvider.anthropic === 1);
+		const wUse = stats.uses.find((u) => u.id === 'writing');
+		assert.ok(wUse && wUse.total === 1 && wUse.h1 === 1 && wUse.q4 === 0 && wUse.byProvider.openai === 1);
 	});
 });

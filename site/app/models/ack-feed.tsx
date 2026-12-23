@@ -1,6 +1,7 @@
 // Shared verbatim AI acknowledgement / "no AI" declaration feed rendered on /models.
 import { ModelLogoBadges } from '#app/ai-model-logos.tsx';
 import type { AiAcknowledgement } from '#lib/records/ai-models-catalog.ts';
+import { aiUseInfo } from '#lib/records/ai-uses.ts';
 import { date, recordPath, source, tex } from '#lib/view.ts';
 
 export type AckFeedItem = {
@@ -62,6 +63,14 @@ export function AcknowledgementFeed({
 								</a>
 								{item.published ? <time dateTime={item.published}>{date(item.published)}</time> : null}
 								{item.subject ? <code>{item.subject}</code> : null}
+								{(item.ack.uses ?? []).map((u) => {
+									const info = aiUseInfo(u);
+									return (
+										<a key={u} className="tag" href={`/?q=${encodeURIComponent(`use:${u}`)}&sort=newest`} title={info?.description}>
+											{info?.shortLabel ?? u}
+										</a>
+									);
+								})}
 							</p>
 							{item.ack.quote && (
 								<blockquote className="ai-ack-quote">

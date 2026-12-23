@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { type IconName, iconPath } from '#app/glyph.tsx';
 import { MARK, SCENE, TEMPLE } from '#lib/mark.ts';
-import { PLACE_SIZE, PLACES, type PlacePath } from '#lib/scenes.ts';
+import { INKS, PLACE_SIZE, PLACES, type PlacePath } from '#lib/scenes.ts';
 import { NAME } from '#lib/view.ts';
 
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -53,7 +53,7 @@ const Scene = ({ width }: { width: number }) => (
 
 /** The scene of a page. */
 const PlacePicture = ({ page, width }: { page: PlacePath; width: number }) => (
-	<img src={`data:image/svg+xml;base64,${Buffer.from(PLACES[page].svg()).toString('base64')}`} width={width} height={(width * PLACE_SIZE.height) / PLACE_SIZE.width} alt="" />
+	<img src={`data:image/svg+xml;base64,${Buffer.from(PLACES[page].svg(INKS.navy)).toString('base64')}`} width={width} height={(width * PLACE_SIZE.height) / PLACE_SIZE.width} alt="" />
 );
 
 /** Navy ground with the site's name at the top left and `kicker` at the top right. */
@@ -82,7 +82,7 @@ export function OgPage({ title, line, icon, place, kicker }: { title: string; li
 					<div style={{ fontFamily: SERIF, fontSize: size, fontWeight: 600, lineHeight: 1.1, textWrap: 'balance' }}>{title}</div>
 					<div style={{ fontSize: 31, lineHeight: 1.4, color: OG_COLORS.onGroundMuted }}>{line}</div>
 				</div>
-				{place ? <PlacePicture page={place} width={590} /> : icon ? <Temple icon={icon} size={400} /> : <Scene width={460} />}
+				{place ? <PlacePicture page={place} width={540} /> : icon ? <Temple icon={icon} size={400} /> : <Scene width={460} />}
 			</div>
 		</Ground>
 	);

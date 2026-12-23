@@ -1,6 +1,6 @@
 // The mark in the header, the home-page picture and the pictures of the places, drawn in lib/mark.ts and lib/scenes.ts.
 import { MARK, SCENE, SCENE_LABEL } from '#lib/mark.ts';
-import { PLACE_SIZE, PLACES, type PlacePath } from '#lib/scenes.ts';
+import { INKS, PLACES, type PlacePath } from '#lib/scenes.ts';
 
 export function Logo() {
 	return <svg className="logo" aria-hidden="true" viewBox="0 0 32 32" fill="currentColor"><path d={MARK} /></svg>;
@@ -17,6 +17,6 @@ export function Hero() {
 
 /** The place of Delphi that a page has, at the right of its title. Phones leave it out. */
 export function Place({ page }: { page: PlacePath }) {
-	const { file, label } = PLACES[page];
-	return <img className="place" src={`/places/${file}.svg`} alt={label} {...PLACE_SIZE} />;
+	const { label, svg } = PLACES[page];
+	return <div className="place" role="img" aria-label={label} dangerouslySetInnerHTML={{ __html: svg(INKS.page) }} />;
 }

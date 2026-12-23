@@ -31,8 +31,7 @@ test('every scene is a whole drawing without words', () => {
 		const ids = new Set([...svg.matchAll(/ id="(\w+)"/g)].map((m) => m[1]));
 		for (const [, id] of svg.matchAll(/url\(#(\w+)\)/g)) assert.ok(ids.has(id), `${file}: ${id}`);
 	}
-	for (const [page, { file }] of Object.entries(PLACES)) {
-		assert.ok(existsSync(`public/places/${file}.svg`), page);
+	for (const page of Object.keys(PLACES)) {
 		assert.ok(readFileSync(`app${page}/page.tsx`, 'utf8').includes(`<Place page="${page}" />`), page);
 	}
 });

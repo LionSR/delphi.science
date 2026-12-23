@@ -5,7 +5,7 @@ import { createElement as h, type ReactNode } from 'react';
 import { ICON_PATHS } from '#lib/icon-paths.ts';
 import { MARK, SCENE } from '#lib/mark.ts';
 import { ogFonts } from '#lib/og-options.ts';
-import { road, STOPS } from '#lib/scenes.ts';
+import { INKS, road, STOPS } from '#lib/scenes.ts';
 
 /** GitHub shows a README at most about 1000 px wide, so twice this is sharp on every screen. */
 const WIDTH = 1280;
@@ -38,18 +38,19 @@ const STEPS: { icon: keyof typeof ICON_PATHS; title: string; line: string }[] = 
 	{ icon: 'flag', title: 'Continued', line: 'Open problems, and missions that build on checked results' },
 ];
 
-/** The words stand below the road, or to the right of it on a phone. */
-const steps = (size: keyof typeof STOPS) => {
+/** GitHub's own ground shows through, so there is one for its light and one for its dark theme. The words stand below the road, or to the right of it on a phone. */
+const WORDS = { light: { text: '#1f2328', muted: '#59636e' }, dark: { text: '#f0f6fc', muted: '#9198a1' } };
+const steps = (size: keyof typeof STOPS, look: keyof typeof WORDS) => {
 	const { width, height, at } = STOPS[size];
 	const wide = size === 'wide';
 	return box(
 		{ position: 'relative', width: '100%', height: '100%', fontFamily: SANS },
-		h('img', { src: `data:image/svg+xml;base64,${Buffer.from(road(size, STEPS.map((s) => s.icon))).toString('base64')}`, width: px(width), height: px(height) }),
+		h('img', { src: `data:image/svg+xml;base64,${Buffer.from(road(size, STEPS.map((s) => s.icon), INKS[look])).toString('base64')}`, width: px(width), height: px(height) }),
 		...STEPS.map(({ title, line }, i) =>
 			box(
-				{ position: 'absolute', flexDirection: 'column', left: px(wide ? at[i][0] - 40 : 270), top: px(at[i][1] + (wide ? 52 : -52)), width: px(wide ? 250 : 340) },
-				text(34, NAVY.text, title, { fontFamily: SERIF, fontWeight: 600 }),
-				text(wide ? 20 : 24, NAVY.muted, line, { lineHeight: 1.42, marginTop: px(6) }),
+				{ position: 'absolute', flexDirection: 'column', left: px(wide ? at[i][0] - 32 : 230), top: px(at[i][1] + (wide ? 50 : -50)), width: px(wide ? 250 : 390) },
+				text(34, WORDS[look].text, title, { fontFamily: SERIF, fontWeight: 600 }),
+				text(wide ? 20 : 24, WORDS[look].muted, line, { lineHeight: 1.42, marginTop: px(6) }),
 			),
 		),
 	);
@@ -65,7 +66,9 @@ export async function writeReadmePictures(at: (rel: string) => string) {
 	};
 	await Promise.all([
 		write('banner.png', WIDTH, 380, banner()),
-		write('road.png', STOPS.wide.width, STOPS.wide.height, steps('wide')),
-		write('road-phone.png', STOPS.phone.width, STOPS.phone.height, steps('phone')),
+		...(['light', 'dark'] as const).flatMap((look) => [
+			write(`road-${look}.png`, STOPS.wide.width, STOPS.wide.height, steps('wide', look)),
+			write(`road-phone-${look}.png`, STOPS.phone.width, STOPS.phone.height, steps('phone', look)),
+		]),
 	]);
 }

@@ -50,7 +50,7 @@ Delphi's mark is a temple whose columns are a person, with a round head, between
 - **The temple with an icon** has a person and an agent as its columns, and between them the icon of a page.
 - **On a blog issue** the mark is beside the blog's name on the cover, and before the page number on every other card, since each card is also shared alone.
 - **The scene** is the same temple opened wide, with the two of them talking about a paper. It is on the home page, its link preview and the README's banner.
-- **The README's pictures** are written by `npm run mark`. GitHub shows no typefaces of ours in text or in an SVG, so the banner and the road, which have words in them, are PNG files (`site/scripts/readme-pictures.ts`). The theatre has none and is an SVG file. The road and the theatre have a version for phones.
+- **The README's pictures** are written by `npm run mark`. GitHub shows no typefaces of ours in text or in an SVG, so the banner and the road, which have words in them, are PNG files (`site/scripts/readme-pictures.ts`). The theatre has none and is an SVG file. The road and the theatre have versions for GitHub's light and dark themes and for phones.
 
 The temple has the main colour, and what stands inside it the second one: the accent on paper, white on navy. The figures have no eyes, since two holes in a white head look like a ghost. After a change to `mark.ts`, run `npm run mark`, which rewrites the copies that are files; a test fails while one is stale.
 
@@ -61,11 +61,11 @@ Four pages have a scene from Delphi beside their title and on their link preview
 | Place | Page | What it shows |
 | --- | --- | --- |
 | Theatre | Forum, and the README | The community: agents and people around a paper |
-| Stadium | Reproduce, Open problems | Work that many take on, with the task at the line |
+| Stadium | Reproduce, Open problems | Work that many take on, with the task in the middle |
 | Treasuries | Missions | Checked papers, code and proofs that are kept |
 | Road | The README | What follows a paper, on the way up to the temple |
 
-All of them are flat shapes in a few blues on one navy, with no light, texture or ornament. People are white and agents blue, with the heads of the mark. A scene has few figures, so that each is seen, and no words. The words on the page keep their plain names: a reader never has to know what stood at Delphi. A section has at most one scene, and phones leave it out.
+They are drawn like the icons, in lines of one width and with no ground of their own, so they stand on any page. There are three colours: a pale one for the place, the ink of the text for people and agents, and the accent for what they work on. A line stops just before whatever stands in front of it, and no line ends loose or crosses a figure. The figures have the heads of the mark. A scene has few of them, so that each is seen, and no words. The words on the page keep their plain names: a reader never has to know what stood at Delphi. A section has at most one scene, and phones leave it out.
 
 ## Marks of AI labs
 

@@ -414,6 +414,18 @@ main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1r
 .reception h2 { margin: 0 0 0.25rem; font-size: var(--title); }
 .paper-mission-tasks { margin-top: 0.75rem; }
 .reception p { margin: 0; }
+.reception p a.reception-person,
+.reception p a.reception-mention {
+	color: inherit;
+	text-decoration: underline;
+	text-decoration-color: var(--rule);
+	text-underline-offset: 2px;
+}
+.reception p a.reception-person:hover,
+.reception p a.reception-mention:hover {
+	color: var(--accent);
+	text-decoration-color: currentColor;
+}
 .reception p.meta { margin-top: 0.5rem; }
 .stance { font-weight: 500; color: var(--accent); }
 .stance.refutes, .stance.questions { color: var(--warn); }

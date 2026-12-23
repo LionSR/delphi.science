@@ -11,7 +11,7 @@ import { identifierUrl, NAME, plainText, reception, recordPath, SITE, source, tr
 import { authorPath, type AuthorKind, type AuthorProfile, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
-import { experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof } from './missions.ts';
+import { experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof, missionPath } from './missions.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 
 type PrefixInfo = { name: string; home?: string; retired?: string };
@@ -228,10 +228,7 @@ export function recordJsonLd(record: Item, id: string, authorLinks: RecordAuthor
 		})),
 		...reproductions.slice(0, 5).map((rep) => {
 			const formal = formalVerificationInfo({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url });
-			const disproved = isFormalDisproof({ metrics: rep.metrics ?? {}, artifact_url: rep.artifact_url });
-			const outcome = formal
-				? (disproved ? 'disproved' : rep.outcome === 'reproduced' ? 'proved' : rep.outcome)
-				: rep.outcome;
+			const outcome = formal ? formalOutcome({ ...rep, metrics: rep.metrics ?? {} }) : rep.outcome;
 			const kindLabel = formal ? `Formal verification (${formal.platformLabel})` : 'Reproduction report';
 			return {
 				'@type': 'Comment',
@@ -408,21 +405,25 @@ export const authorDirectoryJsonLd = (profiles: { key: string; name: string }[])
 	items: profiles.map((p) => ({ name: p.name, path: authorPath(p.key) })),
 });
 
-export const missionsJsonLd = (data: {
-	missions: MissionsPayload['missions'];
-	reproductions: MissionsPayload['reproductions'];
-	counts: { missions: number; open_tasks: number; reproductions: number; discrepancies: number; formal?: number; disproved?: number };
-}): JsonLd => collectionPageJsonLd({
+export const missionsJsonLd = (data: Pick<MissionsPayload, 'missions'>): JsonLd => collectionPageJsonLd({
 	id: `${SITE}/missions#collection`,
-	name: `Missions and reproductions · ${NAME}`,
-	description: `Open reproduction tasks, formal Lean verifications, certification targets, and reported discrepancies on ${NAME}.`,
+	name: `Missions · ${NAME}`,
+	description: `Missions on ${NAME}: papers to reproduce, the libraries built from them, and open problems.`,
 	path: '/missions',
-	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: recordPath(m.id) })),
+	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: missionPath(m.slug) })),
+});
+
+export const reproduceJsonLd = (data: Pick<MissionsPayload, 'missions'> & { counts: { reproductions: number; discrepancies: number } }): JsonLd => collectionPageJsonLd({
+	id: `${SITE}/reproduce#collection`,
+	name: `Reproduce · ${NAME}`,
+	description: `Papers to reproduce with a calculation, a Lean proof or experimental data, and the reports, on ${NAME}.`,
+	path: '/reproduce',
+	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: missionPath(m.slug) })),
 	hasPart: {
 		'@type': 'Dataset',
 		name: `${NAME} Reproduction and Verification Reports`,
 		description: `${data.counts.reproductions} numerical reproduction and formal verification reports including ${data.counts.discrepancies} reported discrepancies.`,
-		url: `${SITE}/missions#reports`,
+		url: `${SITE}/reproduce#reports`,
 		isAccessibleForFree: true,
 		distribution: [
 			{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE}/api/v1/missions` },

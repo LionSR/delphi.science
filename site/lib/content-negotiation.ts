@@ -158,7 +158,7 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		};
 	}
 
-	if (pathname === '/missions') {
+	if (pathname === '/missions' || pathname === '/reproduce') {
 		return {
 			text: '/missions.txt',
 			json: `/api/v1/missions${search}`,
@@ -167,6 +167,14 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 				'</missions.txt>; rel="alternate"; type="text/plain"; title="Missions & reproductions (plain text)"',
 				'</api/v1/missions>; rel="alternate"; type="application/json"; title="Missions JSON API"',
 			],
+		};
+	}
+
+	const mission = pathname.match(/^\/missions\/([a-z0-9-]+)$/);
+	if (mission) {
+		return {
+			text: `/txt/missions/${mission[1]}`,
+			links: [...SITEWIDE_LINKS, `</missions/${mission[1]}.txt>; rel="alternate"; type="text/plain"`],
 		};
 	}
 

@@ -52,6 +52,28 @@ def _resolve_repo_url(link: str, owner_repo: str, branch: str) -> str:
     return f"https://github.com/{owner_repo}/blob/{branch}/{s.lstrip('/')}"
 
 
+def _paper_id(val: str) -> str:
+    """The record id of a paper given as an arXiv number or `doi:...`; anything else as it is."""
+    if aid := _paper_arxiv_id(val):
+        return f"arxiv/{aid}"
+    if val.lower().startswith("doi:"):
+        cand, _, _ = CC.canonical_target(doi=val[4:].strip(), raw_text=val)
+        return cand or val
+    return val
+
+
+def _clean_reading(raw: Any) -> list[dict[str, str]]:
+    """Lecture notes and reviews to read first: a paper, its title and what it covers."""
+    out: list[dict[str, str]] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or not (paper := _paper_id(_clean(item.get("paper"), 160))):
+            continue
+        entry = {"paper": paper, "title": _clean(item.get("title"), 200), "covers": _clean(item.get("covers"), 240)}
+        if all(entry["paper"] != other["paper"] for other in out):
+            out.append({k: v for k, v in entry.items() if v})
+    return out[:20]
+
+
 def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
     tid = _clean(raw.get("id") or raw.get("slug") or raw.get("paper") or raw.get("target"), 120)
     if not tid:
@@ -64,6 +86,8 @@ def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
         ("group", ("group", "family", "category"), 80),
         ("url", ("url", "link"), 400),
         ("summary", ("summary", "compare", "need", "description", "notes"), 360),
+        ("adds", ("adds",), 240),
+        ("why", ("why",), 240),
     ):
         val = ""
         for sk in src_keys:
@@ -71,14 +95,10 @@ def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
                 val = _clean(raw[sk], lim)
                 break
         if val:
-            if k == "paper":
-                if aid := _paper_arxiv_id(val):
-                    val = f"arxiv/{aid}"
-                elif val.lower().startswith("doi:"):
-                    cand, _, _ = CC.canonical_target(doi=val[4:].strip(), raw_text=val)
-                    if cand:
-                        val = cand
-            out[k] = val
+            out[k] = _paper_id(val) if k == "paper" else val
+    raw_uses = raw.get("uses")
+    if isinstance(raw_uses, list) and (uses := [u for u in (_clean(x, 120) for x in raw_uses) if u and u != tid]):
+        out["uses"] = list(dict.fromkeys(uses))[:20]
     return out
 
 
@@ -97,6 +117,7 @@ def _finalize_mission(m: dict[str, Any]) -> dict[str, Any]:
     """Drops undocumented or empty keys so output always passes OpenAPI `Mission` schema validation."""
     out: dict[str, Any] = {}
     for k, lim in (
+        ("id", 60),
         ("title", 200),
         ("summary", 600),
         ("queue_url", 400),
@@ -116,6 +137,8 @@ def _finalize_mission(m: dict[str, Any]) -> dict[str, Any]:
     queue = [q for q in (_clean(x, 160) for x in (m.get("queue") or [])) if q]
     if queue:
         out["queue"] = list(dict.fromkeys(queue))[:50]
+    if reading := _clean_reading(m.get("reading")):
+        out["reading"] = reading
     raw_tasks = m.get("tasks") or []
     tasks: list[dict[str, Any]] = []
     seen_t: set[str] = set()
@@ -156,6 +179,7 @@ def parse_mission_manifest_doc(doc: dict[str, Any]) -> dict[str, Any]:
             tasks.append(ct)
 
     mission: dict[str, Any] = {
+        "id": doc.get("id"),
         "title": doc.get("title"),
         "summary": doc.get("summary") or doc.get("description"),
         "kind": doc.get("kind"),
@@ -166,6 +190,7 @@ def parse_mission_manifest_doc(doc: dict[str, Any]) -> dict[str, Any]:
         "prompt": doc.get("prompt"),
         "skill": doc.get("skill"),
         "queue": queue,
+        "reading": doc.get("reading"),
         "tasks": tasks,
         "stats": doc.get("stats"),
     }

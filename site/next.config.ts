@@ -7,7 +7,11 @@ const config: NextConfig = {
 	serverExternalPackages: ['@electric-sql/pglite', 'mathjax-full', 'rehype-mathjax'],
 	// Older links split the archive and number across two segments. Keep them working.
 	async redirects() {
-		return [{ source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, ...['/r', '/api/v1/records'].map((base) => ({
+		// The reports were on /missions until it was split; a filtered address there meant them.
+		const reports = [{ key: 'outcome' }, { key: 'verification' }, { key: 'library' }, { key: 'kind', value: 'reproduction' }].map((query) => ({
+			source: '/missions', has: [{ type: 'query' as const, ...query }], destination: '/reproduce', permanent: true,
+		}));
+		return [{ source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
 			source: `${base}/arxiv/:archive([A-Za-z.-]+)/:number(\\d{7})`,
 			destination: `${base}/arxiv/:archive%2F:number`,
 			permanent: true,
@@ -19,6 +23,7 @@ const config: NextConfig = {
 			beforeFiles: [
 				{ source: '/r/:path(.+)\\.txt', destination: '/txt/:path' },
 				{ source: '/forum/:path(.+)\\.txt', destination: '/txt/forum/:path' },
+				{ source: '/missions/:slug([a-z0-9-]+)\\.txt', destination: '/txt/missions/:slug' },
 			],
 			afterFiles: [], fallback: [],
 		};

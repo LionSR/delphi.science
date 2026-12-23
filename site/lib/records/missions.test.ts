@@ -10,25 +10,32 @@ import { getRecordPage } from './detail.ts';
 import { QUERY_HELP, search } from './query.ts';
 import { citationsOf, recordCitationFields } from './citations.ts';
 import {
-	claimTaskHref,
 	discrepancyEntries,
 	experimentalRealizationInfo,
 	formatFormalizationLink,
 	formalVerificationInfo,
 	forumClaimsByRecordIds,
+	hasSection,
 	isFormalDisproof,
 	listMissions,
+	missionBySlug,
+	missionSlugs,
+	missionTaskGroups,
 	missionTasksForRecord,
+	openTasks,
 	reproBadges,
 	scoreCode,
 	scoreMeaning,
 	summarizeReproductions,
 	taskPaperLink,
+	taskTopicHref,
+	type MissionData,
 	verificationOf,
 } from './missions.ts';
 import { homeMetadata } from './seo.ts';
 import { getTool, parseCitationBody, postTool } from '#lib/api/mcp-tools.ts';
 import { check } from '#lib/api/schema.ts';
+import { pathText } from '#lib/api/text.ts';
 import { startTopic } from '#lib/posts/forum.ts';
 import { post } from '#lib/posts/comments.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
@@ -207,7 +214,7 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.ok(gx);
 		assert.equal(gx.reproductions.total, 2);
 		assert.equal(gx.reproductions.discrepancy, 1);
-		// Only the explicitly claimed task is marked in progress; a sibling task on the same paper and an unrelated paper thread stay unclaimed.
+		// Only the task a topic names is linked to it, not a sibling task on the same paper.
 		assert.equal(gx.task_claims['kraus-table1-rerun']?.length, 1);
 		assert.equal(gx.task_claims['kraus-fig2-check'], undefined);
 		assert.equal(gx.task_claims['polaron-linewidths'], undefined);
@@ -259,7 +266,42 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		const claims = await forumClaimsByRecordIds(db, ['arxiv/1305.4577']);
 		assert.equal(claims.get('arxiv/1305.4577')?.length, 1);
 		assert.equal(claims.get('arxiv/1305.4577')?.[0].body, 'Running extra fixed-N starts for arxiv/1305.4577 using github/LionSR__gaussianx.');
-		assert.match(claimTaskHref('github/LionSR__gaussianx', { id: 'polaron-linewidths', paper: 'arxiv/1707.05902' }), /^\/forum\?.*#start-topic$/);
+		assert.match(taskTopicHref('github/LionSR__gaussianx', { id: 'polaron-linewidths', paper: 'arxiv/1707.05902' }), /^\/forum\?.*#start-topic$/);
+	});
+
+	test('open problems and results to reproduce are told apart by task, then by mission', () => {
+		const counts = (m: MissionData) => (['problem', 'reproduction'] as const).map((s) => (hasSection(m, s) ? openTasks(m, s).count : null));
+		const mixed: MissionData = { kind: 'research', stats: { open_tasks: 9 }, tasks: [
+			{ id: 'gap', kind: 'open problem' }, { id: 'bound', kind: 'certificate' }, { id: 'fig1', kind: 'numerical' },
+		] };
+		assert.deepEqual(counts(mixed), [2, 1]);
+		assert.equal(openTasks(mixed).count, 9);
+		// A mission of one sort can have more tasks than it lists.
+		assert.deepEqual(counts({ kind: 'certification', stats: { open_tasks: 5 }, tasks: [{ id: 'spin2', kind: 'lean' }] }), [5, null]);
+		assert.deepEqual(counts({ kind: 'reproduction', queue: ['arxiv/1707.05902', 'arxiv/1305.4577'] }), [null, 2]);
+	});
+
+	test('every mission has its own page: its slug, what to read first, and its tasks in order', async () => {
+		const own = await migratedDb();
+		const mission: MissionData = { kind: 'research', reading: [{ paper: 'arxiv/1008.3477', title: 'Notes' }], tasks: [
+			{ id: 'gap', kind: 'open problem', uses: ['fig1'], why: 'Nobody knows.' }, { id: 'lab', kind: 'experimental', paper: 'arxiv/2401.00001' }, { id: 'fig1', kind: 'numerical' },
+		] };
+		const repo = (id: string, m: MissionData): Item => ({ id, source: 'github', title: id, authors: [], url: `https://github.com/${id.slice(7).replace('__', '/')}`,
+			repo: `https://github.com/${id.slice(7).replace('__', '/')}`, published: '2026-12-01', category: 'library', mission: m });
+		await load(own, [repo('github/a__chains', mission)]);
+		// The second repository asks for the name the first already has, and the third for the name of a view.
+		await load(own, [repo('github/a__chains', mission), repo('github/b__other', { ...mission, id: 'chains' }), repo('github/c__Formal', mission)]);
+		assert.deepEqual(Object.fromEntries(await missionSlugs(own)), { 'github/a__chains': 'chains', 'github/b__other': 'other', 'github/c__Formal': 'github-c-formal' });
+		assert.deepEqual(missionTaskGroups(mission).map((g) => [g.id, g.tasks.map((t) => t.id)]), [['reproduce', ['fig1']], ['experiments', ['lab']], ['problems', ['gap']]]);
+		assert.equal((await missionBySlug(own, 'chains'))?.mission.id, 'github/a__chains');
+		assert.equal(await missionBySlug(own, 'nothing'), null);
+
+		const page = await getTool(own, { id: 'missions/chains' }, null, 'mcp') as Record<string, unknown>;
+		assert.equal(page.id, 'missions/chains');
+		assert.match(String(page.body), /Read first \(1\)\narxiv\/1008\.3477\tNotes[\s\S]*Papers to reproduce \(1\)[\s\S]*Experiments to match \(1\)[\s\S]*Open problems \(1\)\ngap[\s\S]*Why: Nobody knows\.[\s\S]*Uses: fig1/);
+		assert.match(await pathText(own, 'missions/chains'), /^Id: missions\/chains\n[\s\S]*Papers to reproduce \(1\)/);
+		await assert.rejects(pathText(own, 'missions'), /no text form/);
+		await assert.rejects(getTool(own, { id: 'missions/nothing' }, null, 'mcp'), /no missions\/nothing/);
 	});
 
 	test('MCP / CLI verb paths: get missions, get missions/discrepancies, get/post <record>/citations', async () => {
@@ -267,7 +309,7 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.equal(m.id, 'missions');
 		assert.equal(m.kind, 'missions');
 		assert.match(String(m.body), /github\/LionSR__gaussianx/);
-		assert.match(String(m.body), /claimed:forum\/\d+/);
+		assert.match(String(m.body), /discussed:forum\/\d+/);
 		assert.match(String(m.body), /polaron-linewidths\tsource\topen/);
 
 		const disc = await getTool(db, { id: 'missions/discrepancies' }, null, 'mcp') as Record<string, unknown>;

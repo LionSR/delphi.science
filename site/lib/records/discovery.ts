@@ -2,7 +2,7 @@ import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, DISCOVERY_QUERIES, UNTRUSTED_DATA_NOTE, type DiscoveryQuery } from '#lib/agent-discovery.ts';
 import { NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
-import { discrepancyEntries, experimentalRealizationInfo, formalVerificationInfo, isFormalDisproof, scoreCode, type listMissions } from './missions.ts';
+import { discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, missionPath, openTasks, scoreCode, taskSection, type listMissions } from './missions.ts';
 import { search } from './query.ts';
 
 const SECTIONS = [
@@ -93,9 +93,10 @@ export function missionsMarkdown(data: MissionsPayload): string {
 	const missionLines = missions.map((m) => {
 		const ms = m.mission;
 		const tasks = ms.tasks ?? [];
-		const openCount = ms.stats?.open_tasks ?? tasks.length ?? ms.queue?.length ?? 0;
+		const { count: openCount } = openTasks(ms);
 		const lines = [
 			`### ${oneLine(ms.title || m.title)} (${m.id})`,
+			`- Mission: ${SITE}${missionPath(m.slug)} ([plain text](${SITE}${missionPath(m.slug)}.txt))`,
 			`- Kind: ${ms.kind || 'reproduction'} | Open tasks: ${openCount} | Reproductions: ${m.reproductions.total} | Discrepancies: ${m.reproductions.discrepancy}`,
 			`- Delphi record: ${SITE}${recordPath(m.id)}`,
 		];
@@ -107,7 +108,7 @@ export function missionsMarkdown(data: MissionsPayload): string {
 			lines.push(`- Sample open tasks (${Math.min(tasks.length, 10)} of ${tasks.length}):`);
 			for (const t of tasks.slice(0, 10)) {
 				const claims = m.task_claims[t.id]?.map((c) => `forum/${c.id}`).join(', ');
-				lines.push(`  - \`${t.id}\`${t.title ? `: ${oneLine(t.title)}` : ''}${t.paper ? ` [target: ${t.paper}]` : ''}${claims ? ` (claimed/discussed in ${claims})` : ''}`);
+				lines.push(`  - \`${t.id}\` (${taskSection(t, ms.kind) === 'problem' ? 'open problem' : 'to reproduce'})${t.title ? `: ${oneLine(t.title)}` : ''}${t.paper ? ` [target: ${t.paper}]` : ''}${t.uses?.length ? ` (uses ${t.uses.join(', ')})` : ''}${claims ? ` (discussed in ${claims})` : ''}`);
 			}
 		}
 		return lines.join('\n');
@@ -117,10 +118,9 @@ export function missionsMarkdown(data: MissionsPayload): string {
 		const target = `${oneLine(rep.target_title || rep.target_id)} (${rep.target_id})`;
 		const formal = formalVerificationInfo(rep);
 		const exp = experimentalRealizationInfo(rep);
-		const disproved = isFormalDisproof(rep);
 		const impl = rep.library_id || rep.source_record_id || formal?.platformLabel || exp?.platformLabel || (rep.submitted_by ? `@${rep.submitted_by}` : 'unknown');
 		const baseOutcome = formal
-			? (disproved ? 'disproved' : rep.outcome === 'reproduced' ? 'proved' : rep.outcome)
+			? formalOutcome(rep)
 			: exp
 				? (rep.outcome === 'reproduced' ? 'experimentally realized' : `experimental ${rep.outcome}`)
 				: rep.outcome;
@@ -149,10 +149,10 @@ export function missionsMarkdown(data: MissionsPayload): string {
 
 	return `# Missions · ${NAME}
 
-> Open reproduction, certification, and formalization tasks, plus verification and discrepancy reports on ${NAME}.
+> Open problems, papers to reproduce, and reproduction reports on ${NAME}.
 
 ${countParts.join(' | ')}
-Web view: ${SITE}/missions | JSON API: ${SITE}/api/v1/missions | Agent guide: ${SITE}/llms.txt
+Web view: ${SITE}/missions (open problems) and ${SITE}/reproduce (results to reproduce, reports) | JSON API: ${SITE}/api/v1/missions | Agent guide: ${SITE}/llms.txt
 
 ## Active missions
 

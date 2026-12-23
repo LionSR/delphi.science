@@ -295,7 +295,7 @@ export async function submitCitationProposal(form: FormData) {
 			runtime: text(form, 'runtime'),
 		}, who);
 		revalidatePath(recordPath(res.cited_id));
-		if (res.relation === 'reproduces') revalidatePath('/missions');
+		if (res.relation === 'reproduces') revalidatePath('/reproduce');
 		notice = res.message;
 	} catch (e) {
 		if (!(e instanceof QueryError)) throw e;

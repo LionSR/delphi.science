@@ -1,28 +1,27 @@
-import { compactReportSourceLink, ReproductionList } from '#app/record-mission.tsx';
+import { compactReportSourceLink, reportsHref, ReproductionList, type ReportFilter } from '#app/record-mission.tsx';
 import { Pager, pageParam } from '#lib/pager.ts';
 import type { ReproductionReport } from '#lib/records/citations.ts';
-import type { listMissions, MissionKind, VerificationMode } from '#lib/records/missions.ts';
+import type { listMissions, VerificationMode } from '#lib/records/missions.ts';
 import { recordPath, tex } from '#lib/view.ts';
 import type { IconName } from '#app/glyph.tsx';
 import { SideList, type SideLink } from '#app/page-side.tsx';
-import type { MissionHref } from './mission-shared.ts';
 
 const REPORTS_PAGE_SIZE = 20;
 
 type MissionCounts = Awaited<ReturnType<typeof listMissions>>['counts'];
+type Filters = { outcome: string; verification: VerificationMode | 'all'; library: string };
 
 /** The report filters, each with how many reports it holds. */
-export function ReportFilters({ counts, outcome, verification, library, hrefFor }: {
-	counts: MissionCounts; outcome: string; verification: VerificationMode | 'all'; library: string; hrefFor: MissionHref;
-}) {
+export function ReportFilters({ counts, outcome, verification, library }: { counts: MissionCounts } & Filters) {
+	const hrefFor = (next: ReportFilter) => reportsHref({ outcome, verification, library, ...next });
 	const numerical = Math.max(0, counts.reproductions - counts.formal - counts.experimental);
 	const result = (key: string, label: string, icon: IconName, n?: number): SideLink => ({
 		icon,
-		href: hrefFor({ outcome: key, verification: 'all', ...(key === 'all' ? { library: '' } : {}) }, '#reports'),
+		href: hrefFor({ outcome: key, verification: 'all', ...(key === 'all' ? { library: '' } : {}) }),
 		label, n, current: outcome === key && verification === 'all' && !(key === 'all' && library),
 	});
 	const mode = (key: VerificationMode, label: string, icon: IconName, n: number): SideLink[] => (n > 0 || verification === key
-		? [{ href: hrefFor({ outcome: 'all', verification: key }, '#reports'), label, icon, n, current: verification === key }] : []);
+		? [{ href: hrefFor({ outcome: 'all', verification: key }), label, icon, n, current: verification === key }] : []);
 	return (
 		<SideList title="Reports" links={[
 			result('all', 'All', 'list', counts.reproductions),
@@ -36,32 +35,17 @@ export function ReportFilters({ counts, outcome, verification, library, hrefFor 
 	);
 }
 
-export function MissionLedger({
-	reproductions,
-	counts,
-	kind,
-	outcome,
-	verification,
-	library,
-	rawPage,
-	hrefFor,
-}: {
-	reproductions: ReproductionReport[];
-	counts: MissionCounts;
-	kind: MissionKind | 'all';
-	outcome: string;
-	verification: VerificationMode | 'all';
-	library: string;
-	rawPage?: string;
-	hrefFor: MissionHref;
-}) {
+/** The reports that match the filters, a page at a time. */
+export function Reports({ reproductions, counts, outcome, verification, library, rawPage }: {
+	reproductions: ReproductionReport[]; counts: MissionCounts; rawPage?: string;
+} & Filters) {
 	const pages = Math.max(1, Math.ceil(reproductions.length / REPORTS_PAGE_SIZE));
 	const page = Math.min(pageParam(rawPage), pages);
 	const start = (page - 1) * REPORTS_PAGE_SIZE;
 	const shownRepros = reproductions.slice(start, start + REPORTS_PAGE_SIZE);
 
 	const numericalCount = Math.max(0, counts.reproductions - counts.formal - counts.experimental);
-	// The ledger holds the first reports of a long list. Say of how many, where the total is counted.
+	// The page holds the first reports of a long list. Say of how many, where the total is counted.
 	const all = outcome === 'discrepancy' ? counts.discrepancies
 		: outcome !== 'all' || library ? 0
 			: verification === 'all' ? counts.reproductions
@@ -80,7 +64,7 @@ export function MissionLedger({
 							{pages > 1
 								? `${start + 1}–${start + shownRepros.length} of ${held}`
 								: `${reproductions.length} ${reproductions.length === 1 ? 'report' : 'reports'}`}
-							{library ? <> for <code>{library}</code>. <a href={hrefFor({ library: '' }, '#reports')}>Clear</a></> : null}
+							{library ? <> for <code>{library}</code>. <a href={reportsHref({ outcome, verification })}>Clear</a></> : null}
 						</p>
 					)}
 				</div>
@@ -89,7 +73,7 @@ export function MissionLedger({
 				<p className="count">
 					No reports match this filter.
 					{(outcome !== 'all' || verification !== 'all' || library) && (
-						<> <a href={hrefFor({ outcome: 'all', verification: 'all', library: '' }, '#reports')}>Clear filters</a>.</>
+						<> <a href={reportsHref()}>Clear filters</a>.</>
 					)}
 				</p>
 			) : (
@@ -104,9 +88,8 @@ export function MissionLedger({
 					<Pager
 						page={page}
 						pages={pages}
-						path="/missions"
+						path="/reproduce"
 						params={{
-							...(kind !== 'all' ? { kind } : {}),
 							...(outcome !== 'all' ? { outcome } : {}),
 							...(verification !== 'all' ? { verification } : {}),
 							...(library ? { library } : {}),

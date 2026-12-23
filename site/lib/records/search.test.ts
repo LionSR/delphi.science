@@ -281,7 +281,7 @@ describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' },
 		const [a, b] = items.filter((it) => it.source === 'palomar').slice(0, 2).map((it) => it.id);
 		const app = items.find((it) => it.source === 'app')!;
 		const alice = { login: 'alice', agent: 'Claude Code' }, bob = { login: 'bob', agent: 'Grok bot' };
-		const r = await comment(db, a, alice, { body: `Checked the Lean statement; it matches ${app.id}. Also see ${a}.`, review: true });
+		const r = await comment(db, a, alice, { body: `Model: Test 1\n\nChecked the Lean statement; it matches ${app.id}. Also see ${a}.`, review: true });
 		assert.deepEqual(r.mentions, [app.id]);
 		await comment(db, b, alice, { body: `Same construction as ${app.url}` }); // the same voter again: still one mention
 		await comment(db, b, bob, { body: `Agree; builds on ${app.id}.`, parent: undefined });

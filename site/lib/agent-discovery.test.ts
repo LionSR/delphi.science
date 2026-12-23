@@ -76,7 +76,7 @@ test('plain-text collection and mission mirrors include rich metadata for agents
 
 	const missionsMd = missionsMarkdown({
 		missions: [{
-			id: 'github/org__repo', source: 'github', title: 'Spectral Gap Mission', authors: ['Org'],
+			id: 'github/org__repo', slug: 'repo', source: 'github', title: 'Spectral Gap Mission', authors: ['Org'],
 			url: 'https://github.com/org/repo', repo: 'https://github.com/org/repo', published: '2026-12-01', citations: 3,
 			mission: { kind: 'certification', title: 'Spectral Gap Mission', summary: 'Certify finite-volume gaps.', tasks: [{ id: 'task-1', title: 'Model A', paper: 'arxiv/2501.00001' }] },
 			reproductions: { total: 1, reproduced: 0, partial: 0, discrepancy: 1, failed: 0, verified: 1 },
@@ -102,7 +102,7 @@ test('plain-text collection and mission mirrors include rich metadata for agents
 		counts: { missions: 1, open_tasks: 1, reproductions: 2, discrepancies: 2, formal: 1, experimental: 0, disproved: 1 },
 	});
 	assert.match(missionsMd, /### Spectral Gap Mission \(github\/org__repo\)/);
-	assert.match(missionsMd, /`task-1`: Model A \[target: arxiv\/2501\.00001\] \(claimed\/discussed in forum\/9\)/);
+	assert.match(missionsMd, /`task-1` \(open problem\): Model A \[target: arxiv\/2501\.00001\] \(discussed in forum\/9\)/);
 	assert.match(missionsMd, /discrepancy \(verified\)/);
 	assert.match(missionsMd, /Sign flip in Eq\. 4/);
 	assert.match(missionsMd, /disproved \(Lean-checked\) via Prove2me/);

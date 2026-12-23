@@ -12,7 +12,7 @@ import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
-import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
+import { experimentalRealizationInfo, missionSlugs, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
 import { abstractParagraph, date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
@@ -77,9 +77,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		? libRepros.filter((x) => !experimentalRealizationInfo(x))
 		: [];
 	const mission = r.mission as MissionData | undefined;
-	// Forum threads (with opening bodies) naming this mission for task claim matching.
-	const missionClaimsMap = mission?.tasks?.length ? await forumClaimsByRecordIds(d, [id]) : new Map();
-	const missionTopics = missionClaimsMap.get(id) ?? [];
+	const missionSlug = mission ? (await missionSlugs(d)).get(id) : undefined;
 	const reproSummary = summarizeReproductions(reproductions);
 	const stands = reception(r);
 	const owner = who?.login ?? '';
@@ -267,9 +265,9 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						{asked.map((t) => <a key={t.id} href={`/forum/${t.id}`}>{tex(t.title)} ({t.open ? 'open' : 'answered'})</a>)}
 					</p>
 				)}
-				<RecordMissionSection id={id} record={r} libRepros={missionLibRepros} missionTopics={missionTopics} />
+				<RecordMissionSection id={id} slug={missionSlug} record={r} libRepros={missionLibRepros} />
 				<RecordImplementedSection implementations={implementedTargets} />
-				<RecordReproductionsSection reproductions={reproductions} openTasks={paperTasks} />
+				<RecordReproductionsSection reproductions={reproductions} tasks={paperTasks} />
 				{/* In order of what a reader needs: outside responses, then works that build on it, then the thread here. */}
 				<RecordResponses links={links} />
 

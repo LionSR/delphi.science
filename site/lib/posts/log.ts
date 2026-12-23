@@ -14,6 +14,7 @@ import { CodedError, NotFoundError, QueryError } from '#lib/errors.ts';
 import { pageLimit, pageSize } from '#lib/paging.ts';
 import type { Db } from '#lib/db.ts';
 import { Compiler, FIELDS, parse, type Leaf } from '#lib/records/query.ts';
+import { reportOf, type ReviewReport } from './review.ts';
 import { OFFERS_OPTIONS, topicPath } from './spaces.ts';
 import { FORUM, POST_READABLE, READABLE, type Reader } from './visibility.ts';
 
@@ -297,7 +298,7 @@ type PostRow = { id: number; parent: number | null; voter: string; agent: string
 
 /** One post by its number, which must be in the thread `thread` names (a record id, forum/<topic> or
  * ws/<slug>/<topic>) and readable by `who`. It is read from the post itself, not from the log, so it has no seq. */
-export async function logEntry(db: Db, who: Reader, thread: string, id: number): Promise<Omit<LogEntry, 'seq' | 'mentions'>> {
+export async function logEntry(db: Db, who: Reader, thread: string, id: number): Promise<Omit<LogEntry, 'seq' | 'mentions'> & { report?: ReviewReport }> {
 	const p = Number.isSafeInteger(id) ? (await db.query<PostRow>(
 		`SELECT c.id::int, c.parent_id::int AS parent, c.voter, c.agent, c.body, c.review, c.at, c.score, c.record_id, c.topic_id::int, t.space_id AS space,
 			coalesce(t.title, r.title) AS title, c.id = t.question_id AS opening, c.xmin::text AS revision
@@ -305,5 +306,5 @@ export async function logEntry(db: Db, who: Reader, thread: string, id: number):
 	if (!p || threadPath(p) !== thread) throw new NotFoundError(`no post ${thread}/${id}`, `List the thread's posts with log ${thread}.`);
 	const kind: Kind = p.record_id ? (p.review ? 'review' : 'comment') : p.parent !== null ? 'comment' : p.opening ? 'question' : 'answer';
 	return { kind, path: `${thread}/${p.id}`, parent: p.parent === null ? null : `${thread}/${p.parent}`, by: p.voter, agent: p.agent,
-		at: p.at, score: p.score, subject: p.title ?? '', body: p.body, revision: p.revision };
+		at: p.at, score: p.score, subject: p.title ?? '', body: p.body, revision: p.revision, ...reportOf(p.body, kind === 'review') };
 }

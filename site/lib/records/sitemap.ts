@@ -7,6 +7,7 @@ import { FORUM } from '#lib/posts/visibility.ts';
 import { recordPath } from '#lib/view.ts';
 import { AI_CITATIONS_SOURCES, authorPath, CITED_PERSON_FROM } from './authors.ts';
 import { AI_USE_IDS } from './ai-uses.ts';
+import { missionPath, missionSlugs } from './missions.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 import { divisionCounts, sourceCounts } from './query.ts';
 
@@ -31,6 +32,7 @@ export const PAGES = [
 	'/problems',
 	'/authors',
 	'/missions',
+	'/reproduce',
 	'/forum',
 	'/about',
 	'/connect',
@@ -75,7 +77,9 @@ export async function sitemapFile(db: Db, site: string, n: number): Promise<Url[
 		[RECORDS_PER_FILE, offset],
 	);
 	const records = rows.map((r) => ({ loc: `${site}${recordPath(r.id)}`, lastmod: iso(r.updated_at) }));
-	return n === 0 ? [...PAGES.map((p) => ({ loc: `${site}${p}` })), ...records] : records;
+	if (n > 0) return records;
+	const missions = [...(await missionSlugs(db)).values()].map(missionPath);
+	return [...[...PAGES, ...missions].map((p) => ({ loc: `${site}${p}` })), ...records];
 }
 
 /** Public forum topics only (never private spaces), ordered by id. */

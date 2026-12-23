@@ -401,6 +401,37 @@ class TestCitations(unittest.TestCase):
         self.assertEqual(reports[0]["outcome"], "reproduced")
         self.assertEqual(reports[0]["coverage"], "Figs. 2-5")
 
+    def test_reproduction_manifest_keeps_ai_version_and_claims_but_never_its_own_verification(self) -> None:
+        text = """
+        reproductions:
+          - paper: arxiv/1604.07818
+            version: v3
+            kind: formal
+            outcome: partial
+            verified: true
+            metrics: {max_rel_err: 0.001, checked_on: 2026-12-22, audited: true, sync: prove2me, platform: prove2me, mission_status: Disproved}
+            ai:
+              - {model: Example Model 1.2, agent: Example CLI, did: wrote the proof}
+              - {agent: no model named}
+            claims:
+              - {target: Eq. 2.14, outcome: reproduced, evidence: code/Proof.lean}
+              - {target: Fig. 3, outcome: not a real outcome}
+          - paper: arxiv/2004.01015
+            ai: none
+        """
+        _, (lean, numeric) = RP.parse_reproduction_manifest(
+            text, "app/APP-1", manifest_url="https://github.com/org/repo/blob/main/reproduction.yaml",
+        )
+        self.assertEqual(lean["metrics"], {
+            "max_rel_err": 0.001, "checked_on": "2026-12-22", "platform": "lean", "platform_label": "Lean",
+            "status": "reported", "kind": "formal", "version": "v3",
+            "ai": [{"model": "Example Model 1.2", "agent": "Example CLI", "did": "wrote the proof"}],
+            "claims": [{"target": "Eq. 2.14", "outcome": "reproduced",
+                        "evidence": "https://github.com/org/repo/blob/main/code/Proof.lean"}],
+        })
+        self.assertFalse(lean["verified"])
+        self.assertEqual(numeric["metrics"], {"status": "reported", "ai": []})
+
     def test_two_letter_surnames_inplace_app_and_github_same_group(self) -> None:
         self.assertIn("lu", CC.surnames("Sirui Lu; Alice Smith"))
         self.assertIn("li", CC.surnames("Wei Li"))

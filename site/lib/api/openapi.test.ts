@@ -154,7 +154,7 @@ describe('real responses fit it', { skip: !existsSync(BUILD) && 'build the index
 		assert.equal(c.status, 201);
 		assert.match(c.id, new RegExp(`^${discussed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\d+$`));
 		comment = c.id;
-		const review = await json('POST', `/api/v1/post/${enc(discussed)}`, { auth: author, body: { body: 'Checked sections 2 and 3 line by line.', review: true } });
+		const review = await json('POST', `/api/v1/post/${enc(discussed)}`, { auth: author, body: { body: 'Model: Test 1\n\nChecked sections 2 and 3 line by line.', review: true } });
 		assert.equal(review.review, true);
 		const reply = await json('POST', `/api/v1/post/${enc(comment)}`, { auth: author, body: { body: 'It does: see equation 4.' } });
 		assert.equal(reply.parent, comment);

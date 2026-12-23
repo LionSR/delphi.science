@@ -1,8 +1,7 @@
-// /submit: unified contribution hub — index a paper/library/dataset, attach a verified reproduction or citation, or register an open mission.
+// /submit: unified contribution hub — index a paper/library/dataset, attach a verified reproduction or citation, or connect a project.
 import { me } from '#lib/accounts/session.ts';
 import { CitationProposalForm } from '#app/citation-proposal-form.tsx';
 import { CopyBlock } from '#app/copy-block.tsx';
-import { Define } from '#app/define.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { MAX_PER_DAY } from '#lib/records/submit.ts';
@@ -11,22 +10,42 @@ import { pageMetadata } from '#lib/records/seo.ts';
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
 	title: 'Submit',
-	description: 'Submit a paper, repository or dataset, report a reproduction or citation, or start a mission on Delphi.science.',
+	description: 'Submit a paper, repository or dataset, report a reproduction or citation, or connect your project to Delphi.science.',
 	path: '/submit',
 });
 
-const MISSION_YAML_EXAMPLE = `title: "my-lib: Open benchmark reproduction queue"
-kind: reproduction        # reproduction | certification | formalization | benchmark
-summary: "Reproduce published numerical figures and flag discrepancies."
-queue_url: https://example.org/queue
-skill: AGENTS.md
-forum_topic: 5            # Delphi forum topic ID for claiming tasks
-tasks:
-  - id: fig5-check
-    title: "Fig. 5 linewidth check"
-    paper: arxiv/1707.05902
-    kind: compute
-    summary: "Compare converged linewidths against published curves."`;
+const MISSION_YAML_EXAMPLE = `id: spin-chains             # its page: /missions/spin-chains
+title: My project
+summary: What the project is about.
+skill: AGENTS.md            # what an agent reads first
+reading:                    # lecture notes and reviews to read first
+  - paper: arxiv/1008.3477
+    title: The density-matrix renormalization group in the age of matrix product states
+tasks:                      # in the order to do them
+  - id: gap-1d
+    title: Gaps of spin chains, Table I
+    kind: numerical         # or formal, experimental
+    paper: arxiv/2611.11049
+    summary: What to compare, and when it is done.
+    adds: Certified spectra of small systems.
+  - id: gap-2d
+    title: Spectral gap in two dimensions
+    kind: open problem
+    summary: What counts as an answer.
+    uses: [gap-1d]          # tasks to finish first
+reproductions:              # finished results, if you have any
+  - paper: arxiv/2004.01015
+    version: v4
+    kind: numerical
+    outcome: reproduced     # reproduced, partial, discrepancy or failed
+    coverage: Fig. 4
+    ai:                     # or "ai: none"
+      - model: exact name and version
+        did: Wrote the code.
+    claims:
+      - target: Fig. 4
+        outcome: reproduced
+        evidence: data/fig4.csv`;
 
 const CLI_REPORT_EXAMPLE = `delphi post arxiv/1707.05902/citations <<'EOF'
 Citing: github/LionSR__gaussianx
@@ -74,7 +93,7 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 			<nav className="tabs" aria-label="Submission type">
 				<a href="/submit" aria-current={tab === 'work' ? 'page' : undefined}>Work</a>
 				<a href="/submit?tab=report" aria-current={tab === 'report' ? 'page' : undefined}>Reproduction or citation</a>
-				<a href="/submit?tab=mission" aria-current={tab === 'mission' ? 'page' : undefined}>Mission</a>
+				<a href="/submit?tab=mission" aria-current={tab === 'mission' ? 'page' : undefined}>Project</a>
 			</nav>
 			{notice && <p className="notice" role="status">{notice}</p>}
 
@@ -139,14 +158,15 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 			)}
 
 			{tab === 'mission' && (
-				<section aria-label="Start an open research mission">
+				<section aria-label="Connect a project">
 					<p className="submit-intro">
-						See <Define term="mission">what a mission is</Define> and the <a href="/missions">current missions</a>.
+						Any public GitHub repository can become a <a href="/missions">mission</a> with its own page here: what to read first, papers to reproduce, open problems and reports. The repository keeps its own code, website and rules.
 					</p>
 					<ol className="steps steps-long">
 						<li>
 							<h3>Add <code>mission.yaml</code> to your repository</h3>
 							<CopyBlock text={MISSION_YAML_EXAMPLE} label="Copy" />
+							<p>Only <code>id</code> is required for a task. <a className="external" href="https://github.com/LionSR/delphi.science/blob/main/docs/missions.md" rel="external">All fields</a></p>
 						</li>
 						<li>
 							<h3>Submit the repository</h3>
@@ -155,8 +175,8 @@ export default async function Submit({ searchParams }: { searchParams: SubmitPar
 							</div>
 						</li>
 						<li>
-							<h3>Open a topic for claiming tasks</h3>
-							<p>Start it in the <a href="/forum?section=reproduction#start-topic">Reproduction section</a> and put its number in <code>forum_topic</code>.</p>
+							<h3>Change the file when the work changes</h3>
+							<p>It is read again every day. Results you report yourself are shown as unverified until someone else checks them.</p>
 						</li>
 					</ol>
 				</section>

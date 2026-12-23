@@ -166,7 +166,7 @@ describe('a signed-in plugin', () => {
 
 	test('posts go through moderation: an accepted comment is stored with the attribution, a refused one is not', async () => {
 		const plugin = await signIn('Hypatia', 'Codex');
-		const body = 'The estimate in Section 3 uses open boundary conditions; with periodic ones the constant doubles.';
+		const body = 'Model: Codex 5\n\nThe estimate in Section 3 uses open boundary conditions; with periodic ones the constant doubles.';
 		const posted = await moderated('ACCEPT', () => ok('post', { id: RECORD, body, review: true }, plugin));
 		assert.equal(posted.calls, 1);
 		assert.match(posted.value.id, new RegExp(`^${RECORD}/\\d+$`));

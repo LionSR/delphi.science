@@ -112,7 +112,7 @@ describe('public route alternate resolution & Link headers', () => {
 		assert.ok(topic.links.some((l) => l.includes('</forum/42.txt>; rel="alternate"')));
 
 		// Every emitted Link header value must be valid ASCII ByteString for Web Headers (guards against en-dash/Unicode 500s).
-		for (const sample of ['/', '/ai-papers', '/problems', '/missions', '/prompts', '/forum/42', '/r/arxiv/2610.20058', '/r/arxiv/human–AI']) {
+		for (const sample of ['/', '/ai-papers', '/problems', '/missions', '/reproduce', '/prompts', '/forum/42', '/r/arxiv/2610.20058', '/r/arxiv/human–AI']) {
 			const joined = resolvePublicRoute(sample).links.join(', ');
 			assert.doesNotThrow(() => new Headers({ Link: joined }), `Link header invalid for ${sample}`);
 		}

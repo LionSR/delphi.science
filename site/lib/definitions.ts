@@ -23,7 +23,7 @@ export const DECLARATIONS = {
 } satisfies Record<string, Definition>;
 
 export const STATUSES = {
-	mission: { term: 'Mission', text: 'A list of open tasks: papers to reproduce, bounds to certify or theorems to formalize.' },
+	mission: { term: 'Mission', text: 'A project with a library, papers to reproduce and open problems to solve.' },
 	lean: { term: 'Lean', text: 'The work has an associated Lean formalization, which may not have been independently checked.' },
 	'machine-checked': { term: 'Machine-checked', text: 'Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository) without sorry or custom axioms; matching the prose statement still requires audit.' },
 	'lean-checked': { term: 'Lean-checked', text: 'A formal verification report whose Lean 4 proof was accepted by the Lean kernel (distinguished from verified numerical or experimental reproductions).' },

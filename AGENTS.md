@@ -54,9 +54,9 @@ more than the three files CONTRIBUTING.md lists.
 - Tests run on PGlite, which differs from the production driver (postgres.js).
   Pass a `jsonb` parameter as a value, never `JSON.stringify(...)`, and try new
   SQL against a real Postgres 17 before merging.
-- Indexer library code is in `indexer/delphi/`. Several top-level modules
-  (`store.py`, `sources.py`, `schema.py`, ...) are aliases for it, and the
-  package must not import them (`indexer/tests/test_delphi_library.py`).
+- Indexer library code is in `indexer/delphi/`. Top-level scripts in `indexer/`
+  (`index.py`, `citations.py`, …) are CLI entry points, and `indexer/delphi/`
+  must not import them (`indexer/tests/test_delphi_library.py`).
 - Source prefixes in `site/lib/records/prefixes.json` are never reused.
 - Tests use a mock moderator and never call a paid model.
 - Read `site/AGENTS.md` before writing Next.js code.

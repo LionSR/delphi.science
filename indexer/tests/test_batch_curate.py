@@ -3,6 +3,8 @@ from __future__ import annotations
 import unittest
 
 from delphi.batch.curate import (
+    apply_ai_models,
+    apply_ai_uses,
     apply_problem_prizes,
     apply_problem_statuses,
     apply_subjects,
@@ -12,6 +14,7 @@ from delphi.batch.curate import (
     validate_problem_statuses,
     validate_subjects,
 )
+import batch_curate
 
 
 class BatchCurateTests(unittest.TestCase):
@@ -68,6 +71,17 @@ class BatchCurateTests(unittest.TestCase):
         self.assertEqual(apply_problem_prizes(conn, {"p/1": "$500", "p/2": "  "}, dry_run=True), {"valid": 1, "records": 0, "entries": 0})
         self.assertEqual(apply_tags(conn, {"a/1": ["Lean 4", "graph theory"]}, dry_run=True), {"valid": 1, "records": 0, "entries": 0})
         self.assertEqual(apply_summaries(conn, {"a/1": "Short", "a/2": "A concise factual summary describing the problem."}, dry_run=True), {"valid": 1, "records": 0, "entries": 0})
+        self.assertEqual(apply_ai_models(conn, {"a/1": ["claude-opus-5.5", "not-a-real-model"], "a/2": ["bogus"]}, dry_run=True), {"valid": 1, "entries": 0, "records": 0, "model_rows": 0})
+        self.assertEqual(apply_ai_uses(conn, {"a/1": ["reasoning", "bogus"], "a/2": []}, dry_run=True), {"valid": 2, "nonempty": 1, "records": 0, "entries": 0})
+
+    def test_cli_parser_exposes_audit_export_and_apply(self) -> None:
+        parser = batch_curate.build_parser()
+        a1 = parser.parse_args(["audit"])
+        self.assertEqual(a1.cmd, "audit")
+        a2 = parser.parse_args(["export", "ai-models", "-o", "out.json"])
+        self.assertEqual((a2.cmd, a2.kind), ("export", "ai-models"))
+        a3 = parser.parse_args(["apply", "subjects", "in.json", "--apply"])
+        self.assertEqual((a3.cmd, a3.kind, a3.apply), ("apply", "subjects", True))
 
 
 if __name__ == "__main__":

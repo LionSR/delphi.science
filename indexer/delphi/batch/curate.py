@@ -14,6 +14,9 @@ from collections import defaultdict
 from typing import Any
 
 import delphi.core.taxonomy as TX
+from delphi.ai_ack.catalog import MODEL_BY_ID, ids_to_providers_and_labels
+from delphi.ai_ack.persist import persist_updates
+from delphi.ai_ack.uses import apply_ai_uses_batch, normalize_ai_uses
 from delphi.index.common import RECEPTION_CHARS, STANCES
 from delphi.index.discuss import basis
 
@@ -422,3 +425,55 @@ def apply_summaries(
                 )
                 ent_updated += cur.rowcount
     return {"valid": len(rows), "records": rec_updated, "entries": ent_updated}
+
+
+def apply_ai_models(
+    conn: Any,
+    mapping: dict[str, list[str]],
+    *,
+    dry_run: bool = False,
+) -> dict[str, int]:
+    """Backfills canonical `ai_model_ids` ONLY on records that currently have zero model IDs.
+
+    Never mutates existing model version mappings (`replace_models=False`, `prefer_new_ack=False`).
+    """
+    updates: dict[str, dict[str, Any]] = {}
+    for rec_id, raw_mids in mapping.items():
+        clean = [m for m in (raw_mids or []) if m in MODEL_BY_ID]
+        if not clean:
+            continue
+        provs, mids, labels = ids_to_providers_and_labels(clean)
+        if mids:
+            updates[rec_id] = {
+                "ai_disclosure": "declared",
+                "ai_providers": provs,
+                "ai_model_ids": mids,
+                "ai_models": labels,
+            }
+    if dry_run or not updates:
+        return {"valid": len(updates), "entries": 0, "records": 0, "model_rows": 0}
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM open_index.records WHERE id = ANY(%s) AND coalesce(array_length(ai_model_ids, 1), 0) = 0",
+            [list(updates.keys())],
+        )
+        safe_ids = {r[0] for r in cur.fetchall()}
+    safe_updates = {k: v for k, v in updates.items() if k in safe_ids}
+    ew, rw, mw = persist_updates(safe_updates, prefer_new_ack=False, replace_models=False)
+    return {"valid": len(updates), "safe": len(safe_updates), "entries": ew, "records": rw, "model_rows": mw}
+
+
+def apply_ai_uses(
+    conn: Any,
+    mapping: dict[str, list[str]],
+    *,
+    uses_by: str = "helium",
+    dry_run: bool = False,
+) -> dict[str, int]:
+    """Batch-applies normalized multi-label `ai_uses` via `apply_ai_uses_batch`."""
+    rows = [{"id": rec_id, "uses": normalize_ai_uses(uses or []), "uses_by": uses_by} for rec_id, uses in mapping.items()]
+    nonempty = sum(1 for r in rows if r["uses"])
+    if dry_run or not rows:
+        return {"valid": len(rows), "nonempty": nonempty, "records": 0, "entries": 0}
+    rec_updated, ent_updated = apply_ai_uses_batch(conn, rows)
+    return {"valid": len(rows), "nonempty": nonempty, "records": rec_updated, "entries": ent_updated}

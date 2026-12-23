@@ -1,8 +1,10 @@
-"""Reusable, schema-validated batch curation helpers for Postgres `open_index.records` and `open_index.entries`."""
+"""Reusable, schema-validated batch curation exporters and appliers for Postgres."""
 
 from .curate import (
     PROBLEM_STATUS_TARGETS,
     TAG_RE,
+    apply_ai_models,
+    apply_ai_uses,
     apply_problem_prizes,
     apply_problem_statuses,
     apply_reception_drafts,
@@ -14,10 +16,28 @@ from .curate import (
     validate_problem_statuses,
     validate_subjects,
 )
+from .export import (
+    CORE_TAG_SOURCES,
+    PROBLEM_TAG_SOURCES,
+    audit_gaps,
+    export_missing_ai_models,
+    export_missing_ai_uses,
+    export_problem_prizes,
+    export_problem_status,
+    export_receptions,
+    export_stances,
+    export_subjects,
+    export_summaries,
+    export_tags,
+)
 
 __all__ = [
+    "CORE_TAG_SOURCES",
     "PROBLEM_STATUS_TARGETS",
+    "PROBLEM_TAG_SOURCES",
     "TAG_RE",
+    "apply_ai_models",
+    "apply_ai_uses",
     "apply_problem_prizes",
     "apply_problem_statuses",
     "apply_reception_drafts",
@@ -25,7 +45,17 @@ __all__ = [
     "apply_subjects",
     "apply_summaries",
     "apply_tags",
+    "audit_gaps",
     "clean_tags",
+    "export_missing_ai_models",
+    "export_missing_ai_uses",
+    "export_problem_prizes",
+    "export_problem_status",
+    "export_receptions",
+    "export_stances",
+    "export_subjects",
+    "export_summaries",
+    "export_tags",
     "validate_problem_statuses",
     "validate_subjects",
 ]

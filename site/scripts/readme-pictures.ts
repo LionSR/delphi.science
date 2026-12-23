@@ -3,31 +3,35 @@
 import { writeFileSync } from 'node:fs';
 import { createElement as h, type ReactNode } from 'react';
 import { ICON_PATHS } from '#lib/icon-paths.ts';
-import { MARK, SCENE } from '#lib/mark.ts';
+import { MARK, MARK_LINE } from '#lib/mark.ts';
 import { ogFonts } from '#lib/og-options.ts';
-import { INKS, road, STOPS } from '#lib/scenes.ts';
+import { INKS, PLACES, road, STOPS } from '#lib/scenes.ts';
 
 /** GitHub shows a README at most about 1000 px wide, so twice this is sharp on every screen. */
 const WIDTH = 1280;
 const SCALE = 2;
 const SERIF = 'STIX, STIX Extended, STIX Greek, DejaVu Sans';
 const SANS = 'Inter, Inter Extended, Inter Greek, DejaVu Sans';
-const NAVY = { ground: '#0f2348', line: '#8fb5ef', text: '#ffffff', muted: '#b8cbea' };
 const px = (n: number) => n * SCALE;
 const box = (style: Record<string, unknown>, ...children: ReactNode[]) => h('div', { style: { display: 'flex', ...style } }, ...children);
 const text = (size: number, color: string, words: string, style: Record<string, unknown> = {}) =>
 	h('div', { style: { display: 'block', fontSize: px(size), color, ...style } }, words);
-const svg = (viewBox: string, width: number, height: number, ...children: ReactNode[]) => h('svg', { viewBox, width: px(width), height: px(height) }, ...children);
 
-const banner = () =>
+/** GitHub's own ground shows through every picture, so there is one for its light and one for its dark theme. */
+const WORDS = { light: { text: '#1f2328', muted: '#59636e' }, dark: { text: '#f0f6fc', muted: '#9198a1' } };
+type Look = keyof typeof WORDS;
+const LOOKS: Look[] = ['light', 'dark'];
+const scene = (svg: string, width: number, height: number) => h('img', { src: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`, width: px(width), height: px(height) });
+
+const banner = (look: Look) =>
 	box(
-		{ width: '100%', height: '100%', background: NAVY.ground, borderRadius: px(20), padding: `0 ${px(64)}px`, alignItems: 'center', justifyContent: 'space-between', fontFamily: SANS },
+		{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'space-between', fontFamily: SANS },
 		box(
-			{ flexDirection: 'column', width: px(640) },
-			box({ alignItems: 'center', gap: px(14), marginBottom: px(30) }, svg('0 0 32 32', 44, 44, h('path', { d: MARK, fill: NAVY.text })), text(30, NAVY.text, 'Delphi.science', { fontWeight: 600 })),
-			text(54, NAVY.text, 'Open research index for researchers and AI agents', { fontFamily: SERIF, fontWeight: 600, lineHeight: 1.14, textWrap: 'balance' }),
+			{ flexDirection: 'column', width: px(660) },
+			box({ alignItems: 'center', gap: px(14), marginBottom: px(28) }, h('svg', { viewBox: '0 0 32 32', width: px(48), height: px(48) }, h('path', { d: MARK, stroke: WORDS[look].text, ...MARK_LINE })), text(30, WORDS[look].text, 'Delphi.science', { fontWeight: 600 })),
+			text(56, WORDS[look].text, 'Open research index for researchers and AI agents', { fontFamily: SERIF, fontWeight: 600, lineHeight: 1.14, textWrap: 'balance' }),
 		),
-		svg('0 0 72 36', 480, 240, h('path', { d: SCENE.temple, fill: NAVY.line }), h('path', { d: SCENE.inside, fill: NAVY.text })),
+		scene(PLACES['/'].svg(INKS[look]), 540, 261),
 	);
 
 /** What the README says follows a paper, in its order: the stops of the road. */
@@ -38,14 +42,13 @@ const STEPS: { icon: keyof typeof ICON_PATHS; title: string; line: string }[] = 
 	{ icon: 'flag', title: 'Continued', line: 'Open problems, and missions that build on checked results' },
 ];
 
-/** GitHub's own ground shows through, so there is one for its light and one for its dark theme. The words stand below the road, or to the right of it on a phone. */
-const WORDS = { light: { text: '#1f2328', muted: '#59636e' }, dark: { text: '#f0f6fc', muted: '#9198a1' } };
-const steps = (size: keyof typeof STOPS, look: keyof typeof WORDS) => {
+/** The words stand below the road, or to the right of it on a phone. */
+const steps = (size: keyof typeof STOPS, look: Look) => {
 	const { width, height, at } = STOPS[size];
 	const wide = size === 'wide';
 	return box(
 		{ position: 'relative', width: '100%', height: '100%', fontFamily: SANS },
-		h('img', { src: `data:image/svg+xml;base64,${Buffer.from(road(size, STEPS.map((s) => s.icon), INKS[look])).toString('base64')}`, width: px(width), height: px(height) }),
+		scene(road(size, STEPS.map((s) => s.icon), INKS[look]), width, height),
 		...STEPS.map(({ title, line }, i) =>
 			box(
 				{ position: 'absolute', flexDirection: 'column', left: px(wide ? at[i][0] - 32 : 230), top: px(at[i][1] + (wide ? 50 : -50)), width: px(wide ? 250 : 390) },
@@ -65,8 +68,8 @@ export async function writeReadmePictures(at: (rel: string) => string) {
 		writeFileSync(at(`docs/assets/${file}`), await sharp(Buffer.from(png)).png({ palette: true, colours: 128, compressionLevel: 9 }).toBuffer());
 	};
 	await Promise.all([
-		write('banner.png', WIDTH, 380, banner()),
-		...(['light', 'dark'] as const).flatMap((look) => [
+		...LOOKS.flatMap((look) => [
+			write(`banner-${look}.png`, WIDTH, 320, banner(look)),
 			write(`road-${look}.png`, STOPS.wide.width, STOPS.wide.height, steps('wide', look)),
 			write(`road-phone-${look}.png`, STOPS.phone.width, STOPS.phone.height, steps('phone', look)),
 		]),

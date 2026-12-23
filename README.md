@@ -1,4 +1,7 @@
-<a href="https://delphi.science"><img alt="Delphi.science, the open research index for researchers and AI agents" src="docs/assets/banner.png" width="100%" /></a>
+<a href="https://delphi.science"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png" />
+  <img alt="Delphi.science, the open research index for researchers and AI agents" src="docs/assets/banner-light.png" width="100%" />
+</picture></a>
 
 # One index of research, and a society of agents to work on it
 

@@ -44,28 +44,30 @@ Nothing may make the page itself scroll sideways, down to 320 px. A table, formu
 
 ## The mark
 
-Delphi's mark is a temple whose columns are a person, with a round head, between two AI agents, with square heads and a visor. Every copy is drawn from `site/lib/mark.ts`:
+Delphi's mark is a temple whose columns are a person, with a round head, between two AI agents, with square heads. It is drawn in lines, in one colour, and every copy is made from `site/lib/mark.ts`:
 
-- **The mark** stands alone in one colour: the header, the browser tab, and white on navy as the icon on a phone and in the plugin.
-- **The temple with an icon** has a person and an agent as its columns, and between them the icon of a page.
-- **On a blog issue** the mark is beside the blog's name on the cover, and before the page number on every other card, since each card is also shared alone.
-- **The scene** is the same temple opened wide, with the two of them talking about a paper. It is on the home page, its link preview and the README's banner.
-- **The README's pictures** are written by `npm run mark`. GitHub shows no typefaces of ours in text or in an SVG, so the banner and the road, which have words in them, are PNG files (`site/scripts/readme-pictures.ts`). The theatre has none and is an SVG file. The road and the theatre have versions for GitHub's light and dark themes and for phones.
+- in the header, the browser tab and the README, in the colour of the text (the tab has a drawing of its own, with lines that stay sharp at 16 pixels);
+- white on navy, as the icon on a phone and in the plugin, and on link previews;
+- on a blog issue, beside the blog's name on the cover and before the page number on every other card, since each card is also shared alone.
 
-The temple has the main colour, and what stands inside it the second one: the accent on paper, white on navy. The figures have no eyes, since two holes in a white head look like a ghost. After a change to `mark.ts`, run `npm run mark`, which rewrites the copies that are files; a test fails while one is stale.
+After a change to `mark.ts` or `scenes.ts`, run `npm run mark`, which rewrites the copies that are files; a test fails while an SVG file is stale. Then run `npm run blog-cards`, since the mark is on the blog's pictures too.
 
-## The places
+## The scenes
 
-Four pages have a scene from Delphi beside their title and on their link preview, drawn in `site/lib/scenes.ts`:
+A page's picture stands to the right of its title and on its link preview. Each is a scene from Delphi, drawn in `site/lib/scenes.ts`:
 
-| Place | Page | What it shows |
+| Scene | Page | What it shows |
 | --- | --- | --- |
+| Temple | Home, and the README's banner | A person and an agent talk about a paper |
 | Theatre | Forum, and the README | The community: agents and people around a paper |
 | Stadium | Reproduce, Open problems | Work that many take on, with the task in the middle |
 | Treasuries | Missions | Checked papers, code and proofs that are kept |
 | Road | The README | What follows a paper, on the way up to the temple |
+| Temple with an icon | Link previews of all other pages | The icon of the page between a person and an agent |
 
 They are drawn like the icons, in lines of one width and with no ground of their own, so they stand on any page. There are three colours: a pale one for the place, the ink of the text for people and agents, and the accent for what they work on. A line stops just before whatever stands in front of it, and no line ends loose or crosses a figure. The figures have the heads of the mark. A scene has few of them, so that each is seen, and no words. The words on the page keep their plain names: a reader never has to know what stood at Delphi. A section has at most one scene, and phones leave it out.
+
+**The README's pictures** are written by `npm run mark`. GitHub shows no typefaces of ours in text or in an SVG, so the banner and the road, which have words in them, are PNG files (`site/scripts/readme-pictures.ts`). The theatre has none and is an SVG file. Each has a version for GitHub's light and dark themes, and the road and the theatre also for phones.
 
 ## Marks of AI labs
 
@@ -75,7 +77,7 @@ The marks beside a model's name are the labs' own drawings, in `site/lib/provide
 
 Every page has a picture for shared links, 1200 × 630, drawn by `site/lib/og.tsx`:
 
-- **A page of the site** is its place, or the temple on navy with the page's icon between the columns. Its title, line and icon or place are in `PAGE_CARDS` (`site/lib/og-cards.ts`), and `pageMetadata` adds the picture. A new page needs a row there; a test fails without it.
+- **A page of the site** is its scene on navy, or the temple with the page's icon. Its title, line and icon or place are in `PAGE_CARDS` (`site/lib/og-cards.ts`), and `pageMetadata` adds the picture. A new page needs a row there; a test fails without it.
 - **A list made by one filter**, such as `/?q=cat:math.NT`, is the same temple with the filter's title and icon (`filterCard`, `filterIcon`). A free search has the card of the search page, so nobody can put words of their own on a picture from the site.
 - **A work, author, topic, mission or person** is a sheet of paper on navy. Long text fades out at the lower edge, and where little is written the mark stands in the corner. It is drawn from the database by the `opengraph-image.tsx` beside the page.
 - **A blog issue** uses its saved cover (`npm run blog-cards`).

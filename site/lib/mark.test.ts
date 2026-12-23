@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { svgFiles } from '../scripts/mark.ts';
-import { MARK, SCENE, TEMPLE } from './mark.ts';
-import { PLACES, SCENE_FILES } from './scenes.ts';
+import { MARK, TAB_MARK } from './mark.ts';
+import { gate, INKS, PLACES, SCENE_FILES } from './scenes.ts';
 
 test('the files that npm run mark writes are up to date', () => {
 	for (const [file, svg] of Object.entries(svgFiles())) {
 		assert.equal(readFileSync(`../${file}`, 'utf8'), svg, file);
-		assert.ok(svg.includes(MARK) || file in SCENE_FILES, file);
+		assert.ok(svg.includes(MARK) || svg.includes(TAB_MARK) || file in SCENE_FILES, file);
 	}
 });
 
@@ -18,21 +18,21 @@ test('the mark is drawn in one place', () => {
 	}
 });
 
-test('the drawings are plain paths inside their frames', () => {
-	for (const d of [MARK, TEMPLE, SCENE.temple, SCENE.inside]) {
-		assert.match(d, /^M[\d\s.,MLHVQhvlaz-]+z$/);
-		assert.doesNotMatch(d, /NaN|undefined/);
+test('the mark is one plain path', () => {
+	for (const d of [MARK, TAB_MARK]) {
+		assert.match(d, /^M[\d\s.,MLHVQhvlaqz-]+$/);
+		assert.doesNotMatch(d, /\d\.\d{3}/);
 	}
 });
 
 test('every scene is a whole drawing without words', () => {
-	for (const [file, svg] of Object.entries(SCENE_FILES)) {
+	for (const [file, svg] of [...Object.entries(SCENE_FILES), ...Object.entries(PLACES).map(([page, { svg }]) => [page, svg(INKS.navy)]), ['gate', gate('paper', INKS.navy)]]) {
 		assert.doesNotMatch(svg, /NaN|undefined|<text/, file);
 		const ids = new Set([...svg.matchAll(/ id="(\w+)"/g)].map((m) => m[1]));
 		for (const [, id] of svg.matchAll(/url\(#(\w+)\)/g)) assert.ok(ids.has(id), `${file}: ${id}`);
 	}
 	for (const page of Object.keys(PLACES)) {
-		assert.ok(readFileSync(`app${page}/page.tsx`, 'utf8').includes(`<Place page="${page}" />`), page);
+		assert.ok(readFileSync(`app${page === '/' ? '' : page}/page.tsx`, 'utf8').includes(`<Place page="${page}" />`), page);
 	}
 });
 

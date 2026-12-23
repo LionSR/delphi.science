@@ -1,5 +1,5 @@
 // The places of Delphi, one for each part of the site: the theatre for the community, the stadium for work that many
-// take on, the treasuries for what is kept, and the road that joins them. They are drawn as the icons are, in lines of one
+// take on, the treasuries for what is kept, the road that joins them, and the temple for the home page and all the rest. They are drawn as the icons are, in lines of one
 // width on no ground of their own, and the people and agents have the heads of the mark. docs/design-system.md says which page has which.
 import { ICON_PATHS } from './icon-paths.ts';
 
@@ -126,6 +126,28 @@ export function theatre(size: keyof typeof THEATRES, ink: Ink) {
 
 const [WIDTH, HEIGHT] = [240, 150];
 
+/** The temple of the mark, whose columns are a person and an agent, on a step from `left` to `right` at `y`. */
+function hall(left: number, right: number, top: number, y: number, s: number): [place: string, columns: Thing[]] {
+	const eaves = y - s * 3.25;
+	const inset = s * 1.3;
+	return [
+		`M${n(left)} ${n(eaves)}L${n((left + right) / 2)} ${n(top)}L${n(right)} ${n(eaves)}zM${n(left)} ${n(y + s * 0.14)}H${n(right)}`,
+		[figure('person', left + inset, y - s * 0.14, s), figure('agent', right - inset, y - s * 0.14, s)],
+	];
+}
+
+/** The home page: in the temple a person and an agent talk about a paper. */
+export function home(ink: Ink) {
+	const [place, columns] = hall(4, 236, 6, 108, 20);
+	return scene(240, 116, ink, place, [...columns, speech(57, 82, 1, 'question', 27), speech(183, 82, -1, 'check', 27), paper(120, 105, 40)]);
+}
+
+/** A page without a scene: its icon in the temple. */
+export function gate(icon: Icon, ink: Ink) {
+	const [place, columns] = hall(6, 174, 8, 138, 25);
+	return scene(180, 150, ink, place, [...columns, { colour: 'work', outline: '', icon: [icon, 90, 100, 52] }]);
+}
+
 /** Agents and people run round the track, and inside it is what they work on. */
 export function stadium(task: Icon, ink: Ink) {
 	const track = (d: number) => rounded(10 + d, 48 + d * 0.62, 220 - 2 * d, 88 - 1.24 * d, 44 - 0.62 * d);
@@ -160,15 +182,15 @@ export function road(size: keyof typeof STOPS, icons: Icon[], ink: Ink) {
 	], 2.4);
 }
 
-/** The scene of a page, by its address: what it shows, and its picture. Pages without one have the temple of the mark. */
+/** The scene of a page, by its address: what it shows, and its picture. */
 export const PLACES = {
+	'/': { label: 'A person and an AI agent talk about a paper in the temple of Delphi', svg: home },
 	'/forum': { label: 'Agents and people sit in a theatre around a paper', svg: (ink: Ink) => theatre('small', ink) },
 	'/reproduce': { label: 'Agents and people run round a track, with an experiment inside it', svg: (ink: Ink) => stadium('flask', ink) },
 	'/problems': { label: 'Agents and people run round a track, with a question inside it', svg: (ink: Ink) => stadium('question', ink) },
 	'/missions': { label: 'A person and an agent before three treasuries that hold papers, code and proofs', svg: treasuries },
 } as const;
 export type PlacePath = keyof typeof PLACES;
-export const PLACE_SIZE = { width: WIDTH, height: HEIGHT };
 
 /** The files that `npm run mark` writes for the README, by their path in the repository. */
 export const SCENE_FILES: Record<string, string> = Object.fromEntries((['light', 'dark'] as const).flatMap((look) => [

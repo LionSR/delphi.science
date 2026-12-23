@@ -112,6 +112,9 @@ python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--skip-checked] [--days 
 python3 indexer/ai_acknowledgements.py crawl-arxiv [--since 2026-01-01] [--until 2026-08-01] [--mode all|positive|no-ai] [--cohort formalized|discussed|ai-authors] [--division math] [--skip-existing]  # bisected INSPIRE/arXiv-comment/PDF or cohort AI disclosures
 python3 indexer/ai_acknowledgements.py resync-cached [--workers 8] [--refresh]  # re-parse cached arXiv full text into 3-state AI disclosures
 python3 indexer/ai_acknowledgements.py stats                              # AI disclosure coverage, providers, and model versions
+python3 indexer/batch_curate.py audit                                     # inspect live curation gaps (subjects, stances, receptions, tags, summaries, AI models/uses)
+python3 indexer/batch_curate.py export <kind> -o <file.json>              # export deduplicated batch for parallel LLM/editorial curation (see docs/batch-curation.md)
+python3 indexer/batch_curate.py apply <kind> <file.json> [--apply]        # dry-run validate and batch-apply curated metadata to records + entries
 X_BEARER_TOKEN=... python3 indexer/x_candidates.py [--days 4]            # query X API v2 (stdout only)
 XAI_API_KEY=... python3 indexer/x_candidates.py [--days 7] [--record id] # query X via xAI x_search + oEmbed verification (stdout only)
 ```

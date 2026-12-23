@@ -36,6 +36,7 @@ from delphi.responses import (
     live,
     load_blogs,
     load_hubs,
+    load_youtube,
     new_papers,
     report,
     reported,
@@ -44,6 +45,7 @@ from delphi.responses import (
 # Declarative registries loaded from sibling JSON files
 BLOGS = load_blogs(Path(__file__).with_name("blogs.json"))
 HUBS, FEDIVERSE = load_hubs(Path(__file__).with_name("hubs.json"))
+YOUTUBE = load_youtube(Path(__file__).with_name("hubs.json"))
 
 def _csv_list(raw: str | None) -> list[str]:
     return [part.strip() for part in (raw or "").split(",") if part.strip()]
@@ -59,7 +61,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     ap.add_argument("--list-strategies", action="store_true", help="list registered discovery strategies and exit")
     a = ap.parse_args(list(argv) if argv is not None else None)
 
-    registry = default_registry(blogs=BLOGS, hubs=HUBS, fediverse=FEDIVERSE)
+    registry = default_registry(blogs=BLOGS, hubs=HUBS, fediverse=FEDIVERSE, youtube=YOUTUBE)
     if a.list_strategies:
         for st in registry.strategies:
             print(f"{st.category:15s}  {st.name}")

@@ -73,7 +73,7 @@ export const AI_DISCOVERY = {
 		ai_generated: `${DISCOVERY_QUERIES.aiGenerated.query} (AI authorship declared by the source)`,
 		human_ai: DISCOVERY_QUERIES.humanAi.query,
 		agent_ready: DISCOVERY_QUERIES.agentReady.query,
-		with_responses: `${DISCOVERY_QUERIES.discussed.query}, with sort=responded`,
+		with_responses: `${DISCOVERY_QUERIES.discussed.query}, with sort=responded (filter by format: response:talk, response:workshop, response:blog, response:paper, response:forum, response:post; or get responses/talks, responses/workshops, responses/blogs)`,
 		libraries: `${DISCOVERY_QUERIES.libraries.query}, with sort=cited or sort=stars`,
 		datasets: DISCOVERY_QUERIES.datasets.query,
 		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (replace is:open with is:partial, is:solved, or is:claimed-solved; combine with is:checker, is:prize, or collection:<slug>)`,
@@ -92,7 +92,7 @@ Browse [${SITE}/ai-papers](${SITE}/ai-papers) (or [plain text](${SITE}/ai-papers
 - **Source-declared AI-generated papers:** \`${DISCOVERY_QUERIES.aiGenerated.query}\`. Add \`cat:math\`, \`cat:quant-ph\`, another category, or a text term to narrow results.
 - **Human–AI and AI-assisted work:** \`${DISCOVERY_QUERIES.humanAi.query}\`. This searches titles, abstracts, and metadata; \`is:ai-generated\` matches explicit source declarations.
 - **Agent-ready research:** \`${DISCOVERY_QUERIES.agentReady.query}\` finds papers and repositories with instructions for agents.
-- **Technical responses:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated papers with the newest linked responses. Add \`is:debated\` (alias \`is:disputed\`) for refutations and open questions.
+- **Technical responses, digestion talks, workshops & blogs:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated papers with the newest linked responses. Filter by response format with \`response:talk\`, \`response:workshop\`, \`response:blog\`, \`response:paper\`, \`response:forum\`, or \`response:post\`, or list them directly via \`get responses/talks\`, \`get responses/workshops\`, and \`get responses/blogs\`. Add \`is:debated\` (alias \`is:disputed\`) for refutations and open questions.
 - **Lean libraries and code repositories:** \`${DISCOVERY_QUERIES.libraries.query}\` with \`sort=cited\` or \`sort=stars\` lists Lean 4 libraries and research repositories.
 - **Research datasets:** \`${DISCOVERY_QUERIES.datasets.query}\` lists indexed datasets, including artifacts linked from their papers.
 - **Open math and physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across problem catalogs (\`is:problem is:partial\`, \`is:problem is:solved\`, \`is:problem is:claimed-solved\`, \`is:problem is:checker\`, \`is:problem is:prize\`, or \`collection:millennium\` / \`collection:hilbert\` / \`collection:kourovka\`), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).

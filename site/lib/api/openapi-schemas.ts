@@ -1,6 +1,7 @@
 // Core OpenAPI 3.1 component schemas (imported by lib/api/openapi.ts).
 import { SECTION_SCHEMA } from '#lib/posts/sections.ts';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
+import { RESPONSE_TYPES } from '#lib/records/responses.ts';
 import { STANCE_LIST, STANCES } from '#lib/view.ts';
 import { POST_KINDS, POST_TABS } from '#lib/accounts/profile.ts';
 import { PAGING } from '#lib/paging.ts';
@@ -35,8 +36,10 @@ export const coreSchemas = {
 	EditedPost: { type: 'object', required: ['id', 'body', 'revision'], properties: {
 		id: { type: 'integer' }, body: { type: 'string' }, revision: { type: 'string' }, record_id: { type: ['string', 'null'] }, topic_id: { type: ['integer', 'null'] },
 	} },
-	Link: { type: 'object', description: 'An external technical response to the record (paper, blog post, talk, MathOverflow thread, or X post).', properties: {
-		kind: { type: 'string', enum: ['x', 'web'] }, url: { type: 'string' }, author: { type: 'string' }, handle: { type: 'string' },
+	Link: { type: 'object', description: 'An external technical response to the record (paper, blog post, talk, workshop, MathOverflow thread, or X post).', properties: {
+		kind: { type: 'string', enum: ['x', 'web'] },
+		type: { type: 'string', enum: [...RESPONSE_TYPES], description: 'Response format: talk, workshop, blog, paper, forum, or post.' },
+		url: { type: 'string' }, author: { type: 'string' }, handle: { type: 'string' },
 		site: { type: 'string' }, title: { type: 'string' }, text: { type: 'string', description: 'Verbatim excerpt from the source. Omitted for X posts: open url to read the post.' },
 		date: { type: 'string', format: 'date', description: 'Publication date at the source.' }, added: { type: 'string', format: 'date', description: 'Date the response was linked in the index.' },
 		record: { type: 'string', description: 'Record ID when the response is itself indexed.' },
@@ -207,7 +210,7 @@ export const coreSchemas = {
 				tags: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, by: { type: 'string' }, at: { type: 'string', format: 'date' },
 			} },
 			discussion: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'url'], description: 'Stored external response link (X posts omit text).', properties: {
-				kind: { type: 'string', enum: ['x', 'web'] }, url: { type: 'string', minLength: 1 }, author: { type: 'string' }, handle: { type: 'string' },
+				kind: { type: 'string', enum: ['x', 'web'] }, type: { type: 'string', enum: [...RESPONSE_TYPES] }, url: { type: 'string', minLength: 1 }, author: { type: 'string' }, handle: { type: 'string' },
 				site: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, date: { type: 'string', format: 'date' }, added: { type: 'string', format: 'date' },
 				stance: { type: 'string', enum: Object.keys(STANCES) },
 			} } },

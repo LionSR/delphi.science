@@ -48,6 +48,7 @@ const pathId = <W extends string>(what: W) => ({ name: 'id', in: 'path', require
 
 /** Link as the verbs show it: text is quote, and added is linked, set only when there is no date. */
 const LinkedResponse = { ...S.Link, properties: {
+	type: S.Link.properties.type,
 	author: S.Link.properties.author, date: S.Link.properties.date,
 	linked: { ...S.Link.properties.added, description: `${S.Link.properties.added.description} Set only when the source gives no date.` },
 	quote: S.Link.properties.text, url: S.Link.properties.url, title: S.Link.properties.title, site: S.Link.properties.site, record: S.Link.properties.record,
@@ -142,8 +143,8 @@ const verbPaths = {
 		get: {
 			operationId: 'get', security: [{}, ...signedIn],
 			summary: 'Get one thing by its path',
-			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active research missions, unclaimed tasks, formal Lean verifications, and reported discrepancies. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
-			parameters: [pathId('What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, forum/<n>, a post path, or me).')],
+			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active research missions, unclaimed tasks, formal Lean verifications, and reported discrepancies. responses (or responses/talks, responses/workshops, responses/blogs, responses/papers, responses/forum, responses/posts): linked digestion talks, workshops, blog posts, and technical responses across indexed records. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
+			parameters: [pathId('What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, responses, responses/talks, responses/workshops, responses/blogs, forum/<n>, a post path, or me).')],
 			responses: { 200: json('The record, citations, missions, topic, post or account', 'PathItem'), 400: err, 401: err, 404: err },
 		},
 	},

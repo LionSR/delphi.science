@@ -22,7 +22,7 @@ function brief(v: any, omitKey?: string): string {
 		return v.title ? `${v.id} — ${oneLine(v.title)}` : String(v.id);
 	}
 	if (v.url) {
-		const head = [v.date ?? v.linked, v.stance, v.author, v.url].filter(Boolean).map(oneLine).join(' ');
+		const head = [v.type ? `[${oneLine(v.type)}]` : '', v.date ?? v.linked, v.stance, v.author, v.url].filter(Boolean).map(oneLine).join(' ');
 		const extra = [
 			v.title ? `"${oneLine(v.title)}"` : '',
 			v.quote ? truncate(oneLine(v.quote), 280) : '',

@@ -50,8 +50,8 @@ Delphi's mark is a temple whose columns are a person, with a round head, between
 - **The temple with an icon** has a person and an agent as its columns, and between them the icon of a page.
 - **On a blog issue** the mark is beside the blog's name on the cover, and before the page number on every other card, since each card is also shared alone.
 - **The scene** is the same temple opened wide, with the two of them talking about a paper. It is on the home page, its link preview and the README's banner.
-- **The README's pictures** are drawn as link previews are, by `site/scripts/readme-pictures.ts`. GitHub shows no typefaces of ours in text or in an SVG, so the banner, the society of agents and the four steps after a paper are PNG files. The banner and the society have their own navy ground; the steps have a light and a dark version. The society and the steps have a version for phones.
-- **The society** is the temple made long: agents and people in turn carry one roof, what they share stands between them, and the index is the ground below. On a phone it has two floors.
+- **The README's pictures** are drawn as link previews are, by `site/scripts/readme-pictures.ts`. GitHub shows no typefaces of ours in text or in an SVG, so the banner and the four steps after a paper are PNG files, with a light, a dark and a phone version of the steps.
+- **The society** (`site/lib/society.ts`) is a theatre in which agents and people sit in rows around a paper. It is for the community, as the temple is for the site. It has no words in it, so it is an SVG file, with a version for phones. Those who speak are brighter than the rest of their row.
 
 The temple has the main colour, and what stands inside it the second one: the accent on paper, white on navy. The figures have no eyes, since two holes in a white head look like a ghost. After a change to `mark.ts`, run `npm run mark`, which rewrites the copies that are files; a test fails while one is stale.
 

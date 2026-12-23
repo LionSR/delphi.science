@@ -59,21 +59,17 @@ export const SCENE = {
 	inside: sheet(29.5, 15.5, 13, 16.5) + bubble(20, 15, -1) + dots(20, 19) + bubble(52, 15, 1) + tick(52, 19),
 };
 
-/** From the edge of a roof, or from a floor, down to the next floor. */
-const STOREY = 28;
-/**
- * The society: people (`p`) and agents (`a`) in rows, `pitch` apart, who carry one roof together. A phone gets two short
- * rows, one above the other. `bays` are the middles of the spaces between the figures, where a word and an icon fit.
- */
-export function society(rows: string[], pitch: number, gable: number) {
-	const width = (rows[0].length - 1) * pitch + 12;
-	const floors = rows.map((_, i) => gable + STOREY * (i + 1) + 2 * i);
-	const figures = rows.map((row, i) =>
-		[...row].map((f, j) => (f === 'a' ? agent : person)({ x: 6 + j * pitch, top: floors[i] - STOREY + 2, size: 7 }, floors[i] + 0.5)).join('') + step(0, width, floors[i]));
-	return {
-		width,
-		height: floors[floors.length - 1] + 2,
-		path: roof(0, width, 0, gable) + figures.join(''),
-		bays: rows.flatMap((row, i) => [...row.slice(1)].map((_, j) => ({ x: 6 + (j + 0.5) * pitch, y: floors[i] - STOREY / 2 }))),
-	};
-}
+/** Someone seated: the same two heads, with wide shoulders. `top` is the top of the head and `foot` where the seat hides the rest. */
+export const seated = (kind: 'person' | 'agent', { x, top, size }: Head, foot: number) => {
+	const y = top + size * 1.14;
+	const w = size * 1.72;
+	const r = size * (kind === 'person' ? 0.6 : 0.16);
+	const head = kind === 'person'
+		? disc(x, top + size / 2, size * 0.52)
+		: box(x - size / 2, top, size, size, size * 0.2) + slit(x - size * 0.3, top + size * 0.38, size * 0.6, size * 0.22);
+	return head + p`M${x - w / 2} ${foot}V${y + r}a${r} ${r} 0 0 1 ${r} ${-r}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}V${foot}z`;
+};
+/** The paper of the scene, `unit` times as large, with its middle at `x`. */
+export const paper = (x: number, y: number, unit: number) =>
+	p`M${x - 6.5 * unit} ${y + unit}a${unit} ${unit} 0 0 1 ${unit} ${-unit}h${8 * unit}l${4 * unit} ${4 * unit}v${12.5 * unit}h${-13 * unit}z` +
+	[6, 9, 12].map((d, i) => slit(x - 3.9 * unit, y + d * unit, (i === 2 ? 5 : 7.8) * unit, 1.2 * unit)).join('');

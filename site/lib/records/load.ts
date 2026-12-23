@@ -33,6 +33,20 @@ export function row(it: Item): unknown[] {
 	];
 }
 
+const RETRYABLE_PG_CODES = new Set(['55P03', '40P01']);
+
+async function runWithLockRetry<T>(fn: () => Promise<T>, maxAttempts = 4, baseDelayMs = 1000): Promise<T> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await fn();
+		} catch (err) {
+			const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+			if (!RETRYABLE_PG_CODES.has(code) || attempt >= maxAttempts) throw err;
+			await new Promise((resolve) => setTimeout(resolve, baseDelayMs * 2 ** (attempt - 1)));
+		}
+	}
+}
+
 /** Upserts the new and changed items in batches and returns how many were written. */
 export async function load(db: Db, items: Item[], batch = 200): Promise<number> {
 	if (!items.length) return 0;
@@ -77,8 +91,7 @@ export async function load(db: Db, items: Item[], batch = 200): Promise<number> 
 				);
 			}
 		};
-		if (db.transaction) await db.transaction(write);
-		else await write(db);
+		await runWithLockRetry(() => (db.transaction ? db.transaction(write) : write(db)));
 	}
 	return rows.length;
 }

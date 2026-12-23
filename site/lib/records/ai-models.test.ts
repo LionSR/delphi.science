@@ -482,6 +482,33 @@ describe('AI model search across all registries and indexed /models analytics in
 		}
 	});
 
+	test('load retries transient Postgres 55P03 lock timeouts and succeeds on a later attempt', async () => {
+		const retryDb = await migratedDb();
+		try {
+			let failures = 0;
+			const flakyDb = {
+				query: retryDb.query.bind(retryDb),
+				async transaction<T>(fn: (tx: Parameters<Parameters<typeof retryDb.transaction>[0]>[0]) => Promise<T>): Promise<T> {
+					if (failures === 0) {
+						failures++;
+						throw Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' });
+					}
+					return retryDb.transaction(fn);
+				},
+			};
+			const item: Item = {
+				id: 'arxiv/2612.90099', source: 'arxiv', url: 'https://arxiv.org/abs/2612.90099',
+				title: 'Retried after lock timeout', authors: ['A. Author'], published: '2026-12-22', category: 'research',
+			};
+			assert.equal(await load(flakyDb, [item]), 1);
+			assert.equal(failures, 1);
+			const saved = (await retryDb.query<{ title: string }>('SELECT title FROM open_index.records WHERE id = $1', [item.id])).rows[0];
+			assert.equal(saved.title, 'Retried after lock timeout');
+		} finally {
+			await retryDb.close();
+		}
+	});
+
 	test('populates normalized record_ai_models and aggregates topModelCounts and modelAnalytics', async () => {
 		const counts = await providerCounts(pg);
 		assert.deepEqual(counts, [

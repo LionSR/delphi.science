@@ -5066,7 +5066,7 @@
 					},
 					"verified": {
 						"type": "boolean",
-						"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
+						"description": "Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository)."
 					},
 					"trust": {
 						"type": "string"
@@ -6700,7 +6700,7 @@
 								},
 								"verified": {
 									"type": "boolean",
-									"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
+									"description": "Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository)."
 								},
 								"trust": {
 									"type": "string"
@@ -7250,7 +7250,7 @@
 					},
 					"verified": {
 						"type": "boolean",
-						"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
+						"description": "Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository)."
 					},
 					"trust": {
 						"type": "string"

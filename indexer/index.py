@@ -312,12 +312,14 @@ def _refresh_keep_fields(existing: dict[str, Any], fresh: dict[str, Any]) -> lis
 ARXIV_BATCH = 100
 
 
-def refresh(older_than: int, limit: int, dry_run: bool, arxiv_limit: int = 0) -> int:
+def refresh(older_than: int, limit: int, dry_run: bool, arxiv_limit: int = 0, source: str | None = None) -> int:
     """Rereads the `limit` stalest entries, and `arxiv_limit` more from arXiv, which answers ARXIV_BATCH ids per request."""
     cutoff = (dt.date.today() - dt.timedelta(days=older_than)).isoformat()
     # Stalest first, so an entry whose source keeps failing does not hold back the rest.
     old, order = "coalesce(entry->>'refreshed', '') <= %s", f"coalesce(entry->>'refreshed', ''), {store.ID_ORDER}"
-    if arxiv_limit:
+    if source:
+        stale = load(f"{old} AND source = %s", [cutoff, source], limit, order)
+    elif arxiv_limit:
         stale = load(f"{old} AND source <> 'arxiv'", [cutoff], limit, order) + load(f"{old} AND source = 'arxiv'", [cutoff], arxiv_limit, order)
     else:
         stale = load(old, [cutoff], limit, order)
@@ -387,6 +389,7 @@ def parser() -> argparse.ArgumentParser:
     lb.add_argument("--missing-subject", action="store_true")
 
     r = sub.add_parser("refresh")
+    r.add_argument("--source", help="limit refresh to a single source adapter")
     r.add_argument("--older-than", type=int, default=7)
     r.add_argument("--limit", type=int, default=200)
     r.add_argument("--arxiv-limit", type=int, default=0, help="read this many arXiv entries as well, and none within --limit")
@@ -444,7 +447,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         if args.cmd == "label":
             return label(args.all, args.labeler, args.limit, args.missing_subject)
         if args.cmd == "refresh":
-            return refresh(args.older_than, args.limit, args.dry_run, args.arxiv_limit)
+            return refresh(args.older_than, args.limit, args.dry_run, args.arxiv_limit, args.source)
         if args.cmd == "discuss":
             named = [x for x in [args.record, *args.urls] if x]
             if args.recheck:

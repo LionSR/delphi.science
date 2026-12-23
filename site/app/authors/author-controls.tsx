@@ -7,6 +7,7 @@ import { aiWorksLabel } from './scope-labels.ts';
 type SourceOption = { value: string; label: string };
 
 export function AuthorControls({
+	action = '/authors',
 	q,
 	activeSource,
 	sources,
@@ -14,6 +15,7 @@ export function AuthorControls({
 	works,
 	sort,
 }: {
+	action?: string;
 	q: string;
 	activeSource: string;
 	sources: SourceOption[];
@@ -28,7 +30,7 @@ export function AuthorControls({
 	return (
 		<form
 			key={`${q}\0${activeSource}\0${kind}\0${works}\0${sort}`}
-			action="/authors"
+			action={action}
 			className="author-controls"
 			method="get"
 		>

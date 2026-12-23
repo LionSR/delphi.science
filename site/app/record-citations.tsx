@@ -46,7 +46,7 @@ function CitationRow({ c, quoted }: { c: Citing; quoted?: Set<string> }) {
 				{incoming && !c.eligible ? <span>fork, not counted</span> : null}
 				{c.evidence_url ? <a href={c.evidence_url} rel="external" title={provenance}>evidence</a> : null}
 			</p>
-			{note && !(id && quoted?.has(id)) ? <p className="excerpt">{excerpt(note)}</p> : null}
+			{note && !(id && quoted?.has(id)) ? <p className="excerpt">{tex(excerpt(note))}</p> : null}
 			</div>
 			<p className="work-facts">
 				<span>{source(sourceKey).name}</span>

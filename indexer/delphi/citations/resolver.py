@@ -65,7 +65,7 @@ _OAI_LEAN_PATH_RE = re.compile(
 
 _CORE_TITLE_SOURCES = frozenset({
     "openai-math", "hexagon", "aixiv-online", "palomar", "cogentic", "app",
-    "yang-mills-group", "anthropic-science", "lean", "github", "web",
+    "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "lean", "github", "web",
 })
 
 
@@ -630,7 +630,7 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
     # Query per source via the `records_source` B-tree index and avoid detoasting wide JSONB / abstract columns on bulk sources.
     rich_sources = frozenset({
         "github", "lean", "app", "doi", "zenodo", "palomar", "openai-math",
-        "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "web",
+        "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "web",
     })
     if sources is not None:
         src_list = list(dict.fromkeys(sources))

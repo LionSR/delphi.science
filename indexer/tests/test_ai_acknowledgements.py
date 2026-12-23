@@ -101,6 +101,25 @@ class TestDeclaredModelNormalization(unittest.TestCase):
         self.assertEqual(mids, ["bolzano", "cursor"])
         self.assertEqual(mods, ["Bolzano", "Cursor"])
 
+    def test_gpt_ada_and_claude_5_6_extraction(self) -> None:
+        hit = extract_mod.extract_from_sections([
+            (
+                "Acknowledgements",
+                "The results in this manuscript were obtained with the extensive assistance of GPT-Ada, "
+                "the first model in the OpenAI Voyager program.",
+            )
+        ])
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_providers"], ["openai"])
+        self.assertEqual(hit["ai_model_ids"], ["gpt-ada"])
+        self.assertEqual(hit["ai_models"], ["GPT-Ada"])
+
+        provs, mids, mods = catalog.normalize_declared_models(["Claude Opus 5.6", "Claude Sonnet 5.6"])
+        self.assertEqual(provs, ["anthropic"])
+        self.assertEqual(mids, ["claude-opus-5.6", "claude-sonnet-5.6"])
+        self.assertEqual(mods, ["Claude Opus 5.6", "Claude Sonnet 5.6"])
+
 
 class TestFreeTextExtraction(unittest.TestCase):
     def test_texra_is_a_harness_even_when_a_model_is_also_named(self) -> None:

@@ -45,7 +45,7 @@ export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { nam
 	if (citingSource) params.set('source', citingSource);
 	if (works) params.set('works', works);
 	const qs = params.toString();
-	return <Breadcrumbs items={[{ label: 'Authors', href: `/authors${qs ? `?${qs}` : ''}` }, { label: name }]} />;
+	return <Breadcrumbs items={[{ label: 'Stats', href: '/activity' }, { label: 'Authors', href: `/stats/authors${qs ? `?${qs}` : ''}` }, { label: name }]} />;
 }
 
 const SORT_OPTIONS = [['cited', 'Citations'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title']] as const;

@@ -161,7 +161,7 @@ def build_record_index(records: list[dict[str, Any]]) -> dict[str, Any]:
         nt = norm_title(rec.get("title") or "")
         if len(nt) >= 12:
             by_norm_title.setdefault(nt, []).append(rid)
-        if src in ("openai-math", "app", "cogentic", "yang-mills-group"):
+        if src in ("openai-math", "app", "cogentic", "yang-mills-group", "anthropic-crypto-notes"):
             toks = title_tokens(rec.get("title") or "")
             if len(toks) >= 4:
                 ai_venue_tokens.append((rid, toks))

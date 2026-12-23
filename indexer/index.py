@@ -162,36 +162,43 @@ def harvest(only: str | None, limit: int | None, dry_run: bool, query: str | Non
     known = store.ids()
     repos = app_repos()
     total = 0
-    for job in jobs:
-        name, src = job["name"], S.BY_NAME[job["source"]]
-        if (late := time.monotonic() > deadline) or ("window" in job and job["source"] in unanswered):
-            _warn(f"{name}: not read, {'out of time' if late else job['source'] + ' is not answering'}")
-            continue
-        began = time.monotonic()
-        src.stored = known  # for a source that pays one request per record
-        new: list[tuple[str, dict[str, Any]]] = []
-        n_seen = 0
-        try:
-            n = limit or job.get("limit", 50)
-            for entry in itertools.islice(src.harvest(query if query is not None else job.get("query"), n), n):
-                if time.monotonic() > deadline:
-                    _warn(f"{name}: stopped: out of time")
-                    break
-                n_seen += 1
-                if listed_as(entry, known, repos):
-                    continue
-                known.add(rid(entry))
-                entry.update(added=S.today(), added_by=f"harvest:{name}", refreshed=S.today())
-                new.append((rid(entry), _drop_empty(entry)))
-                if dry_run:
-                    print(f"  + {rid(entry)}  {entry['title'][:80]}")
-        except (S.SourceError, S.NotFound) as e:
-            _warn(f"{name}: stopped: {e}")
-            if not n_seen:
-                unanswered.add(job["source"])
-        n_new = len(new) if dry_run else store.add_all(new)  # keeps what was read before a failure
-        print(f"{name}: {n_seen} seen, {n_new} new, {time.monotonic() - began:.0f} s")
-        total += n_new
+    prev_deadline = S.DEADLINE
+    S.DEADLINE = deadline if max_minutes else None
+    try:
+        for job in jobs:
+            name, src = job["name"], S.BY_NAME[job["source"]]
+            if (late := time.monotonic() > deadline) or ("window" in job and job["source"] in unanswered):
+                _warn(f"{name}: not read, {'out of time' if late else job['source'] + ' is not answering'}")
+                continue
+            began = time.monotonic()
+            src.stored = known  # for a source that pays one request per record
+            new: list[tuple[str, dict[str, Any]]] = []
+            n_seen = 0
+            try:
+                n = limit or job.get("limit", 50)
+                for entry in itertools.islice(src.harvest(query if query is not None else job.get("query"), n), n):
+                    if time.monotonic() > deadline:
+                        _warn(f"{name}: stopped: out of time")
+                        break
+                    n_seen += 1
+                    if listed_as(entry, known, repos):
+                        continue
+                    known.add(rid(entry))
+                    entry.update(added=S.today(), added_by=f"harvest:{name}", refreshed=S.today())
+                    new.append((rid(entry), _drop_empty(entry)))
+                    if dry_run:
+                        print(f"  + {rid(entry)}  {entry['title'][:80]}")
+            except S.HarvestDeadline:
+                _warn(f"{name}: stopped: out of time")
+            except (S.SourceError, S.NotFound) as e:
+                _warn(f"{name}: stopped: {e}")
+                if not n_seen:
+                    unanswered.add(job["source"])
+            n_new = len(new) if dry_run else store.add_all(new)  # keeps what was read before a failure
+            print(f"{name}: {n_seen} seen, {n_new} new, {time.monotonic() - began:.0f} s")
+            total += n_new
+    finally:
+        S.DEADLINE = prev_deadline
     print(f"{'would add' if dry_run else 'added'} {total} entries")
     return 0
 

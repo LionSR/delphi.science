@@ -8,6 +8,7 @@
 .chart [data-registry='aixiv-online'] { --tone: #608443; }
 .chart [data-registry='app'] { --tone: #b55474; }
 .chart [data-registry='anthropic-science'] { --tone: #31849f; }
+.chart [data-registry='anthropic-crypto-notes'] { --tone: #b85332; }
 .chart [data-registry='cogentic'] { --tone: #89766a; }
 @media (prefers-color-scheme: dark) {
 	.chart [data-registry='palomar'] { --tone: #57c9ba; }
@@ -16,6 +17,7 @@
 	.chart [data-registry='aixiv-online'] { --tone: #b0cb85; }
 	.chart [data-registry='app'] { --tone: #e790ae; }
 	.chart [data-registry='anthropic-science'] { --tone: #64b7d9; }
+	.chart [data-registry='anthropic-crypto-notes'] { --tone: #ec9274; }
 	.chart [data-registry='cogentic'] { --tone: #c8b3a5; }
 }
 .chart [data-faint] { opacity: 0.22; }

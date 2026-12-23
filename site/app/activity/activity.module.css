@@ -10,7 +10,7 @@
 .heading :is(h1, h2) { margin: 0; }
 .heading a,
 .finding a { font-size: var(--small); text-decoration: none; }
-.activity a:hover,
+.activity section a:hover,
 .activity summary:hover,
 .activity button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 0.2em; }
 .activity :where(button) { background: none; border: 0; border-radius: 0; padding: 0; color: inherit; transition: none; }
@@ -138,7 +138,7 @@
 .period select { color: var(--ink); background: transparent; padding: 0.125rem; border: 0; font-size: var(--small); font-variant-numeric: tabular-nums; }
 .months { margin-block: 1rem; table-layout: fixed; }
 .months tr :is(th, td) { text-align: center; padding-inline: 0; font-size: var(--tiny); }
-.months th:first-child { width: 9.2rem; padding-inline-end: 0.5rem; overflow-wrap: anywhere; }
+.months th:first-child { width: 7.75rem; padding-inline-end: 0.5rem; overflow-wrap: anywhere; }
 .months th { font-weight: 400; }
 /* Each bar stands on its own baseline, so rows need no rules between them. */
 .months tbody :is(th, td) { border-bottom: 0; }
@@ -156,7 +156,7 @@
 .months thead th:last-child { color: var(--accent); }
 .months td:last-child i { background: var(--accent); }
 .months .zero { color: var(--muted); font-weight: 400; }
-@media (max-width: 54rem) {
+@media (max-width: 68rem) {
 	.months tr > :nth-last-child(n + 10):not(:first-child) { display: none; }
 }
 @media (max-width: 44rem) {

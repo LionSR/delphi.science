@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { resolve4 } from 'node:dns/promises';
 import blocklist from '#lib/records/blocklist.json' with { type: 'json' };
-import { decodeEntities } from '#lib/view.ts';
+import { decodeEntities, plainText } from '#lib/view.ts';
 import {
 	allowedHop,
 	BAD_REDIRECT,
@@ -295,8 +295,8 @@ export async function readPublicWeb(url: string, transport: SourceTransport = de
 		}
 	}
 	const first = (...keys: string[]) => keys.map((k) => meta.get(k)?.[0]).find(Boolean);
-	title = first('citation_title', 'og:title') ?? title;
-	const summary = first('citation_abstract', 'description', 'og:description') ?? inertText(html);
+	title = plainText(first('citation_title', 'og:title') ?? title);
+	const summary = plainText(first('citation_abstract', 'description', 'og:description') ?? inertText(html));
 	const authors = meta.get('citation_author') ?? meta.get('author') ?? [];
 	const published = first('citation_publication_date', 'citation_online_date', 'citation_date', 'article:published_time')
 		?.match(/\d{4}[-/]\d{2}[-/]\d{2}/)?.[0].replaceAll('/', '-');

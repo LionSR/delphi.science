@@ -45,6 +45,9 @@ test('an HTML page is read into title, summary, authors and date', async () => {
 	const plain = await readPublicWeb(url, page('<title>Fallback &amp; title</title><p>Body text.</p>'));
 	assert.equal(plain.title, 'Fallback & title');
 	assert.equal(plain.summary, 'Fallback & title Body text.');
+	const md = await readPublicWeb(url, page('<title>**Bold Title** with `code`</title><meta name="description" content="## Summary **claim** for $x>0$.">'));
+	assert.equal(md.title, 'Bold Title with code');
+	assert.equal(md.summary, 'Summary claim for $x>0$.');
 });
 
 test('a page that is not HTML, or not found, is refused', async () => {

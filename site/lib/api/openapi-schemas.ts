@@ -146,6 +146,8 @@ export const coreSchemas = {
 		source: { type: 'string', minLength: 1, description: 'Where the disclosure was found (e.g. arxiv_html, arxiv_tex, hexagon_provenance, hexagon_tools, palomar, readme, pdf, venue, web).' },
 		url: { type: 'string', description: 'Direct URL where the disclosure was observed.' },
 		extracted_at: { type: 'string', format: 'date' },
+		uses: { type: 'array', items: { type: 'string', enum: ['reasoning', 'code', 'writing', 'formalization', 'literature'] }, description: 'Multi-label research uses described in the declaration.' },
+		uses_by: { type: 'string', description: 'Classifier that assigned uses (e.g. rules or helium).' },
 	} },
 	RecordCitations: { type: 'object', required: ['id', 'citedBy', 'cites', 'totalCitedBy', 'independentCitedBy', 'arxivCitedBy', 'scholarlyCitedBy', 'softwareCitedBy', 'reproductionCitedBy', 'totalCites'], properties: {
 		id: { type: 'string' },

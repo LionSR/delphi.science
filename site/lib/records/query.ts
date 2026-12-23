@@ -10,6 +10,7 @@ import { idPath, truncate } from '#lib/view.ts';
 import { CARD_AUTHOR_LIMIT } from './authors.ts';
 import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, declaresAi, isAiWorkSql, recordCitationFields } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
+import { AI_USE_IDS, resolveAiUseQuery } from './ai-uses.ts';
 import { FILTER_COUNTS, groupedCount } from './filter-counts.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
@@ -33,6 +34,7 @@ export const PROBLEMS = `(SELECT r.*, ${SOLVED_IN_FORUM} AS accepted FROM open_i
 // Keep the stored status visible to the planner so it can estimate the number of matches before a citation join.
 export const PROBLEM_FILTER = {
 	open: "(r.status = 'open' AND NOT r.accepted)",
+	partial: "(r.status = 'partial' AND NOT r.accepted)",
 	solved: "(r.status = 'solved' OR r.accepted)",
 };
 
@@ -59,9 +61,13 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	problem: ["r.record ? 'problem'", 'research problem or conjecture'],
 	// Keep the problem test first so other records can be excluded before checking their forum links.
 	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'open problem with no linked solution or accepted forum answer'],
+	partial: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'partial')`, 'partially solved research problem'],
 	solved: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'solved')`, 'solved problem or one with an accepted forum answer'],
+	'claimed-solved': ["(r.record ? 'problem' AND (r.record->'problem'->>'claimed_solved')::boolean IS TRUE)", 'problem with a claimed solution pending review'],
+	checker: ["(r.record->'problem'->>'verification' = 'checker')", 'problem with an automated checker'],
+	prize: ["(coalesce(r.record->'problem'->>'prize', '') <> '')", 'problem with a listed prize'],
 	discussed: ['r.discussed > 0', 'has linked technical responses'],
-	disputed: ['r.disputed', 'debated (a response refutes or questions it; alias is:debated)'],
+	disputed: ["(r.disputed OR (r.record->'problem'->>'disputed')::boolean IS TRUE)", 'debated (a response refutes or questions it, or problem status is disputed; alias is:debated)'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
 	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],
 	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a numerical reproduction or formal proof report'],
@@ -108,17 +114,18 @@ const IS: Record<string, string> = Object.fromEntries(Object.entries(IS_FLAGS).m
 export const QUERY_FIELDS: Record<string, string> = {
 	'ti au abs all': 'title, author, abstract, all',
 	cat: 'subject/division (cat:math)',
-	'source category origin family id': 'exact fields (source:arxiv)',
+	'source category origin family collection id': 'exact fields (source:arxiv, collection:kourovka)',
 	model: 'AI lab/version (model:openai, model:gpt-6)',
+	use: 'reported AI use (use:reasoning, use:code, use:writing, use:formalization, use:literature)',
 	'cites cited_by': 'citations by id, source, or ai',
 	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
 	published: 'published:[2026-10-01 TO *]',
 };
 export const OPERATORS = 'AND, OR, ANDNOT, NOT, (), "phrases", word*; adjacent terms AND';
 const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(' ');
+const HELP_IS = Object.keys(IS).filter((k) => k !== 'ai-acknowledged').join(', ');
 /** One paragraph, under the 700 characters tool importers allow a parameter. */
-export const QUERY_HELP = `arXiv-style query. ${Object.entries(QUERY_FIELDS).map(([f, about]) =>
-	`${fieldNames(f)} ${f === 'is' ? Object.keys(IS).join(', ') : about}`).join('; ')}. ${OPERATORS}. Empty lists everything.`;
+export const QUERY_HELP = `arXiv-style query. ti: au: abs: all: text; cat: subject; source: category: origin: family: collection: id: exact; model: AI lab/version; use: ${AI_USE_IDS.join(', ')}; cites: cited_by: citations; is: ${HELP_IS}; published: [2026-10-01 TO *]. ${OPERATORS}. Empty lists all.`;
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
 export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most distinct commenters naming the record ID, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance).';
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
@@ -256,7 +263,7 @@ function date(s: string, end: boolean): string | null {
 
 
 // The fields suggested when a query uses an unknown one.
-export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'is', 'published', 'cites', 'cited_by', 'model', 'ai'].sort();
+export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'collection', 'is', 'published', 'cites', 'cited_by', 'model', 'ai', 'use'].sort();
 
 /** Compiles a parsed query to SQL over the records table, aliased r. A subclass adds fields of its own by
  * overriding leaf (lib/posts/log.ts does, for the log's events). */
@@ -351,6 +358,7 @@ export class Compiler {
 			return `lower(r.domain) LIKE ${this.p('%' + v.toLowerCase() + '%')}`;
 		}
 		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
+		if (f === 'collection') return `lower(coalesce(r.record->'problem'->>'collection', '')) = ${this.p(v.toLowerCase())}`;
 		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
 		if (f === 'model' || f === 'ai') {
 			const resolved = resolveModelQuery(v);
@@ -367,6 +375,11 @@ export class Compiler {
 				WHERE EXISTS (SELECT 1 FROM unnest(u.ai_model_ids) mid WHERE mid LIKE ${like})
 				   OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(u.raw_models) m WHERE lower(m) LIKE ${like})
 			))`;
+		}
+		if (f === 'use') {
+			const useId = resolveAiUseQuery(v);
+			if (!useId) throw new QueryError(`unknown AI use use:${v}`, `Use ${AI_USE_IDS.map((u) => 'use:' + u).join(', ')}.`);
+			return `r.id = ANY(ARRAY(SELECT u.id FROM open_index.record_ai_usage u WHERE u.ai_uses @> ARRAY[${this.p(useId)}]::text[]))`;
 		}
 		if (f === 'is') {
 			const low = v.toLowerCase();
@@ -417,14 +430,14 @@ function supportsSearchDocuments(t: Tree): boolean {
 // The problem table omits other papers. A positive problem constraint must
 // hold on every alternative, and every filter must be available on that table.
 function requiresProblem(t: Tree): boolean {
-	if (!('op' in t)) return t.field === 'is' && ['problem', 'open', 'solved'].includes(t.value.toLowerCase());
+	if (!('op' in t)) return t.field === 'is' && ['problem', 'open', 'partial', 'solved'].includes(t.value.toLowerCase());
 	if (t.op === 'NOT') return false;
 	return t.op === 'AND' ? t.kids.some(requiresProblem) : t.kids.every(requiresProblem);
 }
 
 function supportsProblems(t: Tree): boolean {
 	if ('op' in t) return t.kids.every(supportsProblems);
-	if (t.field === 'is') return ['problem', 'open', 'solved', 'formalized', 'verified', 'gone', 'app'].includes(t.value.toLowerCase());
+	if (t.field === 'is') return ['problem', 'open', 'partial', 'solved', 'formalized', 'verified', 'gone', 'app'].includes(t.value.toLowerCase());
 	if (t.field === 'cat' || t.field === 'domain') return isSubjectCode(subjectNamed(t.value) ?? t.value);
 	return ['source', 'src', 'category', 'published', 'date', 'id'].includes(t.field);
 }
@@ -434,7 +447,7 @@ export class ProblemCompiler extends Compiler {
 		if (t.field === 'is') {
 			const kind = t.value.toLowerCase();
 			if (kind === 'problem') return 'true';
-			if (kind === 'open' || kind === 'solved') return PROBLEM_FILTER[kind];
+			if (kind === 'open' || kind === 'partial' || kind === 'solved') return PROBLEM_FILTER[kind];
 		}
 		return super.leaf(t, positive);
 	}

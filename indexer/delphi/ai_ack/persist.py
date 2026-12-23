@@ -11,6 +11,7 @@ import psycopg
 import delphi.db.store as store
 
 from .cache import DISCLOSURE_RANK, effective_disclosure
+from .uses import classify_ai_uses
 from .catalog import (
     MODEL_BY_ID,
     PROVIDERS,
@@ -103,6 +104,23 @@ def merge_ai_payload(
     if labels:
         out["ai_models"] = labels[:16]
     if new_ack:
+        new_ack = dict(new_ack)
+        quote = str(new_ack.get("quote") or "")
+        old_quote = str((old_ack or {}).get("quote") or "")
+        # Preserve an existing LLM classification when the quote did not change.
+        if (
+            old_ack
+            and old_ack.get("uses_by") == "helium"
+            and quote == old_quote
+            and isinstance(old_ack.get("uses"), list)
+        ):
+            new_ack["uses"] = old_ack["uses"]
+            new_ack["uses_by"] = "helium"
+        elif quote and not new_ack.get("uses"):
+            uses = classify_ai_uses(quote)
+            if uses:
+                new_ack["uses"] = uses
+                new_ack["uses_by"] = "rules"
         out["ai_acknowledgement"] = new_ack
 
     changed = any(

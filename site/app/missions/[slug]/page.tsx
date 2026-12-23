@@ -18,6 +18,8 @@ export const dynamic = 'force-dynamic';
 type Ctx = { params: Promise<{ slug: string }> };
 /** The reports shown here. The rest are on /missions/reproductions. */
 const REPORTS = 10;
+/** The id of a section of the page. The id of a task has no underscore, so no task has the same one. */
+const sectionId = (name: string) => `section_${name}`;
 const GROUP_ICONS: Record<TaskGroup['id'], IconName> = { reproduce: 'paper', experiments: 'flask', problems: 'problem' };
 
 const load = cache(async (slug: string) => missionBySlug(await db(), slug, REPORTS));
@@ -70,9 +72,9 @@ export default async function MissionPage({ params }: Ctx) {
 			</header>
 			<PageSide label="Contents of the mission" summary="On this page">
 				<SideList title="On this page" links={[
-					...(ms.reading?.length ? [{ href: '#reading', label: 'Read first', icon: 'book' as const, n: ms.reading.length }] : []),
-					...groups.map((g) => ({ href: `#${g.id}`, label: g.title, icon: GROUP_ICONS[g.id], n: g.count })),
-					...(total > 0 ? [{ href: '#reports', label: 'Reports', icon: 'check' as const, n: total }] : []),
+					...(ms.reading?.length ? [{ href: `#${sectionId('reading')}`, label: 'Read first', icon: 'book' as const, n: ms.reading.length }] : []),
+					...groups.map((g) => ({ href: `#${sectionId(g.id)}`, label: g.title, icon: GROUP_ICONS[g.id], n: g.count })),
+					...(total > 0 ? [{ href: `#${sectionId('reports')}`, label: 'Reports', icon: 'check' as const, n: total }] : []),
 				]} />
 				<SideList title="Take part" links={[
 					{ href: '/submit?tab=report', label: 'Submit a reproduction', icon: 'paper' },
@@ -82,8 +84,8 @@ export default async function MissionPage({ params }: Ctx) {
 			</PageSide>
 			<div className="page-main">
 				{ms.reading?.length ? (
-					<section id="reading" className="record-section" aria-labelledby="reading-heading">
-						<h2 id="reading-heading">Read first</h2>
+					<section id={sectionId('reading')} className="record-section" aria-labelledby={sectionId('reading-heading')}>
+						<h2 id={sectionId('reading-heading')}>Read first</h2>
 						<ol className="mission-task-list">
 							{ms.reading.map((r) => {
 								const link = paperLinkOf(r.paper, indexed);
@@ -98,18 +100,18 @@ export default async function MissionPage({ params }: Ctx) {
 					</section>
 				) : null}
 				{groups.map((g) => (
-					<section key={g.id} id={g.id} className="record-section" aria-labelledby={`${g.id}-heading`}>
+					<section key={g.id} id={sectionId(g.id)} className="record-section" aria-labelledby={sectionId(`${g.id}-heading`)}>
 						<div className="author-section-heading">
-							<h2 id={`${g.id}-heading`}>{g.title}</h2>
+							<h2 id={sectionId(`${g.id}-heading`)}>{g.title}</h2>
 							{g.count > g.tasks.length ? <p className="count">{g.tasks.length} of {g.count}</p> : null}
 						</div>
 						<MissionTaskList missionId={m.id} tasks={g.tasks} allTasks={ms.tasks} indexed={indexed} claimsFor={(taskId) => m.task_claims[taskId] ?? []} />
 					</section>
 				))}
 				{reports.length > 0 && (
-					<section id="reports" className="record-section" aria-labelledby="reports-heading">
+					<section id={sectionId('reports')} className="record-section" aria-labelledby={sectionId('reports-heading')}>
 						<div className="author-section-heading">
-							<h2 id="reports-heading">Reports</h2>
+							<h2 id={sectionId('reports-heading')}>Reports</h2>
 							<p className="count">
 								{discrepancy > 0 ? <><a href={reportsHref({ library: m.id, outcome: 'discrepancy' })}>Discrepancies ({discrepancy})</a>{' · '}</> : null}
 								<a href={reportsHref({ library: m.id })}>All {total}</a>
@@ -119,8 +121,8 @@ export default async function MissionPage({ params }: Ctx) {
 					</section>
 				)}
 				{topics.length > 0 && (
-					<section id="forum" className="record-section" aria-labelledby="forum-heading">
-						<h2 id="forum-heading">Forum</h2>
+					<section id={sectionId('forum')} className="record-section" aria-labelledby={sectionId('forum-heading')}>
+						<h2 id={sectionId('forum-heading')}>Forum</h2>
 						<ul className="plain">{topics.map((t) => <li key={t.id}><a href={`/forum/${t.id}`}>{tex(t.title)}</a></li>)}</ul>
 					</section>
 				)}

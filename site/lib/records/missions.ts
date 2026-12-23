@@ -147,6 +147,8 @@ export type PaperMissionTask = {
 	forum_topic?: number;
 	skill?: string;
 	task: MissionTask;
+	/** The tasks of the same mission that the task uses. */
+	used: MissionTask[];
 	claims: ForumClaim[];
 };
 
@@ -425,6 +427,7 @@ export async function missionTasksForRecord(db: Db, recordId: string): Promise<P
 				forum_topic: row.mission?.forum_topic,
 				skill: row.mission?.skill,
 				task,
+				used: (row.mission.tasks ?? []).filter((t) => task.uses?.includes(t.id)),
 				claims: matchTaskClaims(task.id, topics, row.mission?.forum_topic).map(({ body: _body, ...rest }) => rest),
 			});
 		}

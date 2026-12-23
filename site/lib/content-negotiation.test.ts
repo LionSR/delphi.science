@@ -93,6 +93,11 @@ describe('public route alternate resolution & Link headers', () => {
 		const mission = resolvePublicRoute('/missions/LionSR/gaussianx');
 		assert.equal(mission.text, '/txt/missions/LionSR/gaussianx');
 		assert.equal(mission.json, '/api/v1/missions/LionSR/gaussianx');
+		// An address that names its format is served by the rewrites of next.config.ts, whatever Accept says.
+		for (const ext of ['txt', 'json']) {
+			const file = resolvePublicRoute(`/missions/LionSR/gaussianx.${ext}`);
+			assert.deepEqual([file.text, file.json], [undefined, undefined]);
+		}
 
 		const rec = resolvePublicRoute('/r/arxiv/2610.20058');
 		assert.equal(rec.text, '/txt/arxiv/2610.20058');

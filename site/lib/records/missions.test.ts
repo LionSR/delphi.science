@@ -296,6 +296,10 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.deepEqual(Object.fromEntries(await missionSlugs(own)), { 'github/a__chains': 'chains', 'github/b__other': 'other', 'github/c__Formal': 'github-c-formal' });
 		assert.deepEqual(missionTaskGroups(mission).map((g) => [g.id, g.tasks.map((t) => t.id)]), [['reproduce', ['fig1']], ['experiments', ['lab']], ['problems', ['gap']]]);
 		assert.equal((await missionBySlug(own, 'chains'))?.mission.id, 'github/a__chains');
+		// The page of a paper gets the tasks that its tasks use: an id can look like the address of a mission.
+		const paperTask = { id: 'arxiv/2401.00002', kind: 'numerical', title: 'Dynamics' };
+		await load(own, [repo('github/d__dynamics', { kind: 'research', tasks: [paperTask, { id: 'next', kind: 'numerical', paper: 'arxiv/2401.00003', uses: [paperTask.id, 'a/chains'] }] })]);
+		assert.deepEqual((await missionTasksForRecord(own, 'arxiv/2401.00003')).map((t) => [t.task.id, t.used]), [['next', [paperTask]]]);
 		assert.equal(await missionBySlug(own, 'nothing'), null);
 		// A mission has the address of its repository as well, which no other mission can take.
 		assert.deepEqual(await missionNamed(own, 'B/other'), { id: 'github/b__other', slug: 'other' });

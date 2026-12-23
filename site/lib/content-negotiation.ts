@@ -170,8 +170,8 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		};
 	}
 
-	// A mission by its slug or its repository, /missions/<owner>/<repo>.
-	const mission = pathname.match(/^\/missions\/([a-z0-9-]+|[A-Za-z0-9-]+\/[A-Za-z0-9._-]+)$/);
+	// A mission by its slug or its repository, /missions/<owner>/<repo>. With .txt or .json the address names its format already (next.config.ts).
+	const mission = pathname.match(/^\/missions\/([a-z0-9-]+|[A-Za-z0-9-]+\/(?!.*\.(?:txt|json)$)[A-Za-z0-9._-]+)$/);
 	if (mission) {
 		return {
 			text: `/txt/missions/${mission[1]}`,

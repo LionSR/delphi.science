@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
+import type { IconName } from '#app/glyph.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { SourceLink } from '#app/source-link.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
@@ -9,6 +10,11 @@ import { collectionJsonLd } from '#lib/records/discovery.ts';
 import { publicAiPaperSections } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { date, recordPath, excerpt, tex } from '#lib/view.ts';
+
+const SECTION_ICONS: Record<string, IconName> = {
+	'ai-generated': 'chip', 'human-ai': 'people', 'agent-ready': 'terminal', discussed: 'response',
+	libraries: 'code', datasets: 'data', 'open-problems': 'problem',
+};
 
 export const dynamic = 'force-dynamic';
 
@@ -36,11 +42,11 @@ export default async function AiPapers() {
 				<h1>AI and human–AI papers</h1>
 			</header>
 			<PageSide label="Collections" summary="Collections">
-				<SideList title="Collections" links={sections.map((s) => ({ href: `#${s.id}`, label: s.title, n: s.total }))} />
+				<SideList title="Collections" links={sections.map((s) => ({ href: `#${s.id}`, label: s.title, n: s.total, icon: SECTION_ICONS[s.id] }))} />
 				<SideList title="Data" links={[
-					{ href: '/ai-papers.txt', label: 'Plain text' },
-					{ href: '/api/v1', label: 'API' },
-					{ href: '/llms.txt', label: 'Agent guide' },
+					{ href: '/ai-papers.txt', label: 'Plain text', icon: 'paper' },
+					{ href: '/api/v1', label: 'API', icon: 'code' },
+					{ href: '/llms.txt', label: 'Agent guide', icon: 'book' },
 				]} />
 			</PageSide>
 			<div className="page-main prose">

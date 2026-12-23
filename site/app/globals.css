@@ -232,6 +232,8 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
 .sidebar-list details[open] > summary.subject > .n::before { content: '−'; }
 .sidebar-list details > .sidebar-list { margin: 0 0 0.5rem; padding-inline-start: 1.25rem; }
 .sidebar-list .icon { color: var(--subtle); margin-inline-end: 0.5rem; }
+/* A label that wraps stays clear of its icon. */
+.sidebar-list a > span:has(> .icon:first-child) { padding-inline-start: calc(1em + 0.5rem); text-indent: calc(-1em - 0.5rem); }
 .source-list a { display: grid; grid-template-columns: minmax(0, 1fr) 2.85rem 3.125rem; gap: 0.25rem; align-items: center; }
 .source-list a > span:first-child { overflow-wrap: anywhere; }
 .month-bars { width: 4.5rem; color: var(--subtle); }

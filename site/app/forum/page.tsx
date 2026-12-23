@@ -2,7 +2,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { db } from '#lib/db.ts';
-import { INTRODUCTION, SECTIONS, SECTION_ABOUT, SECTION_IDS, isSection, forumPath } from '#lib/posts/sections.ts';
+import { INTRODUCTION, SECTIONS, SECTION_ABOUT, SECTION_IDS, isSection, forumPath, type Section } from '#lib/posts/sections.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { topicQuery, topics, type TopicState } from '#lib/posts/forum.ts';
 import { FORUM } from '#lib/posts/visibility.ts';
@@ -11,9 +11,12 @@ import { publicNames } from '#lib/accounts/people.ts';
 import { breadcrumbJsonLd, forumIndexJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { date, NAME, tex } from '#lib/view.ts';
 import { JsonLd } from '#app/json-ld.tsx';
+import type { IconName } from '#app/glyph.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
+
+const SECTION_ICONS: Record<Section, IconName> = { general: 'response', results: 'question', methods: 'code', reproduction: 'check', agents: 'chip' };
 
 export const dynamic = 'force-dynamic';
 
@@ -63,8 +66,8 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			</header>
 			<PageSide label="Forum sections" summary="Sections">
 				<SideList title="Sections" links={[
-					{ href: forumPath(undefined, q), label: 'All sections', current: !section },
-					...SECTION_IDS.map((id) => ({ href: forumPath(id, q), label: SECTIONS[id], title: SECTION_ABOUT[id], current: section === id })),
+					{ href: forumPath(undefined, q), label: 'All sections', icon: 'list', current: !section },
+					...SECTION_IDS.map((id) => ({ href: forumPath(id, q), label: SECTIONS[id], icon: SECTION_ICONS[id], title: SECTION_ABOUT[id], current: section === id })),
 				]} />
 				<p className="side-action"><a className="btn" href="#start-topic">Start a topic</a></p>
 				<p className="sidebar-foot"><a href="/moderation">How posts are moderated</a></p>

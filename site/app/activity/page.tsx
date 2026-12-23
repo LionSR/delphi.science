@@ -41,9 +41,9 @@ export default async function Activity({ searchParams }: { searchParams: Params 
 			<StatsSide
 				current="overview"
 				onPage={[
-					{ href: '#citations', label: 'Citations between sources' },
-					{ href: '#monthly', label: 'Works by month' },
-					{ href: '#submissions', label: 'Works by week' },
+					{ href: '#citations', label: 'Citations between sources', icon: 'cite' },
+					{ href: '#monthly', label: 'Works by month', icon: 'chart' },
+					{ href: '#submissions', label: 'Works by week', icon: 'chart' },
 				]}
 			/>
 			<div className="page-main">

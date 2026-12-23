@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { ProviderLogoDefinitions } from '#app/provider-logos.tsx';
 import { Define } from '#app/define.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
+import type { SideLink } from '#app/page-side.tsx';
 import { StatsSide } from '#app/stats-side.tsx';
 import { publicModelAnalytics } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
@@ -78,13 +79,13 @@ export async function ModelsView({ searchParams, basePath = '/models' }: { searc
 		return `/?q=${encodeURIComponent(full)}&sort=newest`;
 	};
 
-	const onPage = totals.papers > 0
+	const onPage: SideLink[] | undefined = totals.papers > 0
 		? [
-			...(uses.length > 0 ? [{ href: '#uses', label: 'How AI is used' }] : []),
-			{ href: '#versions', label: 'Model versions' },
-			{ href: '#h-index', label: 'AI h-index' },
-			...(topHarnesses.length > 0 ? [{ href: '#tools', label: 'Harnesses' }] : []),
-			...(recentAcknowledgements.length > 0 ? [{ href: '#recent-acks-heading', label: 'Recent declarations' }] : []),
+			...(uses.length > 0 ? [{ href: '#uses', label: 'How AI is used', icon: 'pen' as const }] : []),
+			{ href: '#versions', label: 'Model versions', icon: 'chip' as const },
+			{ href: '#h-index', label: 'AI h-index', icon: 'chart' as const },
+			...(topHarnesses.length > 0 ? [{ href: '#tools', label: 'Harnesses', icon: 'terminal' as const }] : []),
+			...(recentAcknowledgements.length > 0 ? [{ href: '#recent-acks-heading', label: 'Recent declarations', icon: 'statement' as const }] : []),
 		]
 		: undefined;
 

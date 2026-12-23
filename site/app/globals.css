@@ -522,6 +522,8 @@ ol.feed .unread-line { padding: 0.25rem 0; text-align: center; font-size: var(--
 .repro-compute { margin: 0.25rem 0 0; font-size: var(--tiny); color: var(--subtle); max-width: var(--measure); }
 
 /* Missions */
+.missions-dev-notice { border-left-color: var(--star); margin-bottom: 0; font-size: var(--small); color: var(--muted); }
+.missions-dev-notice strong { color: var(--ink); }
 .missions-index { margin-top: 1.5rem; }
 .missions-index .author-section-heading h2, .missions-index .author-section-heading > .count { margin: 0; }
 .missions-list { margin-top: 0.75rem; }

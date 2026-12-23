@@ -14,7 +14,7 @@ import { approveDevice } from '#lib/accounts/device.ts';
 import { voterFromKey } from '#lib/accounts/keys.ts';
 import { load } from '#lib/records/load.ts';
 import { allowRouteImports, migratedDb, useDb } from '#lib/testing.ts';
-import { spec } from './openapi.ts';
+import { routeOf } from './route-of.ts';
 
 allowRouteImports();
 
@@ -24,17 +24,6 @@ const RECORD = 'app/cli-record', QUIET = 'app/cli-quiet';
 
 let pg: PGlite, server: Server, url = '', home = '';
 const priorFetch = globalThis.fetch, priorKey = process.env.DEEPSEEK_API_KEY;
-
-/** The route file and params for a request path, as Next would pick them: a verb's path id is a catch-all. */
-function route(path: string) {
-	const verb = path.match(/^\/api\/v1\/(get|post|edit|vote)\/(.+)$/);
-	if (verb) return { file: `/api/v1/${verb[1]}/[...id]`, params: { id: verb[2].split('/').map(decodeURIComponent) } as Record<string, string | string[]> };
-	const tmpl = Object.keys(spec.paths).filter((p) => new RegExp(`^${p.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(path))
-		.sort((a, b) => (a.match(/\{/g)?.length ?? 0) - (b.match(/\{/g)?.length ?? 0))[0];
-	if (!tmpl) return undefined;
-	const parts = tmpl.split('/'), given = path.split('/');
-	return { file: tmpl.replace(/\{([^}]+)\}/g, '[$1]'), params: Object.fromEntries(parts.flatMap((p, n) => (p.startsWith('{') ? [[p.slice(1, -1), decodeURIComponent(given[n])]] : []))) };
-}
 
 before(async () => {
 	// The moderation model, faked: it accepts everything but text that says "filler".
@@ -50,7 +39,7 @@ before(async () => {
 	await load(pg, [RECORD, QUIET].map((id) => ({ id, source: 'app', title: `A finite-chain computation (${id})`, url: `https://example.org/${id}`, summary: 'We compute the endpoint terms of an open chain.', published: '2026-11-01' })));
 	server = createServer(async (req, res) => {
 		const at = new URL(req.url!, 'http://localhost');
-		const found = route(at.pathname);
+		const found = routeOf(at.pathname);
 		const chunks: Buffer[] = [];
 		for await (const c of req) chunks.push(c as Buffer);
 		const handler = found && (await import(`${APP.href}${found.file}/route.ts`))[req.method!];
@@ -143,7 +132,7 @@ describe('the command line', () => {
 		assert.match(comment, new RegExp(`^${RECORD}/\\d+$`));
 		assert.deepEqual([header(made, 'Voter'), header(made, 'Agent')], ['Ada', 'Test CLI']);
 		assert.ok(made.endsWith('\n\nThe second lemma needs the boundary term.\n'));
-		const review = JSON.parse(await ok(['post', RECORD, '--review', '--json'], 'Checked sections 2 and 3 line by line.'));
+		const review = JSON.parse(await ok(['post', RECORD, '--review', '--json'], 'Model: Test 1\n\nChecked sections 2 and 3 line by line.'));
 		assert.equal(review.review, true);
 		// Headers in the text say where it goes, as a file an agent wrote would.
 		const topic = await ok(['post'], 'Id: forum\nTitle: Which seed reproduces table 3?\n\nHas anyone rerun app/cli-record?\n\nI get 0.412 with seed 7.\n');
@@ -183,6 +172,42 @@ describe('the command line', () => {
 		assert.deepEqual([header(up, 'Id'), header(up, 'Score'), header(up, 'Reactions')], [QUIET, '1', 'up=1 🤔=1']);
 		assert.equal(header(await ok(['vote', QUIET, '--value=-1', '--if-absent']), 'Created'), 'false');
 		assert.equal(header(await ok(['vote', QUIET, '--value', '0']), 'Score'), '0');
+	});
+
+	test('missions, citations, and cited/stars sorts work end to end, including Id: + citation headers on stdin', async () => {
+		const help = await ok(['--help']);
+		assert.match(help, /missions\/discrepancies/);
+		assert.match(help, /<record id>\/citations/);
+
+		for (const sort of ['cited', 'stars']) {
+			const lines = (await ok(['search', 'finite-chain', '--sort', sort])).trim().split('\n');
+			assert.equal(lines.length, 2);
+		}
+
+		const missions = await ok(['get', 'missions']);
+		assert.equal(header(missions, 'Id'), 'missions');
+		const discrepancies = await ok(['get', 'missions/discrepancies']);
+		assert.equal(header(discrepancies, 'Id'), 'missions/discrepancies');
+
+		const before = await ok(['get', `${RECORD}/citations`]);
+		assert.equal(header(before, 'Id'), `${RECORD}/citations`);
+		assert.match(before, /Independent citations: 0/);
+
+		// Direct header lines with positional path.
+		const posted = await ok(['post', `${RECORD}/citations`], `Citing: ${QUIET}\nRelation: reproduces\nOutcome: partial\nCoverage: Fig. 1\nNote: Checked Fig. 1\n`);
+		assert.equal(header(posted, 'Id'), `${RECORD}/citations`);
+		assert.equal(header(posted, 'Status'), 'proposed');
+		assert.match(posted, new RegExp(`${QUIET} -\\[reproduces\\]-> ${RECORD}`));
+
+		// Leading Id: header + citation headers (and CRLF) must preserve citation headers in body.
+		const piped = await ok(['post'], `Id: ${QUIET}/citations\r\nCiting: ${RECORD}\r\nRelation: reproduces\r\nOutcome: reproduced\r\nCoverage: Table 1\r\n\r\nVerified locally.\r\n`);
+		assert.equal(header(piped, 'Id'), `${QUIET}/citations`);
+		assert.equal(header(piped, 'Status'), 'proposed');
+		assert.match(piped, /Coverage: Table 1/);
+
+		const after = await ok(['get', `${RECORD}/citations`]);
+		assert.match(after, /Pending proposals \(1\):/);
+		assert.match(after, new RegExp(QUIET));
 	});
 
 	test('logout revokes the key on the server and deletes the file; then acting for a person needs sign-in again', async () => {

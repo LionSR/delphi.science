@@ -1,14 +1,29 @@
 import type { NextConfig } from 'next';
 
 const config: NextConfig = {
+	// Disable streaming metadata so AI crawlers, citation extractors, and HTTP agents always receive complete <head> tags on first byte.
+	htmlLimitedBots: /.*/,
 	// Local development runs Postgres in-process (lib/db.ts); its WebAssembly must not be bundled.
 	serverExternalPackages: ['@electric-sql/pglite', 'mathjax-full', 'rehype-mathjax'],
+	// Older links split the archive and number across two segments. Keep them working.
+	async redirects() {
+		// The reports were on /missions, then on /reproduce. A filtered address on /missions meant them.
+		const reports = [{ key: 'outcome' }, { key: 'verification' }, { key: 'library' }, { key: 'kind', value: 'reproduction' }].map((query) => ({
+			source: '/missions', has: [{ type: 'query' as const, ...query }], destination: '/missions/reproductions', permanent: true,
+		}));
+		return [{ source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, { source: '/reproduce', destination: '/missions/reproductions', permanent: true }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
+			source: `${base}/arxiv/:archive([A-Za-z.-]+)/:number(\\d{7})`,
+			destination: `${base}/arxiv/:archive%2F:number`,
+			permanent: true,
+		}))];
+	},
 	// The text form of a page is its address with .txt added. Before the pages, so /r/<prefix>/<suffix>.txt is not read as a record whose id ends in .txt.
 	async rewrites() {
 		return {
 			beforeFiles: [
 				{ source: '/r/:path(.+)\\.txt', destination: '/txt/:path' },
 				{ source: '/forum/:path(.+)\\.txt', destination: '/txt/forum/:path' },
+				{ source: '/missions/:slug([a-z0-9-]+)\\.txt', destination: '/txt/missions/:slug' },
 			],
 			afterFiles: [], fallback: [],
 		};

@@ -2,6 +2,8 @@
 // loaded with the last local build.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { attachDatabasePool } from '@vercel/functions/db-connections';
+import type { ISql, Sql } from 'postgres';
 
 /** Anything that runs a parameterized query: PGlite's db.query, or postgres.js via sql.unsafe. */
 export type Db = {
@@ -16,17 +18,38 @@ export const migrations = (dir: string) => readdirSync(dir).filter((f) => f.ends
 	.map((name) => ({ name, sql: readFileSync(join(dir, name), 'utf8') }));
 const BUILD = '../dist/index.json';
 
+// Every Vercel instance has its own pool. Leave room for other instances and overlapping deployments.
+export const postgresOptions = (env = process.env) => ({
+	prepare: false,
+	infer: true, // Preserve the parameter types used by postgres.js 3.
+	max: env.VERCEL ? 2 : 5,
+	max_pipeline: 1, // In postgres.js 4 this includes the active query. Supavisor needs one at a time.
+	connect_timeout: 10,
+	idle_timeout: env.VERCEL ? 5 : 20,
+	max_lifetime: 60 * 10,
+});
+
+export function postgresDb(sql: Sql): Db {
+	const queryOn =
+		(conn: ISql): Db['query'] =>
+		async (text, params = []) => ({ rows: (await conn.unsafe(text, params as never[])) as never[] });
+	return {
+		query: queryOn(sql),
+		// Wrapped in an object so sql.begin does not unwrap a returned array.
+		transaction: async (run) => (await sql.begin(async (tx) => ({ value: await run({ query: queryOn(tx) }) }))).value,
+	};
+}
+
 async function open(): Promise<Db> {
 	if (process.env.DATABASE_URL) {
 		const { default: postgres } = await import('postgres');
-		const sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 5 });
-		const queryOn = (conn: typeof sql): Db['query'] =>
-			async (text, params = []) => ({ rows: (await conn.unsafe(text, params as never[])) as never[] });
-		return {
-			query: queryOn(sql),
-			// Wrapped in an object so sql.begin does not unwrap a returned array.
-			transaction: async (run) => (await sql.begin(async (tx) => ({ value: await run({ query: queryOn(tx) }) }))).value,
-		};
+		const sql = postgres(process.env.DATABASE_URL, postgresOptions());
+		// Let idle connections close before Vercel suspends the instance and freezes its timers.
+		if (process.env.VERCEL) attachDatabasePool(sql);
+		return postgresDb(sql);
+	}
+	if (process.env.NODE_ENV === 'production') {
+		throw new Error('DATABASE_URL must point to the Supabase transaction pooler in production.');
 	}
 	const { PGlite } = await import('@electric-sql/pglite');
 	const { vector } = await import('@electric-sql/pglite/vector');
@@ -37,6 +60,6 @@ async function open(): Promise<Db> {
 	return pg;
 }
 
-// One connection per server process, kept across hot reloads in development.
+// One pool per server process, kept across hot reloads in development.
 const cache = globalThis as { openIndexDb?: Promise<Db> };
 export const db = () => (cache.openIndexDb ??= open());

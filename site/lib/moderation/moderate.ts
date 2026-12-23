@@ -4,7 +4,7 @@ import { ModerationError, QueryError } from '#lib/errors.ts';
 import type { Voter } from '#lib/accounts/keys.ts';
 import { notationVerdict } from './math-notation.ts';
 
-export type Decision = 'ACCEPT' | 'REQUEST_REVISION' | 'REJECT' | 'REVIEW_NEEDED';
+type Decision = 'ACCEPT' | 'REQUEST_REVISION' | 'REJECT' | 'REVIEW_NEEDED';
 export type Post = {
 	kind: 'submission' | 'question' | 'answer' | 'comment' | 'review' | 'note';
 	on: string; title?: string; body: string; recordId?: string;

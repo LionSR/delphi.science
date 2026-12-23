@@ -24,6 +24,28 @@ const noDb: Db = { query: async () => { throw new Error('no database in this tes
 const listTools = async (db = noDb) => Object.fromEntries(((await rpc(db, 'tools/list')).tools as Tool[]).map((t) => [t.name, t]));
 const without = (o: Json, ...keys: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
+test('batched discovery keeps both security declarations and does not change other replies', async () => {
+	const req = new Request('http://localhost/mcp', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+		body: JSON.stringify([
+			{ jsonrpc: '2.0', id: 1, method: 'tools/list' },
+			{ jsonrpc: '2.0', id: 2, method: 'ping' },
+		]),
+	});
+	const replies = (await (await handle(req, async () => noDb)).json()) as Json[];
+	const listed = replies.find((r) => r.id === 1)?.result.tools as Json[];
+	assert.deepEqual(replies.find((r) => r.id === 2)?.result, {});
+	const schemes = (name: string) => {
+		const tool = listed.find((t) => t.name === name)!;
+		assert.deepEqual(tool.securitySchemes, tool._meta.securitySchemes);
+		return tool.securitySchemes.map((s: Json) => s.type);
+	};
+	assert.deepEqual(schemes('search'), ['noauth']);
+	assert.deepEqual(schemes('get'), ['noauth', 'oauth2']);
+	assert.deepEqual(schemes('post'), ['oauth2']);
+});
+
 const ajv = addFormats(new Ajv2020({ strict: false, allErrors: true }));
 /** The parts of data that the tool's output schema, closed, does not allow. */
 const problems = (schema: Json, data: unknown) => {
@@ -57,6 +79,25 @@ describe('what the tools return fits their output schemas, closed', { skip: !exi
 		assert.deepEqual(problems(tools.get.outputSchema, { ...rec, secret: 1 }), ['(body) serves secret, which is not documented']);
 		assert.deepEqual(problems(tools.get.outputSchema, { ...rec, discussion: [{ ...rec.discussion[0], kind: 'web' }] }),
 			['/discussion[] serves kind, which is not documented']);
+		for (const id of ['missions', 'missions/discrepancies', 'responses', 'responses/talks', 'responses/workshops', 'responses/blogs', `${discussed}/citations`]) {
+			assert.deepEqual(problems(tools.get.outputSchema, await call('get', { id })), [], id);
+		}
+	});
+
+	test('brief search keeps results and flags while get retains the full discussion', async () => {
+		const q = 'is:discussed';
+		const full = await call('search', { q, sort: 'responded', limit: 5, fields: 'full' });
+		const brief = await call('search', { q, sort: 'responded', limit: 5, fields: 'brief' });
+		assert.deepEqual(problems(tools.search.outputSchema, brief), []);
+		assert.equal(brief.next_cursor, full.next_cursor);
+		assert.ok(brief.results.length);
+		for (const [i, hit] of brief.results.entries()) {
+			for (const key of ['id', 'title', 'source', 'url', 'page', 'discussed', 'score', 'citations'])
+				assert.equal(hit[key], full.results[i][key]);
+			for (const key of ['disputed', 'withdrawn', 'gone', 'verified']) assert.equal(Boolean(hit[key]), Boolean(full.results[i][key]));
+			for (const key of ['summary', 'authors', 'problem', 'discussion', 'latest_response']) assert.equal(key in hit, false);
+		}
+		assert.deepEqual((await call('get', { id: brief.results[0].id })).discussion, full.results[0].discussion);
 	});
 
 	test('search: records compact and full, by newest response with that response, and the forum', async () => {

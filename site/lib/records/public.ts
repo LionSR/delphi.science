@@ -1,0 +1,165 @@
+import { cache } from 'react';
+import { after } from 'next/server';
+import { unstable_cache } from 'next/cache';
+import { db } from '#lib/db.ts';
+import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
+import {
+	authorCitationSources,
+	authorDirectory,
+	authorProfileWithSources,
+	cacheAuthorProfileByScope,
+	type AuthorDirectoryOptions,
+} from './authors.ts';
+import { aiPaperSections } from './discovery.ts';
+import { languageCounts, modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
+import { feedCards } from './cards.ts';
+import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
+import { citedLabs, labRanking } from './lab-ranking.ts';
+import { listMissions } from './missions.ts';
+import { feedResponses, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
+import { problemsHub } from './problems.ts';
+import { FILTER_GROUPS } from './filters.ts';
+import { subjectTree } from './subjects.ts';
+import { flagCounts, search, subjectCounts, topMatches, type SearchOptions } from './query.ts';
+
+const RECORDS = ['records'];
+const AUTHORS = ['records', 'authors'];
+
+function cachedPublic<Args extends unknown[], T>(key: string, revalidate: number, tags: string[], fn: (...args: Args) => Promise<T>) {
+	const cached = unstable_cache(fn, [key], { revalidate, tags });
+	return (...args: Args) => (process.env.NEXT_RUNTIME ? cached : fn)(...args);
+}
+
+const cachedSearch = cachedPublic('public-search-v1', 60, RECORDS, async (q: string, options: SearchOptions) => search(await db(), q, options));
+const cachedMatches = cachedPublic('keyword-ranking-v2', 60, RECORDS, async (query: Parameters<typeof topMatches>[1]) =>
+	topMatches(await db(), query),
+);
+
+export async function publicSearch(q: string, options: SearchOptions = {}) {
+	if (options.embedding) return search(await db(), q, options);
+	if (q.trim() && (options.sort ?? 'relevance') === 'relevance') return search(await db(), q, options, cachedMatches);
+	return cachedSearch(q, options);
+}
+
+// Different filters can produce the same page. Cache by record IDs and store plain entries
+// because the Next.js data cache serializes results as JSON. Votes stay request-local.
+const cachedCards = cachedPublic('feed-cards-v3', 60, AUTHORS, async (ids: string[]) => feedCards(await db(), ids));
+
+export async function publicFeedCards(ids: string[]) {
+	return new Map(ids.length ? await cachedCards(ids) : []);
+}
+
+const cachedFeedResponses = cachedPublic(
+	'feed-responses-v1', 60, RECORDS,
+	async (ids: string[], preferredType: ResponseType | '') => feedResponses(await db(), ids, preferredType || undefined),
+);
+
+export async function publicFeedResponses(ids: string[], preferredType?: ResponseType) {
+	return new Map(ids.length ? await cachedFeedResponses(ids, preferredType ?? '') : []);
+}
+
+const cachedResponseStream = cachedPublic(
+	'response-stream-v3', 60, RECORDS,
+	async (type: ResponseType | '', stance: string, collection: string, sort: ResponseSort, aiOnly: boolean, page: number, limit: number) =>
+		responseStream(await db(), {
+			type: type || undefined,
+			stance: stance || undefined,
+			collection: collection || undefined,
+			sort,
+			aiOnly,
+			page,
+			limit,
+		}),
+);
+
+export async function publicResponseStream(
+	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
+) {
+	return cachedResponseStream(
+		opts.type ?? '',
+		opts.stance ?? '',
+		opts.collection ?? '',
+		opts.sort ?? 'newest',
+		Boolean(opts.aiOnly),
+		opts.page ?? 1,
+		opts.limit ?? 30,
+	);
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+// A backfill can change an older period while a reader is viewing it. Stamp each dataset when
+// it is counted, inside the cache, and give the figures the same refresh interval as search.
+const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
+const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
+const publicFacets = cachedPublic('record-facets-v5', 300, RECORDS, async () => {
+	const d = await db();
+	const [subjects, flags, providers, topModels, aiUses, languages] = await Promise.all([
+		subjectCounts(d),
+		flagCounts(d, FILTER_GROUPS.flatMap((g) => g.filters.map((f) => f.flag))),
+		providerCounts(d),
+		topModelCounts(d, 10),
+		useCounts(d),
+		languageCounts(d, 12),
+	]);
+	return { subjects: subjectTree(subjects), flags, providers, topModels, aiUses, languages };
+});
+
+export async function publicRecordFilters() {
+	const [history, facets] = await Promise.all([publicHistory(today()), publicFacets()]);
+	return { ...history.value, ...facets };
+}
+
+const cachedModelAnalytics = cachedPublic(
+	'public-model-analytics-v15', 300, [...RECORDS, 'authors'],
+	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
+);
+export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
+	cachedModelAnalytics(opts.source || 'all', opts.division || 'all');
+
+const cachedAiPaperSections = cachedPublic('public-discovery-sections-v2', 60, RECORDS, async (limit: number) => aiPaperSections(await db(), limit));
+export const publicAiPaperSections = (limit = 12) => cachedAiPaperSections(limit);
+
+const cachedMissions = cachedPublic('public-missions-v1', 60, RECORDS, async (limit: number) => listMissions(await db(), { limit }));
+export const publicMissions = (limit = 80) => cachedMissions(limit);
+
+const cachedProblems = cachedPublic('public-problems-v3', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
+export const publicProblems = (limit = 10) => cachedProblems(limit);
+
+const publicCitationNetwork = cachedPublic('citation-network-v3', 60, RECORDS, async () => counted(citationNetwork(await db())));
+const publicDirect = cachedPublic('direct-submissions-v2', 60, RECORDS, async (until: string) => counted(directCounts(await db(), until)));
+export async function publicActivity() {
+	const until = today();
+	const [citations, history, direct] = await Promise.all([publicCitationNetwork(), publicHistory(until), publicDirect(until)]);
+	return {
+		network: citations.value,
+		sources: history.value.sources,
+		weekly: submissions(history.value, direct.value),
+		countedAt: [citations.at, history.at, direct.at],
+	};
+}
+
+export const publicLeaderboard = cachedPublic('public-leaderboard-v1', 300, RECORDS, async (sort: LeaderboardSort) => counted(leaderboard(await db(), sort)));
+
+export const publicLabRanking = cachedPublic('public-lab-ranking-v2', 300, RECORDS, async () => {
+	const d = await db();
+	const [ranking, cited] = await Promise.all([labRanking(d), citedLabs(d)]);
+	return { at: Date.now(), value: { ranking, cited } };
+});
+
+export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
+	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? after : undefined);
+}
+
+// The page and generateMetadata need the same graph. Share the in-flight read
+// as well as the persistent result used by subsequent visits and share images.
+// Unpack scope fields into primitive arguments so React.cache deduplicates
+// distinct scope objects with identical values.
+export const publicAuthorProfileWithSources = cacheAuthorProfileByScope(
+	async (key, scope) => authorProfileWithSources(await db(), key, scope),
+	(fn) => cache(cachedPublic('public-author-profile-sources-v16', 300, AUTHORS, fn)),
+);
+
+export const publicAuthorProfile = async (...args: Parameters<typeof publicAuthorProfileWithSources>) =>
+	(await publicAuthorProfileWithSources(...args))?.profile ?? null;
+
+export const publicAuthorSources = cachedPublic('public-author-sources-v3', 300, AUTHORS, async () => authorCitationSources(await db()));

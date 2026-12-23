@@ -97,6 +97,7 @@ const LOGOUT = () => `delphi logout\n\n${wrap(OPS.revokeAgentKey.summary, 0)}\n\
 const overview = () => `delphi <command> [arguments]    ${api.info.title}, ${SERVER}
 
 Everything has a path: ${fields(OPS.get)[0].description.replace(/^.*?A path: /, '')}
+Missions, responses, and citations: missions, missions/discrepancies, missions/reproductions, responses/talks, responses/workshops, responses/blogs, <record id>/citations (get or post).
 Private spaces, signed in: ws (yours), ws/<slug>, a topic ws/<slug>/12, a post ws/<slug>/12/502, ws/<slug>/members.
 
 ${table([...VERBS.map((v) => [v, OPS[v].summary + (needsSignIn(OPS[v]) ? ' (needs sign-in)' : '')]),
@@ -155,7 +156,7 @@ async function send(op, args, { format, key = savedKey() } = {}) {
 	if (needsSignIn(op) && !key) throw new Failure(SIGN_IN, 'sign-in required. Run delphi login, and approve the code it prints.');
 	let res = await call(signsIn(op) && Boolean(key));
 	// A saved key that no longer works should not stop reading what needs none.
-	if (res.status === 401 && key && optionalSignIn(op) && args.id !== 'me') res = await call(false);
+	if (res.status === 401 && key && optionalSignIn(op) && args.id !== 'me' && !args.id?.startsWith('me/')) res = await call(false);
 	const text = await res.text();
 	if (res.ok) return text;
 	let error;
@@ -222,19 +223,22 @@ async function stdin() {
 	return text;
 }
 /** Text as get prints it: "Name: value" lines starting with Id, a blank line, then the body. Any other text is all body. */
-function document(text, fs) {
-	const lines = text.split('\n'), headers = {};
+function document(text, fs, targetId) {
+	const lines = text.replace(/\r\n/g, '\n').split('\n'), headers = {}, kept = [];
 	const end = lines.indexOf('');
 	const head = lines.slice(0, end < 0 ? lines.length : end);
-	if (!/^Id: \S/.test(lines[0]) || !head.every((l) => /^[A-Za-z][A-Za-z-]*: /.test(l))) return { headers, body: text.trim() };
+	if (!/^Id: \S/.test(lines[0]) || !head.every((l) => /^[A-Za-z][A-Za-z_-]*: /.test(l))) return { headers, body: text.trim() };
 	for (const l of head) {
 		const name = l.slice(0, l.indexOf(':')).toLowerCase().replaceAll('-', '_');
 		const f = fs.find((x) => x.name === name && !x.stdin);
-		if (!f) continue;
+		if (!f) { kept.push(l); continue; }
 		const v = l.slice(l.indexOf(':') + 2).trim();
 		headers[name] = f.schema.type === 'integer' ? Number(v) : isBoolean(f) ? v === 'true' : v;
 	}
-	return { headers, body: (end < 0 ? '' : lines.slice(end + 1).join('\n')).trim() };
+	const rest = (end < 0 ? '' : lines.slice(end + 1).join('\n')).trim();
+	const path = (targetId ?? headers.id ?? '').replace(/\/+$/, '');
+	const body = path.endsWith('/citations') && kept.length ? [kept.join('\n'), rest].filter(Boolean).join('\n\n') : rest;
+	return { headers, body };
 }
 
 // ---- Writing replies ----
@@ -245,7 +249,10 @@ const oneLine = (v) => String(v).replace(/\s+/g, ' ').trim();
 function brief(v) {
 	if (v === null || typeof v !== 'object') return oneLine(v);
 	if (typeof v.id === 'string' || typeof v.id === 'number') return String(v.id);
-	if (v.url) return [v.date ?? v.linked, v.stance, v.author, v.url].filter(Boolean).map(oneLine).join(' ');
+	if (v.url) {
+		const head = [v.type ? `[${oneLine(v.type)}]` : '', v.date ?? v.linked, v.stance, v.author, v.url].filter(Boolean).map(oneLine).join(' ');
+		return v.title ? `${head} — "${oneLine(v.title)}"` : head;
+	}
 	if (typeof v.text === 'string') return oneLine(v.text);
 	return Object.entries(v).filter(([, x]) => x !== null && typeof x !== 'object').map(([k, x]) => `${k}=${oneLine(x)}`).join(' ');
 }
@@ -276,10 +283,15 @@ const print = async (reply, json, text) => out(json ? `${reply.trim()}\n` : text
 
 async function search(argv) {
 	const { op, args, set } = parse('search', argv, ['--json']);
+	// The text table only uses the id, date, score and title.
+	if (!set.has('--json') && args.in !== 'forum' && !args.fields) args.fields = 'brief';
 	const reply = await send(op, args);
 	if (set.has('--json')) return out(`${reply.trim()}\n`);
 	const r = JSON.parse(reply);
-	await out(r.results.map((x) => [x.id, x.published ?? x.last_at ?? '', x.score ?? 0, oneLine(x.title)].join('\t')).join('\n') + (r.results.length ? '\n' : ''));
+	await out(
+		r.results.map((x) => [x.id, x.published ?? x.last_at ?? '', x.score ?? 0, oneLine(x.title)].join('\t')).join('\n') +
+			(r.results.length ? '\n' : ''),
+	);
 	if (r.next_cursor) process.stderr.write(`delphi: ${r.results.length} of ${r.total}; the next page: --cursor ${r.next_cursor}\n`);
 }
 
@@ -348,7 +360,7 @@ const write = (name) => async (argv) => {
 	if (takesText && args.body === undefined) {
 		const text = await stdin();
 		if (text === undefined) throw usage(`${name} reads the text from stdin: ${synopsis(name)}`);
-		const { headers, body } = document(text, fs);
+		const { headers, body } = document(text, fs, args.id);
 		Object.assign(args, { ...headers, ...args, body });
 	}
 	if (set.has('--force')) {

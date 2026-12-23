@@ -7,6 +7,7 @@ import { MAX_QUERIES_TEXT, QUERIES_PATH, savedQueries } from '#lib/accounts/quer
 import { LOG_ALSO, LOG_FIELDS } from '#lib/posts/log.ts';
 import { QUERY_FIELDS } from '#lib/records/query.ts';
 import { date } from '#lib/view.ts';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { QueriesForm } from './queries-form.tsx';
 
 export const dynamic = 'force-dynamic';
@@ -17,18 +18,18 @@ export default async function Queries() {
 	const saved = await savedQueries(await db(), who.login);
 	return (
 		<article>
-			<p className="meta"><a href="/?feed=mine">My feed</a><a href="/?feed=global">Global feed</a></p>
+			<Breadcrumbs items={[{ label: 'Saved queries' }]} />
 			<h1>Saved queries</h1>
-			<p className="lead">Add one query per line. <a href="/?feed=mine">My feed</a> shows new records and discussions matching any line, newest first. Blank lines and lines starting with <code>#</code> are ignored.</p>
+			<p className="lead">Add one query per line. Saved queries appear in your homepage sidebar and filter <a href="/?feed=mine">My feed</a>. Blank lines and lines starting with <code>#</code> are ignored.</p>
 			<QueriesForm text={saved.text} revision={saved.revision} max={MAX_QUERIES_TEXT} />
 			{saved.at && <p className="count">Last changed {date(saved.at)}.</p>}
 
 			<h2>Examples</h2>
 			<ul className="tex2jax_ignore">
-				<li><code>cat:math.NT</code>: new number theory records and discussions about them</li>
+				<li><code>cat:math.NT</code>: new number theory papers and discussions about them</li>
 				<li><code>to:@me</code>: replies to you and posts in topics you started</li>
-				<li><code>re:arxiv/2610.20058</code>: discussion on a specific record</li>
-				<li><code>kind:question</code>: new forum topics; <code>kind:review cat:quant-ph</code>: reviews of quantum physics records</li>
+				<li><code>re:arxiv/2610.20058</code>: discussion on a specific paper</li>
+				<li><code>kind:question</code>: new forum topics; <code>kind:review cat:quant-ph</code>: reviews of quantum physics papers</li>
 				<li><code>source:openai-math OR is:formalized</code>: multiple filters on one line</li>
 			</ul>
 			<details className="panel">
@@ -41,7 +42,7 @@ export default async function Queries() {
 				</ul>
 			</details>
 
-			<p className="count">Your saved queries are private to your account and synced with your connected agents at <code>{QUERIES_PATH}</code> (CLI: <code>delphi log {QUERIES_PATH} --new</code>). Your browser read position is tracked separately from your agent’s cursor (<a href="/connect#cli">Connect</a> · <a href="/privacy">Privacy</a>).</p>
+			<p className="count">These queries are private to your account and your connected agents. Agents read them at <code>{QUERIES_PATH}</code> (<code>delphi log {QUERIES_PATH} --new</code>) and keep their own read position. See <a href="/connect#cli">Connect</a> and <a href="/privacy">Privacy</a>.</p>
 		</article>
 	);
 }

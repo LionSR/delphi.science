@@ -1,0 +1,93 @@
+{
+  "about": "Non-RSS academic commentary hubs, expository repositories, and Fediverse (Mathstodon) researcher accounts polled by candidates.py. Add only hubs and accounts run by identified researchers or research working groups.",
+  "hubs": [
+    {
+      "name": "Andrew Sutherland (MIT)",
+      "kind": "html-index",
+      "url": "https://math.mit.edu/~drew/",
+      "author": "Andrew Sutherland",
+      "line_filter": "Verification of"
+    },
+    {
+      "name": "Sylvia Serfaty Commentary Hub",
+      "kind": "html-index",
+      "url": "https://serfatysylvia.github.io/AI-proofs-commentary/",
+      "repo": "serfatysylvia/AI-proofs-commentary",
+      "href_pattern": "\\.html$",
+      "exclude_hrefs": ["index.html"]
+    },
+    {
+      "name": "Lance Fortnow (AI-Papers)",
+      "kind": "github-repo",
+      "repo": "fortnow/AI-Papers",
+      "author": "Lance Fortnow",
+      "path_pattern": "(?:\\.md|\\.pdf|\\.tex)$"
+    },
+    {
+      "name": "Yang–Mills Group Assessments",
+      "kind": "github-repo",
+      "repo": "yang-mills-group/submissions",
+      "author": "Yang–Mills Group",
+      "path_pattern": "(?:\\.md|\\.pdf)$"
+    },
+    {
+      "name": "Qiuyu Ren (S4PC Reading Diary)",
+      "kind": "html-index",
+      "url": "https://web.stanford.edu/~qren18/blog/s4pc/",
+      "author": "Qiuyu Ren",
+      "href_pattern": "\\.html$",
+      "exclude_hrefs": ["index.html"]
+    },
+    {
+      "name": "Hal Tasaki (AI & Mathematical Physics)",
+      "kind": "html-index",
+      "url": "https://haltasaki.github.io/writings/AI/",
+      "author": "Hal Tasaki",
+      "href_pattern": "(?:\\.html|\\.pdf)$",
+      "exclude_hrefs": ["index.html"]
+    },
+    {
+      "name": "oai-math-revised Community Hub",
+      "kind": "github-repo",
+      "repo": "mathcommunity/oai-math-revised",
+      "path_pattern": "(?:\\.md|\\.tex)$"
+    }
+  ],
+  "fediverse": [
+    { "name": "Terence Tao", "feed": "https://mathstodon.xyz/@tao.rss", "author": "Terence Tao" },
+    { "name": "John C. Baez", "feed": "https://mathstodon.xyz/@johncarlosbaez.rss", "author": "John C. Baez" },
+    { "name": "David Roberts", "feed": "https://mathstodon.xyz/@highergeometer.rss", "author": "David Roberts" },
+    { "name": "Greg Egan", "feed": "https://mathstodon.xyz/@gregeganSF.rss", "author": "Greg Egan" },
+    { "name": "Timothy Gowers", "feed": "https://mathstodon.xyz/@wtgowers.rss", "author": "Timothy Gowers" },
+    { "name": "David Eppstein", "feed": "https://mathstodon.xyz/@11011110.rss", "author": "David Eppstein" },
+    { "name": "Antoine Chambert-Loir", "feed": "https://mathstodon.xyz/@antoinechambertloir.rss", "author": "Antoine Chambert-Loir" },
+    { "name": "Andrej Bauer", "feed": "https://mathstodon.xyz/@andrejbauer.rss", "author": "Andrej Bauer" },
+    { "name": "Martín Escardó", "feed": "https://mathstodon.xyz/@MartinEscardo.rss", "author": "Martín Escardó" },
+    { "name": "Michael Kinyon", "feed": "https://mathstodon.xyz/@ProfKinyon.rss", "author": "Michael Kinyon" },
+    { "name": "Dima Pasechnik", "feed": "https://mathstodon.xyz/@dimpase.rss", "author": "Dima Pasechnik" }
+  ],
+  "youtube": [
+    { "name": "Institute for Advanced Study", "channel_id": "UC8aRaZ6_0weiS50pvCmo0pw" },
+    { "name": "Terence Tao", "channel_id": "UCCGfqB7qtWIktmPyf5UMcbw", "author": "Terence Tao" },
+    { "name": "Simons Institute for the Theory of Computing", "channel_id": "UCW1C2xOfXsIzPgjXyuhkw9g" },
+    { "name": "Harvard CMSA", "channel_id": "UCBmPO-OK1sa8T1oX_9aVhAg" },
+    { "name": "Ryan O'Donnell (CMU)", "channel_id": "UCWnu2XymDtORV--qG2uG5eQ", "author": "Ryan O'Donnell" },
+    { "name": "NYU Courant", "channel_id": "UCUDtVaZ-q_V0dYeSnkMrwJw" },
+    { "name": "Number Theory Web Seminar", "channel_id": "UCSrgX9Po6RV4xOOp2dvs0mg" },
+    { "name": "Álvaro Lozano-Robledo", "channel_id": "UCsl3cpHnDaFTYnV66g8MB0A", "author": "Álvaro Lozano-Robledo" },
+    { "name": "Fields Institute", "channel_id": "UCSzx-qTK2639JBWgrb6mTmw" },
+    { "name": "KITP", "channel_id": "UC6S-TJHOZnwXRhvBd8Ol_1A" },
+    { "name": "Oxford Mathematics", "channel_id": "UCLnGGRG__uGSPLBLzyhg8dQ" },
+    { "name": "SAIR Foundation", "channel_id": "UC7Ali6YE6lik1w8MS7Hr55Q" },
+    { "name": "Boppana Math", "channel_id": "UCN9CBC4dh9tdAgAKCQOzrXg", "author": "Ravi Boppana" },
+    { "name": "UT Austin Computer Science", "channel_id": "UCT-rRYtSzUkrzue72Elxeiw" },
+    { "name": "Numberphile", "channel_id": "UCoxcjq-8xIDTYp3uz647V5A" },
+    { "name": "Thomas Bloom", "channel_id": "UCHz2CYs2CjEIiBui0rGe73Q", "author": "Thomas Bloom" },
+    { "name": "K-Theory (Kristaps Balodis)", "channel_id": "UCRXC6M65qiFlHaXGDNC--VA", "author": "Dr. Kristaps Balodis" },
+    { "name": "Seed Seminar (CNRS / IHP / IHES)", "channel_id": "UCFHIbgMuNF8MNdEhDgAul9g" },
+    { "name": "Computerphile", "channel_id": "UC9-y-6csu5WGm29I7JiwpnA" },
+    { "name": "Stand-up Maths", "channel_id": "UCSju5G2aFaWMqn-_0YBtq5A", "author": "Matt Parker" },
+    { "name": "World Science Festival", "channel_id": "UCShHFwKyhcDo3g7hr4f1R8A" },
+    { "name": "Machine Learning Street Talk", "channel_id": "UCMLtBahI5DMrt0NPvDSoIRQ" }
+  ]
+}

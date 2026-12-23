@@ -1,6 +1,9 @@
 dist/
+reports/
 .cache/
 __pycache__/
+indexer/build/
+*.egg-info/
 .DS_Store
 
 # local secrets

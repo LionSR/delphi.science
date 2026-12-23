@@ -1,0 +1,42 @@
+"""Modular canonical work identity grouping backing `indexer/works.py`.
+
+- `matching` — pure title, slug, and person-level author matching + `LinkEvidence`/`WorkGroup`
+- `edges`    — live-record normalization, umbrella/citation detection, and edge-building passes
+- `graph`    — Union-Find component assembly (`build_work_groups`) and Postgres I/O
+"""
+
+from delphi.works.edges import (
+    SAME_SOURCE_DUP_SOURCES,
+)
+from delphi.works.graph import (
+    WORK_PRIMARY_PRIORITY,
+    apply_work_groups,
+    build_work_groups,
+    fetch_inputs,
+)
+from delphi.works.matching import (
+    LinkEvidence,
+    WorkGroup,
+    count_shared_person_authors,
+    norm_gh_slug,
+    norm_summary_prefix,
+    norm_title,
+    person_author_match,
+    record_gh_slug_and_owner,
+)
+
+__all__ = [
+    "LinkEvidence",
+    "SAME_SOURCE_DUP_SOURCES",
+    "WORK_PRIMARY_PRIORITY",
+    "WorkGroup",
+    "apply_work_groups",
+    "build_work_groups",
+    "count_shared_person_authors",
+    "fetch_inputs",
+    "norm_gh_slug",
+    "norm_summary_prefix",
+    "norm_title",
+    "person_author_match",
+    "record_gh_slug_and_owner",
+]

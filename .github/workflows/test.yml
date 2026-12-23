@@ -17,18 +17,16 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
+      - uses: ./.github/actions/setup-indexer
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: site/package-lock.json
 
-      - run: pip install -r indexer/requirements.txt
       - run: npm ci
         working-directory: site
 
@@ -38,10 +36,9 @@ jobs:
           for i in $(seq 60); do [ -s db.url ] && break; sleep 1; done
           SUPABASE_DB_URL="$(head -1 db.url)" python3 indexer/index.py build
       - name: Harvester tests
-        run: |
-          python3 indexer/tests/test_index.py
-          python3 indexer/tests/test_candidates.py
-          python3 indexer/tests/test_x_candidates.py
+        run: python3 -m unittest discover -s indexer/tests -t indexer -v
+      - name: The library works outside the checkout
+        run: indexer/check-wheel.sh
       - name: Site tests
         working-directory: site
         run: |

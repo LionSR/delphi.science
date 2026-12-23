@@ -20,6 +20,7 @@ import { QueryError } from '#lib/errors.ts';
 import { COOKIE, me, safeNext, signedIn } from '#lib/accounts/session.ts';
 import { recordPath } from '#lib/view.ts';
 import { myVotes, unvote, vote } from '#lib/records/votes.ts';
+import { proposeCitation } from '#lib/records/proposals.ts';
 import { createSession, revokeAgentKey, revokeKey } from '#lib/accounts/keys.ts';
 import { isReviewer, reviewLogin } from '#lib/accounts/review.ts';
 import { saveForm, type QueriesFormState } from '#lib/accounts/queries-form.ts';
@@ -60,7 +61,7 @@ export async function sendPost(_previous: PostFormState, form: FormData): Promis
 	// What was sent, to fill the form again if it is not posted: without JavaScript the page is all the author has.
 	const draft = { title, body, review, ...(isSection(rawSection) ? { section: rawSection as Section } : {}) };
 	if (!(FORM_KINDS as readonly string[]).includes(kind)) {
-		return { status: 'failed', feedback: { code: 'bad_request', message: 'Choose a topic, reply, comment or review form.', fix: 'Open the relevant thread and try again.' } };
+		return { status: 'failed', feedback: { code: 'bad_request', message: 'Choose a topic, reply, comment, or review form.', fix: 'Open the relevant thread and try again.' } };
 	}
 	try {
 		const who = await me();
@@ -206,13 +207,15 @@ export async function approveApp(form: FormData) {
 
 export async function denyApp(form: FormData) {
 	const { request } = await appRequest(form);
-	redirect(redirectBack(request.redirect_uri, { error: 'access_denied', error_description: 'the person did not approve', state: request.state }));
+	redirect(redirectBack(request.redirect_uri, { error: 'access_denied', error_description: 'access was denied by the user', state: request.state }));
 }
 
 export async function dropKey(form: FormData) {
-	const who = await signedIn('/keys');
+	const rawBack = String(form.get('back') ?? '');
+	const back = rawBack.startsWith('/') && !rawBack.startsWith('//') ? rawBack : '/keys';
+	const who = await signedIn(back);
 	await revokeAgentKey(await db(), who.login, String(form.get('hash')));
-	redirect('/keys');
+	redirect(back);
 }
 
 /** The signed-in person's own public profile fields, from their profile page. */
@@ -240,4 +243,68 @@ export async function saveQueries(previous: QueriesFormState, form: FormData): P
 	});
 	if (state.status === 'saved') revalidatePath('/');
 	return state;
+}
+
+function submitReportDraftUrl(back: string, form: FormData, notice?: string): string {
+	const base = back.split('?')[0];
+	if (base !== '/submit') {
+		return notice ? `${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(notice)}` : back;
+	}
+	const params = new URLSearchParams({ tab: 'report' });
+	const fields: Array<[string, string, number]> = [
+		['target', text(form, 'cited_id').trim(), 120],
+		['citing', text(form, 'citing_id').trim(), 120],
+		['relation', text(form, 'relation', 'reproduces').trim(), 40],
+		['outcome', text(form, 'outcome').trim(), 40],
+		['evidence', text(form, 'evidence_url').trim(), 300],
+		['coverage', text(form, 'coverage').trim(), 120],
+		['compute', text(form, 'compute').trim(), 120],
+		['runtime', text(form, 'runtime').trim(), 80],
+		['discrepancy', text(form, 'discrepancy').trim(), 240],
+		['note', text(form, 'note').trim(), 320],
+	];
+	for (const [k, v, cap] of fields) {
+		if (!v && k !== 'outcome') continue;
+		const trimmed = v.slice(0, cap);
+		const probe = new URLSearchParams(params);
+		probe.set(k, trimmed);
+		if (probe.toString().length <= 1400) params.set(k, trimmed);
+	}
+	if (notice) params.set('notice', notice);
+	return `/submit?${params.toString()}`;
+}
+
+/** Proposes a citation, software/Lean dependency, or structured reproduction on a record page or /submit. */
+export async function submitCitationProposal(form: FormData) {
+	const citedId = text(form, 'cited_id').trim();
+	const rawBack = safeNext(form.get('back'));
+	const back = rawBack || (citedId ? recordPath(citedId) : '/submit?tab=report');
+	const who = await signedIn(submitReportDraftUrl(back, form));
+	let notice = '';
+	let failed = false;
+	try {
+		const res = await proposeCitation(await db(), citedId, {
+			citing_id: text(form, 'citing_id'),
+			relation: text(form, 'relation', 'uses'),
+			evidence_url: text(form, 'evidence_url'),
+			note: text(form, 'note'),
+			coverage: text(form, 'coverage'),
+			outcome: text(form, 'outcome'),
+			discrepancy: text(form, 'discrepancy'),
+			compute: text(form, 'compute'),
+			runtime: text(form, 'runtime'),
+		}, who);
+		revalidatePath(recordPath(res.cited_id));
+		if (res.relation === 'reproduces') revalidatePath('/missions/reproductions');
+		notice = res.message;
+	} catch (e) {
+		if (!(e instanceof QueryError)) throw e;
+		failed = true;
+		notice = `${e.message} ${e.fix}`.trim();
+	}
+	if (failed && back.split('?')[0] === '/submit') {
+		redirect(submitReportDraftUrl(back, form, notice));
+	}
+	const hash = back.startsWith('/r/') ? '#citations' : '';
+	redirect(`${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(notice)}${hash}`);
 }

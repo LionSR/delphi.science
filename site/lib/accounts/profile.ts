@@ -134,20 +134,25 @@ function profileVotes(db: Db, handle: unknown, { offset = 0, limit = PROFILE_PAG
 		})));
 }
 
-/** What /u/<login> and GET /api/v1/users/{login} show: the counts and one page (lib/paging.ts) of the chosen tab. */
-export async function profile(db: Db, handle: unknown, options: PageRequest & { tab?: Tab } = {}): Promise<Profile> {
+function tabItems(db: Db, login: string, tab: Tab, start: Slice) {
+	if (tab === 'votes') return profileVotes(db, login, start).then((votes) => ({ tab, votes, count: votes.length }));
+	if (tab === 'submissions') return profileSubmissions(db, login, start).then((submissions) => ({ tab, submissions, count: submissions.length }));
+	return profileActivity(db, login, { ...start, tab }).then((posts) => ({ tab, posts, count: posts.length }));
+}
+
+/** The API defaults to all posts. Only the bare website profile opens another tab if there are no posts. */
+export async function profile(db: Db, handle: unknown, options: PageRequest & { tab?: Tab | 'landing' } = {}): Promise<Profile> {
 	const login = normalizeProfileLogin(handle);
-	const tab = options.tab ?? 'all';
 	const start = pageStart(options, PROFILE_PAGE);
-	const [counts, list] = await Promise.all([
-		profileCounts(db, login),
-		tab === 'votes'
-			? profileVotes(db, login, start).then((votes) => ({ tab, votes, count: votes.length }))
-			: tab === 'submissions'
-				? profileSubmissions(db, login, start).then((submissions) => ({ tab, submissions, count: submissions.length }))
-				: profileActivity(db, login, { ...start, tab }).then((posts) => ({ tab, posts, count: posts.length })),
-	]);
+	let tab: Tab = !options.tab || options.tab === 'landing' ? 'all' : options.tab;
+	const [counts, first] = await Promise.all([profileCounts(db, login), tabItems(db, login, tab, start)]);
+	const posts = counts.topics + counts.replies + counts.comments;
+	if (options.tab === 'landing' && !posts && !first.count) {
+		if (counts.submissions) tab = 'submissions';
+		else if (counts.votes) tab = 'votes';
+	}
+	const list = tab === first.tab ? first : await tabItems(db, login, tab, start);
 	const { count, ...items } = list;
-	const total = tab === 'all' ? counts.topics + counts.replies + counts.comments : counts[tab];
+	const total = tab === 'all' ? posts : counts[tab];
 	return { login, counts, ...items, ...pageInfo(start, total, count) };
 }

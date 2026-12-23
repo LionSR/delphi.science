@@ -40,6 +40,15 @@ describe('counting calls on Postgres', () => {
 		assert.deepEqual(u.endpoints, [{ endpoint: 'GET /llms.txt', calls: 3 }, { endpoint: 'GET /api/v1/search', calls: 1 }]);
 		assert.deepEqual(u.clients, [{ client: 'ClaudeBot', kind: 'ai', calls: 2 }, { client: 'curl', kind: 'tool', calls: 2 }]);
 	});
+	test('agent discovery documents are countable', async () => {
+		const db = await migratedDb();
+		try {
+			await countCall(db, 'GET /llms-full.txt', 'ClaudeBot');
+			await countCall(db, 'GET /ai-papers.txt', 'GPTBot');
+			const { rows } = await db.query<{ endpoint: string }>('SELECT endpoint FROM open_index.api_usage ORDER BY endpoint');
+			assert.deepEqual(rows, [{ endpoint: 'GET /ai-papers.txt' }, { endpoint: 'GET /llms-full.txt' }]);
+		} finally { await db.close(); }
+	});
 });
 
 test('retains exactly 90 UTC dates, with repeatable cleanup even when traffic stops', async () => {

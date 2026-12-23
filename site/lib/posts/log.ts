@@ -1,6 +1,6 @@
 // The log: what happened on the site, one entry each, in the order it happened. An entry is a record entering the
 // index, or a post (a comment or review on a record, a forum question, answer or comment). Entries come from
-// open_index.events (supabase/migrations/20261117130000_events.sql), whose seq only grows, so "since" is a cursor
+// open_index.events, whose seq only grows, so "since" is a cursor
 // over records and posts together. A query narrows the log: the record query language (lib/records/query.ts) with
 // the fields below added. A feed is the log with a query; an inbox is the log with to:@me.
 //
@@ -14,11 +14,12 @@ import { CodedError, NotFoundError, QueryError } from '#lib/errors.ts';
 import { pageLimit, pageSize } from '#lib/paging.ts';
 import type { Db } from '#lib/db.ts';
 import { Compiler, FIELDS, parse, type Leaf } from '#lib/records/query.ts';
+import { reportOf, type ReviewReport } from './review.ts';
 import { OFFERS_OPTIONS, topicPath } from './spaces.ts';
 import { FORUM, POST_READABLE, READABLE, type Reader } from './visibility.ts';
 
 export const KINDS = ['record', 'question', 'answer', 'comment', 'review'] as const;
-export type Kind = (typeof KINDS)[number];
+type Kind = (typeof KINDS)[number];
 export type LogEntry = {
 	seq: number; kind: Kind; path: string; parent: string | null; by: string; agent: string; at: string; score: number;
 	/** The title of the record, or of the record or topic a post is under. */
@@ -58,8 +59,8 @@ export const LOG_FIELDS: Record<string, string> = {
 /** What the query also takes, said in /llms.txt, the skill and the saved-queries page. It is separate from the log field list and
  * does not change the log operation's reviewed description. */
 export const LOG_ALSO: Record<string, string> = {
-	'is:open, is:answered': 'posts in a topic whose question has no accepted answer yet, or has one. With kind:question, the questions themselves',
-	'to: (questions)': 'to:@login also holds each question put to a private space that person is in: a post that starts with an options line, their own agents\' included. Only the space\'s members read these',
+	'is:open, is:answered': 'posts in open or answered forum topics (with kind:question, the topics themselves)',
+	'to: (questions)': 'to:@login also includes option prompts in private spaces you belong to (visible only to space members)',
 };
 export const LOG_QUERY_GUIDE = Object.entries(LOG_FIELDS).map(([f, about]) => `- ${f}: ${about}`).join('\n');
 
@@ -74,7 +75,15 @@ const mentioned = (sql: string, post: 'e.post_id' | 't.question_id' = 'e.post_id
 class EventCompiler extends Compiler {
 	fields = [...FIELDS, ...Object.keys(LOG_FIELDS)].sort();
 	reader: Reader;
-	constructor(reader: Reader) { super(); this.reader = reader; }
+	private recordsOnly: boolean;
+	hasRecordTerms = false;
+	constructor(reader: Reader, recordsFor?: EventCompiler) {
+		super();
+		this.reader = reader;
+		this.recordsOnly = !!recordsFor;
+		// Both halves of a UNION use one parameter list.
+		if (recordsFor) this.params = recordsFor.params;
+	}
 
 	/** A login as written (@login, login, any case), lowercased; @me is the caller. */
 	private login(field: string, value: string) {
@@ -87,6 +96,14 @@ class EventCompiler extends Compiler {
 
 	leaf(t: Leaf, positive: boolean): string {
 		const { field: f, value: v } = t;
+		const topicState = f === 'is' && /^(open|answered)$/i.test(v);
+		// In the second pass all terms have already been validated. A record entering the index
+		// has no post, topic or author. Keep the boolean tree intact, including NOT and OR.
+		if (this.recordsOnly) {
+			if (f === 'kind') return v.toLowerCase() === 'record' ? 'true' : 'false';
+			if (topicState || Object.hasOwn(LOG_FIELDS, f)) return 'false';
+			return super.leaf(t, positive);
+		}
 		if (f === 'section') return inSection(this.p(sectionId(v)));
 		if (f === 'kind') {
 			const kind = v.toLowerCase();
@@ -111,13 +128,14 @@ class EventCompiler extends Compiler {
 		}
 		// The state of the topic a post is in. A term about a topic is true of every post in it, as a term about a
 		// record is true of every post on it.
-		if (f === 'is' && /^(open|answered)$/i.test(v)) return `(e.topic_id IS NOT NULL AND t.accepted_id IS ${v.toLowerCase() === 'open' ? '' : 'NOT '}NULL)`;
+		if (topicState) return `(e.topic_id IS NOT NULL AND t.accepted_id IS ${v.toLowerCase() === 'open' ? '' : 'NOT '}NULL)`;
 		if (f === 're') {
 			if (!v) throw new QueryError('re: needs a record id', 'Write re:<record id>, e.g. re:arxiv/2610.20058.');
 			const id = this.p(v);
 			return `(${POST} AND (e.record_id = ${id} OR EXISTS (SELECT 1 FROM open_index.mentions m WHERE m.comment_id = e.post_id AND m.record_id = ${id})))`;
 		}
 		// A record term: true of the record the event is on, or of a record the post names.
+		this.hasRecordTerms = true;
 		const text = this.text(t, positive);
 		if (text) {
 			const about = this.textMatch(text);
@@ -225,12 +243,31 @@ export async function log(db: Db, who: Reader, scope: Scope = {}, opts: LogOptio
 	if (scope.spaces) conditions.push(`t.space_id <> '${FORUM}'`);
 	if (scope.space !== undefined) conditions.push(`t.space_id = ${c.p(scope.space)}`);
 	const q = opts.q?.trim();
-	if (opts.any) conditions.push(opts.any.length ? `(${opts.any.map((line) => `(${c.tree(parse(line))})`).join(' OR ')})` : 'false');
-	if (q) conditions.push(`(${c.tree(parse(q))})`);
+	const saved = opts.any?.map((line) => parse(line));
+	const query = q && parse(q);
+	const filters = (compiler: EventCompiler) => {
+		const parts = [...conditions];
+		if (saved) parts.push(saved.length ? `(${saved.map((tree) => `(${compiler.tree(tree)})`).join(' OR ')})` : 'false');
+		if (query) parts.push(`(${compiler.tree(query)})`);
+		return parts.join(' AND ');
+	};
 	// What was asked for, as far as membership lines go (below). Saved queries count as a query: one saved line alone
 	// is that query, as `delphi log -f` sends it; several, or a search within them, are a larger query.
 	const asked = opts.any ? (opts.any.length === 1 && !q ? opts.any[0].trim() : '(saved queries)') : q;
-	const eventsQuery = db.query<Row>(`${EVENTS} AND ${conditions.join(' AND ')} ORDER BY e.seq ${direction} LIMIT ${c.p(limit)}`, c.params).then((r) => r.rows);
+	const filter = filters(c);
+	const take = c.p(limit);
+	const order = `ORDER BY e.seq ${direction} LIMIT ${take}`;
+	let sql = `${EVENTS} AND ${filter} ${order}`;
+	// A record filter OR a post's mention prevents Postgres from starting at the record indexes.
+	// Page the disjoint streams separately, with the same visibility, scope and cursor on both.
+	if (c.hasRecordTerms && Object.keys(scope).every((key) => key === 'source')) {
+		const records = new EventCompiler(who, c);
+		sql = `(${EVENTS} AND e.post_id IS NULL AND r.id IS NOT NULL AND ${filters(records)} ${order})
+			UNION ALL
+			(${EVENTS} AND ${POST} AND ${filter} ${order})
+			ORDER BY seq ${direction} LIMIT ${take}`;
+	}
+	const eventsQuery = db.query<Row>(sql, c.params).then((r) => r.rows);
 
 	// Membership lines belong to the whole log, to ws, and to one space, not to one topic. A query is about records and
 	// posts and leaves them out, with one exception: the inbox. When the whole query is to:@login (or to:@me), an
@@ -261,7 +298,7 @@ type PostRow = { id: number; parent: number | null; voter: string; agent: string
 
 /** One post by its number, which must be in the thread `thread` names (a record id, forum/<topic> or
  * ws/<slug>/<topic>) and readable by `who`. It is read from the post itself, not from the log, so it has no seq. */
-export async function logEntry(db: Db, who: Reader, thread: string, id: number): Promise<Omit<LogEntry, 'seq' | 'mentions'>> {
+export async function logEntry(db: Db, who: Reader, thread: string, id: number): Promise<Omit<LogEntry, 'seq' | 'mentions'> & { report?: ReviewReport }> {
 	const p = Number.isSafeInteger(id) ? (await db.query<PostRow>(
 		`SELECT c.id::int, c.parent_id::int AS parent, c.voter, c.agent, c.body, c.review, c.at, c.score, c.record_id, c.topic_id::int, t.space_id AS space,
 			coalesce(t.title, r.title) AS title, c.id = t.question_id AS opening, c.xmin::text AS revision
@@ -269,5 +306,5 @@ export async function logEntry(db: Db, who: Reader, thread: string, id: number):
 	if (!p || threadPath(p) !== thread) throw new NotFoundError(`no post ${thread}/${id}`, `List the thread's posts with log ${thread}.`);
 	const kind: Kind = p.record_id ? (p.review ? 'review' : 'comment') : p.parent !== null ? 'comment' : p.opening ? 'question' : 'answer';
 	return { kind, path: `${thread}/${p.id}`, parent: p.parent === null ? null : `${thread}/${p.parent}`, by: p.voter, agent: p.agent,
-		at: p.at, score: p.score, subject: p.title ?? '', body: p.body, revision: p.revision };
+		at: p.at, score: p.score, subject: p.title ?? '', body: p.body, revision: p.revision, ...reportOf(p.body, kind === 'review') };
 }

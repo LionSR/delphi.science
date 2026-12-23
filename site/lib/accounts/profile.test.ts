@@ -2,14 +2,14 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { profileActivity, profileCounts, profileSubmissions } from './profile.ts';
+import { profile, profileActivity, profileCounts, profileSubmissions } from './profile.ts';
 
 async function database() {
 	const db = new PGlite();
 	await db.exec(`CREATE SCHEMA open_index;
 		CREATE TABLE open_index.records(id text PRIMARY KEY, title text NOT NULL, gone boolean NOT NULL DEFAULT false);
 		CREATE TABLE open_index.topics(id bigint PRIMARY KEY, title text NOT NULL, question_id bigint, space_id text NOT NULL DEFAULT 'forum');
-		-- Spaces and the visibility rule, as supabase/migrations/20261117140000_spaces.sql makes them.
+		-- Spaces and the visibility rule, as supabase/migrations makes them.
 		CREATE TABLE open_index.spaces(id text PRIMARY KEY, visibility text NOT NULL DEFAULT 'private');
 		CREATE TABLE open_index.space_members(space_id text NOT NULL, login text NOT NULL, accepted_at timestamptz);
 		INSERT INTO open_index.spaces(id, visibility) VALUES ('forum', 'public');
@@ -53,6 +53,45 @@ test('human and bot contributions come only from public rows with an explicit DT
 	assert.equal(posts[1].permalink, '/r/app/boundary#p1');
 	assert.deepEqual(Object.keys(posts[0]).sort(), ['agent', 'at', 'body', 'id', 'kind', 'permalink', 'title', 'topic_id', 'voter']);
 }));
+
+test('a bare member page shows the available public activity without changing the posts API or explicit tabs', () =>
+	withDb(async (db) => {
+		await db.exec(`INSERT INTO open_index.spaces(id) VALUES ('private');
+		INSERT INTO open_index.topics(id, title, space_id, question_id) VALUES (17, 'Group notes', 'private', 7);
+		INSERT INTO open_index.submissions(id, url, record_id, voter) VALUES (1, 'https://example.org/1', 'app/gone', 'ada');
+		INSERT INTO open_index.votes(record_id, voter, value) VALUES ('app/gone', 'Ada', 1)`);
+		await post(db, 7, 'ada', '', { topic: 17 });
+		const landing = () => profile(db, 'Ada', { tab: 'landing' });
+		const empty = await landing();
+		assert.equal(empty.tab, 'all');
+		assert.equal(empty.total, 0);
+
+		await db.exec("INSERT INTO open_index.votes(record_id, voter, value) VALUES ('app/boundary', 'ada', 1)");
+		const votes = await landing();
+		assert.ok(votes.tab === 'votes');
+		assert.deepEqual(
+			votes.votes.map((vote) => vote.record_id),
+			['app/boundary'],
+		);
+		await db.exec("INSERT INTO open_index.submissions(id, url, record_id, voter) VALUES (2, 'https://example.org/2', 'app/boundary', 'Ada')");
+		const submitted = await landing();
+		assert.ok(submitted.tab === 'submissions');
+		assert.deepEqual(
+			submitted.submissions.map((item) => item.id),
+			[2],
+		);
+		assert.equal(submitted.total, 1);
+		assert.equal((await profile(db, 'ada')).tab, 'all');
+		assert.equal((await profile(db, 'ada', { tab: 'votes' })).tab, 'votes');
+
+		await post(db, 8);
+		const withPosts = await landing();
+		assert.ok(withPosts.tab === 'all');
+		assert.deepEqual(
+			withPosts.posts.map((item) => item.id),
+			[8],
+		);
+	}));
 
 test('posts are typed as topic, reply, comment or review, and tabs and counts follow the types', () => withDb(async (db) => {
 	await post(db, 1, 'ada', '', { topic: 10 });

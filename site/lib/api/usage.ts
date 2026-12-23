@@ -27,7 +27,7 @@ const CLIENTS = [...KINDS.keys(), ...TOOLS, 'browser', 'none', 'other'];
 // (api_usage_endpoint_category) does not include them, and adding one takes a migration.
 const UNCOUNTED: readonly string[] = ['editPost', 'deleteSpace', 'removeSpaceMember'];
 const ENDPOINTS = [...operations.filter((o) => !UNCOUNTED.includes(o.operationId)).map(endpointName),
-	'GET /api/v1', 'GET /api/v1/openapi.json', 'GET /llms.txt', 'POST /mcp',
+	'GET /api/v1', 'GET /api/v1/openapi.json', 'GET /llms.txt', 'GET /llms-full.txt', 'GET /ai-papers.txt', 'POST /mcp',
 	'GET /id/{prefix}/{suffix}', 'GET /sitemap.xml', 'GET /sitemap/{file}', 'GET /txt/{id}'];
 const RETENTION_DAYS = 90;
 
@@ -74,7 +74,7 @@ export async function countCall(db: Db, endpoint: string, name: string) {
 		[endpoint, safeClient]);
 }
 
-export const USAGE_NOTE = 'API calls that reach the origin server are counted per UTC day, route pattern and allowlisted User-Agent product token. Unknown products count as other. A product token is a claim anyone can fake, not a verified agent identity or a unique visitor. These metrics store no IP addresses, raw user agents, query strings, credentials, request bodies or personal identifiers. CDN cache hits are not counted, and failed metric writes are dropped. Reports cover 90 UTC days; old rows are deleted only when retention cleanup is enabled separately.';
+export const USAGE_NOTE = 'API calls that reach the origin server are counted per UTC day, route pattern, and allowlisted User-Agent product token. Unknown products count as other. A product token is a claim anyone can fake, not a verified agent identity or a unique visitor. These metrics store no IP addresses, raw user agents, query strings, credentials, request bodies, or personal identifiers. CDN cache hits are not counted, and failed metric writes are dropped. Reports cover 90 UTC days; old rows are deleted only when retention cleanup is enabled separately.';
 
 const TOP = 20;
 

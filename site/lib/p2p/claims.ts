@@ -107,10 +107,10 @@ export type Version = {
 };
 /** A file of a version and how it differs from the same path in the version before. A removed file is the earlier
  * version's. No mark when it is the same, or when there is nothing to compare with. */
-export type FileLine = { path: string; bytes: number; change: 'added' | 'changed' | 'removed' | null };
+type FileLine = { path: string; bytes: number; change: 'added' | 'changed' | 'removed' | null };
 /** `after` is the version the files are compared with: null for a first version, or while the site has no list
  * for the one before. `more` counts lines left off a long list; `unshown`, files whose names are not shown. */
-export type Listing = { after: string | null; files: FileLine[]; more: number; unshown: number };
+type Listing = { after: string | null; files: FileLine[]; more: number; unshown: number };
 /** One research artifact: the versions that follow from a first publish claim. */
 export type Artifact = { id: string; author: string; versions: Version[] };
 

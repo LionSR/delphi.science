@@ -14,11 +14,16 @@ import { NotFoundError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
-import { NAMED } from '#lib/records/query.ts';
+import { getWithCitations, NAMED, type RecordWithCitations } from '#lib/records/query.ts';
+import { MISSION_KINDS, MISSION_VIEWS, missionSlugs, type MissionKind, type MissionView } from '#lib/records/missions.ts';
+import { resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#lib/records/responses.ts';
+import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
-export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'source'; source: string }
-	| { kind: 'record'; record: string } | { kind: 'topic'; topic: number; space: string }
+export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'forum_entries' } | { kind: 'source'; source: string }
+	| { kind: 'missions'; view?: MissionView; missionKind?: MissionKind; slug?: string }
+	| { kind: 'responses'; responseType?: ResponseType; collections?: boolean; collection?: string }
+	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
 	| { kind: 'spaces' } | { kind: 'space'; space: string } | { kind: 'members'; space: string } | { kind: 'member'; space: string; login: string };
 
@@ -35,7 +40,7 @@ const recordAt = async (db: Db, id: string) =>
  * `who` cannot read, or anything in it. With `spaces` false no ws path names anything, for anyone: that is how the
  * MCP server reads paths while spaces are closed to it (lib/posts/spaces.ts privateOverMcp). With `queries` false
  * me/queries names nothing either, in the same way: the MCP server passes the same switch for both. */
-export async function resolve(db: Db, given: unknown, who: Reader, { spaces = true, queries = true } = {}): Promise<Target> {
+export async function resolve(db: Db, given: unknown, who: Reader, { spaces = true, queries = true, loadRecord = false } = {}): Promise<Target> {
 	const path = typeof given === 'string' ? given.trim().replace(/^\/+|\/+$/g, '') : '';
 	if (!path) return { kind: 'all' };
 	if (path.length > 320) throw new QueryError('the path is too long', PATH_HELP);
@@ -59,9 +64,29 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 		const topic = Number(parts[2]);
 		return parts.length === 3 ? { kind: 'topic', topic, space } : { kind: 'post', post: Number(parts[3]), thread: `ws/${space}/${topic}`, topic, space };
 	}
+	if (parts[0] === 'missions') {
+		if (parts.length === 1) return { kind: 'missions' };
+		if (parts.length === 2 && (MISSION_VIEWS as readonly string[]).includes(parts[1])) return { kind: 'missions', view: parts[1] as MissionView };
+		if (parts.length === 2 && (MISSION_KINDS as readonly string[]).includes(parts[1])) return { kind: 'missions', missionKind: parts[1] as MissionKind };
+		if (parts.length === 2 && [...(await missionSlugs(db)).values()].includes(parts[1])) return { kind: 'missions', slug: parts[1] };
+		throw new NotFoundError(`no ${path}`, `Use missions, a mission it lists (missions/<name>), ${MISSION_VIEWS.map((v) => `missions/${v}`).join(', ')}, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
+	}
+	if (parts[0] === 'responses') {
+		if (parts.length === 1) return { kind: 'responses' };
+		if (parts.length === 2 && parts[1] === 'collections') return { kind: 'responses', collections: true };
+		if (parts.length === 3 && (parts[1] === 'collection' || parts[1] === 'collections')) {
+			const col = responseCollectionBySlug(parts[2]);
+			if (col) return { kind: 'responses', collection: col.slug };
+			throw new NotFoundError(`no ${path}`, `Available response collections: ${RESPONSE_COLLECTIONS.map((c) => c.slug).join(', ')}.`);
+		}
+		const respType = parts.length === 2 ? resolveResponseTypeQuery(parts[1]) : null;
+		if (respType) return { kind: 'responses', responseType: respType };
+		throw new NotFoundError(`no ${path}`, `Use responses, responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
+	}
 	if (parts[0] === 'forum') {
+		if (parts.length === 2 && (parts[1] === 'entries' || parts[1] === 'papers')) return { kind: 'forum_entries' };
 		if (parts.length === 2 && isSection(parts[1])) return { kind: 'forum', section: parts[1] };
-		if (parts.length > 3 || !parts.slice(1).every((p) => NUMBER.test(p))) throw new NotFoundError(`no ${path}`, `A topic is forum/<number> and a post in it forum/<number>/<number>; search with in=forum to find one. A section is forum/<name>: ${SECTION_IDS.join(', ')}.`);
+		if (parts.length > 3 || !parts.slice(1).every((p) => NUMBER.test(p))) throw new NotFoundError(`no ${path}`, `A topic is forum/<number> and a post in it forum/<number>/<number>; search with in=forum to find one. A section is forum/<name>: ${SECTION_IDS.join(', ')}, or forum/entries for commented entries.`);
 		const topic = Number(parts[1]);
 		return parts.length === 2 ? { kind: 'topic', topic, space: FORUM } : { kind: 'post', post: Number(parts[2]), thread: `forum/${topic}`, topic, space: FORUM };
 	}
@@ -69,9 +94,19 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 		if (path in prefixes.prefixes) return { kind: 'source', source: path };
 		throw new NotFoundError(`no ${path}`, PATH_HELP);
 	}
-	const whole = await recordAt(db, path);
-	if (whole) return { kind: 'record', record: whole };
+	// Reads can fetch the record during path resolution. Writes and thread lookups only need its id.
+	if (loadRecord) {
+		const loaded = await getWithCitations(db, path);
+		if (loaded) return { kind: 'record', record: String(loaded.record.id), loaded };
+	} else {
+		const whole = await recordAt(db, path);
+		if (whole) return { kind: 'record', record: whole };
+	}
 	const last = parts.at(-1)!;
+	if (parts.length > 2 && last === 'citations') {
+		const cited = await recordAt(db, parts.slice(0, -1).join('/'));
+		if (cited) return { kind: 'citations', record: cited };
+	}
 	const record = parts.length > 2 && NUMBER.test(last) ? await recordAt(db, parts.slice(0, -1).join('/')) : null;
 	if (record) return { kind: 'post', post: Number(last), thread: record, record };
 	throw new NotFoundError(`no record ${JSON.stringify(path)}`, 'Use an id that search returns, e.g. arxiv/2610.20058.');

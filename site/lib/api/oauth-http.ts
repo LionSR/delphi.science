@@ -2,7 +2,7 @@
 import { OAuthError } from '#lib/accounts/oauth.ts';
 
 /** Any origin may read these: they carry no cookies, and the token endpoint is protected by PKCE. */
-export const CORS = {
+const CORS = {
 	'Access-Control-Allow-Origin': '*',
 	'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 	'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Protocol-Version',

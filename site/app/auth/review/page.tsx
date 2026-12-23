@@ -4,10 +4,9 @@ import { notFound } from 'next/navigation';
 import { reviewSignIn } from '#app/actions.ts';
 import { reviewLogin } from '#lib/accounts/review.ts';
 import { safeNext } from '#lib/accounts/session.ts';
-import { NAME } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: `Reviewer sign-in · ${NAME}`, robots: { index: false } };
+export const metadata = { title: 'Reviewer sign-in', robots: { index: false, follow: false } };
 
 export default async function Review({ searchParams }: { searchParams: Promise<{ next?: string; notice?: string }> }) {
 	if (!reviewLogin()) notFound();
@@ -15,7 +14,7 @@ export default async function Review({ searchParams }: { searchParams: Promise<{
 	return (
 		<article>
 			<h1>Reviewer sign-in</h1>
-			<p className="count">For plugin reviewers, with the demo account from the submission. Everyone else signs in <a href={`/auth/github?next=${encodeURIComponent(safeNext(next))}`}>with GitHub</a>.</p>
+			<p className="count">For plugin reviewers using the demo account. Everyone else should sign in <a href={`/auth/github?next=${encodeURIComponent(safeNext(next))}`}>with GitHub</a>.</p>
 			{notice && <p className="count">{notice}</p>}
 			<form action={reviewSignIn}>
 				<input type="hidden" name="next" value={safeNext(next)} />

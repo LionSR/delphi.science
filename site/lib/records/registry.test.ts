@@ -39,14 +39,78 @@ function fake(table: Record<string, string | object>) {
 	f.calls = 0;
 	return f as typeof f & typeof fetch;
 }
+const IACR_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+  <GetRecord><record>
+    <header><identifier>oai:eprint.iacr.org:2026/001</identifier></header>
+    <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:title>The Cokernel Pairing</dc:title>
+      <dc:creator>Krijn Reijnders</dc:creator>
+      <dc:subject>Public-key cryptography</dc:subject>
+      <dc:description>We study a new pairing beyond the Weil and Tate pairing.</dc:description>
+      <dc:date>2026-01-01T00:01:03Z</dc:date>
+      <dc:date>2026-09-01T15:33:33Z</dc:date>
+      <dc:rights>https://creativecommons.org/licenses/by/4.0/</dc:rights>
+    </oai_dc:dc></metadata>
+  </record></GetRecord>
+</OAI-PMH>`;
+const IACR_MISSING = `<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+  <error code="idDoesNotExist">No matching records</error>
+</OAI-PMH>`;
 const SOURCES = fake({
 	'https://export.arxiv.org/api/query?id_list=1706.03762': ATOM,
+	'https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=oai%3Aeprint.iacr.org%3A2026%2F001': IACR_XML,
+	'https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=oai%3Aeprint.iacr.org%3A2099%2F999': IACR_MISSING,
 	'https://api.github.com/repos/karpathy/nanoGPT': REPO,
 	'https://api.github.com/repos/karpathy/nanoGPT/contents/': [{ name: 'README.md' }, { name: 'AGENTS.md' }],
 	'https://api.github.com/repos/someone/tiny': { ...REPO, full_name: 'someone/tiny', html_url: 'https://github.com/someone/tiny', name: 'tiny', stargazers_count: 0 },
 	'https://api.github.com/repos/someone/tiny/contents/': [{ name: 'README.md' }],
 	'https://api.github.com/repos/someone/cited': { ...REPO, full_name: 'someone/cited', html_url: 'https://github.com/someone/cited', name: 'cited', stargazers_count: 3 },
 	'https://api.github.com/repos/someone/cited/contents/': [{ name: 'CITATION.cff' }],
+	'https://aixiv.online/api/v1/papers/2612.07844': {
+		aixiv_id: '2612.07844',
+		url: 'https://aixiv.online/abs/2612.07844',
+		pdf_url: 'https://aixiv.online/pdf/2612.07844',
+		title: 'Universality in fixed-alphabet line-sum systems',
+		abstract: 'Sharp thresholds with companion Lean declarations.',
+		authors: ['Tae Coshida'],
+		primary_category: 'math.CO',
+		categories: ['math.CO', 'math.OC'],
+		published: '2026-12-21',
+		updated_at: '2026-12-21',
+		latest_version: 'v1',
+		license: 'CC-BY-4.0',
+		kind: 'native',
+		withdrawn: false,
+		repository: { url: 'https://github.com/taecoshida/mathematical-discoveries', verified: true },
+		ai_process: { models: 'OpenAI GPT, Lean 4.37.1, Python', contribution_level: 'ai-authored' },
+	},
+	'https://aixiv.online/api/v1/papers/2612.00001': {
+		aixiv_id: '2612.00001',
+		title: 'Mirrored paper from arXiv',
+		kind: 'imported',
+	},
+	'https://zenodo.org/api/records/24642288': {
+		id: 24642288,
+		links: { self_html: 'https://zenodo.org/records/24642288' },
+		metadata: {
+			title: 'Machine-Checked Bounds',
+			creators: [{ name: 'Eriksson, Lluis' }],
+			description: 'Deposited from airr.science.',
+			publication_date: '2026-12-19',
+		},
+	},
+	'https://zenodo.org/api/records/99900001': {
+		id: 99900001,
+		links: { self_html: 'https://zenodo.org/records/99900001' },
+		metadata: {
+			title: 'Douglas-Rachford Thresholds',
+			creators: [{ name: 'Aphonic Drift' }],
+			description: 'Replayable evidence package from evidencepress.org.',
+			publication_date: '2026-12-19',
+		},
+	},
 	'https://api.github.com/repos/leanprover-community/riemann-hypothesis': {
 		...REPO, full_name: 'leanprover-community/riemann-hypothesis', html_url: 'https://github.com/leanprover-community/riemann-hypothesis',
 		name: 'riemann-hypothesis', owner: { login: 'leanprover-community' }, stargazers_count: 500,
@@ -59,12 +123,17 @@ describe('reading a link', () => {
 		const id = (u: string) => { const h = detect(u); return h && `${h.source.name}/${h.key}`; };
 		assert.equal(id('https://arxiv.org/abs/1706.03762v7'), 'arxiv/1706.03762');
 		assert.equal(id('arXiv:2406.01234'), 'arxiv/2406.01234');
+		assert.equal(id('https://eprint.iacr.org/2026/001'), 'iacr/2026__001');
+		assert.equal(id('https://eprint.iacr.org/2026/001.pdf'), 'iacr/2026__001');
+		assert.equal(id('iacr:2026/001'), 'iacr/2026__001');
+		assert.equal(id('eprint:2026/001'), 'iacr/2026__001');
 		assert.equal(id('github.com/owner/repo.git'), 'github/owner__repo');
 		assert.equal(id('https://github.com/o/r/tree/main/src'), 'github/o__r');
 		assert.equal(id('10.1038/nature14539'), 'doi/10.1038__nature14539');
 		assert.equal(id('10.5281/zenodo.123456'), 'zenodo/123456');
 		// The harvester's own adapters read these, so the site does not.
 		assert.equal(id('https://github.com/openai/math/blob/main/preprints/X/paper.pdf'), null);
+		assert.equal(id('https://github.com/anthropics/crypto-notes/tree/main/notes/000001-threshold-ml-dsa'), null);
 		assert.equal(id('https://github.com/google-research/google-research/tree/master/cogentic_research_papers/logrank_conjecture'), null);
 		assert.equal(id('https://github.com/yang-mills-group/OpenAI-YM-20261028'), null);
 		assert.equal(id('PALOMAR-2026-10-17-000014'), null);
@@ -75,11 +144,17 @@ describe('reading a link', () => {
 			['arxiv', '1706.03762', 'Attention Is All You Need', ['Ashish Vaswani', 'Noam Shazeer'], 'cs.CL', '2017-06-12']);
 		assert.match(String(e.summary), /recurrent & convolutional/);
 		const it = itemOf(e); // as index.py to_item serves an entry not labelled yet
+		assert.equal(itemOf({ ...e, added: '2026-12-20' }).published, '2017-06-12');
+		assert.equal(itemOf({ ...e, added: '2026-12-20', published: undefined }).published, undefined);
 		assert.deepEqual([it.id, it.subject, it.division, it.category, 'key' in it], ['arxiv/1706.03762', 'cs.CL', 'cs', 'research', false]);
 		const repo = itemOf((await resolve('karpathy/nanoGPT', SOURCES))!);
 		assert.deepEqual([repo.id, repo.title, repo.repo, repo.agent_ready], ['github/karpathy__nanoGPT', 'nanoGPT', REPO.html_url, true]);
 		const lower = itemOf((await resolve('leanprover-community/riemann-hypothesis', SOURCES))!);
 		assert.equal(lower.title, 'Riemann Hypothesis');
+		const dataset = itemOf({ key: '12345', source: 'zenodo', url: 'https://zenodo.org/records/12345', title: 'Results', domain: 'dataset' });
+		const software = itemOf({ key: '12346', source: 'zenodo', url: 'https://zenodo.org/records/12346', title: 'Code', domain: 'software' });
+		assert.equal(dataset.category, 'dataset');
+		assert.equal(software.category, 'library');
 		await assert.rejects(resolve('https://arxiv.org/abs/2999.99999', SOURCES), /2999/);
 	});
 });
@@ -115,6 +190,36 @@ describe('submitting and the forum, on Postgres', () => {
 		assert.equal((await submit(db, 'https://github.com/someone/paper', bo, SOURCES)).status, 'already_listed');
 	});
 
+	test('a repository change updates duplicate checks and removing its last link clears the resource row', async () => {
+		const item = { id: 'app/APP-2', source: 'app', url: 'https://agenticpapers.app/papers/APP-2/', title: 'Linked resource' };
+		const id = item.id;
+		await load(db, [{ ...item, repo: 'https://github.com/Someone/Original' }]);
+		const calls = SOURCES.calls;
+		assert.equal((await submit(db, 'someone/original', bo, SOURCES)).id, id);
+		await load(db, [{ ...item, repo: 'https://github.com/someone/revised' }]);
+		assert.equal((await submit(db, 'https://github.com/someone/revised', bo, SOURCES)).id, id);
+		assert.equal(SOURCES.calls, calls);
+		await load(db, [item]);
+		assert.deepEqual((await db.query('SELECT repo FROM open_index.record_resources WHERE id = $1', [id])).rows, []);
+	});
+
+	test('a DOI lookup follows edits and keeps independent resource links', async () => {
+		const item = { id: 'app/APP-3', source: 'app', url: 'https://agenticpapers.app/papers/APP-3/', title: 'Linked article' };
+		const links = { repo_owner: 'Example', same_as: ['web/other'], pdf: 'https://example.org/article.pdf' };
+		const lookup = async (doi: string) =>
+			(await db.query('SELECT id FROM open_index.record_resources WHERE lower(doi) = ANY($1)', [[doi]])).rows;
+		await load(db, [{ ...item, ...links, doi: '10.1234/OLD' }]);
+		assert.deepEqual(await lookup('10.1234/old'), [{ id: item.id }]);
+		await load(db, [{ ...item, ...links, doi: '10.1234/NEW' }]);
+		assert.deepEqual(await lookup('10.1234/old'), []);
+		assert.deepEqual(await lookup('10.1234/new'), [{ id: item.id }]);
+		await load(db, [{ ...item, ...links }]);
+		assert.deepEqual(await lookup('10.1234/new'), []);
+		assert.deepEqual((await db.query('SELECT repo_owner, same_as, pdf FROM open_index.record_resources WHERE id = $1', [item.id])).rows, [
+			links,
+		]);
+	});
+
 	test('distinct web URLs sharing a readable slug do not collide on submit', async () => {
 		const page = (title: string) => new TextEncoder().encode(
 			`<html><head><title>${title}</title><meta name="description" content="Summary of ${title}."></head></html>`,
@@ -135,7 +240,24 @@ describe('submitting and the forum, on Postgres', () => {
 
 	test('links the site cannot read, blocked venues and missing records are refused; 20 a day', async () => {
 		await assert.rejects(submit(db, 'https://github.com/owner', bo, SOURCES), /cannot read this link/);
-		await assert.rejects(submit(db, 'https://jaigp.org/paper/105', bo, SOURCES), /venue is not listed/);
+		await assert.rejects(submit(db, 'https://jaigp.org/paper/105', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://airr.science/papers/ARR-2026-064D191JWT9D8TS1/', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://evidencepress.org/releases/douglas-rachford-exact-parameter-thresholds/', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://github.com/lluiseriksson/airr-science-index', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://github.com/ipitchford/evidence-press-site', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://zenodo.org/records/24642288', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://zenodo.org/records/99900001', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://aixiv.online/abs/2612.00001', bo, SOURCES), /mirrored from another archive/);
+		const ax = await submit(db, 'https://aixiv.online/abs/2612.07844', bo, SOURCES);
+		assert.equal(ax.status, 'listed');
+		assert.equal(ax.id, 'aixiv-online/2612.07844');
+		const ep = await submit(db, 'https://eprint.iacr.org/2026/001', bo, SOURCES);
+		assert.equal(ep.status, 'listed');
+		assert.equal(ep.id, 'iacr/2026__001');
+		await assert.rejects(submit(db, 'https://eprint.iacr.org/2099/999', bo, SOURCES), /not found or is not public/);
+		await assert.rejects(submit(db, 'https://github.com/astral-sh/uv', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://github.com/casey/just', bo, SOURCES), /venue is not supported/);
+		await assert.rejects(submit(db, 'https://github.com/containers/bubblewrap', bo, SOURCES), /venue is not supported/);
 		await assert.rejects(submit(db, 'https://arxiv.org/abs/2999.99999', bo, SOURCES), /not found or is not public/);
 		await assert.rejects(submit(db, 'two words', bo, SOURCES), /one link/);
 		// Links added with index.py add count too: one cap per person.

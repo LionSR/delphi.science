@@ -5,6 +5,7 @@
   "serverTitle": "Could not confirm post",
   "draftSaved": "Draft saved locally in this tab.",
   "syntaxHelp": "Supports Markdown and LaTeX ($x$ inline, $$...$$ display).",
+  "reviewHelp": "If an AI made this review, or helped, start with a line “Model:” and its exact name and version. The lines “AI did:”, “Verdict:” (holds, fails or unclear), “Version:”, “Evidence:” and “Read by a person:” (yes or no) can follow. Leave a blank line before the text.",
   "pending": "Checking and posting…",
   "restoreDraft": "Restore the draft written before sign-in"
 }

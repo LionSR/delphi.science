@@ -54,7 +54,7 @@ export async function revokeKey(db: Db, login: string, by: { key?: string; hash?
 export async function agentKeys(db: Db, login: string) {
 	return (await db.query<{ hash: string; agent: string; created_at: string; revoked_at: string | null; expires_at: string }>(
 		`SELECT key_hash AS hash, agent, created_at, revoked_at, expires_at FROM open_index.agent_keys
-		 WHERE login = $1 AND agent <> '' ORDER BY created_at DESC`, [login])).rows;
+		 WHERE lower(login) = lower($1) AND agent <> '' ORDER BY created_at DESC`, [login])).rows;
 }
 
 /** Count of distinct active connected agents for `login` (non-revoked, unexpired; browser sessions excluded). */
@@ -68,7 +68,7 @@ export async function connectedAgentCount(db: Db, login: string): Promise<number
 /** Revokes one of `login`'s agent keys (not a browser session) by hash; false if it is not theirs or already revoked. */
 export async function revokeAgentKey(db: Db, login: string, hash: string): Promise<boolean> {
 	return (await db.query<{ key_hash: string }>(`UPDATE open_index.agent_keys SET revoked_at = now()
-		WHERE key_hash = $1 AND login = $2 AND agent <> '' AND revoked_at IS NULL RETURNING key_hash`, [hash, login])).rows.length === 1;
+		WHERE key_hash = $1 AND lower(login) = lower($2) AND agent <> '' AND revoked_at IS NULL RETURNING key_hash`, [hash, login])).rows.length === 1;
 }
 
 /** Who a key belongs to (agent '' for a session), or null if it is unknown, revoked or expired. */

@@ -4,7 +4,7 @@ import { SECTIONS, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { sendPost } from './actions.ts';
-import { adoptGuestDraft, clearDraft, emptyDraft, markDraftLogin, restoreDraft, saveDraft, stored, type Draft } from '#lib/posts/drafts.ts';
+import { adoptGuestDraft, clearDraft, emptyDraft, hasDraftContent, markDraftLogin, restoreDraft, saveDraft, stored, type Draft } from '#lib/posts/drafts.ts';
 import type { PostFormState } from '#lib/posts/feedback.ts';
 import type { PostInput } from '#lib/posts/form-submit.ts';
 import copy from '#lib/posts/copy.json';
@@ -14,6 +14,7 @@ import { MAX_BODY } from '#lib/posts/limits.ts';
 type Props = { kind: PostInput['kind']; owner: string; topic?: number; parent?: number; record?: string; space?: string;
 	/** Shows the forum's section choice on a new topic, starting at this one. */
 	section?: Section;
+	defaultTitle?: string; defaultBody?: string;
 	back: string; label: string; placeholder: string; button: string; rows?: number };
 const initial: PostFormState = { status: 'idle' };
 // A held post (moderation_review_needed) shows its reason instead of a title.
@@ -25,23 +26,25 @@ const TITLES: Record<string, string> = {
 
 export function PostForm(props: Props) {
 	// Remount for a new author or thread so no draft or result carries over.
-	return <Composer key={JSON.stringify([props.owner, props.kind, props.record, props.topic, props.parent, props.space, props.section])} {...props} />;
+	return <Composer key={JSON.stringify([props.owner, props.kind, props.record, props.topic, props.parent, props.space, props.section, props.defaultTitle, props.defaultBody])} {...props} />;
 }
 
-function Composer({ kind, owner, topic, parent, record, space, section, back, label, placeholder, button, rows = 6 }: Props) {
+function Composer({ kind, owner, topic, parent, record, space, section, defaultTitle, defaultBody, back, label, placeholder, button, rows = 6 }: Props) {
 	const router = useRouter();
 	const [result, action, pending] = useActionState(sendPost, initial);
 	// A form sent without JavaScript is drawn again by the server: a post that failed keeps its text.
-	const [draft, setDraft] = useState<Draft>(() => result.draft ?? emptyDraft());
+	const seeded: Draft = { ...emptyDraft(), title: defaultTitle ?? '', body: defaultBody ?? '' };
+	const [draft, setDraft] = useState<Draft>(() => result.draft ?? seeded);
 	const [alternate, setAlternate] = useState<Draft>();
 	const [ready, setReady] = useState(false);
 	const [saved, setSaved] = useState(false);
-	// A space's new-topic draft is its own; the forum's keeps the key it always had.
-	const formKey = `${kind}:${record ?? topic ?? (space ? `new@${space}` : 'new')}:${parent ?? 'root'}${section && section !== 'general' ? `:${section}` : ''}`;
+	// A space's new-topic draft is its own; prefilled claim links use a scoped key so they never clobber an existing forum draft and preserve edits on refresh.
+	const prefillKey = defaultTitle || defaultBody ? `:prefill:${(defaultTitle || defaultBody || '').slice(0, 80)}` : '';
+	const formKey = `${kind}:${record ?? topic ?? (space ? `new@${space}` : 'new')}:${parent ?? 'root'}${section && section !== 'general' ? `:${section}` : ''}${prefillKey}`;
 	const login = `/auth/github?next=${encodeURIComponent(back)}`;
 	useEffect(() => {
 		const restored = stored(() => restoreDraft(sessionStorage, formKey, owner));
-		if (restored) { setDraft(restored.draft); setAlternate(restored.alternate); }
+		if (restored && (restored.alternate || hasDraftContent(restored.draft))) { setDraft(restored.draft); setAlternate(restored.alternate); }
 		setReady(true);
 	}, [formKey, owner]);
 	useEffect(() => {
@@ -82,6 +85,7 @@ function Composer({ kind, owner, topic, parent, record, space, section, back, la
 					value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /> : <textarea name="body" rows={rows} maxLength={MAX_BODY} required placeholder={placeholder} aria-label={label}
 					value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />}
 				{kind === 'record' && <label><input type="checkbox" name="review" checked={draft.review} onChange={(e) => setDraft({ ...draft, review: e.target.checked })} /> This is a review</label>}
+				{kind === 'record' && draft.review && <p className="count">{copy.reviewHelp}</p>}
 				{kind !== 'submission' && <p className="count">{copy.syntaxHelp}</p>}
 
 				{feedback && result.status === 'failed' && <div className="post-feedback" role="alert">
@@ -89,14 +93,14 @@ function Composer({ kind, owner, topic, parent, record, space, section, back, la
 					{feedback.code === 'sign_in' && <a href={login} onClick={rememberLogin}>Sign in with GitHub</a>}
 				</div>}
 				{/* With JavaScript the page moves to the post at once; without it, this says where it is. */}
-				{result.status === 'posted' && result.location && <p className="count" role="status">Posted. <a href={result.location}>Open it</a>.</p>}
+				{result.status === 'posted' && result.location && <p className="count" role="status">Posted. <a href={result.location}>View post</a>.</p>}
 				{alternate && <button type="button" onClick={() => {
 					if (stored(() => adoptGuestDraft(sessionStorage, formKey, owner, alternate))) setDraft(alternate);
 					setAlternate(undefined);
 				}}>{copy.restoreDraft}</button>}
-				<button disabled={pending}>{pending ? copy.pending : owner ? button : `Sign in and ${button.toLowerCase()}`}</button>
+				<button className="btn-primary" disabled={pending}>{pending ? copy.pending : owner ? button : `Sign in and ${button.toLowerCase()}`}</button>
 				{ready && (draft.title || draft.body) && (
-					<p className="count" aria-live="polite">{saved ? copy.draftSaved : 'Draft stays in this form while open.'}</p>
+					<p className="count" aria-live="polite">{saved ? copy.draftSaved : 'Your draft is kept only while this page is open.'}</p>
 				)}
 			</fieldset>
 		</form>

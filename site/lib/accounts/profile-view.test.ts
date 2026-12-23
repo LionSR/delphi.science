@@ -24,8 +24,10 @@ test('posts link to their permalinks and say whether an agent posted them; pages
 	assert.equal(profilePath('public notes?'), '/u/public%20notes%3F');
 
 	const ownHtml = render({ login: 'ada', page, connectedAgents: 1, owner: true });
-	assert.match(ownHtml, /href="\/keys#connections"[^>]*>1 connected agent<\/a>/);
+	assert.match(ownHtml, /href="\/u\/ada\?tab=connections"[^>]*>1 connected agent<\/a>/);
 	assert.match(ownHtml, /href="\/u\/ada\?tab=papers"/);
+	assert.match(ownHtml, /href="\/u\/ada\?tab=connections">Connections<span class="n"> 1<\/span><\/a>/);
+	assert.doesNotMatch(html, /tab=connections/, 'Connections tab is only shown to the profile owner');
 	const zeroOwnHtml = render({ login: 'ada', page, connectedAgents: 0, owner: true });
 	assert.match(zeroOwnHtml, /href="\/connect"[^>]*>0 connected agents<\/a>/);
 

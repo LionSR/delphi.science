@@ -1,0 +1,4702 @@
+{
+  "generated_from": "llm-zoo",
+  "nonAiToolPattern": "^(?:python(?:\\s*3(?:\\.\\d+)?)?|cpython|sympy|numpy|scipy|pandas|matplotlib|sagemath|sage|mathematica|magma|maple|matlab|pari/?gp|gap|macaulay2|singular|normaliz|flint|arb|python-flint|mpmath|gmp|gmpy2|cadical|kissat|pysat|drat-trim|lrat-check|z3(?:\\s+smt\\s+solver)?|nauty|bliss|highs|gfan|walnut|oscar\\.jl|rust|c\\+\\+|c|g\\+\\+|gcc|clang|apple\\s+clang|zig|julia|node\\.js|lean(?:\\s*4)?|mathlib4?|lake|nanoda(?:_bin)?|con-ron|lean4export|comparator|palomar\\s+comparator|hol\\s+light|isabelle|agda|coq|rocq|mace4|prover9|pdflatex|xelatex|lualatex|latexmk|tex\\s+live|microsoft\\s+word|ec2|google\\s+cloud\\s+vm|networkx|decimal|pandsysroots|pandroots|sl2reps|symtex|sage-flatsurf|cake_lpr|primesum|programming\\s+language|exact\\s+rational.*|computational.*|smt\\s+and\\s+horn.*|outward-rounded.*|pro|q)$",
+  "providers": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "short": "OpenAI",
+      "colorLight": "#0d8a6a",
+      "colorDark": "#34d399",
+      "aliases": [
+        "openai",
+        "chatgpt",
+        "gpt",
+        "codex",
+        "o1",
+        "o3",
+        "o4"
+      ]
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "short": "Claude",
+      "colorLight": "#b85332",
+      "colorDark": "#ec9274",
+      "aliases": [
+        "anthropic",
+        "claude",
+        "opus",
+        "sonnet",
+        "haiku",
+        "fable",
+        "mythos"
+      ]
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "short": "Gemini",
+      "colorLight": "#1a62cc",
+      "colorDark": "#7ab3ff",
+      "aliases": [
+        "google",
+        "gemini",
+        "deepmind",
+        "antigravity",
+        "cogentic",
+        "alphaproof",
+        "alphaevolve"
+      ]
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "short": "DeepSeek",
+      "colorLight": "#3451c7",
+      "colorDark": "#819dff",
+      "aliases": [
+        "deepseek"
+      ]
+    },
+    {
+      "id": "xai",
+      "name": "xAI",
+      "short": "Grok",
+      "colorLight": "#1f2430",
+      "colorDark": "#e4e8f2",
+      "aliases": [
+        "xai",
+        "grok"
+      ]
+    },
+    {
+      "id": "moonshot",
+      "name": "Moonshot",
+      "short": "Kimi",
+      "colorLight": "#0d6e68",
+      "colorDark": "#3dd8c8",
+      "aliases": [
+        "moonshot",
+        "kimi"
+      ]
+    },
+    {
+      "id": "alibaba",
+      "name": "Alibaba",
+      "short": "Qwen",
+      "colorLight": "#7431d9",
+      "colorDark": "#c490ff",
+      "aliases": [
+        "alibaba",
+        "dashscope",
+        "qwen",
+        "qwq"
+      ]
+    },
+    {
+      "id": "glm",
+      "name": "Zhipu",
+      "short": "GLM",
+      "colorLight": "#2563eb",
+      "colorDark": "#60a5fa",
+      "aliases": [
+        "glm",
+        "zhipu",
+        "z.ai",
+        "chatglm"
+      ]
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax",
+      "short": "MiniMax",
+      "colorLight": "#be185d",
+      "colorDark": "#f472b6",
+      "aliases": [
+        "minimax"
+      ]
+    },
+    {
+      "id": "meta",
+      "name": "Meta",
+      "short": "Meta",
+      "colorLight": "#0b5ed7",
+      "colorDark": "#6ba8ff",
+      "aliases": [
+        "meta",
+        "llama",
+        "muse"
+      ]
+    },
+    {
+      "id": "harmonic",
+      "name": "Harmonic",
+      "short": "Aristotle",
+      "colorLight": "#6138e0",
+      "colorDark": "#b39bff",
+      "aliases": [
+        "harmonic",
+        "aristotle"
+      ]
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "short": "Mistral",
+      "colorLight": "#b45309",
+      "colorDark": "#f6b73c",
+      "aliases": [
+        "mistral",
+        "mixtral",
+        "codestral"
+      ]
+    },
+    {
+      "id": "axiom",
+      "name": "Axiom",
+      "short": "Axiom",
+      "colorLight": "#0369a1",
+      "colorDark": "#4ec3f7",
+      "aliases": [
+        "axiom",
+        "axiomprover"
+      ]
+    },
+    {
+      "id": "other",
+      "name": "Other AI",
+      "short": "Other AI",
+      "colorLight": "#52596b",
+      "colorDark": "#9aa4b8",
+      "aliases": [
+        "other",
+        "copilot",
+        "cursor",
+        "perplexity",
+        "doubao",
+        "poe",
+        "bolzano",
+        "aleph"
+      ]
+    }
+  ],
+  "families": [
+    {
+      "id": "gpt-6",
+      "provider": "openai",
+      "label": "GPT-6 family",
+      "aliases": [
+        "gpt-6",
+        "gpt 6",
+        "gpt6",
+        "astra"
+      ]
+    },
+    {
+      "id": "gpt-5",
+      "provider": "openai",
+      "label": "GPT-5 family",
+      "aliases": [
+        "gpt-5",
+        "gpt 5",
+        "gpt5"
+      ]
+    },
+    {
+      "id": "gpt-4",
+      "provider": "openai",
+      "label": "GPT-4 family",
+      "aliases": [
+        "gpt-4",
+        "gpt 4",
+        "gpt4"
+      ]
+    },
+    {
+      "id": "o3",
+      "provider": "openai",
+      "label": "o3 family",
+      "aliases": [
+        "o3"
+      ]
+    },
+    {
+      "id": "o1",
+      "provider": "openai",
+      "label": "o1 family",
+      "aliases": [
+        "o1"
+      ]
+    },
+    {
+      "id": "o4",
+      "provider": "openai",
+      "label": "o4 family",
+      "aliases": [
+        "o4"
+      ]
+    },
+    {
+      "id": "claude-opus",
+      "provider": "anthropic",
+      "label": "Claude Opus family",
+      "aliases": [
+        "claude opus",
+        "claude-opus",
+        "opus"
+      ]
+    },
+    {
+      "id": "claude-fable",
+      "provider": "anthropic",
+      "label": "Claude Fable family",
+      "aliases": [
+        "claude fable",
+        "claude-fable",
+        "fable"
+      ]
+    },
+    {
+      "id": "claude-mythos",
+      "provider": "anthropic",
+      "label": "Claude Mythos family",
+      "aliases": [
+        "claude mythos",
+        "claude-mythos",
+        "mythos"
+      ]
+    },
+    {
+      "id": "claude-sonnet",
+      "provider": "anthropic",
+      "label": "Claude Sonnet family",
+      "aliases": [
+        "claude sonnet",
+        "claude-sonnet",
+        "sonnet"
+      ]
+    },
+    {
+      "id": "claude-haiku",
+      "provider": "anthropic",
+      "label": "Claude Haiku family",
+      "aliases": [
+        "claude haiku",
+        "claude-haiku",
+        "haiku"
+      ]
+    },
+    {
+      "id": "gemini-4",
+      "provider": "google",
+      "label": "Gemini 4 family",
+      "aliases": [
+        "gemini 4",
+        "gemini-4"
+      ]
+    },
+    {
+      "id": "gemini-3",
+      "provider": "google",
+      "label": "Gemini 3 family",
+      "aliases": [
+        "gemini 3",
+        "gemini-3"
+      ]
+    },
+    {
+      "id": "gemini-2.5",
+      "provider": "google",
+      "label": "Gemini 2.5 family",
+      "aliases": [
+        "gemini 2.5",
+        "gemini-2.5"
+      ]
+    },
+    {
+      "id": "grok-4",
+      "provider": "xai",
+      "label": "Grok 4 family",
+      "aliases": [
+        "grok 4",
+        "grok-4"
+      ]
+    },
+    {
+      "id": "grok-3",
+      "provider": "xai",
+      "label": "Grok 3 family",
+      "aliases": [
+        "grok 3",
+        "grok-3"
+      ]
+    },
+    {
+      "id": "deepseek-v4",
+      "provider": "deepseek",
+      "label": "DeepSeek V4 family",
+      "aliases": [
+        "deepseek-v4",
+        "deepseek v4"
+      ]
+    },
+    {
+      "id": "deepseek-r1",
+      "provider": "deepseek",
+      "label": "DeepSeek R1 family",
+      "aliases": [
+        "deepseek-r1",
+        "deepseek r1"
+      ]
+    },
+    {
+      "id": "kimi-k3",
+      "provider": "moonshot",
+      "label": "Kimi K3 family",
+      "aliases": [
+        "kimi k3",
+        "kimi-k3"
+      ]
+    },
+    {
+      "id": "kimi-k2",
+      "provider": "moonshot",
+      "label": "Kimi K2 family",
+      "aliases": [
+        "kimi k2",
+        "kimi-k2"
+      ]
+    },
+    {
+      "id": "qwen-4",
+      "provider": "alibaba",
+      "label": "Qwen 4 family",
+      "aliases": [
+        "qwen 4",
+        "qwen-4",
+        "qwen4"
+      ]
+    },
+    {
+      "id": "qwen-3",
+      "provider": "alibaba",
+      "label": "Qwen 3 family",
+      "aliases": [
+        "qwen 3",
+        "qwen-3",
+        "qwen3"
+      ]
+    },
+    {
+      "id": "glm-5",
+      "provider": "glm",
+      "label": "GLM-5 family",
+      "aliases": [
+        "glm-5",
+        "glm 5",
+        "glm5"
+      ]
+    },
+    {
+      "id": "glm-4",
+      "provider": "glm",
+      "label": "GLM-4 family",
+      "aliases": [
+        "glm-4",
+        "glm 4",
+        "glm4"
+      ]
+    },
+    {
+      "id": "muse-spark",
+      "provider": "meta",
+      "label": "Muse Spark family",
+      "aliases": [
+        "muse spark",
+        "muse-spark"
+      ]
+    },
+    {
+      "id": "muse-ember",
+      "provider": "meta",
+      "label": "Muse Ember family",
+      "aliases": [
+        "muse ember",
+        "muse-ember"
+      ]
+    },
+    {
+      "id": "minimax-m4",
+      "provider": "minimax",
+      "label": "MiniMax M4 family",
+      "aliases": [
+        "minimax m4",
+        "minimax-m4"
+      ]
+    },
+    {
+      "id": "minimax-m3",
+      "provider": "minimax",
+      "label": "MiniMax M3 family",
+      "aliases": [
+        "minimax m3",
+        "minimax-m3"
+      ]
+    },
+    {
+      "id": "minimax-m2",
+      "provider": "minimax",
+      "label": "MiniMax M2 family",
+      "aliases": [
+        "minimax m2",
+        "minimax-m2"
+      ]
+    }
+  ],
+  "models": [
+    {
+      "id": "o4-mini-deep-research",
+      "ref": "openai/o4-mini-deep-research",
+      "provider": "openai",
+      "family": "o4",
+      "version": "o4-mini-deep-research",
+      "label": "o4 Mini Deep Research",
+      "shortLabel": "o4 Mini Deep Research",
+      "kind": "model",
+      "released": "2025-06-26",
+      "retired": true,
+      "aliases": [
+        "o4 mini deep research",
+        "o4-mini-deep-research",
+        "openai/o4-mini-deep-research"
+      ]
+    },
+    {
+      "id": "o4-mini",
+      "ref": "openai/o4-mini-2025-04-16",
+      "provider": "openai",
+      "family": "o4",
+      "version": "o4-mini",
+      "label": "o4 Mini",
+      "shortLabel": "o4 Mini",
+      "kind": "model",
+      "released": "2025-04-16",
+      "retired": true,
+      "aliases": [
+        "o4 mini",
+        "o4-mini",
+        "o4-mini-2025-04-16",
+        "openai/o4-mini-2025-04-16",
+        "openai/o4-mini-high"
+      ]
+    },
+    {
+      "id": "o3-pro",
+      "ref": "openai/o3-pro-2025-06-10",
+      "provider": "openai",
+      "family": "o3",
+      "version": "o3-pro",
+      "label": "o3 Pro",
+      "shortLabel": "o3 Pro",
+      "kind": "model",
+      "released": "2025-06-10",
+      "aliases": [
+        "o3 pro",
+        "o3-pro",
+        "o3-pro-2025-06-10",
+        "openai/o3-pro",
+        "openai/o3-pro-2025-06-10"
+      ]
+    },
+    {
+      "id": "o3-mini",
+      "ref": "openai/o3-mini-2025-01-31",
+      "provider": "openai",
+      "family": "o3",
+      "version": "o3-mini",
+      "label": "o3 Mini",
+      "shortLabel": "o3 Mini",
+      "kind": "model",
+      "released": "2025-01-31",
+      "retired": true,
+      "aliases": [
+        "o3 mini",
+        "o3-mini",
+        "o3-mini-2025-01-31",
+        "openai/o3-mini-2025-01-31"
+      ]
+    },
+    {
+      "id": "o3-deep-research",
+      "ref": "openai/o3-deep-research",
+      "provider": "openai",
+      "family": "o3",
+      "version": "o3-deep-research",
+      "label": "o3 Deep Research",
+      "shortLabel": "o3 Deep Research",
+      "kind": "model",
+      "released": "2025-06-26",
+      "retired": true,
+      "aliases": [
+        "o3 deep research",
+        "o3-deep-research",
+        "openai/o3-deep-research"
+      ]
+    },
+    {
+      "id": "o3",
+      "ref": "openai/o3-2025-04-16",
+      "provider": "openai",
+      "family": "o3",
+      "version": "o3",
+      "label": "o3",
+      "shortLabel": "o3",
+      "kind": "model",
+      "released": "2025-04-16",
+      "aliases": [
+        "o3",
+        "o3-2025-04-16",
+        "openai/o3",
+        "openai/o3-2025-04-16"
+      ]
+    },
+    {
+      "id": "o1-pro",
+      "ref": "openai/o1-pro-2025-03-19",
+      "provider": "openai",
+      "family": "o1",
+      "version": "o1-pro",
+      "label": "o1 Pro",
+      "shortLabel": "o1 Pro",
+      "kind": "model",
+      "released": "2024-12-05",
+      "retired": true,
+      "aliases": [
+        "o1 pro",
+        "o1-pro",
+        "o1-pro-2025-03-19",
+        "openai/o1-pro-2025-03-19"
+      ]
+    },
+    {
+      "id": "o1-mini",
+      "ref": "openai/o1-mini-2024-09-12",
+      "provider": "openai",
+      "family": "o1",
+      "version": "o1-mini",
+      "label": "o1 Mini",
+      "shortLabel": "o1 Mini",
+      "kind": "model",
+      "released": "2024-09-12",
+      "retired": true,
+      "aliases": [
+        "o1 mini",
+        "o1-mini",
+        "o1-mini-2024-09-12",
+        "openai/o1-mini-2024-09-12"
+      ]
+    },
+    {
+      "id": "o1",
+      "ref": "openai/o1-2024-12-17",
+      "provider": "openai",
+      "family": "o1",
+      "version": "o1",
+      "label": "o1",
+      "shortLabel": "o1",
+      "kind": "model",
+      "released": "2024-09-12",
+      "retired": true,
+      "aliases": [
+        "o1",
+        "o1 preview",
+        "o1-2024-12-17",
+        "o1-preview",
+        "o1-preview-2024-09-12",
+        "openai/o1-2024-12-17",
+        "openai/o1-preview-2024-09-12"
+      ]
+    },
+    {
+      "id": "gpt-ada",
+      "provider": "openai",
+      "family": "gpt-ada",
+      "version": "ada",
+      "label": "GPT-Ada",
+      "shortLabel": "GPT-Ada",
+      "kind": "model",
+      "released": "2026-12-21",
+      "aliases": [
+        "gpt-ada",
+        "gpt ada",
+        "openai gpt-ada"
+      ]
+    },
+    {
+      "id": "gpt-oss-120b",
+      "ref": "openai/gpt-oss-120b",
+      "provider": "openai",
+      "family": "gpt-oss",
+      "version": "120b",
+      "label": "GPT-OSS 120B",
+      "shortLabel": "OSS 120B",
+      "kind": "model",
+      "released": "2025-08-05",
+      "aliases": [
+        "gpt oss 120b",
+        "gpt-oss 120b",
+        "gpt-oss-120b",
+        "openai/gpt-oss-120b"
+      ]
+    },
+    {
+      "id": "gpt-oss-20b",
+      "ref": "openai/gpt-oss-20b",
+      "provider": "openai",
+      "family": "gpt-oss",
+      "version": "20b",
+      "label": "GPT-OSS 20B",
+      "shortLabel": "OSS 20B",
+      "kind": "model",
+      "released": "2025-08-05",
+      "aliases": [
+        "gpt oss 20b",
+        "gpt-oss 20b",
+        "gpt-oss-20b",
+        "openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "ref": "openai/gpt-6.3-astra",
+      "provider": "openai",
+      "family": "gpt-6",
+      "version": "6.3-astra",
+      "label": "GPT-6.3 Astra",
+      "shortLabel": "6.3 Astra",
+      "kind": "model",
+      "released": "2026-12-11",
+      "aliases": [
+        "6.3 astra",
+        "astra 6.3",
+        "astra-6.3",
+        "chatgpt 6.3",
+        "chatgpt 6.3 astra",
+        "chatgpt astra 6.3",
+        "chatgpt-6.3",
+        "chatgpt-6.3 astra",
+        "chatgpt-6.3-astra",
+        "chatgpt6.3",
+        "chatgpt6.3 astra",
+        "chatgpt6.3-astra",
+        "gpt 6.3",
+        "gpt 6.3 astra",
+        "gpt astra 6.3",
+        "gpt-6-3-astra",
+        "gpt-6.3",
+        "gpt-6.3 astra",
+        "gpt-6.3-astra",
+        "gpt-astra 6.3",
+        "gpt6.3",
+        "gpt6.3 astra",
+        "gpt6.3-astra",
+        "openai/gpt-6.3-astra"
+      ]
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "ref": "openai/gpt-6.2-sol",
+      "provider": "openai",
+      "family": "gpt-6",
+      "version": "6.2-sol",
+      "label": "GPT-6.2 Sol",
+      "shortLabel": "6.2 Sol",
+      "kind": "model",
+      "released": "2026-11-18",
+      "aliases": [
+        "6.2 sol",
+        "chatgpt 6.2 sol",
+        "chatgpt sol 6.2",
+        "chatgpt-6.2 sol",
+        "chatgpt-6.2-sol",
+        "chatgpt6.2 sol",
+        "chatgpt6.2-sol",
+        "gpt 6.2 sol",
+        "gpt sol 6.2",
+        "gpt-6-2-sol",
+        "gpt-6.2 sol",
+        "gpt-6.2-sol",
+        "gpt-sol 6.2",
+        "gpt6.2 sol",
+        "gpt6.2-sol",
+        "openai/gpt-6.2-sol",
+        "sol 6.2",
+        "sol-6.2"
+      ]
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "ref": "openai/gpt-6.2-astra",
+      "provider": "openai",
+      "family": "gpt-6",
+      "version": "6.2-astra",
+      "label": "GPT-6.2 Astra",
+      "shortLabel": "6.2 Astra",
+      "kind": "model",
+      "released": "2026-11-18",
+      "aliases": [
+        "6.2 astra",
+        "astra 6.2",
+        "astra-6.2",
+        "chatgpt 6.2",
+        "chatgpt 6.2 astra",
+        "chatgpt astra 6.2",
+        "chatgpt-6.2",
+        "chatgpt-6.2 astra",
+        "chatgpt-6.2-astra",
+        "chatgpt6.2",
+        "chatgpt6.2 astra",
+        "chatgpt6.2-astra",
+        "gpt 6.2",
+        "gpt 6.2 astra",
+        "gpt astra 6.2",
+        "gpt-6-2-astra",
+        "gpt-6.2",
+        "gpt-6.2 astra",
+        "gpt-6.2-astra",
+        "gpt-astra 6.2",
+        "gpt6.2",
+        "gpt6.2 astra",
+        "gpt6.2-astra",
+        "openai/gpt-6.2-astra"
+      ]
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "ref": "openai/gpt-6.1-terra",
+      "provider": "openai",
+      "family": "gpt-6",
+      "version": "6.1-terra",
+      "label": "GPT-6.1 Terra",
+      "shortLabel": "6.1 Terra",
+      "kind": "model",
+      "released": "2026-10-27",
+      "aliases": [
+        "6.1 terra",
+        "chatgpt 6.1 terra",
+        "chatgpt terra 6.1",
+        "chatgpt-6.1 terra",
+        "chatgpt-6.1-terra",
+        "chatgpt6.1 terra",
+        "chatgpt6.1-terra",
+        "gpt 6.1 terra",
+        "gpt terra 6.1",
+        "gpt-6-1-terra",
+        "gpt-6.1 terra",
+        "gpt-6.1-terra",
+        "gpt-terra 6.1",
+        "gpt6.1 terra",
+        "gpt6.1-terra",
+        "openai/gpt-6.1-terra",
+        "terra 6.1",
+        "terra-6.1"
+      ]
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "ref": "openai/gpt-6.1-sol",
+      "provider": "openai",
+      "family": "gpt-6",
+      "version": "6.1-sol",
+      "label": "GPT-6.1 Sol",
+      "shortLabel": "6.1 Sol",
+      "kind": "model",
+      "released": "2026-09-30",
+      "aliases": [
+        "6.1 sol",
+        "chatgpt 6.1",
+        "chatgpt 6.1 sol",
+        "chatgpt sol 6.1",
+        "chatgpt-6.1",
+        "chatgpt-6.1 sol",
+        "chatgpt-6.1-sol",
+        "chatgpt6.1",
+        "chatgpt6.1 sol",
+        "chatgpt6.1-sol",
+        "gpt 6.1",
+        "gpt 6.1 sol",
+        "gpt sol 6.1",
+        "gpt-6-1-sol",
+        "gpt-6.1",
+        "gpt-6.1 sol",
+        "gpt-6.1-sol",
+        "gpt-sol 6.1",
+        "gpt6.1",
+        "gpt6.1 sol",
+        "gpt6.1-sol",
+        "openai/gpt-6.1-sol",
+        "sol 6.1",
+        "sol-6.1"
+      ]
+    },
+    {
+      "id": "gpt-6-sol",
+      "ref": "openai/gpt-6-sol",
+      "provider": "openai",
+      "family": "gpt-6",
+      "version": "6-sol",
+      "label": "GPT-6 Sol",
+      "shortLabel": "6 Sol",
+      "kind": "model",
+      "released": "2026-09-22",
+      "aliases": [
+        "6 sol",
+        "chatgpt 6 sol",
+        "chatgpt sol 6",
+        "chatgpt-6 sol",
+        "chatgpt-6-sol",
+        "chatgpt6 sol",
+        "chatgpt6-sol",
+        "gpt 6 sol",
+        "gpt sol 6",
+        "gpt-6 sol",
+        "gpt-6-sol",
+        "gpt-sol 6",
+        "gpt6 sol",
+        "gpt6-sol",
+        "openai/gpt-6-sol",
+        "sol 6",
+        "sol-6"
+      ]
+    },
+    {
+      "id": "gpt-6-luna",
+      "ref": "openai/gpt-6-luna",
+      "provider": "openai",
+      "family": "gpt-6",
+      "version": "6-luna",
+      "label": "GPT-6 Luna",
+      "shortLabel": "6 Luna",
+      "kind": "model",
+      "released": "2026-09-22",
+      "aliases": [
+        "6 luna",
+        "chatgpt 6 luna",
+        "chatgpt luna 6",
+        "chatgpt-6 luna",
+        "chatgpt-6-luna",
+        "chatgpt6 luna",
+        "chatgpt6-luna",
+        "gpt 6 luna",
+        "gpt luna 6",
+        "gpt-6 luna",
+        "gpt-6-luna",
+        "gpt-luna 6",
+        "gpt6 luna",
+        "gpt6-luna",
+        "luna 6",
+        "luna-6",
+        "openai/gpt-6-luna"
+      ]
+    },
+    {
+      "id": "gpt-6-astra",
+      "ref": "openai/gpt-6-astra",
+      "provider": "openai",
+      "family": "gpt-6",
+      "version": "6-astra",
+      "label": "GPT-6 Astra",
+      "shortLabel": "6 Astra",
+      "kind": "model",
+      "released": "2026-09-03",
+      "aliases": [
+        "6 astra",
+        "astra 6",
+        "astra gpt",
+        "astra-6",
+        "chatgpt 6",
+        "chatgpt 6 astra",
+        "chatgpt 6 pro",
+        "chatgpt 6.0",
+        "chatgpt astra",
+        "chatgpt astra 6",
+        "chatgpt-6",
+        "chatgpt-6 astra",
+        "chatgpt-6-astra",
+        "chatgpt-6.0",
+        "chatgpt6",
+        "chatgpt6 astra",
+        "chatgpt6-astra",
+        "gpt 6",
+        "gpt 6 astra",
+        "gpt 6 pro",
+        "gpt 6.0",
+        "gpt astra",
+        "gpt astra 6",
+        "gpt-6",
+        "gpt-6 astra",
+        "gpt-6 pro",
+        "gpt-6-astra",
+        "gpt-6.0",
+        "gpt-astra",
+        "gpt-astra 6",
+        "gpt6",
+        "gpt6 astra",
+        "gpt6-astra",
+        "openai/gpt-6-astra"
+      ]
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "ref": "openai/gpt-5.6-terra",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.6-terra",
+      "label": "GPT-5.6 Terra",
+      "shortLabel": "5.6 Terra",
+      "kind": "model",
+      "released": "2026-07-09",
+      "aliases": [
+        "5.6 terra",
+        "chatgpt 5.6 terra",
+        "chatgpt terra 5.6",
+        "chatgpt-5.6 terra",
+        "chatgpt-5.6-terra",
+        "chatgpt5.6 terra",
+        "chatgpt5.6-terra",
+        "gpt 5.6 terra",
+        "gpt terra 5.6",
+        "gpt-5-6-terra",
+        "gpt-5.6 terra",
+        "gpt-5.6-terra",
+        "gpt-terra 5.6",
+        "gpt5.6 terra",
+        "gpt5.6-terra",
+        "openai/gpt-5.6-terra",
+        "terra 5.6",
+        "terra-5.6"
+      ]
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "ref": "openai/gpt-5.6-sol",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.6-sol",
+      "label": "GPT-5.6 Sol",
+      "shortLabel": "5.6 Sol",
+      "kind": "model",
+      "released": "2026-07-09",
+      "aliases": [
+        "5.6 sol",
+        "chatgpt 5.6",
+        "chatgpt 5.6 pro",
+        "chatgpt 5.6 sol",
+        "chatgpt sol 5.6",
+        "chatgpt-5.6",
+        "chatgpt-5.6 pro",
+        "chatgpt-5.6 sol",
+        "chatgpt-5.6-sol",
+        "chatgpt5.6",
+        "chatgpt5.6 sol",
+        "chatgpt5.6-sol",
+        "gpt 5.6",
+        "gpt 5.6 pro",
+        "gpt 5.6 sol",
+        "gpt sol 5.6",
+        "gpt-5-6-sol",
+        "gpt-5.6",
+        "gpt-5.6 pro",
+        "gpt-5.6 sol",
+        "gpt-5.6-sol",
+        "gpt-sol 5.6",
+        "gpt5.6",
+        "gpt5.6 pro",
+        "gpt5.6 sol",
+        "gpt5.6-sol",
+        "openai/gpt-5.6",
+        "openai/gpt-5.6-sol",
+        "sol 5.6",
+        "sol-5.6"
+      ]
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "ref": "openai/gpt-5.6-luna",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.6-luna",
+      "label": "GPT-5.6 Luna",
+      "shortLabel": "5.6 Luna",
+      "kind": "model",
+      "released": "2026-07-09",
+      "aliases": [
+        "5.6 luna",
+        "chatgpt 5.6 luna",
+        "chatgpt luna 5.6",
+        "chatgpt-5.6 luna",
+        "chatgpt-5.6-luna",
+        "chatgpt5.6 luna",
+        "chatgpt5.6-luna",
+        "gpt 5.6 luna",
+        "gpt luna 5.6",
+        "gpt-5-6-luna",
+        "gpt-5.6 luna",
+        "gpt-5.6-luna",
+        "gpt-luna 5.6",
+        "gpt5.6 luna",
+        "gpt5.6-luna",
+        "luna 5.6",
+        "luna-5.6",
+        "openai/gpt-5.6-luna"
+      ]
+    },
+    {
+      "id": "gpt-5.5-pro",
+      "ref": "openai/gpt-5.5-pro-2026-04-23",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.5-pro",
+      "label": "GPT-5.5 Pro",
+      "shortLabel": "5.5 Pro",
+      "kind": "model",
+      "released": "2026-04-23",
+      "aliases": [
+        "chatgpt 5.5 pro",
+        "chatgpt pro 5.5",
+        "chatgpt-5.5 pro",
+        "chatgpt-5.5-pro",
+        "chatgpt5.5 pro",
+        "chatgpt5.5-pro",
+        "gpt 5.5 pro",
+        "gpt pro 5.5",
+        "gpt-5-5-pro",
+        "gpt-5.5 pro",
+        "gpt-5.5-pro",
+        "gpt-5.5-pro-2026-04-23",
+        "gpt-pro 5.5",
+        "gpt5.5 pro",
+        "gpt5.5-pro",
+        "openai/gpt-5.5-pro",
+        "openai/gpt-5.5-pro-2026-04-23"
+      ]
+    },
+    {
+      "id": "gpt-5.5",
+      "ref": "openai/gpt-5.5-2026-04-23",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.5",
+      "label": "GPT-5.5",
+      "shortLabel": "5.5",
+      "kind": "model",
+      "released": "2026-04-23",
+      "aliases": [
+        "chatgpt 5.5",
+        "chatgpt-5.5",
+        "chatgpt5.5",
+        "gpt 5.5",
+        "gpt-5-5",
+        "gpt-5.5",
+        "gpt-5.5-2026-04-23",
+        "gpt5.5",
+        "openai/gpt-5.5",
+        "openai/gpt-5.5-2026-04-23"
+      ]
+    },
+    {
+      "id": "gpt-5.4-pro",
+      "ref": "openai/gpt-5.4-pro-2026-03-05",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.4-pro",
+      "label": "GPT-5.4 Pro",
+      "shortLabel": "5.4 Pro",
+      "kind": "model",
+      "released": "2026-03-05",
+      "aliases": [
+        "chatgpt 5.4 pro",
+        "chatgpt pro 5.4",
+        "chatgpt-5.4 pro",
+        "chatgpt-5.4-pro",
+        "chatgpt5.4 pro",
+        "chatgpt5.4-pro",
+        "gpt 5.4 pro",
+        "gpt pro 5.4",
+        "gpt-5-4-pro",
+        "gpt-5.4 pro",
+        "gpt-5.4-pro",
+        "gpt-5.4-pro-2026-03-05",
+        "gpt-pro 5.4",
+        "gpt5.4 pro",
+        "gpt5.4-pro",
+        "openai/gpt-5.4-pro",
+        "openai/gpt-5.4-pro-2026-03-05"
+      ]
+    },
+    {
+      "id": "gpt-5.4-nano",
+      "ref": "openai/gpt-5.4-nano-2026-03-17",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.4-nano",
+      "label": "GPT-5.4 Nano",
+      "shortLabel": "5.4 Nano",
+      "kind": "model",
+      "released": "2026-03-17",
+      "aliases": [
+        "chatgpt 5.4 nano",
+        "chatgpt nano 5.4",
+        "chatgpt-5.4 nano",
+        "chatgpt-5.4-nano",
+        "chatgpt5.4 nano",
+        "chatgpt5.4-nano",
+        "gpt 5.4 nano",
+        "gpt nano 5.4",
+        "gpt-5-4-nano",
+        "gpt-5.4 nano",
+        "gpt-5.4-nano",
+        "gpt-5.4-nano-2026-03-17",
+        "gpt-nano 5.4",
+        "gpt5.4 nano",
+        "gpt5.4-nano",
+        "openai/gpt-5.4-nano",
+        "openai/gpt-5.4-nano-2026-03-17"
+      ]
+    },
+    {
+      "id": "gpt-5.4-mini",
+      "ref": "openai/gpt-5.4-mini-2026-03-17",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.4-mini",
+      "label": "GPT-5.4 Mini",
+      "shortLabel": "5.4 Mini",
+      "kind": "model",
+      "released": "2026-03-17",
+      "aliases": [
+        "chatgpt 5.4 mini",
+        "chatgpt mini 5.4",
+        "chatgpt-5.4 mini",
+        "chatgpt-5.4-mini",
+        "chatgpt5.4 mini",
+        "chatgpt5.4-mini",
+        "gpt 5.4 mini",
+        "gpt mini 5.4",
+        "gpt-5-4-mini",
+        "gpt-5.4 mini",
+        "gpt-5.4-mini",
+        "gpt-5.4-mini-2026-03-17",
+        "gpt-mini 5.4",
+        "gpt5.4 mini",
+        "gpt5.4-mini",
+        "openai/gpt-5.4-mini",
+        "openai/gpt-5.4-mini-2026-03-17"
+      ]
+    },
+    {
+      "id": "gpt-5.4",
+      "ref": "openai/gpt-5.4-2026-03-05",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.4",
+      "label": "GPT-5.4",
+      "shortLabel": "5.4",
+      "kind": "model",
+      "released": "2026-03-05",
+      "aliases": [
+        "chatgpt 5.4",
+        "chatgpt-5.4",
+        "chatgpt5.4",
+        "gpt 5.4",
+        "gpt-5-4",
+        "gpt-5.4",
+        "gpt-5.4-2026-03-05",
+        "gpt5.4",
+        "openai/gpt-5.4",
+        "openai/gpt-5.4-2026-03-05"
+      ]
+    },
+    {
+      "id": "gpt-5.3-codex",
+      "ref": "openai/gpt-5.3-codex",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.3-codex",
+      "label": "GPT-5.3 Codex",
+      "shortLabel": "5.3 Codex",
+      "kind": "model",
+      "released": "2026-02-05",
+      "aliases": [
+        "chatgpt 5.3 codex",
+        "chatgpt codex 5.3",
+        "chatgpt-5.3 codex",
+        "chatgpt-5.3-codex",
+        "chatgpt5.3 codex",
+        "chatgpt5.3-codex",
+        "gpt 5.3 codex",
+        "gpt codex 5.3",
+        "gpt-5-3-codex",
+        "gpt-5.3 codex",
+        "gpt-5.3-codex",
+        "gpt-codex 5.3",
+        "gpt5.3 codex",
+        "gpt5.3-codex",
+        "openai/gpt-5.3-codex"
+      ]
+    },
+    {
+      "id": "gpt-5.2-pro",
+      "ref": "openai/gpt-5.2-pro-2025-12-11",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.2-pro",
+      "label": "GPT-5.2 Pro",
+      "shortLabel": "5.2 Pro",
+      "kind": "model",
+      "released": "2025-12-11",
+      "aliases": [
+        "chatgpt 5.2 pro",
+        "chatgpt pro 5.2",
+        "chatgpt-5.2 pro",
+        "chatgpt-5.2-pro",
+        "chatgpt5.2 pro",
+        "chatgpt5.2-pro",
+        "gpt 5.2 pro",
+        "gpt pro 5.2",
+        "gpt-5-2-pro",
+        "gpt-5.2 pro",
+        "gpt-5.2-pro",
+        "gpt-5.2-pro-2025-12-11",
+        "gpt-pro 5.2",
+        "gpt5.2 pro",
+        "gpt5.2-pro",
+        "openai/gpt-5.2-pro",
+        "openai/gpt-5.2-pro-2025-12-11"
+      ]
+    },
+    {
+      "id": "gpt-5.2-codex",
+      "ref": "openai/gpt-5.2-codex",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.2-codex",
+      "label": "GPT-5.2 Codex",
+      "shortLabel": "5.2 Codex",
+      "kind": "model",
+      "released": "2026-01-14",
+      "retired": true,
+      "aliases": [
+        "chatgpt 5.2 codex",
+        "chatgpt codex 5.2",
+        "chatgpt-5.2 codex",
+        "chatgpt-5.2-codex",
+        "chatgpt5.2 codex",
+        "chatgpt5.2-codex",
+        "gpt 5.2 codex",
+        "gpt codex 5.2",
+        "gpt-5-2-codex",
+        "gpt-5.2 codex",
+        "gpt-5.2-codex",
+        "gpt-codex 5.2",
+        "gpt5.2 codex",
+        "gpt5.2-codex",
+        "openai/gpt-5.2-codex"
+      ]
+    },
+    {
+      "id": "gpt-5.2",
+      "ref": "openai/gpt-5.2-2025-12-11",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.2",
+      "label": "GPT-5.2",
+      "shortLabel": "5.2",
+      "kind": "model",
+      "released": "2025-12-11",
+      "aliases": [
+        "chatgpt 5.2",
+        "chatgpt-5.2",
+        "chatgpt5.2",
+        "gpt 5.2",
+        "gpt-5-2",
+        "gpt-5.2",
+        "gpt-5.2-2025-12-11",
+        "gpt5.2",
+        "openai/gpt-5.2",
+        "openai/gpt-5.2-2025-12-11"
+      ]
+    },
+    {
+      "id": "gpt-5.1",
+      "ref": "openai/gpt-5.1-2025-11-13",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5.1",
+      "label": "GPT-5.1",
+      "shortLabel": "5.1",
+      "kind": "model",
+      "released": "2025-11-13",
+      "aliases": [
+        "chatgpt 5.1",
+        "chatgpt-5.1",
+        "chatgpt5.1",
+        "gpt 5.1",
+        "gpt-5-1",
+        "gpt-5.1",
+        "gpt-5.1-2025-11-13",
+        "gpt5.1",
+        "openai/gpt-5.1-2025-11-13"
+      ]
+    },
+    {
+      "id": "gpt-5-pro",
+      "ref": "openai/gpt-5-pro-2025-10-06",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5-pro",
+      "label": "GPT-5 Pro",
+      "shortLabel": "5 Pro",
+      "kind": "model",
+      "released": "2025-10-06",
+      "aliases": [
+        "chatgpt 5 pro",
+        "chatgpt pro 5",
+        "chatgpt-5 pro",
+        "chatgpt-5-pro",
+        "chatgpt5 pro",
+        "chatgpt5-pro",
+        "gpt 5 pro",
+        "gpt pro 5",
+        "gpt-5 pro",
+        "gpt-5-pro",
+        "gpt-5-pro-2025-10-06",
+        "gpt-pro 5",
+        "gpt5 pro",
+        "gpt5-pro",
+        "openai/gpt-5-pro-2025-10-06"
+      ]
+    },
+    {
+      "id": "gpt-5-nano",
+      "ref": "openai/gpt-5-nano-2025-08-07",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5-nano",
+      "label": "GPT-5 Nano",
+      "shortLabel": "5 Nano",
+      "kind": "model",
+      "released": "2025-08-07",
+      "aliases": [
+        "chatgpt 5 nano",
+        "chatgpt nano 5",
+        "chatgpt-5 nano",
+        "chatgpt-5-nano",
+        "chatgpt5 nano",
+        "chatgpt5-nano",
+        "gpt 5 nano",
+        "gpt nano 5",
+        "gpt-5 nano",
+        "gpt-5-nano",
+        "gpt-5-nano-2025-08-07",
+        "gpt-nano 5",
+        "gpt5 nano",
+        "gpt5-nano",
+        "openai/gpt-5-nano-2025-08-07"
+      ]
+    },
+    {
+      "id": "gpt-5-mini",
+      "ref": "openai/gpt-5-mini-2025-08-07",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5-mini",
+      "label": "GPT-5 Mini",
+      "shortLabel": "5 Mini",
+      "kind": "model",
+      "released": "2025-08-07",
+      "aliases": [
+        "chatgpt 5 mini",
+        "chatgpt mini 5",
+        "chatgpt-5 mini",
+        "chatgpt-5-mini",
+        "chatgpt5 mini",
+        "chatgpt5-mini",
+        "gpt 5 mini",
+        "gpt mini 5",
+        "gpt-5 mini",
+        "gpt-5-mini",
+        "gpt-5-mini-2025-08-07",
+        "gpt-mini 5",
+        "gpt5 mini",
+        "gpt5-mini",
+        "openai/gpt-5-mini-2025-08-07"
+      ]
+    },
+    {
+      "id": "gpt-5",
+      "ref": "openai/gpt-5-2025-08-07",
+      "provider": "openai",
+      "family": "gpt-5",
+      "version": "5",
+      "label": "GPT-5",
+      "shortLabel": "5",
+      "kind": "model",
+      "released": "2025-08-07",
+      "aliases": [
+        "chatgpt 5",
+        "chatgpt 5.0",
+        "chatgpt-5",
+        "chatgpt-5.0",
+        "chatgpt5",
+        "gpt 5",
+        "gpt 5.0",
+        "gpt-5",
+        "gpt-5-2025-08-07",
+        "gpt-5.0",
+        "gpt5",
+        "openai/gpt-5-2025-08-07"
+      ]
+    },
+    {
+      "id": "gpt-4o-mini",
+      "ref": "openai/gpt-4o-mini-2024-07-18",
+      "provider": "openai",
+      "family": "gpt-4",
+      "version": "4o-mini",
+      "label": "GPT-4o Mini",
+      "shortLabel": "4o Mini",
+      "kind": "model",
+      "released": "2024-07-18",
+      "aliases": [
+        "gpt 4o mini",
+        "gpt-4o mini",
+        "gpt-4o-mini",
+        "gpt-4o-mini-2024-07-18",
+        "openai/gpt-4o-mini-2024-07-18"
+      ]
+    },
+    {
+      "id": "gpt-4o",
+      "ref": "openai/gpt-4o-2024-11-20",
+      "provider": "openai",
+      "family": "gpt-4",
+      "version": "4o",
+      "label": "GPT-4o",
+      "shortLabel": "4o",
+      "kind": "model",
+      "released": "2024-05-13",
+      "aliases": [
+        "gpt 4o",
+        "gpt-4o",
+        "gpt-4o-2024-11-20",
+        "openai/gpt-4o-2024-11-20"
+      ]
+    },
+    {
+      "id": "gpt-4.5",
+      "ref": "openai/gpt-4.5-preview",
+      "provider": "openai",
+      "family": "gpt-4",
+      "version": "4.5",
+      "label": "GPT-4.5 Preview",
+      "shortLabel": "4.5 Preview",
+      "kind": "model",
+      "released": "2025-02-27",
+      "retired": true,
+      "aliases": [
+        "chatgpt 4.5",
+        "chatgpt-4.5",
+        "chatgpt4.5",
+        "gpt 4.5",
+        "gpt 4.5 preview",
+        "gpt-4-5",
+        "gpt-4.5",
+        "gpt-4.5 preview",
+        "gpt-4.5-preview",
+        "gpt4.5",
+        "openai/gpt-4.5-preview"
+      ]
+    },
+    {
+      "id": "gpt-4.1-nano",
+      "ref": "openai/gpt-4.1-nano-2025-04-14",
+      "provider": "openai",
+      "family": "gpt-4",
+      "version": "4.1-nano",
+      "label": "GPT-4.1 Nano",
+      "shortLabel": "4.1 Nano",
+      "kind": "model",
+      "released": "2025-04-14",
+      "retired": true,
+      "aliases": [
+        "chatgpt 4.1 nano",
+        "chatgpt nano 4.1",
+        "chatgpt-4.1 nano",
+        "chatgpt-4.1-nano",
+        "chatgpt4.1 nano",
+        "chatgpt4.1-nano",
+        "gpt 4.1 nano",
+        "gpt nano 4.1",
+        "gpt-4-1-nano",
+        "gpt-4.1 nano",
+        "gpt-4.1-nano",
+        "gpt-4.1-nano-2025-04-14",
+        "gpt-nano 4.1",
+        "gpt4.1 nano",
+        "gpt4.1-nano",
+        "openai/gpt-4.1-nano",
+        "openai/gpt-4.1-nano-2025-04-14"
+      ]
+    },
+    {
+      "id": "gpt-4.1-mini",
+      "ref": "openai/gpt-4.1-mini-2025-04-14",
+      "provider": "openai",
+      "family": "gpt-4",
+      "version": "4.1-mini",
+      "label": "GPT-4.1 Mini",
+      "shortLabel": "4.1 Mini",
+      "kind": "model",
+      "released": "2025-04-14",
+      "aliases": [
+        "chatgpt 4.1 mini",
+        "chatgpt mini 4.1",
+        "chatgpt-4.1 mini",
+        "chatgpt-4.1-mini",
+        "chatgpt4.1 mini",
+        "chatgpt4.1-mini",
+        "gpt 4.1 mini",
+        "gpt mini 4.1",
+        "gpt-4-1-mini",
+        "gpt-4.1 mini",
+        "gpt-4.1-mini",
+        "gpt-4.1-mini-2025-04-14",
+        "gpt-mini 4.1",
+        "gpt4.1 mini",
+        "gpt4.1-mini",
+        "openai/gpt-4.1-mini",
+        "openai/gpt-4.1-mini-2025-04-14"
+      ]
+    },
+    {
+      "id": "gpt-4.1",
+      "ref": "openai/gpt-4.1-2025-04-14",
+      "provider": "openai",
+      "family": "gpt-4",
+      "version": "4.1",
+      "label": "GPT-4.1",
+      "shortLabel": "4.1",
+      "kind": "model",
+      "released": "2025-04-14",
+      "aliases": [
+        "chatgpt 4.1",
+        "chatgpt-4.1",
+        "chatgpt4.1",
+        "gpt 4.1",
+        "gpt-4-1",
+        "gpt-4.1",
+        "gpt-4.1-2025-04-14",
+        "gpt4.1",
+        "openai/gpt-4.1",
+        "openai/gpt-4.1-2025-04-14"
+      ]
+    },
+    {
+      "id": "gpt-4-turbo",
+      "ref": "openai/gpt-4-turbo-2024-04-09",
+      "provider": "openai",
+      "family": "gpt-4",
+      "version": "4-turbo",
+      "label": "GPT-4 Turbo",
+      "shortLabel": "4 Turbo",
+      "kind": "model",
+      "released": "2023-11-06",
+      "retired": true,
+      "aliases": [
+        "chatgpt 4 turbo",
+        "chatgpt turbo 4",
+        "chatgpt-4 turbo",
+        "chatgpt-4-turbo",
+        "chatgpt4 turbo",
+        "chatgpt4-turbo",
+        "gpt 4 turbo",
+        "gpt turbo 4",
+        "gpt-4 turbo",
+        "gpt-4-turbo",
+        "gpt-4-turbo-2024-04-09",
+        "gpt-turbo 4",
+        "gpt4 turbo",
+        "gpt4-turbo",
+        "openai/gpt-4-turbo-2024-04-09"
+      ]
+    },
+    {
+      "id": "gpt-4",
+      "provider": "openai",
+      "family": "gpt-4",
+      "version": "4",
+      "label": "GPT-4",
+      "shortLabel": "GPT-4",
+      "kind": "model",
+      "released": "2023-03-14",
+      "aliases": [
+        "gpt-4",
+        "gpt 4",
+        "gpt4",
+        "gpt-4.0",
+        "gpt 4.0",
+        "chatgpt 4",
+        "chatgpt-4"
+      ]
+    },
+    {
+      "id": "openai-internal",
+      "provider": "openai",
+      "family": "openai",
+      "version": "",
+      "label": "OpenAI (unnamed)",
+      "shortLabel": "OpenAI",
+      "kind": "model",
+      "aliases": [
+        "openai",
+        "openai math",
+        "openai model",
+        "openai lyra",
+        "lyra",
+        "gpt"
+      ]
+    },
+    {
+      "id": "chatgpt",
+      "provider": "openai",
+      "family": "chatgpt",
+      "version": "",
+      "label": "ChatGPT",
+      "shortLabel": "ChatGPT",
+      "kind": "harness",
+      "homepage": "https://chatgpt.com/",
+      "aliases": [
+        "chatgpt",
+        "chatgpt pro",
+        "chatgpt plus"
+      ]
+    },
+    {
+      "id": "codex",
+      "provider": "openai",
+      "family": "codex",
+      "version": "",
+      "label": "Codex",
+      "shortLabel": "Codex",
+      "kind": "harness",
+      "homepage": "https://openai.com/codex/",
+      "aliases": [
+        "codex",
+        "openai codex",
+        "codex cli"
+      ]
+    },
+    {
+      "id": "claude-opus-5.6",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "5.6",
+      "label": "Claude Opus 5.6",
+      "shortLabel": "Opus 5.6",
+      "kind": "model",
+      "released": "2026-12-21",
+      "aliases": [
+        "claude opus 5.6",
+        "claude-opus-5.6",
+        "claude-opus-5-6",
+        "opus 5.6",
+        "opus-5.6"
+      ]
+    },
+    {
+      "id": "claude-sonnet-5.6",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "5.6",
+      "label": "Claude Sonnet 5.6",
+      "shortLabel": "Sonnet 5.6",
+      "kind": "model",
+      "released": "2026-12-21",
+      "aliases": [
+        "claude sonnet 5.6",
+        "claude-sonnet-5.6",
+        "claude-sonnet-5-6",
+        "sonnet 5.6",
+        "sonnet-5.6"
+      ]
+    },
+    {
+      "id": "claude-haiku-5.5",
+      "ref": "anthropic/claude-haiku-5-5",
+      "provider": "anthropic",
+      "family": "claude-haiku",
+      "version": "5.5",
+      "label": "Claude Haiku 5.5",
+      "shortLabel": "Haiku 5.5",
+      "kind": "model",
+      "released": "2026-10-16",
+      "aliases": [
+        "anthropic/claude-haiku-5-5",
+        "anthropic/claude-haiku-5.5",
+        "claude 5.5 haiku",
+        "claude haiku 5.5",
+        "claude-5-5-haiku",
+        "claude-5.5-haiku",
+        "claude-haiku-5-5",
+        "claude-haiku-5.5",
+        "haiku 5.5",
+        "haiku-5.5",
+        "haiku5.5"
+      ]
+    },
+    {
+      "id": "claude-opus-5.5",
+      "ref": "anthropic/claude-opus-5-5",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "5.5",
+      "label": "Claude Opus 5.5",
+      "shortLabel": "Opus 5.5",
+      "kind": "model",
+      "released": "2026-09-22",
+      "aliases": [
+        "anthropic/claude-opus-5-5",
+        "anthropic/claude-opus-5.5",
+        "claude 5.5 opus",
+        "claude opus 5.5",
+        "claude-5-5-opus",
+        "claude-5.5-opus",
+        "claude-opus-5-5",
+        "claude-opus-5.5",
+        "opus 5.5",
+        "opus-5.5",
+        "opus5.5"
+      ]
+    },
+    {
+      "id": "claude-sonnet-5.5",
+      "ref": "anthropic/claude-sonnet-5-5",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "5.5",
+      "label": "Claude Sonnet 5.5",
+      "shortLabel": "Sonnet 5.5",
+      "kind": "model",
+      "released": "2026-09-30",
+      "aliases": [
+        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-sonnet-5.5",
+        "claude 5.5 sonnet",
+        "claude sonnet 5.5",
+        "claude-5-5-sonnet",
+        "claude-5.5-sonnet",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5.5",
+        "sonnet 5.5",
+        "sonnet-5.5",
+        "sonnet5.5"
+      ]
+    },
+    {
+      "id": "claude-fable-5.2",
+      "ref": "anthropic/claude-fable-5-2",
+      "provider": "anthropic",
+      "family": "claude-fable",
+      "version": "5.2",
+      "label": "Claude Fable 5.2",
+      "shortLabel": "Fable 5.2",
+      "kind": "model",
+      "released": "2026-11-10",
+      "aliases": [
+        "anthropic/claude-fable-5-2",
+        "anthropic/claude-fable-5.2",
+        "claude 5.2 fable",
+        "claude fable 5.2",
+        "claude-5-2-fable",
+        "claude-5.2-fable",
+        "claude-fable-5-2",
+        "claude-fable-5.2",
+        "fable 5.2",
+        "fable-5.2",
+        "fable5.2"
+      ]
+    },
+    {
+      "id": "claude-mythos-5.2",
+      "ref": "anthropic/claude-mythos-5-2",
+      "provider": "anthropic",
+      "family": "claude-mythos",
+      "version": "5.2",
+      "label": "Claude Mythos 5.2",
+      "shortLabel": "Mythos 5.2",
+      "kind": "model",
+      "released": "2026-12-01",
+      "aliases": [
+        "anthropic/claude-mythos-5-2",
+        "claude 5.2 mythos",
+        "claude mythos 5.2",
+        "claude-5-2-mythos",
+        "claude-5.2-mythos",
+        "claude-mythos-5-2",
+        "claude-mythos-5.2",
+        "mythos 5.2",
+        "mythos 5.2 (limited availability)",
+        "mythos-5.2",
+        "mythos5.2"
+      ]
+    },
+    {
+      "id": "claude-fable-5.1",
+      "ref": "anthropic/claude-fable-5-1",
+      "provider": "anthropic",
+      "family": "claude-fable",
+      "version": "5.1",
+      "label": "Claude Fable 5.1",
+      "shortLabel": "Fable 5.1",
+      "kind": "model",
+      "released": "2026-09-01",
+      "aliases": [
+        "anthropic/claude-fable-5-1",
+        "anthropic/claude-fable-5.1",
+        "claude 5.1 fable",
+        "claude fable 5.1",
+        "claude-5-1-fable",
+        "claude-5.1-fable",
+        "claude-fable-5-1",
+        "claude-fable-5.1",
+        "fable 5.1",
+        "fable-5.1",
+        "fable5.1"
+      ]
+    },
+    {
+      "id": "claude-mythos-5.1",
+      "ref": "anthropic/claude-mythos-5-1",
+      "provider": "anthropic",
+      "family": "claude-mythos",
+      "version": "5.1",
+      "label": "Claude Mythos 5.1",
+      "shortLabel": "Mythos 5.1",
+      "kind": "model",
+      "released": "2026-09-01",
+      "aliases": [
+        "anthropic/claude-mythos-5-1",
+        "claude 5.1 mythos",
+        "claude mythos 5.1",
+        "claude-5-1-mythos",
+        "claude-5.1-mythos",
+        "claude-mythos-5-1",
+        "claude-mythos-5.1",
+        "mythos 5.1",
+        "mythos 5.1 (limited availability)",
+        "mythos-5.1",
+        "mythos5.1"
+      ]
+    },
+    {
+      "id": "claude-fable-5",
+      "ref": "anthropic/claude-fable-5",
+      "provider": "anthropic",
+      "family": "claude-fable",
+      "version": "5",
+      "label": "Claude Fable 5",
+      "shortLabel": "Fable 5",
+      "kind": "model",
+      "released": "2026-06-09",
+      "aliases": [
+        "anthropic/claude-fable-5",
+        "claude 5 fable",
+        "claude fable 5",
+        "claude fable 5.0",
+        "claude-5-fable",
+        "claude-fable-5",
+        "claude-fable-5.0",
+        "fable 5",
+        "fable 5.0",
+        "fable-5",
+        "fable5"
+      ]
+    },
+    {
+      "id": "claude-mythos-5",
+      "ref": "anthropic/claude-mythos-5",
+      "provider": "anthropic",
+      "family": "claude-mythos",
+      "version": "5",
+      "label": "Claude Mythos 5",
+      "shortLabel": "Mythos 5",
+      "kind": "model",
+      "released": "2026-07-07",
+      "aliases": [
+        "anthropic/claude-mythos-5",
+        "claude 5 mythos",
+        "claude mythos 5",
+        "claude mythos 5.0",
+        "claude-5-mythos",
+        "claude-mythos-5",
+        "claude-mythos-5.0",
+        "mythos 5",
+        "mythos 5 (limited availability)",
+        "mythos 5.0",
+        "mythos-5",
+        "mythos5"
+      ]
+    },
+    {
+      "id": "claude-opus-5",
+      "ref": "anthropic/claude-opus-5",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "5",
+      "label": "Claude Opus 5",
+      "shortLabel": "Opus 5",
+      "kind": "model",
+      "released": "2026-07-24",
+      "aliases": [
+        "anthropic/claude-opus-5",
+        "claude 5 opus",
+        "claude opus 5",
+        "claude opus 5.0",
+        "claude-5-opus",
+        "claude-opus-5",
+        "claude-opus-5.0",
+        "opus 5",
+        "opus 5.0",
+        "opus-5",
+        "opus5"
+      ]
+    },
+    {
+      "id": "claude-sonnet-5",
+      "ref": "anthropic/claude-sonnet-5",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "5",
+      "label": "Claude Sonnet 5",
+      "shortLabel": "Sonnet 5",
+      "kind": "model",
+      "released": "2026-06-30",
+      "aliases": [
+        "anthropic/claude-sonnet-5",
+        "claude 5 sonnet",
+        "claude sonnet 5",
+        "claude sonnet 5.0",
+        "claude-5-sonnet",
+        "claude-sonnet-5",
+        "claude-sonnet-5.0",
+        "sonnet 5",
+        "sonnet 5.0",
+        "sonnet-5",
+        "sonnet5"
+      ]
+    },
+    {
+      "id": "claude-opus-4.8",
+      "ref": "anthropic/claude-opus-4-8",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "4.8",
+      "label": "Claude Opus 4.8",
+      "shortLabel": "Opus 4.8",
+      "kind": "model",
+      "released": "2026-05-28",
+      "aliases": [
+        "anthropic/claude-opus-4-8",
+        "anthropic/claude-opus-4.8",
+        "claude 4.8 opus",
+        "claude opus 4.8",
+        "claude-4-8-opus",
+        "claude-4.8-opus",
+        "claude-opus-4-8",
+        "claude-opus-4.8",
+        "opus 4.8",
+        "opus-4.8",
+        "opus4.8"
+      ]
+    },
+    {
+      "id": "claude-opus-4.7",
+      "ref": "anthropic/claude-opus-4-7",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "4.7",
+      "label": "Claude Opus 4.7",
+      "shortLabel": "Opus 4.7",
+      "kind": "model",
+      "released": "2026-04-16",
+      "aliases": [
+        "anthropic/claude-opus-4-7",
+        "anthropic/claude-opus-4.7",
+        "claude 4.7 opus",
+        "claude opus 4.7",
+        "claude-4-7-opus",
+        "claude-4.7-opus",
+        "claude-opus-4-7",
+        "claude-opus-4.7",
+        "opus 4.7",
+        "opus-4.7",
+        "opus4.7"
+      ]
+    },
+    {
+      "id": "claude-opus-4.6",
+      "ref": "anthropic/claude-opus-4-6",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "4.6",
+      "label": "Claude Opus 4.6",
+      "shortLabel": "Opus 4.6",
+      "kind": "model",
+      "released": "2026-02-05",
+      "aliases": [
+        "anthropic/claude-opus-4-6",
+        "anthropic/claude-opus-4.6",
+        "claude 4.6 opus",
+        "claude opus 4.6",
+        "claude-4-6-opus",
+        "claude-4.6-opus",
+        "claude-opus-4-6",
+        "claude-opus-4.6",
+        "opus 4.6",
+        "opus-4.6",
+        "opus4.6"
+      ]
+    },
+    {
+      "id": "claude-sonnet-4.6",
+      "ref": "anthropic/claude-sonnet-4-6",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "4.6",
+      "label": "Claude Sonnet 4.6",
+      "shortLabel": "Sonnet 4.6",
+      "kind": "model",
+      "released": "2026-02-17",
+      "aliases": [
+        "anthropic/claude-sonnet-4-6",
+        "anthropic/claude-sonnet-4.6",
+        "claude 4.6 sonnet",
+        "claude sonnet 4.6",
+        "claude-4-6-sonnet",
+        "claude-4.6-sonnet",
+        "claude-sonnet-4-6",
+        "claude-sonnet-4.6",
+        "sonnet 4.6",
+        "sonnet-4.6",
+        "sonnet4.6"
+      ]
+    },
+    {
+      "id": "claude-haiku-4.5",
+      "ref": "anthropic/claude-haiku-4-5-20251001",
+      "provider": "anthropic",
+      "family": "claude-haiku",
+      "version": "4.5",
+      "label": "Claude Haiku 4.5",
+      "shortLabel": "Haiku 4.5",
+      "kind": "model",
+      "released": "2025-10-15",
+      "aliases": [
+        "anthropic/claude-haiku-4-5-20251001",
+        "anthropic/claude-haiku-4.5",
+        "claude 4.5 haiku",
+        "claude haiku 4.5",
+        "claude-4-5-haiku",
+        "claude-4.5-haiku",
+        "claude-haiku-4-5",
+        "claude-haiku-4-5-20251001",
+        "claude-haiku-4.5",
+        "haiku 4.5",
+        "haiku-4.5",
+        "haiku4.5"
+      ]
+    },
+    {
+      "id": "claude-opus-4.5",
+      "ref": "anthropic/claude-opus-4-5",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "4.5",
+      "label": "Claude Opus 4.5",
+      "shortLabel": "Opus 4.5",
+      "kind": "model",
+      "released": "2025-11-24",
+      "aliases": [
+        "anthropic/claude-opus-4-5",
+        "anthropic/claude-opus-4.5",
+        "claude 4.5 opus",
+        "claude opus 4.5",
+        "claude-4-5-opus",
+        "claude-4.5-opus",
+        "claude-opus-4-5",
+        "claude-opus-4.5",
+        "opus 4.5",
+        "opus-4.5",
+        "opus4.5"
+      ]
+    },
+    {
+      "id": "claude-sonnet-4.5",
+      "ref": "anthropic/claude-sonnet-4-5",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "4.5",
+      "label": "Claude Sonnet 4.5",
+      "shortLabel": "Sonnet 4.5",
+      "kind": "model",
+      "released": "2025-09-29",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-sonnet-4-5",
+        "anthropic/claude-sonnet-4.5",
+        "claude 4.5 sonnet",
+        "claude sonnet 4.5",
+        "claude-4-5-sonnet",
+        "claude-4.5-sonnet",
+        "claude-sonnet-4-5",
+        "claude-sonnet-4.5",
+        "sonnet 4.5",
+        "sonnet-4.5",
+        "sonnet4.5"
+      ]
+    },
+    {
+      "id": "claude-opus-4.1",
+      "ref": "anthropic/claude-opus-4-1-20250805",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "4.1",
+      "label": "Claude Opus 4.1",
+      "shortLabel": "Opus 4.1",
+      "kind": "model",
+      "released": "2025-08-05",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-opus-4-1-20250805",
+        "anthropic/claude-opus-4.1",
+        "claude 4.1 opus",
+        "claude opus 4.1",
+        "claude-4-1-opus",
+        "claude-4.1-opus",
+        "claude-opus-4-1",
+        "claude-opus-4-1-20250805",
+        "claude-opus-4.1",
+        "opus 4.1",
+        "opus-4.1",
+        "opus4.1"
+      ]
+    },
+    {
+      "id": "claude-opus-4",
+      "ref": "anthropic/claude-opus-4-20250514",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "4",
+      "label": "Claude Opus 4",
+      "shortLabel": "Opus 4",
+      "kind": "model",
+      "released": "2025-05-22",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-opus-4",
+        "anthropic/claude-opus-4-20250514",
+        "claude 4 opus",
+        "claude opus 4",
+        "claude opus 4.0",
+        "claude-4-opus",
+        "claude-opus-4",
+        "claude-opus-4-20250514",
+        "claude-opus-4.0",
+        "opus 4",
+        "opus 4.0",
+        "opus-4",
+        "opus4"
+      ]
+    },
+    {
+      "id": "claude-sonnet-4",
+      "ref": "anthropic/claude-sonnet-4-20250514",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "4",
+      "label": "Claude Sonnet 4",
+      "shortLabel": "Sonnet 4",
+      "kind": "model",
+      "released": "2025-05-22",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-sonnet-4",
+        "anthropic/claude-sonnet-4-20250514",
+        "claude 4 sonnet",
+        "claude sonnet 4",
+        "claude sonnet 4.0",
+        "claude-4-sonnet",
+        "claude-sonnet-4",
+        "claude-sonnet-4-20250514",
+        "claude-sonnet-4.0",
+        "sonnet 4",
+        "sonnet 4.0",
+        "sonnet-4",
+        "sonnet4"
+      ]
+    },
+    {
+      "id": "claude-3.7-sonnet",
+      "ref": "anthropic/claude-3-7-sonnet-20250219",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "3.7",
+      "label": "Claude Sonnet 3.7",
+      "shortLabel": "Sonnet 3.7",
+      "kind": "model",
+      "released": "2025-02-24",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-3-7-sonnet-20250219",
+        "anthropic/claude-3.7-sonnet",
+        "claude 3.7 sonnet",
+        "claude sonnet 3.7",
+        "claude-3-7-sonnet",
+        "claude-3-7-sonnet-20250219",
+        "claude-3.7-sonnet",
+        "claude-sonnet-3-7",
+        "claude-sonnet-3.7",
+        "sonnet 3.7"
+      ]
+    },
+    {
+      "id": "claude-3.5-haiku",
+      "ref": "anthropic/claude-3-5-haiku-20241022",
+      "provider": "anthropic",
+      "family": "claude-haiku",
+      "version": "3.5",
+      "label": "Claude Haiku 3.5",
+      "shortLabel": "Haiku 3.5",
+      "kind": "model",
+      "released": "2024-10-22",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-3-5-haiku-20241022",
+        "anthropic/claude-3.5-haiku:beta",
+        "claude 3.5 haiku",
+        "claude haiku 3.5",
+        "claude-3-5-haiku",
+        "claude-3-5-haiku-20241022",
+        "claude-3.5-haiku",
+        "claude-haiku-3-5",
+        "claude-haiku-3.5",
+        "haiku 3.5"
+      ]
+    },
+    {
+      "id": "claude-3.5-sonnet",
+      "ref": "anthropic/claude-3-5-sonnet-20241022",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "3.5",
+      "label": "Claude 3.5 Sonnet",
+      "shortLabel": "3.5 Sonnet",
+      "kind": "model",
+      "released": "2024-06-20",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-3-5-sonnet-20240620",
+        "anthropic/claude-3-5-sonnet-20241022",
+        "anthropic/claude-3.5-sonnet-20240620:beta",
+        "anthropic/claude-3.5-sonnet:beta",
+        "claude 3.5 sonnet",
+        "claude sonnet 3.5",
+        "claude-3-5-sonnet",
+        "claude-3-5-sonnet-20240620",
+        "claude-3-5-sonnet-20241022",
+        "claude-3.5-sonnet",
+        "claude-sonnet-3-5",
+        "claude-sonnet-3.5",
+        "sonnet 3.5",
+        "sonnet 3.6"
+      ]
+    },
+    {
+      "id": "claude-3-haiku",
+      "ref": "anthropic/claude-3-haiku-20240307",
+      "provider": "anthropic",
+      "family": "claude-haiku",
+      "version": "3",
+      "label": "Claude Haiku 3",
+      "shortLabel": "Haiku 3",
+      "kind": "model",
+      "released": "2024-03-07",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-3-haiku-20240307",
+        "anthropic/claude-3.5-haiku-20240307:beta",
+        "claude 3 haiku",
+        "claude haiku 3",
+        "claude-3-haiku",
+        "claude-3-haiku-20240307",
+        "claude-haiku-3",
+        "haiku 3"
+      ]
+    },
+    {
+      "id": "claude-3-opus",
+      "ref": "anthropic/claude-3-opus-20240229",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "3",
+      "label": "Claude Opus 3",
+      "shortLabel": "Opus 3",
+      "kind": "model",
+      "released": "2024-03-04",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-3-opus-20240229",
+        "anthropic/claude-3-opus:beta",
+        "claude 3 opus",
+        "claude opus 3",
+        "claude-3-opus",
+        "claude-3-opus-20240229",
+        "claude-opus-3",
+        "opus 3"
+      ]
+    },
+    {
+      "id": "claude-3-sonnet",
+      "ref": "anthropic/claude-3-sonnet-20240229",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "3",
+      "label": "Claude Sonnet 3",
+      "shortLabel": "Sonnet 3",
+      "kind": "model",
+      "released": "2024-03-04",
+      "retired": true,
+      "aliases": [
+        "anthropic/claude-3-sonnet-20240229",
+        "anthropic/claude-3.5-sonnet-20240229:beta",
+        "claude 3 sonnet",
+        "claude sonnet 3",
+        "claude-3-sonnet",
+        "claude-3-sonnet-20240229",
+        "claude-sonnet-3",
+        "sonnet 3"
+      ]
+    },
+    {
+      "id": "claude",
+      "provider": "anthropic",
+      "family": "claude",
+      "version": "",
+      "label": "Claude",
+      "shortLabel": "Claude",
+      "kind": "model",
+      "aliases": [
+        "claude",
+        "anthropic claude",
+        "anthropic"
+      ]
+    },
+    {
+      "id": "claude-fable",
+      "provider": "anthropic",
+      "family": "claude-fable",
+      "version": "",
+      "label": "Claude Fable",
+      "shortLabel": "Fable",
+      "kind": "model",
+      "released": "2026-06-09",
+      "aliases": [
+        "claude fable",
+        "claude-fable"
+      ]
+    },
+    {
+      "id": "claude-haiku",
+      "provider": "anthropic",
+      "family": "claude-haiku",
+      "version": "",
+      "label": "Claude Haiku",
+      "shortLabel": "Haiku",
+      "kind": "model",
+      "aliases": [
+        "claude haiku",
+        "claude-haiku"
+      ]
+    },
+    {
+      "id": "claude-mythos",
+      "provider": "anthropic",
+      "family": "claude-mythos",
+      "version": "",
+      "label": "Claude Mythos",
+      "shortLabel": "Mythos",
+      "kind": "model",
+      "released": "2026-07-07",
+      "aliases": [
+        "claude mythos",
+        "claude-mythos"
+      ]
+    },
+    {
+      "id": "claude-opus",
+      "provider": "anthropic",
+      "family": "claude-opus",
+      "version": "",
+      "label": "Claude Opus",
+      "shortLabel": "Opus",
+      "kind": "model",
+      "aliases": [
+        "claude opus",
+        "claude-opus"
+      ]
+    },
+    {
+      "id": "claude-sonnet",
+      "provider": "anthropic",
+      "family": "claude-sonnet",
+      "version": "",
+      "label": "Claude Sonnet",
+      "shortLabel": "Sonnet",
+      "kind": "model",
+      "aliases": [
+        "claude sonnet",
+        "claude-sonnet"
+      ]
+    },
+    {
+      "id": "claude-code",
+      "provider": "anthropic",
+      "family": "claude-code",
+      "version": "",
+      "label": "Claude Code",
+      "shortLabel": "Claude Code",
+      "kind": "harness",
+      "released": "2025-02-24",
+      "homepage": "https://claude.com/product/claude-code",
+      "aliases": [
+        "claude code",
+        "claude-code"
+      ]
+    },
+    {
+      "id": "claude-science",
+      "provider": "anthropic",
+      "family": "claude-science",
+      "version": "",
+      "label": "Claude Science",
+      "shortLabel": "Claude Science",
+      "kind": "harness",
+      "homepage": "https://www.anthropic.com/news/claude-science-ai-workbench",
+      "aliases": [
+        "claude science",
+        "claude-science"
+      ]
+    },
+    {
+      "id": "gemini-4-neon",
+      "ref": "google/gemini-4-neon",
+      "provider": "google",
+      "family": "gemini-4",
+      "version": "4-neon",
+      "label": "Gemini 4 Neon",
+      "shortLabel": "4 Neon",
+      "kind": "model",
+      "released": "2026-11-18",
+      "aliases": [
+        "gemini 4 neon",
+        "gemini neon",
+        "gemini neon 4",
+        "gemini-4-neon",
+        "gemini-neon",
+        "gemini-neon-4",
+        "google/gemini-4-neon"
+      ]
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "ref": "google/gemini-4-hydrogen",
+      "provider": "google",
+      "family": "gemini-4",
+      "version": "4-hydrogen",
+      "label": "Gemini 4 Hydrogen",
+      "shortLabel": "4 Hydrogen",
+      "kind": "model",
+      "released": "2026-11-01",
+      "aliases": [
+        "gemini 4 hydrogen",
+        "gemini hydrogen",
+        "gemini hydrogen 4",
+        "gemini-4-hydrogen",
+        "gemini-hydrogen",
+        "gemini-hydrogen-4",
+        "google/gemini-4-hydrogen"
+      ]
+    },
+    {
+      "id": "gemini-4-carbon",
+      "ref": "google/gemini-4-carbon",
+      "provider": "google",
+      "family": "gemini-4",
+      "version": "4-carbon",
+      "label": "Gemini 4 Carbon",
+      "shortLabel": "4 Carbon",
+      "kind": "model",
+      "released": "2026-11-10",
+      "aliases": [
+        "gemini 4 carbon",
+        "gemini carbon",
+        "gemini carbon 4",
+        "gemini-4-carbon",
+        "gemini-carbon",
+        "gemini-carbon-4",
+        "google/gemini-4-carbon"
+      ]
+    },
+    {
+      "id": "gemini-4-argon",
+      "ref": "google/gemini-4-argon",
+      "provider": "google",
+      "family": "gemini-4",
+      "version": "4-argon",
+      "label": "Gemini 4 Argon",
+      "shortLabel": "4 Argon",
+      "kind": "model",
+      "released": "2026-10-01",
+      "aliases": [
+        "gemini 4 argon",
+        "gemini argon",
+        "gemini argon 4",
+        "gemini-4-argon",
+        "gemini-argon",
+        "gemini-argon-4",
+        "google/gemini-4-argon"
+      ]
+    },
+    {
+      "id": "gemini-4",
+      "provider": "google",
+      "family": "gemini-4",
+      "version": "4",
+      "label": "Gemini 4",
+      "shortLabel": "4",
+      "kind": "model",
+      "released": "2026-10-01",
+      "aliases": [
+        "gemini 4",
+        "gemini-4",
+        "gemini4",
+        "gemini 4.0",
+        "gemini-4.0"
+      ]
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "ref": "google/gemini-3.8-flash",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3.8-flash",
+      "label": "Gemini 3.8 Flash",
+      "shortLabel": "3.8 Flash",
+      "kind": "model",
+      "released": "2026-09-02",
+      "aliases": [
+        "gemini 3.8 flash",
+        "gemini flash 3.8",
+        "gemini-3-8-flash",
+        "gemini-3.8-flash",
+        "gemini-flash-3.8",
+        "google/gemini-3.8-flash"
+      ]
+    },
+    {
+      "id": "gemini-3.7-flash",
+      "ref": "google/gemini-3.7-flash",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3.7-flash",
+      "label": "Gemini 3.7 Flash",
+      "shortLabel": "3.7 Flash",
+      "kind": "model",
+      "released": "2026-08-14",
+      "aliases": [
+        "gemini 3.7 flash",
+        "gemini flash 3.7",
+        "gemini-3-7-flash",
+        "gemini-3.7-flash",
+        "gemini-flash-3.7",
+        "google/gemini-3.7-flash"
+      ]
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "ref": "google/gemini-3.6-flash",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3.6-flash",
+      "label": "Gemini 3.6 Flash",
+      "shortLabel": "3.6 Flash",
+      "kind": "model",
+      "released": "2026-07-21",
+      "aliases": [
+        "gemini 3.6 flash",
+        "gemini flash 3.6",
+        "gemini-3-6-flash",
+        "gemini-3.6-flash",
+        "gemini-flash-3.6",
+        "google/gemini-3.6-flash"
+      ]
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "ref": "google/gemini-3.5-flash-lite",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3.5-flash-lite",
+      "label": "Gemini 3.5 Flash-Lite",
+      "shortLabel": "3.5 Flash-Lite",
+      "kind": "model",
+      "released": "2026-07-21",
+      "aliases": [
+        "gemini 3.5 flash lite",
+        "gemini 3.5 flash-lite",
+        "gemini-3-5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "google/gemini-3.5-flash-lite"
+      ]
+    },
+    {
+      "id": "gemini-3.5-flash",
+      "ref": "google/gemini-3.5-flash",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3.5-flash",
+      "label": "Gemini 3.5 Flash",
+      "shortLabel": "3.5 Flash",
+      "kind": "model",
+      "released": "2026-05-19",
+      "aliases": [
+        "gemini 3.5 flash",
+        "gemini flash 3.5",
+        "gemini-3-5-flash",
+        "gemini-3.5-flash",
+        "gemini-flash-3.5",
+        "google/gemini-3.5-flash"
+      ]
+    },
+    {
+      "id": "gemini-3.1-pro",
+      "ref": "google/gemini-3.1-pro-preview",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3.1-pro",
+      "label": "Gemini 3.1 Pro",
+      "shortLabel": "3.1 Pro",
+      "kind": "model",
+      "released": "2026-02-19",
+      "aliases": [
+        "gemini 3.1 pro",
+        "gemini pro 3.1",
+        "gemini-3-1-pro",
+        "gemini-3.1-pro",
+        "gemini-3.1-pro-preview",
+        "gemini-pro-3.1",
+        "google/gemini-3.1-pro-preview"
+      ]
+    },
+    {
+      "id": "gemini-3.1-flash-lite",
+      "ref": "google/gemini-3.1-flash-lite",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3.1-flash-lite",
+      "label": "Gemini 3.1 Flash-Lite",
+      "shortLabel": "3.1 Flash-Lite",
+      "kind": "model",
+      "released": "2026-03-03",
+      "aliases": [
+        "gemini 3.1 flash lite",
+        "gemini 3.1 flash-lite",
+        "gemini-3-1-flash-lite",
+        "gemini-3.1-flash-lite",
+        "google/gemini-3.1-flash-lite"
+      ]
+    },
+    {
+      "id": "gemini-3-pro",
+      "ref": "google/gemini-3-pro-preview",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3-pro",
+      "label": "Gemini 3 Pro",
+      "shortLabel": "3 Pro",
+      "kind": "model",
+      "released": "2025-11-18",
+      "retired": true,
+      "aliases": [
+        "gemini 3 pro",
+        "gemini 3.0",
+        "gemini 3.0 pro",
+        "gemini pro 3",
+        "gemini-3-pro",
+        "gemini-3-pro-preview",
+        "gemini-3.0",
+        "gemini-pro-3",
+        "google/gemini-3-pro-preview"
+      ]
+    },
+    {
+      "id": "gemini-3-flash",
+      "ref": "google/gemini-3-flash-preview",
+      "provider": "google",
+      "family": "gemini-3",
+      "version": "3-flash",
+      "label": "Gemini 3 Flash",
+      "shortLabel": "3 Flash",
+      "kind": "model",
+      "released": "2025-12-17",
+      "aliases": [
+        "gemini 3 flash",
+        "gemini flash 3",
+        "gemini-3-flash",
+        "gemini-3-flash-preview",
+        "gemini-flash-3",
+        "google/gemini-3-flash-preview"
+      ]
+    },
+    {
+      "id": "gemini-2.5-pro",
+      "ref": "google/gemini-2.5-pro",
+      "provider": "google",
+      "family": "gemini-2",
+      "version": "2.5-pro",
+      "label": "Gemini 2.5 Pro",
+      "shortLabel": "2.5 Pro",
+      "kind": "model",
+      "released": "2025-03-25",
+      "aliases": [
+        "gemini 2.5 pro",
+        "gemini pro 2.5",
+        "gemini-2-5-pro",
+        "gemini-2.5-pro",
+        "gemini-pro-2.5",
+        "google/gemini-2.5-pro"
+      ]
+    },
+    {
+      "id": "gemini-2.5-flash-lite",
+      "ref": "google/gemini-2.5-flash-lite",
+      "provider": "google",
+      "family": "gemini-2",
+      "version": "2.5-flash-lite",
+      "label": "Gemini 2.5 Flash-Lite",
+      "shortLabel": "2.5 Flash-Lite",
+      "kind": "model",
+      "released": "2025-06-17",
+      "aliases": [
+        "gemini 2.5 flash lite",
+        "gemini 2.5 flash-lite",
+        "gemini 2.5 flash-lite (07-22)",
+        "gemini-2-5-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash-lite-preview",
+        "gemini-2.5-flash-lite-preview-09-2025",
+        "google/gemini-2.5-flash-lite",
+        "google/gemini-2.5-flash-lite-preview-09-2025"
+      ]
+    },
+    {
+      "id": "gemini-2.5-flash",
+      "ref": "google/gemini-2.5-flash",
+      "provider": "google",
+      "family": "gemini-2",
+      "version": "2.5-flash",
+      "label": "Gemini 2.5 Flash",
+      "shortLabel": "2.5 Flash",
+      "kind": "model",
+      "released": "2025-04-17",
+      "aliases": [
+        "gemini 2.5 flash",
+        "gemini 2.5 flash (06-17)",
+        "gemini flash 2.5",
+        "gemini-2-5-flash",
+        "gemini-2.5-flash",
+        "gemini-flash-2.5",
+        "google/gemini-2.5-flash"
+      ]
+    },
+    {
+      "id": "gemini-2.5-deep-think",
+      "provider": "google",
+      "family": "gemini-2.5",
+      "version": "2.5-deep-think",
+      "label": "Gemini 2.5 Deep Think",
+      "shortLabel": "2.5 Deep Think",
+      "kind": "model",
+      "released": "2025-05-20",
+      "aliases": [
+        "gemini 2.5 deep think",
+        "gemini deep think",
+        "gemini-2.5-deep-think"
+      ]
+    },
+    {
+      "id": "alphaproof",
+      "provider": "google",
+      "family": "alphaproof",
+      "version": "",
+      "label": "AlphaProof",
+      "shortLabel": "AlphaProof",
+      "kind": "model",
+      "aliases": [
+        "alphaproof",
+        "alphaproof nexus"
+      ]
+    },
+    {
+      "id": "gemini",
+      "provider": "google",
+      "family": "gemini",
+      "version": "",
+      "label": "Gemini",
+      "shortLabel": "Gemini",
+      "kind": "model",
+      "aliases": [
+        "gemini",
+        "google gemini",
+        "google ai studio",
+        "google ai",
+        "google ai models"
+      ]
+    },
+    {
+      "id": "alphaevolve",
+      "provider": "google",
+      "family": "alphaevolve",
+      "version": "",
+      "label": "AlphaEvolve",
+      "shortLabel": "AlphaEvolve",
+      "kind": "harness",
+      "released": "2025-05-14",
+      "homepage": "https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/",
+      "aliases": [
+        "alphaevolve"
+      ]
+    },
+    {
+      "id": "antigravity",
+      "provider": "google",
+      "family": "antigravity",
+      "version": "",
+      "label": "Antigravity",
+      "shortLabel": "Antigravity",
+      "kind": "harness",
+      "released": "2025-11-18",
+      "homepage": "https://antigravity.google/",
+      "aliases": [
+        "antigravity",
+        "google antigravity",
+        "antigravity cli"
+      ]
+    },
+    {
+      "id": "cogentic",
+      "provider": "google",
+      "family": "cogentic",
+      "version": "",
+      "label": "Cogentic",
+      "shortLabel": "Cogentic",
+      "kind": "harness",
+      "homepage": "https://research.google/blog/mathematical-proof-discovery-with-gemini/",
+      "aliases": [
+        "cogentic"
+      ]
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "ref": "deepseek/deepseek-v4-pro",
+      "provider": "deepseek",
+      "family": "deepseek-v4",
+      "version": "v4-pro",
+      "label": "DeepSeek V4 Pro",
+      "shortLabel": "V4 Pro",
+      "kind": "model",
+      "released": "2026-04-23",
+      "aliases": [
+        "deepseek v4 pro",
+        "deepseek-v4-pro",
+        "deepseek/deepseek-v4-pro"
+      ]
+    },
+    {
+      "id": "deepseek-v4-flash-vision-exp",
+      "ref": "deepseek/deepseek-v4-flash-vision-exp",
+      "provider": "deepseek",
+      "family": "deepseek-v4",
+      "version": "v4-flash-vision-exp",
+      "label": "DeepSeek V4 Flash Vision",
+      "shortLabel": "V4 Flash Vision",
+      "kind": "model",
+      "released": "2026-04-23",
+      "aliases": [
+        "deepseek v4 flash vision",
+        "deepseek v4 flash vision (exp)",
+        "deepseek v4 flash vision exp",
+        "deepseek-v4-flash-vision-exp",
+        "deepseek/deepseek-v4-flash-vision-exp"
+      ]
+    },
+    {
+      "id": "deepseek-v4-flash",
+      "ref": "deepseek/deepseek-v4-flash",
+      "provider": "deepseek",
+      "family": "deepseek-v4",
+      "version": "v4-flash",
+      "label": "DeepSeek V4 Flash",
+      "shortLabel": "V4 Flash",
+      "kind": "model",
+      "released": "2026-04-23",
+      "aliases": [
+        "deepseek v4 flash",
+        "deepseek-v4-flash",
+        "deepseek/deepseek-v4-flash"
+      ]
+    },
+    {
+      "id": "deepseek-v4",
+      "provider": "deepseek",
+      "family": "deepseek-v4",
+      "version": "v4",
+      "label": "DeepSeek-V4",
+      "shortLabel": "V4",
+      "kind": "model",
+      "released": "2026-04-23",
+      "aliases": [
+        "deepseek-v4",
+        "deepseek v4"
+      ]
+    },
+    {
+      "id": "deepseek-v3",
+      "ref": "deepseek/deepseek-chat",
+      "provider": "deepseek",
+      "family": "deepseek-v3",
+      "version": "v3",
+      "label": "DeepSeek-V3",
+      "shortLabel": "V3",
+      "kind": "model",
+      "released": "2024-12-26",
+      "retired": true,
+      "aliases": [
+        "deepseek v3",
+        "deepseek v3.2",
+        "deepseek-chat",
+        "deepseek-v3",
+        "deepseek/deepseek-chat",
+        "deepseek/deepseek-v3.2"
+      ]
+    },
+    {
+      "id": "deepseek-r2",
+      "provider": "deepseek",
+      "family": "deepseek-r2",
+      "version": "r2",
+      "label": "DeepSeek-R2",
+      "shortLabel": "R2",
+      "kind": "model",
+      "aliases": [
+        "deepseek-r2",
+        "deepseek r2"
+      ]
+    },
+    {
+      "id": "deepseek-r1",
+      "ref": "deepseek/deepseek-reasoner",
+      "provider": "deepseek",
+      "family": "deepseek-r1",
+      "version": "r1",
+      "label": "DeepSeek-R1",
+      "shortLabel": "R1",
+      "kind": "model",
+      "released": "2025-01-20",
+      "retired": true,
+      "aliases": [
+        "deepseek r1",
+        "deepseek-r1",
+        "deepseek-reasoner",
+        "deepseek/deepseek-reasoner"
+      ]
+    },
+    {
+      "id": "deepseek-flash",
+      "ref": "deepseek/deepseek-flash",
+      "provider": "deepseek",
+      "family": "deepseek-v4",
+      "version": "flash",
+      "label": "DeepSeek Flash",
+      "shortLabel": "Flash",
+      "kind": "model",
+      "released": "2026-09-10",
+      "aliases": [
+        "deepseek 4.1 flash",
+        "deepseek flash",
+        "deepseek v4.1 flash",
+        "deepseek v4.1 flash (1017)",
+        "deepseek-4.1-flash",
+        "deepseek-flash",
+        "deepseek-v4.1-flash",
+        "deepseek-v4.1-flash-1017",
+        "deepseek/deepseek-flash",
+        "deepseek/deepseek-v4.1-flash"
+      ]
+    },
+    {
+      "id": "deepseek",
+      "provider": "deepseek",
+      "family": "deepseek",
+      "version": "",
+      "label": "DeepSeek",
+      "shortLabel": "DeepSeek",
+      "kind": "model",
+      "aliases": [
+        "deepseek"
+      ]
+    },
+    {
+      "id": "deepseek-prover",
+      "provider": "deepseek",
+      "family": "deepseek-prover",
+      "version": "",
+      "label": "DeepSeek-Prover",
+      "shortLabel": "Prover",
+      "kind": "model",
+      "aliases": [
+        "deepseek-prover",
+        "deepseek prover",
+        "deepseek-prover-v2",
+        "deepseek-prover-v1.5"
+      ]
+    },
+    {
+      "id": "grok-4.20",
+      "ref": "xai/grok-4.20-0309-reasoning",
+      "provider": "xai",
+      "family": "grok-4",
+      "version": "4.20",
+      "label": "Grok 4.20",
+      "shortLabel": "4.20",
+      "kind": "model",
+      "released": "2026-03-09",
+      "aliases": [
+        "grok 4.20",
+        "grok 4.20 (thinking)",
+        "grok-4-20",
+        "grok-4.20",
+        "grok-4.20-0309-non-reasoning",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-non-reasoning",
+        "grok-4.20-reasoning",
+        "x-ai/grok-4.20",
+        "xai/grok-4.20-0309-non-reasoning",
+        "xai/grok-4.20-0309-reasoning"
+      ],
+      "retired": false
+    },
+    {
+      "id": "grok-4.7",
+      "ref": "xai/grok-4.7",
+      "provider": "xai",
+      "family": "grok-4",
+      "version": "4.7",
+      "label": "Grok 4.7",
+      "shortLabel": "4.7",
+      "kind": "model",
+      "released": "2026-09-22",
+      "aliases": [
+        "grok 4.7",
+        "grok-4-7",
+        "grok-4.7",
+        "x-ai/grok-4.7",
+        "xai/grok-4.7"
+      ]
+    },
+    {
+      "id": "grok-4.6",
+      "ref": "xai/grok-4.6",
+      "provider": "xai",
+      "family": "grok-4",
+      "version": "4.6",
+      "label": "Grok 4.6",
+      "shortLabel": "4.6",
+      "kind": "model",
+      "released": "2026-08-12",
+      "aliases": [
+        "grok 4.6",
+        "grok-4-6",
+        "grok-4.6",
+        "x-ai/grok-4.6",
+        "xai/grok-4.6"
+      ]
+    },
+    {
+      "id": "grok-4.5",
+      "ref": "xai/grok-4.5",
+      "provider": "xai",
+      "family": "grok-4",
+      "version": "4.5",
+      "label": "Grok 4.5",
+      "shortLabel": "4.5",
+      "kind": "model",
+      "released": "2026-07-24",
+      "aliases": [
+        "grok 4.5",
+        "grok-4-5",
+        "grok-4.5",
+        "x-ai/grok-4.5",
+        "xai/grok-4.5"
+      ]
+    },
+    {
+      "id": "grok-4.3",
+      "ref": "xai/grok-4.3",
+      "provider": "xai",
+      "family": "grok-4",
+      "version": "4.3",
+      "label": "Grok 4.3",
+      "shortLabel": "4.3",
+      "kind": "model",
+      "released": "2026-05-14",
+      "aliases": [
+        "grok 4.3",
+        "grok-4-3",
+        "grok-4.3",
+        "x-ai/grok-4.3",
+        "xai/grok-4.3"
+      ]
+    },
+    {
+      "id": "grok-4",
+      "ref": "xai/grok-4-0709",
+      "provider": "xai",
+      "family": "grok-4",
+      "version": "4",
+      "label": "Grok 4",
+      "shortLabel": "4",
+      "kind": "model",
+      "released": "2025-07-09",
+      "retired": true,
+      "aliases": [
+        "grok 4",
+        "grok-4",
+        "grok-4-0709",
+        "x-ai/grok-4-0709",
+        "xai/grok-4-0709"
+      ]
+    },
+    {
+      "id": "grok-3",
+      "ref": "xai/grok-3-beta",
+      "provider": "xai",
+      "family": "grok-3",
+      "version": "3",
+      "label": "Grok 3",
+      "shortLabel": "3",
+      "kind": "model",
+      "released": "2025-02-17",
+      "retired": true,
+      "aliases": [
+        "grok 3",
+        "grok-3",
+        "grok-3-beta",
+        "x-ai/grok-3",
+        "xai/grok-3-beta"
+      ]
+    },
+    {
+      "id": "grok-3-mini",
+      "ref": "xai/grok-3-mini-beta",
+      "provider": "xai",
+      "family": "grok-3",
+      "version": "3",
+      "label": "Grok 3 Mini",
+      "shortLabel": "3 Mini",
+      "kind": "model",
+      "released": "2025-04-09",
+      "aliases": [
+        "grok 3 mini",
+        "grok-3-mini",
+        "grok-3-mini-beta",
+        "x-ai/grok-3-mini-beta",
+        "xai/grok-3-mini-beta"
+      ]
+    },
+    {
+      "id": "grok-2",
+      "ref": "xai/grok-2-1212",
+      "provider": "xai",
+      "family": "grok-2",
+      "version": "2",
+      "label": "Grok 2",
+      "shortLabel": "2",
+      "kind": "model",
+      "released": "2024-08-13",
+      "retired": true,
+      "aliases": [
+        "grok 2",
+        "grok-2",
+        "grok-2-1212",
+        "grok-ai/grok-2-1212",
+        "xai/grok-2-1212"
+      ]
+    },
+    {
+      "id": "grok-2-vision",
+      "ref": "xai/grok-2-1212-vision",
+      "provider": "xai",
+      "family": "grok-2",
+      "version": "2",
+      "label": "Grok 2 Vision",
+      "shortLabel": "2 Vision",
+      "kind": "model",
+      "released": "2024-12-12",
+      "retired": true,
+      "aliases": [
+        "grok 2 vision",
+        "grok-2-1212-vision",
+        "grok-2-vision",
+        "grok-ai/grok-2-1212-vision",
+        "xai/grok-2-1212-vision"
+      ]
+    },
+    {
+      "id": "grok",
+      "provider": "xai",
+      "family": "grok",
+      "version": "",
+      "label": "Grok",
+      "shortLabel": "Grok",
+      "kind": "model",
+      "aliases": [
+        "grok",
+        "grok bot",
+        "grok-bot"
+      ]
+    },
+    {
+      "id": "grok-build-0.1",
+      "ref": "xai/grok-build-0.1",
+      "provider": "xai",
+      "family": "grok",
+      "version": "",
+      "label": "Grok Build 0.1",
+      "shortLabel": "Build 0.1",
+      "kind": "model",
+      "released": "2026-12-11",
+      "retired": true,
+      "aliases": [
+        "grok build 0.1",
+        "grok-build-0-1",
+        "grok-build-0.1",
+        "x-ai/grok-build-0.1",
+        "xai/grok-build-0.1"
+      ]
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "ref": "moonshot/kimi-k3.1-pro",
+      "provider": "moonshot",
+      "family": "kimi-k3",
+      "version": "k3.1",
+      "label": "Kimi K3.1 Pro",
+      "shortLabel": "K3.1 Pro",
+      "kind": "model",
+      "released": "2026-11-10",
+      "aliases": [
+        "kimi k3.1 pro",
+        "kimi-k3-1-pro",
+        "kimi-k3.1-pro",
+        "moonshot/kimi-k3.1-pro",
+        "moonshotai/kimi-k3.1-pro"
+      ]
+    },
+    {
+      "id": "kimi-k3.1-pro-highspeed",
+      "ref": "moonshot/kimi-k3.1-pro-highspeed",
+      "provider": "moonshot",
+      "family": "kimi-k3",
+      "version": "k3.1",
+      "label": "Kimi K3.1 Pro Highspeed",
+      "shortLabel": "K3.1 Pro Highspeed",
+      "kind": "model",
+      "released": "2026-12-11",
+      "aliases": [
+        "kimi k3.1 pro highspeed",
+        "kimi-k3-1-pro-highspeed",
+        "kimi-k3.1-pro-highspeed",
+        "moonshot/kimi-k3.1-pro-highspeed"
+      ]
+    },
+    {
+      "id": "kimi-k3",
+      "ref": "moonshot/kimi-k3",
+      "provider": "moonshot",
+      "family": "kimi-k3",
+      "version": "k3",
+      "label": "Kimi K3",
+      "shortLabel": "K3",
+      "kind": "model",
+      "released": "2026-07-16",
+      "aliases": [
+        "kimi k3",
+        "kimi-k3",
+        "moonshot/kimi-k3",
+        "moonshotai/kimi-k3"
+      ]
+    },
+    {
+      "id": "kimi-k2.7-code",
+      "ref": "moonshot/kimi-k2.7-code",
+      "provider": "moonshot",
+      "family": "kimi-k2",
+      "version": "k2.7",
+      "label": "Kimi K2.7 Code",
+      "shortLabel": "K2.7 Code",
+      "kind": "model",
+      "released": "2026-06-18",
+      "aliases": [
+        "kimi k2.7 code",
+        "kimi-k2-7-code",
+        "kimi-k2.7-code",
+        "moonshot/kimi-k2.7-code",
+        "moonshotai/kimi-k2.7-code"
+      ]
+    },
+    {
+      "id": "kimi-k2.6",
+      "ref": "moonshot/kimi-k2.6",
+      "provider": "moonshot",
+      "family": "kimi-k2",
+      "version": "k2.6",
+      "label": "Kimi K2.6",
+      "shortLabel": "K2.6",
+      "kind": "model",
+      "released": "2026-04-21",
+      "aliases": [
+        "kimi k2.6",
+        "kimi-k2-6",
+        "kimi-k2.6",
+        "moonshot/kimi-k2.6",
+        "moonshotai/kimi-k2.6"
+      ]
+    },
+    {
+      "id": "kimi-k2.5",
+      "ref": "moonshot/kimi-k2.5",
+      "provider": "moonshot",
+      "family": "kimi-k2",
+      "version": "k2.5",
+      "label": "Kimi K2.5",
+      "shortLabel": "K2.5",
+      "kind": "model",
+      "released": "2026-01-27",
+      "aliases": [
+        "kimi k2.5",
+        "kimi-k2-5",
+        "kimi-k2.5",
+        "moonshot/kimi-k2.5",
+        "moonshotai/kimi-k2.5"
+      ]
+    },
+    {
+      "id": "kimi-k2",
+      "ref": "moonshot/kimi-k2-0905-preview",
+      "provider": "moonshot",
+      "family": "kimi-k2",
+      "version": "k2",
+      "label": "Kimi K2",
+      "shortLabel": "K2",
+      "kind": "model",
+      "released": "2025-07-11",
+      "retired": true,
+      "aliases": [
+        "kimi k2",
+        "kimi-k2",
+        "kimi-k2-0905-preview",
+        "kimi-k2-preview",
+        "moonshot/kimi-k2-0905-preview",
+        "moonshotai/kimi-k2-0905"
+      ]
+    },
+    {
+      "id": "kimi-k2-thinking",
+      "ref": "moonshot/kimi-k2-thinking",
+      "provider": "moonshot",
+      "family": "kimi-k2",
+      "version": "k2",
+      "label": "Kimi K2 Thinking",
+      "shortLabel": "K2 Thinking",
+      "kind": "model",
+      "released": "2025-11-06",
+      "retired": true,
+      "aliases": [
+        "kimi k2 thinking",
+        "kimi-k2-thinking",
+        "moonshot/kimi-k2-thinking",
+        "moonshotai/kimi-k2-thinking"
+      ]
+    },
+    {
+      "id": "kimi-k2-thinking-turbo",
+      "ref": "moonshot/kimi-k2-thinking-turbo",
+      "provider": "moonshot",
+      "family": "kimi-k2",
+      "version": "k2",
+      "label": "Kimi K2 Thinking Turbo",
+      "shortLabel": "K2 Thinking Turbo",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "kimi k2 thinking turbo",
+        "kimi-k2-thinking-turbo",
+        "moonshot/kimi-k2-thinking-turbo",
+        "moonshotai/kimi-k2-thinking-turbo"
+      ]
+    },
+    {
+      "id": "kimi-k2-turbo",
+      "ref": "moonshot/kimi-k2-turbo-preview",
+      "provider": "moonshot",
+      "family": "kimi-k2",
+      "version": "k2",
+      "label": "Kimi K2 Turbo",
+      "shortLabel": "K2 Turbo",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "kimi k2 turbo",
+        "kimi-k2-turbo",
+        "kimi-k2-turbo-preview",
+        "moonshot/kimi-k2-turbo-preview",
+        "moonshotai/kimi-k2-turbo"
+      ]
+    },
+    {
+      "id": "kimi",
+      "provider": "moonshot",
+      "family": "kimi",
+      "version": "",
+      "label": "Kimi",
+      "shortLabel": "Kimi",
+      "kind": "model",
+      "aliases": [
+        "kimi",
+        "moonshot kimi"
+      ]
+    },
+    {
+      "id": "kimi-for-coding",
+      "ref": "moonshot/kimi-for-coding",
+      "provider": "moonshot",
+      "family": "kimi",
+      "version": "",
+      "label": "Kimi for Coding",
+      "shortLabel": "for Coding",
+      "kind": "model",
+      "released": "2026-10-25",
+      "aliases": [
+        "kimi for coding",
+        "kimi-for-coding",
+        "moonshot/kimi-for-coding"
+      ]
+    },
+    {
+      "id": "kimi-for-coding-highspeed",
+      "ref": "moonshot/kimi-for-coding-highspeed",
+      "provider": "moonshot",
+      "family": "kimi",
+      "version": "",
+      "label": "Kimi for Coding Highspeed",
+      "shortLabel": "For Coding Highspeed",
+      "kind": "model",
+      "aliases": [
+        "kimi for coding highspeed",
+        "kimi-for-coding-highspeed",
+        "moonshot/kimi-for-coding-highspeed"
+      ]
+    },
+    {
+      "id": "kimi-thinking",
+      "ref": "moonshot/kimi-thinking-preview",
+      "provider": "moonshot",
+      "family": "kimi",
+      "version": "",
+      "label": "Kimi Thinking Preview",
+      "shortLabel": "Thinking Preview",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "kimi thinking",
+        "kimi thinking preview",
+        "kimi-thinking",
+        "kimi-thinking-preview",
+        "moonshot/kimi-thinking-preview",
+        "moonshotai/kimi-thinking-preview"
+      ]
+    },
+    {
+      "id": "moonshot-v1-128k",
+      "ref": "moonshot/moonshot-v1-128k",
+      "provider": "moonshot",
+      "family": "kimi",
+      "version": "",
+      "label": "Moonshot V1 128K",
+      "shortLabel": "Moonshot V1 128K",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "moonshot v1 128k",
+        "moonshot-v1-128k",
+        "moonshot/moonshot-v1-128k",
+        "moonshotai/moonshot-v1-128k"
+      ]
+    },
+    {
+      "id": "moonshot-v1-128k-vision",
+      "ref": "moonshot/moonshot-v1-128k-vision-preview",
+      "provider": "moonshot",
+      "family": "kimi",
+      "version": "",
+      "label": "Moonshot V1 128K Vision",
+      "shortLabel": "Moonshot V1 128K Vision",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "moonshot v1 128k vision",
+        "moonshot-v1-128k-vision",
+        "moonshot-v1-128k-vision-preview",
+        "moonshot/moonshot-v1-128k-vision-preview",
+        "moonshotai/moonshot-v1-128k-vision"
+      ]
+    },
+    {
+      "id": "qwq",
+      "provider": "alibaba",
+      "family": "qwq",
+      "version": "32b",
+      "label": "QwQ",
+      "shortLabel": "QwQ",
+      "kind": "model",
+      "released": "2025-03-06",
+      "aliases": [
+        "qwq",
+        "qwq-32b",
+        "qwq 32b",
+        "qwen/qwq-32b"
+      ]
+    },
+    {
+      "id": "qwen4-35b-a3b",
+      "ref": "dashscope/qwen4-35b-a3b",
+      "provider": "alibaba",
+      "family": "qwen-4",
+      "version": "4",
+      "label": "Qwen4 35B A3B",
+      "shortLabel": "4 35B A3B",
+      "kind": "model",
+      "released": "2026-11-10",
+      "aliases": [
+        "dashscope/qwen4-35b-a3b",
+        "qwen 4 35b a3b",
+        "qwen-4-35b-a3b",
+        "qwen4 35b a3b",
+        "qwen4-35b-a3b"
+      ]
+    },
+    {
+      "id": "qwen4-max",
+      "ref": "dashscope/qwen4-max",
+      "provider": "alibaba",
+      "family": "qwen-4",
+      "version": "4",
+      "label": "Qwen4 Max",
+      "shortLabel": "4 Max",
+      "kind": "model",
+      "released": "2026-11-10",
+      "aliases": [
+        "dashscope/qwen4-max",
+        "qwen 4 max",
+        "qwen-4-max",
+        "qwen/qwen4-max",
+        "qwen4 max",
+        "qwen4-max"
+      ]
+    },
+    {
+      "id": "qwen3.8-flash",
+      "ref": "dashscope/qwen3.8-flash",
+      "provider": "alibaba",
+      "family": "qwen-3",
+      "version": "3.8",
+      "label": "Qwen 3.8 Flash",
+      "shortLabel": "3.8 Flash",
+      "kind": "model",
+      "released": "2026-09-01",
+      "aliases": [
+        "dashscope/qwen3.8-flash",
+        "qwen 3.8 flash",
+        "qwen-3.8-flash",
+        "qwen/qwen3.8-flash",
+        "qwen3-8-flash",
+        "qwen3.8 flash",
+        "qwen3.8-flash"
+      ]
+    },
+    {
+      "id": "qwen3.8-max",
+      "ref": "dashscope/qwen3.8-max",
+      "provider": "alibaba",
+      "family": "qwen-3",
+      "version": "3.8",
+      "label": "Qwen 3.8 Max",
+      "shortLabel": "3.8 Max",
+      "kind": "model",
+      "released": "2026-09-01",
+      "aliases": [
+        "dashscope/qwen3.8-max",
+        "qwen 3.8 max",
+        "qwen-3.8-max",
+        "qwen3-8-max",
+        "qwen3.8 max",
+        "qwen3.8-max"
+      ]
+    },
+    {
+      "id": "qwen3.8-omni-flash",
+      "ref": "dashscope/qwen3.8-omni-flash",
+      "provider": "alibaba",
+      "family": "qwen-3",
+      "version": "3.8",
+      "label": "Qwen 3.8 Omni Flash",
+      "shortLabel": "3.8 Omni Flash",
+      "kind": "model",
+      "released": "2026-12-11",
+      "aliases": [
+        "dashscope/qwen3.8-omni-flash",
+        "qwen 3.8 omni flash",
+        "qwen-3.8-omni-flash",
+        "qwen3-8-omni-flash",
+        "qwen3.8 omni flash",
+        "qwen3.8-omni-flash"
+      ]
+    },
+    {
+      "id": "qwen3.7-plus",
+      "ref": "dashscope/qwen3.7-plus",
+      "provider": "alibaba",
+      "family": "qwen-3",
+      "version": "3.7",
+      "label": "Qwen 3.7 Plus",
+      "shortLabel": "3.7 Plus",
+      "kind": "model",
+      "released": "2026-07-01",
+      "aliases": [
+        "dashscope/qwen3.7-plus",
+        "qwen 3.7 plus",
+        "qwen-3.7-plus",
+        "qwen/qwen3.7-plus",
+        "qwen3-7-plus",
+        "qwen3.7 plus",
+        "qwen3.7-plus"
+      ]
+    },
+    {
+      "id": "qwen3-max",
+      "ref": "dashscope/qwen3-max",
+      "provider": "alibaba",
+      "family": "qwen-3",
+      "version": "3",
+      "label": "Qwen 3 Max",
+      "shortLabel": "3 Max",
+      "kind": "model",
+      "released": "2025-09-05",
+      "retired": true,
+      "aliases": [
+        "dashscope/qwen3-max",
+        "qwen 3 max",
+        "qwen-3-max",
+        "qwen/qwen-max",
+        "qwen3 max",
+        "qwen3-max"
+      ]
+    },
+    {
+      "id": "qvq-72b",
+      "ref": "others/qwen/qvq-72b-preview",
+      "provider": "alibaba",
+      "family": "qwen",
+      "version": "",
+      "label": "QVQ 72B",
+      "shortLabel": "QVQ 72B",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "others/qwen/qvq-72b-preview",
+        "qvq 72b",
+        "qvq-72b",
+        "qwen/qvq-72b-preview"
+      ]
+    },
+    {
+      "id": "qwen",
+      "provider": "alibaba",
+      "family": "qwen",
+      "version": "",
+      "label": "Qwen",
+      "shortLabel": "Qwen",
+      "kind": "model",
+      "aliases": [
+        "qwen",
+        "qwen 2.5",
+        "qwen2.5",
+        "qwen 3",
+        "qwen3",
+        "qwen 3.8",
+        "qwen3.8",
+        "qwen 4",
+        "qwen4"
+      ]
+    },
+    {
+      "id": "qwen-plus",
+      "ref": "dashscope/qwen-plus",
+      "provider": "alibaba",
+      "family": "qwen",
+      "version": "",
+      "label": "Qwen Plus",
+      "shortLabel": "Plus",
+      "kind": "model",
+      "aliases": [
+        "dashscope/qwen-plus",
+        "qwen plus",
+        "qwen-plus",
+        "qwen/qwen-plus"
+      ]
+    },
+    {
+      "id": "qwen-turbo",
+      "ref": "dashscope/qwen-turbo-latest",
+      "provider": "alibaba",
+      "family": "qwen",
+      "version": "",
+      "label": "Qwen Turbo",
+      "shortLabel": "Turbo",
+      "kind": "model",
+      "aliases": [
+        "dashscope/qwen-turbo-latest",
+        "qwen turbo",
+        "qwen-turbo",
+        "qwen-turbo-latest",
+        "qwen/qwen-turbo"
+      ]
+    },
+    {
+      "id": "glm-5.4",
+      "ref": "glm/glm-5.4",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5.4",
+      "label": "GLM-5.4",
+      "shortLabel": "5.4",
+      "kind": "model",
+      "released": "2026-12-01",
+      "aliases": [
+        "glm 5.4",
+        "glm-5-4",
+        "glm-5.4",
+        "glm/glm-5.4",
+        "glm5.4",
+        "z-ai/glm-5.4"
+      ]
+    },
+    {
+      "id": "glm-5.3",
+      "ref": "glm/glm-5.3",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5.3",
+      "label": "GLM-5.3",
+      "shortLabel": "5.3",
+      "kind": "model",
+      "released": "2026-08-19",
+      "aliases": [
+        "glm 5.3",
+        "glm-5-3",
+        "glm-5.3",
+        "glm/glm-5.3",
+        "glm5.3",
+        "z-ai/glm-5.3"
+      ]
+    },
+    {
+      "id": "glm-5.3-flash",
+      "ref": "glm/glm-5.3-flash",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5.3",
+      "label": "GLM-5.3 Flash",
+      "shortLabel": "5.3 Flash",
+      "kind": "model",
+      "released": "2026-08-26",
+      "aliases": [
+        "glm 5.3 flash",
+        "glm-5-3-flash",
+        "glm-5.3 flash",
+        "glm-5.3-flash",
+        "glm/glm-5.3-flash",
+        "glm5.3-flash",
+        "z-ai/glm-5.3-flash"
+      ]
+    },
+    {
+      "id": "glm-5.3-flashx",
+      "ref": "glm/glm-5.3-flashx",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5.3",
+      "label": "GLM-5.3 FlashX",
+      "shortLabel": "5.3 FlashX",
+      "kind": "model",
+      "aliases": [
+        "glm 5.3 flashx",
+        "glm-5-3-flashx",
+        "glm-5.3 flashx",
+        "glm-5.3-flashx",
+        "glm/glm-5.3-flashx",
+        "glm5.3-flashx",
+        "z-ai/glm-5.3-flashx"
+      ]
+    },
+    {
+      "id": "glm-5.2",
+      "ref": "glm/glm-5.2",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5.2",
+      "label": "GLM-5.2",
+      "shortLabel": "5.2",
+      "kind": "model",
+      "released": "2026-06-16",
+      "retired": true,
+      "aliases": [
+        "glm 5.2",
+        "glm-5-2",
+        "glm-5.2",
+        "glm/glm-5.2",
+        "glm5.2",
+        "z-ai/glm-5.2"
+      ]
+    },
+    {
+      "id": "glm-5.1",
+      "ref": "glm/glm-5.1",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5.1",
+      "label": "GLM-5.1",
+      "shortLabel": "5.1",
+      "kind": "model",
+      "released": "2026-04-21",
+      "retired": true,
+      "aliases": [
+        "glm 5.1",
+        "glm-5-1",
+        "glm-5.1",
+        "glm/glm-5.1",
+        "glm5.1",
+        "z-ai/glm-5.1"
+      ]
+    },
+    {
+      "id": "glm-5",
+      "ref": "glm/glm-5",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5",
+      "label": "GLM-5",
+      "shortLabel": "5",
+      "kind": "model",
+      "released": "2026-02-01",
+      "retired": true,
+      "aliases": [
+        "glm 5",
+        "glm-5",
+        "glm/glm-5",
+        "glm5",
+        "z-ai/glm-5"
+      ]
+    },
+    {
+      "id": "glm-5-turbo",
+      "ref": "glm/glm-5-turbo",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5",
+      "label": "GLM-5 Turbo",
+      "shortLabel": "5 Turbo",
+      "kind": "model",
+      "aliases": [
+        "glm 5 turbo",
+        "glm-5 turbo",
+        "glm-5-turbo",
+        "glm/glm-5-turbo",
+        "glm5-turbo",
+        "z-ai/glm-5-turbo"
+      ]
+    },
+    {
+      "id": "glm-5v-turbo",
+      "ref": "glm/glm-5v-turbo",
+      "provider": "glm",
+      "family": "glm-5",
+      "version": "5",
+      "label": "GLM-5V Turbo",
+      "shortLabel": "5V Turbo",
+      "kind": "model",
+      "aliases": [
+        "glm 5v turbo",
+        "glm-5v turbo",
+        "glm-5v-turbo",
+        "glm/glm-5v-turbo",
+        "z-ai/glm-5v-turbo"
+      ]
+    },
+    {
+      "id": "glm-4.7",
+      "ref": "glm/glm-4.7",
+      "provider": "glm",
+      "family": "glm-4",
+      "version": "4.7",
+      "label": "GLM-4.7",
+      "shortLabel": "4.7",
+      "kind": "model",
+      "released": "2025-12-22",
+      "retired": true,
+      "aliases": [
+        "glm 4.7",
+        "glm-4-7",
+        "glm-4.7",
+        "glm/glm-4.7",
+        "glm4.7",
+        "z-ai/glm-4.7"
+      ]
+    },
+    {
+      "id": "glm-4.7-flash",
+      "ref": "glm/glm-4.7-flash",
+      "provider": "glm",
+      "family": "glm-4",
+      "version": "4.7",
+      "label": "GLM-4.7 Flash",
+      "shortLabel": "4.7 Flash",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "glm 4.7 flash",
+        "glm-4-7-flash",
+        "glm-4.7 flash",
+        "glm-4.7-flash",
+        "glm/glm-4.7-flash",
+        "glm4.7-flash",
+        "z-ai/glm-4.7-flash:free"
+      ]
+    },
+    {
+      "id": "glm-4.6",
+      "ref": "glm/glm-4.6",
+      "provider": "glm",
+      "family": "glm-4",
+      "version": "4.6",
+      "label": "GLM-4.6",
+      "shortLabel": "4.6",
+      "kind": "model",
+      "released": "2025-09-30",
+      "aliases": [
+        "glm 4.6",
+        "glm-4-6",
+        "glm-4.6",
+        "glm/glm-4.6",
+        "glm4.6",
+        "z-ai/glm-4.6"
+      ]
+    },
+    {
+      "id": "glm-4.6v",
+      "ref": "glm/glm-4.6v",
+      "provider": "glm",
+      "family": "glm-4",
+      "version": "4.6",
+      "label": "GLM-4.6V",
+      "shortLabel": "4.6V",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "glm 4.6v",
+        "glm-4-6v",
+        "glm-4.6v",
+        "glm/glm-4.6v",
+        "z-ai/glm-4.6v"
+      ]
+    },
+    {
+      "id": "glm-4.5",
+      "ref": "glm/glm-4.5",
+      "provider": "glm",
+      "family": "glm-4",
+      "version": "4.5",
+      "label": "GLM-4.5",
+      "shortLabel": "4.5",
+      "kind": "model",
+      "released": "2025-07-28",
+      "retired": true,
+      "aliases": [
+        "glm 4.5",
+        "glm-4-5",
+        "glm-4.5",
+        "glm/glm-4.5",
+        "glm4.5",
+        "z-ai/glm-4.5"
+      ]
+    },
+    {
+      "id": "glm-4.5-air",
+      "ref": "glm/glm-4.5-air",
+      "provider": "glm",
+      "family": "glm-4",
+      "version": "4.5",
+      "label": "GLM-4.5 Air",
+      "shortLabel": "4.5 Air",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "glm 4.5 air",
+        "glm-4-5-air",
+        "glm-4.5 air",
+        "glm-4.5-air",
+        "glm/glm-4.5-air",
+        "glm4.5-air",
+        "z-ai/glm-4.5-air:free"
+      ]
+    },
+    {
+      "id": "glm-4.5v",
+      "ref": "glm/glm-4.5v",
+      "provider": "glm",
+      "family": "glm-4",
+      "version": "4.5",
+      "label": "GLM-4.5V",
+      "shortLabel": "4.5V",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "glm 4.5v",
+        "glm-4-5v",
+        "glm-4.5v",
+        "glm/glm-4.5v",
+        "z-ai/glm-4.5v"
+      ]
+    },
+    {
+      "id": "glm-4-32b",
+      "ref": "glm/glm-4-32b",
+      "provider": "glm",
+      "family": "glm-4",
+      "version": "4",
+      "label": "GLM-4 32B",
+      "shortLabel": "4 32B",
+      "kind": "model",
+      "retired": true,
+      "aliases": [
+        "glm 4 32b",
+        "glm-4 32b",
+        "glm-4-32b",
+        "glm/glm-4-32b",
+        "glm4-32b",
+        "z-ai/glm-4-32b"
+      ]
+    },
+    {
+      "id": "glm",
+      "provider": "glm",
+      "family": "glm",
+      "version": "",
+      "label": "GLM",
+      "shortLabel": "GLM",
+      "kind": "model",
+      "aliases": [
+        "glm",
+        "chatglm",
+        "zhipu glm"
+      ]
+    },
+    {
+      "id": "minimax-m4",
+      "ref": "minimax/MiniMax-M4",
+      "provider": "minimax",
+      "family": "minimax-m4",
+      "version": "M4",
+      "label": "MiniMax M4",
+      "shortLabel": "M4",
+      "kind": "model",
+      "released": "2026-12-01",
+      "aliases": [
+        "minimax m4",
+        "minimax-m4",
+        "minimax/minimax-m4"
+      ]
+    },
+    {
+      "id": "minimax-m3.1-flash",
+      "ref": "minimax/MiniMax-M3.1-Flash",
+      "provider": "minimax",
+      "family": "minimax-m3",
+      "version": "M3.1",
+      "label": "MiniMax M3.1 Flash",
+      "shortLabel": "M3.1 Flash",
+      "kind": "model",
+      "released": "2026-10-20",
+      "aliases": [
+        "minimax m3.1 flash",
+        "minimax-m3-1-flash",
+        "minimax-m3.1-flash",
+        "minimax/minimax-m3.1-flash"
+      ]
+    },
+    {
+      "id": "minimax-m3",
+      "ref": "minimax/MiniMax-M3",
+      "provider": "minimax",
+      "family": "minimax-m3",
+      "version": "M3",
+      "label": "MiniMax M3",
+      "shortLabel": "M3",
+      "kind": "model",
+      "released": "2026-06-01",
+      "aliases": [
+        "minimax m3",
+        "minimax-m3",
+        "minimax/minimax-m3"
+      ]
+    },
+    {
+      "id": "minimax-m2.7",
+      "ref": "minimax/MiniMax-M2.7",
+      "provider": "minimax",
+      "family": "minimax-m2",
+      "version": "M2.7",
+      "label": "MiniMax M2.7",
+      "shortLabel": "M2.7",
+      "kind": "model",
+      "released": "2026-03-18",
+      "aliases": [
+        "minimax m2.7",
+        "minimax-m2-7",
+        "minimax-m2.7",
+        "minimax/minimax-m2.7"
+      ]
+    },
+    {
+      "id": "minimax-m2.7-highspeed",
+      "ref": "minimax/MiniMax-M2.7-highspeed",
+      "provider": "minimax",
+      "family": "minimax-m2",
+      "version": "M2.7",
+      "label": "MiniMax M2.7 Highspeed",
+      "shortLabel": "M2.7 Highspeed",
+      "kind": "model",
+      "released": "2026-10-25",
+      "aliases": [
+        "minimax m2.7 highspeed",
+        "minimax-m2-7-highspeed",
+        "minimax-m2.7-highspeed",
+        "minimax/minimax-m2.7-highspeed"
+      ]
+    },
+    {
+      "id": "minimax-m2.5",
+      "ref": "minimax/MiniMax-M2.5",
+      "provider": "minimax",
+      "family": "minimax-m2",
+      "version": "M2.5",
+      "label": "MiniMax M2.5",
+      "shortLabel": "M2.5",
+      "kind": "model",
+      "released": "2026-02-01",
+      "aliases": [
+        "minimax m2.5",
+        "minimax-m2-5",
+        "minimax-m2.5",
+        "minimax/minimax-m2.5"
+      ]
+    },
+    {
+      "id": "minimax-m2.1",
+      "ref": "minimax/MiniMax-M2.1",
+      "provider": "minimax",
+      "family": "minimax-m2",
+      "version": "M2.1",
+      "label": "MiniMax M2.1",
+      "shortLabel": "M2.1",
+      "kind": "model",
+      "released": "2025-12-23",
+      "retired": true,
+      "aliases": [
+        "minimax m2.1",
+        "minimax-m2-1",
+        "minimax-m2.1",
+        "minimax/minimax-m2.1"
+      ]
+    },
+    {
+      "id": "minimax-m2",
+      "ref": "minimax/MiniMax-M2",
+      "provider": "minimax",
+      "family": "minimax-m2",
+      "version": "M2",
+      "label": "MiniMax M2",
+      "shortLabel": "M2",
+      "kind": "model",
+      "released": "2025-10-27",
+      "aliases": [
+        "minimax m2",
+        "minimax-m2",
+        "minimax/minimax-m2"
+      ]
+    },
+    {
+      "id": "minimax-m1",
+      "ref": "minimax/MiniMax-M1",
+      "provider": "minimax",
+      "family": "minimax-m1",
+      "version": "M1",
+      "label": "MiniMax M1",
+      "shortLabel": "M1",
+      "kind": "model",
+      "released": "2025-06-16",
+      "aliases": [
+        "minimax m1",
+        "minimax-m1",
+        "minimax/minimax-m1"
+      ]
+    },
+    {
+      "id": "minimax-01",
+      "ref": "minimax/MiniMax-01",
+      "provider": "minimax",
+      "family": "minimax-01",
+      "version": "01",
+      "label": "MiniMax-01",
+      "shortLabel": "01",
+      "kind": "model",
+      "released": "2025-01-15",
+      "aliases": [
+        "minimax 01",
+        "minimax-01",
+        "minimax/minimax-01"
+      ]
+    },
+    {
+      "id": "minimax",
+      "provider": "minimax",
+      "family": "minimax",
+      "version": "",
+      "label": "MiniMax",
+      "shortLabel": "MiniMax",
+      "kind": "model",
+      "aliases": [
+        "minimax"
+      ]
+    },
+    {
+      "id": "llama-4",
+      "provider": "meta",
+      "family": "llama-4",
+      "version": "4",
+      "label": "Llama 4",
+      "shortLabel": "Llama 4",
+      "kind": "model",
+      "released": "2025-04-05",
+      "aliases": [
+        "llama 4",
+        "llama-4",
+        "llama 4 maverick",
+        "llama 4 scout"
+      ]
+    },
+    {
+      "id": "llama-3.1",
+      "ref": "others/meta-llama/llama-3.1-405b-instruct",
+      "provider": "meta",
+      "family": "llama-3",
+      "version": "3.1",
+      "label": "Llama 3.1 405B",
+      "shortLabel": "Llama 3.1 405B",
+      "kind": "model",
+      "released": "2024-07-23",
+      "retired": true,
+      "aliases": [
+        "llama 3.1",
+        "llama 3.1 405b",
+        "llama-3-1",
+        "llama-3.1",
+        "meta-llama/llama-3.1-405b-instruct",
+        "others/meta-llama/llama-3.1-405b-instruct"
+      ]
+    },
+    {
+      "id": "llama-3",
+      "provider": "meta",
+      "family": "llama-3",
+      "version": "3",
+      "label": "Llama 3",
+      "shortLabel": "Llama 3",
+      "kind": "model",
+      "released": "2024-04-18",
+      "aliases": [
+        "llama 3",
+        "llama-3",
+        "llama 3.3",
+        "llama-3.3",
+        "llama 3.2",
+        "llama-3.2"
+      ]
+    },
+    {
+      "id": "muse-spark-1.3",
+      "ref": "meta/muse-spark-1.3",
+      "provider": "meta",
+      "family": "muse-spark",
+      "version": "1.3",
+      "label": "Muse Spark 1.3",
+      "shortLabel": "Muse Spark 1.3",
+      "kind": "model",
+      "released": "2026-09-02",
+      "aliases": [
+        "meta/muse-spark-1.3",
+        "muse spark 1.3",
+        "muse-spark-1-3",
+        "muse-spark-1.3"
+      ]
+    },
+    {
+      "id": "muse-spark-1.2",
+      "ref": "meta/muse-spark-1.2",
+      "provider": "meta",
+      "family": "muse-spark",
+      "version": "1.2",
+      "label": "Muse Spark 1.2",
+      "shortLabel": "Muse Spark 1.2",
+      "kind": "model",
+      "released": "2026-08-01",
+      "aliases": [
+        "meta/muse-spark-1.2",
+        "muse spark 1.2",
+        "muse-spark-1-2",
+        "muse-spark-1.2"
+      ]
+    },
+    {
+      "id": "muse-ember-1.1",
+      "ref": "meta/muse-ember-1.1",
+      "provider": "meta",
+      "family": "muse-ember",
+      "version": "1.1",
+      "label": "Muse Ember 1.1",
+      "shortLabel": "Muse Ember 1.1",
+      "kind": "model",
+      "released": "2026-12-11",
+      "aliases": [
+        "meta/muse-ember-1.1",
+        "muse ember 1.1",
+        "muse-ember-1-1",
+        "muse-ember-1.1"
+      ]
+    },
+    {
+      "id": "muse-spark-1.1",
+      "ref": "meta/muse-spark-1.1",
+      "provider": "meta",
+      "family": "muse-spark",
+      "version": "1.1",
+      "label": "Muse Spark 1.1",
+      "shortLabel": "Muse Spark 1.1",
+      "kind": "model",
+      "released": "2026-07-09",
+      "aliases": [
+        "meta/muse-spark-1.1",
+        "muse spark 1.1",
+        "muse-spark-1-1",
+        "muse-spark-1.1"
+      ]
+    },
+    {
+      "id": "muse-ember-1.0",
+      "ref": "meta/muse-ember-1.0",
+      "provider": "meta",
+      "family": "muse-ember",
+      "version": "1.0",
+      "label": "Muse Ember 1.0",
+      "shortLabel": "Muse Ember 1.0",
+      "kind": "model",
+      "released": "2026-11-16",
+      "aliases": [
+        "meta/muse-ember",
+        "meta/muse-ember-1.0",
+        "muse ember 1.0",
+        "muse-ember-1-0",
+        "muse-ember-1.0"
+      ]
+    },
+    {
+      "id": "muse-wonder-1.0",
+      "ref": "meta/muse-wonder-1.0",
+      "provider": "meta",
+      "family": "muse-wonder",
+      "version": "1.0",
+      "label": "Muse Wonder 1.0",
+      "shortLabel": "Muse Wonder 1.0",
+      "kind": "model",
+      "released": "2026-10-16",
+      "aliases": [
+        "meta/muse-wonder",
+        "meta/muse-wonder-1.0",
+        "muse wonder 1.0",
+        "muse-wonder-1-0",
+        "muse-wonder-1.0"
+      ]
+    },
+    {
+      "id": "muse-spark",
+      "provider": "meta",
+      "family": "muse-spark",
+      "version": "",
+      "label": "Muse Spark",
+      "shortLabel": "Muse Spark",
+      "kind": "model",
+      "released": "2026-07-09",
+      "aliases": [
+        "muse spark",
+        "muse-spark",
+        "muse"
+      ]
+    },
+    {
+      "id": "aristotle",
+      "provider": "harmonic",
+      "family": "aristotle",
+      "version": "",
+      "label": "Aristotle",
+      "shortLabel": "Aristotle",
+      "kind": "model",
+      "aliases": [
+        "aristotle",
+        "harmonic aristotle",
+        "harmonic"
+      ]
+    },
+    {
+      "id": "codestral",
+      "provider": "mistral",
+      "family": "codestral",
+      "version": "",
+      "label": "Codestral",
+      "shortLabel": "Codestral",
+      "kind": "model",
+      "aliases": [
+        "codestral"
+      ]
+    },
+    {
+      "id": "mistral",
+      "provider": "mistral",
+      "family": "mistral",
+      "version": "",
+      "label": "Mistral",
+      "shortLabel": "Mistral",
+      "kind": "model",
+      "aliases": [
+        "mistral",
+        "mistral ai",
+        "mistral large",
+        "le chat"
+      ]
+    },
+    {
+      "id": "mixtral",
+      "provider": "mistral",
+      "family": "mixtral",
+      "version": "",
+      "label": "Mixtral",
+      "shortLabel": "Mixtral",
+      "kind": "model",
+      "aliases": [
+        "mixtral"
+      ]
+    },
+    {
+      "id": "axiomprover",
+      "provider": "axiom",
+      "family": "axiomprover",
+      "version": "",
+      "label": "AxiomProver",
+      "shortLabel": "AxiomProver",
+      "kind": "model",
+      "aliases": [
+        "axiomprover",
+        "axiom math",
+        "axiom prover"
+      ]
+    },
+    {
+      "id": "doubao",
+      "provider": "other",
+      "family": "doubao",
+      "version": "",
+      "label": "Doubao",
+      "shortLabel": "Doubao",
+      "kind": "model",
+      "aliases": [
+        "doubao"
+      ]
+    },
+    {
+      "id": "aleph",
+      "provider": "other",
+      "family": "aleph",
+      "version": "",
+      "label": "Aleph",
+      "shortLabel": "Aleph",
+      "kind": "harness",
+      "aliases": [
+        "aleph"
+      ]
+    },
+    {
+      "id": "autoresearch",
+      "provider": "other",
+      "family": "autoresearch",
+      "version": "",
+      "label": "AutoResearch",
+      "shortLabel": "AutoResearch",
+      "kind": "harness",
+      "homepage": "https://nonoking123456.github.io/autoresearch-math/",
+      "aliases": [
+        "autoresearch",
+        "autoresearch 2.0"
+      ]
+    },
+    {
+      "id": "bolzano",
+      "provider": "other",
+      "family": "bolzano",
+      "version": "",
+      "label": "Bolzano",
+      "shortLabel": "Bolzano",
+      "kind": "harness",
+      "homepage": "https://bolzano.app/",
+      "aliases": [
+        "bolzano"
+      ]
+    },
+    {
+      "id": "cursor",
+      "provider": "other",
+      "family": "cursor",
+      "version": "",
+      "label": "Cursor",
+      "shortLabel": "Cursor",
+      "kind": "harness",
+      "homepage": "https://cursor.com/",
+      "aliases": [
+        "cursor",
+        "cursor ide",
+        "cursor ai"
+      ]
+    },
+    {
+      "id": "github-copilot",
+      "provider": "other",
+      "family": "github-copilot",
+      "version": "",
+      "label": "GitHub Copilot",
+      "shortLabel": "Copilot",
+      "kind": "harness",
+      "homepage": "https://github.com/features/copilot",
+      "aliases": [
+        "github copilot",
+        "copilot"
+      ]
+    },
+    {
+      "id": "hermes-agent",
+      "provider": "other",
+      "family": "hermes-agent",
+      "version": "",
+      "label": "Hermes Agent",
+      "shortLabel": "Hermes",
+      "kind": "harness",
+      "homepage": "https://hermesagent.com/",
+      "aliases": [
+        "hermes agent",
+        "hermes-proof-finder"
+      ]
+    },
+    {
+      "id": "perplexity",
+      "provider": "other",
+      "family": "perplexity",
+      "version": "",
+      "label": "Perplexity",
+      "shortLabel": "Perplexity",
+      "kind": "harness",
+      "homepage": "https://www.perplexity.ai/",
+      "aliases": [
+        "perplexity",
+        "perplexity ai"
+      ]
+    },
+    {
+      "id": "poe",
+      "provider": "other",
+      "family": "poe",
+      "version": "",
+      "label": "Poe",
+      "shortLabel": "Poe",
+      "kind": "harness",
+      "homepage": "https://poe.com/",
+      "aliases": [
+        "poe"
+      ]
+    },
+    {
+      "id": "texra",
+      "provider": "other",
+      "family": "texra",
+      "version": "",
+      "label": "TeXRA",
+      "shortLabel": "TeXRA",
+      "kind": "harness",
+      "homepage": "https://texra.ai/",
+      "aliases": [
+        "texra",
+        "texra.ai"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
-# Daily, before the curator routine: write items that may respond to records (candidates.py) to
-# reports/responses/<date>.md for a person to review.
+# Daily: list items that may respond to records (candidates.py) in the run's summary, for a person to review.
+# Nothing is committed.
 name: Candidate responses
 
 on:
@@ -8,24 +8,32 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: registry
+  group: responses
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   candidates:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
+      GH_TOKEN: ${{ github.token }}
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       S2_API_KEY: ${{ secrets.S2_API_KEY }} # optional
+      XAI_API_KEY: ${{ secrets.XAI_API_KEY }} # optional
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: ./.github/actions/setup-indexer
+
+      # candidates.py leaves out what earlier reports in the folder already list. They are kept only here.
+      - name: Keep earlier reports
+        uses: actions/cache@v5
         with:
-          python-version: '3.12'
-      - run: pip install -r indexer/requirements.txt
+          path: reports/responses
+          key: responses-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: responses-
 
       - name: Find candidates
         run: |
@@ -33,8 +41,8 @@ jobs:
           python3 indexer/candidates.py --days 4 --out "$out"
           cat "$out" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Commit the report
-        uses: ./.github/actions/commit-as-owner
-        with:
-          paths: reports
-          message: 'Candidate responses to {date}'
+      - name: Find X candidates
+        if: ${{ env.XAI_API_KEY != '' }}
+        continue-on-error: true
+        run: |
+          python3 indexer/x_candidates.py --backend xai --handles --days 4 >> "$GITHUB_STEP_SUMMARY"

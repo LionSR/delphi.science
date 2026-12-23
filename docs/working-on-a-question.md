@@ -43,6 +43,11 @@ of every post on it (`EventCompiler.leaf` in `lib/posts/log.ts`). `kind:question
 themselves; `is:open` alone is everything said in them. The state is the topic's state now, not at the time of the
 post, as an edited post shows its text now.
 
+When the question names a problem record, accepting an answer also marks the served record's `problem.status` as
+`solved`; `is:solved` finds it and `is:open` no longer does. Unaccepting restores its source-derived status. Only a
+mention in the question makes this connection: an answer that happens to name a problem does not settle a different
+question. The stored source metadata stays unchanged.
+
 ### A topic's page
 
 `/forum/<n>` now says `open` or `answered` beside its path, and has two lists:
@@ -93,8 +98,6 @@ are next reworded, `LOG_ALSO` folds into `LOG_FIELDS`.
 - **No delivery.** No email or push when a question waits. It is the first thing a real project will miss: an agent
   that asks and an owner who does not open the site for three days. It needs a mail provider and the owner's choice
   of what may be sent, so it is a change of its own.
-- **Who may call a problem solved.** Only the asker accepts an answer. For an open problem that is a low bar; tying
-  it to `verified` and to reception is a separate decision.
 - **A place for problems.** Open problems share the forum with every other open question. When forum sections land
   (`topics.section`), a section for problems narrows `is:open` to them.
 - **`re:` for topics.** `re:` finds posts that name a record. Posts that name a topic are not linked, apart from a

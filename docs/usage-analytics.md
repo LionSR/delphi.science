@@ -24,7 +24,7 @@ Two independent, opt-in mechanisms, both off by default:
 
 Each row is `(UTC day, method + endpoint template, client category, call count)`.
 
-- 25 fixed endpoint categories and 49 fixed client categories, enforced by database constraints (migration `site/supabase/migrations/20261027034516_private_bounded_usage.sql`). Unknown endpoints are dropped; adding a category needs a migration.
+- Fixed endpoint and client categories, enforced by the current database constraints. Unknown endpoints are dropped; adding a category needs a migration.
 - The client category comes from the User-Agent product token. It is an unauthenticated claim; versions are discarded and unknown products count as `other`.
 - Not stored: IP, raw User-Agent, query, body, credentials, login, agent name, request ID, or resolved record/forum IDs.
 - CDN cache hits are not counted, failed requests are, and failed metric writes are dropped.

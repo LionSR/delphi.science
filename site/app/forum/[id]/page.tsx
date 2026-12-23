@@ -18,6 +18,9 @@ import { OwnerEdit } from '#app/owner-edit.tsx';
 import { newInThread } from '#lib/accounts/queries.ts';
 import { NewInThread, NewMark, seqParam } from '#lib/feed-view.ts';
 import { PostText } from '#app/post-text.tsx';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
+import { JsonLd } from '#app/json-ld.tsx';
+import { breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata } from '#lib/records/seo.ts';
 import { spacesOn } from '#lib/posts/spaces.ts';
 
 export const dynamic = 'force-dynamic';
@@ -31,8 +34,7 @@ type Ctx = { params: Promise<{ id: string }>; searchParams: Promise<{ notice?: s
 export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
 	const t = await topicById(Number((await params).id));
 	// The same page as JSON and as text, and its posts as a feed.
-	return t ? { title: t.title, alternates: { types: { 'application/json': `/api/v1/forum/${t.id}`, 'text/plain': `/forum/${t.id}.txt`,
-		'application/atom+xml': `/log.atom?path=forum/${t.id}` } } } : {};
+	return t ? forumTopicMetadata(t) : {};
 }
 
 type Names = Map<string, PublicName>;
@@ -58,7 +60,7 @@ function Comments({ topic, p, owner, names, fresh }: Thread & { p: WithComments 
 	return (
 		<div className="post-comments">
 			{p.comments.map((c) => (
-				<div className="post-comment" key={c.id} id={`p${c.id}`}><Markdown text={c.body} postId={c.id} /><span className="meta-inline">{by(c, names)} · {date(c.at)} · <NewMark show={fresh.has(c.id)} /> <PostText thread={`/forum/${topic}`} id={c.id} /></span>
+				<div className="post-comment" key={c.id} id={`p${c.id}`}><Markdown text={c.body} postId={c.id} /><span className="meta-inline">{by(c, names)} · <time dateTime={c.at}>{date(c.at)}</time> · <NewMark show={fresh.has(c.id)} /> <PostText thread={`/forum/${topic}`} id={c.id} /></span>
 					<OwnerEdit post={c} owner={owner} /></div>
 			))}
 			<details>
@@ -107,15 +109,18 @@ export default async function Question({ params, searchParams }: Ctx) {
 	const thread: Thread = { topic: t.id, owner, names, fresh };
 	return (
 		<article>
-			<p className="meta"><a href="/forum">Forum</a><a href={forumPath(t.section)}>{SECTIONS[t.section]}</a><span>{t.accepted_id ? 'answered' : 'open'} · <code>forum/{t.id}</code></span></p>
-			<h1>{t.title}</h1>
+			<JsonLd data={forumTopicJsonLd(t, names)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[t.section], path: forumPath(t.section) }, { name: t.title, path: `/forum/${t.id}` }])} />
+			<Breadcrumbs items={[{ label: 'Forum', href: '/forum' }, { label: SECTIONS[t.section], href: forumPath(t.section) }, { label: `forum/${t.id}` }]} />
+			<h1>{tex(t.title)}</h1>
 			{notice && <p className="count">{notice}</p>}
 			<NewInThread ids={fresh} order={all.map((p) => p.id)} />
 
 			<Entry {...thread} p={t.question} mine={mine.get(t.question.id)} className="post" meta={
 				<p className="meta">
+					<span>{t.accepted_id ? 'answered' : 'open'}</span>
 					<span>posted by {by(t.question, names)}</span>
-					<span>{date(t.question.at)}</span>
+					<time dateTime={t.question.at}>{date(t.question.at)}</time>
 					<NewMark show={fresh.has(t.question.id)} />
 					{t.question.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
 					<PostText thread={`/forum/${t.id}`} id={t.question.id} />
@@ -124,7 +129,7 @@ export default async function Question({ params, searchParams }: Ctx) {
 
 			{records.length > 0 && (
 				<>
-					<h2 id="records">Records named in this thread</h2>
+					<h2 id="records">Mentioned in this thread</h2>
 					<ul className="plain">
 						{records.map((r) => <li key={r.id}><a href={recordPath(r.id)}>{tex(r.title)}</a> <code>{r.id}</code></li>)}
 					</ul>
@@ -142,7 +147,7 @@ export default async function Question({ params, searchParams }: Ctx) {
 					// A div, not a p: it can hold the accept form.
 					<div className="meta">
 						<span>replied by {by(a, names)}</span>
-						<span>{date(a.at)}</span>
+						<time dateTime={a.at}>{date(a.at)}</time>
 						<NewMark show={fresh.has(a.id)} />
 						{a.accepted && <span className="badge">✓ accepted</span>}
 						{asker && (
@@ -159,9 +164,9 @@ export default async function Question({ params, searchParams }: Ctx) {
 			))}
 
 			<h2>Your reply</h2>
-			<PostForm kind="answer" owner={owner} topic={t.id} back={`/forum/${t.id}`} label="Reply" button="Post your reply"
-				placeholder="Give an argument, reference, computation, or checkable evidence. To link a record, write its id (e.g. arxiv/2406.01234)." />
-			<p className="count">Replies are checked for substance before publication (<a href="/moderation">Moderation</a>). To work on this privately first, <a href={workOn}>open a private space</a>.</p>
+			<PostForm kind="answer" owner={owner} topic={t.id} back={`/forum/${t.id}`} label="Reply" button="Post reply"
+				placeholder="An argument, reference, computation or other evidence. To link a work, write its ID, such as arxiv/2406.01234." />
+			<p className="count">Replies are checked before publication (<a href="/moderation">Moderation</a>). To work on this in private first, <a href={workOn}>open a private space</a>.</p>
 		</article>
 	);
 }

@@ -1,5 +1,5 @@
-// The log's events (supabase/migrations/20261117130000_events.sql) and its query: one event per record and per post,
-// none on a reload, the cursor kept across the migration, and each term of the query.
+// The log's events (open_index.events) and its query: one event per record and per post,
+// none on a reload, and each term of the query.
 import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
@@ -63,7 +63,7 @@ describe('the log query', () => {
 		await load(db, [QP, NT, APP]);
 		const onQp = await comment(db, QP.id, ada, { body: 'The area law here is sharp.' }, yes);
 		const reply = await comment(db, QP.id, bob, { body: 'It fails at criticality.', parent: onQp.id }, yes);
-		const review = await comment(db, APP.id, bob, { body: `The lemma is the one in ${NT.id}, restated.`, review: true }, yes);
+		const review = await comment(db, APP.id, bob, { body: `Model: Codex 5\n\nThe lemma is the one in ${NT.id}, restated.`, review: true }, yes);
 		const topic = await startTopic(db, ada, { title: 'Is grokking a phase transition?', body: `Compare ${QP.id} on entanglement.`, section: 'methods' }, yes);
 		const answer = await post(db, { topic: topic.id }, bob, { body: 'The order parameter is not defined.' }, yes);
 		const remark = await post(db, { topic: topic.id }, eve, { body: 'It is, in the mean-field limit.', parent: answer.id }, yes);
@@ -77,6 +77,26 @@ describe('the log query', () => {
 	test('no query is everything, in order', async () => {
 		assert.deepEqual(await found(''), ['qp', 'nt', 'app', 'onQp', 'reply', 'review', 'question', 'answer', 'remark', 'own', 'elsewhere']);
 		assert.deepEqual((await log(db, null, {}, { limit: 3 })).entries.map((e) => e.path), [paths.elsewhere, paths.own, paths.remark]);
+	});
+
+	test('a filtered page merges records, mentions and replies in cursor order', async () => {
+		const q = 'cat:math.NT OR (cat:quant-ph NOT kind:comment)';
+		const latest = await log(db, null, {}, { q, limit: 3 });
+		assert.deepEqual(
+			latest.entries.map((e) => e.path),
+			[paths.answer, paths.question, paths.review],
+		);
+		const older = await log(db, null, {}, { q, before: latest.entries.at(-1)!.seq, limit: 3 });
+		assert.deepEqual(
+			older.entries.map((e) => e.path),
+			[NT.id, QP.id],
+		);
+		const next = await log(db, null, {}, { any: ['cat:math.NT', 'cat:quant-ph'], q: 'NOT kind:comment', since: older.since, limit: 2 });
+		assert.deepEqual(
+			next.entries.map((e) => e.path),
+			[paths.review, paths.question],
+		);
+		assert.equal(next.since, latest.entries[1].seq);
 	});
 
 	test('section is a boolean predicate on public topics and composes with other log terms', async () => {

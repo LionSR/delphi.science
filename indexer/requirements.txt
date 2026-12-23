@@ -1,3 +1,4 @@
 # The harvester (indexer/index.py, indexer/candidates.py): pip install -r indexer/requirements.txt
 psycopg[binary]==3.3.6  # the entries, in Postgres (store.py)
 pyyaml==6.0.3           # formalization.yaml files (sources.py, the Lean adapter)
+pypdf==7.4.2            # PDF bibliographies (citations.py)

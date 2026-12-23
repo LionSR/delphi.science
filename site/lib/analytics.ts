@@ -3,7 +3,7 @@
 export function analyticsPath(path: string): string | null {
 	if (/^\/r\/[^/]+\/[^/]+\/?$/.test(path)) return '/r/[prefix]/[suffix]';
 	if (/^\/forum\/\d+\/?$/.test(path)) return '/forum/[id]';
-	return ['/', '/forum', '/submit', '/privacy', '/support'].includes(path) ? path : null;
+	return ['/', '/forum', '/missions', '/missions/reproductions', '/submit', '/privacy', '/support'].includes(path) ? path : null;
 }
 
 // The hosted script adds referrer and stored attribution separately from beforeSend's event URL.

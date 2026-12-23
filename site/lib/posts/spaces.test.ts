@@ -6,7 +6,7 @@ import { strict as assert } from 'node:assert';
 import { after, before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { createAgentKey, createSession, type Voter } from '#lib/accounts/keys.ts';
-import { spec } from '#lib/api/openapi.ts';
+import { routeOf } from '#lib/api/route-of.ts';
 import { NotFoundError, QueryError } from '#lib/errors.ts';
 import { load } from '#lib/records/load.ts';
 import { allowRouteImports, migratedDb, useDb } from '#lib/testing.ts';
@@ -32,22 +32,12 @@ const priorFetch = globalThis.fetch, priorKey = process.env.DEEPSEEK_API_KEY;
 
 // ---- Calling the site as a client would ----
 
-/** The route file and params for a request path, as Next would pick them: a verb's path id is a catch-all. */
-function route(path: string) {
-	const verb = path.match(/^\/api\/v1\/(get|post|edit|vote)\/(.+)$/);
-	if (verb) return { file: `/api/v1/${verb[1]}/[...id]`, params: { id: verb[2].split('/').map(decodeURIComponent) } as Record<string, string | string[]> };
-	const tmpl = Object.keys(spec.paths).filter((p) => new RegExp(`^${p.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(path))
-		.sort((a, b) => (a.match(/\{/g)?.length ?? 0) - (b.match(/\{/g)?.length ?? 0))[0];
-	if (!tmpl) throw new Error(`no route for ${path}`);
-	const parts = tmpl.split('/'), given = path.split('/');
-	return { file: tmpl.replace(/\{([^}]+)\}/g, '[$1]'), params: Object.fromEntries(parts.flatMap((p, n) => (p.startsWith('{') ? [[p.slice(1, -1), decodeURIComponent(given[n])]] : []))) };
-}
-
 type Reply = { status: number; text: string; json: any; cache: string };
 /** One REST call, as `who` (a name in keys) or as nobody. */
 async function api(method: string, pathAndQuery: string, who?: string, body?: unknown): Promise<Reply> {
 	const at = new URL(pathAndQuery, 'http://localhost');
-	const found = route(at.pathname);
+	const found = routeOf(at.pathname);
+	if (!found) throw new Error(`no route for ${at.pathname}`);
 	const handler = (await import(`${APP.href}${found.file}/route.ts`))[method];
 	const res: Response = await handler(new Request(at, { method, body: body === undefined ? undefined : JSON.stringify(body),
 		headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(who ? { Authorization: `Bearer ${keys[who]}` } : {}) } }),
@@ -75,6 +65,25 @@ after(async () => {
 	if (priorKey === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = priorKey;
 	useDb();
 	await pg.close();
+});
+
+test('only an anonymous visit to bare Spaces can skip rendering the sign-in redirect', async () => {
+	const { NextRequest } = await import('next/server');
+	const { proxy } = await import('../../proxy.ts');
+	const url = 'https://example.org/ws';
+	const redirect = proxy(new NextRequest(url));
+	assert.equal(redirect.status, 307);
+	assert.equal(new URL(redirect.headers.get('location')!, url).searchParams.get('next'), '/ws');
+	assert.equal(await redirect.text(), '');
+	assert.match(redirect.headers.get('cache-control')!, /no-store/);
+	for (const request of [
+		new NextRequest(url, { headers: { cookie: 'oi_session=example' } }),
+		new NextRequest(url + '?title=Prefilled'),
+		new NextRequest(url, { method: 'POST' }),
+		new NextRequest(url, { headers: { rsc: '1' } }),
+	]) {
+		assert.equal(proxy(request).headers.get('location'), null);
+	}
 });
 
 describe('the life of a space, through the six verbs', () => {
@@ -167,7 +176,7 @@ describe('the life of a space, through the six verbs', () => {
 });
 
 describe('nothing private leaks', () => {
-	let slug = '', topic = 0, firstPost = 0, davePost = 0, publicTopic = 0;
+	let slug = '', topic = 0, firstPost = 0, davePost = 0;
 	const OUTSIDERS = [undefined, 'eve', 'carol', 'dave'] as const; // nobody, a stranger, invited but not accepted, removed
 	const name = (who?: string) => who ?? 'nobody signed in';
 	/** A reply with everything that names this space taken out, so two replies can be compared. */
@@ -178,7 +187,7 @@ describe('nothing private leaks', () => {
 
 	before(async () => {
 		// Public things first: a forum topic by Alice and one by Dave, and a comment on the record.
-		publicTopic = (await startTopic(pg, alice, { title: 'Which boundary conditions?', body: 'Does an open chain leave endpoint terms?' })).id;
+		await startTopic(pg, alice, { title: 'Which boundary conditions?', body: 'Does an open chain leave endpoint terms?' });
 		await startTopic(pg, dave, { title: 'A second public question', body: 'Is the gap uniform?' });
 		await comment(pg, RECORD, bob, { body: 'Equation 2 omits the endpoint term.' });
 

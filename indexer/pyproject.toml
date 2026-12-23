@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "delphi-index"
+version = "0.1.0"
+description = "Scientific research indexing, bibliographic parsing, citation resolution, and graph hygiene library for Delphi.science."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+db = ["psycopg[binary]>=3.3,<4"]
+parsers = ["pyyaml>=6.0,<7", "pypdf>=7.0,<8"]
+all = ["psycopg[binary]>=3.3,<4", "pyyaml>=6.0,<7", "pypdf>=7.0,<8"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["delphi*"]
+
+[tool.setuptools.package-data]
+delphi = ["data/*.json", "data/prompts/*.md"]
+
+[tool.delphi]
+# Files the site owns and the library reads, by path under site/; setup.py copies them into a built package.
+site-files = [
+    "openapi.json",
+    "lib/records/ai-models.json",
+    "lib/records/blocklist.json",
+    "lib/records/code-languages.json",
+    "lib/records/learned-aliases.json",
+    "lib/records/prefixes.json",
+    "lib/records/stances.json",
+    "lib/records/taxonomy.json",
+]

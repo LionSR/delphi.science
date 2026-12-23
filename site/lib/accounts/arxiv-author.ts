@@ -4,7 +4,7 @@ import type { Db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { decodeEntities, recordPath, xmlTags } from '#lib/view.ts';
 
-export const MAX_ARXIV_ID = 64;
+const MAX_ARXIV_ID = 64;
 export const MAX_ARXIV_INPUT = 160;
 
 const ORCID_RE = /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/;
@@ -41,7 +41,7 @@ export function normalizeArxivAuthor(value: string): string {
 	throw badArxivAuthor();
 }
 
-type IndexedPaperInfo = { permalink: string; score: number; discussed: number; disputed: boolean; reviews: number; comments: number; mentions: number };
+type IndexedPaperInfo = { permalink: string; score: number; citations?: number; discussed: number; disputed: boolean; reviews: number; comments: number; mentions: number };
 export type ArxivAuthorPaper = { arxivId: string; recordId: string; title: string; authors: string[]; published: string; category: string; url: string; pdf: string; indexed?: IndexedPaperInfo };
 export type ArxivAuthorFeedResult = { status: 'ok'; papers: ArxivAuthorPaper[] } | { status: 'not_found' | 'unavailable'; papers: [] };
 
@@ -104,7 +104,7 @@ export async function fetchArxivAuthorPapers(db: Db, arxivId: string, fetcher?: 
 
 	if (!papers.length) return { status: 'ok', papers };
 	const rows = await db.query<IndexedRow>(
-		`SELECT id, score, comments_count AS comments, reviews_count AS reviews, mentions_count AS mentions, discussed, disputed
+		`SELECT id, score, citations_count AS citations, comments_count AS comments, reviews_count AS reviews, mentions_count AS mentions, discussed, disputed
 		 FROM open_index.records WHERE id = ANY($1) AND NOT gone`,
 		[papers.map((p) => p.recordId)],
 	).then((r) => r.rows, () => []);

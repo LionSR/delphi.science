@@ -1,11 +1,39 @@
-# Daily: harvest, refresh stale entries, recheck discussion links, label new records (DeepSeek, optional),
-# build, and load into Supabase Postgres. Entries live in Supabase, so nothing is committed.
+# Daily: harvest, label new records (DeepSeek, optional), build and load into Supabase Postgres; beside that,
+# refresh stale entries and recheck discussion links; then run independent enrichment jobs and rebuild rollups.
+# Entries live in Supabase, so nothing is committed.
+#
+# The enrichment jobs read what is already loaded, so they run even when ingest fails. In them and in refresh a
+# failed step does not stop the steps after it, but it does fail its job.
+# They wait for consolidate, because it deletes the records it merges and they write rows that point at records.
+#
+# Use workflow_dispatch with a specific `task` to re-run just one slice manually.
 name: Open index
 
 on:
   schedule:
-    - cron: '30 5 * * *' # 05:30 UTC daily
+    - cron: '30 5 * * *' # 05:30 UTC daily (runs all tasks)
   workflow_dispatch:
+    inputs:
+      task:
+        description: Which pipeline slice to run
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - ingest
+          - refresh
+          - consolidate
+          - citations
+          - formalizations
+          - discovery
+          - ai-models
+          - rollups
+      refresh_source:
+        description: Optional source name to force-refresh before build/load (e.g. anthropic-crypto-notes)
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: registry
@@ -14,40 +42,43 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+  PYTHONUNBUFFERED: '1' # so the log times each line, and keeps it when a job is stopped
+
 jobs:
-  pull:
+  ingest:
+    if: github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'ingest'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
-      GH_TOKEN: ${{ github.token }}
-      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       ORI_DEEPSEEK_ENABLED: ${{ vars.ORI_DEEPSEEK_ENABLED }}
       ORI_DEEPSEEK_MAX_RUN_USD: ${{ vars.ORI_DEEPSEEK_MAX_RUN_USD }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
+      - uses: ./.github/actions/setup-indexer
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: site/package-lock.json
 
-      - run: pip install -r indexer/requirements.txt
       - name: Harvest
-        run: python3 indexer/index.py harvest
-      - name: Refresh the stalest entries
-        run: python3 indexer/index.py refresh  # up to 200 entries older than a week
-      - name: Recheck discussion links
-        run: python3 indexer/index.py discuss --recheck  # drops deleted posts
+        run: python3 indexer/index.py harvest --max-minutes 30  # leaves time to build and load what was read
+      - name: Force-refresh selected source
+        if: ${{ inputs.refresh_source != '' }}
+        env:
+          REFRESH_SOURCE: ${{ inputs.refresh_source }}
+        run: python3 indexer/index.py refresh --source "$REFRESH_SOURCE" --older-than 0 --limit 500
       - name: Check optional DeepSeek labeling configuration
         id: label_config
         run: |
           PYTHONPATH=indexer python3 - <<'PY'
           import os
-          import index
+          from delphi.index.deepseek import generation_settings
           try:
-              enabled, cap = index.generation_settings()
+              enabled, cap = generation_settings()
               enabled = enabled and cap > 0
           except ValueError:
               enabled = False
@@ -65,15 +96,166 @@ jobs:
         run: python3 indexer/index.py label
       - name: Build
         run: python3 indexer/index.py build
-
       - name: Load into Supabase
         working-directory: site
         run: |
           npm ci
           node --experimental-strip-types scripts/load-open-index.ts ../dist/index.json
-
       - name: Report attempted classification failure
         if: steps.label.outcome == 'failure'
         run: |
           echo '::error::Metadata ingestion completed, but optional DeepSeek classification failed. Unlabelled records remain unlabelled; no alternate provider was used.'
           exit 1
+
+  refresh:
+    if: github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'refresh'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Refresh the stalest entries
+        run: python3 indexer/index.py refresh --arxiv-limit 3000  # and 200 of the other sources, none read within a week
+      - name: Recheck discussion links
+        if: ${{ !cancelled() }}
+        run: python3 indexer/index.py discuss --recheck  # drops deleted posts
+
+  consolidate:
+    needs: [ingest]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'consolidate') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Consolidate duplicate repos and records
+        if: ${{ !cancelled() }}
+        run: python3 indexer/repo_citations.py consolidate
+      - name: Sync GitHub stars
+        if: ${{ !cancelled() }}
+        run: python3 indexer/repo_citations.py sync-stars
+      - name: Sync GitHub repository languages and topics
+        if: ${{ !cancelled() }}
+        run: python3 indexer/code_languages.py sync-github
+
+  citations:
+    needs: [ingest, consolidate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'citations') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Extract citations
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py extract --workers 6
+      - name: Resolve citations
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py resolve
+
+  formalizations:
+    needs: [ingest, consolidate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'formalizations') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PROVE2ME_API_KEY: ${{ secrets.PROVE2ME_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Sync reproductions
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py sync-reproductions --limit 100 --index-targets
+      - name: Sync Prove2Me verifications
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py sync-prove2me --limit 200 --with-history --index-targets --backfill-limit 100
+      - name: Backfill formalized arXiv targets
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py backfill-formalized-arxiv --limit 100
+      - name: Sync curated Lean links
+        if: ${{ !cancelled() }}
+        run: python3 indexer/lean_links.py sync-curated
+      - name: Sync Lean corpora
+        if: ${{ !cancelled() }}
+        run: python3 indexer/lean_links.py sync-corpora
+      - name: Sync Lean links
+        if: ${{ !cancelled() }}
+        run: python3 indexer/lean_links.py sync --index-targets --index-limit 100
+      - name: Sync curated experimental realizations
+        if: ${{ !cancelled() }}
+        run: python3 indexer/experiment_links.py sync-curated
+      - name: Sync experimental realizations
+        if: ${{ !cancelled() }}
+        run: python3 indexer/experiment_links.py sync --days 14 --index-targets --index-limit 50
+      - name: Verify citation proposals
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py verify-proposals --limit 50
+
+  discovery:
+    needs: [ingest, consolidate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'discovery') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Discover repository citations
+        if: ${{ !cancelled() }}
+        run: python3 indexer/repo_citations.py discover --sources github,lean,app --skip-github --skip-zenodo --workers 6
+      - name: Sync data and code repository links
+        if: ${{ !cancelled() }}
+        run: python3 indexer/data_links.py sync --all-indexed --days 2 --limit 5000 --workers 6
+      - name: Discover recent arXiv citations
+        if: ${{ !cancelled() }}
+        run: python3 indexer/arxiv_citations.py discover --days 14 --workers 6
+      - name: Index citing arXiv papers
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py index-citing-arxiv --limit 50
+      - name: Index cited AI works
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py index-cited-ai --min-citations 2 --limit 50
+
+  ai_models:
+    needs: [ingest, consolidate]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'ai-models') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Crawl non-arXiv AI declarations
+        if: ${{ !cancelled() }}
+        run: python3 indexer/ai_acknowledgements.py crawl-non-arxiv --days 14 --skip-checked --fetch-readmes --workers 6
+      - name: Sync linked-repository AI collaboration evidence
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: python3 indexer/ai_collaborations.py --all-linked --max-repos 5 --max-prs 100 --max-commits 100 --refresh
+      - name: Crawl recent arXiv AI declarations
+        if: ${{ !cancelled() }}
+        run: python3 indexer/ai_acknowledgements.py crawl-arxiv --days 14 --workers 6 --skip-existing
+
+  rollups:
+    needs: [ingest, consolidate, citations, formalizations, discovery, ai_models]
+    if: >-
+      !cancelled() && (
+        inputs.task == 'rollups' ||
+        needs.consolidate.result != 'skipped' ||
+        needs.citations.result != 'skipped' ||
+        needs.formalizations.result != 'skipped' ||
+        needs.discovery.result != 'skipped' ||
+        needs.ai_models.result != 'skipped'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Rebuild citation rollups
+        if: ${{ !cancelled() }}
+        run: python3 indexer/hygiene.py --apply --phase citations
+      - name: Rebuild works graph
+        if: ${{ !cancelled() }}
+        run: python3 indexer/works.py --apply
+      - name: Rebuild count, author, and record text/subject rollups
+        if: ${{ !cancelled() }}
+        run: python3 indexer/hygiene.py --apply --phase counts,authors,records

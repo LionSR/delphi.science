@@ -2,10 +2,16 @@ from __future__ import annotations
 
 import unittest
 
-from delphi.ai_ack.uses import AI_USES, classify_ai_uses, needs_llm_review
+from delphi.ai_ack.uses import AI_USES, classify_ai_uses, needs_llm_review, normalize_ai_uses
 
 
 class AiUsesClassifierTests(unittest.TestCase):
+    def test_normalize_ai_uses_orders_and_filters_unknown(self) -> None:
+        self.assertEqual(
+            normalize_ai_uses(["writing", "reasoning", "bogus", "reasoning", "code"]),
+            ["reasoning", "code", "writing"],
+        )
+
     def test_classifies_multi_label_scientific_declarations(self) -> None:
         self.assertEqual(
             classify_ai_uses("AI assistants assisted with mathematical proof checking, numerical verification, Lean 4 finite certification, LaTeX transcription."),

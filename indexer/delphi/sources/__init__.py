@@ -381,20 +381,22 @@ def _strip_markdown_prose(prose: str) -> str:
 
 def markdown_text(markdown: str) -> str:
     """Markdown as text for clean(): links become their text, headings/emphasis/code/LaTeX text commands go, math stays intact."""
+    markdown = markdown.replace("\x00", " ")
     markdown = re.sub(r"```math[ \t]*\n([\s\S]*?)\n```", lambda m: f"$${m[1].strip()}$$", markdown)
-    parts: list[str] = []
-    pos = 0
-    for m in _MATH_SPAN.finditer(markdown):
-        if m.start() > pos:
-            parts.append(_strip_markdown_prose(markdown[pos : m.start()]))
+    spans: list[str] = []
+
+    def _stash_math(m: re.Match[str]) -> str:
         span = m.group(0)
         if span.startswith("$`") and span.endswith("`$"):
             span = f"${span[2:-2]}$"
-        parts.append(span)
-        pos = m.end()
-    if pos < len(markdown):
-        parts.append(_strip_markdown_prose(markdown[pos:]))
-    return html.escape("".join(parts), quote=False)
+        idx = len(spans)
+        spans.append(span)
+        return f"\x00M{idx}\x00"
+
+    masked = _MATH_SPAN.sub(_stash_math, markdown)
+    stripped = _strip_markdown_prose(masked)
+    restored = re.sub(r"\x00M(\d+)\x00", lambda m: spans[int(m.group(1))], stripped)
+    return html.escape(restored, quote=False)
 
 
 def normalize_text(text: str | None) -> str:

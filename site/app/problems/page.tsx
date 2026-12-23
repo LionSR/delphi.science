@@ -2,6 +2,7 @@
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
 import { Icon } from '#app/glyph.tsx';
+import { Place } from '#app/logo.tsx';
 import { collectionIcon, sourceIcon } from '#app/sidebar-icons.ts';
 import { PageSide, SideList, type SideLink } from '#app/page-side.tsx';
 import { SourceLink } from '#app/source-link.tsx';
@@ -76,7 +77,13 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
 			<JsonLd data={problemsJsonLd(data)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Open problems', path: '/problems' }])} />
 			<header className="page-head">
-				<h1>Open problems</h1>
+				<div className="with-place">
+					<div>
+						<h1>Open problems</h1>
+						<p className="submit-intro">Open and solved problems in mathematics, physics and computer science, many of them stated in Lean.</p>
+					</div>
+					<Place page="/problems" />
+				</div>
 				<nav className="tabs subtabs" aria-label="Problem views">
 					{visibleTabs.map((section) => (
 						<a

@@ -58,19 +58,3 @@ export const SCENE = {
 	temple: roof(1, 70, 1, 11) + person({ x: 7, top: 13, size: 7 }, 33.5) + agent({ x: 65, top: 13, size: 7 }, 33.5) + step(1, 70, 33),
 	inside: sheet(29.5, 15.5, 13, 16.5) + bubble(20, 15, -1) + dots(20, 19) + bubble(52, 15, 1) + tick(52, 19),
 };
-
-/** Someone seated: the same two heads, with wide shoulders. `top` is the top of the head and `foot` the end of the body. */
-export const seated = (kind: 'person' | 'agent', { x, top, size }: Head, foot: number) => {
-	const y = top + size * 1.14;
-	const w = size * 1.72;
-	const r = size * (kind === 'person' ? 0.6 : 0.16);
-	const head = kind === 'person'
-		? disc(x, top + size / 2, size * 0.52)
-		: box(x - size / 2, top, size, size, size * 0.2) + slit(x - size * 0.3, top + size * 0.38, size * 0.6, size * 0.22);
-	const b = size * 0.16;
-	return head + p`M${x - w / 2} ${foot - b}V${y + r}a${r} ${r} 0 0 1 ${r} ${-r}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}V${foot - b}a${b} ${b} 0 0 1 ${-b} ${b}h${2 * b - w}a${b} ${b} 0 0 1 ${-b} ${-b}z`;
-};
-/** The paper of the scene, `unit` times as large, with its middle at `x`. */
-export const paper = (x: number, y: number, unit: number) =>
-	p`M${x - 6.5 * unit} ${y + unit}a${unit} ${unit} 0 0 1 ${unit} ${-unit}h${8 * unit}l${4 * unit} ${4 * unit}v${12.5 * unit}h${-13 * unit}z` +
-	[6, 9, 12].map((d, i) => slit(x - 3.9 * unit, y + d * unit, (i === 2 ? 5 : 7.8) * unit, 1.2 * unit)).join('');

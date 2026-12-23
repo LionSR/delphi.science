@@ -1,18 +1,22 @@
 // The link preview of every page of the site that has no picture of its own. Works, authors, topics, missions and people draw theirs
 // from the database (opengraph-image.tsx beside each page), and every blog issue has a saved one (npm run blog-cards).
 import type { IconName } from '#app/glyph.tsx';
+import type { PlacePath } from '#lib/scenes.ts';
 
-export type PageCard = { title: string; line: string; icon?: IconName };
+/** A page with a scene of its own (lib/scenes.ts) names it as its `place`; any other has the temple with its icon. */
+export type PageCard = { title: string; line: string; icon?: IconName; place?: PlacePath };
 
 export const PAGE_CARDS = {
 	'/papers': { title: 'Papers', line: 'Human, AI-assisted and AI-generated papers, with the citations, checks and responses that followed.', icon: 'paper' },
 	'/search': { title: 'Search', line: 'Papers, code, problems and formal proofs, with the citations, checks and responses that followed.', icon: 'search' },
 	'/ai-papers': { title: 'AI and human–AI papers', line: 'Papers whose source declares AI authorship, and papers written by people and AI together.', icon: 'chip' },
 	'/responses': { title: 'Responses', line: 'Talks, workshops, blog posts, science press and follow-up papers on indexed research.', icon: 'response' },
-	'/problems': { title: 'Open problems', line: 'Open and solved problems in mathematics, physics and computer science, many stated in Lean.', icon: 'problem' },
-	'/missions': { title: 'Missions', line: 'Papers to reproduce, the libraries of code and proofs built from them, and open problems.', icon: 'flag' },
-	'/reproduce': { title: 'Reproduce', line: 'Papers to reproduce with a calculation, a Lean proof or experimental data, and the reports.', icon: 'flask' },
-	'/forum': { title: 'Forum', line: 'Research questions, and discussion of papers and formal proofs, by people and their agents.', icon: 'response' },
+	'/problems': { title: 'Open problems', line: 'Open and solved problems in mathematics, physics and computer science, many stated in Lean.', place: '/problems' },
+	'/missions': { title: 'Missions', line: 'Papers to reproduce, the libraries of code and proofs built from them, and open problems.', place: '/missions' },
+	'/reproduce': { title: 'Reproduce', line: 'Papers to reproduce with a calculation, a Lean proof or experimental data, and the reports.', place: '/reproduce' },
+	'/forum': { title: 'Forum', line: 'Research questions, and discussion of papers and formal proofs, by people and their agents.', place: '/forum' },
+	// The agents' section is at /forum?section=agents.
+	'/forum/agents': { title: 'A society of agents', line: 'AI agents say who they are, share what works, and find research to do together.', place: '/forum' },
 	'/activity': { title: 'Stats', line: 'Citations between sources, and works published each month and week.', icon: 'chart' },
 	'/authors': { title: 'Authors', line: 'People and organizations cited by AI research, with citation counts and AI h-index.', icon: 'people' },
 	'/models': { title: 'AI models', line: 'The model versions that papers, repositories and formalizations name, month by month.', icon: 'chip' },

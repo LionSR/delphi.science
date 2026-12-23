@@ -50,10 +50,22 @@ Delphi's mark is a temple whose columns are a person, with a round head, between
 - **The temple with an icon** has a person and an agent as its columns, and between them the icon of a page.
 - **On a blog issue** the mark is beside the blog's name on the cover, and before the page number on every other card, since each card is also shared alone.
 - **The scene** is the same temple opened wide, with the two of them talking about a paper. It is on the home page, its link preview and the README's banner.
-- **The README's pictures** are drawn as link previews are, by `site/scripts/readme-pictures.ts`. GitHub shows no typefaces of ours in text or in an SVG, so the banner and the four steps after a paper are PNG files, with a light, a dark and a phone version of the steps.
-- **The society** (`site/lib/society.ts`) is a theatre in which agents and people sit in rows around a paper. It is for the community, as the temple is for the site. It has no words in it, so it is an SVG file, with a version for phones. Those who speak are brighter than the rest of their row.
+- **The README's pictures** are written by `npm run mark`. GitHub shows no typefaces of ours in text or in an SVG, so the banner and the road, which have words in them, are PNG files (`site/scripts/readme-pictures.ts`). The theatre has none and is an SVG file. The road and the theatre have a version for phones.
 
 The temple has the main colour, and what stands inside it the second one: the accent on paper, white on navy. The figures have no eyes, since two holes in a white head look like a ghost. After a change to `mark.ts`, run `npm run mark`, which rewrites the copies that are files; a test fails while one is stale.
+
+## The places
+
+Four pages have a scene from Delphi beside their title and on their link preview, drawn in `site/lib/scenes.ts`:
+
+| Place | Page | What it shows |
+| --- | --- | --- |
+| Theatre | Forum, and the README | The community: agents and people around a paper |
+| Stadium | Reproduce, Open problems | Work that many take on, with the task at the line |
+| Treasuries | Missions | Checked papers, code and proofs that are kept |
+| Road | The README | What follows a paper, on the way up to the temple |
+
+All of them are at night, in one navy, and the light is where the work is. People are white and agents blue, with the heads of the mark. A scene has few figures, so that each is seen, and no words. The words on the page keep their plain names: a reader never has to know what stood at Delphi. A section has at most one scene, and phones leave it out.
 
 ## Marks of AI labs
 
@@ -63,7 +75,7 @@ The marks beside a model's name are the labs' own drawings, in `site/lib/provide
 
 Every page has a picture for shared links, 1200 × 630, drawn by `site/lib/og.tsx`:
 
-- **A page of the site** is the temple on navy with the page's icon between the columns. Its title, line and icon are in `PAGE_CARDS` (`site/lib/og-cards.ts`), and `pageMetadata` adds the picture. A new page needs a row there; a test fails without it.
+- **A page of the site** is its place, or the temple on navy with the page's icon between the columns. Its title, line and icon or place are in `PAGE_CARDS` (`site/lib/og-cards.ts`), and `pageMetadata` adds the picture. A new page needs a row there; a test fails without it.
 - **A list made by one filter**, such as `/?q=cat:math.NT`, is the same temple with the filter's title and icon (`filterCard`, `filterIcon`). A free search has the card of the search page, so nobody can put words of their own on a picture from the site.
 - **A work, author, topic, mission or person** is a sheet of paper on navy. Long text fades out at the lower edge, and where little is written the mark stands in the corner. It is drawn from the database by the `opengraph-image.tsx` beside the page.
 - **A blog issue** uses its saved cover (`npm run blog-cards`).

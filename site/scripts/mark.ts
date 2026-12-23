@@ -1,9 +1,9 @@
 // Writes the copies of the mark that are files (`npm run mark`): the browser-tab icon, the README's pictures and the
-// plugin's icon. The drawing is in lib/mark.ts, and lib/mark.test.ts fails while an SVG file is stale.
+// plugin's icon. It also writes the scenes. The drawings are in lib/mark.ts and lib/scenes.ts, and lib/mark.test.ts fails while an SVG file is stale.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MARK } from '#lib/mark.ts';
-import { PHONE, societySvg, WIDE } from '#lib/society.ts';
+import { SCENE_FILES } from '#lib/scenes.ts';
 
 const at = (rel: string) => fileURLToPath(new URL(`../../${rel}`, import.meta.url));
 /** The site's colours (app/globals.css), light and dark. */
@@ -14,7 +14,7 @@ const NAVY = '#0f2348';
 /** The README's diagram has the mark beside the site's name. The rest of that file is drawn by hand. */
 const overview = (rel: string) => readFileSync(at(rel), 'utf8').replace(/(<path id="mark"[^>]* d=")[^"]*"/, `$1${MARK}"`);
 
-/** Every SVG file with the mark in it, and the society of agents, by its path in the repository. */
+/** Every SVG file with the mark in it, and every scene, by its path in the repository. */
 export const svgFiles = (): Record<string, string> => ({
 	'site/app/icon.svg': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256">
   <title>Delphi.science</title>
@@ -24,8 +24,7 @@ export const svgFiles = (): Record<string, string> => ({
 `,
 	'docs/assets/overview-light.svg': overview('docs/assets/overview-light.svg'),
 	'docs/assets/overview-dark.svg': overview('docs/assets/overview-dark.svg'),
-	'docs/assets/society.svg': societySvg(WIDE),
-	'docs/assets/society-phone.svg': societySvg(PHONE),
+	...SCENE_FILES,
 });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

@@ -1,8 +1,9 @@
 // The pictures shown with a shared link (next/og, which draws a flexbox subset of CSS). docs/design-system.md describes them.
-// Two shapes: a page of the site is the temple on navy with the page's icon inside; a work, person or topic is a sheet of paper on navy.
+// Two shapes: a page of the site is its place, or the temple with the page's icon inside, on navy; a work, person or topic is a sheet of paper on navy.
 import type { ReactNode } from 'react';
 import { type IconName, iconPath } from '#app/glyph.tsx';
 import { MARK, SCENE, TEMPLE } from '#lib/mark.ts';
+import { PLACE_SIZE, PLACES, type PlacePath } from '#lib/scenes.ts';
 import { NAME } from '#lib/view.ts';
 
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -50,6 +51,11 @@ const Scene = ({ width }: { width: number }) => (
 	</svg>
 );
 
+/** The scene of a page. */
+const PlacePicture = ({ page, width }: { page: PlacePath; width: number }) => (
+	<img src={`data:image/svg+xml;base64,${Buffer.from(PLACES[page].svg()).toString('base64')}`} width={width} height={(width * PLACE_SIZE.height) / PLACE_SIZE.width} alt="" />
+);
+
 /** Navy ground with the site's name at the top left and `kicker` at the top right. */
 function Ground({ kicker, children }: { kicker?: string; children: ReactNode }) {
 	return (
@@ -66,9 +72,9 @@ function Ground({ kicker, children }: { kicker?: string; children: ReactNode }) 
 	);
 }
 
-/** A page of the site. The home page has its own picture. */
-export function OgPage({ title, line, icon, kicker }: { title: string; line: string; icon?: IconName; kicker?: string }) {
-	const size = title.length > 44 ? 58 : title.length > 24 ? 68 : title.length > 14 ? 80 : 100;
+/** A page of the site. The home page has its own picture, and a page with a place has that. */
+export function OgPage({ title, line, icon, place, kicker }: { title: string; line: string; icon?: IconName; place?: PlacePath; kicker?: string }) {
+	const size = title.length > 44 ? 58 : title.length > 24 ? 68 : title.length > 14 || place ? 80 : 100;
 	return (
 		<Ground kicker={kicker}>
 			<div style={{ display: 'flex', flex: 1, alignItems: 'center', justifyContent: 'space-between', gap: 48, padding: `0 ${MARGIN}px 56px` }}>
@@ -76,7 +82,7 @@ export function OgPage({ title, line, icon, kicker }: { title: string; line: str
 					<div style={{ fontFamily: SERIF, fontSize: size, fontWeight: 600, lineHeight: 1.1, textWrap: 'balance' }}>{title}</div>
 					<div style={{ fontSize: 31, lineHeight: 1.4, color: OG_COLORS.onGroundMuted }}>{line}</div>
 				</div>
-				{icon ? <Temple icon={icon} size={400} /> : <Scene width={460} />}
+				{place ? <PlacePicture page={place} width={590} /> : icon ? <Temple icon={icon} size={400} /> : <Scene width={460} />}
 			</div>
 		</Ground>
 	);

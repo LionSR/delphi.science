@@ -3,12 +3,12 @@ import { existsSync, globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { svgFiles } from '../scripts/mark.ts';
 import { MARK, SCENE, TEMPLE } from './mark.ts';
-import { PHONE, seats, societySvg, WIDE } from './society.ts';
+import { PLACES, SCENE_FILES } from './scenes.ts';
 
 test('the files that npm run mark writes are up to date', () => {
 	for (const [file, svg] of Object.entries(svgFiles())) {
 		assert.equal(readFileSync(`../${file}`, 'utf8'), svg, file);
-		assert.ok(svg.includes(MARK) || svg.includes(SCENE.temple) || file.includes('/society'), file);
+		assert.ok(svg.includes(MARK) || file in SCENE_FILES, file);
 	}
 });
 
@@ -25,16 +25,15 @@ test('the drawings are plain paths inside their frames', () => {
 	}
 });
 
-test('the society sits in even rows, and each speaker has a seat in the last one', () => {
-	const row = seats(276, 196, 78, true);
-	assert.equal(row.length % 2, 1);
-	assert.ok(Math.abs(row[(row.length - 1) / 2][0]) < 1);
-	const gaps = row.slice(1).map((s, i) => Math.hypot(s[0] - row[i][0], s[1] - row[i][1]));
-	assert.ok(Math.max(...gaps) - Math.min(...gaps) < 6);
-	for (const picture of [WIDE, PHONE]) {
-		const svg = societySvg(picture);
-		assert.doesNotMatch(svg, /NaN|undefined/);
-		assert.equal(svg.match(/stroke="#1d54a6"/g)?.length, picture.speakers.length);
+test('every scene is a whole drawing without words', () => {
+	for (const [file, svg] of Object.entries(SCENE_FILES)) {
+		assert.doesNotMatch(svg, /NaN|undefined|<text/, file);
+		const ids = new Set([...svg.matchAll(/ id="(\w+)"/g)].map((m) => m[1]));
+		for (const [, id] of svg.matchAll(/url\(#(\w+)\)/g)) assert.ok(ids.has(id), `${file}: ${id}`);
+	}
+	for (const [page, { file }] of Object.entries(PLACES)) {
+		assert.ok(existsSync(`public/places/${file}.svg`), page);
+		assert.ok(readFileSync(`app${page}/page.tsx`, 'utf8').includes(`<Place page="${page}" />`), page);
 	}
 });
 

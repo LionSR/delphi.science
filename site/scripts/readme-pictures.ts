@@ -1,10 +1,11 @@
-// The README's pictures, drawn as link previews are (next/og, the same typefaces and colours): the banner, and what follows a paper.
+// The README's pictures, drawn as link previews are (next/og, the same typefaces and colours): the banner, and the road that a paper takes.
 // `npm run mark` writes them. They are pictures and not SVG text, because GitHub shows an SVG without the site's typefaces.
 import { writeFileSync } from 'node:fs';
 import { createElement as h, type ReactNode } from 'react';
 import { ICON_PATHS } from '#lib/icon-paths.ts';
-import { MARK, SCENE, TEMPLE } from '#lib/mark.ts';
+import { MARK, SCENE } from '#lib/mark.ts';
 import { ogFonts } from '#lib/og-options.ts';
+import { road, STOPS } from '#lib/scenes.ts';
 
 /** GitHub shows a README at most about 1000 px wide, so twice this is sharp on every screen. */
 const WIDTH = 1280;
@@ -12,12 +13,6 @@ const SCALE = 2;
 const SERIF = 'STIX, STIX Extended, STIX Greek, DejaVu Sans';
 const SANS = 'Inter, Inter Extended, Inter Greek, DejaVu Sans';
 const NAVY = { ground: '#0f2348', line: '#8fb5ef', text: '#ffffff', muted: '#b8cbea' };
-/** GitHub's own ground shows through, so only what stands on it has a colour. */
-const THEMES = {
-	light: { ink: '#141821', muted: '#52596b', rule: '#c9d1df', accent: '#1d54a6' },
-	dark: { ink: '#eef1f7', muted: '#aeb6c8', rule: '#39425a', accent: '#7da6e8' },
-};
-
 const px = (n: number) => n * SCALE;
 const box = (style: Record<string, unknown>, ...children: ReactNode[]) => h('div', { style: { display: 'flex', ...style } }, ...children);
 const text = (size: number, color: string, words: string, style: Record<string, unknown> = {}) =>
@@ -35,7 +30,7 @@ const banner = () =>
 		svg('0 0 72 36', 480, 240, h('path', { d: SCENE.temple, fill: NAVY.line }), h('path', { d: SCENE.inside, fill: NAVY.text })),
 	);
 
-/** What the README says follows a paper, in its order. */
+/** What the README says follows a paper, in its order: the stops of the road. */
 const STEPS: { icon: keyof typeof ICON_PATHS; title: string; line: string }[] = [
 	{ icon: 'paper', title: 'Published', line: 'Papers, code, datasets and formal proofs, and how AI was used in them' },
 	{ icon: 'response', title: 'Answered', line: 'Replies, talks and posts that confirm, question or refute it' },
@@ -43,25 +38,22 @@ const STEPS: { icon: keyof typeof ICON_PATHS; title: string; line: string }[] = 
 	{ icon: 'flag', title: 'Continued', line: 'Open problems, and missions that build on checked results' },
 ];
 
-/** In a row, joined by a line; or two by two for a phone, where a row would be too small to read. */
-const steps = ({ ink, muted, rule, accent }: (typeof THEMES)['light'], phone = false) =>
-	box(
-		{ width: '100%', height: '100%', fontFamily: SANS, justifyContent: 'space-between', alignContent: 'space-between', flexWrap: phone ? 'wrap' : 'nowrap' },
-		...STEPS.map(({ icon, title, line }, i) =>
+/** The words stand below the road, or to the right of it on a phone. */
+const steps = (size: keyof typeof STOPS) => {
+	const { width, height, at } = STOPS[size];
+	const wide = size === 'wide';
+	return box(
+		{ position: 'relative', width: '100%', height: '100%', fontFamily: SANS },
+		h('img', { src: `data:image/svg+xml;base64,${Buffer.from(road(size, STEPS.map((s) => s.icon))).toString('base64')}`, width: px(width), height: px(height) }),
+		...STEPS.map(({ title, line }, i) =>
 			box(
-				{ flexDirection: 'column', width: px(phone ? 300 : 290) },
-				box(
-					{ alignItems: 'center', width: '100%' },
-					svg('0 0 32 32', 112, 112,
-						h('path', { d: TEMPLE, fill: ink }),
-						h('g', { transform: 'translate(10.4 14) scale(0.7)', fill: 'none', stroke: accent, strokeWidth: 1.3, strokeLinecap: 'round', strokeLinejoin: 'round' }, h('path', { d: ICON_PATHS[icon] }))),
-					!phone && i < STEPS.length - 1 ? box({ flex: 1, height: px(2), marginLeft: px(24), marginRight: px(-16), background: rule }) : null,
-				),
-				text(34, ink, title, { fontFamily: SERIF, fontWeight: 600, marginTop: px(18) }),
-				text(phone ? 24 : 21, muted, line, { lineHeight: 1.42, marginTop: px(8), width: px(phone ? 296 : 268) }),
+				{ position: 'absolute', flexDirection: 'column', left: px(wide ? at[i][0] - 40 : 270), top: px(at[i][1] + (wide ? 52 : -52)), width: px(wide ? 250 : 340) },
+				text(34, NAVY.text, title, { fontFamily: SERIF, fontWeight: 600 }),
+				text(wide ? 20 : 24, NAVY.muted, line, { lineHeight: 1.42, marginTop: px(6) }),
 			),
 		),
 	);
+};
 
 export async function writeReadmePictures(at: (rel: string) => string) {
 	const { ImageResponse } = ((await import('next/og.js')) as unknown as { default: typeof import('next/og') }).default;
@@ -73,9 +65,7 @@ export async function writeReadmePictures(at: (rel: string) => string) {
 	};
 	await Promise.all([
 		write('banner.png', WIDTH, 380, banner()),
-		write('steps-light.png', WIDTH, 270, steps(THEMES.light)),
-		write('steps-dark.png', WIDTH, 270, steps(THEMES.dark)),
-		write('steps-phone-light.png', WIDTH / 2, 590, steps(THEMES.light, true)),
-		write('steps-phone-dark.png', WIDTH / 2, 590, steps(THEMES.dark, true)),
+		write('road.png', STOPS.wide.width, STOPS.wide.height, steps('wide')),
+		write('road-phone.png', STOPS.phone.width, STOPS.phone.height, steps('phone')),
 	]);
 }

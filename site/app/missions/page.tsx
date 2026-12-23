@@ -1,6 +1,7 @@
 // /missions: every mission, each with its own page at /missions/<slug>.
 import { Define } from '#app/define.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
+import { Place } from '#app/logo.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { missionIcon } from '#app/sidebar-icons.ts';
 import { db } from '#lib/db.ts';
@@ -25,10 +26,15 @@ export default async function MissionsPage() {
 			<JsonLd data={missionsJsonLd({ missions })} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Missions', path: '/missions' }])} />
 			<header className="page-head">
-				<h1>Missions <Define term="mission" /></h1>
-				<p className="submit-intro">
-					A mission reproduces papers, collects the shared code and proofs in a library, and uses the library for harder papers and open problems. All results are listed under <a href="/reproduce">Reproduce</a>.
-				</p>
+				<div className="with-place">
+					<div>
+						<h1>Missions <Define term="mission" /></h1>
+						<p className="submit-intro">
+							A mission reproduces papers, collects the shared code and proofs in a library, and uses the library for harder papers and open problems. All results are listed under <a href="/reproduce">Reproduce</a>.
+						</p>
+					</div>
+					<Place page="/missions" />
+				</div>
 				<div className="callout missions-dev-notice" role="note">
 					<p><strong>Under active development.</strong> Missions, task formats, and verification workflows are evolving and may change.</p>
 				</div>

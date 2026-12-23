@@ -1,6 +1,7 @@
 // /reproduce: papers to reproduce with a calculation, a Lean proof or experimental data, and the reports.
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
+import { Place } from '#app/logo.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { MissionTaskList } from '#app/record-mission.tsx';
 import { missionIcon } from '#app/sidebar-icons.ts';
@@ -49,10 +50,15 @@ export default async function ReproducePage({ searchParams }: { searchParams: Pa
 			<JsonLd data={reproduceJsonLd({ ...data, missions })} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Reproduce', path: '/reproduce' }])} />
 			<header className="page-head">
-				<h1>Reproduce</h1>
-				<p className="submit-intro">
-					Papers to reproduce with a calculation, a Lean proof or experimental data. The shared code and proofs go into a library, which is then used for harder papers and <a href="/missions">open problems</a>.
-				</p>
+				<div className="with-place">
+					<div>
+						<h1>Reproduce</h1>
+						<p className="submit-intro">
+							Papers to reproduce with a calculation, a Lean proof or experimental data. The shared code and proofs go into a library, which is then used for harder papers and <a href="/missions">open problems</a>.
+						</p>
+					</div>
+					<Place page="/reproduce" />
+				</div>
 			</header>
 			<PageSide label="Missions and report filters" summary="Filter reports">
 				<SideList title="Missions" links={missions.map((m) => ({

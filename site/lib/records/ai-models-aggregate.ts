@@ -103,6 +103,13 @@ export type ModelAnalytics = {
 		total: number;
 		byUse: Record<string, number>;
 	}[];
+	/** Declarations in arXiv papers since October 2026 by research field, for fields with at least 30 of them.
+	 *  Other sources are left out: one lab's collection can be most of a field and share one statement. */
+	useFields: {
+		field: string;
+		total: number;
+		byUse: Record<string, number>;
+	}[];
 	codeStats: {
 		withLanguage: number;
 		withTool: number;
@@ -216,6 +223,9 @@ const listedWork = (r: ExplicitNoneRow) => ({
 	authors: Array.isArray(r.authors) ? r.authors.slice(0, 4).map(String) : [],
 });
 
+/** Below this, a share by field says more about chance than about the field. */
+const MIN_FIELD_DECLARATIONS = 30;
+
 export function toIsoDay(v: string | Date | null | undefined): string {
 	if (!v) return '';
 	if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -237,6 +247,7 @@ export function emptyModelAnalytics(): ModelAnalytics {
 		usePeriods: { h1Label: 'Jan–Jun 2026', q4Label: 'Since Oct 2026', h1Total: 0, q4Total: 0, withQuote: 0 },
 		uses: [],
 		useMonthly: [],
+		useFields: [],
 		codeStats: { withLanguage: 0, withTool: 0 },
 		codeLanguages: [],
 		codeTools: [],
@@ -379,6 +390,7 @@ export function aggregateBaseRows(
 		AI_USES.map((u) => [u.id, { total: 0, h1: 0, q4: 0, byProvider: {} }]),
 	);
 	const useMonthMap = new Map<string, { total: number; byUse: Record<string, number> }>();
+	const useFieldMap = new Map<string, { total: number; byUse: Record<string, number> }>();
 	const langMap = new Map<string, ProviderBucket>();
 	const toolMap = new Map<string, ProviderBucket>();
 	let withLanguage = 0;
@@ -426,6 +438,12 @@ export function aggregateBaseRows(
 			const isQ4 = month >= '2026-10';
 			if (isH1) h1Total++;
 			if (isQ4) q4Total++;
+			const field = isQ4 && r.source === 'arxiv' && r.subject;
+			const fBucket = field ? (useFieldMap.get(field) ?? { total: 0, byUse: {} }) : undefined;
+			if (field && fBucket) {
+				fBucket.total++;
+				useFieldMap.set(field, fBucket);
+			}
 			let mBucket: { total: number; byUse: Record<string, number> } | undefined;
 			if (month) {
 				mBucket = useMonthMap.get(month);
@@ -442,6 +460,7 @@ export function aggregateBaseRows(
 				if (isH1) bucket.h1++;
 				if (isQ4) bucket.q4++;
 				if (mBucket) mBucket.byUse[rawUse] = (mBucket.byUse[rawUse] ?? 0) + 1;
+				if (fBucket) fBucket.byUse[rawUse] = (fBucket.byUse[rawUse] ?? 0) + 1;
 				for (const p of providers) bucket.byProvider[p] = (bucket.byProvider[p] ?? 0) + 1;
 			}
 		}
@@ -517,6 +536,10 @@ export function aggregateBaseRows(
 		useMonthly: [...useMonthMap.entries()]
 			.map(([ym, v]) => ({ ym, ...v }))
 			.sort((a, b) => a.ym.localeCompare(b.ym)),
+		useFields: [...useFieldMap.entries()]
+			.map(([field, v]) => ({ field, ...v }))
+			.filter((f) => f.total >= MIN_FIELD_DECLARATIONS)
+			.sort((a, b) => b.total - a.total || a.field.localeCompare(b.field)),
 		codeStats: { withLanguage, withTool },
 		codeLanguages: [...langMap.entries()]
 			.map(([id, v]) => {

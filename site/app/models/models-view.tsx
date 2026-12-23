@@ -6,11 +6,12 @@ import { JsonLd } from '#app/json-ld.tsx';
 import { StatsSide } from '#app/stats-side.tsx';
 import { publicModelAnalytics } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
-import { DIVISIONS } from '#lib/records/taxonomy.ts';
+import { DIVISIONS, subjectName } from '#lib/records/taxonomy.ts';
 import { NAME, source } from '#lib/view.ts';
 import { n as fmt } from '../activity/format.ts';
 import { AcknowledgementFeed } from './ack-feed.tsx';
 import { AiUsesSection } from './ai-uses-section.tsx';
+import { UsesByField } from './uses-by-field.tsx';
 import { CodeLanguagesSection } from './code-languages-section.tsx';
 import { DisclosureSummary } from './disclosure-summary.tsx';
 import { Harnesses } from './harnesses.tsx';
@@ -63,6 +64,7 @@ export async function ModelsView({ searchParams, section = 'versions', basePath 
 		usePeriods,
 		uses,
 		useMonthly,
+		useFields,
 		codeStats,
 		codeLanguages,
 		codeTools,
@@ -196,6 +198,7 @@ export async function ModelsView({ searchParams, section = 'versions', basePath 
 				{!empty && section === 'uses' && (
 					<>
 						<AiUsesSection uses={uses} usePeriods={usePeriods} useMonthly={useMonthly} labs={stackedLabs} searchHref={searchHref} />
+						{useFields.length > 1 && <UsesByField fields={useFields.map((f) => ({ ...f, name: subjectName(f.field) }))} />}
 						<CodeLanguagesSection codeLanguages={codeLanguages} codeTools={codeTools} codeStats={codeStats} labs={stackedLabs} searchHref={searchHref} />
 					</>
 				)}

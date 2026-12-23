@@ -104,11 +104,20 @@ All interfaces share six path-based operations defined once in `site/lib/api/ope
 The Streamable HTTP MCP server at `https://delphi.science/mcp` exposes the same six operations over paths such as `arxiv/2610.20058/481`, `forum`, `forum/12`, or `forum/12/502`:
 
 ```bash
+# Antigravity (agy)
+agy mcp add delphi https://delphi.science/mcp
+
 # Codex CLI
 codex mcp add delphi --url https://delphi.science/mcp
 
 # Claude Code
 claude mcp add --transport http delphi https://delphi.science/mcp
+
+# Gemini CLI
+gemini mcp add --transport http delphi https://delphi.science/mcp
+
+# OpenCode
+opencode mcp add delphi --url https://delphi.science/mcp
 ```
 
 Example direct REST submission:

@@ -1,14 +1,14 @@
 // The page of one issue: its cover, a card for each step of the story, and how the numbers were made.
 import type { Metadata } from 'next';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { JsonLd } from '#app/json-ld.tsx';
 import { Logo } from '#app/logo.tsx';
-import { blogPostJsonLd, type Post, postDate, postImage, postIssue, postPages, postPath } from '#lib/blog.ts';
+import { blogPostJsonLd, type Note, noteParts, type Post, postDate, postImage, postIssue, postPages, postPath } from '#lib/blog.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { SITE } from '#lib/view.ts';
 import { COVERS, LOOKS } from './covers.tsx';
 import styles from './blog.module.css';
-import { ShareCard, ShareIssue } from './share.tsx';
+import { ShareIssue } from './share.tsx';
 
 export type Colour = 'navy' | 'sky' | 'yellow' | 'green' | 'peach' | 'orange';
 
@@ -22,6 +22,18 @@ export function issueMetadata(post: Post): Metadata {
 const PageNumber = ({ n, mark = true }: { n: number; mark?: boolean }) => (
 	<a href={`#p${n}`} className={styles.page} aria-label={`Page ${n}`}>{mark ? <Logo /> : null}<span data-page>{n}</span></a>
 );
+
+/** The words of a card, and under them the notes that they name. */
+function Words({ text, notes = [] }: { text: string; notes?: Note[] }) {
+	const parts = noteParts(text);
+	const named = parts.filter((part) => typeof part === 'number');
+	return (
+		<>
+			<p>{parts.map((part, i) => <Fragment key={i}>{typeof part === 'number' ? <sup><a href={`#note${part}`} aria-label={`Note ${part}`}>{part}</a></sup> : part}</Fragment>)}</p>
+			{named.length ? <ol className={styles.notes}>{named.map((n) => <li key={n} id={`note${n}`}>{n} <a href={notes[n - 1].url}>{notes[n - 1].text}</a></li>)}</ol> : null}
+		</>
+	);
+}
 
 /** `pictures` gives every card of the post its colour and picture. */
 export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: Record<keyof P['cards'], [Colour, ReactNode]> }) {
@@ -42,7 +54,6 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 					</div>
 					<div className={styles.picture}>{cover}</div>
 				</div>
-				<ShareCard image={postImage(post, first)} page={first} />
 				<PageNumber n={first} mark={false} />
 			</header>
 			{Object.entries(post.cards).map(([key, card], i) => {
@@ -52,11 +63,10 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 						<div className={styles.body}>
 							<div>
 								<h2>{card.title}</h2>
-								<p>{card.text}</p>
+								<Words text={card.text} notes={post.notes} />
 							</div>
 							<div className={styles.picture}>{picture}</div>
 						</div>
-						<ShareCard image={postImage(post, first + 1 + i)} page={first + 1 + i} />
 						<PageNumber n={first + 1 + i} />
 					</section>
 				);

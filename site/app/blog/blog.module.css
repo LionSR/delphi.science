@@ -16,10 +16,12 @@
 .card .finding { font-size: 1.375rem; font-weight: 700; line-height: 1.25; text-wrap: balance; }
 .card a { color: inherit; }
 .card b { font-weight: 700; }
-.teaser { margin-bottom: 1rem; }
+.teaser { margin-bottom: 3rem; }
+.card sup { position: relative; top: -0.5em; vertical-align: baseline; font-size: 0.65em; line-height: 0; }
+.card sup a { padding: 0.5em 0.15em; text-decoration: none; }
+.notes { margin: 0.75rem 0 0; padding: 0; list-style: none; font-size: 0.75rem; line-height: 1.125rem; }
 .teaser:hover h2 { text-decoration: underline; text-decoration-thickness: 0.05em; text-underline-offset: 0.12em; }
 .card .page { position: absolute; right: var(--edge); bottom: 1rem; display: flex; align-items: center; gap: 0.5rem; font-size: 1rem; line-height: 1.5rem; font-weight: 700; text-decoration: none; }
-.card .save { position: absolute; left: var(--edge); bottom: 0.5rem; padding: 0.5rem 0; font-size: 0.875rem; line-height: 1.5rem; }
 .navy { background: var(--navy); color: #fff; }
 .sky { background: #a7d4ff; }
 .yellow { background: #ffc31f; }
@@ -108,6 +110,8 @@
 	.card h2 { font-size: clamp(2.25rem, 3.6vw, 2.75rem); }
 	.card h3 { font-size: 1.75rem; line-height: 2rem; }
 	.card p { margin-top: 1.5rem; }
+	.teaser { margin-bottom: 4rem; }
+	.notes { margin-top: 1.5rem; font-size: 0.875rem; line-height: 1.375rem; }
 	.card .finding { font-size: clamp(1.5rem, 2.4vw, 1.75rem); }
 	.brand { margin-bottom: 2rem; font-size: 1.25rem; }
 	.brand :global(.logo) { width: 2rem; height: 2rem; }

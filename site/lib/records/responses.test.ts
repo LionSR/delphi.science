@@ -139,3 +139,45 @@ test('response: search filter and responses/* MCP/CLI paths work end-to-end', as
 	assert.equal(stream.items[0].youtubeId, 'f2EMyFdd5Qs');
 	assert.equal(stream.items[0].targets[0].id, 'openai-math/Test-Paper-A');
 });
+
+test('responseStream preserves URL path case and per-target stances on mixed assessments', async () => {
+	const pg = await migratedDb();
+	await load(pg, [
+		{
+			id: 'openai-math/Case-A',
+			source: 'openai-math',
+			origin: 'ai-generated',
+			title: 'Case A',
+			url: 'https://github.com/openai/math/tree/main/preprints/Case-A',
+			published: '2026-12-01',
+			category: 'research',
+			discussion: [
+				{ kind: 'web', type: 'blog', url: 'https://Example.org/Commentary', title: 'Upper', author: 'A', date: '2026-12-10', stance: 'confirms' },
+				{ kind: 'web', type: 'blog', url: 'https://shared.example/post', title: 'Shared', author: 'B', date: '2026-12-11', stance: 'confirms' },
+			],
+		},
+		{
+			id: 'openai-math/Case-B',
+			source: 'openai-math',
+			origin: 'ai-generated',
+			title: 'Case B',
+			url: 'https://github.com/openai/math/tree/main/preprints/Case-B',
+			published: '2026-12-01',
+			category: 'research',
+			discussion: [
+				{ kind: 'web', type: 'blog', url: 'https://example.org/commentary', title: 'Lower', author: 'A', date: '2026-12-10', stance: 'reacts' },
+				{ kind: 'web', type: 'blog', url: 'https://shared.example/post', title: 'Shared', author: 'B', date: '2026-12-11', stance: 'refutes' },
+			],
+		},
+	]);
+
+	const stream = await responseStream(pg, { type: 'blog' });
+	// Uppercase /Commentary and lowercase /commentary remain distinct; shared post is grouped once.
+	assert.equal(stream.total, 3);
+	const shared = stream.items.find((i) => i.url === 'https://shared.example/post')!;
+	assert.equal(shared.stance, '');
+	assert.deepEqual(shared.targets.map((t) => [t.id, t.stance]), [
+		['openai-math/Case-A', 'confirms'],
+		['openai-math/Case-B', 'refutes'],
+	]);
+});

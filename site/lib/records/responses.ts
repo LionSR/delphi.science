@@ -286,6 +286,7 @@ export type StreamTarget = {
 	verified: boolean;
 	disputed: boolean;
 	discussed: number;
+	stance: string;
 };
 
 export type StreamEntry = {
@@ -378,11 +379,24 @@ export async function responseStream(
 		params,
 	);
 
-	// Deduplicate by canonical key (YouTube video ID or normalized URL) so one talk covering 3 sibling papers appears once.
+	// Deduplicate by canonical key (YouTube video ID or host-lowercased URL preserving path/query case)
+	// so one talk covering multiple sibling papers appears once without conflating case-sensitive URLs.
+	const canonicalUrlKey = (rawUrl: string) => {
+		const trimmed = rawUrl.trim();
+		try {
+			const u = new URL(trimmed);
+			const host = u.hostname.toLowerCase().replace(/^www\./, '');
+			const path = u.pathname.replace(/\/+$/, '');
+			return `${u.protocol.toLowerCase()}//${host}${u.port ? `:${u.port}` : ''}${path}${u.search}${u.hash}`;
+		} catch {
+			return trimmed.replace(/\/+$/, '');
+		}
+	};
+
 	const grouped = new Map<string, StreamEntry>();
 	for (const row of rawRows) {
 		const yt = youtubeVideoId(row.url) ?? undefined;
-		const key = yt ? `yt:${yt}` : row.url.trim().replace(/\/+$/, '').toLowerCase();
+		const key = yt ? `yt:${yt}` : canonicalUrlKey(row.url);
 		const target: StreamTarget = {
 			id: row.record_id,
 			title: row.record_title,
@@ -392,6 +406,7 @@ export async function responseStream(
 			verified: row.verified,
 			disputed: row.disputed,
 			discussed: row.discussed,
+			stance: row.stance,
 		};
 		const existing = grouped.get(key);
 		if (!existing) {
@@ -414,11 +429,15 @@ export async function responseStream(
 			if (row.date > existing.date) existing.date = row.date;
 			if (!existing.title && row.title) existing.title = row.title;
 			if (!existing.quote && row.quote) existing.quote = row.quote;
-			if (!existing.stance && row.stance) existing.stance = row.stance;
 		}
 	}
 
-	const allEntries = [...grouped.values()];
+	const allEntries = [...grouped.values()].map((entry) => {
+		entry.targets.sort((a, b) => a.id.localeCompare(b.id));
+		const stances = new Set(entry.targets.map((t) => t.stance).filter(Boolean));
+		// Keep a single card-level stance only when all labelled targets agree; mixed stances stay per-target.
+		return { ...entry, stance: stances.size === 1 ? [...stances][0] : '' };
+	});
 	const counts: Record<ResponseType, number> & { total: number } = {
 		talk: 0, workshop: 0, blog: 0, paper: 0, forum: 0, post: 0, total: 0,
 	};

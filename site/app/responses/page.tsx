@@ -168,6 +168,7 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 										{item.targets.map((t) => (
 											<a key={t.id} className="response-target-link" href={`${recordPath(t.id)}#discussed`}>
 												<span className="response-target-arrow" aria-hidden="true">↳</span>
+												{!item.stance && t.stance ? <Stance stance={t.stance} /> : null}
 												<span className="response-target-title">{tex(t.title)}</span>
 												{t.origin === 'ai-generated' && <span className="pill">AI</span>}
 												{t.disputed && <span className="pill warn">debated</span>}

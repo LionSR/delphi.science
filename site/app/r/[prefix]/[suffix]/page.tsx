@@ -16,6 +16,8 @@ import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRec
 import { me } from '#lib/accounts/session.ts';
 import { abstractParagraph, date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
+import { resolveAuthorProfiles } from '#lib/records/authors.ts';
+import { buildReceptionMentionMap, discussionAuthorNames, linkReceptionPeople } from '#lib/records/reception-links.ts';
 import { divisionOf, subjectLabel } from '#lib/records/taxonomy.ts';
 import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
@@ -81,15 +83,16 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const stands = reception(r);
 	const owner = who?.login ?? '';
 	const mine = who ? voters.find((v) => v.voter === who.login) : undefined;
-	const [fresh, names] = await Promise.all([
+	// External posts and articles about the record (index.py discuss).
+	const links = (Array.isArray(r.discussion) ? r.discussion : []) as DiscussionLink[];
+	const [fresh, names, receptionProfiles] = await Promise.all([
 		// The posts that came after the reader last opened My feed (docs/my-feed.md).
 		newInThread(d, who, { record: id }, seqParam(carried)),
 		publicNames(d, [...voters.map((v) => v.voter), ...thread.map((c) => c.voter), ...(stands?.reviewed_by ? [String(stands.reviewed_by)] : [])]),
+		stands ? resolveAuthorProfiles(d, discussionAuthorNames(links)) : Promise.resolve(new Map()),
 	]);
 	const back = recordPath(id), slug = idPath(id);
 	const reactions = Object.entries((r.reactions ?? {}) as Record<string, number>).filter(([k]) => k !== 'up' && k !== 'down');
-	// External posts and articles about the record (index.py discuss).
-	const links = (Array.isArray(r.discussion) ? r.discussion : []) as DiscussionLink[];
 	// Records whose discussion links this one, set at build time.
 	const discusses = (Array.isArray(r.discusses) ? r.discusses : []) as { id: string; title: string }[];
 	// What a Lean record formalizes (for a problem: the paper or question that poses it), and a record's Lean formalizations.
@@ -116,6 +119,9 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const monthly: Record<string, number> = {};
 	for (const [day, n] of Object.entries(citData.independentByDay)) monthly[day.slice(0, 7)] = (monthly[day.slice(0, 7)] ?? 0) + n;
 	const anchors = responseAnchors(links);
+	const receptionSegments = stands
+		? linkReceptionPeople(stands.text, buildReceptionMentionMap(links, stands.links ?? [], receptionProfiles, anchors))
+		: null;
 	const questioned = links.filter(disputes);
 	// A response that is also a citing work shows once, as a response. A work can cite in several ways; it is one event.
 	const answered = new Set(links.flatMap((l) => (l.record ? [l.record] : [])));
@@ -166,7 +172,13 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				{stands && (
 					<section className="reception" aria-label="Reception summary">
 						<h2>Reception</h2>
-						<p>{tex(stands.text)}</p>
+						<p>
+							{(receptionSegments ?? [{ kind: 'text' as const, text: stands.text }]).map((seg, idx) =>
+								seg.kind === 'link'
+									? <a key={idx} className={seg.isProfile ? 'reception-person' : 'reception-mention'} href={seg.href} title={seg.title}>{seg.text}</a>
+									: <span key={idx}>{tex(seg.text)}</span>,
+							)}
+						</p>
 						<p className="meta">
 							<span>{date(stands.written)}</span>
 							{stands.reviewed_by

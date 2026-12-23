@@ -85,6 +85,10 @@ jobs:
         run: |
           npm ci
           node --experimental-strip-types scripts/load-open-index.ts ../dist/index.json
+      # Repairs the first run, which accepted matches from 0.8 on. It finds nothing after it has run once: remove it then.
+      - name: Take back weak reference matches of the first run
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py retract-llm --since 2026-12-23T20:00:00Z
       - name: Ask the open questions
         if: ${{ !cancelled() }}
         run: python3 indexer/batch_curate.py run

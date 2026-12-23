@@ -19,7 +19,7 @@ Every day at 10:23 UTC, `.github/workflows/deepseek.yml` does this work by itsel
 | `proposals` | Readers' citation proposals that no identifier proves | those without a quoted reference |
 | `records` | Missing subject, tags and summary, in one question | |
 | `ai-disclosures`, `ai-uses`, `languages` | Unclear AI declarations, what AI was used for, and code languages | |
-| `references` | Bibliography entries that may cite an indexed record | |
+| `references` | Bibliography entries that may cite an indexed record; a match below 0.9 is not used | |
 
 New records are labelled just before (`index.py label`), and `candidates.py --attach` links new responses at 04:17 UTC.
 

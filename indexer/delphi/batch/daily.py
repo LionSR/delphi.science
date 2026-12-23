@@ -267,7 +267,7 @@ def questions() -> list[Question]:
     """In the order they are asked: what readers see first, and the long tail of references last."""
     from delphi.ai_ack.verify import check_verdict, system_prompt
     from delphi.citations.external.proposals import check_cites
-    from delphi.citations.llm_resolve import check_match
+    from delphi.citations.llm_resolve import MIN_CONFIDENCE, check_match
 
     citations = Citations()
 
@@ -294,7 +294,7 @@ def questions() -> list[Question]:
         Question("languages", file("code_languages"), language_items, check_languages, store_languages),
         Question("references", file("resolve_citations"), citations.references, check_match, citations.store_references,
                  # A match resolves the references there are; another paper may cite the same work tomorrow.
-                 settles=lambda r: r["resolved_id"] is None or r["confidence"] < 0.8),
+                 settles=lambda r: r["resolved_id"] is None or r["confidence"] < MIN_CONFIDENCE),
     ]
 
 

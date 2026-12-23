@@ -18,6 +18,10 @@ from .resolver import load_resolver
 from .storage import build_citation_row
 
 
+# Below this the model matched works of one topic, or a report about a work with the work itself (run of 2026-12-23).
+MIN_CONFIDENCE = 0.9
+
+
 def _is_external_unindexed_target(target_id: str | None) -> bool:
     return bool(
         target_id
@@ -146,7 +150,7 @@ def check_match(item: dict[str, Any], r: dict[str, Any]) -> dict[str, Any]:
     return {"resolved_id": rid, "confidence": round(min(1.0, max(0.0, conf)), 3), "reason": str(r.get("reason") or "")[:200]}
 
 
-def store_matches(answers: list[tuple[dict[str, Any], dict[str, Any]]], resolver: Any, *, min_confidence: float = 0.8, verbose: bool = False) -> dict[str, int]:
+def store_matches(answers: list[tuple[dict[str, Any], dict[str, Any]]], resolver: Any, *, min_confidence: float = MIN_CONFIDENCE, verbose: bool = False) -> dict[str, int]:
     """Resolves the references an answer matches and marks the others `llm_none`."""
     matched, rejected, cit_rows = [], [], {}
     for item, r in answers:
@@ -194,11 +198,49 @@ def store_matches(answers: list[tuple[dict[str, Any], dict[str, Any]]], resolver
     return {"matched": len(matched), "rejected": len(rejected), "citations": len(cit_rows)}
 
 
+def retract_llm(*, since: str, dry_run: bool = False) -> int:
+    """Takes back the matches below MIN_CONFIDENCE that a model stored from `since` on (an ISO time): their citations go,
+    and their references are unresolved again. A second run finds nothing."""
+    weak = "c.extractor LIKE '%%+llm' AND c.confidence < %s::real AND c.at >= %s::timestamptz"
+    params = [MIN_CONFIDENCE, since]
+    conn = store.conn()
+    if dry_run:
+        n = conn.execute(f"SELECT count(*) FROM open_index.citations c WHERE {weak}", params).fetchone()[0]
+        print(f"[dry-run] {n} citations would be taken back")
+        return 0
+    with conn.transaction():
+        references = conn.execute(
+            f"""
+            UPDATE open_index.record_references r SET resolved_id = NULL, match_method = NULL, confidence = 1.0
+            FROM open_index.citations c
+            WHERE r.citing_id = c.citing_key AND r.resolved_id = c.cited_id AND r.relation = c.relation
+              AND r.match_method = 'llm' AND r.confidence < %s::real AND {weak}
+              AND NOT EXISTS (
+                SELECT 1 FROM open_index.record_references s
+                WHERE s.citing_id = r.citing_id AND s.resolved_id = r.resolved_id AND s.relation = r.relation
+                  AND (s.match_method IS DISTINCT FROM 'llm' OR s.confidence >= %s::real))
+            """,
+            [MIN_CONFIDENCE, *params, MIN_CONFIDENCE],
+        ).rowcount
+        # One that a better match of the same paper supports is kept.
+        citations = conn.execute(
+            f"""
+            DELETE FROM open_index.citations c
+            WHERE {weak} AND NOT EXISTS (
+              SELECT 1 FROM open_index.record_references s
+              WHERE s.citing_id = c.citing_key AND s.resolved_id = c.cited_id AND s.relation = c.relation)
+            """,
+            params,
+        ).rowcount
+    print(f"Took back {citations} citations and {references} references below {MIN_CONFIDENCE}.")
+    return 0
+
+
 def resolve_llm(
     *,
     limit: int = 50,
     batch_size: int = 25,
-    min_confidence: float = 0.8,
+    min_confidence: float = MIN_CONFIDENCE,
     allow_paid_deepseek: bool = False,
     max_cost_usd: float | None = None,
     dry_run: bool = False,

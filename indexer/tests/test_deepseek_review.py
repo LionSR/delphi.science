@@ -17,6 +17,7 @@ from unittest.mock import patch
 import batch_curate
 import delphi.batch.daily as daily
 import delphi.batch.memory as memory
+import delphi.citations.llm_resolve as llm_resolve
 import delphi.db.store as store
 import delphi.index.build as build_mod
 import delphi.index.deepseek as deepseek
@@ -350,6 +351,28 @@ class Review(test_index.Stored):
         self.run_only("references")
         self.run_only("references")
         self.assertEqual((self.resolved("arxiv/2612.0000z"), len(self.asked)), ((None, "llm_none"), 3))
+
+    def test_weak_matches_are_not_used_and_those_already_stored_are_taken_back(self) -> None:
+        title = "Sharp thresholds for hypergraph Ramsey colourings"
+        self.add("hexagon/1", title=title, authors=["Ada Quill"], published="2026-11-01")
+        for key, confidence in (("a", 0.85), ("b", 0.9), ("c", 0.85)):
+            self.add(f"arxiv/2612.0000{key}", title=f"Unrelated {key}")
+            self.cite(f"arxiv/2612.0000{key}", f"A. Quill, {title}, manuscript, 2026.")
+            self.answers["resolve_citations"] = lambda i, c=confidence: {"resolved_id": "hexagon/1", "confidence": c, "reason": "same topic"}
+            with patch.object(llm_resolve.store_matches, "__kwdefaults__", {"min_confidence": 0.8, "verbose": False}):
+                self.run_only("references")
+            store.conn().execute("TRUNCATE open_index.tasks")
+        store.conn().execute("UPDATE open_index.citations SET at = '2026-12-01' WHERE citing_id = 'arxiv/2612.0000c'")
+        for _ in range(2):
+            with quiet():
+                self.assertEqual(llm_resolve.retract_llm(since="2026-12-23T20:00:00Z"), 0)
+            citing = [r for (r,) in store.conn().execute("SELECT citing_id FROM open_index.citations ORDER BY 1")]
+            self.assertEqual(citing, ["arxiv/2612.0000b", "arxiv/2612.0000c"])  # the older one is not this run's
+            self.assertEqual([self.resolved(f"arxiv/2612.0000{k}")[0] for k in "abc"], [None, "hexagon/1", "hexagon/1"])
+
+        store.conn().execute("TRUNCATE open_index.tasks")
+        self.run_only("references")  # with the present limit
+        self.assertEqual(self.resolved("arxiv/2612.0000a"), (None, "llm_none"))
 
     def test_a_proposal_needs_the_reference_itself(self) -> None:
         item = {"cited": {"title": "Sharp thresholds for hypergraph Ramsey colourings"},

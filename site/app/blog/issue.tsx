@@ -8,7 +8,7 @@ import styles from './blog.module.css';
 export type Colour = 'navy' | 'sky' | 'yellow' | 'green' | 'peach' | 'orange';
 
 export const issueMetadata = (post: Post) =>
-	pageMetadata({ title: post.title, description: post.summary, path: postPath(post), type: 'article', alternates: { 'application/atom+xml': '/blog.atom' } });
+	pageMetadata({ title: post.title, description: `${post.finding}. ${post.summary}`, path: postPath(post), type: 'article', alternates: { 'application/atom+xml': '/blog.atom' } });
 
 /** `pictures` gives every card of the post its colour and picture. */
 export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: Record<keyof P['cards'], [Colour, ReactNode]> }) {
@@ -18,6 +18,7 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 			<header className={`${styles.card} ${styles[colour]}`}>
 				<div className={styles.brand}><a href="/blog">Delphi Blog</a><span>{postIssue(post)}</span><time dateTime={post.published}>{postDate(post)}</time></div>
 				<h1>{post.title}</h1>
+				<p className={styles.finding}>{post.finding}</p>
 				<p>{post.summary}</p>
 				{cover}
 			</header>

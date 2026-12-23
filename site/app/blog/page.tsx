@@ -24,6 +24,7 @@ export default function Blog() {
 					<a key={post.slug} href={postPath(post)} className={`${styles.card} ${styles[colour]} ${styles.teaser}`}>
 						<div className={styles.brand}><span>{postIssue(post)}</span><time dateTime={post.published}>{postDate(post)}</time></div>
 						<h2>{post.title}</h2>
+						<p className={styles.finding}>{post.finding}</p>
 						{cover}
 					</a>
 				);

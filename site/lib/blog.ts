@@ -5,7 +5,7 @@ import { NAME, SITE } from '#lib/view.ts';
 export type Card = { title: string; text: string };
 export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics';
 /** The rules an issue follows are in docs/blog.md. One issue: one story, told in order by its cards. `covers` is the period it reports on; `published` is the day it came out. */
-export type Post = { slug: Slug; volume: number; issue: number; covers: string; published: string; title: string; summary: string; cards: Record<string, Card>; method: string; ai: string };
+export type Post = { slug: Slug; volume: number; issue: number; covers: string; published: string; title: string; finding: string; summary: string; cards: Record<string, Card>; method: string; ai: string };
 
 const MADE_BY_CLAUDE = 'Claude Opus 5.6 counted the papers, drew the pictures and wrote the text. Gemini suggested edits to the wording.';
 
@@ -15,7 +15,8 @@ export const RIEMANN = {
 	issue: 1,
 	covers: '20 November to 22 December 2026',
 	published: '2026-12-23',
-	title: 'The Riemann hypothesis proof became 200 times shorter in five days',
+	title: 'The first month of the Riemann hypothesis proof',
+	finding: 'The proof became 200 times shorter in five days',
 	summary: 'On paper, the first version would make a stack 31 metres high. Five days later there was one that would make a stack of 15 centimetres.',
 	cards: {
 		question: {
@@ -49,7 +50,8 @@ export const GPT_AND_CLAUDE = {
 	issue: 2,
 	covers: 'January to December 2026',
 	published: '2026-12-23',
-	title: 'Quantum physicists use GPT more for proofs and Claude more for code',
+	title: 'GPT and Claude in physics',
+	finding: 'Quantum physicists use GPT more for proofs and Claude more for code',
 	summary: 'We compared 1,221 quantum physics papers that name only OpenAI, which makes GPT, with 532 that name only Claude or its maker, Anthropic.',
 	cards: {
 		year: {
@@ -75,7 +77,8 @@ export const PHYSICS = {
 	issue: 3,
 	covers: 'January to December 2026',
 	published: '2026-12-23',
-	title: 'Half of new papers in fundamental physics now say they used AI',
+	title: 'A year of AI in fundamental physics',
+	finding: 'Half of new papers in fundamental physics now say they used AI',
 	summary: 'Every mark is one of the 5,536 papers of 2026. The green ones say they used AI: 3% in January, 53% in December.',
 	cards: {
 		turn: {
@@ -109,7 +112,7 @@ export const postDate = (post: Post) => new Intl.DateTimeFormat('en-GB', { dateS
 export function blogAtom(posts: Post[]): string {
 	const time = (post: Post) => `${post.published}T00:00:00Z`;
 	const body = (post: Post) =>
-		[`<p>${xml(`${postIssue(post)}. ${post.covers}.`)}</p><p>${xml(post.summary)}</p>`, ...Object.values(post.cards).map((c) => `<h2>${xml(c.title)}</h2><p>${xml(c.text)}</p>`), `<p>${xml(post.method)} ${xml(post.ai)}</p>`].join('');
+		[`<p>${xml(`${postIssue(post)}. ${post.covers}.`)}</p><p><strong>${xml(post.finding)}.</strong> ${xml(post.summary)}</p>`, ...Object.values(post.cards).map((c) => `<h2>${xml(c.title)}</h2><p>${xml(c.text)}</p>`), `<p>${xml(post.method)} ${xml(post.ai)}</p>`].join('');
 	return `<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
 <title>${xml(`${NAME} Blog`)}</title>
@@ -124,7 +127,7 @@ ${posts.map((post) => `<entry>
 <link rel="alternate" type="text/html" href="${SITE}${postPath(post)}"/>
 <published>${time(post)}</published>
 <updated>${time(post)}</updated>
-<summary>${xml(post.summary)}</summary>
+<summary>${xml(post.finding)}</summary>
 <content type="html">${xml(body(post))}</content>
 </entry>
 `).join('')}</feed>

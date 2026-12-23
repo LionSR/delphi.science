@@ -7,6 +7,7 @@
 .card h1 { font-size: clamp(2.5rem, 6.5vw, 5.25rem); }
 .card h3 { margin: 0 0 1rem; font-size: 2rem; line-height: 2.5rem; color: inherit; }
 .card p { max-width: 32em; margin: 1.5rem 0 0; line-height: 2rem; }
+.card .finding { max-width: 26em; font-size: clamp(1.5rem, 3vw, 2.25rem); font-weight: 700; line-height: 1.25; text-wrap: balance; }
 .card a { color: inherit; }
 .card b { font-weight: 700; }
 .teaser:hover h2 { text-decoration: underline; text-decoration-thickness: 0.05em; text-underline-offset: 0.12em; }

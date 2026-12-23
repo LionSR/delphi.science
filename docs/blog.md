@@ -3,7 +3,7 @@
 Each issue tells one story about AI in research to a reader who is not in the field.
 
 1. **One question.** Every card answers the question the card before it raises. A finding that does not fit goes to another issue.
-2. **The title is the finding.** Someone outside the field can repeat it after reading it once.
+2. **A short title, then the finding.** The title names the subject in at most eight words. The line under it states the finding, and someone outside the field can repeat it after reading it once.
 3. **Every card is a picture.** A card has one picture, a title, and at most 45 words. Every mark in the picture stands for something counted: a paper, a page, a day, a share. No decoration, and no axis or label that a phone cannot show.
 4. **Every number can be recounted.** The issue says what was counted, how many, until when and what is missing. A share from a small count shows its 95% interval. A difference or a trend is stated only if it is larger than chance, and only after checking that it holds inside each field and each part of the year. A field that the index covers badly gets no percentage.
 5. **Claims stop at the evidence.** Two things that happen together are not called cause and effect. What authors say they did is reported as what they say. A guess is called a guess.

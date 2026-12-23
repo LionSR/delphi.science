@@ -194,6 +194,32 @@ class SourcesTextTests(unittest.TestCase):
             "Theorem. We push the bound from 3n to 5.23n and 3n/2 − O(log n).",
         )
 
+    def test_markdown_wrapping_math_spans_is_stripped_without_corrupting_math(self) -> None:
+        self.assertEqual(
+            normalize_summary(
+                "**If every algorithm needs time $N^{1.9}$ on some inputs, then Merkle's protocol takes time $M^{1.66}$ to break.**"
+            ),
+            "If every algorithm needs time $N^{1.9}$ on some inputs, then Merkle's protocol takes time $M^{1.66}$ to break.",
+        )
+        self.assertEqual(
+            normalize_summary("**The \\(K\\)-theory of Johnson--Wilson theory.** Compute \\(\\mathrm{TC}\\)."),
+            "The \\(K\\)-theory of Johnson--Wilson theory. Compute \\(\\mathrm{TC}\\).",
+        )
+        self.assertEqual(
+            normalize_summary("**Rdim of \\(D^b Sing\\)** and *italicized $x^2$ phrase*."),
+            "Rdim of \\(D^b Sing\\) and italicized $x^2$ phrase.",
+        )
+        self.assertEqual(
+            normalize_summary(
+                "For a Banach space $X$, $B_X$ is not a retract of $B_{X^{**}}$ and $\\mathcal{A}^{**}$ has two Arens products."
+            ),
+            "For a Banach space $X$, $B_X$ is not a retract of $B_{X^{**}}$ and $\\mathcal{A}^{**}$ has two Arens products.",
+        )
+        self.assertEqual(
+            normalize_title("Calculating the floor of y**(1/m)"),
+            "Calculating the floor of y**(1/m)",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

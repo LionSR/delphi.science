@@ -1,6 +1,8 @@
 // /problems: crawlable hub of open, partially solved, and solved math, physics, CS, and Lean problems across indexed catalogs.
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
+import { Icon } from '#app/glyph.tsx';
+import { collectionIcon, sourceIcon } from '#app/sidebar-icons.ts';
 import { PageSide, SideList, type SideLink } from '#app/page-side.tsx';
 import { SourceLink } from '#app/source-link.tsx';
 import { SubjectTree } from '#app/subject-tree.tsx';
@@ -32,20 +34,20 @@ export default async function ProblemsPage() {
 	const { counts, catalogs, collections, subjects, formalizedSubjects, sections } = data;
 
 	const statusLinks: SideLink[] = [
-		{ href: '/?q=is%3Aproblem', label: 'All', n: counts.total },
-		{ href: '/?q=is%3Aproblem+is%3Aopen', label: 'Open', n: counts.open },
-		...(counts.partial > 0 ? [{ href: '/?q=is%3Aproblem+is%3Apartial', label: 'Partially solved', n: counts.partial }] : []),
-		{ href: '/?q=is%3Aproblem+is%3Asolved', label: 'Solved', n: counts.solved },
-		...(counts.claimed_solved > 0 ? [{ href: '/?q=is%3Aproblem+is%3Aclaimed-solved', label: 'Claimed solved', n: counts.claimed_solved }] : []),
-		...(counts.disputed > 0 ? [{ href: '/?q=is%3Aproblem+is%3Adisputed', label: 'Disputed', n: counts.disputed }] : []),
+		{ href: '/?q=is%3Aproblem', label: 'All', icon: 'list', n: counts.total },
+		{ href: '/?q=is%3Aproblem+is%3Aopen', label: 'Open', icon: 'problem', n: counts.open },
+		...(counts.partial > 0 ? [{ href: '/?q=is%3Aproblem+is%3Apartial', label: 'Partially solved', icon: 'part' as const, n: counts.partial }] : []),
+		{ href: '/?q=is%3Aproblem+is%3Asolved', label: 'Solved', icon: 'check', n: counts.solved },
+		...(counts.claimed_solved > 0 ? [{ href: '/?q=is%3Aproblem+is%3Aclaimed-solved', label: 'Claimed solved', icon: 'flag' as const, n: counts.claimed_solved }] : []),
+		...(counts.disputed > 0 ? [{ href: '/?q=is%3Aproblem+is%3Adisputed', label: 'Disputed', icon: 'alert' as const, n: counts.disputed }] : []),
 	];
 
 	const propertyLinks: SideLink[] = [
-		{ href: '/?q=is%3Aproblem+is%3Aformalized', label: 'Stated in Lean', n: counts.formalized },
-		...(counts.checker > 0 ? [{ href: '/?q=is%3Aproblem+is%3Achecker', label: 'Has checker', n: counts.checker }] : []),
-		...(counts.prize > 0 ? [{ href: '/?q=is%3Aproblem+is%3Aprize', label: 'Prize problems', n: counts.prize }] : []),
-		...(counts.cited > 0 ? [{ href: '/?q=is%3Aproblem+is%3Acited&sort=cited', label: 'Cited', n: counts.cited }] : []),
-		...(counts.discussed > 0 ? [{ href: '/?q=is%3Aproblem+is%3Adiscussed', label: 'Discussed', n: counts.discussed }] : []),
+		{ href: '/?q=is%3Aproblem+is%3Aformalized', label: 'Stated in Lean', icon: 'lean', n: counts.formalized },
+		...(counts.checker > 0 ? [{ href: '/?q=is%3Aproblem+is%3Achecker', label: 'Has checker', icon: 'terminal' as const, n: counts.checker }] : []),
+		...(counts.prize > 0 ? [{ href: '/?q=is%3Aproblem+is%3Aprize', label: 'Prize problems', icon: 'trophy' as const, n: counts.prize }] : []),
+		...(counts.cited > 0 ? [{ href: '/?q=is%3Aproblem+is%3Acited&sort=cited', label: 'Cited', icon: 'cite' as const, n: counts.cited }] : []),
+		...(counts.discussed > 0 ? [{ href: '/?q=is%3Aproblem+is%3Adiscussed', label: 'Discussed', icon: 'response' as const, n: counts.discussed }] : []),
 	];
 
 	const primaryCollections = collections.slice(0, PRIMARY_COLLECTIONS);
@@ -88,7 +90,7 @@ export default async function ProblemsPage() {
 										href={`/?q=${encodeURIComponent(`is:problem collection:${c.slug}`)}`}
 										title={`${c.open.toLocaleString('en')} open, ${c.solved.toLocaleString('en')} solved`}
 									>
-										<span>{c.name}</span>
+										<span><Icon name={collectionIcon(c.slug)} />{c.name}</span>
 										<span className="n">{c.total.toLocaleString('en')}</span>
 									</a>
 								</li>
@@ -104,7 +106,7 @@ export default async function ProblemsPage() {
 												href={`/?q=${encodeURIComponent(`is:problem collection:${c.slug}`)}`}
 												title={`${c.open.toLocaleString('en')} open, ${c.solved.toLocaleString('en')} solved`}
 											>
-												<span>{c.name}</span>
+												<span><Icon name={collectionIcon(c.slug)} />{c.name}</span>
 												<span className="n">{c.total.toLocaleString('en')}</span>
 											</a>
 										</li>
@@ -116,13 +118,13 @@ export default async function ProblemsPage() {
 				)}
 				{catalogs.length > 0 && (
 					<SideList title="Catalogs" links={catalogs.map((c) => ({
-						href: source(c.source).href, label: source(c.source).name, n: c.total,
+						href: source(c.source).href, label: source(c.source).name, icon: sourceIcon(c.source), n: c.total,
 						title: `${c.open.toLocaleString('en')} open, ${c.partial.toLocaleString('en')} partial, ${c.solved.toLocaleString('en')} solved`,
 					}))} />
 				)}
 				<SideList title="Data" links={[
-					{ href: '/problems.txt', label: 'Plain text' },
-					{ href: '/log.atom?q=is%3Aproblem', label: 'Atom feed' },
+					{ href: '/problems.txt', label: 'Plain text', icon: 'paper' },
+					{ href: '/log.atom?q=is%3Aproblem', label: 'Atom feed', icon: 'feed' },
 				]} />
 			</PageSide>
 			<div className="page-main prose">

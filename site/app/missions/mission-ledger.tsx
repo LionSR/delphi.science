@@ -3,6 +3,7 @@ import { Pager, pageParam } from '#lib/pager.ts';
 import type { ReproductionReport } from '#lib/records/citations.ts';
 import type { listMissions, MissionKind, VerificationMode } from '#lib/records/missions.ts';
 import { recordPath, tex } from '#lib/view.ts';
+import type { IconName } from '#app/glyph.tsx';
 import { SideList, type SideLink } from '#app/page-side.tsx';
 import type { MissionHref } from './mission-shared.ts';
 
@@ -15,21 +16,22 @@ export function ReportFilters({ counts, outcome, verification, library, hrefFor 
 	counts: MissionCounts; outcome: string; verification: VerificationMode | 'all'; library: string; hrefFor: MissionHref;
 }) {
 	const numerical = Math.max(0, counts.reproductions - counts.formal - counts.experimental);
-	const result = (key: string, label: string, n?: number): SideLink => ({
+	const result = (key: string, label: string, icon: IconName, n?: number): SideLink => ({
+		icon,
 		href: hrefFor({ outcome: key, verification: 'all', ...(key === 'all' ? { library: '' } : {}) }, '#reports'),
 		label, n, current: outcome === key && verification === 'all' && !(key === 'all' && library),
 	});
-	const mode = (key: VerificationMode, label: string, n: number): SideLink[] => (n > 0 || verification === key
-		? [{ href: hrefFor({ outcome: 'all', verification: key }, '#reports'), label, n, current: verification === key }] : []);
+	const mode = (key: VerificationMode, label: string, icon: IconName, n: number): SideLink[] => (n > 0 || verification === key
+		? [{ href: hrefFor({ outcome: 'all', verification: key }, '#reports'), label, icon, n, current: verification === key }] : []);
 	return (
 		<SideList title="Reports" links={[
-			result('all', 'All', counts.reproductions),
-			...mode('formal', 'Formal (Lean)', counts.formal),
-			...mode('experimental', 'Experimental', counts.experimental),
-			...mode('numerical', 'Numerical', numerical),
-			result('reproduced', 'Full matches'),
-			result('partial', 'Partial'),
-			result('discrepancy', 'Discrepancies', counts.discrepancies),
+			result('all', 'All', 'list', counts.reproductions),
+			...mode('formal', 'Formal (Lean)', 'lean', counts.formal),
+			...mode('experimental', 'Experimental', 'flask', counts.experimental),
+			...mode('numerical', 'Numerical', 'chart', numerical),
+			result('reproduced', 'Full matches', 'check'),
+			result('partial', 'Partial', 'part'),
+			result('discrepancy', 'Discrepancies', 'alert', counts.discrepancies),
 		]} />
 	);
 }

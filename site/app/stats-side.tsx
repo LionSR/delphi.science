@@ -8,9 +8,9 @@ export function StatsSide({ current, onPage }: { current: StatsSection; onPage?:
 			<SideList
 				title="Stats"
 				links={[
-					{ href: '/activity', label: 'Overview', current: current === 'overview' },
-					{ href: '/stats/authors', label: 'Authors', current: current === 'authors' },
-					{ href: '/stats/models', label: 'Models', current: current === 'models' },
+					{ href: '/activity', label: 'Overview', icon: 'chart', current: current === 'overview' },
+					{ href: '/stats/authors', label: 'Authors', icon: 'people', current: current === 'authors' },
+					{ href: '/stats/models', label: 'Models', icon: 'chip', current: current === 'models' },
 				]}
 			/>
 			{onPage && onPage.length > 0 && <SideList title="On this page" links={onPage} />}

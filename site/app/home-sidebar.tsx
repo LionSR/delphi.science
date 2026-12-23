@@ -6,14 +6,17 @@ import { FILTER_GROUPS, filterOf } from '#lib/records/filters.ts';
 import { collectionName } from '#lib/records/problem-collections.ts';
 import { subjectPath, type SubjectNode } from '#lib/records/subjects.ts';
 import { source } from '#lib/view.ts';
-import { Icon, isIcon } from './glyph.tsx';
+import { Icon, isIcon, type IconName } from './glyph.tsx';
+import { sourceIcon } from './sidebar-icons.ts';
 import { SubjectTree } from './subject-tree.tsx';
 import { yearEnding } from './activity/months.ts';
 import { MonthBars } from './activity/month-bars.tsx';
 import type { AiUseCount, ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
 import { providerInfo, resolveModelQuery } from '#lib/records/ai-models-catalog.ts';
-import { aiUseInfo, resolveAiUseQuery } from '#lib/records/ai-uses.ts';
+import { aiUseInfo, resolveAiUseQuery, type AiUseId } from '#lib/records/ai-uses.ts';
 import { ProviderLogo } from './provider-logos.tsx';
+
+const AI_USE_ICONS: Record<AiUseId, IconName> = { reasoning: 'math', code: 'code', writing: 'pen', formalization: 'lean', literature: 'book' };
 
 const PRIMARY_SOURCES = new Set([
 	'arxiv', 'iacr', 'hexagon', 'palomar', 'github', 'openai-math', 'aixiv-online',
@@ -97,7 +100,7 @@ function SourceList({ rows, months, active }: { rows: SourceHistory[]; months: s
 				return (
 					<li key={row.source}>
 						<a href={tag.href} title={tag.title} aria-current={active === `source:${row.source}` ? 'page' : undefined}>
-							<span>{tag.name}</span>
+							<span><Icon name={sourceIcon(row.source)} />{tag.name}</span>
 							<MonthBars months={months} counts={row.months} />
 							<span className="n">{fmt(row.n)}</span>
 						</a>
@@ -160,7 +163,7 @@ export function HomeSidebarContent({
 				leading={
 					<li>
 						<a href="/?sort=cited" aria-current={!active ? 'page' : undefined}>
-							<span>All works</span>
+							<span><Icon name="list" />All works</span>
 						</a>
 					</li>
 				}
@@ -192,7 +195,7 @@ export function HomeSidebarContent({
 												aria-current={activeUseId === u.use ? 'page' : undefined}
 												title={info?.description}
 											>
-												<span>{info?.shortLabel ?? u.use}</span>
+												<span>{info && <Icon name={AI_USE_ICONS[info.id]} />}{info?.shortLabel ?? u.use}</span>
 												<span className="n">{fmt(u.n)}</span>
 											</a>
 										</li>
@@ -289,6 +292,7 @@ export function HomeSidebarContent({
 										aria-current={active === line.toLowerCase() ? 'page' : undefined}
 										className="tex2jax_ignore"
 									>
+										<Icon name="search" />
 										<span className="sidebar-query">{line}</span>
 									</a>
 								</li>

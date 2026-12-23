@@ -11,7 +11,7 @@ import { NAME } from '#lib/view.ts';
 import { MissionCard } from './mission-card.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { MissionLedger, ReportFilters } from './mission-ledger.tsx';
-import { KIND_LABELS, type MissionFilters } from './mission-shared.ts';
+import { KIND_ICONS, KIND_LABELS, type MissionFilters } from './mission-shared.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,16 +73,16 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			</header>
 			<PageSide label="Filter missions and reports" summary="Filter missions and reports">
 				<SideList title="Missions" links={[
-					{ href: hrefFor({ kind: 'all' }), label: 'All', n: allMissions.length, current: validKind === 'all' },
+					{ href: hrefFor({ kind: 'all' }), label: 'All', icon: 'list', n: allMissions.length, current: validKind === 'all' },
 					...(availableKinds.length > 1 ? availableKinds.map((k) => ({
-						href: hrefFor({ kind: k }), label: KIND_LABELS[k], current: validKind === k,
+						href: hrefFor({ kind: k }), label: KIND_LABELS[k], icon: KIND_ICONS[k], current: validKind === k,
 						n: allMissions.filter((m) => (m.mission.kind ?? 'reproduction') === k).length,
 					})) : []),
 				]} />
 				<ReportFilters counts={counts} outcome={validOutcome} verification={validVerification} library={library} hrefFor={hrefFor} />
 				<SideList title="Data" links={[
-					{ href: '/missions.txt', label: 'Plain text' },
-					{ href: '/api/v1/missions', label: 'JSON' },
+					{ href: '/missions.txt', label: 'Plain text', icon: 'paper' },
+					{ href: '/api/v1/missions', label: 'JSON', icon: 'code' },
 				]} />
 			</PageSide>
 			<div className="page-main">

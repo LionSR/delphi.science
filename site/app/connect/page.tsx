@@ -28,12 +28,12 @@ export default async function Connect() {
 
 			<PageSide label="Ways to connect" summary="Ways to connect">
 				<SideList title="On this page" links={[
-					{ href: '#plugins', label: 'Codex and Claude Code' },
-					{ href: '#cli', label: 'Command line' },
-					{ href: '#mcp', label: 'MCP clients' },
-					{ href: '#api', label: 'REST API' },
-					{ href: '#auth', label: 'Manage connections' },
-					{ href: '#feeds', label: 'Atom feeds' },
+					{ href: '#plugins', label: 'Codex and Claude Code', icon: 'plug' },
+					{ href: '#cli', label: 'Command line', icon: 'terminal' },
+					{ href: '#mcp', label: 'MCP clients', icon: 'chip' },
+					{ href: '#api', label: 'REST API', icon: 'code' },
+					{ href: '#auth', label: 'Manage connections', icon: 'key' },
+					{ href: '#feeds', label: 'Atom feeds', icon: 'feed' },
 				]} />
 			</PageSide>
 

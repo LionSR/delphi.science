@@ -159,6 +159,8 @@ def _record_row(
     include_ai_providers: bool = False,
     include_ai_model_ids: bool = False,
     include_ai_disclosure: bool = False,
+    include_languages: bool = False,
+    include_code_tools: bool = False,
 ) -> list[Any]:
     rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
     content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
@@ -168,6 +170,8 @@ def _record_row(
     model_ids = [str(m) for m in (item.get("ai_model_ids") or []) if m]
     raw_discl = str(item.get("ai_disclosure") or "").strip()
     ai_disclosure = raw_discl if raw_discl in ("declared", "explicit_none", "none_found") else ("declared" if providers else "")
+    languages = [str(x) for x in (item.get("languages") or []) if x]
+    code_tools = [str(x) for x in (item.get("code_tools") or []) if x]
     return [
         item["id"], item["source"], item["url"], item["title"],
         "; ".join(str(a) for a in (item.get("authors") or [])), str(item.get("summary") or ""),
@@ -180,6 +184,8 @@ def _record_row(
         *([providers] if include_ai_providers else []),
         *([model_ids] if include_ai_model_ids else []),
         *([ai_disclosure] if include_ai_disclosure else []),
+        *([languages] if include_languages else []),
+        *([code_tools] if include_code_tools else []),
         Jsonb(item), content_hash,
     ]
 
@@ -192,6 +198,8 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
     include_ai_providers = has_column(cur, "records", "ai_providers")
     include_ai_model_ids = has_column(cur, "records", "ai_model_ids")
     include_ai_disclosure = has_column(cur, "records", "ai_disclosure")
+    include_languages = has_column(cur, "records", "languages")
+    include_code_tools = has_column(cur, "records", "code_tools")
     cols = [
         "id", "source", "url", "title", "authors", "abstract", "tags", "subject", "division", "domain", "published",
         "category", "origin", "family", "agent_ready", "formalized", "verified", "withdrawn", "gone",
@@ -199,6 +207,8 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
         *(["ai_providers"] if include_ai_providers else []),
         *(["ai_model_ids"] if include_ai_model_ids else []),
         *(["ai_disclosure"] if include_ai_disclosure else []),
+        *(["languages"] if include_languages else []),
+        *(["code_tools"] if include_code_tools else []),
         "record", "content_hash",
     ]
     conflict = (
@@ -207,7 +217,18 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
     )
     placeholders = ", ".join(["%s"] * len(cols))
     sql = f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}"
-    rows = [_record_row(item, include_stars, include_ai_providers, include_ai_model_ids, include_ai_disclosure) for item in items]
+    rows = [
+        _record_row(
+            item,
+            include_stars,
+            include_ai_providers,
+            include_ai_model_ids,
+            include_ai_disclosure,
+            include_languages,
+            include_code_tools,
+        )
+        for item in items
+    ]
     if hasattr(cur, "executemany"):
         cur.executemany(sql, rows)
     elif hasattr(cur, "cursor"):

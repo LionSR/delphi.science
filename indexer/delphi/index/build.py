@@ -36,7 +36,7 @@ PASSTHROUGH = (
     "source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref", "published_at",
     "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
     "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
-    "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories",
+    "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "languages", "code_tools", "languages_by", "repositories",
     "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json",
 )
 _PREFIXES_PATH = ROOT / "site" / "lib" / "records" / "prefixes.json"

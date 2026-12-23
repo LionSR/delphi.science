@@ -11,7 +11,7 @@ import {
 	type AuthorDirectoryOptions,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
-import { modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
+import { languageCounts, modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { feedCards } from './cards.ts';
 import { listMissions } from './missions.ts';
 import { feedResponses, responseStream, type ResponseType } from './responses.ts';
@@ -71,16 +71,17 @@ const today = () => new Date().toISOString().slice(0, 10);
 // it is counted, inside the cache, and give the figures the same refresh interval as search.
 const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
 const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
-const publicFacets = cachedPublic('record-facets-v4', 300, RECORDS, async () => {
+const publicFacets = cachedPublic('record-facets-v5', 300, RECORDS, async () => {
 	const d = await db();
-	const [subjects, flags, providers, topModels, aiUses] = await Promise.all([
+	const [subjects, flags, providers, topModels, aiUses, languages] = await Promise.all([
 		subjectCounts(d),
 		flagCounts(d, FILTER_GROUPS.flatMap((g) => g.filters.map((f) => f.flag))),
 		providerCounts(d),
 		topModelCounts(d, 10),
 		useCounts(d),
+		languageCounts(d, 12),
 	]);
-	return { subjects: subjectTree(subjects), flags, providers, topModels, aiUses };
+	return { subjects: subjectTree(subjects), flags, providers, topModels, aiUses, languages };
 });
 
 export async function publicRecordFilters() {
@@ -89,7 +90,7 @@ export async function publicRecordFilters() {
 }
 
 const cachedModelAnalytics = cachedPublic(
-	'public-model-analytics-v12', 300, [...RECORDS, 'authors'],
+	'public-model-analytics-v13', 300, [...RECORDS, 'authors'],
 	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
 );
 export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>

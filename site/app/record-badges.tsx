@@ -3,6 +3,7 @@ import type { Item } from '#lib/api/schema.ts';
 import { reproBadges, type ReproductionSummary } from '#lib/records/missions.ts';
 import { recordPath } from '#lib/view.ts';
 import { ModelLogoBadges } from './ai-model-logos.tsx';
+import { CodeLanguageBadges } from './code-language-badges.tsx';
 import { Icon, type IconName } from './glyph.tsx';
 
 const CLASS_ICON: [string, IconName][] = [['warn', 'alert'], ['accent', 'check'], ['muted', 'part']];
@@ -33,6 +34,8 @@ export function RecordBadges({
 	const solutionHref = solution?.record ? recordPath(solution.record) : solution?.url;
 	const reps = reproBadges(repro);
 	const hasFormalBadge = reps.some((b) => b.formal);
+	const hasLeanBadge = hasFormalBadge || Boolean(r.verified || r.formalized);
+	const languages = Array.isArray(r.languages) ? (r.languages as string[]) : [];
 	return (
 		<>
 			{problem?.claimed_solved ? <span className="pill warn">claimed solved</span> : problem?.status === 'solved' ? solutionHref ? <a className="pill accent" href={solutionHref} title={solution?.title ? `Solution: ${solution.title}` : 'Open solution'}>solved</a> : <span className="pill accent">solved</span> : problem?.status ? <span className="pill"><Icon name="problem" />{problem.status} problem</span> : problem ? <span className="pill muted">problem</span> : null}
@@ -42,6 +45,7 @@ export function RecordBadges({
 			{r.origin === 'ai-generated' && <span className="pill muted"><Icon name="chip" />AI-generated</span>}
 			{!hideModels && <ModelLogoBadges record={r} />}
 			{!hasFormalBadge && (r.verified ? <span className="pill accent"><Icon name="check" />machine-checked</span> : r.formalized ? <span className="pill accent"><Icon name="lean" />Lean</span> : null)}
+			{languages.length > 0 && <CodeLanguageBadges languages={languages} maxLanguages={2} skipLean={hasLeanBadge} />}
 			{reps.map((rep) => (
 				reproHref
 					? <a key={rep.text} className={rep.cls} href={reproHref} title={rep.title ?? rep.text}><Result text={rep.text} cls={rep.cls} /></a>

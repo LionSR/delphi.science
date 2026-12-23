@@ -4,6 +4,7 @@ import { READABLE } from '#lib/posts/visibility.ts';
 import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, declaresAi, isAiWorkSql } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
 import { AI_USE_IDS, resolveAiUseQuery } from './ai-uses.ts';
+import { resolveCodeLanguageQuery, resolveCodeToolQuery } from './code-languages.ts';
 import { RESPONSE_TYPE_SQL, RESPONSE_TYPES, resolveResponseTypeQuery } from './responses.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
@@ -110,6 +111,8 @@ export const QUERY_FIELDS: Record<string, string> = {
 	'source category origin family collection id': 'exact fields (source:arxiv, collection:kourovka)',
 	model: 'AI lab/version (model:openai, model:gpt-6)',
 	use: 'reported AI use (use:reasoning, use:code, use:writing, use:formalization, use:literature)',
+	lang: 'programming language or proof assistant (lang:python, lang:lean, lang:julia, lang:cpp, lang:rust)',
+	tool: 'scientific framework, library, or solver (tool:pytorch, tool:jax, tool:mathlib, tool:scipy, tool:z3, tool:tikz)',
 	response: 'linked external response format (response:talk, response:workshop, response:blog, response:paper, response:forum, response:post)',
 	'cites cited_by': 'citations by id, source, or ai',
 	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
@@ -119,7 +122,7 @@ export const OPERATORS = 'AND, OR, ANDNOT, NOT, (), "phrases", word*; adjacent t
 const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(' ');
 const HELP_IS = Object.keys(IS).filter((k) => k !== 'ai-acknowledged').join(', ');
 /** One paragraph, under the 700 characters tool importers allow a parameter. */
-export const QUERY_HELP = `arXiv-style query. ti: au: abs: all: text; cat: subject; source: category: origin: family: collection: id: exact; model: AI lab/ver; use: ${AI_USE_IDS.join(',')}; response: ${RESPONSE_TYPES.join(',')}; cites: cited_by: refs; is: ${HELP_IS}; published:[2026-10-01 TO *]. ${OPERATORS}.`;
+export const QUERY_HELP = `arXiv-style query. ti: au: abs: all: text; cat: subject; source: category: origin: family: collection: id: exact; model: AI; use: ${AI_USE_IDS.join(',')}; lang: code lang; tool: framework; response: ${RESPONSE_TYPES.join(',')}; cites: cited_by: refs; is: ${HELP_IS}; published:[2026-10-01 TO *]. ${OPERATORS}.`;
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
 export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most distinct commenters naming the record ID, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance).';
 
@@ -200,7 +203,7 @@ function date(s: string, end: boolean): string | null {
 }
 
 // The fields suggested when a query uses an unknown one.
-export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'collection', 'is', 'published', 'cites', 'cited_by', 'model', 'ai', 'use', 'response'].sort();
+export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'collection', 'is', 'published', 'cites', 'cited_by', 'model', 'ai', 'use', 'lang', 'language', 'tool', 'framework', 'response'].sort();
 
 /** Compiles a parsed query to SQL over the records table, aliased r. A subclass adds fields of its own by
  * overriding leaf (lib/posts/log.ts does, for the log's events). */
@@ -317,6 +320,18 @@ export class Compiler {
 			const useId = resolveAiUseQuery(v);
 			if (!useId) throw new QueryError(`unknown AI use use:${v}`, `Use ${AI_USE_IDS.map((u) => 'use:' + u).join(', ')}.`);
 			return `r.id = ANY(ARRAY(SELECT u.id FROM open_index.record_ai_usage u WHERE u.ai_uses @> ARRAY[${this.p(useId)}]::text[]))`;
+		}
+		if (f === 'lang' || f === 'language') {
+			const resolved = resolveCodeLanguageQuery(v);
+			if (!resolved) throw new QueryError(`unknown language lang:${v}`, 'Use a canonical language or proof assistant such as lang:python, lang:lean, lang:julia, lang:cpp, lang:rust, or lang:mathematica.');
+			return resolved.kind === 'language'
+				? `r.languages @> ARRAY[${this.p(resolved.meta.id)}]::text[]`
+				: `r.code_tools @> ARRAY[${this.p(resolved.meta.id)}]::text[]`;
+		}
+		if (f === 'tool' || f === 'framework') {
+			const tool = resolveCodeToolQuery(v);
+			if (!tool) throw new QueryError(`unknown framework or tool tool:${v}`, 'Use a canonical tool such as tool:pytorch, tool:jax, tool:mathlib, tool:scipy, tool:z3, or tool:tikz.');
+			return `r.code_tools @> ARRAY[${this.p(tool.id)}]::text[]`;
 		}
 		if (f === 'response') {
 			const respType = resolveResponseTypeQuery(v);

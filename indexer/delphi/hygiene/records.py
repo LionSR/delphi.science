@@ -14,6 +14,7 @@ from typing import Any
 import delphi.core.taxonomy as TX
 import delphi.sources as S
 from delphi.ai_ack.uses import sync_ai_uses
+from delphi.code_languages import sync_code_languages_rules
 from delphi.sources.problems_physics import PhysicsOpenProblems
 
 
@@ -197,6 +198,7 @@ def sync_record_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
                 )
 
     ai_uses = sync_ai_uses(conn, dry_run=dry_run)
+    code_langs = sync_code_languages_rules(conn, dry_run=dry_run)
 
     return {
         "candidates": len(rows),
@@ -206,4 +208,5 @@ def sync_record_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
         "statement_fixed": statement_fixed,
         "subject_filled": subject_filled,
         "ai_uses_updated": ai_uses["updated"],
+        "code_languages_updated": code_langs["updated"],
     }

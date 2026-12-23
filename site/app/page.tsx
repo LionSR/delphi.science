@@ -112,7 +112,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		publicRecordFilters(),
 		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
 	]);
-	const { sources, subjects, flags, providers, topModels, aiUses } = filters;
+	const { sources, subjects, flags, providers, topModels, aiUses, languages } = filters;
 	const { res, error } = found;
 	const recordIds = res?.results.map((r) => String(r.id)) ?? [];
 	const responseMatch = q.match(/(?:^|[\s(])response:([a-z]+)/i);
@@ -132,7 +132,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const words = trimmedQ.split(/\s+/);
 	const anyWord = words.length > 1 && words.every((w) => /^[\p{L}\p{N}-]+$/u.test(w) && !/^(?:AND|OR|NOT|ANDNOT)$/.test(w)) ? words.join(' OR ') : '';
 	const spanLabel = span ? timeSpanLabel(span) : '';
-	const sidebarProps = { q, subjects, flags, sources, until: filters.until, providers, topModels, aiUses, signedIn: Boolean(person), savedQueryLines: saved };
+	const sidebarProps = { q, subjects, flags, sources, until: filters.until, providers, topModels, aiUses, languages, signedIn: Boolean(person), savedQueryLines: saved };
 
 	return (
 		<>

@@ -1,0 +1,509 @@
+{
+	"ignored_linguist": [
+		"TeX",
+		"HTML",
+		"CSS",
+		"SCSS",
+		"Less",
+		"Makefile",
+		"CMake",
+		"Dockerfile",
+		"Meson",
+		"Starlark",
+		"Nix",
+		"YAML",
+		"JSON",
+		"Markdown",
+		"Batchfile",
+		"PowerShell",
+		"M4",
+		"Roff",
+		"Rich Text Format",
+		"PostScript",
+		"SVG",
+		"XML",
+		"TOML",
+		"INI",
+		"CSV",
+		"Text"
+	],
+	"languages": [
+		{
+			"id": "python",
+			"label": "Python",
+			"kind": "language",
+			"color": "#3572A5",
+			"linguist": ["Python"],
+			"aliases": ["py", "python3", "python 3", "cpython", "cython", "pypy"]
+		},
+		{
+			"id": "lean",
+			"label": "Lean",
+			"kind": "proof-assistant",
+			"color": "#4B5EAA",
+			"linguist": ["Lean", "Lean 4"],
+			"aliases": ["lean4", "lean 4", "lean3", "lean 3"]
+		},
+		{
+			"id": "cpp",
+			"label": "C++",
+			"kind": "language",
+			"color": "#F34B7D",
+			"linguist": ["C++"],
+			"aliases": ["c++", "cxx", "cplusplus"]
+		},
+		{
+			"id": "c",
+			"label": "C",
+			"kind": "language",
+			"color": "#555555",
+			"linguist": ["C"],
+			"aliases": ["clang", "ansi c"]
+		},
+		{
+			"id": "julia",
+			"label": "Julia",
+			"kind": "language",
+			"color": "#A270BA",
+			"linguist": ["Julia"],
+			"aliases": ["jl", "julialang"]
+		},
+		{
+			"id": "rust",
+			"label": "Rust",
+			"kind": "language",
+			"color": "#DEA584",
+			"linguist": ["Rust"],
+			"aliases": ["rustlang"]
+		},
+		{
+			"id": "cuda",
+			"label": "CUDA",
+			"kind": "language",
+			"color": "#3A4E3A",
+			"linguist": ["Cuda", "CUDA"],
+			"aliases": ["cuda c", "cuda c++", "cublas"]
+		},
+		{
+			"id": "mathematica",
+			"label": "Mathematica",
+			"kind": "language",
+			"color": "#DD1100",
+			"linguist": ["Mathematica", "Wolfram Language"],
+			"aliases": ["wolfram", "wolfram language", "wolframscript", "wolframalpha"]
+		},
+		{
+			"id": "matlab",
+			"label": "MATLAB",
+			"kind": "language",
+			"color": "#E16737",
+			"linguist": ["MATLAB", "Octave"],
+			"aliases": ["octave", "gnu octave"]
+		},
+		{
+			"id": "r",
+			"label": "R",
+			"kind": "language",
+			"color": "#198CE7",
+			"linguist": ["R"],
+			"aliases": ["r-lang", "rlang", "rstudio"]
+		},
+		{
+			"id": "fortran",
+			"label": "Fortran",
+			"kind": "language",
+			"color": "#4D41B1",
+			"linguist": ["Fortran", "Fortran Free Form"],
+			"aliases": ["fortran90", "fortran 90", "f90", "f95", "f77"]
+		},
+		{
+			"id": "jupyter",
+			"label": "Jupyter Notebook",
+			"shortLabel": "Jupyter",
+			"kind": "language",
+			"color": "#DA5B0B",
+			"linguist": ["Jupyter Notebook"],
+			"aliases": ["ipynb", "jupyter"]
+		},
+		{
+			"id": "typescript",
+			"label": "TypeScript",
+			"kind": "language",
+			"color": "#3178C6",
+			"linguist": ["TypeScript"],
+			"aliases": ["ts", "tsx"]
+		},
+		{
+			"id": "javascript",
+			"label": "JavaScript",
+			"kind": "language",
+			"color": "#F1E05A",
+			"linguist": ["JavaScript"],
+			"aliases": ["js", "nodejs", "node.js"]
+		},
+		{
+			"id": "go",
+			"label": "Go",
+			"kind": "language",
+			"color": "#00ADD8",
+			"linguist": ["Go"],
+			"aliases": ["golang"]
+		},
+		{
+			"id": "java",
+			"label": "Java",
+			"kind": "language",
+			"color": "#B07219",
+			"linguist": ["Java"],
+			"aliases": []
+		},
+		{
+			"id": "haskell",
+			"label": "Haskell",
+			"kind": "language",
+			"color": "#5E5086",
+			"linguist": ["Haskell"],
+			"aliases": ["ghc"]
+		},
+		{
+			"id": "ocaml",
+			"label": "OCaml",
+			"kind": "language",
+			"color": "#EF7A08",
+			"linguist": ["OCaml"],
+			"aliases": []
+		},
+		{
+			"id": "scala",
+			"label": "Scala",
+			"kind": "language",
+			"color": "#C22D40",
+			"linguist": ["Scala"],
+			"aliases": []
+		},
+		{
+			"id": "zig",
+			"label": "Zig",
+			"kind": "language",
+			"color": "#EC915C",
+			"linguist": ["Zig"],
+			"aliases": []
+		},
+		{
+			"id": "swift",
+			"label": "Swift",
+			"kind": "language",
+			"color": "#F05138",
+			"linguist": ["Swift"],
+			"aliases": []
+		},
+		{
+			"id": "csharp",
+			"label": "C#",
+			"kind": "language",
+			"color": "#178600",
+			"linguist": ["C#"],
+			"aliases": ["c#", "c-sharp"]
+		},
+		{
+			"id": "shell",
+			"label": "Shell",
+			"kind": "language",
+			"color": "#89E051",
+			"linguist": ["Shell"],
+			"aliases": ["bash", "zsh"]
+		},
+		{
+			"id": "sql",
+			"label": "SQL",
+			"kind": "language",
+			"color": "#E38C00",
+			"linguist": ["SQL", "PLpgSQL", "TSQL"],
+			"aliases": ["postgres", "postgresql", "sqlite", "duckdb"]
+		},
+		{
+			"id": "sage",
+			"label": "SageMath",
+			"kind": "language",
+			"color": "#5C7CFA",
+			"linguist": ["Sage"],
+			"aliases": ["sage", "sagemath"]
+		},
+		{
+			"id": "gap",
+			"label": "GAP",
+			"kind": "language",
+			"color": "#0000CC",
+			"linguist": ["GAP"],
+			"aliases": ["gap4"]
+		},
+		{
+			"id": "magma",
+			"label": "Magma",
+			"kind": "language",
+			"color": "#8B4513",
+			"linguist": [],
+			"aliases": ["magma cas"]
+		},
+		{
+			"id": "pari",
+			"label": "PARI/GP",
+			"kind": "language",
+			"color": "#4C72B0",
+			"linguist": [],
+			"aliases": ["pari/gp", "pari-gp", "parigp"]
+		},
+		{
+			"id": "maple",
+			"label": "Maple",
+			"kind": "language",
+			"color": "#D9534F",
+			"linguist": ["Maple"],
+			"aliases": []
+		},
+		{
+			"id": "verilog",
+			"label": "Verilog",
+			"kind": "language",
+			"color": "#B2B7F8",
+			"linguist": ["Verilog", "SystemVerilog", "VHDL"],
+			"aliases": ["systemverilog", "vhdl"]
+		},
+		{
+			"id": "rocq",
+			"label": "Rocq / Coq",
+			"shortLabel": "Rocq",
+			"kind": "proof-assistant",
+			"color": "#D0B68C",
+			"linguist": ["Rocq Prover", "Coq"],
+			"aliases": ["coq", "rocq", "rocq prover", "gallina"]
+		},
+		{
+			"id": "isabelle",
+			"label": "Isabelle",
+			"kind": "proof-assistant",
+			"color": "#CA8A04",
+			"linguist": ["Isabelle", "Isabelle ROOT"],
+			"aliases": ["isabelle/hol", "isabelle-hol"]
+		},
+		{
+			"id": "agda",
+			"label": "Agda",
+			"kind": "proof-assistant",
+			"color": "#315665",
+			"linguist": ["Agda"],
+			"aliases": ["cubical agda"]
+		},
+		{
+			"id": "metamath",
+			"label": "Metamath",
+			"kind": "proof-assistant",
+			"color": "#006633",
+			"linguist": ["Metamath"],
+			"aliases": ["mm0"]
+		},
+		{
+			"id": "hol-light",
+			"label": "HOL Light",
+			"kind": "proof-assistant",
+			"color": "#6B7280",
+			"linguist": [],
+			"aliases": ["hol light", "hol4", "hol-4"]
+		},
+		{
+			"id": "mizar",
+			"label": "Mizar",
+			"kind": "proof-assistant",
+			"color": "#64748B",
+			"linguist": ["Mizar"],
+			"aliases": []
+		},
+		{
+			"id": "idris",
+			"label": "Idris",
+			"kind": "proof-assistant",
+			"color": "#B30000",
+			"linguist": ["Idris"],
+			"aliases": ["idris2", "idris 2"]
+		},
+		{
+			"id": "tlaplus",
+			"label": "TLA+",
+			"kind": "proof-assistant",
+			"color": "#4B0079",
+			"linguist": ["TLA"],
+			"aliases": ["tla+", "tla"]
+		}
+	],
+	"tools": [
+		{
+			"id": "mathlib",
+			"label": "Mathlib",
+			"category": "formal",
+			"color": "#4B5EAA",
+			"aliases": ["mathlib4", "mathlib 4"]
+		},
+		{
+			"id": "pytorch",
+			"label": "PyTorch",
+			"category": "ml",
+			"color": "#EE4C2C",
+			"aliases": ["torch"]
+		},
+		{
+			"id": "jax",
+			"label": "JAX",
+			"category": "ml",
+			"color": "#00796B",
+			"aliases": ["flax", "equinox", "optax"]
+		},
+		{
+			"id": "tensorflow",
+			"label": "TensorFlow",
+			"category": "ml",
+			"color": "#FF6F00",
+			"aliases": ["keras"]
+		},
+		{
+			"id": "numpy",
+			"label": "NumPy",
+			"category": "scientific",
+			"color": "#4DABCF",
+			"aliases": []
+		},
+		{
+			"id": "scipy",
+			"label": "SciPy",
+			"category": "scientific",
+			"color": "#0C55A5",
+			"aliases": []
+		},
+		{
+			"id": "sympy",
+			"label": "SymPy",
+			"category": "symbolic",
+			"color": "#3B5526",
+			"aliases": []
+		},
+		{
+			"id": "scikit-learn",
+			"label": "scikit-learn",
+			"category": "ml",
+			"color": "#F7931E",
+			"aliases": ["sklearn"]
+		},
+		{
+			"id": "triton",
+			"label": "Triton",
+			"category": "gpu",
+			"color": "#76B900",
+			"aliases": []
+		},
+		{
+			"id": "qiskit",
+			"label": "Qiskit",
+			"category": "quantum",
+			"color": "#6929C4",
+			"aliases": []
+		},
+		{
+			"id": "pennylane",
+			"label": "PennyLane",
+			"category": "quantum",
+			"color": "#3A86FF",
+			"aliases": []
+		},
+		{
+			"id": "cirq",
+			"label": "Cirq",
+			"category": "quantum",
+			"color": "#1A73E8",
+			"aliases": []
+		},
+		{
+			"id": "qutip",
+			"label": "QuTiP",
+			"category": "quantum",
+			"color": "#4E79A7",
+			"aliases": []
+		},
+		{
+			"id": "itensor",
+			"label": "ITensor",
+			"category": "physics",
+			"color": "#7C3AED",
+			"aliases": ["itensors", "itensors.jl"]
+		},
+		{
+			"id": "tenpy",
+			"label": "TeNPy",
+			"category": "physics",
+			"color": "#0F766E",
+			"aliases": []
+		},
+		{
+			"id": "openmm",
+			"label": "OpenMM",
+			"category": "physics",
+			"color": "#2563EB",
+			"aliases": []
+		},
+		{
+			"id": "lammps",
+			"label": "LAMMPS",
+			"category": "physics",
+			"color": "#64748B",
+			"aliases": []
+		},
+		{
+			"id": "z3",
+			"label": "Z3",
+			"category": "solver",
+			"color": "#059669",
+			"aliases": ["z3py", "z3 solver"]
+		},
+		{
+			"id": "cvc5",
+			"label": "cvc5",
+			"category": "solver",
+			"color": "#047857",
+			"aliases": ["cvc4"]
+		},
+		{
+			"id": "gurobi",
+			"label": "Gurobi",
+			"category": "solver",
+			"color": "#B91C1C",
+			"aliases": ["gurobipy"]
+		},
+		{
+			"id": "cvxpy",
+			"label": "CVXPY",
+			"category": "solver",
+			"color": "#0369A1",
+			"aliases": ["mosek", "scs"]
+		},
+		{
+			"id": "sat-solver",
+			"label": "SAT solver",
+			"category": "solver",
+			"color": "#15803D",
+			"aliases": ["cadical", "kissat", "minisat", "glucose", "cryptominisat", "pysat", "sat"]
+		},
+		{
+			"id": "matplotlib",
+			"label": "Matplotlib",
+			"category": "plotting",
+			"color": "#11557C",
+			"aliases": ["pyplot", "seaborn"]
+		},
+		{
+			"id": "tikz",
+			"label": "TikZ / PGFPlots",
+			"shortLabel": "TikZ",
+			"category": "plotting",
+			"color": "#0F766E",
+			"aliases": ["pgfplots", "asymptote"]
+		}
+	]
+}

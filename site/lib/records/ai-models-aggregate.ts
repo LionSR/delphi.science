@@ -7,11 +7,13 @@ import {
 	type AiAcknowledgement,
 } from './ai-models-catalog.ts';
 import { AI_USES, type AiUseId } from './ai-uses.ts';
+import { codeLanguageInfo, codeToolInfo } from './code-languages.ts';
 import { versionUsage, type VersionUsage } from './model-usage.ts';
 import { modelImpact, type Credit, type ModelImpact } from './model-impact.ts';
 
 export type ProviderCount = { provider: string; n: number; months: Record<string, number> };
 export type AiUseCount = { use: AiUseId; n: number };
+export type LanguageCount = { id: string; n: number };
 
 export type TopModelCount = {
 	id: string;
@@ -101,6 +103,26 @@ export type ModelAnalytics = {
 		total: number;
 		byUse: Record<string, number>;
 	}[];
+	codeStats: {
+		withLanguage: number;
+		withTool: number;
+	};
+	codeLanguages: {
+		id: string;
+		label: string;
+		color: string;
+		kind: string;
+		total: number;
+		byProvider: Record<string, number>;
+	}[];
+	codeTools: {
+		id: string;
+		label: string;
+		color: string;
+		category: string;
+		total: number;
+		byProvider: Record<string, number>;
+	}[];
 	availableSources: { source: string; n: number }[];
 	availableDivisions: { division: string; n: number }[];
 	disclosure: {
@@ -157,6 +179,8 @@ export type AnalyticsBaseRow = {
 	tools: string[];
 	texra: boolean;
 	ai_uses?: string[];
+	languages?: string[];
+	code_tools?: string[];
 };
 
 export type AvailableSourceRow = { source: string; n: number };
@@ -213,6 +237,9 @@ export function emptyModelAnalytics(): ModelAnalytics {
 		usePeriods: { h1Label: 'Jan–Jun 2026', q4Label: 'Since Oct 2026', h1Total: 0, q4Total: 0, withQuote: 0 },
 		uses: [],
 		useMonthly: [],
+		codeStats: { withLanguage: 0, withTool: 0 },
+		codeLanguages: [],
+		codeTools: [],
 		availableSources: [],
 		availableDivisions: [],
 		disclosure: { checked: 0, declared: 0, explicitNone: 0, noneFound: 0, recentExplicitNone: [] },
@@ -352,6 +379,10 @@ export function aggregateBaseRows(
 		AI_USES.map((u) => [u.id, { total: 0, h1: 0, q4: 0, byProvider: {} }]),
 	);
 	const useMonthMap = new Map<string, { total: number; byUse: Record<string, number> }>();
+	const langMap = new Map<string, ProviderBucket>();
+	const toolMap = new Map<string, ProviderBucket>();
+	let withLanguage = 0;
+	let withTool = 0;
 
 	for (const r of baseRows) {
 		const providers = sortProviders(r.ai_providers ?? []);
@@ -420,6 +451,16 @@ export function aggregateBaseRows(
 		if (month) addProviderCounts(monthlyMap, month, providers);
 		const subj = r.subject || r.division;
 		if (subj) addProviderCounts(subjectMap, subj, providers);
+		const langs = r.languages ?? [];
+		if (langs.length) {
+			withLanguage++;
+			for (const l of langs) addProviderCounts(langMap, l, providers);
+		}
+		const ctools = r.code_tools ?? [];
+		if (ctools.length) {
+			withTool++;
+			for (const t of ctools) addProviderCounts(toolMap, t, providers);
+		}
 		recordCoUsage(matrix, comboMap, providers);
 	}
 
@@ -476,6 +517,35 @@ export function aggregateBaseRows(
 		useMonthly: [...useMonthMap.entries()]
 			.map(([ym, v]) => ({ ym, ...v }))
 			.sort((a, b) => a.ym.localeCompare(b.ym)),
+		codeStats: { withLanguage, withTool },
+		codeLanguages: [...langMap.entries()]
+			.map(([id, v]) => {
+				const meta = codeLanguageInfo(id);
+				return {
+					id,
+					label: meta?.label ?? id,
+					color: meta?.color ?? '#64748B',
+					kind: meta?.kind ?? 'language',
+					total: v.total,
+					byProvider: v.byProvider,
+				};
+			})
+			.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
+			.slice(0, 16),
+		codeTools: [...toolMap.entries()]
+			.map(([id, v]) => {
+				const meta = codeToolInfo(id);
+				return {
+					id,
+					label: meta?.label ?? id,
+					color: meta?.color ?? '#64748B',
+					category: meta?.category ?? 'tool',
+					total: v.total,
+					byProvider: v.byProvider,
+				};
+			})
+			.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
+			.slice(0, 16),
 	};
 }
 

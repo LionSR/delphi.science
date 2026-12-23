@@ -101,6 +101,11 @@ python3 indexer/arxiv_citations.py stats                                  # arXi
 python3 indexer/repo_citations.py discover [--ids github/LionSR__TNLean]  # discover Lake/NOTICE/code/OpenAlex/Zenodo citations for repos
 python3 indexer/repo_citations.py consolidate [--dry-run]                 # consolidate 1-to-1 GitHub+Palomar duplicates & cross-link multi-theorem repos
 python3 indexer/repo_citations.py sync-stars [--dry-run]                  # batch-sync GitHub star counts via GraphQL (github, standalone lean, app, single-repo palomar)
+python3 indexer/code_languages.py sync-github [--limit N] [--dry-run]     # batch-sync GitHub Linguist languages & topics via GraphQL (repo-backed records & linked repositories[])
+python3 indexer/code_languages.py sync-rules [--dry-run]                  # deterministic extraction of languages & scientific frameworks from AI declarations and formalizations
+python3 indexer/code_languages.py export-helium [--out /tmp/helium_code.jsonl] [--limit 2000]  # export use:code/formalization candidates for Helium classification
+python3 indexer/code_languages.py import-helium <results.jsonl> [--dry-run]  # validate and merge Helium language/framework classifications into Postgres
+python3 indexer/code_languages.py stats                                   # language and framework coverage summary
 python3 indexer/repo_citations.py suggest-repos [--min-cites 5]           # list top unresolved cited GitHub repos in record_references
 python3 indexer/repo_citations.py zenodo-citers [--ids arxiv/2611.11049] [--dry-run]  # Zenodo citers of the formalization and gap class
 python3 indexer/data_links.py extract 2609.19282                       # inspect author-linked data/code repositories

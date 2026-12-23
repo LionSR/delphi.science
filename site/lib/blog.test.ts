@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import { blogAtom, postPath, POSTS } from './blog.ts';
+import { blogAtom, postImage, postPages, postPath, POSTS } from './blog.ts';
 import { PAGES } from './records/sitemap.ts';
 
 test('the feed carries every post in full, newest first', () => {
@@ -12,6 +13,25 @@ test('the feed carries every post in full, newest first', () => {
 		for (const card of Object.values(post.cards)) assert.ok(feed.includes(card.title));
 	}
 	assert.doesNotMatch(feed, /<content[^>]*>[^<]*<(?!\/content>)/, 'the HTML inside content is escaped');
+});
+
+test('pages run on through a volume without gaps', () => {
+	for (const volume of new Set(POSTS.map((p) => p.volume))) {
+		let next = 1;
+		for (const post of POSTS.filter((p) => p.volume === volume).reverse()) {
+			const [first, last] = postPages(post);
+			assert.equal(first, next);
+			assert.equal(last - first, Object.keys(post.cards).length);
+			next = last + 1;
+		}
+	}
+});
+
+test('every page and link preview has its picture (npm run blog-cards)', () => {
+	for (const post of POSTS) {
+		const [first, last] = postPages(post);
+		for (const page of ['share' as const, ...Array.from({ length: last - first + 1 }, (_, i) => first + i)]) assert.ok(existsSync(new URL(`../public${postImage(post, page)}`, import.meta.url)), postImage(post, page));
+	}
 });
 
 test('the sitemap lists every post', () => {

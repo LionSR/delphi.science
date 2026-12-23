@@ -2,7 +2,7 @@
    They keep their own colours in light and dark mode. */
 @import '@fontsource-variable/archivo/wght.css';
 .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1rem; }
-.card { --navy: #170f3d; display: block; padding: 4rem 3rem; color: var(--navy); text-decoration: none; font: 500 1.25rem/2rem 'Archivo Variable', var(--sans); }
+.card { --navy: #170f3d; position: relative; display: block; padding: 4rem 3rem; color: var(--navy); text-decoration: none; font: 500 1.25rem/2rem 'Archivo Variable', var(--sans); }
 .card :is(h1, h2) { margin: 0; font: 700 clamp(2.25rem, 5vw, 4rem)/1.05 'Archivo Variable', var(--sans); letter-spacing: -0.015em; text-wrap: balance; }
 .card h1 { font-size: clamp(2.5rem, 6.5vw, 5.25rem); }
 .card h3 { margin: 0 0 1rem; font-size: 2rem; line-height: 2.5rem; color: inherit; }
@@ -11,6 +11,10 @@
 .card a { color: inherit; }
 .card b { font-weight: 700; }
 .teaser:hover h2 { text-decoration: underline; text-decoration-thickness: 0.05em; text-underline-offset: 0.12em; }
+.card .page { position: absolute; right: 3rem; bottom: 1rem; font-size: 1rem; line-height: 1.5rem; font-weight: 700; text-decoration: none; }
+.card .save { position: absolute; left: 3rem; bottom: 0.5rem; padding: 0.5rem 0; font-size: 0.875rem; line-height: 1.5rem; }
+.share { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.25rem; margin: 0 0 1rem; }
+.share :is(a, button) { padding: 0.5rem 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 0.15em; cursor: pointer; }
 .teaser { margin-bottom: 1rem; }
 .teaser h2 { margin-top: 1.5rem; }
 .navy { background: var(--navy); color: #fff; }
@@ -59,6 +63,8 @@
 .wide { display: block; width: 100%; height: auto; margin-top: 3rem; overflow: visible; }
 @media (max-width: 700px) {
 	.card { padding: 3rem 1.25rem; }
+	.card .save { left: 1.25rem; bottom: 0.25rem; }
+	.card .page { right: 1.25rem; bottom: 0.75rem; }
 	.months { gap: 0.25rem; }
 	.months, .columns { font-size: 0.75rem; line-height: 1rem; }
 	.columns { gap: 0.25rem; }

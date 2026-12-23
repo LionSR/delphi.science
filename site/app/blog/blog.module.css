@@ -1,13 +1,15 @@
 /* Blog issues are stacks of coloured cards: one finding, one picture and few words on each. Every card has the same shape:
    1:2 on a phone and 4:5 on a tablet, with the words above the picture, and 16:9 on a wide screen, with the words beside it.
-   They keep their own colours in light and dark mode. */
+   They keep their own colours in light and dark mode. Every issue has a look (covers.tsx): .book, .game, .night, .poster or .form. */
 @import '@fontsource-variable/archivo/wght.css';
+@import '@fontsource/jersey-10/400.css';
+@import '@fontsource-variable/stix-two-text/wght.css';
 .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1rem; }
-.card { --navy: #170f3d; --edge: 1.25rem; position: relative; box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 36rem; aspect-ratio: 1 / 2; margin-inline: auto; padding: 1.5rem var(--edge) 3.5rem; color: var(--navy); text-decoration: none; font: 500 1.0625rem/1.5rem 'Archivo Variable', var(--sans); }
+.card { --navy: #170f3d; --face: 'Archivo Variable', var(--sans); --title: var(--face); --edge: 1.25rem; position: relative; box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 36rem; aspect-ratio: 1 / 2; margin-inline: auto; padding: 1.5rem var(--edge) 3.5rem; color: var(--navy); text-decoration: none; font: 500 1.0625rem/1.5rem var(--face); }
 .body { flex: 1; display: grid; grid-template-rows: auto minmax(12rem, 1fr); gap: 1.5rem; }
 .picture { container-type: size; display: flex; flex-direction: column; justify-content: center; }
 .fill { display: block; flex: 1; width: 100%; min-height: 0; }
-.card :is(h1, h2) { margin: 0; font: 700 2rem/1.05 'Archivo Variable', var(--sans); letter-spacing: -0.015em; text-wrap: balance; }
+.card :is(h1, h2) { margin: 0; font: 700 2rem/1.05 var(--title); letter-spacing: -0.015em; text-wrap: balance; }
 .card h1, .teaser h2 { font-size: 2.125rem; }
 .card h3 { margin: 0 0 0.5rem; font-size: 1.25rem; line-height: 1.5rem; color: inherit; }
 .card p { margin: 1rem 0 0; }
@@ -24,6 +26,28 @@
 .green { background: #12291f; color: #f5efdd; }
 .peach { background: #ffe8dc; }
 .orange { background: #ff5a3c; }
+/* An old mathematics book, with one page as a blackboard. */
+.book { --face: 'STIX Two Text Variable', serif; color: #1d1b18; background: #f7f0e1; font-size: 1.1875rem; }
+.book :is(h1, h2) { font-weight: 600; letter-spacing: -0.01em; }
+.book.sky { background: #efe5cf; }
+.book.green { background: #1f3a30; color: #f5efdd; }
+/* A computer game from the eighties. */
+.game { --title: 'Jersey 10', var(--sans); --openai: #4be39a; --claude: #ffa552; --bar-ink: #1b1238; color: #fff; }
+.game :is(h1, h2) { font-weight: 400; font-size: 2.75rem; line-height: 0.9; letter-spacing: 0; }
+.game.peach { background: #2b49c4; }
+.game.sky { background: #4b2280; }
+.game.yellow { background: #8c2648; }
+.game.navy { background: #14594f; }
+.game .bar { border-radius: 0; }
+/* The night sky. */
+.night { --on: #2ecfa0; --off: #565c9a; color: #eef0ff; background: #0b1026; }
+.night:is(.yellow, .green) { background: #161d45; }
+.night .plot div { background: #2ecfa0; }
+/* A form filled in at a clinic. */
+.form { color: #14263d; background: #fff; border-top: 6px solid #1b62b5; border-inline: 1px solid #c9d9ea; }
+.form:is(.peach, .sky) { background: #edf4fb; }
+.form :is(h1, h2) { color: #1b62b5; }
+.form .plot div { background: #1b62b5; }
 .brand { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 0.5rem; margin-bottom: 1.5rem; font-size: 0.75rem; font-weight: 700; }
 .brand a { text-decoration: none; }
 .months, .columns { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.125rem; text-align: center; font-size: 0.625rem; line-height: 1rem; }
@@ -34,15 +58,12 @@
 .navy .plot div { background: #ffc31f; }
 .plot i { position: absolute; left: 50%; width: 2px; background: #ff5a3c; }
 .card .key { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0; font-size: 1rem; }
-.key i { width: 1rem; height: 1.2rem; border-radius: 3px; background: var(--navy); }
+.key i { width: 1rem; height: 1.2rem; border-radius: 3px; background: var(--on, currentColor); }
 .key span + span { margin-left: 0.5rem; }
 .key span i { display: inline-block; vertical-align: -0.2em; }
 .shares { display: flex; height: clamp(2.25rem, 16cqh, 5rem); color: #170f3d; font-size: 0.875rem; font-weight: 700; }
 .shares span { flex-basis: 0; display: flex; align-items: center; justify-content: center; min-width: 0; }
 .key i + i { margin-left: 1rem; }
-.stamps { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; width: min(100%, 145cqh); margin: 0 auto; }
-.stamps svg { width: calc((100% - 2rem) / 3); }
-.single { display: block; width: min(20rem, 100cqw, 100cqh); margin: 0 auto; }
 .strip { flex: 1; display: flex; flex-direction: column; gap: 4px; color: #12291f; }
 .strip > div { flex: 1 1 0; display: flex; align-items: center; justify-content: space-between; min-height: 0; padding: 0 1rem; line-height: 1; }
 .strip strong { font-size: clamp(1rem, 6.5cqh, 3rem); }
@@ -51,8 +72,8 @@
 .two .fill { margin-top: 0.5rem; }
 .big { font-size: clamp(2.75rem, 18cqh, 6rem); font-weight: 700; line-height: 1; letter-spacing: -0.03em; margin-right: 0.25rem; }
 .compare { display: grid; gap: clamp(0.5rem, 5cqh, 2rem); }
-.bar { display: flex; align-items: center; justify-content: space-between; height: clamp(2rem, 14cqh, 4rem); padding: 0 0.625rem; border-radius: 0 4px 4px 0; color: #fff; font-size: 1rem; font-weight: 700; white-space: nowrap; }
-.track { position: relative; margin-bottom: 0.375rem; background: rgb(23 15 61 / 0.1); }
+.bar { display: flex; align-items: center; justify-content: space-between; height: clamp(2rem, 14cqh, 4rem); padding: 0 0.625rem; border-radius: 0 4px 4px 0; color: var(--bar-ink, #fff); font-size: 1rem; font-weight: 700; white-space: nowrap; }
+.track { position: relative; margin-bottom: 0.375rem; background: color-mix(in srgb, currentColor 12%, transparent); }
 .track i { position: absolute; bottom: 0.25rem; height: 3px; background: #ffc31f; }
 .stacks text { font-size: 44px; font-weight: 700; }
 .stacks .value { font-size: 88px; }
@@ -61,12 +82,13 @@
 .ranking div div { height: 70%; }
 .ranking i { display: block; height: 100%; min-width: 2px; }
 .ranking b { text-align: right; font-variant-numeric: tabular-nums; }
-.ends { display: flex; justify-content: space-between; margin-top: 0.5rem; font-size: 1rem; }
 .method { max-width: 36rem; margin-inline: auto; padding: 2rem 0; }
 .method h2 { margin: 1.5rem 0 0.5rem; font-size: 1rem; }
 .method p { max-width: var(--measure); color: var(--muted); font-size: var(--small); }
-.share { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.25rem; margin: 0 0 1rem; }
-.share :is(a, button) { padding: 0.5rem 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 0.15em; cursor: pointer; }
+.share { display: flex; align-items: center; gap: 0.25rem; margin: 0 0 1rem -0.625rem; }
+.share :is(a, button) { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
+.share :is(a, button):hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.share svg { width: 1.375rem; height: 1.375rem; fill: currentColor; }
 @media (min-width: 540px) {
 	.card { aspect-ratio: 4 / 5; }
 	.card h1, .teaser h2 { font-size: 2.25rem; }
@@ -87,6 +109,7 @@
 	.months { gap: 0.5rem; }
 	.bar { padding: 0 1rem; font-size: 1.5rem; }
 	.shares { font-size: 1.25rem; }
+	.game :is(h1, h2) { font-size: 3.75rem; }
 	.two { gap: 2rem; }
 	.ranking { font-size: 1rem; }
 	.stacks text { font-size: 34px; }

@@ -13,38 +13,38 @@ export const RIEMANN = {
 	slug: 'riemann-hypothesis',
 	volume: 1,
 	issue: 1,
-	covers: '20 November to 22 December 2026',
+	covers: '20 November to 14 December 2026',
 	published: '2026-12-23',
-	title: 'A month of Riemann hypothesis proofs',
-	finding: 'The first proof became 200 times shorter in five days',
-	summary: 'Printed on paper, the first version would make a stack 31 metres high. Five days later, a shorter version would make a stack of 15 centimetres.',
+	title: 'Two proofs of the Riemann hypothesis',
+	finding: 'One of them uses a tool for studying matrix multiplication',
+	summary: 'Levent Alpöge published the first on 20 November 2026, written with Claude. OpenAI published the second on 12 December, written by its own AI.',
 	cards: {
 		question: {
 			title: 'Riemann made his guess in 1859',
-			text: 'He guessed where the function below equals zero. The answer tells us how evenly the prime numbers are spread. On 20 November 2026 the first proof came out, written with the AI model Claude.',
+			text: 'He guessed where the function below equals zero. The answer tells us how evenly the prime numbers are spread.',
 		},
-		checked: {
-			title: 'Computers have checked the first Riemann proof',
-			text: 'The proof is written in Lean, a language that lets a computer check every step. Five different programs have checked and accepted a shorter version of the proof.',
+		idea: {
+			title: 'Both proofs of the Riemann hypothesis count every prime many times',
+			text: 'If an error is too small to see, counting every prime again and again makes it add up. Sergei Stepanov used this idea in 1969 to count points on curves.',
 		},
-		readable: {
-			title: 'A mathematician explained the first Riemann proof in 39 pages',
-			text: 'The explanation came out on 5 December, two weeks after the proof.',
+		claude: {
+			title: 'Claude’s proof repeats one step about 1,000 times for the primes up to a million',
+			text: 'The step is called a theta lift. It turns one very symmetric function into another, and every lift counts the primes once more.',
+		},
+		shorter: {
+			title: 'Claude’s proof became 200 times shorter in five days',
+			text: 'Printed on paper, the code of the first version would make a stack 31 metres high. The code of 25 November would make one of 15 centimetres.',
 		},
 		openai: {
-			title: 'OpenAI published its own Riemann proof 22 days after Claude’s',
-			text: 'It was also written by AI, and it uses a very different method. Two mathematicians used computers to check it, and it passed every check.',
+			title: 'OpenAI’s proof uses tensors, as in the study of matrix multiplication',
+			text: 'Volker Strassen found a way to measure tensors in the 1980s, partly to learn how fast matrices can be multiplied. OpenAI used it for that question in November, and for primes in December.',
 		},
-		cited: {
-			title: '190 other works already cite the first Riemann proof',
-			text: 'AI wrote 150 of them. Most are in number theory. One uses the proof to study wormholes.',
-		},
-		next: {
-			title: 'No mathematician has read all the code of the first Riemann proof',
-			text: 'A 39-page text explains how the proof works. Even the shorter version has 76,149 lines of code, and its web page says that no mathematician has read all of them.',
+		checked: {
+			title: 'Two mathematicians checked both proofs by computer',
+			text: 'Andrew Sutherland at MIT and Michael Rubinstein at the University of Waterloo ran both proofs through programs that check every step. Neither found an error.',
 		},
 	},
-	method: 'The first proof is by Levent Alpöge and Claude. Andrew Sutherland counted 15,531,759 lines of code in it, and 76,149 in the version of 25 November. A sheet of paper is 0.1 mm thick, with 50 lines on each side. The explanation is arXiv:2612.09198. OpenAI’s proof is in github.com/openai/math, and Michael Rubinstein and Sutherland published the checks. Citations are from the Delphi index on 23 December, without the authors’ own.',
+	method: 'We read OpenAI’s paper (github.com/openai/math), Levent Alpöge’s note on his proof with Claude (alpo.ge/remark.pdf) and an explanation of it (arXiv:2612.09198). For primes up to X, the chain has about √X theta lifts. The checks are at math.mit.edu/~drew and mrubinst.github.io. Sutherland counted 15,531,759 lines of code in Claude’s first version and 76,149 in the later one. A sheet is 0.1 mm thick, with 50 lines on each side.',
 	ai: MADE_BY_CLAUDE,
 } satisfies Post;
 
@@ -64,11 +64,11 @@ export const GPT_AND_CLAUDE = {
 		},
 		field: {
 			title: 'In fundamental physics, GPT and Claude are used about equally for proofs',
-			text: 'In this field too, Claude is used more for code. For proofs, the two numbers are too close to tell apart. We do not know why quantum physics is different.',
+			text: 'In this field too, Claude is used more for code. For proofs, the two numbers are too close to tell apart.',
 		},
 		both: {
 			title: 'More physics papers now use both GPT and Claude',
-			text: 'In January 7% of the papers that say they used AI named both. In December it is 33%. We have not compared the results, so we cannot say which one is better.',
+			text: 'In January 7% of the papers that say they used AI named both. In December it is 33%.',
 		},
 	},
 	method: 'arXiv papers of 2026, up to 21 December, that say how they used AI. Quantum physics is quant-ph. Fundamental physics is hep-th, with 375 papers for OpenAI and 199 for Claude. “Proofs” includes calculations, and “code” includes numerical work. A paper can report several uses. A program sorts them from the authors’ words. The last chart counts both fields. Bands and thin lines show 95% intervals.',
@@ -87,7 +87,7 @@ export const PHYSICS = {
 	cards: {
 		turn: {
 			title: 'Twice as many physics papers used AI in August as in July',
-			text: 'In July 40 papers said they used AI, and in August 85 did. Papers that name the model GPT-5.6 went from 6 to 23. That may be part of the reason, but we cannot tell from these numbers.',
+			text: 'In July 40 papers said they used AI, and in August 85 did. Papers that name the model GPT-5.6 went from 6 to 23.',
 		},
 		uses: {
 			title: 'More physics papers use AI for calculations and proofs',
@@ -99,7 +99,7 @@ export const PHYSICS = {
 		},
 		unknown: {
 			title: 'Few physics papers with AI have a proof that a computer can check',
-			text: 'We know of 15, among the 1,288 papers this year that say they used AI. The other results may well be right, but these numbers cannot tell us.',
+			text: '1,288 papers this year say they used AI. We know of 15 with a proof in Lean, a language that lets a computer check every step.',
 		},
 	},
 	method: 'arXiv papers in hep-th (particles, strings and gravity) of 2026, up to 21 December. Papers that used AI without saying so are missing. A program sorts the uses from the authors’ words, for 34, 90, 233 and 832 papers in the four quarters. Thin lines show 95% intervals. The 15 papers have code in Lean, a language for proofs.',
@@ -134,7 +134,7 @@ export const OPEN_MODELS = {
 		},
 		unknown: {
 			title: 'One in seven works does not say whose model it used',
-			text: 'Some of these may have used open models. We can only count what authors report, and we cannot check it.',
+			text: 'These works say that they used AI, but not which company made it.',
 		},
 	},
 	method: 'Delphi index records dated 2026, up to 23 December, that say they used AI, without AI companies’ own releases. A work can name several companies. Open means DeepSeek, Moonshot, Alibaba, Zhipu, MiniMax, Mistral, Meta, gpt-oss and Gemma, including some versions sold only as a service, so the open share is an upper limit. Some works only tested a model. The arXiv periods have 908, 2,028, 2,903 and 1,763 papers. Lines show 95% intervals.',
@@ -165,7 +165,7 @@ export const UNDERSTOOD = {
 		},
 		checks: {
 			title: 'Few of the papers that nobody has understood have been checked or cited',
-			text: 'Of 2,401 such papers, 573 have a proof that a computer can check, or are cited by another work. The others may still be right. We do not know how many are.',
+			text: 'There are 2,401 such papers. 143 have a proof that a computer can check, and 469 are cited by another work.',
 		},
 	},
 	method: 'All 7,466 papers on hexagonmath.org up to 21 December. The answers are the authors’ own. “Nobody” is Hexagon’s “none”: no part has been checked and understood by any human. “AI alone” means that no human author is claimed. The 1,744 people or teams are different author lists. September has 35 papers and is left out of the monthly chart. Proofs in Lean and citations are from the Delphi index on 23 December.',

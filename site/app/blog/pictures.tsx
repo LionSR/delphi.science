@@ -26,7 +26,7 @@ export function EveryPaper({ months }: { months: [month: string, papers: number,
 export function Found({ papers, found, wide = 40 }: { papers: number; found: number; wide?: number }) {
 	return (
 		<svg className={styles.fill} viewBox={`0 0 ${wide * 10} ${Math.ceil(papers / wide) * 10}`} role="img" aria-label={`${found} of ${papers} papers`}>
-			{Array.from({ length: papers }, (_, i) => <rect key={i} x={(i % wide) * 10 + 1.5} y={Math.floor(i / wide) * 10 + 1.5} width="7" height="7" rx="1" fill={i < found ? '#170f3d' : 'none'} stroke="#170f3d" />)}
+			{Array.from({ length: papers }, (_, i) => <rect key={i} x={(i % wide) * 10 + 1.5} y={Math.floor(i / wide) * 10 + 1.5} width="7" height="7" rx="1" fill={i < found ? 'var(--on, currentColor)' : 'none'} stroke={i < found ? 'var(--on, currentColor)' : 'var(--off, currentColor)'} />)}
 		</svg>
 	);
 }
@@ -52,7 +52,7 @@ export function Columns({ rows }: { rows: [label: string, value: number, interva
 	);
 }
 
-const LABS = [['OpenAI', '#0b6b52'], ['Claude', '#c93f14']] as const;
+const LABS = [['OpenAI', 'var(--openai, #0b6b52)'], ['Claude', 'var(--claude, #c93f14)']] as const;
 
 /** Proofs and code over the periods of the year: a line for each lab in its 95% band. */
 export function Trends({ periods, proofs, code }: { periods: string[]; proofs: [openai: Interval[], claude: Interval[]]; code: [openai: Interval[], claude: Interval[]] }) {
@@ -78,7 +78,7 @@ export function Trends({ periods, proofs, code }: { periods: string[]; proofs: [
 								</g>
 							);
 						})}
-						{periods.map((period, i) => <text key={period} x={x(i)} y="227" fontSize="13" fill="#170f3d" textAnchor="middle">{period}</text>)}
+						{periods.map((period, i) => <text key={period} x={x(i)} y="227" fontSize="13" fill="currentColor" textAnchor="middle">{period}</text>)}
 					</svg>
 				</div>
 			))}
@@ -96,7 +96,7 @@ export function Papers({ groups, marked }: { groups: [label: string, papers: num
 					<div key={label}>
 						<div><span className={styles.big}>{papers}</span> <b>{label}</b></div>
 						<svg className={styles.fill} viewBox={`0 0 ${wide * 10} ${rows * 12}`} preserveAspectRatio="xMinYMin" role="img" aria-label={`${label}: ${n} of ${papers}`}>
-							{Array.from({ length: papers }, (_, i) => <rect key={i} x={(i % wide) * 10} y={Math.floor(i / wide) * 12} width="8.5" height="10.5" rx="1.5" fill={i < n ? '#170f3d' : '#fff'} />)}
+							{Array.from({ length: papers }, (_, i) => <rect key={i} x={(i % wide) * 10} y={Math.floor(i / wide) * 12} width="8.5" height="10.5" rx="1.5" fill={i < n ? 'var(--on, currentColor)' : 'var(--off, #fff)'} />)}
 						</svg>
 					</div>
 				))}
@@ -134,22 +134,96 @@ export function Strip({ parts }: { parts: [label: string, percent: number, colou
 	);
 }
 
-/** The four weeks from Monday 16 November 2026, with the days on which the two proofs came out. */
-export function TwoProofs() {
-	const proofs: Record<number, readonly [string, string]> = { 4: LABS[1], 26: LABS[0] };
+/** A stamp for every proof and everyone who checked it. */
+export function Checked({ proofs, people }: { proofs: string[]; people: [name: string, place: string][] }) {
 	return (
-		<svg className={styles.fill} viewBox="0 0 700 456" role="img" aria-label="A calendar: the proof with Claude on 20 November and the proof by OpenAI on 12 December">
-			<g fill="#170f3d" fontSize="20" fontWeight="700" textAnchor="middle">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => <text key={day} x={i * 100 + 50} y="28">{day}</text>)}</g>
-			{Array.from({ length: 28 }, (_, i) => {
-				const x = (i % 7) * 100, y = 44 + Math.floor(i / 7) * 103, date = i < 15 ? 16 + i : i - 14, proof = proofs[i];
-				return (
-					<g key={i} fill={proof ? '#fff' : '#170f3d'} fontWeight="700" textAnchor="middle">
-						<rect x={x + 3} y={y + 3} width="94" height="97" rx="6" fill={proof?.[1] ?? '#fff'} opacity={proof ? 1 : i > 4 && i < 26 ? 0.75 : 0.3} />
-						<text x={x + 50} y={y + (proof ? 46 : 62)} fontSize="30">{date}</text>
-						{proof && <text x={x + 50} y={y + 80} fontSize="23">{proof[0]}</text>}
-					</g>
-				);
-			})}
+		<svg className={styles.fill} viewBox="0 0 900 620" role="img" aria-label={`${people.map(([name]) => name).join(' and ')} checked the proofs by ${proofs.join(' and ')}`}>
+			<g fill="currentColor" textAnchor="middle">
+				{proofs.map((proof, i) => <text key={proof} x={i * 290 + 430} y="40" fontSize="38" fontWeight="700">{proof}</text>)}
+			</g>
+			{people.map(([name, place], row) => (
+				<g key={name}>
+					<path d={`M0 ${row * 280 + 64}H900`} stroke="currentColor" strokeWidth="2" opacity="0.4" />
+					<text x="0" y={row * 280 + 200} fontSize="38" fontWeight="700" fill="currentColor">{name}</text>
+					<text x="0" y={row * 280 + 244} fontSize="32" fill="currentColor">{place}</text>
+					{proofs.map((proof, i) => (
+						<g key={proof} transform={`translate(${i * 290 + 430} ${row * 280 + 204}) rotate(${[-8, 6, 5, -6][row * 2 + i]})`} fill="none" stroke="#b3261e">
+							<circle r="112" strokeWidth="8" /><circle r="96" strokeWidth="3" />
+							<path d="M-38 -22l28 30 54 -62" strokeWidth="14" />
+							<text y="58" textAnchor="middle" fontSize="36" fontWeight="700" fill="#b3261e" stroke="none">passed</text>
+						</g>
+					))}
+				</g>
+			))}
+		</svg>
+	);
+}
+
+/** The numbers from 1 to 50, with a pile of marks on every prime: each mark is one more count of it. */
+export function Primes() {
+	const primes = Array.from({ length: 49 }, (_, i) => i + 2).filter((n) => Array.from({ length: n - 2 }, (_, k) => k + 2).every((d) => n % d));
+	return (
+		<svg className={styles.fill} viewBox="0 0 1040 620" role="img" aria-label="Every prime number up to 50 with a pile of marks on it">
+			{Array.from({ length: 50 }, (_, i) => <circle key={i} cx={i * 20 + 30} cy="560" r="3" fill="currentColor" />)}
+			{primes.map((p) => (
+				<g key={p}>
+					{Array.from({ length: 26 }, (_, k) => <circle key={k} cx={p * 20 + 10} cy={536 - k * 20} r="8" fill="#b3261e" opacity={1 - k * 0.03} />)}
+					<text x={p * 20 + 10} y="602" textAnchor="middle" fontSize="28" fontWeight="700" fill="currentColor">{p}</text>
+				</g>
+			))}
+		</svg>
+	);
+}
+
+/** `steps` links in one chain, folded into rows. */
+export function Chain({ steps, wide = 40 }: { steps: number; wide?: number }) {
+	const rows = Math.ceil(steps / wide), at = (i: number) => { const row = Math.floor(i / wide), k = i % wide; return [(row % 2 ? wide - 1 - k : k) * 20 + 14, row * 20 + 14]; };
+	return (
+		<svg className={styles.fill} viewBox={`0 0 ${wide * 20 + 8} ${rows * 20 + 8}`} role="img" aria-label={`A chain of ${steps} steps`}>
+			<path d={`M${Array.from({ length: steps }, (_, i) => at(i).join(' ')).join('L')}`} fill="none" stroke="#c93f14" strokeWidth="3" opacity="0.5" />
+			{Array.from({ length: steps }, (_, i) => <circle key={i} cx={at(i)[0]} cy={at(i)[1]} r={i === 0 || i === steps - 1 ? 10 : 6} fill="#c93f14" />)}
+		</svg>
+	);
+}
+
+/** A block of `n` by `n` by `n` cells, seen from a corner; `x` and `y` are its nearest top corner. */
+function Block({ n, cell, x, y }: { n: number; cell: number; x: number; y: number }) {
+	const a = cell * 0.866, b = cell / 2;
+	const faces: [colour: string, corner: (i: number, j: number) => [number, number], u: [number, number], v: [number, number]][] = [
+		['#3fa98a', (i, j) => [x + (i - j) * a, y - (i + j) * b], [a, -b], [-a, -b]],
+		['#0b6b52', (i, j) => [x - i * a, y - i * b + j * cell], [-a, -b], [0, cell]],
+		['#084c3b', (i, j) => [x + i * a, y - i * b + j * cell], [a, -b], [0, cell]],
+	];
+	return <g stroke="#f7f0e1" strokeWidth="2">{faces.map(([colour, corner, u, v]) => Array.from({ length: n * n }, (_, k) => {
+		const [cx, cy] = corner(k % n, Math.floor(k / n));
+		return <path key={`${colour}${k}`} fill={colour} d={`M${cx} ${cy}l${u.join(' ')}l${v.join(' ')}l${-u[0]} ${-u[1]}z`} />;
+	}))}</g>;
+}
+
+/** A list, a table and a tensor of numbers: one, two and three directions. */
+export function Tensor() {
+	return (
+		<svg className={styles.fill} viewBox="0 0 900 480" role="img" aria-label="A list of numbers, a table of numbers, and a block of numbers, which is a tensor">
+			<g fill="#0b6b52">
+				{Array.from({ length: 5 }, (_, i) => <rect key={i} x="30" y={i * 48 + 130} width="44" height="44" />)}
+				{Array.from({ length: 25 }, (_, i) => <rect key={i} x={(i % 5) * 48 + 190} y={Math.floor(i / 5) * 48 + 130} width="44" height="44" />)}
+			</g>
+			<Block n={5} cell={42} x={700} y={228} />
+			<g fill="currentColor" fontSize="34" fontWeight="700" textAnchor="middle"><text x="52" y="470">list</text><text x="308" y="470">matrix</text><text x="700" y="470">tensor</text></g>
+		</svg>
+	);
+}
+
+/** What the two proofs are built from: a chain of steps, and a tensor. */
+export function TwoTools() {
+	const links = Array.from({ length: 36 }, (_, i) => [(Math.floor(i / 6) % 2 ? 5 - (i % 6) : i % 6) * 64 + 50, Math.floor(i / 6) * 64 + 50]);
+	return (
+		<svg className={styles.fill} viewBox="0 0 1000 560" role="img" aria-label="Claude: a chain of steps. OpenAI: a tensor.">
+			<path d={`M${links.map((p) => p.join(' ')).join('L')}`} fill="none" stroke="#c93f14" strokeWidth="7" opacity="0.5" />
+			{links.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="18" fill="#c93f14" />)}
+			<Block n={5} cell={42} x={760} y={230} />
+			<g fontSize="38" fontWeight="700" textAnchor="middle"><text x="210" y="490" fill="#b3360f">Claude</text><text x="760" y="490" fill="#0b6b52">OpenAI</text></g>
+			<g fontSize="34" textAnchor="middle" fill="currentColor"><text x="210" y="536">a chain of steps</text><text x="760" y="536">a tensor</text></g>
 		</svg>
 	);
 }
@@ -159,65 +233,12 @@ export function Stacks() {
 	const metre = 18, floor = 580, person = 1.75 * metre;
 	return (
 		<svg className={`${styles.fill} ${styles.stacks}`} viewBox="0 0 1000 640" role="img" aria-label="A stack of paper 31 metres high, a person, and a stack 15 centimetres high">
-			<g fill="#fff">{Array.from({ length: 62 }, (_, i) => <rect key={i} x={60 + ((i * 7) % 5) * 2} y={floor - (i + 1) * 9} width="200" height="7.5" />)}</g>
-			<g fill="#170f3d"><circle cx="400" cy={floor - person + 4} r="5" /><rect x="394" y={floor - person + 11} width="12" height={person - 11} rx="4" /></g>
+			<g fill="#fff" stroke="currentColor" strokeWidth="1.2">{Array.from({ length: 62 }, (_, i) => <rect key={i} x={60 + ((i * 7) % 5) * 2} y={floor - (i + 1) * 9} width="200" height="7.5" />)}</g>
+			<g fill="currentColor"><circle cx="400" cy={floor - person + 4} r="5" /><rect x="394" y={floor - person + 11} width="12" height={person - 11} rx="4" /></g>
 			<rect x="620" y={floor - 0.15 * metre} width="200" height={0.15 * metre} fill="#c93f14" />
-			<path d={`M0 ${floor + 1}H1000`} stroke="#170f3d" strokeWidth="3" />
-			<g fill="#170f3d"><text x="300" y="80" className={styles.value}>31 m</text><text x="300" y="130">20 November</text><text x="620" y={floor - 90} className={styles.value} fill="#a32f0c">15 cm</text><text x="620" y={floor - 38}>25 November</text><text x="400" y="626" textAnchor="middle">a person</text></g>
+			<path d={`M0 ${floor + 1}H1000`} stroke="currentColor" strokeWidth="3" />
+			<g fill="currentColor"><text x="300" y="80" className={styles.value}>31 m</text><text x="300" y="130">20 November</text><text x="620" y={floor - 90} className={styles.value} fill="#a32f0c">15 cm</text><text x="620" y={floor - 38}>25 November</text><text x="400" y="626" textAnchor="middle">a person</text></g>
 		</svg>
-	);
-}
-
-export function Stamps({ names }: { names: string[] }) {
-	return (
-		<div className={styles.stamps}>
-			{names.map((name, i) => (
-				<svg key={name} viewBox="0 0 200 200" role="img" aria-label={`${name}: accepted`}>
-					<g transform={`rotate(${[-8, 6, -4, 9, -6][i % 5]} 100 100)`} fill="none" stroke="#b3260f">
-						<circle cx="100" cy="100" r="90" strokeWidth="7" /><circle cx="100" cy="100" r="76" strokeWidth="3" />
-						<path d="M76 56l16 17 34-36" strokeWidth="9" />
-						<text x="100" y="112" textAnchor="middle" fontSize="24" fontWeight="700" fill="#b3260f" stroke="none">{name}</text>
-						<text x="100" y="142" textAnchor="middle" fontSize="19" fontWeight="700" fill="#b3260f" stroke="none">accepted</text>
-					</g>
-				</svg>
-			))}
-		</div>
-	);
-}
-
-/** A stamp that nobody has given yet. */
-export function EmptyStamp({ name }: { name: string }) {
-	return (
-		<svg className={styles.single} viewBox="0 0 200 200" role="img" aria-label={`${name}: not yet`}>
-			<circle cx="100" cy="100" r="90" fill="none" stroke="#170f3d" strokeWidth="5" strokeDasharray="12 9" />
-			<g fill="#170f3d" fontWeight="700" textAnchor="middle"><text x="100" y="98" fontSize="20">{name}</text><text x="100" y="128" fontSize="19">not yet</text></g>
-		</svg>
-	);
-}
-
-/** Pages spread like a hand of cards. */
-export function Fan({ pages }: { pages: number }) {
-	return (
-		<svg className={styles.fill} viewBox="0 0 1000 480" role="img" aria-label={`${pages} pages`}>
-			{Array.from({ length: pages }, (_, i) => <rect key={i} x="450" y="20" width="100" height="250" fill="#fff6e6" stroke="#170f3d" strokeWidth="2" transform={`rotate(${-86 + (172 * i) / (pages - 1)} 500 460)`} />)}
-			<text x="500" y="460" textAnchor="middle" fontSize="130" fontWeight="700" fill="#170f3d">{pages}</text>
-		</svg>
-	);
-}
-
-// Works citing the proof by the day they came out, 21 November to 22 December: [by AI, by others].
-const CITING = [[6, 1], [0, 4], [11, 1], [6, 2], [4, 1], [3, 1], [1, 2], [5, 1], [9, 2], [7, 0], [6, 2], [2, 2], [10, 1], [2, 1], [1, 3], [1, 0], [3, 1], [2, 2], [4, 1], [6, 1], [2, 2], [1, 1], [2, 0], [3, 3], [21, 1], [7, 0], [7, 1], [3, 0], [3, 0], [3, 0], [2, 1], [6, 0]];
-
-/** A square for every work that cites the proof, by day. */
-export function Citations() {
-	return (
-		<>
-			<p className={styles.key}><i style={{ background: '#2ecfa0' }} /> by AI <i style={{ background: '#ffc31f' }} /> by others</p>
-			<svg className={styles.fill} viewBox="0 0 1024 512" preserveAspectRatio="xMidYMax" role="img" aria-label="Works citing the proof on each day, 21 November to 22 December">
-				{CITING.map(([ai, other], day) => Array.from({ length: ai + other }, (_, i) => <rect key={`${day}.${i}`} x={day * 32 + 2} y={512 - (i + 1) * 23} width="28" height="20" rx="3" fill={i < ai ? '#2ecfa0' : '#ffc31f'} />))}
-			</svg>
-			<div className={styles.ends}><b>21 November</b><b>22 December</b></div>
-		</>
 	);
 }
 
@@ -257,7 +278,7 @@ export function Ranking({ rows }: { rows: [maker: string, works: number, open?: 
 				{rows.map(([maker, works, open]) => (
 					<div key={maker}>
 						<span>{maker}</span>
-						<div><i style={{ width: `${(100 * works) / top}%`, background: open ? '#c93f14' : '#170f3d' }} /></div>
+						<div><i style={{ width: `${(100 * works) / top}%`, background: open ? '#c93f14' : 'currentColor' }} /></div>
 						<b>{works.toLocaleString('en-GB')}</b>
 					</div>
 				))}

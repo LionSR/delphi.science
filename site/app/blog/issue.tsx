@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { type Post, postDate, postImage, postIssue, postPages, postPath } from '#lib/blog.ts';
 import { pageMetadata } from '#lib/records/seo.ts';
 import { SITE } from '#lib/view.ts';
-import { COVERS } from './covers.tsx';
+import { COVERS, LOOKS } from './covers.tsx';
 import styles from './blog.module.css';
 import { ShareCard, ShareIssue } from './share.tsx';
 
@@ -21,10 +21,11 @@ const PageNumber = ({ n }: { n: number }) => <a href={`#p${n}`} className={style
 /** `pictures` gives every card of the post its colour and picture. */
 export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: Record<keyof P['cards'], [Colour, ReactNode]> }) {
 	const [colour, cover] = COVERS[post.slug];
+	const look = LOOKS[post.slug];
 	const [first] = postPages(post);
 	return (
 		<article className="full">
-			<header id={`p${first}`} className={`${styles.card} ${styles[colour]}`}>
+			<header id={`p${first}`} className={`${styles.card} ${styles[look]} ${styles[colour]}`}>
 				<div className={styles.brand}><a href="/blog">Delphi Blog</a><span>{postIssue(post)}</span><time dateTime={post.published}>{postDate(post)}</time></div>
 				<div className={styles.body}>
 					<div>
@@ -40,7 +41,7 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 			{Object.entries(post.cards).map(([key, card], i) => {
 				const [background, picture] = pictures[key as keyof P['cards']];
 				return (
-					<section key={key} id={`p${first + 1 + i}`} className={`${styles.card} ${styles[background]}`}>
+					<section key={key} id={`p${first + 1 + i}`} className={`${styles.card} ${styles[look]} ${styles[background]}`}>
 						<div className={styles.body}>
 							<div>
 								<h2>{card.title}</h2>

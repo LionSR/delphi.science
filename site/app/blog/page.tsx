@@ -1,7 +1,7 @@
 // /blog: the posts, newest first.
 import { postDate, postIssue, postPages, postPath, POSTS } from '#lib/blog.ts';
 import { pageMetadata } from '#lib/records/seo.ts';
-import { COVERS } from './covers.tsx';
+import { COVERS, LOOKS } from './covers.tsx';
 import styles from './blog.module.css';
 
 export const metadata = pageMetadata({
@@ -21,7 +21,7 @@ export default function Blog() {
 			{POSTS.map((post) => {
 				const [colour, cover] = COVERS[post.slug];
 				return (
-					<a key={post.slug} href={postPath(post)} className={`${styles.card} ${styles[colour]} ${styles.teaser}`}>
+					<a key={post.slug} href={postPath(post)} className={`${styles.card} ${styles[LOOKS[post.slug]]} ${styles[colour]} ${styles.teaser}`}>
 						<div className={styles.brand}><span>{postIssue(post)}, pages {postPages(post).join('–')}</span><time dateTime={post.published}>{postDate(post)}</time></div>
 						<div className={styles.body}>
 							<div>

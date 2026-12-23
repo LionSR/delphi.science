@@ -5,17 +5,17 @@ import { Icon } from '#app/glyph.tsx';
 import { externalCitingUrl, type ReproductionReport } from '#lib/records/citations.ts';
 import {
 	CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof,
-	hasSection, missionPath, openTasks, reportedDetails, reproductionPaperStatus, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskAnchor, taskPaperLink, taskTopicHref,
+	hasSection, missionPath, openTasks, reportedDetails, reproductionPaperStatus, REPRODUCTIONS_PATH, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskAnchor, taskPaperLink, taskTopicHref,
 	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask, type TaskSection,
 } from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
 
 export type ReportFilter = { outcome?: string; verification?: string; library?: string };
 
-/** The reports on /reproduce, narrowed. */
+/** The reports of every mission, narrowed. */
 export function reportsHref(filter: ReportFilter = {}): string {
 	const q = new URLSearchParams(Object.entries(filter).filter(([, v]) => v && v !== 'all')).toString();
-	return `/reproduce${q ? `?${q}` : ''}#reports`;
+	return `${REPRODUCTIONS_PATH}${q ? `?${q}` : ''}#reports`;
 }
 
 /** What a count of open tasks counts, after the number. */
@@ -433,7 +433,7 @@ function shortLibraryLink(rep: ReproductionReport): ReactNode {
 	return rep.submitted_by ? <span>@{rep.submitted_by}</span> : null;
 }
 
-/** Compact source label for the reports on /reproduce (uses short experiment/hardware label instead of full paper title). */
+/** Compact source label for the list of all reports (uses short experiment/hardware label instead of full paper title). */
 export function compactReportSourceLink(rep: ReproductionReport): ReactNode {
 	const exp = experimentalRealizationInfo(rep);
 	if (exp && rep.source_record_id) {

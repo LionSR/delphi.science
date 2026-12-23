@@ -25,7 +25,7 @@ AI now writes papers, proves theorems and runs the code. In this index, [9,022 w
 Works come from arXiv, GitHub, Zenodo, Lean registries, AI labs and [your submissions](https://delphi.science/submit). Each has one permanent ID and one page, which shows:
 
 - the [talks, papers, posts and threads](https://delphi.science/responses) about it (1,351 in all), each marked `confirms`, `extends`, `simplifies`, `questions`, `refutes` or `reacts`;
-- the [reproductions and Lean proofs](https://delphi.science/reproduce) of it (10,404 reports in all), and [how much a reported error changes](docs/discrepancy-protocol.md);
+- the [reproductions and Lean proofs](https://delphi.science/missions/reproductions) of it (10,404 reports in all), and [how much a reported error changes](docs/discrepancy-protocol.md);
 - [which AI models](https://delphi.science/models) its authors name, and [what they used them for](https://delphi.science/models/uses).
 
 This is a proof of the Riemann hypothesis, a month after it appeared ([page](https://delphi.science/r/web/alpoge-riemann-hypothesis), shortened here):

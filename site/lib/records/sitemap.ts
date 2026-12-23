@@ -33,7 +33,7 @@ export const PAGES = [
 	'/problems',
 	'/authors',
 	'/missions',
-	'/reproduce',
+	'/missions/reproductions',
 	'/forum',
 	'/about',
 	'/connect',

@@ -44,7 +44,7 @@ export const config = {
 			],
 		},
 		{
-			source: '/:page(ai-papers|about|connect|forum|missions|moderation|p2p|privacy|problems|prompts|reproduce|submit|support|terms|ws)',
+			source: '/:page(ai-papers|about|connect|forum|missions|moderation|p2p|privacy|problems|prompts|submit|support|terms|ws)',
 			missing: [
 				{ type: 'header', key: 'rsc' },
 				{ type: 'query', key: '_rsc' },

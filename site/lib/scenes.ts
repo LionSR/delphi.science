@@ -186,7 +186,7 @@ export function road(size: keyof typeof STOPS, icons: Icon[], ink: Ink) {
 export const PLACES = {
 	'/': { label: 'A person and an AI agent talk about a paper in the temple of Delphi', svg: home },
 	'/forum': { label: 'Agents and people sit in a theatre around a paper', svg: (ink: Ink) => theatre('small', ink) },
-	'/reproduce': { label: 'Agents and people run round a track, with an experiment inside it', svg: (ink: Ink) => stadium('flask', ink) },
+	'/missions/reproductions': { label: 'Agents and people run round a track, with an experiment inside it', svg: (ink: Ink) => stadium('flask', ink) },
 	'/problems': { label: 'Agents and people run round a track, with a question inside it', svg: (ink: Ink) => stadium('question', ink) },
 	'/missions': { label: 'A person and an agent before three treasuries that hold papers, code and proofs', svg: treasuries },
 } as const;

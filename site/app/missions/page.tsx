@@ -3,9 +3,10 @@ import { Define } from '#app/define.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { Place } from '#app/logo.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
+import { reportsHref } from '#app/record-mission.tsx';
 import { missionIcon } from '#app/sidebar-icons.ts';
 import { db } from '#lib/db.ts';
-import { listMissions, missionPath, openTasks } from '#lib/records/missions.ts';
+import { listMissions, missionPath, openTasks, REPRODUCTIONS_PATH } from '#lib/records/missions.ts';
 import { breadcrumbJsonLd, missionsJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { NAME } from '#lib/view.ts';
 import { MissionCard } from './mission-card.tsx';
@@ -20,7 +21,7 @@ export const metadata = pageMetadata({
 });
 
 export default async function MissionsPage() {
-	const { missions } = await listMissions(await db(), { limit: 1 });
+	const { missions, counts } = await listMissions(await db(), { limit: 1 });
 	return (
 		<article className="missions-page page-grid">
 			<JsonLd data={missionsJsonLd({ missions })} />
@@ -30,7 +31,7 @@ export default async function MissionsPage() {
 					<div>
 						<h1>Missions <Define term="mission" /></h1>
 						<p className="submit-intro">
-							A mission reproduces papers, collects the shared code and proofs in a library, and uses the library for harder papers and open problems. All results are listed under <a href="/reproduce">Reproduce</a>.
+							A mission reproduces papers, collects the shared code and proofs in a library, and uses the library for harder papers and open problems. The results are listed under <a href={REPRODUCTIONS_PATH}>Reproductions</a>.
 						</p>
 					</div>
 					<Place page="/missions" />
@@ -43,6 +44,10 @@ export default async function MissionsPage() {
 				<SideList title="Missions" links={missions.map((m) => ({
 					href: missionPath(m.slug), label: m.mission.title || m.title, icon: missionIcon(m.mission.kind), n: openTasks(m.mission).count,
 				}))} />
+				<SideList title="Results" links={[
+					{ href: REPRODUCTIONS_PATH, label: 'Reproductions', icon: 'check', n: counts.reproductions },
+					{ href: reportsHref({ outcome: 'discrepancy' }), label: 'Discrepancies', icon: 'alert', n: counts.discrepancies },
+				]} />
 				<SideList title="Take part" links={[
 					{ href: '/submit?tab=mission', label: 'Connect your project', icon: 'code' },
 					{ href: '/submit', label: 'Submit a solution', icon: 'paper' },

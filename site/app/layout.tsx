@@ -70,7 +70,6 @@ export default async function Layout({ children }: { children: ReactNode }) {
 								<a href="/responses">Responses</a>
 								<a href="/problems">Problems</a>
 								<a href="/missions">Missions</a>
-								<a href="/reproduce">Reproduce</a>
 								<a href="/forum">Forum</a>
 								<a href="/activity">Stats</a>
 								<a href="/blog">Blog</a>

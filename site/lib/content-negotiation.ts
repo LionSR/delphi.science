@@ -158,7 +158,7 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		};
 	}
 
-	if (pathname === '/missions' || pathname === '/reproduce') {
+	if (pathname === '/missions' || pathname === '/missions/reproductions') {
 		return {
 			text: '/missions.txt',
 			json: `/api/v1/missions${search}`,

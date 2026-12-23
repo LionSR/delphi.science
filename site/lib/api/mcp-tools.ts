@@ -293,7 +293,7 @@ async function getMissionsPath(db: Db, opts: { view?: MissionView; missionKind?:
 					: opts.view === 'experimental'
 						? 'Experimental realizations of theory proposals'
 						: 'Reproduction and verification reports',
-			page: `${SITE}/reproduce${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : opts.view === 'experimental' ? '?verification=experimental' : ''}#reports`,
+			page: `${SITE}/missions/reproductions${opts.view === 'discrepancies' ? '?outcome=discrepancy' : opts.view === 'formal' ? '?verification=formal' : opts.view === 'experimental' ? '?verification=experimental' : ''}#reports`,
 			body: rows.length
 				? `${header}\n${rows.join('\n')}`
 				: 'No matching reproduction or verification reports recorded yet.',

@@ -545,6 +545,25 @@ preferred-citation:
         self.assertEqual(len(captured), 1)
         self.assertFalse(captured[0]["eligible"])
 
+    def test_star_sync_notes_a_mission_that_a_listed_repository_added(self) -> None:
+        listed = [("github/a__new", "github", "https://github.com/a/new", "", 1, 1), ("github/a__known", "github", "https://github.com/a/known", "", 1, 1)]
+        conn = mock.MagicMock()
+        conn.execute.side_effect = lambda sql, *_a: mock.Mock(fetchall=lambda: [("github/a__new",)] if "reproduction_manifest" in sql else listed)
+        asked: list[str] = []
+
+        def graphql(query: str, _token: str) -> dict:
+            asked.append(query)
+            return {"data": {"r0": {"stargazerCount": 1, "m0": {"__typename": "Blob"}, "m1": None}, "r1": {"stargazerCount": 1}}}
+
+        with mock.patch.object(maintenance.CC, "github_token", return_value="t"), \
+             mock.patch.object(maintenance.store, "conn", return_value=conn), \
+             mock.patch.object(maintenance.store, "has_column", return_value=True), \
+             mock.patch.object(maintenance, "_gh_graphql", side_effect=graphql), \
+             mock.patch.object(maintenance.store, "patch_record_json") as patch:
+            self.assertEqual(maintenance.cmd_sync_stars(mock.Mock(dry_run=False)), 0)
+        self.assertEqual(asked[0].count("HEAD:mission.yaml"), 1)  # not asked again for the one that is known
+        self.assertEqual([c.args[1:] for c in patch.call_args_list], [("github/a__new", {"reproduction_manifest": "mission.yaml"})])
+
 
 class TestZenodoCiters(unittest.TestCase):
     def test_class_is_formalization_and_gap_papers_in_harvest_subjects(self) -> None:

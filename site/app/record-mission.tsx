@@ -5,7 +5,7 @@ import { Icon } from '#app/glyph.tsx';
 import { externalCitingUrl, type ReproductionReport } from '#lib/records/citations.ts';
 import {
 	CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof,
-	hasSection, missionPath, openTasks, reportedDetails, reproductionPaperStatus, REPRODUCTIONS_PATH, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskAnchor, taskPaperLink, taskTopicHref,
+	hasSection, isAddress, missionPath, openTasks, reportedDetails, reproductionPaperStatus, REPRODUCTIONS_PATH, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskAnchor, taskPaperLink, taskTopicHref,
 	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask, type TaskSection,
 } from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
@@ -116,7 +116,7 @@ export function MissionTaskList({
 	/** The page of the mission, when the list is on another page. */
 	missionHref?: string;
 	tasks: MissionTask[];
-	/** Every task of the mission, to give the title of a task that another one uses. */
+	/** The tasks of the mission, or at least those that `tasks` use: they give the title, and tell a task from the address of another mission. */
 	allTasks?: MissionTask[];
 	claimsFor: (taskId: string) => ForumClaim[];
 	/** The papers that have a page here, if known. */
@@ -165,7 +165,7 @@ export function MissionTaskList({
 						{t.uses?.length ? (
 							<p className="mission-task-summary">
 								<strong>Uses:</strong>{' '}
-								{t.uses.map((id, i) => <span key={id}>{i > 0 ? ', ' : ''}<a href={`${missionHref}#${taskAnchor(id)}`}>{tex(titles.get(id) ?? id)}</a></span>)}
+								{t.uses.map((id, i) => <span key={id}>{i > 0 ? ', ' : ''}<a href={isAddress(id) && !titles.has(id) ? missionPath(id) : `${missionHref}#${taskAnchor(id)}`}>{tex(titles.get(id) ?? id)}</a></span>)}
 							</p>
 						) : null}
 						{t.adds ? <p className="mission-task-summary"><strong>Adds to the library:</strong> {tex(t.adds)}</p> : null}
@@ -511,14 +511,15 @@ export function RecordReproductionsSection({
 	if (reproductions.length === 0 && tasks.length === 0) return null;
 
 	// Group open tasks by mission so each mission's tasks render cleanly with one header.
-	const byMission = new Map<string, { missionId: string; href: string; title: string; forumTopic?: number; tasks: MissionTask[]; claims: Map<string, ForumClaim[]> }>();
+	const byMission = new Map<string, { missionId: string; href: string; title: string; forumTopic?: number; tasks: MissionTask[]; used: MissionTask[]; claims: Map<string, ForumClaim[]> }>();
 	for (const item of tasks) {
 		let group = byMission.get(item.mission_id);
 		if (!group) {
-			group = { missionId: item.mission_id, href: missionPath(item.mission_slug), title: item.mission_title, forumTopic: item.forum_topic, tasks: [], claims: new Map() };
+			group = { missionId: item.mission_id, href: missionPath(item.mission_slug), title: item.mission_title, forumTopic: item.forum_topic, tasks: [], used: [], claims: new Map() };
 			byMission.set(item.mission_id, group);
 		}
 		group.tasks.push(item.task);
+		group.used.push(...item.used);
 		group.claims.set(item.task.id, item.claims);
 	}
 
@@ -585,6 +586,7 @@ export function RecordReproductionsSection({
 								missionId={group.missionId}
 								missionHref={group.href}
 								tasks={group.tasks}
+								allTasks={[...group.tasks, ...group.used]}
 								claimsFor={(tid) => group.claims.get(tid) ?? []}
 							/>
 						</div>

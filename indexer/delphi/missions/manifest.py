@@ -94,7 +94,7 @@ def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
         if val:
             out[k] = _paper_id(val) if k == "paper" else val
     raw_uses = raw.get("uses")
-    if isinstance(raw_uses, list) and (uses := [u for u in (clean_text(x, 120) for x in raw_uses) if u and u != tid]):
+    if isinstance(raw_uses, list) and (uses := [u for u in (clean_text(x, 260) for x in raw_uses) if u and u != tid]):
         out["uses"] = list(dict.fromkeys(uses))[:20]
     return out
 

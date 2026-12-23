@@ -51,7 +51,7 @@ export const config = {
 			],
 		},
 		{
-			source: '/missions/:slug',
+			source: '/missions/:slug/:repo?',
 			missing: [
 				{ type: 'header', key: 'rsc' },
 				{ type: 'query', key: '_rsc' },

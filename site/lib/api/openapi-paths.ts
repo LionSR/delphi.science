@@ -91,6 +91,15 @@ export const corePaths = {
 			responses: { 200: json('Active missions and structured reproductions', 'MissionsResponse'), 400: err },
 		},
 	},
+	'/api/v1/missions/{id}': {
+		get: {
+			operationId: 'getMission',
+			...open,
+			summary: 'Fetch one mission: what to read first, its tasks in order, and up to 100 of its reports. Also at /missions/{id}.json.',
+			parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' }, example: 'gaussianx', description: 'The slug of the mission, or its repository on GitHub, e.g. LionSR/gaussianx.' }],
+			responses: { 200: json('The mission', 'MissionResponse'), 404: err },
+		},
+	},
 	'/api/v1/records/{prefix}/{suffix}': {
 		get: {
 			operationId: 'getRecord', deprecated: true,

@@ -16,9 +16,11 @@ import {
 	formalVerificationInfo,
 	forumClaimsByRecordIds,
 	hasSection,
+	isAddress,
 	isFormalDisproof,
 	listMissions,
 	missionBySlug,
+	missionNamed,
 	missionSlugs,
 	missionTaskGroups,
 	missionTasksForRecord,
@@ -294,12 +296,23 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 		assert.deepEqual(Object.fromEntries(await missionSlugs(own)), { 'github/a__chains': 'chains', 'github/b__other': 'other', 'github/c__Formal': 'github-c-formal' });
 		assert.deepEqual(missionTaskGroups(mission).map((g) => [g.id, g.tasks.map((t) => t.id)]), [['reproduce', ['fig1']], ['experiments', ['lab']], ['problems', ['gap']]]);
 		assert.equal((await missionBySlug(own, 'chains'))?.mission.id, 'github/a__chains');
+		// The page of a paper gets the tasks that its tasks use: an id can look like the address of a mission.
+		const paperTask = { id: 'arxiv/2401.00002', kind: 'numerical', title: 'Dynamics' };
+		await load(own, [repo('github/d__dynamics', { kind: 'research', tasks: [paperTask, { id: 'next', kind: 'numerical', paper: 'arxiv/2401.00003', uses: [paperTask.id, 'a/chains'] }] })]);
+		assert.deepEqual((await missionTasksForRecord(own, 'arxiv/2401.00003')).map((t) => [t.task.id, t.used]), [['next', [paperTask]]]);
 		assert.equal(await missionBySlug(own, 'nothing'), null);
+		// A mission has the address of its repository as well, which no other mission can take.
+		assert.deepEqual(await missionNamed(own, 'B/other'), { id: 'github/b__other', slug: 'other' });
+		assert.equal(await missionNamed(own, 'b/chains'), null);
+		assert.deepEqual(['LionSR/sykx', 'LionSR/sykx#syk-large-n', 'syk-large-n', 'javascript:/x', 'a/b/c'].map(isAddress), [true, true, false, false, false]);
+		assert.deepEqual((await listMissions(own, { id: 'github/b__other' })).missions.map((m) => m.slug), ['other']);
 
 		const page = await getTool(own, { id: 'missions/chains' }, null, 'mcp') as Record<string, unknown>;
 		assert.equal(page.id, 'missions/chains');
 		assert.match(String(page.body), /Read first \(1\)\narxiv\/1008\.3477\tNotes[\s\S]*Papers to reproduce \(1\)[\s\S]*Experiments to match \(1\)[\s\S]*Open problems \(1\)\ngap[\s\S]*Why: Nobody knows\.[\s\S]*Uses: fig1/);
 		assert.match(await pathText(own, 'missions/chains'), /^Id: missions\/chains\n[\s\S]*Papers to reproduce \(1\)/);
+		assert.equal(await pathText(own, 'missions/a/chains'), await pathText(own, 'missions/chains'));
+		assert.equal(await pathText(own, 'missions/a/chains#fig1'), await pathText(own, 'missions/chains'));
 		await assert.rejects(pathText(own, 'missions'), /no text form/);
 		await assert.rejects(getTool(own, { id: 'missions/nothing' }, null, 'mcp'), /no missions\/nothing/);
 	});

@@ -74,3 +74,17 @@ python3 indexer/batch_curate.py audit
 - **Non-destructive guards:** Every SQL `UPDATE` checks that the target field is still empty/unset (`division = ''`, `status = 'open'`, `prize = ''`, `tags = ''`, `array_length(ai_model_ids, 1) = 0`, `NOT (entry ? 'reception')`). Existing curated values and LLM version mappings are never overwritten.
 - **Transparent AI reception summaries:** `apply receptions` stores unreviewed drafts by default, or pass `--auto` to publish directly as AI-generated summaries (`auto: true`, `drafted_by: "helium"`, no `reviewed_by`, rendered as *"AI-generated summary"* on record pages). Any subsequent change to `discussion[]` still marks the summary `stale` via `basis(discussion)` so outdated summaries are never served. Human editors can override any summary via `python3 indexer/index.py reception <id> --reviewed-by <login>`.
 - **Generated columns:** `records.disputed`, `records.upvoting`, `records.discussed`, and `*_tsv` columns are `GENERATED ALWAYS` and recompute automatically when `record`, `abstract`, or `tags` change.
+
+## Media, Podcast, Talk & Conference Whitelist (`indexer/media_whitelist.json`)
+
+Multi-creator video and podcast platforms (YouTube, Vimeo, Spotify, Apple Podcasts, SoundCloud, TikTok, Bilibili, etc.) and non-academic talk/workshop URLs are gated by default when attaching responses via `indexer/index.py discuss`:
+
+- **Grow the canonical whitelist:** Add verified research institute channels, researcher personal channels, vetted science communication channels, podcasts, and conference/workshop portals directly to `indexer/media_whitelist.json`. YouTube channels are matched by verified `channel_id` (`UC...`) or `@handle` (never bare display name, preventing spoofing); entries with `"poll": true` are also polled by `indexer/candidates.py`.
+- **One-off editorial overrides:** For a vetted one-off researcher interview on a general news/conference channel that does not belong on the permanent whitelist, pass `--allow-unlisted`:
+  ```bash
+  python3 indexer/index.py discuss <record_id> <url> --allow-unlisted
+  ```
+- **Audit stored media links:** Verify all existing media/talk/workshop links in Postgres against `indexer/media_whitelist.json` (resolving YouTube channels via oEmbed):
+  ```bash
+  python3 indexer/index.py discuss --audit-media
+  ```

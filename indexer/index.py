@@ -68,6 +68,7 @@ from delphi.index.deepseek import (
     validate_labeler,
 )
 from delphi.index.discuss import (
+    audit_media_whitelist,
     discuss,
     propose_stances,
     reception,
@@ -416,6 +417,8 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--date", type=lambda s: dt.date.fromisoformat(s).isoformat(), help="YYYY-MM-DD, for a page that does not say")
     d.add_argument("--type", choices=list(RESPONSE_TYPES), help="response format (talk, workshop, blog, paper, forum, post)")
     d.add_argument("--site", help="override site/venue name (e.g. IAS, KITP, Simons Institute)")
+    d.add_argument("--allow-unlisted", action="store_true", help="allow a vetted one-off YouTube/podcast/conference URL not listed in indexer/media_whitelist.json")
+    d.add_argument("--audit-media", action="store_true", help="audit stored media/talk/workshop links against indexer/media_whitelist.json; writes nothing")
     d.add_argument("--propose-stances", action="store_true", help="the labelling agent proposes stances for unlabelled links (or the named records'); prints them as commands, writes nothing")
     d.add_argument("--labeler", default="deepseek", type=_arg_type(validate_labeler), help="for --propose-stances: deepseek, or canned:<file.json>")
 
@@ -463,12 +466,15 @@ def main(argv: Iterable[str] | None = None) -> int:
             named = [x for x in [args.record, *args.urls] if x]
             if args.recheck:
                 return recheck_all(named, args.dry_run)
+            if args.audit_media:
+                return audit_media_whitelist(named)
             if args.propose_stances:
                 return propose_stances(named, args.labeler)
             if not args.record:
-                ap.error("discuss needs a record id, or --recheck or --propose-stances")
+                ap.error("discuss needs a record id, or --recheck, --audit-media, or --propose-stances")
             return discuss(args.record, args.urls, args.drop, args.dry_run, args.stance,
-                           {"title": args.title, "author": args.author, "date": args.date, "type": args.type, "site": args.site})
+                           {"title": args.title, "author": args.author, "date": args.date, "type": args.type, "site": args.site},
+                           allow_unlisted=args.allow_unlisted)
         if args.cmd == "reception":
             return reception(args.record, args.draft, args.text, args.reviewed_by, args.links, args.labeler, args.dry_run)
         return build()

@@ -45,7 +45,8 @@ from delphi.responses import (
 # Declarative registries loaded from sibling JSON files
 BLOGS = load_blogs(Path(__file__).with_name("blogs.json"))
 HUBS, FEDIVERSE = load_hubs(Path(__file__).with_name("hubs.json"))
-YOUTUBE = load_youtube(Path(__file__).with_name("hubs.json"))
+_YT_SOURCE = Path(__file__).with_name("media_whitelist.json")
+YOUTUBE = load_youtube(_YT_SOURCE if _YT_SOURCE.exists() else Path(__file__).with_name("hubs.json"))
 
 def _csv_list(raw: str | None) -> list[str]:
     return [part.strip() for part in (raw or "").split(",") if part.strip()]

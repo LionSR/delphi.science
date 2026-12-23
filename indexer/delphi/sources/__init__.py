@@ -568,6 +568,7 @@ from delphi.sources.discussion import (  # noqa: E402, F401
     STACKEXCHANGE,
     X_HOSTS,
     discussion_link,
+    discussion_link_with_meta,
     page_author,
     parse_oembed,
     stackexchange,

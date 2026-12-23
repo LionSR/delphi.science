@@ -60,9 +60,23 @@ def load_hubs(path: Path) -> tuple[list[Hub], list[FediverseAccount]]:
 
 
 def load_youtube(path: Path) -> list[YouTubeChannel]:
+    """Loads pollable YouTube channels from `media_whitelist.json` (`youtube_channels` with `poll: true`)
+    or legacy `hubs.json` (`youtube`)."""
     if not path.exists():
         return []
     data = json.loads(path.read_text())
+    if "youtube_channels" in data:
+        out: list[YouTubeChannel] = []
+        for c in data.get("youtube_channels") or []:
+            if not c.get("poll", False):
+                continue
+            if not (isinstance(c.get("name"), str) and isinstance(c.get("channel_id"), str)):
+                raise ValueError(f"{path.name}: not a pollable youtube channel entry: {c!r}")
+            entry: YouTubeChannel = {"name": c["name"], "channel_id": c["channel_id"]}
+            if c.get("author"):
+                entry["author"] = str(c["author"])
+            out.append(entry)
+        return out
     channels = data.get("youtube") or []
     for c in channels:
         if not (

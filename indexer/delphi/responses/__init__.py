@@ -179,7 +179,8 @@ def default_registry(
         fedi_list = loaded_fedi if fediverse is None else fediverse
     else:
         hub_list, fedi_list = hubs, fediverse
-    yt_list = load_youtube(base_dir / "hubs.json") if youtube is None else youtube
+    yt_path = base_dir / "media_whitelist.json"
+    yt_list = load_youtube(yt_path if yt_path.exists() else base_dir / "hubs.json") if youtube is None else youtube
 
     strategies: list[DiscoveryStrategy] = [
         ArxivLabStrategy(),

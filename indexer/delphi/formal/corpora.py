@@ -78,6 +78,45 @@ def resolve_yaml_targets(
     return sorted(tids)
 
 
+_README_REF_RE = re.compile(r"README\.md(?:#([A-Za-z0-9_.-]+))?", re.I)
+_NO_DIVERGENCE_RE = re.compile(
+    r"^(?:none|no\s+(?:substantive\s+|known\s+|material\s+)?divergences?)\b",
+    re.I,
+)
+_SEE_ONLY_RE = re.compile(
+    r"^(?:see\s+)?(?:(?:section|##)\s*)?(?:formalization\s+notes\s+(?:in|of)\s+)?"
+    r"README\.md(?:#[A-Za-z0-9_.-]+|\s*[\(,]\s*(?:section\s+)?formalization\s+notes\s*\)?)?\.?$",
+    re.I,
+)
+_TRAILING_SEE_RE = re.compile(
+    r"\s*[;—–-]*\s*(?:see\s+)?(?:##\s*Formalization\s+Notes\s+in\s+)?README\.md(?:#[A-Za-z0-9_.-]+|\s*\([^)]*\))?\.?\s*$",
+    re.I,
+)
+
+
+def _formal_papers_divergence_info(
+    repo: str,
+    pkg_rel_dir: str,
+    divergences_raw: str,
+) -> tuple[str, str]:
+    """Parses `fidelity.divergences` into `(notes_url, inline_summary)`.
+
+    Skips explicit `"None..."` declarations, links to `README.md#formalization-notes` (or the
+    explicit anchor) when divergences are declared, and strips boilerplate `See README.md...`
+    wrappers from any inline summary.
+    """
+    raw = CC.clean_text(divergences_raw, 400)
+    if not raw or _NO_DIVERGENCE_RE.match(raw):
+        return "", ""
+    m = _README_REF_RE.search(raw)
+    anchor = (m.group(1) if m and m.group(1) else "formalization-notes").strip()
+    notes_url = f"https://github.com/{repo}/blob/main/{pkg_rel_dir}/README.md#{anchor}"
+    if _SEE_ONLY_RE.match(raw):
+        return notes_url, ""
+    summary = CC.clean_text(_TRAILING_SEE_RE.sub("", raw).strip(" ;—–-"), 240)
+    return notes_url, summary
+
+
 def build_formal_paper_report(
     *,
     target_id: str,
@@ -106,6 +145,14 @@ def build_formal_paper_report(
 
     repo = f"google-deepmind/formal-papers-{year}"
     url = f"https://github.com/{repo}/tree/main/{pkg_rel_dir}"
+    notes_url, divergences_summary = _formal_papers_divergence_info(
+        repo, pkg_rel_dir, str(meta.get("divergences") or "")
+    )
+    per_target = meta.get("per_target") if isinstance(meta.get("per_target"), dict) else {}
+    target_meta = per_target.get(target_id) if isinstance(per_target.get(target_id), dict) else {}
+    source_version = CC.clean_text(target_meta.get("source_version") or (meta.get("source_version") if not per_target else ""), 40)
+    author_endorsement = CC.clean_text(target_meta.get("author_endorsement") or (meta.get("author_endorsement") if not per_target else ""), 40)
+
     metrics: dict[str, Any] = {
         "kind": "formal",
         "sync": FORMAL_PAPERS_SYNC_TAG,
@@ -126,6 +173,26 @@ def build_formal_paper_report(
         metrics["extra_axioms"] = extra_axioms[:8]
     if verified:
         metrics["audited"] = True
+    if source_version:
+        metrics["source_version"] = source_version
+    if author_endorsement:
+        metrics["author_endorsement"] = author_endorsement
+    if notes_url:
+        metrics["notes_url"] = notes_url
+    if divergences_summary:
+        metrics["divergences"] = divergences_summary
+        # Autonomous AI inline divergence summary: calibrated at C1 (preliminary, unaudited)
+        # so it surfaces cleanly on the record page without promoting outcome to "discrepancy".
+        metrics["max_confidence"] = 1
+        metrics["discrepancies"] = [{
+            "id": f"fp-notes-{pkg_rel_dir.replace('/', '-')}",
+            "title": divergences_summary,
+            "target": "source",
+            "url": notes_url,
+            "confidence": 1,
+            "confirmed_by": "none",
+            **({"source_version": source_version} if source_version else {}),
+        }]
 
     return {
         "target_id": target_id,

@@ -2,6 +2,7 @@
 import type { Metadata } from 'next';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
+import { Place } from '#app/logo.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { db } from '#lib/db.ts';
 import { pageParam } from '#lib/pager.ts';
@@ -45,10 +46,15 @@ export default async function ReproductionsPage({ searchParams }: { searchParams
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Missions', path: '/missions' }, { name: 'Reproductions', path: REPRODUCTIONS_PATH }])} />
 			<header className="page-head">
 				<Breadcrumbs items={[{ label: 'Missions', href: '/missions' }, { label: 'Reproductions' }]} />
-				<h1>Reproductions</h1>
-				<p className="submit-intro">
-					Reports on papers reproduced with a calculation, a Lean proof or experimental data. Each <a href="/missions">mission</a> lists the papers it still has to reproduce.
-				</p>
+				<div className="with-place">
+					<div>
+						<h1>Reproductions</h1>
+						<p className="submit-intro">
+							Reports on papers reproduced with a calculation, a Lean proof or experimental data. Each <a href="/missions">mission</a> lists the papers it still has to reproduce.
+						</p>
+					</div>
+					<Place page="/missions/reproductions" />
+				</div>
 			</header>
 			<PageSide label="Report filters" summary="Filter reports">
 				<ReportFilters counts={counts} {...filters} />

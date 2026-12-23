@@ -1,8 +1,9 @@
 // The pictures shown with a shared link (next/og, which draws a flexbox subset of CSS). docs/design-system.md describes them.
-// Two shapes: a page of the site is the temple on navy with the page's icon inside; a work, person or topic is a sheet of paper on navy.
+// Two shapes: a page of the site is its place, or the temple with the page's icon inside, in lines on navy; a work, person or topic is a sheet of paper on navy.
 import type { ReactNode } from 'react';
 import { type IconName, iconPath } from '#app/glyph.tsx';
-import { MARK, SCENE, TEMPLE } from '#lib/mark.ts';
+import { MARK, MARK_LINE } from '#lib/mark.ts';
+import { gate, INKS, PLACES, type PlacePath } from '#lib/scenes.ts';
 import { NAME } from '#lib/view.ts';
 
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -11,7 +12,6 @@ export const OG_CONTENT_TYPE = 'image/png';
 /** Paper colours are the site's own (app/globals.css); the navy ground is its accent, darkened. */
 export const OG_COLORS = {
 	ground: '#0f2348',
-	line: '#8fb5ef',
 	onGround: '#ffffff',
 	onGroundMuted: '#b8cbea',
 	paper: '#fbfbfd',
@@ -31,24 +31,14 @@ const MARGIN = 56;
 
 /** The site's mark (lib/mark.ts). */
 export const OgMark = ({ size = 56, color = OG_COLORS.ink }: { size?: number; color?: string }) => (
-	<svg width={size} height={size} viewBox="0 0 32 32"><path d={MARK} fill={color} /></svg>
+	<svg width={size} height={size} viewBox="0 0 32 32"><path d={MARK} stroke={color} {...MARK_LINE} /></svg>
 );
 
-/** The mark with `icon` in place of its middle column. */
-const Temple = ({ icon, size }: { icon: IconName; size: number }) => (
-	<svg width={size} height={size} viewBox="0 0 32 32">
-		<path d={TEMPLE} fill={OG_COLORS.line} />
-		<g transform="translate(10.4 14) scale(0.7)" fill="none" stroke={OG_COLORS.onGround} strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><path d={iconPath(icon)} /></g>
-	</svg>
-);
-
-/** The home-page picture: a person and an agent talking about a paper. */
-const Scene = ({ width }: { width: number }) => (
-	<svg width={width} height={width / 2} viewBox="0 0 72 36">
-		<path d={SCENE.temple} fill={OG_COLORS.line} />
-		<path d={SCENE.inside} fill={OG_COLORS.onGround} />
-	</svg>
-);
+/** A scene (lib/scenes.ts), `width` wide. */
+function Picture({ svg, width }: { svg: string; width: number }) {
+	const [, w, h] = svg.match(/viewBox="0 0 (\d+) (\d+)"/)!.map(Number);
+	return <img src={`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`} width={width} height={(width * h) / w} alt="" />;
+}
 
 /** Navy ground with the site's name at the top left and `kicker` at the top right. */
 function Ground({ kicker, children }: { kicker?: string; children: ReactNode }) {
@@ -66,9 +56,9 @@ function Ground({ kicker, children }: { kicker?: string; children: ReactNode }) 
 	);
 }
 
-/** A page of the site. The home page has its own picture. */
-export function OgPage({ title, line, icon, kicker }: { title: string; line: string; icon?: IconName; kicker?: string }) {
-	const size = title.length > 44 ? 58 : title.length > 24 ? 68 : title.length > 14 ? 80 : 100;
+/** A page of the site: its place, or the temple with its icon. The home page's picture stands in where there is neither. */
+export function OgPage({ title, line, icon, place, kicker }: { title: string; line: string; icon?: IconName; place?: PlacePath; kicker?: string }) {
+	const size = title.length > 36 ? 58 : title.length > 24 ? 68 : title.length > 14 || place ? 80 : 100;
 	return (
 		<Ground kicker={kicker}>
 			<div style={{ display: 'flex', flex: 1, alignItems: 'center', justifyContent: 'space-between', gap: 48, padding: `0 ${MARGIN}px 56px` }}>
@@ -76,7 +66,7 @@ export function OgPage({ title, line, icon, kicker }: { title: string; line: str
 					<div style={{ fontFamily: SERIF, fontSize: size, fontWeight: 600, lineHeight: 1.1, textWrap: 'balance' }}>{title}</div>
 					<div style={{ fontSize: 31, lineHeight: 1.4, color: OG_COLORS.onGroundMuted }}>{line}</div>
 				</div>
-				{icon ? <Temple icon={icon} size={400} /> : <Scene width={460} />}
+				<Picture svg={icon ? gate(icon, INKS.navy) : PLACES[place ?? '/'].svg(INKS.navy)} width={icon ? 380 : place ? 540 : 470} />
 			</div>
 		</Ground>
 	);

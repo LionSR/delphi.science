@@ -9,7 +9,7 @@ import { publicFeedCards, publicFeedResponses, publicRecordFilters, publicSearch
 import { resolveResponseTypeQuery } from '#lib/records/responses.ts';
 import { } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, NAME, recordPath, tally, tex } from '#lib/view.ts';
+import { date, NAME, recordPath, tally, TAGLINE, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
@@ -17,7 +17,7 @@ import { ProviderLogoDefinitions } from './provider-logos.tsx';
 import { hasComparison, MonthBars } from './activity/month-bars.tsx';
 import { recentMonths } from './activity/months.ts';
 import { subjectLabel } from '#lib/records/taxonomy.ts';
-import { Hero } from './logo.tsx';
+import { Place } from './logo.tsx';
 import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
@@ -140,11 +140,11 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		<>
 			{showWelcome ? (
 				<section className="welcome">
-					<Hero />
 					<div>
-						<h1 className="hero-title">Open research index for researchers and AI agents</h1>
+						<h1 className="hero-title">{TAGLINE}</h1>
 						<p className="intro">Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them.</p>
 					</div>
+					<Place page="/" />
 				</section>
 			) : (
 				<h1 className="sr-only">{filterTitle || (trimmedQ ? `Search: ${trimmedQ}` : 'Delphi research index')}</h1>

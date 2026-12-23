@@ -2,7 +2,8 @@
 
 Every applier validates inputs against canonical vocabularies (`TX.NAMES`, `STANCES`, `TAG_RE`,
 `RECEPTION_CHARS`) and writes both `open_index.records` and `open_index.entries` via chunked
-`jsonb_to_recordset` updates so future `index.py build` runs preserve curated metadata.
+`jsonb_to_recordset` updates (incrementing `entries.version` for optimistic concurrency) so
+future `index.py build` runs preserve curated metadata cleanly.
 """
 
 from __future__ import annotations
@@ -22,6 +23,19 @@ from delphi.index.discuss import basis
 
 TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 PROBLEM_STATUS_TARGETS = frozenset({"partial", "claimed-solved", "solved"})
+
+# Matches `delphi.index.build.to_item()` default category derivation so creating an
+# `Entry.review` object always satisfies the required `review.category` schema field.
+_DEFAULT_ENTRY_CATEGORY_SQL = """
+    CASE
+        WHEN coalesce(e.entry->>'source', '') IN ('github', 'lean')
+          OR (coalesce(e.entry->>'source', '') = 'zenodo' AND coalesce(e.entry->>'domain', '') = 'software')
+            THEN 'library'
+        WHEN coalesce(e.entry->>'source', '') = 'zenodo' AND coalesce(e.entry->>'domain', '') = 'dataset'
+            THEN 'dataset'
+        ELSE 'research'
+    END
+"""
 
 
 def clean_tags(tags: list[str] | tuple[str, ...], *, limit: int = 4) -> list[str]:
@@ -55,7 +69,7 @@ def validate_subjects(mapping: dict[str, str]) -> tuple[list[dict[str, str]], li
 def validate_problem_statuses(
     items: dict[str, str | dict[str, Any]],
 ) -> tuple[list[dict[str, str]], list[tuple[str, str]]]:
-    """Extracts valid non-open status updates (`partial`, `claimed-solved`, `solved`)."""
+    """Extracts valid non-open status targets (`partial`, `claimed-solved`, `solved`)."""
     valid: list[dict[str, str]] = []
     skipped: list[tuple[str, str]] = []
     for rec_id, val in items.items():
@@ -65,6 +79,17 @@ def validate_problem_statuses(
         elif status and status != "open":
             skipped.append((rec_id, status))
     return valid, skipped
+
+
+def problem_patch_for_target(target: str) -> dict[str, Any]:
+    """Maps a curation target to canonical `Problem` fields (`claimed-solved` sets `claimed_solved: true`)."""
+    if target == "claimed-solved":
+        return {"claimed_solved": True}
+    if target == "solved":
+        return {"status": "solved"}
+    if target == "partial":
+        return {"status": "partial"}
+    raise ValueError(f"unsupported problem status target: {target}")
 
 
 def apply_subjects(
@@ -95,13 +120,18 @@ def apply_subjects(
                 )
                 rec_updated += cur.rowcount
                 cur.execute(
-                    """
+                    f"""
                     UPDATE open_index.entries AS e
                     SET entry = jsonb_set(
-                        jsonb_set(e.entry, '{review}', coalesce(e.entry->'review', '{}'::jsonb), true),
-                        '{review,subject}', to_jsonb(v.subject), true
-                    ),
-                    updated_at = now()
+                            e.entry,
+                            '{{review}}',
+                            jsonb_build_object(
+                                'category', coalesce(nullif(e.entry->'review'->>'category', ''), {_DEFAULT_ENTRY_CATEGORY_SQL})
+                            ) || coalesce(e.entry->'review', '{{}}'::jsonb) || jsonb_build_object('subject', v.subject),
+                            true
+                        ),
+                        version = e.version + 1,
+                        updated_at = now()
                     FROM jsonb_to_recordset(%s::jsonb) AS v(id text, subject text, division text)
                     WHERE e.id = v.id AND coalesce(e.entry->'review'->>'subject', '') = ''
                     """,
@@ -117,7 +147,11 @@ def apply_stances(
     *,
     dry_run: bool = False,
 ) -> dict[str, int]:
-    """Writes validated stances onto unlabelled `discussion` links in both `records` and `entries`."""
+    """Writes validated stances onto unlabelled `discussion` links in both `records` and `entries`.
+
+    Removes any cached `reception` from the served `records.record` when a record's discussion
+    stances change so stale published summaries are withheld until re-reviewed.
+    """
     items = list(proposals.values()) if isinstance(proposals, dict) else list(proposals)
     by_rec: dict[str, dict[str, str]] = defaultdict(dict)
     for item in items:
@@ -171,7 +205,7 @@ def apply_stances(
                 cur.execute(
                     """
                     UPDATE open_index.records AS r
-                    SET record = jsonb_set(r.record, '{discussion}', v.discussion, true),
+                    SET record = jsonb_set(r.record, '{discussion}', v.discussion, true) - 'reception',
                         updated_at = now()
                     FROM jsonb_to_recordset(%s::jsonb) AS v(id text, discussion jsonb)
                     WHERE r.id = v.id
@@ -184,6 +218,7 @@ def apply_stances(
                     """
                     UPDATE open_index.entries AS e
                     SET entry = jsonb_set(e.entry, '{discussion}', v.discussion, true),
+                        version = e.version + 1,
                         updated_at = now()
                     FROM jsonb_to_recordset(%s::jsonb) AS v(id text, discussion jsonb)
                     WHERE e.id = v.id
@@ -245,6 +280,7 @@ def apply_reception_drafts(
                 """
                 UPDATE open_index.entries AS e
                 SET entry = jsonb_set(e.entry, '{reception}', v.reception, true),
+                    version = e.version + 1,
                     updated_at = now()
                 FROM jsonb_to_recordset(%s::jsonb) AS v(id text, reception jsonb)
                 WHERE e.id = v.id AND NOT (e.entry ? 'reception')
@@ -262,16 +298,25 @@ def apply_problem_statuses(
     *,
     dry_run: bool = False,
 ) -> dict[str, int]:
-    """Transitions currently-`open` problems to `partial`, `claimed-solved`, or `solved`."""
+    """Transitions currently-`open` problems to `partial`/`solved`, or sets `claimed_solved: true` for `claimed-solved`."""
     rows, skipped = validate_problem_statuses(items)
     rec_updated = ent_updated = 0
     if not dry_run and rows:
         chunk = json.dumps(rows, ensure_ascii=False)
+        problem_update_expr = """
+            CASE
+                WHEN v.status = 'claimed-solved'
+                    THEN ({doc}->'problem') || jsonb_build_object('claimed_solved', true)
+                WHEN v.status = 'solved'
+                    THEN (({doc}->'problem') || jsonb_build_object('status', 'solved')) - 'claimed_solved'
+                ELSE ({doc}->'problem') || jsonb_build_object('status', v.status)
+            END
+        """
         with conn.cursor() as cur:
             cur.execute(
-                """
+                f"""
                 UPDATE open_index.records AS r
-                SET record = jsonb_set(r.record, '{problem,status}', to_jsonb(v.status), true),
+                SET record = jsonb_set(r.record, '{{problem}}', {problem_update_expr.format(doc='r.record')}, true),
                     updated_at = now()
                 FROM jsonb_to_recordset(%s::jsonb) AS v(id text, status text)
                 WHERE r.id = v.id AND coalesce(r.record->'problem'->>'status', '') = 'open'
@@ -280,9 +325,10 @@ def apply_problem_statuses(
             )
             rec_updated = cur.rowcount
             cur.execute(
-                """
+                f"""
                 UPDATE open_index.entries AS e
-                SET entry = jsonb_set(e.entry, '{problem,status}', to_jsonb(v.status), true),
+                SET entry = jsonb_set(e.entry, '{{problem}}', {problem_update_expr.format(doc='e.entry')}, true),
+                    version = e.version + 1,
                     updated_at = now()
                 FROM jsonb_to_recordset(%s::jsonb) AS v(id text, status text)
                 WHERE e.id = v.id AND coalesce(e.entry->'problem'->>'status', '') = 'open'
@@ -320,6 +366,7 @@ def apply_problem_prizes(
                 """
                 UPDATE open_index.entries AS e
                 SET entry = jsonb_set(e.entry, '{problem,prize}', to_jsonb(v.prize), true),
+                    version = e.version + 1,
                     updated_at = now()
                 FROM jsonb_to_recordset(%s::jsonb) AS v(id text, prize text)
                 WHERE e.id = v.id AND coalesce(e.entry->'problem'->>'prize', '') = ''
@@ -361,13 +408,18 @@ def apply_tags(
                 )
                 rec_updated += cur.rowcount
                 cur.execute(
-                    """
+                    f"""
                     UPDATE open_index.entries AS e
                     SET entry = jsonb_set(
-                        jsonb_set(e.entry, '{review}', coalesce(e.entry->'review', '{}'::jsonb), true),
-                        '{review,tags}', v.tags_json, true
-                    ),
-                    updated_at = now()
+                            e.entry,
+                            '{{review}}',
+                            jsonb_build_object(
+                                'category', coalesce(nullif(e.entry->'review'->>'category', ''), {_DEFAULT_ENTRY_CATEGORY_SQL})
+                            ) || coalesce(e.entry->'review', '{{}}'::jsonb) || jsonb_build_object('tags', v.tags_json),
+                            true
+                        ),
+                        version = e.version + 1,
+                        updated_at = now()
                     FROM jsonb_to_recordset(%s::jsonb) AS v(id text, tags_str text, tags_json jsonb)
                     WHERE e.id = v.id
                       AND coalesce(jsonb_array_length(e.entry->'tags'), 0) = 0
@@ -416,6 +468,7 @@ def apply_summaries(
                     """
                     UPDATE open_index.entries AS e
                     SET entry = e.entry || jsonb_build_object('summary', v.summary),
+                        version = e.version + 1,
                         updated_at = now()
                     FROM jsonb_to_recordset(%s::jsonb) AS v(id text, summary text)
                     WHERE e.id = v.id

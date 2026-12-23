@@ -69,7 +69,8 @@ python3 indexer/batch_curate.py audit
 
 ## Safety Invariants
 
-- **Dual persistence (`records` + `entries`):** Every applier updates both `open_index.records` (immediately live on the site and triggering `record_problems` / `record_ai_usage` syncs) and `open_index.entries` (so subsequent `indexer/index.py build` runs never revert curated fields).
+- **Dual persistence (`records` + `entries`):** Every applier updates both `open_index.records` (immediately live on the site and triggering `record_problems` / `record_ai_usage` syncs) and `open_index.entries` (incrementing `entries.version` for optimistic concurrency and ensuring `review.category` is populated whenever a `review` object is created, so subsequent `store.save()` and `indexer/index.py build` runs stay schema-valid).
+- **Canonical problem status & stale reception handling:** `claimed-solved` sets `problem.claimed_solved = true` while keeping `problem.status = 'open'`; `solved` strips `claimed_solved`. Updating `discussion` stances drops any cached `reception` from the served `records.record` so stale summaries are withheld until re-reviewed.
 - **Non-destructive guards:** Every SQL `UPDATE` checks that the target field is still empty/unset (`division = ''`, `status = 'open'`, `prize = ''`, `tags = ''`, `array_length(ai_model_ids, 1) = 0`, `NOT (entry ? 'reception')`). Existing curated values and LLM version mappings are never overwritten.
 - **Editorial review gate for `reception`:** `apply receptions` writes drafts into `open_index.entries` with `drafted_by` and `basis(discussion)` but leaves `reviewed_by` unset. A human editor reviews and publishes via `python3 indexer/index.py reception <id> --reviewed-by <login>`.
 - **Generated columns:** `records.disputed`, `records.upvoting`, `records.discussed`, and `*_tsv` columns are `GENERATED ALWAYS` and recompute automatically when `record`, `abstract`, or `tags` change.

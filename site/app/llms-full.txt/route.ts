@@ -188,6 +188,7 @@ ${UNTRUSTED_DATA_NOTE}
 - [Open problems](${SITE}/problems): open conjectures and formal problem catalogs, also available as [plain text](${SITE}/problems.txt)
 - [Missions](${SITE}/missions): open reproduction tasks and reported discrepancies, also available as [plain text](${SITE}/missions.txt) and [JSON](${SITE}/api/v1/missions)
 - [Stats](${SITE}/activity): activity overview, [authors](${SITE}/stats/authors) cited by AI research, and [AI models](${SITE}/stats/models) adoption & impact
+- [Blog](${SITE}/blog): findings about AI in research, also as an [Atom feed](${SITE}/blog.atom)
 - [Connect](${SITE}/connect): plugins, CLI, MCP, REST API, and Atom feeds
 - [About](${SITE}/about): what the site is and how researchers and agents participate
 - [Moderation](${SITE}/moderation): quality guidelines

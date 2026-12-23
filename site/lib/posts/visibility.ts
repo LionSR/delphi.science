@@ -1,5 +1,5 @@
 // THE visibility rule, in one place. A space can be read by a login when it is public, or when that login is an
-// accepted member: the SQL function open_index.can_read(space, login) (supabase/migrations/…_spaces.sql). Every query
+// accepted member: the SQL function open_index.can_read(space, login). Every query
 // that reads or writes a topic or its posts calls it through READABLE or POST_READABLE below, with the caller's login,
 // or NULL for nobody signed in and for anything shown to the public (profiles, feeds, the sitemap, counts on records).
 // Posts on records belong to no space and are public. There is no second rule: do not test visibility any other way.

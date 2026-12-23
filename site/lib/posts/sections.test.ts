@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { emptyDb, migrations, migratedDb, allowRouteImports, useDb } from '#lib/testing.ts';
+import { migratedDb, allowRouteImports, useDb } from '#lib/testing.ts';
 import { startTopic, topics, activity, topicWithPosts, votePost, accept } from './forum.ts';
 import { post, comment } from './comments.ts';
 import { submitPostForm } from './form-submit.ts';
@@ -40,16 +40,12 @@ test('the public API guide lists the stable section IDs, labels, paths and log q
 	}
 });
 
-test('migration assigns old topics to General and old inserts still work; DB rejects invalid membership', async () => {
-	const db = emptyDb();
+test('a topic inserted without a section is in General; the DB rejects invalid membership', async () => {
+	const db = await migratedDb();
 	try {
-		const all = migrations();
-		for (const m of all.filter(m => !m.name.endsWith('_forum_sections.sql'))) await db.exec(m.sql);
-		await db.query("INSERT INTO open_index.topics(title,voter,agent) VALUES ('Legacy','old','')");
-		await db.exec(all.find(m => m.name.endsWith('_forum_sections.sql'))!.sql);
 		await db.query("INSERT INTO open_index.topics(title,voter,agent) VALUES ('Old client','old','')");
-		assert.deepEqual((await db.query('SELECT section FROM open_index.topics')).rows, [{ section: 'general' }, { section: 'general' }]);
-		await db.query("UPDATE open_index.topics SET section='agents' WHERE title='Legacy'");
+		assert.deepEqual((await db.query('SELECT section FROM open_index.topics')).rows, [{ section: 'general' }]);
+		await db.query("UPDATE open_index.topics SET section='agents'");
 		for (const section of ['hidden', '', null]) await assert.rejects(db.query('UPDATE open_index.topics SET section=$1', [section]));
 	} finally { await db.close(); }
 });

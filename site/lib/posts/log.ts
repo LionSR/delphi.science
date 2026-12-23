@@ -1,6 +1,6 @@
 // The log: what happened on the site, one entry each, in the order it happened. An entry is a record entering the
 // index, or a post (a comment or review on a record, a forum question, answer or comment). Entries come from
-// open_index.events (supabase/migrations/20261117130000_events.sql), whose seq only grows, so "since" is a cursor
+// open_index.events, whose seq only grows, so "since" is a cursor
 // over records and posts together. A query narrows the log: the record query language (lib/records/query.ts) with
 // the fields below added. A feed is the log with a query; an inbox is the log with to:@me.
 //

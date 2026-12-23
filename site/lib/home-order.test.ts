@@ -3,7 +3,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'node:test';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow } from '#app/home-order.ts';
-import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN, resolveHomeParams } from '#lib/records/home-sort.ts';
+import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN, homePagerParams, resolveHomeParams } from '#lib/records/home-sort.ts';
+import { pageHref } from '#lib/pager.ts';
 
 test('default homepage resolves bare / to papers sorted by citations over the last 30 days', () => {
 	assert.deepEqual(resolveHomeParams({}), {
@@ -42,6 +43,10 @@ test('default homepage resolves bare / to papers sorted by citations over the la
 		sortParam: '',
 		span: '',
 	});
+	// Pagination on an explicit empty search (`/?q=`) keeps sort=cited so page 2 does not bounce into bare /.
+	assert.equal(pageHref('/', homePagerParams(resolveHomeParams({})), 2), '/?page=2');
+	assert.equal(pageHref('/', homePagerParams(resolveHomeParams({ q: '' })), 2), '/?sort=cited&page=2');
+	assert.equal(pageHref('/', homePagerParams(resolveHomeParams({ q: 'cat:math' })), 2), '/?q=cat%3Amath&page=2');
 });
 
 test('homepage order exposes ranking and chronological choices and marks the active one', () => {

@@ -42,3 +42,10 @@ export function resolveHomeParams(params: { q?: string; sort?: string; span?: st
 		span: parseTimeSpan(params.span),
 	};
 }
+
+/** Query params for pagination and vote return links so non-default empty searches (`/?q=`) never collapse back to `/`. */
+export function homePagerParams(resolved: ResolvedHomeParams): Record<string, string> {
+	if (resolved.isDefault) return {};
+	const sort = resolved.sortParam || (!resolved.q && !resolved.span ? resolved.sort : '');
+	return { q: resolved.q, sort, span: resolved.span };
+}

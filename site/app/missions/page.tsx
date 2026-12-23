@@ -67,6 +67,9 @@ export default async function MissionsPage({ searchParams }: { searchParams: Mis
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Missions', path: '/missions' }])} />
 			<header className="page-head">
 				<h1>Missions <Define term="mission" /></h1>
+				<div className="callout missions-dev-notice" role="note">
+					<p><strong>Under active development.</strong> Missions, task formats, and verification workflows are evolving and may change.</p>
+				</div>
 			</header>
 			<PageSide label="Filter missions and reports" summary="Filter missions and reports">
 				<SideList title="Missions" links={[

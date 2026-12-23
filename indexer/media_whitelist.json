@@ -65,13 +65,22 @@
     { "name": "MIT OpenCourseWare", "tier": "institute", "channel_id": "UCEBb1b_L6zDS3xTUrIALZOw", "handle": "@mitocw", "poll": false },
     { "name": "Stanford Online", "tier": "institute", "channel_id": "UCBa5G_ESCn8Yd4vw5U-gIcg", "handle": "@stanfordonline", "poll": false },
     { "name": "ETH Zurich", "tier": "institute", "channel_id": "UCRNo2gqj3GiHlmT_OnqkouA", "handle": "@ethzurich", "poll": false },
+    { "name": "Perimeter Institute for Theoretical Physics", "tier": "institute", "channel_id": "UCpHvNclapYpq8b0ZnGRoMeg", "handle": "@PIOutreach", "poll": false },
+    { "name": "Santa Fe Institute", "tier": "institute", "channel_id": "UC9rHXgUE9pikzYcGrAujMXQ", "handle": "@SFIScience", "poll": false },
+    { "name": "The Royal Institution", "tier": "institute", "channel_id": "UCYeF244yNGuFefuFKqxIAXw", "handle": "@TheRoyalInstitution", "poll": false },
 
     { "name": "Terence Tao", "tier": "researcher", "channel_id": "UCCGfqB7qtWIktmPyf5UMcbw", "handle": "@TerenceTao27", "author": "Terence Tao", "poll": true },
+    { "name": "Richard E. Borcherds", "tier": "researcher", "channel_id": "UCIyDqfi_cbkp-RU20aBF-MQ", "handle": "@richarde.borcherds7998", "author": "Richard Borcherds", "poll": false },
+    { "name": "Kevin Buzzard (Xena Project)", "tier": "researcher", "channel_id": "UCtdYf-CsDI215SqaQ3XYx1A", "handle": "@xenaproject", "author": "Kevin Buzzard", "poll": true },
+    { "name": "Edward Frenkel", "tier": "researcher", "channel_id": "UCpF6IVIBI-UpR2taxmogj0A", "handle": "@edfrenkel", "author": "Edward Frenkel", "poll": false },
+    { "name": "Joel David Hamkins", "tier": "researcher", "channel_id": "UCUzQJ3JBuQ9w-po4TXRJHiA", "handle": "@jdh", "author": "Joel David Hamkins", "poll": false },
     { "name": "Ryan O'Donnell (CMU)", "tier": "researcher", "channel_id": "UCWnu2XymDtORV--qG2uG5eQ", "handle": "@RyanODonnellTeaching", "author": "Ryan O'Donnell", "poll": true },
     { "name": "Álvaro Lozano-Robledo", "tier": "researcher", "channel_id": "UCsl3cpHnDaFTYnV66g8MB0A", "handle": "@mathandcobb", "author": "Álvaro Lozano-Robledo", "poll": true },
     { "name": "Thomas Bloom", "tier": "researcher", "channel_id": "UCHz2CYs2CjEIiBui0rGe73Q", "handle": "@thomasfbloom", "author": "Thomas Bloom", "poll": true },
     { "name": "K-Theory (Kristaps Balodis)", "tier": "researcher", "channel_id": "UCRXC6M65qiFlHaXGDNC--VA", "handle": "@k-theory8604", "author": "Dr. Kristaps Balodis", "poll": true },
     { "name": "Boppana Math", "tier": "researcher", "channel_id": "UCN9CBC4dh9tdAgAKCQOzrXg", "handle": "@BoppanaMath", "author": "Ravi Boppana", "poll": true },
+    { "name": "Mathologer (Burkard Polster)", "tier": "researcher", "channel_id": "UC1_uAIS3r8Vu6JjXWvastJg", "handle": "@Mathologer", "author": "Burkard Polster", "poll": false },
+    { "name": "Andrej Karpathy", "tier": "researcher", "channel_id": "UCXUPKJO5MZQN11PqgIvyuvQ", "handle": "@AndrejKarpathy", "author": "Andrej Karpathy", "poll": false },
     { "name": "Dr. Samuel Allen Alexander", "tier": "researcher", "channel_id": "UCr6jhIHZ02yEH_fPEmFtdMA", "handle": "@xamualexander", "author": "Dr. Samuel Allen Alexander", "poll": false },
     { "name": "Nutan Limaye", "tier": "researcher", "channel_id": "UCL0cqopqcDfrG6OxyB6qylA", "handle": "@nutan_limaye", "author": "Nutan Limaye", "poll": false },
     { "name": "Daniel Rui", "tier": "researcher", "channel_id": "UCr0mcf5bs4eEkc9xlaXgD8g", "handle": "@DanielKRui", "author": "Daniel Rui", "poll": false },
@@ -79,9 +88,13 @@
     { "name": "3Blue1Brown", "tier": "scicomm", "channel_id": "UCYO_jab_esuFRV4b17AJtAw", "handle": "@3blue1brown", "author": "Grant Sanderson", "poll": true },
     { "name": "Numberphile", "tier": "scicomm", "channel_id": "UCoxcjq-8xIDTYp3uz647V5A", "handle": "@numberphile", "poll": true },
     { "name": "Computerphile", "tier": "scicomm", "channel_id": "UC9-y-6csu5WGm29I7JiwpnA", "handle": "@Computerphile", "poll": true },
+    { "name": "Sixty Symbols", "tier": "scicomm", "channel_id": "UCvBqzzvUBLCs8Y7Axb-jZew", "handle": "@sixtysymbols", "poll": false },
     { "name": "Stand-up Maths", "tier": "scicomm", "channel_id": "UCSju5G2aFaWMqn-_0YBtq5A", "handle": "@standupmaths", "author": "Matt Parker", "poll": true },
     { "name": "World Science Festival", "tier": "scicomm", "channel_id": "UCShHFwKyhcDo3g7hr4f1R8A", "handle": "@WorldScienceFestival", "poll": true },
     { "name": "Quanta Magazine", "tier": "scicomm", "channel_id": "UCTpmmkp1E4nmZqWPS-dl5bg", "handle": "@QuantaScienceChannel", "poll": true },
+    { "name": "PBS Space Time", "tier": "scicomm", "channel_id": "UC7_gcs09iThXybpVgjHZ_7g", "handle": "@pbsspacetime", "poll": false },
+    { "name": "Veritasium", "tier": "scicomm", "channel_id": "UCHnyfMqiRRG1u-2MsSQLbXA", "handle": "@veritasium", "poll": false },
+    { "name": "Welch Labs", "tier": "scicomm", "channel_id": "UConVfxXodg78Tzh5nNu85Ew", "handle": "@WelchLabs", "author": "Stephen Welch", "poll": false },
 
     { "name": "Grant Sanderson (3b1b Podcast)", "tier": "podcast", "channel_id": "UC78Ib99EBhMN3NemVjYm3Ig", "handle": "@GrantSanderson", "author": "Grant Sanderson", "poll": true },
     { "name": "Numberphile2", "tier": "podcast", "channel_id": "UCyp1gCHZJU_fGWFf2rtMkCg", "handle": "@numberphile2", "poll": false },
@@ -90,7 +103,10 @@
     { "name": "Academia on the Line", "tier": "podcast", "channel_id": "UCc-ofrCw1YdeQDWKjOywq7Q", "handle": "@AcademiaOTL", "poll": false },
     { "name": "Sean Carroll (Mindscape)", "tier": "podcast", "channel_id": "UCRhV1rWIpm_pU19bBm_2RXw", "handle": "@seancarroll", "author": "Sean Carroll", "poll": false },
     { "name": "Lex Fridman", "tier": "podcast", "channel_id": "UCSHZKyawb77ixDdsGog4iWA", "handle": "@lexfridman", "author": "Lex Fridman", "poll": false },
-    { "name": "Dwarkesh Patel", "tier": "podcast", "channel_id": "UCXl4i9dYBrFOabk0xGmbkRA", "handle": "@DwarkeshPatel", "author": "Dwarkesh Patel", "poll": false }
+    { "name": "Dwarkesh Patel", "tier": "podcast", "channel_id": "UCXl4i9dYBrFOabk0xGmbkRA", "handle": "@DwarkeshPatel", "author": "Dwarkesh Patel", "poll": false },
+    { "name": "Theories of Everything (Curt Jaimungal)", "tier": "podcast", "channel_id": "UCdWIQh9DGG6uhJk8eyIFl1w", "handle": "@TheoriesofEverything", "author": "Curt Jaimungal", "poll": false },
+    { "name": "Into the Impossible (Brian Keating)", "tier": "podcast", "channel_id": "UCmXH_moPhfkqCk6S3b9RWuw", "handle": "@DrBrianKeating", "author": "Brian Keating", "poll": false },
+    { "name": "Robinson's Podcast (Robinson Erhardt)", "tier": "podcast", "channel_id": "UCsxwneBx6apV1mQ7CbWKfXQ", "handle": "@robinsonerhardt", "author": "Robinson Erhardt", "poll": false }
   ],
   "podcasts": [
     { "name": "The 3b1b Podcast", "hosts": ["3blue1brown.com"], "show_names": ["The 3b1b Podcast", "Grant Sanderson"] },
@@ -103,7 +119,11 @@
     { "name": "Academia on the Line", "hosts": [], "show_names": ["Academia on the Line"] },
     { "name": "Lex Fridman Podcast", "hosts": ["lexfridman.com"], "show_names": ["Lex Fridman Podcast"] },
     { "name": "Dwarkesh Podcast", "hosts": ["dwarkesh.com", "dwarkeshpatel.com"], "show_names": ["Dwarkesh Podcast", "Lunar Society"] },
-    { "name": "Relatively Prime", "hosts": ["relprime.com"], "show_names": ["Relatively Prime"] }
+    { "name": "Relatively Prime", "hosts": ["relprime.com"], "show_names": ["Relatively Prime"] },
+    { "name": "Theories of Everything", "hosts": ["curtjaimungal.org"], "show_names": ["Theories of Everything", "Theories of Everything with Curt Jaimungal"] },
+    { "name": "Into the Impossible", "hosts": ["briankeating.com"], "show_names": ["Into the Impossible", "Into the Impossible with Brian Keating"] },
+    { "name": "Robinson's Podcast", "hosts": ["robinsonerhardt.com"], "show_names": ["Robinson's Podcast", "Robinson Erhardt"] },
+    { "name": "Complexity Podcast (Santa Fe Institute)", "hosts": ["complexity.simplecast.com"], "show_names": ["Complexity Podcast"] }
   ],
   "conferences_and_institutes": [
     "online.kitp.ucsb.edu",

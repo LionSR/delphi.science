@@ -21,7 +21,7 @@ python3 -m unittest discover -s indexer/tests -t indexer
 cd site && npm test && npx tsc --noEmit -p .
 ```
 
-The site tests read `dist/index.json`. Build it first as the README says under "Site and tests".
+The site tests read `dist/index.json`. Build it first as the README says under "Site and tests". While working, run only the test files a change touches (`node --test --experimental-strip-types lib/paging.test.ts` in `site/`); CI runs all of them in parallel parts.
 
 ## What a change needs
 

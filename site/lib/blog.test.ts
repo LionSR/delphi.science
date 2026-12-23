@@ -41,6 +41,7 @@ test('the sitemap lists every post', () => {
 	for (const path of ['/blog', ...POSTS.map(postPath)]) assert.ok(PAGES.includes(path));
 });
 
-test('a card has at most 45 words (docs/blog.md)', () => {
+test('a method has at most 80 words, and a card at most 45 (docs/blog.md)', () => {
+	for (const post of POSTS) assert.ok(post.method.split(/\s+/).length <= 80, post.title);
 	for (const post of POSTS) for (const card of Object.values(post.cards)) assert.ok(card.text.split(/\s+/).length <= 45, card.title);
 });

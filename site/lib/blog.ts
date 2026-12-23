@@ -3,7 +3,7 @@ import { xml } from '#lib/posts/atom.ts';
 import { NAME, SITE } from '#lib/view.ts';
 
 export type Card = { title: string; text: string };
-export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics';
+export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics' | 'open-and-closed-models' | 'who-understands-ai-papers';
 /** The rules an issue follows are in docs/blog.md. One issue: one story, told in order by its cards. `covers` is the period it reports on; `published` is the day it came out. */
 export type Post = { slug: Slug; volume: number; issue: number; covers: string; published: string; title: string; finding: string; summary: string; cards: Record<string, Card>; method: string; ai: string };
 
@@ -15,32 +15,36 @@ export const RIEMANN = {
 	issue: 1,
 	covers: '20 November to 22 December 2026',
 	published: '2026-12-23',
-	title: 'The first month of the Riemann hypothesis proof',
-	finding: 'The proof became 200 times shorter in five days',
+	title: 'A month of Riemann hypothesis proofs',
+	finding: 'The first proof became 200 times shorter in five days',
 	summary: 'Printed on paper, the first version would make a stack 31 metres high. Five days later, a shorter version would make a stack of 15 centimetres.',
 	cards: {
 		question: {
 			title: 'Riemann made his guess in 1859',
-			text: 'He guessed where the function below equals zero. The answer tells us how evenly the prime numbers are spread. On 20 November 2026 a proof came out, written with the AI model Claude.',
+			text: 'He guessed where the function below equals zero. The answer tells us how evenly the prime numbers are spread. On 20 November 2026 the first proof came out, written with the AI model Claude.',
 		},
 		checked: {
-			title: 'Computers have checked the Riemann proof',
-			text: 'The proof is written in Lean, a language that lets a computer check every step. Five different programs have checked and accepted the short version.',
+			title: 'Computers have checked the first Riemann proof',
+			text: 'The proof is written in Lean, a language that lets a computer check every step. Five different programs have checked and accepted a shorter version of the proof.',
 		},
 		readable: {
-			title: 'A mathematician explained the Riemann proof in 39 pages',
+			title: 'A mathematician explained the first Riemann proof in 39 pages',
 			text: 'The explanation came out on 5 December, two weeks after the proof.',
 		},
+		openai: {
+			title: 'OpenAI published its own Riemann proof 22 days after Claude’s',
+			text: 'It was also written by AI, and it uses a very different method. Two mathematicians used computers to check it, and it passed every check.',
+		},
 		cited: {
-			title: '190 other works already cite the Riemann proof',
-			text: 'AI wrote 150 of them. Most are in number theory. One uses it to study wormholes.',
+			title: '190 other works already cite the first Riemann proof',
+			text: 'AI wrote 150 of them. Most are in number theory. One uses the proof to study wormholes.',
 		},
 		next: {
-			title: 'No mathematician has read all the code of the Riemann proof',
-			text: 'A 39-page text explains the argument. The short version of the proof still has 76,149 lines of code, and its web page says that no mathematician has read all of it.',
+			title: 'No mathematician has read all the code of the first Riemann proof',
+			text: 'A 39-page text explains how the proof works. Even the shorter version has 76,149 lines of code, and its web page says that no mathematician has read all of them.',
 		},
 	},
-	method: 'The proof is by Levent Alpöge and Claude, and also covers the generalized hypothesis for Dirichlet L-functions. The first version has 15,531,759 lines of code and the version of 25 November has 76,149, as counted by Andrew Sutherland without blank lines and comments. The stack heights assume 50 lines on each side of a sheet that is 0.1 mm thick. The 39-page account is arXiv:2612.09198, and the wormhole paper is arXiv:2612.21475. Citations come from the Delphi index on 23 December, without the authors’ own. Three of the 190 works are dated before the proof because they cite it in a later version, and the chart leaves them out.',
+	method: 'The first proof is by Levent Alpöge and Claude. Andrew Sutherland counted 15,531,759 lines of code in it, and 76,149 in the version of 25 November. A sheet of paper is 0.1 mm thick, with 50 lines on each side. The explanation is arXiv:2612.09198. OpenAI’s proof is in github.com/openai/math, and Michael Rubinstein and Sutherland published the checks. Citations are from the Delphi index on 23 December, without the authors’ own.',
 	ai: MADE_BY_CLAUDE,
 } satisfies Post;
 
@@ -67,7 +71,7 @@ export const GPT_AND_CLAUDE = {
 			text: 'In January 7% of the papers that say they used AI named both. In December it is 33%. We have not compared the results, so we cannot say which one is better.',
 		},
 	},
-	method: 'Quantum physics means arXiv’s quant-ph, and fundamental physics means hep-th (particles, strings and gravity). Papers were first submitted in 2026, up to 21 December. The percentages are of papers that say how they used AI. “Proofs” includes calculations and derivations, and “code” includes numerical work. A paper can report several uses of AI. A program sorts the uses from the authors’ own words. Bands and thin lines show 95% intervals. The quantum papers by period are 157, 476 and 588 for OpenAI, and 83, 123 and 326 for Claude. The fundamental physics papers are 375 for OpenAI and 199 for Claude. The last chart counts both fields: 4 of 60 papers in January and 290 of 869 in December.',
+	method: 'arXiv papers of 2026, up to 21 December, that say how they used AI. Quantum physics is quant-ph. Fundamental physics is hep-th, with 375 papers for OpenAI and 199 for Claude. “Proofs” includes calculations, and “code” includes numerical work. A paper can report several uses. A program sorts them from the authors’ words. The last chart counts both fields. Bands and thin lines show 95% intervals.',
 	ai: MADE_BY_CLAUDE,
 } satisfies Post;
 
@@ -98,11 +102,77 @@ export const PHYSICS = {
 			text: 'We know of 15, among the 1,288 papers this year that say they used AI. The other results may well be right, but these numbers cannot tell us.',
 		},
 	},
-	method: 'Fundamental physics here means arXiv’s hep-th (particles, strings and gravity): 5,536 papers first submitted in 2026, up to 21 December. A statement about AI may have been added in a later version. Papers that used AI without saying so are not counted. The papers that say how they used AI are 34, 90, 233 and 832 in the four quarters. A program sorts the uses from the authors’ own words. Thin lines show 95% intervals. The 15 papers have code in Lean, a language for proofs that a computer can check. Results may have been checked in other ways that we do not see. In December 334 papers say they used AI.',
+	method: 'arXiv papers in hep-th (particles, strings and gravity) of 2026, up to 21 December. Papers that used AI without saying so are missing. A program sorts the uses from the authors’ words, for 34, 90, 233 and 832 papers in the four quarters. Thin lines show 95% intervals. The 15 papers have code in Lean, a language for proofs.',
 	ai: MADE_BY_CLAUDE,
 } satisfies Post;
 
-export const POSTS: Post[] = [PHYSICS, GPT_AND_CLAUDE, RIEMANN];
+export const OPEN_MODELS = {
+	slug: 'open-and-closed-models',
+	volume: 1,
+	issue: 4,
+	covers: 'January to December 2026',
+	published: '2026-12-23',
+	title: 'Open and closed AI models in research',
+	finding: 'Only 15 in 1,000 papers that used AI name an open model',
+	summary: 'Anyone can download and run an open model. A closed model can only be used through the company that made it. We looked at which models 18,482 papers and proofs say they used.',
+	cards: {
+		makers: {
+			title: 'Researchers name OpenAI, Anthropic and Google far more than any other company',
+			text: 'Of the works that say they used AI, 66% name OpenAI, 43% Anthropic and 16% Google. DeepSeek, the first company on the list with open models, is named by under 1%.',
+		},
+		china: {
+			title: 'The four open-model makers named most often are Chinese',
+			text: 'They are DeepSeek, Moonshot (maker of Kimi), Alibaba (Qwen) and Zhipu (GLM).',
+		},
+		alongside: {
+			title: 'Three in four works that name an open model also name a closed one',
+			text: 'Of the 278 works that name an open model, 205 also name a model from OpenAI, Anthropic, Google or another maker of closed models.',
+		},
+		time: {
+			title: 'On arXiv, the share of papers naming an open model has not grown',
+			text: 'It stayed at about 2 to 3 in 100 all year. More papers named an open model, but the number of papers that used AI rose too.',
+		},
+		unknown: {
+			title: 'One in seven works does not say whose model it used',
+			text: 'Some of these may have used open models. We can only count what authors report, and we cannot check it.',
+		},
+	},
+	method: 'Delphi index records dated 2026, up to 23 December, that say they used AI, without AI companies’ own releases. A work can name several companies. Open means DeepSeek, Moonshot, Alibaba, Zhipu, MiniMax, Mistral, Meta, gpt-oss and Gemma, including some versions sold only as a service, so the open share is an upper limit. Some works only tested a model. The arXiv periods have 908, 2,028, 2,903 and 1,763 papers. Lines show 95% intervals.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const UNDERSTOOD = {
+	slug: 'who-understands-ai-papers',
+	volume: 1,
+	issue: 5,
+	covers: 'September to 21 December 2026',
+	published: '2026-12-23',
+	title: 'Who understands the AI papers?',
+	finding: 'Authors say that nobody has understood one in three papers',
+	summary: 'Hexagon is a website for papers written with AI. Authors say how much of a paper a person has checked and understood. Each sheet is 1 in 100 papers.',
+	cards: {
+		written: {
+			title: 'Papers that nobody has understood were almost all written by AI alone',
+			text: 'Hexagon also asks who wrote the paper. When people and AI wrote it together, only 2% of the papers have not been understood by anyone.',
+		},
+		people: {
+			title: 'Most people never submit an AI paper that nobody has understood',
+			text: 'Some people submit more than a hundred papers. So we also counted people and teams. 76% never submit a paper that nobody has understood, and 17% always do.',
+		},
+		growing: {
+			title: 'The share of AI papers that nobody has understood is growing',
+			text: 'It is also growing among papers written by AI alone, and among people who submit for the first time.',
+		},
+		checks: {
+			title: 'Few of the papers that nobody has understood have been checked or cited',
+			text: 'Of 2,401 such papers, 573 have a proof that a computer can check, or are cited by another work. The others may still be right. We do not know how many are.',
+		},
+	},
+	method: 'All 7,466 papers on hexagonmath.org up to 21 December. The answers are the authors’ own. “Nobody” is Hexagon’s “none”: no part has been checked and understood by any human. “AI alone” means that no human author is claimed. The 1,744 people or teams are different author lists. September has 35 papers and is left out of the monthly chart. Proofs in Lean and citations are from the Delphi index on 23 December.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const POSTS: Post[] = [UNDERSTOOD, OPEN_MODELS, PHYSICS, GPT_AND_CLAUDE, RIEMANN];
 
 export const postPath = (post: Post) => `/blog/${post.slug}`;
 export const postIssue = (post: Post) => `Volume ${post.volume}, issue ${post.issue}`;

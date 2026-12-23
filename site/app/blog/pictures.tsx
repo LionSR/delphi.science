@@ -23,8 +23,7 @@ export function EveryPaper({ months }: { months: [month: string, papers: number,
 }
 
 /** Every paper as one small mark, the first `found` ones filled. */
-export function Found({ papers, found }: { papers: number; found: number }) {
-	const wide = 40;
+export function Found({ papers, found, wide = 40 }: { papers: number; found: number; wide?: number }) {
 	return (
 		<svg className={styles.fill} viewBox={`0 0 ${wide * 10} ${Math.ceil(papers / wide) * 10}`} role="img" aria-label={`${found} of ${papers} papers`}>
 			{Array.from({ length: papers }, (_, i) => <rect key={i} x={(i % wide) * 10 + 1.5} y={Math.floor(i / wide) * 10 + 1.5} width="7" height="7" rx="1" fill={i < found ? '#170f3d' : 'none'} stroke="#170f3d" />)}
@@ -135,6 +134,26 @@ export function Strip({ parts }: { parts: [label: string, percent: number, colou
 	);
 }
 
+/** The four weeks from Monday 16 November 2026, with the days on which the two proofs came out. */
+export function TwoProofs() {
+	const proofs: Record<number, readonly [string, string]> = { 4: LABS[1], 26: LABS[0] };
+	return (
+		<svg className={styles.fill} viewBox="0 0 700 456" role="img" aria-label="A calendar: the proof with Claude on 20 November and the proof by OpenAI on 12 December">
+			<g fill="#170f3d" fontSize="20" fontWeight="700" textAnchor="middle">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => <text key={day} x={i * 100 + 50} y="28">{day}</text>)}</g>
+			{Array.from({ length: 28 }, (_, i) => {
+				const x = (i % 7) * 100, y = 44 + Math.floor(i / 7) * 103, date = i < 15 ? 16 + i : i - 14, proof = proofs[i];
+				return (
+					<g key={i} fill={proof ? '#fff' : '#170f3d'} fontWeight="700" textAnchor="middle">
+						<rect x={x + 3} y={y + 3} width="94" height="97" rx="6" fill={proof?.[1] ?? '#fff'} opacity={proof ? 1 : i > 4 && i < 26 ? 0.75 : 0.3} />
+						<text x={x + 50} y={y + (proof ? 46 : 62)} fontSize="30">{date}</text>
+						{proof && <text x={x + 50} y={y + 80} fontSize="23">{proof[0]}</text>}
+					</g>
+				);
+			})}
+		</svg>
+	);
+}
+
 /** The two versions of the proof as stacks of paper, with a person, all at one scale. */
 export function Stacks() {
 	const metre = 18, floor = 580, person = 1.75 * metre;
@@ -225,5 +244,55 @@ export function Zeta() {
 			<path d={`M0 ${floor}H1120`} stroke="#f5efdd" strokeWidth="3" />
 			{ZEROS.map((t) => <circle key={t} cx={x(t)} cy={floor} r="14" fill="#ffc31f" />)}
 		</svg>
+	);
+}
+
+/** Companies in the order of how many works name them, open models in a second colour. */
+export function Ranking({ rows }: { rows: [maker: string, works: number, open?: boolean][] }) {
+	const top = Math.max(...rows.map(([, works]) => works));
+	return (
+		<>
+			<p className={styles.key}><i /> closed <i style={{ background: '#c93f14' }} /> open</p>
+			<div className={styles.ranking}>
+				{rows.map(([maker, works, open]) => (
+					<div key={maker}>
+						<span>{maker}</span>
+						<div><i style={{ width: `${(100 * works) / top}%`, background: open ? '#c93f14' : '#170f3d' }} /></div>
+						<b>{works.toLocaleString('en-GB')}</b>
+					</div>
+				))}
+			</div>
+		</>
+	);
+}
+
+const UNDERSTOOD = [['all of it', '#2ecfa0'], ['some of it', '#ffc31f'], ['nobody', '#ff5a3c']] as const;
+type Shares = [all: number, some: number, nobody: number];
+const UnderstoodKey = () => <p className={styles.key}>{UNDERSTOOD.map(([label, colour]) => <span key={label}><i style={{ background: colour }} /> {label}</span>)}</p>;
+
+/** A hundred sheets of paper, coloured by how much of the paper a person has understood. */
+export function Sheets({ shares }: { shares: Shares }) {
+	return (
+		<>
+			<UnderstoodKey />
+			<svg className={styles.fill} viewBox="0 0 500 460" role="img" aria-label={shares.map((n, k) => `${UNDERSTOOD[k][0]}: ${n}%`).join(', ')}>
+				{Array.from({ length: 100 }, (_, i) => <path key={i} transform={`translate(${(i % 10) * 50 + 8} ${Math.floor(i / 10) * 46 + 2})`} d="M0 0h23l11 11v31h-34z M7 18h20v3h-20z M7 26h20v3h-20z M7 34h13v3h-13z" fillRule="evenodd" fill={UNDERSTOOD[i < shares[0] ? 0 : i < shares[0] + shares[1] ? 1 : 2][1]} />)}
+			</svg>
+		</>
+	);
+}
+
+/** For each group of papers, how much a person has understood, in percent. */
+export function Understood({ groups }: { groups: [label: string, papers: number, shares: Shares][] }) {
+	return (
+		<div className={styles.compare}>
+			<UnderstoodKey />
+			{groups.map(([label, papers, shares]) => (
+				<div key={label}>
+					<h3>{label}, {papers.toLocaleString('en-GB')} papers</h3>
+					<div className={styles.shares}>{shares.map((n, k) => <span key={k} style={{ flexGrow: n, background: UNDERSTOOD[k][1] }}>{n > 6 && `${n}%`}</span>)}</div>
+				</div>
+			))}
+		</div>
 	);
 }

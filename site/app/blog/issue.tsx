@@ -55,11 +55,9 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 			})}
 			<section className={styles.method} aria-label="Notes">
 				<ShareIssue url={SITE + postPath(post)} text={`${post.title}: ${post.finding}`} />
-				<details>
-					<summary>How we counted, and how AI was used</summary>
-					<p>Covers {post.covers}. {post.method}</p>
-					<p>{post.ai}</p>
-				</details>
+				<h2>Method</h2>
+				<p>{post.method}</p>
+				<p>{post.ai}</p>
 				<p><a href="/blog">All issues</a> · <a href="/blog.atom">Atom feed</a></p>
 			</section>
 		</article>

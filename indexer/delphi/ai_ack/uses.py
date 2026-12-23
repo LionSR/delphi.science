@@ -24,7 +24,7 @@ _CLAUSE_SPLIT = re.compile(r"[.;\n]+|\b(?:but|however|whereas|although|though|wh
 
 # Trailing negation inside a single clause: "used for editing, not for proofs or calculations"
 _INLINE_NEG_CUT = re.compile(
-    r",?\s*(?:\b(?:and\s+)?not\s+(?:for|to|in|used\b|as\b|the\b)|\brather\s+than\b|\binstead\s+of\b|\bwithout\s+(?:using|relying|ai\b|generating)|\bexcept\s+(?:for\s+)?(?:not\b)?)",
+    r",?\s*(?:\b(?:and\s+)?not\s+(?:for|to|in|used\b|as\b|the\b)|\brather\s+than\b|\binstead\s+of\b|\bwithout\s+(?:using|relying|generating)\b|\bexcept\s+(?:for\s+)?(?:not\b)?)",
     re.I,
 )
 
@@ -34,7 +34,7 @@ _NEGATED_CLAUSE = re.compile(
     r"no\s+(?:ai|llm|large\s+language|generative|automated)\b"
     r"|not\s+(?:used|employed|relied|utilized|involved|applied|generated|written|created)\b"
     r"|did\s+not\s+use\b|were\s+not\s+used\b|was\s+not\s+used\b|never\s+used\b"
-    r"|without\s+(?:the\s+)?(?:use|help|assistance)\s+of\s+(?:ai|llms?)\b"
+    r"|without\s+(?:any\s+|the\s+)?(?:(?:use|help|assistance|aid)\s+of\s+)?(?:ai|llms?|large\s+language\s+models?|generative\s+ai|automated\s+tools?)\b"
     r"|entirely\s+(?:by\s+(?:the\s+)?authors?|our\s+own|human|independent(?:ly)?)\b"
     r"|exclusively\s+(?:by\s+(?:the\s+)?authors?|human)\b"
     r"|performed\s+(?:entirely|solely|exclusively)\s+by\s+(?:the\s+)?(?:human|authors?)\b"
@@ -116,11 +116,14 @@ def _positive_clauses(quote: str) -> list[str]:
         clause = raw.strip()
         if not clause:
             continue
-        # Cut off trailing negation inside the clause ("for editing, not for proofs").
+        # Reject whole-clause negations (e.g. "Results and proofs obtained without AI") before inline cuts.
+        if _NEGATED_CLAUSE.search(clause):
+            continue
+        # Cut off trailing exclusion inside a positive clause ("for editing, not for proofs").
         m = _INLINE_NEG_CUT.search(clause)
         if m:
             clause = clause[: m.start()].strip()
-        if not clause or _NEGATED_CLAUSE.search(clause):
+        if not clause:
             continue
         out.append(clause)
     return out

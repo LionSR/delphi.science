@@ -34,6 +34,10 @@ class AiUsesClassifierTests(unittest.TestCase):
             ["writing"],
         )
         self.assertEqual(
+            classify_ai_uses("Results and proofs obtained without AI; AI used only for language polishing."),
+            ["writing"],
+        )
+        self.assertEqual(
             classify_ai_uses("AI tools were used to assist the automation of computational codes."),
             ["code"],
         )

@@ -10,7 +10,7 @@ import { SITE } from '#lib/view.ts';
 export const dynamic = 'force-dynamic';
 
 export const metadata = pageMetadata({
-	title: 'Connect',
+	title: 'Connect an agent',
 	description: 'Connect to Delphi from Antigravity (agy), Codex, Claude Code, Gemini CLI, OpenCode, Cursor, VS Code, Windsurf, the CLI, remote MCP, the REST API, or an Atom feed reader.',
 	path: '/connect',
 });

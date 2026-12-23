@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { blogAtom, postImage, postPages, postPath, POSTS } from './blog.ts';
+import { blogAtom, blogPostJsonLd, postImage, postPages, postPath, POSTS } from './blog.ts';
 import { PAGES } from './records/sitemap.ts';
 
 test('the feed carries every post in full, newest first', () => {
@@ -13,6 +13,14 @@ test('the feed carries every post in full, newest first', () => {
 		for (const card of Object.values(post.cards)) assert.ok(feed.includes(card.title));
 	}
 	assert.doesNotMatch(feed, /<content[^>]*>[^<]*<(?!\/content>)/, 'the HTML inside content is escaped');
+});
+
+test('an issue tells search engines its title, day and picture', () => {
+	for (const post of POSTS) {
+		const data = blogPostJsonLd(post);
+		assert.deepEqual([data['@type'], data.headline, data.datePublished], ['BlogPosting', post.title, post.published]);
+		assert.ok(data.image.endsWith(postImage(post, 'share')) && data.url.endsWith(postPath(post)));
+	}
 });
 
 test('pages run on through a volume without gaps', () => {

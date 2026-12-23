@@ -17,6 +17,6 @@
 .pctH1 { text-align: right; color: var(--muted); }
 .note { margin: 0.75rem 0 0; font-size: var(--tiny); color: var(--muted); max-width: var(--measure); }
 .subhead { margin: 1.5rem 0 0.5rem; font-size: 1rem; }
-@media (max-width: 34rem) {
+@media (width < 30rem) {
 	.barRow { grid-template-columns: 6.25rem minmax(0, 1fr) 2.75rem; }
 }

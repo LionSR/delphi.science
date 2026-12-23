@@ -25,6 +25,7 @@ export function atom({ self, title, entries }: { self: string; title: string; en
 <id>${xml(self)}</id>
 <link rel="self" type="application/atom+xml" href="${xml(self)}"/>
 <link rel="alternate" type="text/html" href="${xml(SITE)}"/>
+<icon>${xml(SITE)}/apple-icon</icon>
 <updated>${updated}</updated>
 ${entries.map((e) => `<entry>
 <id>${xml(`${SITE}/log#${e.seq}`)}</id>

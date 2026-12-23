@@ -37,6 +37,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 			description,
 			path: `/u/${encodeURIComponent(login)}`,
 			type: 'profile',
+			ownImage: true,
 			noIndex: Boolean(tab && tab !== 'all') || page > 1,
 		});
 	} catch {

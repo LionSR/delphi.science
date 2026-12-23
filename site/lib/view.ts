@@ -1,10 +1,10 @@
 // Small helpers the pages share.
 import type { ReactNode } from 'react';
-import { inlineText, normalizeInlineSource, plainText, unclosedMathStart } from './inline-text.ts';
+import { inlineText, normalizeInlineSource, plainText, readableText, unclosedMathStart } from './inline-text.ts';
 import prefixes from './records/prefixes.json' with { type: 'json' };
 import stances from './records/stances.json' with { type: 'json' };
 
-export { plainText };
+export { plainText, readableText };
 
 export const SITE = process.env.SITE_URL ?? 'https://delphi.science';
 export const NAME = 'Delphi.science';

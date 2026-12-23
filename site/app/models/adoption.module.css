@@ -28,11 +28,11 @@
 .single strong { color: var(--ink); font-weight: 600; }
 .plot figcaption > div:first-child { flex-wrap: wrap; max-width: 100%; }
 .note { color: var(--muted); font-size: var(--tiny); margin: 0.5rem 0; }
-@media (max-width: 45rem) {
+@media (width < 40rem) {
 	.controls { gap: 0.5rem 0.75rem; }
 	.values { gap: 0; display: grid; }
 	.values button { display: flex; justify-content: space-between; align-items: baseline; }
 }
-@media (max-width: 31rem) {
+@media (width < 30rem) {
 	.controls > div:last-child { margin-left: 0; }
 }

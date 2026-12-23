@@ -75,7 +75,7 @@ export function Harnesses({ tools, impact, prefix, trendBase }: Props) {
 									<th scope="row">
 										<div className={styles.model}>
 											<span className={`ai-color-${rowProvider(tool.id, 'tools')}`}>
-												<ProviderLogo provider={rowProvider(tool.id, 'tools')} />
+												<ProviderLogo provider={rowProvider(tool.id, 'tools')} tool={tool.id} />
 											</span>
 											{url ? (
 												<a href={url} className={styles.project}>

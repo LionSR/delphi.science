@@ -280,18 +280,94 @@ def _unwrap_latex_commands(prose: str, depth: int = 0) -> str:
     return "".join(out)
 
 
+_HTML_MATH_SYMBOLS = {
+    "−": "-", "–": "-", "×": r"\times ", "·": r"\cdot ", "≤": r"\le ", "≥": r"\ge ",
+    "α": r"\alpha ", "β": r"\beta ", "γ": r"\gamma ", "δ": r"\delta ", "ε": r"\varepsilon ",
+    "θ": r"\theta ", "λ": r"\lambda ", "μ": r"\mu ", "π": r"\pi ", "σ": r"\sigma ",
+    "τ": r"\tau ", "ω": r"\omega ", "Ω": r"\Omega ", "Δ": r"\Delta ", "Σ": r"\Sigma ",
+}
+_SUP_SUB_TAG_RE = re.compile(r"<(sup|sub)>((?:[^<\n]|</?(?:i|em|b|strong|span)>){1,80})</\1>", re.I)
+_HTML_TOWER_RE = re.compile(r"\b([A-Za-z0-9]+)\^\(([^()\n]*?<su[pb]>[^<\n]+</su[pb]>[^()\n]*?)\)", re.I)
+_HTML_BASE_SUP_SUB_RE = re.compile(
+    r"(?:(?<!\w)\*([A-Za-z0-9]{1,3})\*|(\([^()\n]{1,36}\))|\b([A-Za-z]{1,2}|\d+))((?:<(?:sup|sub)>(?:[^<\n]|</?(?:i|em|b|strong|span)>){1,80}</(?:sup|sub)>)+)",
+    re.I,
+)
+
+
+def _html_math_fragment_to_tex(fragment: str) -> str:
+    s = re.sub(r"</?(?:i|em|b|strong|span)>", "", fragment, flags=re.I)
+    s = re.sub(r"\*([^*\n]+)\*", r"\1", s)
+    s = html.unescape(s)
+    for ch, cmd in _HTML_MATH_SYMBOLS.items():
+        if ch in s:
+            s = s.replace(ch, cmd)
+    s = re.sub(r"√\s*\(([^()]+)\)", r"\\sqrt{\1}", s)
+    s = re.sub(r"√\s*log\s+([A-Za-z0-9]+)", r"\\sqrt{\\log \1}", s)
+    s = re.sub(r"√\s*([A-Za-z0-9]+)", r"\\sqrt{\1}", s)
+    s = re.sub(r"(?<!\\)\b(log|polylog|poly)\b", lambda m: r"\log" if m[1] == "log" else rf"\operatorname{{{m[1]}}}", s)
+    s = re.sub(r"(\\[A-Za-z]+)\s+([(),+\-*/^_])", r"\1\2", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def _convert_html_sup_sub_prose(prose: str) -> str:
+    if "<sup" not in prose.lower() and "<sub" not in prose.lower():
+        return prose
+    # Preserve English ordinals like 1<sup>st</sup> as plain text.
+    text = re.sub(r"(\d+)<sup>(st|nd|rd|th)</sup>", r"\1\2", prose, flags=re.I)
+
+    def _tower(m: re.Match[str]) -> str:
+        base = m[1]
+        inner = _SUP_SUB_TAG_RE.sub(
+            lambda sm: ("^{" if sm[1].lower() == "sup" else "_{") + _html_math_fragment_to_tex(sm[2]) + "}",
+            m[2],
+        )
+        return f"${base}^{{{_html_math_fragment_to_tex(inner)}}}$"
+
+    text = _HTML_TOWER_RE.sub(_tower, text)
+
+    def _base_sup_sub(m: re.Match[str]) -> str:
+        base = _html_math_fragment_to_tex(m[1] or m[2] or m[3] or "")
+        scripts = "".join(
+            ("^{" if sm[1].lower() == "sup" else "_{") + _html_math_fragment_to_tex(sm[2]) + "}"
+            for sm in _SUP_SUB_TAG_RE.finditer(m[4])
+        )
+        return f"${base}{scripts}$"
+
+    return _HTML_BASE_SUP_SUB_RE.sub(_base_sup_sub, text)
+
+
+def _convert_html_sup_sub(text: str) -> str:
+    if "<sup" not in text.lower() and "<sub" not in text.lower():
+        return text
+    parts: list[str] = []
+    pos = 0
+    for m in _MATH_SPAN.finditer(text):
+        if m.start() > pos:
+            parts.append(_convert_html_sup_sub_prose(text[pos : m.start()]))
+        parts.append(m.group(0))
+        pos = m.end()
+    if pos < len(text):
+        parts.append(_convert_html_sup_sub_prose(text[pos:]))
+    return "".join(parts)
+
+
 def _strip_markdown_prose(prose: str) -> str:
     text = _unwrap_latex_commands(prose)
+    text = re.sub(r"(^|\n)>[ \t]*", r"\1", text)
     text = re.sub(r"(^|\n)#{1,6}[ \t]+", r"\1", text)
     text = re.sub(r"(?<!\w)\[([^\[\]]+)\]\((?:https?://[^)\s]+|mailto:[^)\s]+|[A-Za-z0-9._/#-]+)\)", r"\1", text)
-    # Bold **…** (also handles ** … ** with interior spaces, while skipping infix operators like `a ** b ** c`).
+    # Bold **…** (supports nested *italic* and ** … ** with interior spaces, while skipping infix operators like y**(1/m)).
     text = re.sub(
-        r"(?<![\w*])\*\*(?!\*)[ \t]*([^*\n]+?)[ \t]*(?<!\*)\*\*(?!\*)",
+        r"(?<![\w*])\*\*(?!\*)[ \t]*((?:[^*\n]|\*[^*\n]+\*)+?)[ \t]*\*\*(?!\*)",
         lambda m: m.group(1).strip() if m.group(1).strip() else m.group(0),
         text,
     )
     text = re.sub(r"(?<![\w/.-])__(?=\S)(.+?)(?<=\S)__(?![\w/.-])", r"\1", text)
-    text = re.sub(r"(?<![\w*\\^])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"\1", text)  # *italic*, not a^* or x*y
+    # Digit-prefixed italicized single-letter variables like `3*n*`, `5.23*n*`, `3*n*/2`.
+    text = re.sub(r"(?<=\d)\*([A-Za-z])\*(?![A-Za-z*])", r"\1", text)
+    # *italic*, not a^* or x*y; allow Unicode superscripts like `*n*²`.
+    text = re.sub(r"(?<![A-Za-z0-9_*\\^])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![A-Za-z0-9_*])", r"\1", text)
     text = re.sub(r"``([^`\n\"]+)(?:''|\")", r"“\1”", text)
     text = re.sub(r"(?<!`)`([^`\n]+)`(?!`)", r"\1", text)
     text = _LATEX_ACCENT_RE.sub(
@@ -323,6 +399,7 @@ def markdown_text(markdown: str) -> str:
 def normalize_text(text: str | None) -> str:
     """Single-line plain text with HTML tags, Markdown markup, and LaTeX text commands stripped while preserving math."""
     raw = SURROGATE_PAIR.sub(_join_pair, text or "").replace("\x00", " ").replace("\r\n", "\n")
+    raw = _convert_html_sup_sub(raw)
     raw = HTML_TAG.sub(" ", raw)
     raw = html.unescape(raw)
     if not raw.strip():

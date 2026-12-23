@@ -18,7 +18,7 @@ import { recordPath, SITE, truncate } from '#lib/view.ts';
 import type { Voter } from '#lib/accounts/keys.ts';
 import { comment, post } from '#lib/posts/comments.ts';
 import { editPost } from '#lib/posts/edit.ts';
-import { accept, startTopic, topics, topicWithPosts, votePost, type Topic } from '#lib/posts/forum.ts';
+import { accept, recordDiscussions, startTopic, topics, topicWithPosts, votePost, type Topic } from '#lib/posts/forum.ts';
 import { addMember, createSpace, members, mySpaces, noSpace, removeMember, space as spaceOf, privateOverMcp, topicPath, type Member } from '#lib/posts/spaces.ts';
 import { FORUM, READABLE, reader } from '#lib/posts/visibility.ts';
 import { log, logEntry, NeedsReader, type LogEntry, type Scope } from '#lib/posts/log.ts';
@@ -476,11 +476,35 @@ async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; col
 	};
 }
 
+async function getForumEntriesPath(db: Db) {
+	const data = await recordDiscussions(db, { limit: 100 });
+	const rows = data.entries.map((e) => tabbed(
+		e.record_id,
+		`${e.posts}`,
+		`${e.reviews}`,
+		day(e.last_at),
+		e.latest_agent ? `${e.latest_agent} (@${e.latest_voter})` : `@${e.latest_voter}`,
+		e.title,
+		truncate(e.latest_body.replace(/\s+/g, ' ').trim(), 160),
+	));
+	const header = `Discussed entries (${rows.length} of ${data.total}): record_id\tcomments\treviews\tlast_at\tlatest_by\ttitle\tlatest_excerpt`;
+	return {
+		id: 'forum/entries',
+		kind: 'forum',
+		title: 'Indexed entries with active on-site discussions',
+		page: `${SITE}/forum?view=entries`,
+		body: rows.length
+			? `${header}\n${rows.join('\n')}\n\nNext: get <record_id> to read the full thread, or post <record_id> to add a comment or review.`
+			: 'No on-site comments on indexed entries yet. Post to any <record_id> to start one.',
+	};
+}
+
 export async function getResolved(db: Db, t: Target, id: string, who: Caller, door: Door) {
 	if (t.kind === 'record') return getRecord(db, t.record, t.loaded);
 	if (t.kind === 'citations') return getCitationsPath(db, t.record);
 	if (t.kind === 'missions') return getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
 	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType, collections: t.collections, collection: t.collection });
+	if (t.kind === 'forum_entries') return getForumEntriesPath(db);
 	if (t.kind === 'topic') return getTopic(db, t.topic, t.space, who);
 	if (t.kind === 'me') return account(signedIn(who));
 	if (t.kind === 'queries') {

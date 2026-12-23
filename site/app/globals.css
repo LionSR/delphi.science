@@ -499,6 +499,8 @@ main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1r
 @media (max-width: 52rem) { .response-card-video { grid-template-columns: 1fr; gap: 0.6rem; } }
 
 /* Forum */
+.forum-entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.45rem; }
+.forum-excerpt { margin: 0.25rem 0 0; font-size: var(--small); color: var(--muted); line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .post { display: flex; gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 /* Accepted answers share the left accent stripe. */
 .post:is(.accepted, .card) { border-left: 3px solid var(--accent); padding-left: 0.75rem; }

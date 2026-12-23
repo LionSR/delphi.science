@@ -4730,10 +4730,7 @@
 					"review": {
 						"type": "object",
 						"additionalProperties": false,
-						"required": [
-							"category"
-						],
-						"description": "Automated classification output (index.py label).",
+						"description": "Automated or curated classification metadata (category, subject, tags).",
 						"properties": {
 							"category": {
 								"type": "string",

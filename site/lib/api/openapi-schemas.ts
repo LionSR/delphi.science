@@ -201,7 +201,7 @@ export const coreSchemas = {
 			formalizes: { type: 'array', items: { $ref: '#/components/schemas/Formalizes' } }, formalizations: { type: 'array', items: { type: 'string' } },
 			authorship: { type: 'string' }, human_understanding: { type: 'string', enum: ['none', 'some', 'all'] },
 			withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, problem: { $ref: '#/components/schemas/Problem' },
-			review: { type: 'object', additionalProperties: false, required: ['category'], description: 'Automated classification output (index.py label).', properties: {
+			review: { type: 'object', additionalProperties: false, description: 'Automated or curated classification metadata (category, subject, tags).', properties: {
 				category: { type: 'string', enum: ['research', 'library', 'dataset', 'non-research', 'fiction', 'low-info', 'harmful'] }, subject: { type: 'string' },
 				tags: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, by: { type: 'string' }, at: { type: 'string', format: 'date' },
 			} },

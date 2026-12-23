@@ -14,3 +14,31 @@
 .teams { display: flex; flex-wrap: wrap; gap: 0.25rem; max-width: 37.25rem; margin: 0.5rem 0; }
 .list p, .note { margin: 0; color: var(--muted); font-size: var(--small); }
 .note { max-width: var(--measure); margin-top: 1.5rem; }
+.section { margin-top: 4rem; }
+.choice { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+.choice button { border: 0; border-radius: 0; background: none; padding: 0.5rem 0; font: inherit; color: var(--muted); cursor: pointer; }
+.choice button:hover { color: var(--ink); }
+.choice button[aria-pressed='true'] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
+.ranking { width: 100%; margin-top: 1.5rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ranking :is(th, td) { padding: 0 0 0 1rem; height: 3rem; border-bottom: 1px solid var(--rule); text-align: right; font-weight: 400; white-space: nowrap; }
+.ranking thead th { height: 2rem; color: var(--muted); font-size: var(--small); }
+.ranking :is(th, td):first-child { width: 1.5rem; padding: 0; color: var(--muted); }
+.ranking :is(th, td):nth-child(2) { text-align: left; }
+.ranking tbody th > * { display: flex; align-items: center; gap: 0.75rem; color: var(--ink); font-weight: 600; text-decoration: none; }
+.ranking tbody th a:hover { text-decoration: underline; }
+.ranking tbody th span { display: flex; align-items: center; }
+.ranking tbody th > span { gap: 0.75rem; }
+.ranking strong { font-size: var(--title); }
+.ranking [data-up] { color: var(--ink); font-weight: 600; }
+.ranking .plot { width: 40%; }
+.plot div { position: relative; height: 1rem; }
+.plot i { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; }
+.plot b { position: absolute; top: calc(50% - 0.5px); height: 1px; background: var(--ink); }
+.few { margin: 1.5rem 0; }
+@media (width < 40rem) {
+	.choice { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+	.ranking .plot, .wide { display: none; }
+	.ranking thead th { white-space: normal; line-height: 1.25; vertical-align: bottom; }
+	.ranking :is(th, td) { padding-left: 0.5rem; }
+	.ranking tbody th { white-space: normal; line-height: 1.25; }
+}

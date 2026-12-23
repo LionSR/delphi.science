@@ -73,12 +73,14 @@ class TestCitations(unittest.TestCase):
         \begin{thebibliography}{9}
         \bibitem{A} A. Author, \emph{Title}, \url{https://arxiv.org/abs/2501.00001}.
         \bibitem[B26]{B} B. Author, \emph{Second}, https://hexagonmath.org/abs/2612.00001v1.
+        \bibitem[C26]{C} C. Author, \emph{Third}, https://eprint.iacr.org/2026/001.
         \end{thebibliography}
         """
         items = CC.parse_tex_bibitems(tex)
-        self.assertEqual(len(items), 2)
+        self.assertEqual(len(items), 3)
         self.assertEqual(CC.canonical_target(raw_text=items[0]["raw_text"])[0], "arxiv/2501.00001")
         self.assertEqual(CC.canonical_target(raw_text=items[1]["raw_text"])[0], "hexagon/2612.00001")
+        self.assertEqual(CC.canonical_target(raw_text=items[2]["raw_text"])[0], "iacr/2026__001")
 
     def test_tex_bibitems_without_their_environment_or_behind_a_macro(self) -> None:
         bare = "\\bibitem{A} A. Author, First.\n\n\\bibitem[B26]{B} B. Author, Second.\n"

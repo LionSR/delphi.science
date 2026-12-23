@@ -36,6 +36,7 @@ from delphi.core.constants import (
     GH_URL_RE,
     HERE,
     HEX_RE,
+    IACR_RE,
     LEAN_INFRA_REPOS,
     LEAN_STDLIB_NAMES,
     LEAN_STDLIB_REPOS,

@@ -92,6 +92,7 @@ export const STANCE_LIST = Object.entries(STANCES).map(([s, d]) => `${s} (${d})`
 /** Human-readable label for a cross-listed record ID (`same_as[]`). */
 export function formatSameAsLabel(sid: string, compact = false): string {
 	if (sid.startsWith('arxiv/')) return `arXiv:${sid.slice(6)}`;
+	if (sid.startsWith('iacr/')) return `IACR ${sid.slice(5).replace('__', '/')}`;
 	if (sid.startsWith('hexagon/')) return `Hexagon ${sid.slice(8)}`;
 	if (sid.startsWith('aixiv-online/')) return `aiXiv.online ${sid.slice(13)}`;
 	if (sid.startsWith('palomar/')) return compact ? 'Palomar' : `${sid.slice(8)} (Palomar)`;

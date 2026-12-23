@@ -51,6 +51,7 @@ DELAY = {
     "www.anthropic.com": 1.0,
     "export.arxiv.org": 3.0,
     "arxiv.org": 1.0,
+    "eprint.iacr.org": 0.5,
     "hexagonmath.org": 0.5,
     "aixiv.online": 0.5,
     "www.openproblemgarden.org": 0.5,
@@ -577,6 +578,7 @@ from delphi.sources.general import (  # noqa: E402, F401
     Doi,
     GitHub,
     HuggingFace,
+    IacrEprint,
     Web,
     Zenodo,
     _parse_citation_cff,
@@ -612,7 +614,7 @@ from delphi.sources.problems_physics import (  # noqa: E402, F401
 # The first adapter that matches wins, so specific ones come before GitHub, DOI and Web.
 SOURCES: list[Source] = [
     OpenAIMath(), Palomar(), AnthropicScience(), AnthropicCryptoNotes(), Cogentic(), YangMillsGroup(), Hexagon(), AiXivOnline(),
-    ArXiv(), Zenodo(), HuggingFace(), Formalization(), FormalConjectures(), OpenQuantumProblems(),
+    ArXiv(), IacrEprint(), Zenodo(), HuggingFace(), Formalization(), FormalConjectures(), OpenQuantumProblems(),
     TNLeanProblems(), Qiqc(), IqoqiOqp(), PhysicsCommons(), PhysicsOpenProblems(), IampArchive(),
     OpenProblemGarden(), UnsolvedMath(), GitHub(), Doi(), Web(),
 ]

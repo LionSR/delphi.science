@@ -222,6 +222,7 @@ export function shortAuthors(authors: string | null | undefined, max = 3): strin
 export function externalCitingUrl(key: string): string {
 	if (/^https?:\/\//i.test(key)) return key;
 	if (key.startsWith('arxiv/')) return `https://arxiv.org/abs/${key.slice(6)}`;
+	if (key.startsWith('iacr/')) return `https://eprint.iacr.org/${key.slice(5).replace('__', '/')}`;
 	if (key.startsWith('doi/')) return `https://doi.org/${key.slice(4).replaceAll('__', '/')}`;
 	if (key.startsWith('hexagon/')) return `https://hexagonmath.org/abs/${key.slice(8)}`;
 	if (key.startsWith('aixiv-online/')) return `https://aixiv.online/abs/${key.slice(13)}`;

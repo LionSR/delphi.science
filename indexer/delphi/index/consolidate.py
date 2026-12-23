@@ -28,6 +28,7 @@ _DISCLOSURE_RANK: dict[str, int] = {"": 0, "none_found": 1, "explicit_none": 2, 
 PAPER_CONSOLIDATION_PRIORITY: dict[str, int] = {
     "app": 0,
     "arxiv": 1,
+    "iacr": 2,
     "hexagon": 2,
     "aixiv-online": 3,
     "palomar": 4,

@@ -24,6 +24,7 @@ WORK_PRIMARY_PRIORITY: dict[str, int] = {
     "yang-mills-group": 3,
     "web": 4,
     "arxiv": 5,
+    "iacr": 6,
     "cogentic": 6,
     "hexagon": 7,
     "aixiv-online": 8,

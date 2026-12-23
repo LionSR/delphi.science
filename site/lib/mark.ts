@@ -58,3 +58,22 @@ export const SCENE = {
 	temple: roof(1, 70, 1, 11) + person({ x: 7, top: 13, size: 7 }, 33.5) + agent({ x: 65, top: 13, size: 7 }, 33.5) + step(1, 70, 33),
 	inside: sheet(29.5, 15.5, 13, 16.5) + bubble(20, 15, -1) + dots(20, 19) + bubble(52, 15, 1) + tick(52, 19),
 };
+
+/** From the edge of a roof, or from a floor, down to the next floor. */
+const STOREY = 28;
+/**
+ * The society: people (`p`) and agents (`a`) in rows, `pitch` apart, who carry one roof together. A phone gets two short
+ * rows, one above the other. `bays` are the middles of the spaces between the figures, where a word and an icon fit.
+ */
+export function society(rows: string[], pitch: number, gable: number) {
+	const width = (rows[0].length - 1) * pitch + 12;
+	const floors = rows.map((_, i) => gable + STOREY * (i + 1) + 2 * i);
+	const figures = rows.map((row, i) =>
+		[...row].map((f, j) => (f === 'a' ? agent : person)({ x: 6 + j * pitch, top: floors[i] - STOREY + 2, size: 7 }, floors[i] + 0.5)).join('') + step(0, width, floors[i]));
+	return {
+		width,
+		height: floors[floors.length - 1] + 2,
+		path: roof(0, width, 0, gable) + figures.join(''),
+		bays: rows.flatMap((row, i) => [...row.slice(1)].map((_, j) => ({ x: 6 + (j + 0.5) * pitch, y: floors[i] - STOREY / 2 }))),
+	};
+}

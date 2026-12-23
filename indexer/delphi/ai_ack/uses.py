@@ -14,7 +14,9 @@ do not trigger false positives on negated categories.
 
 from __future__ import annotations
 
+import json
 import re
+from typing import Any
 
 AI_USES: tuple[str, ...] = ("reasoning", "code", "writing", "formalization", "literature")
 AI_USE_SET: frozenset[str] = frozenset(AI_USES)
@@ -172,3 +174,119 @@ def needs_llm_review(quote: str | None, rule_uses: list[str]) -> bool:
     if _NEEDS_LLM_HINT.search(text):
         return True
     return len(rule_uses) == 0
+
+
+_AI_USE_ORDER: dict[str, int] = {u: i for i, u in enumerate(AI_USES)}
+
+
+def normalize_ai_uses(uses: list[str] | tuple[str, ...]) -> list[str]:
+    """Deduplicates and orders canonical AI use IDs."""
+    return sorted({u for u in uses if u in AI_USE_SET}, key=_AI_USE_ORDER.__getitem__)
+
+
+def apply_ai_uses_batch(
+    conn: Any,
+    rows: list[dict[str, Any]],
+    *,
+    batch_size: int = 500,
+) -> tuple[int, int]:
+    """Batch-updates `ai_acknowledgement.uses` / `uses_by` in both `open_index.records` and `open_index.entries`.
+
+    Updating `open_index.records` automatically syncs `open_index.record_ai_usage.ai_uses` via trigger.
+    """
+    rec_updated = 0
+    ent_updated = 0
+    with conn.cursor() as cur:
+        for start in range(0, len(rows), batch_size):
+            chunk = rows[start : start + batch_size]
+            raw = json.dumps(chunk, ensure_ascii=False)
+            cur.execute(
+                """
+                UPDATE open_index.records AS r
+                SET record = jsonb_set(
+                        r.record,
+                        '{ai_acknowledgement}',
+                        coalesce(r.record->'ai_acknowledgement', '{}'::jsonb)
+                            || CASE
+                                WHEN jsonb_array_length(v.uses) > 0
+                                    THEN jsonb_build_object('uses', v.uses, 'uses_by', v.uses_by)
+                                ELSE jsonb_build_object('uses_by', v.uses_by)
+                               END
+                            - CASE WHEN jsonb_array_length(v.uses) = 0 THEN 'uses' ELSE '__noop__' END,
+                        true
+                    ),
+                    updated_at = now()
+                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, uses jsonb, uses_by text)
+                WHERE r.id = v.id AND r.record ? 'ai_acknowledgement'
+                """,
+                [raw],
+            )
+            rec_updated += cur.rowcount
+            cur.execute(
+                """
+                UPDATE open_index.entries AS e
+                SET entry = jsonb_set(
+                        e.entry,
+                        '{ai_acknowledgement}',
+                        coalesce(e.entry->'ai_acknowledgement', '{}'::jsonb)
+                            || CASE
+                                WHEN jsonb_array_length(v.uses) > 0
+                                    THEN jsonb_build_object('uses', v.uses, 'uses_by', v.uses_by)
+                                ELSE jsonb_build_object('uses_by', v.uses_by)
+                               END
+                            - CASE WHEN jsonb_array_length(v.uses) = 0 THEN 'uses' ELSE '__noop__' END,
+                        true
+                    ),
+                    updated_at = now()
+                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, uses jsonb, uses_by text)
+                WHERE e.id = v.id AND e.entry ? 'ai_acknowledgement'
+                """,
+                [raw],
+            )
+            ent_updated += cur.rowcount
+    return rec_updated, ent_updated
+
+
+def sync_ai_uses(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
+    """Backfills missing `ai_uses` on new declarations and refreshes rule-classified rows when rules improve.
+
+    Rows with `uses_by = 'helium'` are preserved untouched.
+    """
+    rows = conn.execute(
+        """
+        SELECT u.id, u.quote, u.ai_uses, coalesce(r.record->'ai_acknowledgement'->>'uses_by', '') AS uses_by
+        FROM open_index.record_ai_usage u
+        JOIN open_index.records r ON r.id = u.id
+        WHERE NOT u.gone
+          AND u.quote <> ''
+          AND r.record ? 'ai_acknowledgement'
+          AND coalesce(r.record->'ai_acknowledgement'->>'uses_by', '') <> 'helium'
+        ORDER BY u.id
+        """
+    ).fetchall()
+
+    updates: list[dict[str, Any]] = []
+    newly_classified = 0
+    rules_refined = 0
+    for rid, quote, old_uses, uses_by in rows:
+        new_uses = classify_ai_uses(quote)
+        old_list = list(old_uses or [])
+        if uses_by != "rules" or old_list != new_uses:
+            updates.append({"id": rid, "uses": new_uses, "uses_by": "rules"})
+            if uses_by != "rules":
+                newly_classified += 1
+            else:
+                rules_refined += 1
+
+    rec_updated, ent_updated = (0, 0)
+    if not dry_run and updates:
+        rec_updated, ent_updated = apply_ai_uses_batch(conn, updates)
+
+    return {
+        "checked": len(rows),
+        "updated": len(updates),
+        "newly_classified": newly_classified,
+        "rules_refined": rules_refined,
+        "records_written": rec_updated,
+        "entries_written": ent_updated,
+    }

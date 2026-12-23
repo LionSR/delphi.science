@@ -1,22 +1,17 @@
 'use client';
 
 import { Define } from '#app/define.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { count, n, percent } from '../activity/format.ts';
 import { monthLabel } from '../activity/months.ts';
 import { placeLabels } from '../activity/slopes.ts';
 import { adoptionSeries, adoptionWindow, trendEnd, type AdoptionData, type Layer } from './adoption.ts';
+import { niceCeiling, useSvgWidth } from './chart-utils.ts';
 import { familyName } from './model-labels.ts';
 import styles from './adoption.module.css';
 
 const layers = { versions: 'Versions', providers: 'Providers', tools: 'Harnesses' };
 const palette = ['google', 'anthropic', 'openai', 'harmonic', 'minimax'];
-
-function ceiling(v: number) {
-	const magnitude = 10 ** Math.floor(Math.log10(v));
-	const step = [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].find((s) => v <= s * magnitude) ?? 10;
-	return Math.ceil(step * magnitude);
-}
 
 export function AdoptionChart({ current, initialTrend = '', ...data }: AdoptionData & { current: string; initialTrend?: string }) {
 	const families = Object.keys(data.versionMonths)
@@ -177,13 +172,7 @@ function Timeline({
 		initialFocus ? months.findLastIndex((m) => series.some((s) => s.id === initialFocus && s.months[m])) : months.length - 1,
 	);
 	const svg = useRef<SVGSVGElement>(null);
-	const [width, setWidth] = useState(760);
-	useEffect(() => {
-		if (!svg.current) return;
-		const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
-		observer.observe(svg.current);
-		return () => observer.disconnect();
-	}, []);
+	const width = useSvgWidth(svg);
 	const ym = months[active],
 		total = totals[ym] ?? 0;
 	const color = (i: number) => (layer === 'providers' ? series[i].id : palette[i]);
@@ -193,7 +182,7 @@ function Timeline({
 	};
 	const peak = Math.max(0, ...series.flatMap((line) => months.map((m) => value(line, m))));
 	const solo = series.length === 1;
-	const max = share ? (solo ? Math.min(100, 10 ** Math.ceil(Math.log10(peak || 1))) : 100) : ceiling(Math.max(1, peak));
+	const max = share ? (solo ? Math.min(100, 10 ** Math.ceil(Math.log10(peak || 1))) : 100) : niceCeiling(peak);
 	const ticks = [...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => (share ? max * f : Math.round(max * f))))];
 	const W = Math.max(240, width),
 		H = solo ? 172 : W < 500 ? 205 : 258;

@@ -13,6 +13,7 @@ from typing import Any
 
 import delphi.core.taxonomy as TX
 import delphi.sources as S
+from delphi.ai_ack.uses import sync_ai_uses
 from delphi.sources.problems_physics import PhysicsOpenProblems
 
 
@@ -195,6 +196,8 @@ def sync_record_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
                     [json.dumps(chunk, ensure_ascii=False)],
                 )
 
+    ai_uses = sync_ai_uses(conn, dry_run=dry_run)
+
     return {
         "candidates": len(rows),
         "updated": len(updated_rows),
@@ -202,4 +205,5 @@ def sync_record_hygiene(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
         "summary_fixed": summary_fixed,
         "statement_fixed": statement_fixed,
         "subject_filled": subject_filled,
+        "ai_uses_updated": ai_uses["updated"],
     }

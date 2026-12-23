@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ModelAnalytics } from '#lib/records/ai-models-analytics.ts';
 import type { AiUseId } from '#lib/records/ai-uses.ts';
 import { count, n, percent } from '../activity/format.ts';
 import { monthLabel } from '../activity/months.ts';
 import { placeLabels } from '../activity/slopes.ts';
+import { niceCeiling, useSvgWidth } from './chart-utils.ts';
 import styles from './adoption.module.css';
 
 const USE_COLORS: Record<AiUseId, string> = {
@@ -15,12 +16,6 @@ const USE_COLORS: Record<AiUseId, string> = {
 	formalization: 'harmonic',
 	literature: 'mistral',
 };
-
-function ceiling(v: number) {
-	const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, v)));
-	const step = [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].find((s) => v <= s * magnitude) ?? 10;
-	return Math.ceil(step * magnitude);
-}
 
 /** Monthly share / count trend chart for the 5 reported AI use categories (defaulting to 2026 monthly share). */
 export function AiUsesTrendChart({
@@ -36,28 +31,21 @@ export function AiUsesTrendChart({
 	const [focus, setFocus] = useState('');
 	const [active, setActive] = useState(() => Math.max(0, rows.length - 1));
 	const svg = useRef<SVGSVGElement>(null);
-	const [width, setWidth] = useState(760);
-
-	useEffect(() => {
-		if (!svg.current) return;
-		const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
-		observer.observe(svg.current);
-		return () => observer.disconnect();
-	}, []);
+	const width = useSvgWidth(svg);
 
 	if (rows.length < 2 || !uses.length) return null;
 
 	const idx = Math.min(active, rows.length - 1);
 	const current = rows[idx];
 	const months = rows.map((r) => r.ym);
-	const totals = Object.fromEntries(rows.map((r) => [r.ym, r.total]));
+	const byMonth = new Map(rows.map((r) => [r.ym, r]));
 	const valueOf = (id: AiUseId, ym: string) => {
-		const row = rows.find((r) => r.ym === ym);
+		const row = byMonth.get(ym);
 		const v = row?.byUse[id] ?? 0;
 		return share && row?.total ? (100 * v) / row.total : v;
 	};
 	const peak = Math.max(1, ...uses.flatMap((u) => months.map((m) => valueOf(u.id, m))));
-	const max = share ? Math.min(100, Math.ceil(peak / 20) * 20 || 100) : ceiling(peak);
+	const max = share ? Math.min(100, Math.ceil(peak / 20) * 20 || 100) : niceCeiling(peak);
 	const ticks = [...new Set([0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f)))];
 
 	const W = Math.max(240, width);
@@ -119,8 +107,9 @@ export function AiUsesTrendChart({
 							<g key={u.id} className={`trend-series ai-stroke-${color}`} opacity={dimmed ? 0.17 : 1}>
 								<path d={d} fill="none" stroke="currentColor" strokeWidth={focus === u.id ? 2.7 : 1.85} strokeLinejoin="round" />
 								{months.map((m, j) => {
-									const v = rows[j].byUse[u.id] ?? 0;
-									const pct = totals[m] ? percent(v / totals[m]) : '—';
+									const row = rows[j];
+									const v = row.byUse[u.id] ?? 0;
+									const pct = row.total ? percent(v / row.total) : '—';
 									return (
 										<circle key={m} fill="currentColor" cx={x(j)} cy={y(valueOf(u.id, m))} r={j === idx ? 3.9 : 2.2}>
 											<title>{`${u.label} · ${monthLabel(m, true)} · ${pct} (${count(v, 'work')})`}</title>

@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import delphi.formal.artifacts as artifacts
 import delphi.formal.corpora as corpora
@@ -102,6 +106,15 @@ class FeedAndEvidenceTest(unittest.TestCase):
         query = links.lean_query(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
         for field in ("co:formalization", "co:formalisation", "co:formalized", "co:formalised", "ti:mathlib"):
             self.assertIn(field, query)
+
+    @mock.patch("delphi.sources.arxiv_search.time.sleep")
+    def test_search_does_not_sleep_after_the_final_page(self, sleep: mock.Mock) -> None:
+        with mock.patch.object(SB, "get", return_value=FEED.encode()):
+            rows, complete = arxiv_search.search_arxiv("ti:lean", max_results=6000, page_size=500)
+        self.assertTrue(complete)
+        self.assertEqual(len(rows), 2)
+        sleep.assert_not_called()
+
     def test_parse_feed(self) -> None:
         total, rows = arxiv_search.parse_arxiv_feed(FEED)
         self.assertEqual(total, 2)
@@ -111,16 +124,58 @@ class FeedAndEvidenceTest(unittest.TestCase):
     def test_comment_evidence_confirms_weak_links_by_language(self) -> None:
         entries = [
             {"id": "2601.00001", "comment": "A lean implementation: https://github.com/a/notlean", "summary": ""},
-            {"id": "2601.00002", "comment": "A lean proof sketch: https://github.com/b/islean", "summary": ""},
+            {"id": "2601.00002", "comment": "A lean implementation: https://github.com/b/islean", "summary": ""},
             {"id": "2601.00003", "comment": "Lean 4 formalization: https://github.com/c/unknown", "summary": ""},
             {"id": "2601.00004", "comment": "Lean 4 formalization: https://github.com/d/archive", "summary": ""},
         ]
         langs = {"a/notlean": False, "b/islean": True, "c/unknown": None, "d/archive": False}
-        ev = evidence.comment_evidence(entries, lean_check=lambda repo: langs[repo], workers=1)
+        check = mock.Mock(side_effect=lambda repos: {r: langs[r] for r in repos})
+        ev = evidence.comment_evidence(entries, lean_check=check)
         self.assertEqual(
             sorted(e["target_id"] for e in ev),
             ["arxiv/2601.00002", "arxiv/2601.00003", "arxiv/2601.00004"],
         )
+        check.assert_called_once_with(["a/notlean", "b/islean"])  # the other two declare a Lean formalization
+
+    def test_language_lookup_is_shared_but_only_required_for_undeclared_artifacts(self) -> None:
+        entries = [
+            {"id": "2601.00005", "comment": "Lean 4 formalization: https://github.com/X/Proof", "summary": ""},
+            {"id": "2601.00006", "comment": "A lean implementation: https://github.com/x/proof", "summary": ""},
+            {"id": "2601.00007", "comment": "A lean implementation: https://github.com/X/Proof", "summary": ""},
+        ]
+        check = mock.Mock(side_effect=lambda repos: dict.fromkeys(repos, False))
+        ev = evidence.comment_evidence(entries, lean_check=check)
+        self.assertEqual([e["target_id"] for e in ev], ["arxiv/2601.00005"])
+        self.assertEqual([len(c.args[0]) for c in check.call_args_list], [1])
+
+    def _with_github(self, graphql: mock.Mock, rest: mock.Mock, repos: list[str]) -> list[dict[str, bool | None]]:
+        """Two lookups of the same repositories, sharing one new cache."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("delphi.core.http.CACHE", Path(tmp)), \
+                mock.patch.object(CC, "active_github_token", return_value="token"), \
+                mock.patch.object(CC, "github_graphql", graphql), mock.patch("urllib.request.urlopen", rest):
+            return [evidence.github_are_lean(repos) for _ in range(2)]
+
+    def test_github_graphql_fills_the_rest_cache(self) -> None:
+        def languages(*names: str) -> dict[str, object]:
+            return {"languages": {"edges": [{"size": 1, "node": {"name": n}} for n in names]}}
+
+        graphql = mock.Mock(return_value={
+            "data": {"r0": languages("Lean", "Python"), "r1": languages("Python"), "r2": None},
+            "errors": [{"type": "NOT_FOUND", "path": ["r2"]}],
+        })
+        first, second = self._with_github(graphql, mock.Mock(side_effect=AssertionError("REST")), ["a/lean", "b/python", "c/missing"])
+        self.assertEqual(first, {"a/lean": True, "b/python": False, "c/missing": None})
+        self.assertEqual(second, first)
+        graphql.assert_called_once()
+
+    def test_github_graphql_failure_falls_back_to_rest(self) -> None:
+        def rest(req, timeout):
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.return_value = json.dumps({"Lean": 1} if "a/lean" in req.full_url else {"Python": 1}).encode()
+            return reply
+
+        first, _ = self._with_github(mock.Mock(side_effect=OSError("unavailable")), mock.Mock(side_effect=rest), ["a/lean", "b/python"])
+        self.assertEqual(first, {"a/lean": True, "b/python": False})
 
     def test_comment_links_use_title_and_abstract_as_lean_context(self) -> None:
         entries = [
@@ -137,7 +192,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
                 "summary": "The main results include Lean 4 verification.",
             },
         ]
-        ev = evidence.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: dict.fromkeys(repos, False))
         self.assertEqual({e["target_id"] for e in ev}, {"arxiv/2612.13952", "arxiv/2612.17001"})
         self.assertTrue(all(e["evidence"] == "arxiv-comment" for e in ev))
 
@@ -156,7 +211,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
                 "summary": "Lean checks mapped algebraic identities and scalar monotonicities.",
             },
         ]
-        ev = evidence.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: dict.fromkeys(repos, False))
         self.assertEqual({e["key"] for e in ev}, {"arxiv-anc:2612.09573", "arxiv-anc:2601.06363"})
         self.assertEqual(
             {e["target_id"]: e["evidence"] for e in ev},
@@ -178,7 +233,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
                 "summary": "The survey's Lean 4 appendix states the conjecture.",
             },
         ]
-        ev = evidence.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: dict.fromkeys(repos, False))
         self.assertEqual(ev, [])
 
     def test_formalization_comment_can_be_confirmed_by_repository_language(self) -> None:
@@ -210,7 +265,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
             "google-deepmind/formal-papers-2026": True,
             "Slim205/pseudo-formalization": False,
         }
-        ev = evidence.comment_evidence(entries, lean_check=lambda repo: langs[repo], workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: {r: langs[r] for r in repos})
         self.assertEqual(
             {e["target_id"] for e in ev},
             {"arxiv/2612.18084", "arxiv/2611.00485", "arxiv/2604.01555"},
@@ -229,7 +284,7 @@ class FeedAndEvidenceTest(unittest.TestCase):
                 "summary": "The full generated Lean code is available at https://github.com/optsuite/ReasBook.git.",
             },
         ]
-        ev = evidence.comment_evidence(entries, lean_check=lambda _repo: False, workers=1)
+        ev = evidence.comment_evidence(entries, lean_check=lambda repos: dict.fromkeys(repos, False))
         self.assertEqual({e["target_id"] for e in ev}, {"arxiv/2604.25962", "arxiv/2602.17016"})
 
     def test_companion_relation_filter(self) -> None:
@@ -681,7 +736,7 @@ review:
                 return _Res()
 
         langs = {"alice/lean-proof": True, "bob/python-sim": False}
-        evs = evidence.non_arxiv_paper_evidence(_FakeConn(), lean_check=lambda r: langs[r], workers=1)
+        evs = evidence.non_arxiv_paper_evidence(_FakeConn(), lean_check=lambda repos: {r: langs[r] for r in repos})
         self.assertEqual([(e["target_id"], e["repo"]) for e in evs], [("hexagon/2612.00001", "alice/lean-proof")])
 
     def test_formalization_yaml_discovery_helper(self) -> None:

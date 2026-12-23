@@ -1,0 +1,22 @@
+name: Setup tests
+description: Install the indexer and the site, and build dist/index.json from fixtures/entries.jsonl on a local PGlite server
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-indexer
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: site/package-lock.json
+    - name: Install the site
+      shell: bash
+      working-directory: site
+      run: npm ci
+    - name: Build, from the sample entries
+      shell: bash
+      run: |
+        node --experimental-strip-types site/scripts/db.ts --entries fixtures/entries.jsonl > db.url &
+        for i in $(seq 60); do [ -s db.url ] && break; sleep 1; done
+        SUPABASE_DB_URL="$(head -1 db.url)" python3 indexer/index.py build
+        kill $!

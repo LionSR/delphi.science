@@ -49,7 +49,36 @@ describe('DeepSeek-only moderation contract (offline)', () => {
 		assert.ok(await held(stub(completion(JSON.stringify(value)))));
 	});
 
-	test('network and timeout exceptions hold without publishing exception text', async () => {
+	test('a verdict that does not publish is shown as it is, also when it marks a check as outstanding', () => {
+		const revise = { fix: 'Add a description to the repository.', decision: 'REQUEST_REVISION', reason: 'The metadata names no subject.', verification_needed: true };
+		assert.deepEqual(parseVerdict(revise), revise);
+	});
+
+	test('an unusable answer is asked for once more, a refused request is not; the log names the cause and never the text', async (t) => {
+		const log = t.mock.method(console, 'error', () => {});
+		const answers = (...replies: [unknown, number?][]) => {
+			let calls = 0;
+			return { fetcher: (async () => { const [body, status = 200] = replies[Math.min(calls++, replies.length - 1)]; return new Response(JSON.stringify(body), { status }); }) as typeof fetch, calls: () => calls };
+		};
+		const blank = answers([completion('  ')], [completion(JSON.stringify(accepted))]);
+		assert.deepEqual(await verdict(deepseek('test-placeholder', blank.fetcher), sample), accepted);
+		assert.equal(blank.calls(), 2);
+		assert.equal(log.mock.callCount(), 0);
+
+		const unpaid = answers([{ error: 'private-provider-response' }, 402]);
+		assert.ok(await held(unpaid.fetcher));
+		assert.equal(unpaid.calls(), 1);
+		const broken = answers([completion('{"reason": "private-provider-response')]);
+		assert.ok(await held(broken.fetcher));
+		assert.equal(broken.calls(), 2);
+		assert.ok(await held(answers([completion(JSON.stringify({ ...heldForSource, reason: 'x'.repeat(501), fix: '' }))]).fetcher));
+		const lines = log.mock.calls.map((c) => c.arguments.join(' '));
+		assert.deepEqual(lines, ['moderation failed: DeepSeek answered HTTP 402', 'moderation failed: DeepSeek gave no JSON',
+			'moderation failed: DeepSeek gave no valid verdict (reason, fix)']);
+	});
+
+	test('network and timeout exceptions hold without publishing exception text', async (t) => {
+		t.mock.method(console, 'error', () => {});
 		const fetcher: typeof fetch = async () => { throw new Error('private-provider-response'); };
 		const v = await verdict(deepseek('test-placeholder', fetcher), sample);
 		assert.equal(v.decision, 'REVIEW_NEEDED');

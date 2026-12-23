@@ -9,7 +9,7 @@ import html
 import re
 import urllib.parse
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Literal, TypedDict
+from typing import Any, Callable, Iterable, Literal, NotRequired, TypedDict
 
 import delphi.index as I
 import delphi.sources as S
@@ -80,6 +80,7 @@ class Candidate(TypedDict):
     how: Literal["links", "cites"]  # how it names them
     labs: list[str]  # the sources of the labs its full text names, whose titles it is matched against if it names no record
     author: str  # the full name to attach it with (--author), or ""
+    via: NotRequired[str]  # the category of the strategy that found it
 
 
 def candidate(
@@ -251,6 +252,8 @@ class StrategyRegistry:
         for st in self.select(only=only, exclude=exclude):
             try:
                 found = st.find(ctx)
+                for c in found:
+                    c["via"] = st.category
                 res.candidates.extend(found)
                 res.counts[st.name] = len(found)
             except Exception as err:  # isolate a failing source so the rest of the run still produces a report

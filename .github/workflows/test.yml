@@ -1,5 +1,5 @@
-# Python and site tests. The site tests need dist/index.json, so it is built first from
-# fixtures/entries.jsonl on a local PGlite server (site/scripts/db.ts), never the real database.
+# Python and site tests, side by side; the job `test` passes when every part has. Both read dist/index.json, which
+# .github/actions/setup-tests builds first from fixtures/entries.jsonl, never from the real database.
 name: Tests
 
 on:
@@ -15,32 +15,39 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  indexer:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup-indexer
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-
-      - run: npm ci
-        working-directory: site
-
-      - name: Build, from the sample entries
-        run: |
-          node --experimental-strip-types site/scripts/db.ts --entries fixtures/entries.jsonl > db.url &
-          for i in $(seq 60); do [ -s db.url ] && break; sleep 1; done
-          SUPABASE_DB_URL="$(head -1 db.url)" python3 indexer/index.py build
+      - uses: ./.github/actions/setup-tests
       - name: Harvester tests
         run: python3 -m unittest discover -s indexer/tests -t indexer -v
       - name: The library works outside the checkout
         run: indexer/check-wheel.sh
-      - name: Site tests
+      - name: Site types
         working-directory: site
-        run: |
-          npm test
-          npx tsc --noEmit -p .
+        run: npx tsc --noEmit -p .
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-tests
+      - name: Site tests, part ${{ matrix.shard }} of 3
+        working-directory: site
+        run: node --test --test-shard=${{ matrix.shard }}/3 --experimental-strip-types 'lib/**/*.test.ts'
+
+  test:
+    needs: [indexer, site]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed
+        if: needs.indexer.result != 'success' || needs.site.result != 'success'
+        run: exit 1

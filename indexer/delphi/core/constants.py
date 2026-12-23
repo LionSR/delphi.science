@@ -282,3 +282,7 @@ STOP = set(
     "a an and are as at be by for from in into is it of on or our the this to via we with without new "
     "proof proofs paper note result results theorem conjecture problem problems open some two one via over".split()
 )
+
+# Language models whose classifications are stored under their name (uses_by, languages_by, drafted_by). A rule never
+# overwrites one; a person can.
+MODEL_LABELERS = ("helium", "deepseek")

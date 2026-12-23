@@ -4,7 +4,8 @@ Loads the shared taxonomy from `site/lib/records/code-languages.json` and suppor
   1. GitHub Linguist + repository topics via batched GraphQL (`sync_github_languages`).
   2. Negation-aware deterministic rule extraction on AI declarations and text (`extract_code_stack`, `sync_code_languages_rules`).
   3. Helium LLM classification export/import (`export_helium_candidates`, `import_helium_results`) with provenance
-     tracking in `languages_by` (`github`, `rules`, `helium`, `github+helium`).
+     tracking in `languages_by` (`github`, `rules`, `helium`, `github+helium`). DeepSeek's daily answers
+     (`delphi.batch.daily`) go through the same import as `deepseek` and `github+deepseek`.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from delphi.ai_ack.uses import _positive_clauses
-from delphi.core.constants import site_file
+from delphi.core.constants import MODEL_LABELERS, site_file
 
 CATALOG_PATH: Path = site_file("lib/records/code-languages.json")
 
@@ -286,17 +287,21 @@ def extract_code_stack(text: str | None) -> tuple[list[str], list[str]]:
     return normalize_languages(langs, preserve_order=False), normalize_tools(tools, preserve_order=False)
 
 
+def labeled_by(provenance: str) -> str:
+    """The model in a `languages_by` tag, or ""."""
+    return next((p for p in provenance.split("+") if p in MODEL_LABELERS), "")
+
+
 def merge_provenance(old_by: str, new_by: str) -> str:
-    """Combines `languages_by` provenance tags cleanly (`github`, `rules`, `helium`, `github+helium`)."""
+    """Combines `languages_by` provenance tags: `rules`, `github`, a model of MODEL_LABELERS, or `github+<model>`."""
     old = (old_by or "").strip().lower()
     new = (new_by or "").strip().lower()
     if not new:
         return old
-    if new == "github+helium" or old == "github+helium":
-        return "github+helium"
-    if {old, new} == {"github", "helium"}:
-        return "github+helium"
-    if new in ("github", "helium"):
+    model = labeled_by(new) or labeled_by(old)
+    if model and "github" in (*old.split("+"), *new.split("+")):
+        return f"github+{model}"
+    if new == "github" or labeled_by(new):
         return new
     return old or new
 
@@ -315,7 +320,7 @@ def merge_code_stack(
     - GitHub Linguist languages take primary ordering over rule/Helium guesses, while appending non-overlapping Helium languages
       (e.g., if a paper also mentions Mathematica alongside a Python repo).
     - Tools always union cleanly across GitHub topics and Helium/rules.
-    - `rules` never overwrites `github`, `helium`, or `github+helium`.
+    - `rules` never overwrites `github` or a model's answer.
     """
     ob = (old_by or "").strip().lower()
     nb = (new_by or "").strip().lower()
@@ -324,26 +329,26 @@ def merge_code_stack(
     nl = normalize_languages(new_langs, preserve_order=True)
     nt = normalize_tools(new_tools)
 
-    if nb == "rules" and ob in ("github", "helium", "github+helium"):
+    if nb == "rules" and ob not in ("", "rules"):
         return ol, ot, ob
 
     if nb == "github":
         # GitHub Linguist is authoritative for primary language order; keep extra Helium languages if any.
-        if ob in ("helium", "github+helium"):
+        if labeled_by(ob):
             merged_l = normalize_languages([*nl, *ol], preserve_order=True)
         else:
             merged_l = nl or ol
         merged_t = normalize_tools([*ot, *nt])
         return merged_l, merged_t, merge_provenance(ob, nb)
 
-    if nb == "helium":
-        if ob in ("github", "github+helium"):
+    if nb in MODEL_LABELERS:
+        if "github" in ob.split("+"):
             # Keep GitHub primary language order, allow Helium to refine Jupyter or add paper-only languages.
             base = [x for x in ol if not (x == "jupyter" and "python" in nl)]
             merged_l = normalize_languages([*base, *nl], preserve_order=True)
             merged_t = normalize_tools([*ot, *nt])
-            return merged_l, merged_t, "github+helium"
-        return nl, nt, "helium"
+            return merged_l, merged_t, merge_provenance(ob, nb)
+        return nl, nt, nb
 
     # rules (when old_by is empty or rules)
     return nl, nt, "rules"
@@ -607,7 +612,7 @@ def sync_github_languages(conn: Any, token: str, *, dry_run: bool = False, limit
 def sync_code_languages_rules(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
     """Deterministic backfill of `languages` and `code_tools` from AI declaration quotes and formalization flags.
 
-    Preserves rows already classified by `github`, `helium`, or `github+helium`.
+    Preserves rows already classified by GitHub or a model.
     """
     rows = conn.execute(
         """
@@ -638,7 +643,7 @@ def sync_code_languages_rules(conn: Any, *, dry_run: bool = False) -> dict[str, 
         ) c
         JOIN open_index.records r ON r.id = c.id
         WHERE NOT r.gone
-          AND coalesce(r.record->>'languages_by', '') NOT IN ('github', 'helium', 'github+helium')
+          AND coalesce(r.record->>'languages_by', '') IN ('', 'rules')
         ORDER BY r.id
         """
     ).fetchall()
@@ -682,7 +687,7 @@ def export_helium_candidates(
 ) -> list[dict[str, Any]]:
     """Exports `use:code` / `use:formalization` and code-backed records for Helium language/framework classification."""
     by_filter = (
-        "AND coalesce(r.record->>'languages_by', '') NOT IN ('helium', 'github+helium')"
+        "AND coalesce(r.record->>'languages_by', '') !~ '(helium|deepseek)'"
         if only_unclassified
         else ""
     )
@@ -733,9 +738,10 @@ def import_helium_results(
     conn: Any,
     items: Iterable[dict[str, Any]],
     *,
+    by: str = "helium",
     dry_run: bool = False,
 ) -> dict[str, int]:
-    """Validates and merges Helium JSONL classifications (`id`, `languages`, `code_tools`) into Postgres."""
+    """Validates and merges a model's classifications (`id`, `languages`, `code_tools`) into Postgres."""
     parsed: dict[str, tuple[list[str], list[str]]] = {}
     skipped = 0
     for row in items:
@@ -773,7 +779,7 @@ def import_helium_results(
             old_by=old_by or "",
             new_langs=nl,
             new_tools=nt,
-            new_by="helium",
+            new_by=by,
         )
         updates.append({
             "id": rid,

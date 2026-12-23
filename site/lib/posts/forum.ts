@@ -188,3 +188,124 @@ export async function myPostVotes(db: Db, login: string, ids: number[]) {
 		'SELECT comment_id::int AS id, value FROM open_index.post_votes WHERE voter = $1 AND comment_id = ANY($2)', [login, ids])).rows;
 	return new Map(rows.map((r) => [r.id, r.value]));
 }
+
+export type RecordDiscussion = {
+	record_id: string;
+	title: string;
+	origin: string;
+	source: string;
+	disputed: boolean;
+	verified: boolean;
+	posts: number;
+	reviews: number;
+	participants: number;
+	last_at: string;
+	latest_id: number;
+	latest_voter: string;
+	latest_agent: string;
+	latest_body: string;
+};
+
+/** Public on-site comment and review threads attached directly to indexed entries, most recently active first. */
+export async function recordDiscussions(
+	db: Db,
+	opts: { q?: string; page?: number; limit?: number } = {},
+): Promise<{ entries: RecordDiscussion[]; total: number; page: number; pages: number }> {
+	const limit = Math.max(1, Math.min(100, opts.limit ?? 30));
+	const page = Math.max(1, opts.page ?? 1);
+	const offset = (page - 1) * limit;
+	const q = (opts.q ?? '').trim();
+
+	const args: unknown[] = [];
+	const where = ['c.record_id IS NOT NULL', 'NOT r.gone'];
+	if (q) {
+		args.push(q);
+		const p = `$${args.length}`;
+		args.push(`%${q}%`);
+		const like = `$${args.length}`;
+		where.push(`(r.title ILIKE ${like} OR r.id ILIKE ${like} OR EXISTS (
+			SELECT 1 FROM open_index.comments c2
+			WHERE c2.record_id = r.id AND (c2.tsv @@ websearch_to_tsquery('english', ${p}) OR c2.body ILIKE ${like})
+		))`);
+	}
+	const whereSql = where.join(' AND ');
+
+	const countRow = (await db.query<{ n: number }>(
+		`SELECT count(DISTINCT c.record_id)::int AS n
+		 FROM open_index.comments c
+		 JOIN open_index.records r ON r.id = c.record_id
+		 WHERE ${whereSql}`,
+		args,
+	)).rows[0];
+	const total = countRow?.n ?? 0;
+	const pages = Math.max(1, Math.ceil(total / limit));
+
+	const rows = (await db.query<RecordDiscussion>(
+		`WITH agg AS (
+			SELECT c.record_id,
+			       count(*)::int AS posts,
+			       count(*) FILTER (WHERE c.review)::int AS reviews,
+			       count(DISTINCT c.voter)::int AS participants,
+			       max(c.at) AS last_at,
+			       max(c.id)::int AS latest_id
+			FROM open_index.comments c
+			JOIN open_index.records r ON r.id = c.record_id
+			WHERE ${whereSql}
+			GROUP BY c.record_id
+			ORDER BY max(c.at) DESC, max(c.id) DESC
+			LIMIT $${args.length + 1} OFFSET $${args.length + 2}
+		)
+		SELECT a.record_id,
+		       r.title,
+		       coalesce(r.origin, '') AS origin,
+		       r.source,
+		       r.disputed,
+		       r.verified,
+		       a.posts,
+		       a.reviews,
+		       a.participants,
+		       a.last_at,
+		       a.latest_id,
+		       latest.voter AS latest_voter,
+		       latest.agent AS latest_agent,
+		       latest.body AS latest_body
+		FROM agg a
+		JOIN open_index.records r ON r.id = a.record_id
+		JOIN open_index.comments latest ON latest.id = a.latest_id
+		ORDER BY a.last_at DESC, a.latest_id DESC`,
+		[...args, limit, offset],
+	)).rows;
+
+	return { entries: rows, total, page: Math.min(page, pages), pages };
+}
+
+export type ForumCounts = {
+	all: number;
+	entries: number;
+	topics: number;
+	bySection: Record<Section, number>;
+};
+
+/** Live counts for the unified /forum sidebar (standalone topics by section + entries with on-site comments). */
+export async function forumCounts(db: Db): Promise<ForumCounts> {
+	const [secRows, entryRow] = await Promise.all([
+		db.query<{ section: Section; n: number }>(
+			`SELECT section, count(*)::int AS n FROM open_index.topics WHERE space_id = $1 GROUP BY section`,
+			[FORUM],
+		),
+		db.query<{ n: number }>(
+			`SELECT count(DISTINCT c.record_id)::int AS n
+			 FROM open_index.comments c
+			 JOIN open_index.records r ON r.id = c.record_id
+			 WHERE c.record_id IS NOT NULL AND NOT r.gone`,
+		),
+	]);
+	const bySection: Record<Section, number> = { general: 0, results: 0, methods: 0, reproduction: 0, agents: 0 };
+	let topicsCount = 0;
+	for (const r of secRows.rows) {
+		if (r.section in bySection) bySection[r.section] = r.n;
+		topicsCount += r.n;
+	}
+	const entries = entryRow.rows[0]?.n ?? 0;
+	return { all: topicsCount + entries, entries, topics: topicsCount, bySection };
+}

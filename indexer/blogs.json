@@ -47,6 +47,8 @@
     { "name": "More Quantum", "feed": "https://mateusaraujo.info/feed/", "authors": {}, "author": "Mateus Araújo" },
     { "name": "David Bessis", "feed": "https://davidbessis.substack.com/feed", "authors": {}, "author": "David Bessis" },
     { "name": "Understanding AI", "feed": "https://www.understandingai.org/feed", "authors": {} },
-    { "name": "Janna Levin", "feed": "https://jannalevin.substack.com/feed", "authors": {}, "author": "Janna Levin" }
+    { "name": "Janna Levin", "feed": "https://jannalevin.substack.com/feed", "authors": {}, "author": "Janna Levin" },
+    { "name": "Nature", "feed": "https://www.nature.com/nature.rss", "authors": {} },
+    { "name": "Science", "feed": "https://www.science.org/rss/news_current.xml", "authors": {} }
   ]
 }

@@ -20,7 +20,7 @@ import { resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#li
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
-export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'source'; source: string }
+export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'forum_entries' } | { kind: 'source'; source: string }
 	| { kind: 'missions'; view?: 'discrepancies' | 'reproductions' | 'formal' | 'experimental'; missionKind?: MissionKind }
 	| { kind: 'responses'; responseType?: ResponseType; collections?: boolean; collection?: string }
 	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
@@ -83,8 +83,9 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 		throw new NotFoundError(`no ${path}`, `Use responses, responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
 	}
 	if (parts[0] === 'forum') {
+		if (parts.length === 2 && (parts[1] === 'entries' || parts[1] === 'papers')) return { kind: 'forum_entries' };
 		if (parts.length === 2 && isSection(parts[1])) return { kind: 'forum', section: parts[1] };
-		if (parts.length > 3 || !parts.slice(1).every((p) => NUMBER.test(p))) throw new NotFoundError(`no ${path}`, `A topic is forum/<number> and a post in it forum/<number>/<number>; search with in=forum to find one. A section is forum/<name>: ${SECTION_IDS.join(', ')}.`);
+		if (parts.length > 3 || !parts.slice(1).every((p) => NUMBER.test(p))) throw new NotFoundError(`no ${path}`, `A topic is forum/<number> and a post in it forum/<number>/<number>; search with in=forum to find one. A section is forum/<name>: ${SECTION_IDS.join(', ')}, or forum/entries for commented entries.`);
 		const topic = Number(parts[1]);
 		return parts.length === 2 ? { kind: 'topic', topic, space: FORUM } : { kind: 'post', post: Number(parts[2]), thread: `forum/${topic}`, topic, space: FORUM };
 	}

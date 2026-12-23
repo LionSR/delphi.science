@@ -29,6 +29,8 @@ FEED = {
     "dc": "http://purl.org/dc/elements/1.1/",
     "content": "http://purl.org/rss/1.0/modules/content/",
     "media": "http://search.yahoo.com/mrss/",
+    "rss1": "http://purl.org/rss/1.0/",
+    "yt": "http://www.youtube.com/xml/schemas/2015",
 }
 
 
@@ -91,8 +93,17 @@ def posts(feed: bytes) -> Iterator[dict[str, str]]:
             "link": t(it, "link"),
             "title": t(it, "title"),
             "author": t(it, "dc:creator"),
-            "date": rss_date(t(it, "pubDate")),
+            "date": rss_date(t(it, "pubDate", "dc:date")),
             "body": body(it, "content:encoded", "description"),
+        }
+    # RSS 1.0 / RDF feeds (e.g. Nature, Science) use the rss/1.0 namespace for <item> elements.
+    for it in root.iter(f"{{{FEED['rss1']}}}item"):
+        yield {
+            "link": t(it, "rss1:link"),
+            "title": t(it, "rss1:title"),
+            "author": t(it, "dc:creator"),
+            "date": rss_date(t(it, "dc:date")),
+            "body": body(it, "content:encoded", "rss1:description"),
         }
     owner = t(root, "a:author/a:name")
     for it in root.iter(f"{{{FEED['a']}}}entry"):
@@ -104,6 +115,26 @@ def posts(feed: bytes) -> Iterator[dict[str, str]]:
             "date": S.iso_date(t(it, "a:published", "a:updated")),
             "body": body(it, "a:content", "a:summary", "media:group/media:description"),
         }
+
+
+def youtube_feed_metrics(feed: bytes) -> dict[str, dict[str, int]]:
+    """Extracts live view and like counts per 11-character YouTube video ID from an official Atom RSS feed."""
+    root = ET.fromstring(feed)
+    metrics: dict[str, dict[str, int]] = {}
+    for it in root.iter(f"{{{FEED['a']}}}entry"):
+        vid = (it.findtext("yt:videoId", "", FEED) or "").strip()
+        if not vid:
+            continue
+        m: dict[str, int] = {}
+        stats = it.find(".//media:statistics", FEED)
+        if stats is not None and (v := stats.attrib.get("views", "")).isdigit() and int(v) > 0:
+            m["views"] = int(v)
+        rating = it.find(".//media:starRating", FEED)
+        if rating is not None and (c := rating.attrib.get("count", "")).isdigit() and int(c) > 0:
+            m["likes"] = int(c)
+        if m:
+            metrics[vid] = m
+    return metrics
 
 
 def fetch_feed(url: str) -> bytes:

@@ -156,7 +156,7 @@ Records are harvested from APP (`agenticpapers.app`), arXiv (`math`, `quant-ph`,
 | CLI | `cli/` | Zero-dependency Node.js CLI (`delphi-science`) |
 | Agent skill | `skills/delphi/` | CLI workflow instructions for coding agents (`SKILL.md`) |
 | P2P bridge | `bridge/` | Relays claims and file manifests from [`delphi-p2p`](https://github.com/LionSR/delphi-p2p) ([bridge/README.md](bridge/README.md)) |
-| Fixtures, reports, and docs | `fixtures/`, `reports/`, `docs/` | Sample entries for offline builds/tests, daily candidate response reports, and design/operator docs |
+| Fixtures and docs | `fixtures/`, `docs/` | Sample entries for offline builds/tests, and design/operator docs |
 
 <details>
 <summary><b>Storage, schema and identifiers</b></summary>

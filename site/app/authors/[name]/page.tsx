@@ -98,7 +98,8 @@ export default async function Author({ params, searchParams }: Context) {
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
 	const provider = Object.values(scope).some(Boolean) ? '' : authorProvider(profile.key);
 	const worksMetricLabel = aiWorksLabel(works);
-	const sharedLogos = hasRepeatedLogos(shown.flatMap((work) => work.aiProviders ?? []));
+	const logos = shown.flatMap((work) => work.aiProviders ?? []);
+	const sharedLogos = hasRepeatedLogos(logos);
 	const scopeLinks = authorWorkScopeLinks(profile.key, scope, scopeCounts);
 	const leadParts = [
 		works ? AUTHOR_WORK_SCOPE_LABELS[works] : '',
@@ -107,7 +108,7 @@ export default async function Author({ params, searchParams }: Context) {
 
 	return (
 		<article className="author-profile">
-			{sharedLogos && <ProviderLogoDefinitions />}
+			{sharedLogos && <ProviderLogoDefinitions providers={logos} />}
 			<JsonLd data={profile.kind === 'person' ? authorProfileJsonLd(profile) : organizationProfileJsonLd(profile)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Stats', path: '/activity' }, { name: 'Authors', path: '/authors' }, { name: profile.name, path: authorPath(profile.key) }])} />
 			<AuthorBreadcrumbs name={profile.name} citingSource={citingSource} works={works} />

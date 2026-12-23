@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { svgFiles } from '../scripts/mark.ts';
 import { MARK, SCENE, TEMPLE } from './mark.ts';
@@ -22,4 +22,10 @@ test('the drawings are plain paths inside their frames', () => {
 		assert.match(d, /^M[\d\s.,MLHVQhvlaz-]+z$/);
 		assert.doesNotMatch(d, /NaN|undefined/);
 	}
+});
+
+test('the pictures that the README shows are in the repository', () => {
+	const files = [...readFileSync('../README.md', 'utf8').matchAll(/(?:src|srcset)="(docs\/[^"]+)"/g)].map((m) => m[1]);
+	assert.ok(files.length > 4);
+	for (const file of files) assert.ok(existsSync(`../${file}`), file);
 });

@@ -49,9 +49,14 @@ Delphi's mark is a temple whose columns are a person, with a round head, between
 - **The mark** stands alone in one colour: the header, the browser tab, and white on navy as the icon on a phone and in the plugin.
 - **The temple with an icon** has a person and an agent as its columns, and between them the icon of a page.
 - **On a blog issue** the mark is beside the blog's name on the cover, and before the page number on every other card, since each card is also shared alone.
-- **The scene** is the same temple opened wide, with the two of them talking about a paper. It is on the home page, its link preview and the README.
+- **The scene** is the same temple opened wide, with the two of them talking about a paper. It is on the home page, its link preview and the README's banner.
+- **The README's pictures** are drawn as link previews are, by `site/scripts/readme-pictures.ts`. GitHub shows no typefaces of ours in text or in an SVG, so the banner and the four steps after a paper are PNG files, with a light, a dark and a phone version of the steps.
 
 The temple has the main colour, and what stands inside it the second one: the accent on paper, white on navy. The figures have no eyes, since two holes in a white head look like a ghost. After a change to `mark.ts`, run `npm run mark`, which rewrites the copies that are files; a test fails while one is stale.
+
+## Marks of AI labs
+
+The marks beside a model's name are the labs' own drawings, in `site/lib/provider-marks.ts`: from [LobeHub Icons](https://github.com/lobehub/lobe-icons), or from the lab's website when they are not there. Never draw one by hand, since a mark that is nearly right looks false. Each has one colour, the lab's in the charts. An AI without a mark has the head of the agent in our own.
 
 ## Link previews
 

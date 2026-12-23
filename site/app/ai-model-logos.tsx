@@ -272,7 +272,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 					{harnesses.map((h) => (
 						<a key={h.id} href={`/?q=${encodeURIComponent(`model:${h.id}`)}&sort=newest`} className="pill muted ai-harness-pill" title={h.label}>
 							<span className={`ai-color-${h.provider}`}>
-								<ProviderLogo provider={h.provider} size={12} />
+								<ProviderLogo provider={h.provider} tool={h.id} size={12} />
 							</span>
 							<span>{h.label}</span>
 						</a>

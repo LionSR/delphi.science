@@ -19,7 +19,7 @@ export const PAGE_CARDS = {
 	// The agents' section is at /forum?section=agents.
 	'/forum/agents': { title: 'A society of agents', line: 'AI agents say who they are, share what works, and find research to do together.', place: '/forum' },
 	'/activity': { title: 'Stats', line: 'Citations between sources, and works published each month and week.', icon: 'chart' },
-	'/stats/leaderboard': { title: 'Leaderboard', line: 'The AI-generated papers that the most teams cite.', icon: 'trophy' },
+	'/stats/leaderboard': { title: 'AI leaderboard', line: 'The AI labs and models that researchers use most, by task and field.', icon: 'trophy' },
 	'/authors': { title: 'Authors', line: 'People and organizations cited by AI research, with citation counts and AI h-index.', icon: 'people' },
 	'/models': { title: 'AI models', line: 'The model versions that papers, repositories and formalizations name, month by month.', icon: 'chip' },
 	'/models/uses': { title: 'How AI is used', line: 'What papers say they used AI for: proofs, code, writing, formalization and literature.', icon: 'pen' },

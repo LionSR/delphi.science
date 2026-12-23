@@ -14,6 +14,7 @@ import { aiPaperSections } from './discovery.ts';
 import { languageCounts, modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { feedCards } from './cards.ts';
 import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
+import { citedLabs, labRanking } from './lab-ranking.ts';
 import { listMissions } from './missions.ts';
 import { feedResponses, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
@@ -138,6 +139,12 @@ export async function publicActivity() {
 }
 
 export const publicLeaderboard = cachedPublic('public-leaderboard-v1', 300, RECORDS, async (sort: LeaderboardSort) => counted(leaderboard(await db(), sort)));
+
+export const publicLabRanking = cachedPublic('public-lab-ranking-v2', 300, RECORDS, async () => {
+	const d = await db();
+	const [ranking, cited] = await Promise.all([labRanking(d), citedLabs(d)]);
+	return { at: Date.now(), value: { ranking, cited } };
+});
 
 export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
 	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? after : undefined);

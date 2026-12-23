@@ -623,7 +623,7 @@ def cmd_suggest_aliases(args: argparse.Namespace) -> int:
     if args.promote and promotable:
         added, path = promote_learned_aliases(promotable)
         print(f"Promoted {added} new aliases -> {path}")
-        print("Next step: run `node site/scripts/sync-llm-zoo.mjs` to validate and rebuild ai-models.json.")
+        print("Next step: run `node site/scripts/sync-llm-zoo.mjs <path to llm-zoo/dist/index.cjs>` to validate and rebuild ai-models.json.")
     return 0
 
 

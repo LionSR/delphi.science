@@ -203,11 +203,6 @@ def page_author(m: MetaParser) -> str:
     return author
 
 
-def web_link(url: str, parts: urllib.parse.SplitResult, host: str) -> dict[str, Any]:
-    link, _ = _web_link_with_meta(url, parts, host)
-    return link
-
-
 def _web_link_with_meta(url: str, parts: urllib.parse.SplitResult, host: str) -> tuple[dict[str, Any], dict[str, str]]:
     # Stack Exchange is read through its API only; YouTube falls back to oEmbed if watch HTML returns 429.
     if host in STACKEXCHANGE:

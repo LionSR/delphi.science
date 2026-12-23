@@ -36,8 +36,6 @@ TOOLS: tuple[dict[str, Any], ...] = tuple(_CATALOG.get("tools", []))
 
 LANGUAGE_IDS: tuple[str, ...] = tuple(x["id"] for x in LANGUAGES)
 TOOL_IDS: tuple[str, ...] = tuple(x["id"] for x in TOOLS)
-LANGUAGE_SET: frozenset[str] = frozenset(LANGUAGE_IDS)
-TOOL_SET: frozenset[str] = frozenset(TOOL_IDS)
 _LANG_ORDER: dict[str, int] = {x: i for i, x in enumerate(LANGUAGE_IDS)}
 _TOOL_ORDER: dict[str, int] = {x: i for i, x in enumerate(TOOL_IDS)}
 

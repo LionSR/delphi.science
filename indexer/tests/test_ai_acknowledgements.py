@@ -1244,7 +1244,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             "",
             "Roadmap: RealVariableHarmonicAnalysis",
             "🤖 Generated with [Claude Code](https://claude.com/claude-code) and Codex",
-            "Co-authored-by: Bastiaan Braams <bjbraams@gmail.com>",
+            "Co-authored-by: Jane Doe <jane@example.org>",
             "Co-authored-by: Claude <claude.dupont@gmail.com>",
             "Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>",
         ])

@@ -198,6 +198,26 @@ export function isFormalDisproof(rep: Pick<ReproductionReport, 'metrics' | 'arti
 		|| (info.milestones?.disproved ?? 0) > 0;
 }
 
+/** The outcome of a formal report in one word. A proof counts as proved only once someone else than its author checked it. */
+export function formalOutcome(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url' | 'outcome' | 'verified'>): string {
+	if (isFormalDisproof(rep)) return 'disproved';
+	if (rep.outcome === 'reproduced') return rep.verified ? 'proved' : 'proof reported';
+	return rep.outcome;
+}
+
+export type ReportedAi = { model: string; agent?: string; did?: string };
+export type ReportedClaim = { target: string; outcome: ReproductionReport['outcome']; evidence?: string; limits?: string };
+
+/** What the author of a report states about it: the paper's version, the AI used and each result checked. */
+export function reportedDetails(rep: Pick<ReproductionReport, 'metrics'>): { version?: string; ai?: ReportedAi[]; claims?: ReportedClaim[] } {
+	const m = rep.metrics as { version?: unknown; ai?: unknown; claims?: unknown } | null | undefined;
+	return {
+		...(typeof m?.version === 'string' && m.version ? { version: m.version } : {}),
+		...(Array.isArray(m?.ai) ? { ai: m.ai as ReportedAi[] } : {}),
+		...(Array.isArray(m?.claims) && m.claims.length ? { claims: m.claims as ReportedClaim[] } : {}),
+	};
+}
+
 export type DiscrepancyEntry = {
 	id?: string;
 	title: string;

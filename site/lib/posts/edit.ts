@@ -6,6 +6,7 @@ import { EditError, NotFoundError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { refuseKeys, type Voter } from '#lib/accounts/keys.ts';
 import { MAX_BODY, MAX_BODY_SHOWN } from './limits.ts';
+import { checkReview } from './review.ts';
 import { MODERATE_PRIVATE_SPACES } from './spaces.ts';
 import { POST_READABLE, READABLE } from './visibility.ts';
 
@@ -40,6 +41,7 @@ export async function editPost(db: Db, id: number, who: Voter, input: { body: st
 	if (p.revision !== input.revision) throw conflict();
 	if (!db.transaction) throw new Error('Editing requires a database transaction.');
 	await refuseKeys(db, body);
+	if (p.review) checkReview(body, p.agent);
 	const isPublic = p.record_id !== null || p.open === true;
 	if (isPublic || MODERATE_PRIVATE_SPACES) {
 		const kind = p.record_id ? (p.review ? 'review' : 'comment') : p.parent_id !== null ? 'comment' : p.question_id === id ? 'question' : 'answer';

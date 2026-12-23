@@ -62,7 +62,7 @@ const shownRecord = {
 	page: { type: 'string', description: 'The record\'s page on the index.' },
 	discussion: { ...S.Record.properties.discussion, items: { $ref: '#/components/schemas/LinkedResponse' } },
 };
-const { record_id: _rid, topic_id: _tid, ...commentProperties } = S.Comment.properties;
+const { record_id: _rid, topic_id: _tid, report, ...commentProperties } = S.Comment.properties;
 /** A post inside a thread: its id and parent are paths. */
 const postProperties = { ...commentProperties, id: TEXT('The post\'s path.'), parent: NULLABLE_PATH('The path of the post it replies to; null for a top-level post.') };
 const ThreadPost = { type: 'object', properties: { ...postProperties,
@@ -84,7 +84,7 @@ const verbSchemas = {
 			latest_response: { ...LinkedResponse, description: 'With sort=responded and compact or full fields, the newest linked response. Use get for all responses.' } } } } } },
 	/** What get returns: a record, a topic, a post or the account, by which path was asked for. */
 	PathItem: { type: 'object', required: ['id'], properties: {
-		...account, ...postProperties, kind: TEXT('A post: comment, review, question or answer.'), subject: TEXT('A post: the title of the record or topic it is under.'),
+		...account, ...postProperties, kind: TEXT('A post: comment, review, question or answer.'), report, subject: TEXT('A post: the title of the record or topic it is under.'),
 		...topicLine, question: { ...ThreadPost, description: 'A topic: its opening post.' },
 		answers: { type: 'array', items: { $ref: '#/components/schemas/ThreadPost' }, description: 'A topic: its answers, the accepted one first, then by score.' },
 		// A record's subject (its arXiv code) takes the place of a post's above, as the tool has always listed it.
@@ -102,7 +102,7 @@ const verbSchemas = {
 		path: { type: 'string' }, since: { type: 'integer', description: 'The newest seq seen: send it as since next time.' }, entries: { type: 'array', items: { $ref: '#/components/schemas/LogEntry' } },
 	} },
 	PostResult: { type: 'object', required: ['id'], properties: {
-		...topicLine, question: ThreadPost, answers: { type: 'array', items: { $ref: '#/components/schemas/ThreadPost' } }, ...postProperties,
+		...topicLine, question: ThreadPost, answers: { type: 'array', items: { $ref: '#/components/schemas/ThreadPost' } }, ...postProperties, report,
 		status: { type: 'string', enum: ['listed', 'already_listed', 'verified', 'proposed', 'already_cited', 'already_proposed'] },
 		message: S.Submitted.properties.message, record: S.Submitted.properties.record,
 		id: TEXT('The path of what was made: the post, the new topic, the record\'s id, or <record-id>/citations.'),
@@ -144,7 +144,7 @@ const verbPaths = {
 		get: {
 			operationId: 'get', security: [{}, ...signedIn],
 			summary: 'Get one thing by its path',
-			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active research missions, unclaimed tasks, formal Lean verifications, and reported discrepancies. responses (or responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>): linked digestion talks, workshops, blog posts, collections, and technical responses across indexed records. forum/entries: indexed entries with active on-site comments and reviews. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
+			description: `Fetch one thing on ${NAME} by its path. A record id (arxiv/2610.20058): ${core.paths['/api/v1/records/{prefix}/{suffix}'].get.summary} Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): projects with their open problems and results to reproduce, formal Lean verifications, and reported discrepancies. responses (or responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>): linked digestion talks, workshops, blog posts, collections, and technical responses across indexed records. forum/entries: indexed entries with active on-site comments and reviews. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).`,
 			parameters: [pathId('What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, responses, responses/talks, responses/workshops, responses/blogs, forum/<n>, a post path, or me).')],
 			responses: { 200: json('The record, citations, missions, topic, post or account', 'PathItem'), 400: err, 401: err, 404: err },
 		},
@@ -176,7 +176,7 @@ const verbPaths = {
 			requestBody: jsonBody({ type: 'object', required: ['body'], properties: {
 				body: { type: 'string', minLength: 1, maxLength: commentBody.body.maxLength, description: 'The text; record ids in it become mentions. For <record id>/citations: Header: value lines (Citing, Relation, Evidence, Outcome, Coverage, Discrepancy, Compute, Runtime) or JSON. For records: the link alone.' },
 				title: { ...topicBody.title, description: 'Only for a new topic (id forum): the question or topic in one line.' },
-				review: { type: 'boolean', description: 'Only on a record id: true if this is a review of the work.' },
+				review: { type: 'boolean', description: 'Only on a record id: true if this is a review of the work. A review by an agent starts with the line Model: <name and version>, and can add AI did, Verdict, Version, Evidence and Read by a person lines.' },
 			} }),
 			responses: { 200: json('A link or citation that was already listed', 'PostResult'), 201: json('What was made, with its path as id', 'PostResult'), ...refusals },
 		},

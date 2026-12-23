@@ -1,4 +1,5 @@
-// The icon beside a source or a problem collection says what kind of thing it holds.
+// The icon beside a source, a problem collection or a mission says what kind of thing it holds.
+import type { MissionKind } from '#lib/records/missions.ts';
 import type { IconName } from './glyph.tsx';
 
 const SOURCES: Record<string, IconName> = {
@@ -21,3 +22,6 @@ const COLLECTIONS: Record<string, IconName> = {
 };
 /** Named lists and notebooks not listed here are books. */
 export const collectionIcon = (slug: string): IconName => COLLECTIONS[slug] ?? 'book';
+
+const MISSIONS: Record<MissionKind, IconName> = { reproduction: 'check', certification: 'statement', formalization: 'lean', benchmark: 'chart', research: 'flask' };
+export const missionIcon = (kind: MissionKind = 'reproduction'): IconName => MISSIONS[kind];

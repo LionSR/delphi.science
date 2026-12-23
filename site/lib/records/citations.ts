@@ -1,6 +1,6 @@
 // Incoming/outgoing citations, bucket breakdowns, OpenAlex external counts, pending proposals, and structured reproductions.
 import type { Db } from '#lib/db.ts';
-import { discrepancyEntries, isFormalDisproof, verificationOf } from './missions.ts';
+import { discrepancyEntries, isFormalDisproof, reportedDetails, verificationOf } from './missions.ts';
 
 type CitationBucket = 'scholarly' | 'software' | 'reproduction';
 export type CitationSort = 'important' | 'newest';
@@ -186,6 +186,7 @@ export async function recordCitationFields(db: Db, id: string) {
 			...(r.compute ? { compute: r.compute } : {}),
 			...(r.runtime ? { runtime: r.runtime } : {}),
 			verified: r.verified,
+			...reportedDetails(r),
 		};
 	});
 	return {

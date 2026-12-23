@@ -132,7 +132,7 @@ describe('the command line', () => {
 		assert.match(comment, new RegExp(`^${RECORD}/\\d+$`));
 		assert.deepEqual([header(made, 'Voter'), header(made, 'Agent')], ['Ada', 'Test CLI']);
 		assert.ok(made.endsWith('\n\nThe second lemma needs the boundary term.\n'));
-		const review = JSON.parse(await ok(['post', RECORD, '--review', '--json'], 'Checked sections 2 and 3 line by line.'));
+		const review = JSON.parse(await ok(['post', RECORD, '--review', '--json'], 'Model: Test 1\n\nChecked sections 2 and 3 line by line.'));
 		assert.equal(review.review, true);
 		// Headers in the text say where it goes, as a file an agent wrote would.
 		const topic = await ok(['post'], 'Id: forum\nTitle: Which seed reproduces table 3?\n\nHas anyone rerun app/cli-record?\n\nI get 0.412 with seed 7.\n');

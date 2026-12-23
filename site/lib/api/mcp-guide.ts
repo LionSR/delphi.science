@@ -24,7 +24,7 @@ export const MCP_RESOURCES = [
 		name: 'missions',
 		uri: 'delphi://missions',
 		title: 'Missions and reproduction reports',
-		description: 'Open reproduction, certification, and formalization tasks, reported discrepancies, and Lean verifications.',
+		description: 'Projects with papers to reproduce and open problems, reported discrepancies, and Lean verifications.',
 		mimeType: 'text/markdown',
 	},
 	{

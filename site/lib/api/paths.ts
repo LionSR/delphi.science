@@ -15,13 +15,13 @@ import type { Db } from '#lib/db.ts';
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
 import { getWithCitations, NAMED, type RecordWithCitations } from '#lib/records/query.ts';
-import { MISSION_KINDS, type MissionKind } from '#lib/records/missions.ts';
+import { MISSION_KINDS, MISSION_VIEWS, missionSlugs, type MissionKind, type MissionView } from '#lib/records/missions.ts';
 import { resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#lib/records/responses.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
 export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'forum_entries' } | { kind: 'source'; source: string }
-	| { kind: 'missions'; view?: 'discrepancies' | 'reproductions' | 'formal' | 'experimental'; missionKind?: MissionKind }
+	| { kind: 'missions'; view?: MissionView; missionKind?: MissionKind; slug?: string }
 	| { kind: 'responses'; responseType?: ResponseType; collections?: boolean; collection?: string }
 	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
@@ -66,9 +66,10 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 	}
 	if (parts[0] === 'missions') {
 		if (parts.length === 1) return { kind: 'missions' };
-		if (parts.length === 2 && (parts[1] === 'discrepancies' || parts[1] === 'reproductions' || parts[1] === 'formal' || parts[1] === 'experimental')) return { kind: 'missions', view: parts[1] };
+		if (parts.length === 2 && (MISSION_VIEWS as readonly string[]).includes(parts[1])) return { kind: 'missions', view: parts[1] as MissionView };
 		if (parts.length === 2 && (MISSION_KINDS as readonly string[]).includes(parts[1])) return { kind: 'missions', missionKind: parts[1] as MissionKind };
-		throw new NotFoundError(`no ${path}`, `Use missions, missions/discrepancies, missions/formal, missions/experimental, missions/reproductions, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
+		if (parts.length === 2 && [...(await missionSlugs(db)).values()].includes(parts[1])) return { kind: 'missions', slug: parts[1] };
+		throw new NotFoundError(`no ${path}`, `Use missions, a mission it lists (missions/<name>), ${MISSION_VIEWS.map((v) => `missions/${v}`).join(', ')}, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
 	}
 	if (parts[0] === 'responses') {
 		if (parts.length === 1) return { kind: 'responses' };

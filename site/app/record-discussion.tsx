@@ -12,6 +12,7 @@ import type { PublicName } from '#lib/accounts/people.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { NewInThread, NewMark } from '#lib/feed-view.ts';
 import type { Post } from '#lib/posts/comments.ts';
+import { readReview, type ReviewReport } from '#lib/posts/review.ts';
 import { formatCompactCount, inferResponseType, responseTypeInfo, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from '#lib/records/responses.ts';
 import { date, excerpt, recordPath, STANCES, tex } from '#lib/view.ts';
 
@@ -144,6 +145,21 @@ export function RecordResponses({ links }: { links: DiscussionLink[] }) {
 	);
 }
 
+const VERDICT_PILL = { holds: 'pill accent', fails: 'pill warn', unclear: 'pill muted' } as const;
+
+/** What a review says about itself: its verdict, what was checked, and which AI did it (lib/posts/review.ts). */
+function ReviewFacts({ report: r }: { report: ReviewReport }) {
+	return (
+		<p className="meta" title="As the reviewer states it">
+			{r.verdict ? <span className={VERDICT_PILL[r.verdict]}>{r.verdict}</span> : null}
+			{r.version ? <span>Checked {r.version}</span> : null}
+			{r.models ? <span>{r.models.length ? `AI: ${r.models.join(', ')}` : 'No AI used'}{r.ai_did ? ` (${r.ai_did})` : ''}</span> : null}
+			{r.read_by_person === undefined ? null : <span>{r.read_by_person ? 'Read by a person' : 'Not read by a person'}</span>}
+			{r.evidence?.map((u, i) => <a key={u} className="external" href={u} rel="external">Evidence{r.evidence!.length > 1 ? ` ${i + 1}` : ''}</a>)}
+		</p>
+	);
+}
+
 /** Comments and reviews written here. */
 export async function RecordComments({ id, back, owner, thread, fresh, names, children }: {
 	id: string;
@@ -172,7 +188,8 @@ export async function RecordComments({ id, back, owner, thread, fresh, names, ch
 						{c.mentions.map((m) => <a key={m} href={recordPath(m)}>{m}</a>)}
 						<PostText thread={back} id={c.id} />
 					</p>
-					<Markdown text={c.body} postId={c.id} />
+					{c.report ? <ReviewFacts report={c.report} /> : null}
+					<Markdown text={c.report ? readReview(c.body).text : c.body} postId={c.id} />
 					<OwnerEdit post={c} owner={owner} />
 				</div>
 			))}

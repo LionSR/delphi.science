@@ -63,7 +63,7 @@ describe('the log query', () => {
 		await load(db, [QP, NT, APP]);
 		const onQp = await comment(db, QP.id, ada, { body: 'The area law here is sharp.' }, yes);
 		const reply = await comment(db, QP.id, bob, { body: 'It fails at criticality.', parent: onQp.id }, yes);
-		const review = await comment(db, APP.id, bob, { body: `The lemma is the one in ${NT.id}, restated.`, review: true }, yes);
+		const review = await comment(db, APP.id, bob, { body: `Model: Codex 5\n\nThe lemma is the one in ${NT.id}, restated.`, review: true }, yes);
 		const topic = await startTopic(db, ada, { title: 'Is grokking a phase transition?', body: `Compare ${QP.id} on entanglement.`, section: 'methods' }, yes);
 		const answer = await post(db, { topic: topic.id }, bob, { body: 'The order parameter is not defined.' }, yes);
 		const remark = await post(db, { topic: topic.id }, eve, { body: 'It is, in the mean-field limit.', parent: answer.id }, yes);

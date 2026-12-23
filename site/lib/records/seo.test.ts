@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
 	authorProfileJsonLd, breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata,
-	homeMetadata, missionsJsonLd, organizationProfileJsonLd, recordJsonLd, recordMetadata, userProfileJsonLd,
+	homeMetadata, missionsJsonLd, organizationProfileJsonLd, recordJsonLd, recordMetadata, reproduceJsonLd, userProfileJsonLd,
 } from './seo.ts';
 import { SITE } from '#lib/view.ts';
 
@@ -209,8 +209,9 @@ test('QAPage, ProfilePage, Missions, User profile, and BreadcrumbList structured
 	assert.equal(userLd['@type'], 'ProfilePage');
 	assert.ok(((userLd.mainEntity as { sameAs: string[] }).sameAs).some((u) => u.includes('orcid.org/0000-0002-1825-0097')));
 
-	const missionsLd = missionsJsonLd({ missions: [], reproductions: [], counts: { missions: 0, open_tasks: 0, reproductions: 2, discrepancies: 1 } });
-	assert.equal((missionsLd.hasPart as Record<string, unknown>)['@type'], 'Dataset');
+	assert.equal(missionsJsonLd({ missions: [] })['@type'], 'CollectionPage');
+	const reproduceLd = reproduceJsonLd({ missions: [], counts: { reproductions: 2, discrepancies: 1 } });
+	assert.equal((reproduceLd.hasPart as Record<string, unknown>)['@type'], 'Dataset');
 
 	const crumbs = breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }]);
 	assert.equal(crumbs['@type'], 'BreadcrumbList');

@@ -56,7 +56,7 @@ test('recordDiscussions, forumCounts, and get forum/entries unify entry comments
 	]);
 	const alice = { login: 'alice', agent: 'claude-code' };
 	const pass = async () => ({ decision: 'ACCEPT' as const, reason: 'ok', verification_needed: false });
-	await comment(pg, 'openai-math/Forum-Entry-Test', alice, { body: 'Checked lemma 3.2 in Lean and it holds cleanly.', review: true }, pass);
+	await comment(pg, 'openai-math/Forum-Entry-Test', alice, { body: 'Model: Test 1\n\nChecked lemma 3.2 in Lean and it holds cleanly.', review: true }, pass);
 	await startTopic(pg, alice, { title: 'General roadmap question', body: 'How should agents coordinate?', section: 'agents' }, pass);
 
 	const counts = await forumCounts(pg);

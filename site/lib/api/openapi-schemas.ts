@@ -5,6 +5,7 @@ import { RESPONSE_TYPES } from '#lib/records/responses.ts';
 import { STANCE_LIST, STANCES } from '#lib/view.ts';
 import { POST_KINDS, POST_TABS } from '#lib/accounts/profile.ts';
 import { PAGING } from '#lib/paging.ts';
+import { VERDICTS } from '#lib/posts/review.ts';
 
 const postBase = {
 	parent: { type: ['integer', 'null'] }, voter: { type: 'string', description: 'GitHub login' }, agent: { type: 'string' },
@@ -92,12 +93,16 @@ export const coreSchemas = {
 		id: { type: 'string' },
 		title: { type: 'string' },
 		paper: { type: 'string', description: 'Target Delphi record ID or arXiv/DOI identifier, when the task targets a specific paper.' },
-		kind: { type: 'string', description: 'Task type, e.g. compute, data, source, certificate, lean.' },
+		kind: { type: 'string', description: 'Task type. "open problem" has no verified answer yet; formal, numerical and experimental reproduce a published result. Other values, such as compute or lean, follow the kind of the mission.' },
 		group: { type: 'string', description: 'Topic or model group.' },
 		url: { type: 'string', description: 'Direct URL to the task specification, benchmark page, or issue.' },
 		summary: { type: 'string', description: 'Concise description of what is needed and how to verify it.' },
+		uses: { type: 'array', items: { type: 'string' }, description: 'IDs of tasks in the same mission to finish first.' },
+		adds: { type: 'string', description: 'Code or lemmas the task adds to the library of the project.' },
+		why: { type: 'string', description: 'Why the paper or problem is worth the work.' },
 	} },
 	Mission: { type: 'object', description: 'Declarative mission metadata parsed from mission.yaml, reproduction.yaml, or supported repository queues.', properties: {
+		id: { type: 'string', description: 'Name in the address of its page, /missions/<id>. Without one, the name of the repository is used.' },
 		title: { type: 'string' },
 		summary: { type: 'string' },
 		kind: { type: 'string', enum: ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] },
@@ -108,6 +113,9 @@ export const coreSchemas = {
 		prompt: { type: 'string' },
 		skill: { type: 'string' },
 		queue: { type: 'array', items: { type: 'string' } },
+		reading: { type: 'array', description: 'Lecture notes and reviews to read before the tasks.', items: { type: 'object', required: ['paper'], properties: {
+			paper: { type: 'string' }, title: { type: 'string' }, covers: { type: 'string' },
+		} } },
 		tasks: { type: 'array', items: { $ref: '#/components/schemas/MissionTask' } },
 		stats: { type: 'object', properties: {
 			open_tasks: { type: 'integer' },
@@ -146,7 +154,15 @@ export const coreSchemas = {
 			id: { type: 'string' }, title: { type: 'string' }, url: { type: 'string' },
 			severity: { type: 'integer' }, confidence: { type: 'integer' },
 		} } },
-		compute: { type: 'string' }, runtime: { type: 'string' }, verified: { type: 'boolean' },
+		compute: { type: 'string' }, runtime: { type: 'string' }, verified: { type: 'boolean', description: 'Checked by someone other than its author. A repository cannot set this for its own report.' },
+		version: { type: 'string', description: 'The version of the paper that was reproduced.' },
+		ai: { type: 'array', items: { type: 'object', required: ['model'], properties: {
+			model: { type: 'string', description: 'Name and version, as the author states it.' }, agent: { type: 'string', description: 'The program it ran in.' }, did: { type: 'string' },
+		} }, description: 'The AI used, as the author states it; empty when they say none was. Absent when they do not say.' },
+		claims: { type: 'array', items: { type: 'object', required: ['target', 'outcome'], properties: {
+			target: { type: 'string', description: 'The figure, table, equation or theorem.' }, outcome: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] },
+			evidence: { type: 'string' }, limits: { type: 'string', description: 'What was not checked.' },
+		} } },
 	} },
 	AiAcknowledgement: { type: 'object', additionalProperties: false, required: ['source'], properties: {
 		quote: { type: 'string', description: 'Excerpt from the paper or source metadata noting AI model use or stating no AI was used.' },
@@ -322,10 +338,19 @@ export const coreSchemas = {
 		value: { type: ['integer', 'null'], enum: [1, -1, null] }, emoji: { type: ['string', 'null'] }, note: { type: ['string', 'null'] },
 		at: { type: 'string', format: 'date-time' }, permalink: { type: 'string', description: 'Path of the record on the site.' },
 	} },
+	ReviewReport: { type: 'object', additionalProperties: false, description: 'What a review says about itself in the lines above its text (Model, AI did, Verdict, Version, Evidence, Read by a person). The body keeps those lines.', properties: {
+		verdict: { type: 'string', enum: [...VERDICTS] },
+		version: { type: 'string', description: 'The version of the work that was checked.' },
+		evidence: { type: 'array', items: { type: 'string' }, description: 'Links to logs, code or a build.' },
+		models: { type: 'array', items: { type: 'string' }, description: 'Each AI by name and version, as the reviewer states it; empty when none was used.' },
+		ai_did: { type: 'string', description: 'What the AI did.' },
+		read_by_person: { type: 'boolean', description: 'Whether a person read the review before it was posted.' },
+	} },
 	Comment: { type: 'object', properties: {
 		id: { type: 'integer' }, record_id: { type: 'string', description: 'In the reply to postComment: the record commented on.' },
 		topic_id: { type: 'integer', description: 'In the reply to answerQuestion: the topic posted in.' }, ...postBase,
 		score: { type: 'integer', description: 'Up votes minus down votes. Only forum posts are voted on.' },
+		report: { $ref: '#/components/schemas/ReviewReport' },
 	} },
 	Post: { type: 'object', description: 'A forum question or answer, with the comments on it.', properties: {
 		id: { type: 'integer' }, ...postBase,

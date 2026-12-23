@@ -9,7 +9,6 @@ const SECTIONS = [
 	{ href: '/responses', label: 'Responses', within: [] },
 	{ href: '/problems', label: 'Problems', within: [] },
 	{ href: '/missions', label: 'Missions', within: [] },
-	{ href: '/reproduce', label: 'Reproduce', within: [] },
 	{ href: '/forum', label: 'Forum', within: [] },
 	{ href: '/activity', label: 'Stats', within: ['/authors', '/models', '/stats'] },
 	{ href: '/blog', label: 'Blog', within: [] },

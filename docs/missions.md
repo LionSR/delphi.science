@@ -2,8 +2,8 @@
 
 A project reproduces papers, collects the shared code and proofs in a library, and uses the library for harder papers and open problems. It lists its tasks in one file, `mission.yaml`. One repository is one mission, and each mission has its own page, `delphi.science/missions/<name>`. The page lists what to read first, the papers to reproduce, the experiments to match, the open problems and the reports.
 
-- [Missions](https://delphi.science/missions) lists all missions.
-- [Reproduce](https://delphi.science/reproduce) lists the papers to reproduce from every mission, and the reports.
+- [Missions](https://delphi.science/missions) lists all missions with their first tasks.
+- [Reproductions](https://delphi.science/missions/reproductions) lists the reports of every mission and of other projects.
 
 [`GET /api/v1/missions`](https://delphi.science/api/v1/missions) and [`/missions.txt`](https://delphi.science/missions.txt) return everything. `/missions/<name>.txt` and `delphi get missions/<name>` return one mission.
 

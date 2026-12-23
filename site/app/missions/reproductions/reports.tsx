@@ -1,7 +1,7 @@
 import { compactReportSourceLink, reportsHref, ReproductionList, type ReportFilter } from '#app/record-mission.tsx';
 import { Pager, pageParam } from '#lib/pager.ts';
 import type { ReproductionReport } from '#lib/records/citations.ts';
-import type { listMissions, VerificationMode } from '#lib/records/missions.ts';
+import { REPRODUCTIONS_PATH, type listMissions, type VerificationMode } from '#lib/records/missions.ts';
 import { recordPath, tex } from '#lib/view.ts';
 import type { IconName } from '#app/glyph.tsx';
 import { SideList, type SideLink } from '#app/page-side.tsx';
@@ -88,7 +88,7 @@ export function Reports({ reproductions, counts, outcome, verification, library,
 					<Pager
 						page={page}
 						pages={pages}
-						path="/reproduce"
+						path={REPRODUCTIONS_PATH}
 						params={{
 							...(outcome !== 'all' ? { outcome } : {}),
 							...(verification !== 'all' ? { verification } : {}),

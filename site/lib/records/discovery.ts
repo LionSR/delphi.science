@@ -152,7 +152,7 @@ export function missionsMarkdown(data: MissionsPayload): string {
 > Open problems, papers to reproduce, and reproduction reports on ${NAME}.
 
 ${countParts.join(' | ')}
-Web view: ${SITE}/missions (open problems) and ${SITE}/reproduce (results to reproduce, reports) | JSON API: ${SITE}/api/v1/missions | Agent guide: ${SITE}/llms.txt
+Web view: ${SITE}/missions (projects and their tasks) and ${SITE}/missions/reproductions (all reports) | JSON API: ${SITE}/api/v1/missions | Agent guide: ${SITE}/llms.txt
 
 ## Active missions
 

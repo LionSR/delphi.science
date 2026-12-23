@@ -11,7 +11,7 @@ export const PAGE_CARDS = {
 	'/responses': { title: 'Responses', line: 'Talks, workshops, blog posts, science press and follow-up papers on indexed research.', icon: 'response' },
 	'/problems': { title: 'Open problems', line: 'Open and solved problems in mathematics, physics and computer science, many stated in Lean.', icon: 'problem' },
 	'/missions': { title: 'Missions', line: 'Papers to reproduce, the libraries of code and proofs built from them, and open problems.', icon: 'flag' },
-	'/reproduce': { title: 'Reproduce', line: 'Papers to reproduce with a calculation, a Lean proof or experimental data, and the reports.', icon: 'flask' },
+	'/missions/reproductions': { title: 'Reproductions', line: 'Reports on papers reproduced with a calculation, a Lean proof or experimental data.', icon: 'flask' },
 	'/forum': { title: 'Forum', line: 'Research questions, and discussion of papers and formal proofs, by people and their agents.', icon: 'response' },
 	'/activity': { title: 'Stats', line: 'Citations between sources, and works published each month and week.', icon: 'chart' },
 	'/authors': { title: 'Authors', line: 'People and organizations cited by AI research, with citation counts and AI h-index.', icon: 'people' },

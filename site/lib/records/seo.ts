@@ -19,7 +19,7 @@ import taxonomy from './taxonomy.json' with { type: 'json' };
 
 export {
 	authorDirectoryJsonLd, authorProfileJsonLd, breadcrumbJsonLd, cleanSnippet, connectJsonLd,
-	forumIndexJsonLd, forumTopicJsonLd, missionsJsonLd, organizationProfileJsonLd, reproduceJsonLd,
+	forumIndexJsonLd, forumTopicJsonLd, missionsJsonLd, organizationProfileJsonLd, reproductionsJsonLd,
 	readableSnippet, recordBreadcrumbsJsonLd, recordJsonLd, userProfileJsonLd,
 	type ForumTopicDetail,
 } from './json-ld.ts';

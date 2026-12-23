@@ -68,6 +68,7 @@
     { "name": "Perimeter Institute for Theoretical Physics", "tier": "institute", "channel_id": "UCpHvNclapYpq8b0ZnGRoMeg", "handle": "@PIOutreach", "poll": false },
     { "name": "Santa Fe Institute", "tier": "institute", "channel_id": "UC9rHXgUE9pikzYcGrAujMXQ", "handle": "@SFIScience", "poll": false },
     { "name": "The Royal Institution", "tier": "institute", "channel_id": "UCYeF244yNGuFefuFKqxIAXw", "handle": "@TheRoyalInstitution", "poll": false },
+    { "name": "CERN", "tier": "institute", "channel_id": "UCrHXK2A9JtiexqwHuWGeSMg", "handle": "@CERN", "poll": false },
 
     { "name": "Terence Tao", "tier": "researcher", "channel_id": "UCCGfqB7qtWIktmPyf5UMcbw", "handle": "@TerenceTao27", "author": "Terence Tao", "poll": true },
     { "name": "Richard E. Borcherds", "tier": "researcher", "channel_id": "UCIyDqfi_cbkp-RU20aBF-MQ", "handle": "@richarde.borcherds7998", "author": "Richard Borcherds", "poll": false },
@@ -84,6 +85,9 @@
     { "name": "Dr. Samuel Allen Alexander", "tier": "researcher", "channel_id": "UCr6jhIHZ02yEH_fPEmFtdMA", "handle": "@xamualexander", "author": "Dr. Samuel Allen Alexander", "poll": false },
     { "name": "Nutan Limaye", "tier": "researcher", "channel_id": "UCL0cqopqcDfrG6OxyB6qylA", "handle": "@nutan_limaye", "author": "Nutan Limaye", "poll": false },
     { "name": "Daniel Rui", "tier": "researcher", "channel_id": "UCr0mcf5bs4eEkc9xlaXgD8g", "handle": "@DanielKRui", "author": "Daniel Rui", "poll": false },
+    { "name": "Michael Penn", "tier": "researcher", "channel_id": "UC6jM0RFkr4eSkzT5Gx0HOAw", "handle": "@MichaelPennMath", "author": "Michael Penn", "poll": false },
+    { "name": "The Bright Side of Mathematics", "tier": "researcher", "channel_id": "UCdwo4k1RQHTcq_-WS7Cazqg", "handle": "@brightsideofmaths", "poll": false },
+    { "name": "Dr. Trefor Bazett", "tier": "researcher", "channel_id": "UC9rTsvTxJnx1DNrDA3Rqa6A", "handle": "@DrTrefor", "author": "Trefor Bazett", "poll": false },
 
     { "name": "3Blue1Brown", "tier": "scicomm", "channel_id": "UCYO_jab_esuFRV4b17AJtAw", "handle": "@3blue1brown", "author": "Grant Sanderson", "poll": true },
     { "name": "Numberphile", "tier": "scicomm", "channel_id": "UCoxcjq-8xIDTYp3uz647V5A", "handle": "@numberphile", "poll": true },
@@ -95,6 +99,11 @@
     { "name": "PBS Space Time", "tier": "scicomm", "channel_id": "UC7_gcs09iThXybpVgjHZ_7g", "handle": "@pbsspacetime", "poll": false },
     { "name": "Veritasium", "tier": "scicomm", "channel_id": "UCHnyfMqiRRG1u-2MsSQLbXA", "handle": "@veritasium", "poll": false },
     { "name": "Welch Labs", "tier": "scicomm", "channel_id": "UConVfxXodg78Tzh5nNu85Ew", "handle": "@WelchLabs", "author": "Stephen Welch", "poll": false },
+    { "name": "Tibees", "tier": "scicomm", "channel_id": "UC52kszkc08-acFOuogFl5jw", "handle": "@tibees", "author": "Toby Hendy", "poll": false },
+    { "name": "Steve Mould", "tier": "scicomm", "channel_id": "UCEIwxahdLz7bap-VDs9h35A", "handle": "@SteveMould", "author": "Steve Mould", "poll": false },
+    { "name": "Eigenchris", "tier": "scicomm", "channel_id": "UCN8wTUlSAroLslWyf87E2pw", "handle": "@eigenchris", "poll": false },
+    { "name": "Up and Atom", "tier": "scicomm", "channel_id": "UCSIvk78tK2TiviLQn4fSHaw", "handle": "@upandatom", "author": "Jade Tan-Holmes", "poll": false },
+    { "name": "Aleph 0", "tier": "scicomm", "channel_id": "UCzBjutX2PmitNF4avysL-vg", "handle": "@Aleph0", "poll": false },
 
     { "name": "Grant Sanderson (3b1b Podcast)", "tier": "podcast", "channel_id": "UC78Ib99EBhMN3NemVjYm3Ig", "handle": "@GrantSanderson", "author": "Grant Sanderson", "poll": true },
     { "name": "Numberphile2", "tier": "podcast", "channel_id": "UCyp1gCHZJU_fGWFf2rtMkCg", "handle": "@numberphile2", "poll": false },
@@ -123,7 +132,11 @@
     { "name": "Theories of Everything", "hosts": ["curtjaimungal.org"], "show_names": ["Theories of Everything", "Theories of Everything with Curt Jaimungal"] },
     { "name": "Into the Impossible", "hosts": ["briankeating.com"], "show_names": ["Into the Impossible", "Into the Impossible with Brian Keating"] },
     { "name": "Robinson's Podcast", "hosts": ["robinsonerhardt.com"], "show_names": ["Robinson's Podcast", "Robinson Erhardt"] },
-    { "name": "Complexity Podcast (Santa Fe Institute)", "hosts": ["complexity.simplecast.com"], "show_names": ["Complexity Podcast"] }
+    { "name": "Complexity Podcast (Santa Fe Institute)", "hosts": ["complexity.simplecast.com"], "show_names": ["Complexity Podcast"] },
+    { "name": "Nature Podcast", "hosts": ["nature.com"], "show_names": ["Nature Podcast"] },
+    { "name": "Science Podcast", "hosts": ["science.org"], "show_names": ["Science Podcast"] },
+    { "name": "80,000 Hours Podcast", "hosts": ["80000hours.org"], "show_names": ["80,000 Hours Podcast"] },
+    { "name": "AXRP (AI X-Risk Research Podcast)", "hosts": ["axrp.net"], "show_names": ["AXRP", "AI X-Risk Research Podcast"] }
   ],
   "conferences_and_institutes": [
     "online.kitp.ucsb.edu",
@@ -178,7 +191,26 @@
     "challeckdube.github.io",
     "aaroth.github.io",
     "mathcommunity.github.io",
-    "dpf-ai-theory.github.io"
+    "dpf-ai-theory.github.io",
+    "dagstuhl.de",
+    "lorentzcenter.nl",
+    "crm.umontreal.ca",
+    "bimsa.cn",
+    "kurims.kyoto-u.ac.jp",
+    "impa.br",
+    "kias.re.kr",
+    "cirm-math.fr",
+    "cirm-math.com",
+    "ictp.it",
+    "perimeterinstitute.ca",
+    "santafe.edu",
+    "rigb.org",
+    "neurips.cc",
+    "icml.cc",
+    "iclr.cc",
+    "openreview.net",
+    "acm.org",
+    "ieee.org"
   ],
   "academic_tlds": [
     ".edu",

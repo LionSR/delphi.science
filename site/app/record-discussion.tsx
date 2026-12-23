@@ -115,7 +115,7 @@ export function RecordResponses({ links }: { links: DiscussionLink[] }) {
 											{l.site && l.site !== 'YouTube' ? <span>{l.site}</span> : null}
 											{l.date ? <time dateTime={l.date}>{date(l.date)}</time> : null}
 											{viewsLabel ? <span>{viewsLabel} views</span> : null}
-											{likesLabel ? <span>👍 {likesLabel}</span> : null}
+											{likesLabel ? <span>{likesLabel} likes</span> : null}
 										</p>
 										{l.text ? <p className="excerpt">{tex(excerpt(l.text))}</p> : null}
 									</div>

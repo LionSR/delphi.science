@@ -1,7 +1,7 @@
 'use server';
 // Server actions behind the site's forms.
 import { isSection, type Section } from '#lib/posts/sections.ts';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from '#lib/db.ts';
@@ -111,14 +111,14 @@ export async function acceptOn(form: FormData) {
 }
 
 export async function voteOnResponse(form: FormData) {
-	const rawBack = text(form, 'back', '/responses');
-	const back = rawBack.startsWith('/') && !rawBack.startsWith('//') ? rawBack : '/responses';
+	const back = safeNext(form.get('back')) || '/responses';
 	const who = await signedIn(back);
 	const key = text(form, 'key').trim();
 	const rawVal = Number(form.get('value'));
 	const value: 1 | -1 | 0 = rawVal === 1 ? 1 : rawVal === -1 ? -1 : 0;
 	await thenBack(back, async () => {
 		await voteResponse(await db(), key, who, value);
+		revalidateTag('response-votes', 'max');
 		revalidatePath('/responses');
 		if (back.startsWith('/r/')) revalidatePath(back.split('#')[0].split('?')[0]);
 	});

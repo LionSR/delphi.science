@@ -12,7 +12,7 @@ import { db } from '#lib/db.ts';
 import { Pager, pageParam } from '#lib/pager.ts';
 import { publicResponseStream } from '#lib/records/public.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
-import { myResponseVotes } from '#lib/records/response-votes.ts';
+import { myResponseVotes, responseVoteTallies } from '#lib/records/response-votes.ts';
 import {
 	formatCompactCount,
 	RESPONSE_SORTS,
@@ -87,9 +87,13 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 		publicResponseStream({ type, stance: stance || undefined, collection: collection || undefined, sort, aiOnly, page, limit: 30 }),
 		me(),
 	]);
-	const mine = user && data.items.length
-		? await myResponseVotes(await db(), user.login, data.items.map((i) => i.urlKey))
-		: new Map<string, 1 | -1>();
+	const keys = data.items.map((i) => i.urlKey);
+	const [liveVotes, mine] = keys.length
+		? await Promise.all([
+			responseVoteTallies(await db(), keys),
+			user ? myResponseVotes(await db(), user.login, keys) : Promise.resolve(new Map<string, 1 | -1>()),
+		])
+		: [new Map(), new Map<string, 1 | -1>()];
 
 	const activeType = responseTypeInfo(type);
 
@@ -251,7 +255,7 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 										</div>
 										<ResponseVote
 											urlKey={item.urlKey}
-											tally={item.votes}
+											tally={liveVotes.get(item.urlKey) ?? item.votes}
 											mine={mine.get(item.urlKey)}
 											back={currentUrl}
 										/>

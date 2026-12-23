@@ -57,7 +57,7 @@ export async function publicFeedResponses(ids: string[], preferredType?: Respons
 }
 
 const cachedResponseStream = cachedPublic(
-	'response-stream-v2', 60, RECORDS,
+	'response-stream-v2', 60, [...RECORDS, 'response-votes'],
 	async (type: ResponseType | '', stance: string, collection: string, sort: ResponseSort, aiOnly: boolean, page: number, limit: number) =>
 		responseStream(await db(), {
 			type: type || undefined,

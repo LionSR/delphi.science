@@ -730,6 +730,12 @@ def _extract_anthropic_science(
 
 
 def _extract_anthropic_crypto_notes(rec: dict[str, Any], *, today: str) -> dict[str, Any]:
+    formalized = bool(rec.get("formalized"))
+    quote = (
+        "Mathematical and cryptographic proof note drafted and formalized in Lean 4 by Claude in anthropics/crypto-notes."
+        if formalized
+        else "Mathematical and cryptographic proof note drafted by Claude in anthropics/crypto-notes."
+    )
     return _make_payload(
         disclosure="declared",
         providers=["anthropic"],
@@ -737,7 +743,7 @@ def _extract_anthropic_crypto_notes(rec: dict[str, Any], *, today: str) -> dict[
         models=["Claude"],
         source="venue",
         section="Anthropic Crypto Notes",
-        quote="Authored by Claude in anthropics/crypto-notes.",
+        quote=quote,
         url=str(rec.get("url") or "https://github.com/anthropics/crypto-notes"),
         extracted_at=today,
     )

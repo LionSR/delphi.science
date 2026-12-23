@@ -76,7 +76,8 @@ export const AI_DISCOVERY = {
 		with_responses: `${DISCOVERY_QUERIES.discussed.query}, with sort=responded`,
 		libraries: `${DISCOVERY_QUERIES.libraries.query}, with sort=cited or sort=stars`,
 		datasets: DISCOVERY_QUERIES.datasets.query,
-		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (add is:solved for settled problems)`,
+		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (replace is:open with is:partial, is:solved, or is:claimed-solved; combine with is:checker, is:prize, or collection:<slug>)`,
+		ai_uses: 'use:reasoning, use:code, use:writing, use:formalization, use:literature (filter by reported AI task)',
 		missions: 'is:mission (open reproduction and certification tasks), is:reproduced, is:discrepancy, is:disproved, is:prove2me',
 	},
 	example: `${SITE}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}`,
@@ -94,7 +95,8 @@ Browse [${SITE}/ai-papers](${SITE}/ai-papers) (or [plain text](${SITE}/ai-papers
 - **Technical responses:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated papers with the newest linked responses. Add \`is:debated\` (alias \`is:disputed\`) for refutations and open questions.
 - **Lean libraries and code repositories:** \`${DISCOVERY_QUERIES.libraries.query}\` with \`sort=cited\` or \`sort=stars\` lists Lean 4 libraries and research repositories.
 - **Research datasets:** \`${DISCOVERY_QUERIES.datasets.query}\` lists indexed datasets, including artifacts linked from their papers.
-- **Open math and physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across problem catalogs (\`is:problem is:solved\` for settled problems), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).
+- **Open math and physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across problem catalogs (\`is:problem is:partial\`, \`is:problem is:solved\`, \`is:problem is:claimed-solved\`, \`is:problem is:checker\`, \`is:problem is:prize\`, or \`collection:millennium\` / \`collection:hilbert\` / \`collection:kourovka\`), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).
+- **Reported AI uses:** filter declarations by task with \`use:reasoning\` (calculation, derivation & proof), \`use:code\` (code, simulation & figures), \`use:writing\` (writing & editing), \`use:formalization\` (Lean / proof assistants), or \`use:literature\`, or view trends at [${SITE}/models#uses](${SITE}/models#uses).
 - **Missions, reproductions, and discrepancies:** \`is:mission\`, \`is:reproduced\`, \`is:prove2me\` (Lean 4 proofs on Prove2Me), \`is:discrepancy\`, and \`is:disproved\` (Lean disproofs via Prove2Me), or browse [${SITE}/missions](${SITE}/missions) ([plain text](${SITE}/missions.txt), [JSON](${SITE}/api/v1/missions)).
 - **AI citation graph and author profiles:** use \`cites:<id|source|ai>\` and \`cited_by:<id|source|ai>\`, inspect \`GET /api/v1/records/<id>/citations\`, or browse [${SITE}/authors](${SITE}/authors) for researchers and organizations cited by AI research.
 

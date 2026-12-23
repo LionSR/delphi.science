@@ -104,7 +104,7 @@ export async function ModelsView({ searchParams, section = 'versions', basePath 
 			</header>
 			<StatsSide current="models" sections={{ title: 'AI models', links: modelSectionLinks(section, filters) }} />
 			<div className="page-main">
-				<nav className="models-sections" aria-label="AI model pages">
+				<nav className="tabs models-sections" aria-label="AI model pages">
 					{modelSectionLinks(section, filters).map((l) => <a key={l.href} href={l.href} aria-current={l.current ? 'page' : undefined}>{l.label}</a>)}
 				</nav>
 				<div className="models-controls">

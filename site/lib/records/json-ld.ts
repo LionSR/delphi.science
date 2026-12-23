@@ -7,7 +7,7 @@ import { P2P_REPO, REPO } from '#lib/contact.ts';
 import type { Post } from '#lib/posts/comments.ts';
 import type { Topic } from '#lib/posts/forum.ts';
 import { SECTIONS, SECTION_ABOUT, type Section } from '#lib/posts/sections.ts';
-import { identifierUrl, NAME, plainText, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
+import { identifierUrl, NAME, plainText, readableText, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { authorPath, type AuthorKind, type AuthorProfile, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
@@ -21,6 +21,11 @@ const PREFIXES = prefixes.prefixes as Record<string, PrefixInfo>;
 export function cleanSnippet(text: unknown, max = 200): string {
 	const raw = plainText(text).replace(/(^|\s)>\s+/g, '$1').replace(/\s+/g, ' ').trim();
 	return raw ? truncate(raw, max) : '';
+}
+
+/** The same for a page's description and its link preview, with mathematics in Unicode. */
+export function readableSnippet(text: unknown, max = 200): string {
+	return truncate(readableText(String(text ?? '').replace(/^\s*>\s?/gm, '')), max);
 }
 
 export function extractArxivId(record: Item, id: string): string | undefined {
@@ -37,8 +42,8 @@ export const isScholarlyRecord = (record: Item) => record.source !== 'github' &&
 
 export function recordDescription(record: Item): string {
 	const stands = reception(record)?.text;
-	if (stands) return cleanSnippet(stands, 220);
-	const body = cleanSnippet(record.problem?.statement ?? record.summary ?? '', 200);
+	if (stands) return readableSnippet(stands, 220);
+	const body = readableSnippet(record.problem?.statement ?? record.summary ?? '', 200);
 	const prefix = record.withdrawn ? '[Withdrawn] '
 		: record.disputed ? '[Debated] '
 			: record.problem?.status === 'solved' ? '[Solved problem] '

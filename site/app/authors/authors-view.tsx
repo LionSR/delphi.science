@@ -44,7 +44,7 @@ export async function authorsMetadata(searchParams: AuthorsSearchParams): Promis
 	const page = pageParam(one(params.page));
 	const filtered = Boolean(q || src || kind || works || (sort && sort !== 'citations') || page > 1);
 	return pageMetadata({
-		title: 'Authors',
+		title: 'Authors cited by AI research',
 		description: 'People and organizations cited by AI research, with AI citation counts, AI h-index, and AI i10-index.',
 		path: '/authors',
 		noIndex: filtered,

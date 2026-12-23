@@ -9,7 +9,7 @@ import { pageMetadata } from '#lib/records/seo.ts';
 
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
-	title: 'Submit',
+	title: 'Submit a paper or report',
 	description: 'Submit a paper, repository or dataset, report a reproduction or citation, or connect your project to Delphi.science.',
 	path: '/submit',
 });

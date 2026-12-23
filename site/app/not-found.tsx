@@ -1,4 +1,6 @@
 // Shown for an address with no page: a missing record, topic or path.
+export const metadata = { title: 'Page not found' };
+
 export default function NotFound() {
 	return (
 		<article>

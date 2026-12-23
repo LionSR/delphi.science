@@ -21,11 +21,11 @@ test('social cards render mathematical titles without fetching fonts or caching 
 		return new Response(null, { status: 400 });
 	});
 	const title = 'p ∣ n, e⁻¹, Γ ⊠ Δ, x ≡ y, k ≫ 1, A ∩ B, α ∉ ℝ, ∃β, xₙ';
-	const image = new ImageResponse(createElement('div', null, title), await ogOptions('records', title));
+	const image = new ImageResponse(createElement('div', null, title), await ogOptions('records'));
 	assert.ok((await image.arrayBuffer()).byteLength > 0);
 	assert.deepEqual(requests, []);
 	assert.match(image.headers.get('cache-control') ?? '', /s-maxage=/);
-	const missing = await ogOptions(null, 'Unavailable');
+	const missing = await ogOptions(null);
 	assert.match(missing.headers['Cache-Control'], /no-store/);
 });
 

@@ -1,6 +1,7 @@
 // The icon beside a source, a problem collection or a mission says what kind of thing it holds.
 import type { MissionKind } from '#lib/records/missions.ts';
-import type { IconName } from './glyph.tsx';
+import { divisionOf } from '#lib/records/taxonomy.ts';
+import { type IconName, isIcon } from './glyph.tsx';
 
 const SOURCES: Record<string, IconName> = {
 	app: 'chip', 'openai-math': 'chip', 'anthropic-science': 'chip', 'anthropic-crypto-notes': 'chip', cogentic: 'chip',
@@ -25,3 +26,21 @@ export const collectionIcon = (slug: string): IconName => COLLECTIONS[slug] ?? '
 
 const MISSIONS: Record<MissionKind, IconName> = { reproduction: 'check', certification: 'statement', formalization: 'lean', benchmark: 'chart', research: 'flask' };
 export const missionIcon = (kind: MissionKind = 'reproduction'): IconName => MISSIONS[kind];
+
+const FILTERS: Record<string, IconName> = {
+	'ai-generated': 'chip', 'ai-acknowledged': 'statement', 'ai-declared': 'statement', 'no-ai-declared': 'none', 'no-ai-disclosure': 'none', 'multi-model': 'several',
+	'agent-ready': 'terminal', discussed: 'response', disputed: 'question', challenged: 'question', debated: 'question', formalized: 'lean', experimental: 'flask',
+	verified: 'check', prove2me: 'check', problem: 'problem', partial: 'part', 'claimed-solved': 'part', checker: 'terminal', prize: 'trophy', mission: 'flag',
+	reproduced: 'check', discrepancy: 'alert', disproved: 'cross',
+};
+/** The icon of the list that one filter makes, such as is:formalized or cat:math.NT. */
+export function filterIcon(q: string): IconName {
+	const [kind, value = ''] = q.split(':');
+	if (kind === 'is') return FILTERS[value] ?? 'paper';
+	if (kind === 'source') return sourceIcon(value);
+	if (kind === 'collection') return collectionIcon(value);
+	if (kind === 'use') return 'pen';
+	if (kind === 'lang' || kind === 'tool') return 'code';
+	const field = divisionOf(value);
+	return isIcon(field) ? field : 'paper';
+}

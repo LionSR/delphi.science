@@ -2,7 +2,7 @@
 import type { SideLink } from '#app/page-side.tsx';
 
 export const MODEL_SECTIONS = [
-	{ id: 'versions', icon: 'chip', label: 'Model versions', title: 'AI models', description: 'AI model versions named in papers, repositories and formalizations, by month.' },
+	{ id: 'versions', icon: 'chip', label: 'Model versions', title: 'AI models used in research', description: 'AI model versions named in papers, repositories and formalizations, by month.' },
 	{ id: 'uses', icon: 'pen', label: 'How AI is used', title: 'How AI is used', description: 'What papers say they used AI for: derivations and proofs, code, writing, formalization and literature.' },
 	{ id: 'providers', icon: 'people', label: 'Providers', title: 'AI providers', description: 'Works that name each AI provider, by source and research field, and providers named together.' },
 	{ id: 'h-index', icon: 'chart', label: 'AI h-index', title: 'AI h-index', description: 'Citations between AI works, by model, version, provider and harness.' },

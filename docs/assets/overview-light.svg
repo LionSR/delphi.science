@@ -61,11 +61,7 @@
 
   <!-- CENTER: Delphi.science -->
   <rect x="286" y="28" width="320" height="322" rx="10" fill="#f2f4f8" stroke="#1d54a6" stroke-width="1.5"/>
-  <g transform="translate(302, 41) scale(0.16)" fill="none" stroke="#1d54a6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M10 44L60 14l50 30z"/><path d="M18 54h84"/>
-    <circle cx="28" cy="84" r="10"/><rect x="50" y="74" width="20" height="20" rx="3.5"/><path d="M60 74v-6"/>
-    <rect x="82" y="74" width="20" height="20" rx="3.5"/><path d="M92 74v-6"/><path d="M14 110h92"/>
-  </g>
+  <path id="mark" transform="translate(301 40) scale(0.64)" fill="#1d54a6" d="M15 2.47Q16 1.91 17 2.47L30.4 8.8Q31 9.1 31 9.5Q31 10 30.4 10H1.6Q1 10 1 9.5Q1 9.1 1.6 8.8zM4.2 12h3.6a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1 -1.2 1.2h-3.6a1.2 1.2 0 0 1 -1.2 -1.2v-3.6a1.2 1.2 0 0 1 1.2 -1.2zM4.2 14.28v1.32h3.6v-1.32zM4 28.5V19.68a0.48 0.48 0 0 1 0.48 -0.48h3.04a0.48 0.48 0 0 1 0.48 0.48V28.5zM12.88 15a3.12 3.12 0 1 1 6.24 0a3.12 3.12 0 1 1 -6.24 0zM14 28.5V20.64a1.44 1.44 0 0 1 1.44 -1.44h1.12a1.44 1.44 0 0 1 1.44 1.44V28.5zM24.2 12h3.6a1.2 1.2 0 0 1 1.2 1.2v3.6a1.2 1.2 0 0 1 -1.2 1.2h-3.6a1.2 1.2 0 0 1 -1.2 -1.2v-3.6a1.2 1.2 0 0 1 1.2 -1.2zM24.2 14.28v1.32h3.6v-1.32zM24 28.5V19.68a0.48 0.48 0 0 1 0.48 -0.48h3.04a0.48 0.48 0 0 1 0.48 0.48V28.5zM1.7 28h28.6a0.7 0.7 0 0 1 0.7 0.7v0.6a0.7 0.7 0 0 1 -0.7 0.7h-28.6a0.7 0.7 0 0 1 -0.7 -0.7v-0.6a0.7 0.7 0 0 1 0.7 -0.7z"/>
   <text x="328" y="55" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#141821">Delphi.science</text>
   <rect x="510" y="41" width="80" height="18" rx="9" fill="#eaf1fb" stroke="#b8cff0" stroke-width="1"/>
   <text x="550.0" y="53.4" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.2" font-weight="600" fill="#1d54a6">OpenAPI v1</text>

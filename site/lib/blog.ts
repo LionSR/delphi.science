@@ -25,7 +25,7 @@ export const RIEMANN = {
 		},
 		idea: {
 			title: 'Both proofs of the Riemann hypothesis count every prime many times',
-			text: 'If an error is too small to see, counting every prime again and again makes it add up. Sergei Stepanov used this idea in 1969 to count points on curves.',
+			text: 'If an error is too small to see, counting every prime many times makes it grow larger. Sergei Stepanov used this idea in 1969 to count points on curves.',
 		},
 		claude: {
 			title: 'Claude’s proof repeats one step about 1,000 times for the primes up to a million',
@@ -33,11 +33,11 @@ export const RIEMANN = {
 		},
 		shorter: {
 			title: 'Claude’s proof became 200 times shorter in five days',
-			text: 'Printed on paper, the code of the first version would make a stack 31 metres high. The code of 25 November would make one of 15 centimetres.',
+			text: 'Printed on paper, the code of the first version would make a stack 31 metres high. The code from 25 November would make a stack 15 centimetres high.',
 		},
 		openai: {
 			title: 'OpenAI’s proof uses tensors, as in the study of matrix multiplication',
-			text: 'Volker Strassen found a way to measure tensors in the 1980s, partly to learn how fast matrices can be multiplied. OpenAI used it for that question in November, and for primes in December.',
+			text: 'Volker Strassen found a way to measure tensors in the 1980s, partly to learn how fast matrices can be multiplied. OpenAI used his method for matrix multiplication in November, and for primes in December.',
 		},
 		checked: {
 			title: 'Two mathematicians checked both proofs by computer',
@@ -153,11 +153,11 @@ export const UNDERSTOOD = {
 	cards: {
 		written: {
 			title: 'Papers that nobody has understood were almost all written by AI alone',
-			text: 'Hexagon also asks who wrote the paper. When people and AI wrote it together, only 2% of the papers have not been understood by anyone.',
+			text: 'Hexagon also asks who wrote the paper. Of the papers that people and AI wrote together, only 2% have not been understood by anyone.',
 		},
 		people: {
 			title: 'Most people never submit an AI paper that nobody has understood',
-			text: 'Some people submit more than a hundred papers. So we also counted people and teams. 76% never submit a paper that nobody has understood, and 17% always do.',
+			text: 'Some people submit more than a hundred papers. So we also counted by person and team. 76% never submit a paper that nobody has understood, and 17% always do.',
 		},
 		growing: {
 			title: 'The share of AI papers that nobody has understood is growing',

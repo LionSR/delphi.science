@@ -233,7 +233,7 @@ export function Stacks() {
 	const metre = 18, floor = 580, person = 1.75 * metre;
 	return (
 		<svg className={`${styles.fill} ${styles.stacks}`} viewBox="0 0 1000 640" role="img" aria-label="A stack of paper 31 metres high, a person, and a stack 15 centimetres high">
-			<g fill="#fff" stroke="currentColor" strokeWidth="1.2">{Array.from({ length: 62 }, (_, i) => <rect key={i} x={60 + ((i * 7) % 5) * 2} y={floor - (i + 1) * 9} width="200" height="7.5" />)}</g>
+			<g fill="#fff" stroke="currentColor" strokeOpacity="0.5">{Array.from({ length: 62 }, (_, i) => <rect key={i} x={60 + ((i * 7) % 5) * 2} y={floor - (i + 1) * 9} width="200" height="7.5" />)}</g>
 			<g fill="currentColor"><circle cx="400" cy={floor - person + 4} r="5" /><rect x="394" y={floor - person + 11} width="12" height={person - 11} rx="4" /></g>
 			<rect x="620" y={floor - 0.15 * metre} width="200" height={0.15 * metre} fill="#c93f14" />
 			<path d={`M0 ${floor + 1}H1000`} stroke="currentColor" strokeWidth="3" />

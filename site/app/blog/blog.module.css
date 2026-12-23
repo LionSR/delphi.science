@@ -6,7 +6,7 @@
 @import '@fontsource-variable/stix-two-text/wght.css';
 .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1rem; }
 .card { --navy: #170f3d; --face: 'Archivo Variable', var(--sans); --title: var(--face); --edge: 1.25rem; position: relative; box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 36rem; aspect-ratio: 1 / 2; margin-inline: auto; padding: 1.5rem var(--edge) 3.5rem; color: var(--navy); text-decoration: none; font: 500 1.0625rem/1.5rem var(--face); }
-.body { flex: 1; display: grid; grid-template-rows: auto minmax(12rem, 1fr); gap: 1.5rem; }
+.body { flex: 1; display: grid; grid-template-rows: auto minmax(10rem, 1fr); gap: 1.5rem; }
 .picture { container-type: size; display: flex; flex-direction: column; justify-content: center; }
 .fill { display: block; flex: 1; width: 100%; min-height: 0; }
 .card :is(h1, h2) { margin: 0; font: 700 2rem/1.05 var(--title); letter-spacing: -0.015em; text-wrap: balance; }
@@ -33,7 +33,7 @@
 .book.green { background: #1f3a30; color: #f5efdd; }
 /* A computer game from the eighties. */
 .game { --title: 'Jersey 10', var(--sans); --openai: #4be39a; --claude: #ffa552; --bar-ink: #1b1238; color: #fff; }
-.game :is(h1, h2) { font-weight: 400; font-size: 2.75rem; line-height: 0.9; letter-spacing: 0; }
+.card.game :is(h1, h2) { font-weight: 400; font-size: 2.75rem; line-height: 0.9; letter-spacing: 0; }
 .game.peach { background: #2b49c4; }
 .game.sky { background: #4b2280; }
 .game.yellow { background: #8c2648; }
@@ -109,7 +109,7 @@
 	.months { gap: 0.5rem; }
 	.bar { padding: 0 1rem; font-size: 1.5rem; }
 	.shares { font-size: 1.25rem; }
-	.game :is(h1, h2) { font-size: 3.75rem; }
+	.card.game :is(h1, h2) { font-size: 3.75rem; }
 	.two { gap: 2rem; }
 	.ranking { font-size: 1rem; }
 	.stacks text { font-size: 34px; }

@@ -241,17 +241,31 @@ def apply_reception_drafts(
     *,
     drafted_by: str = "helium",
     written: str | None = None,
+    auto: bool = False,
     dry_run: bool = False,
 ) -> dict[str, int]:
-    """Stores unreviewed `reception` drafts into `open_index.entries` (preserves human review gate)."""
+    """Stores `reception` summaries in `open_index.entries` (and live `records` when `auto=True`).
+
+    When `auto=True`, summaries are published as AI-generated (`auto: True`, `drafted_by` set,
+    no `reviewed_by`) and automatically withheld if `discussion[]` later changes (`basis` mismatch).
+    """
     today = written or dt.date.today().isoformat()
     rec_ids = sorted(drafts.keys())
     if not rec_ids:
-        return {"eligible": 0, "entries": 0}
+        return {"eligible": 0, "entries": 0, "records": 0}
 
     draft_rows: list[dict[str, Any]] = []
+    record_rows: list[dict[str, Any]] = []
     with conn.cursor() as cur:
-        cur.execute("SELECT id, entry FROM open_index.entries WHERE id = ANY(%s) AND NOT (entry ? 'reception')", [rec_ids])
+        cur.execute(
+            """
+            SELECT id, entry
+            FROM open_index.entries
+            WHERE id = ANY(%s)
+              AND (NOT (entry ? 'reception') OR coalesce(entry->'reception'->>'reviewed_by', '') = '')
+            """,
+            [rec_ids],
+        )
         for rec_id, ent in cur.fetchall():
             disc = list(ent.get("discussion") or [])
             if not disc:
@@ -262,19 +276,28 @@ def apply_reception_drafts(
             if not text:
                 continue
             links = [u for u in (item.get("links") or []) if u in valid_urls] or sorted(valid_urls)
-            draft_rows.append(
-                {
-                    "id": rec_id,
-                    "reception": {
-                        "text": text,
-                        "links": links,
-                        "drafted_by": drafted_by,
-                        "written": today,
-                        "basis": basis(disc),
-                    },
-                }
-            )
-        written_cnt = 0
+            entry_recp: dict[str, Any] = {
+                "text": text,
+                "links": links,
+                "drafted_by": drafted_by,
+                "written": today,
+                "basis": basis(disc),
+            }
+            if auto:
+                entry_recp["auto"] = True
+                record_rows.append(
+                    {
+                        "id": rec_id,
+                        "reception": {
+                            "text": text,
+                            "written": today,
+                            "links": links,
+                            "drafted_by": drafted_by,
+                        },
+                    }
+                )
+            draft_rows.append({"id": rec_id, "reception": entry_recp})
+        ent_written = rec_written = 0
         if not dry_run and draft_rows:
             cur.execute(
                 """
@@ -283,13 +306,27 @@ def apply_reception_drafts(
                     version = e.version + 1,
                     updated_at = now()
                 FROM jsonb_to_recordset(%s::jsonb) AS v(id text, reception jsonb)
-                WHERE e.id = v.id AND NOT (e.entry ? 'reception')
+                WHERE e.id = v.id
+                  AND (NOT (e.entry ? 'reception') OR coalesce(e.entry->'reception'->>'reviewed_by', '') = '')
                 """,
                 (json.dumps(draft_rows, ensure_ascii=False),),
             )
-            written_cnt = cur.rowcount
+            ent_written = cur.rowcount
+            if auto and record_rows:
+                cur.execute(
+                    """
+                    UPDATE open_index.records AS r
+                    SET record = jsonb_set(r.record, '{reception}', v.reception, true),
+                        updated_at = now()
+                    FROM jsonb_to_recordset(%s::jsonb) AS v(id text, reception jsonb)
+                    WHERE r.id = v.id
+                      AND coalesce(r.record->'reception'->>'reviewed_by', '') = ''
+                    """,
+                    (json.dumps(record_rows, ensure_ascii=False),),
+                )
+                rec_written = cur.rowcount
 
-    return {"eligible": len(draft_rows), "entries": written_cnt}
+    return {"eligible": len(draft_rows), "entries": ent_written, "records": rec_written}
 
 
 def apply_problem_statuses(

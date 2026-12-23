@@ -121,6 +121,37 @@ class BatchCurateTests(unittest.TestCase):
         self.assertTrue(any("'claimed_solved'" in s for s in executed))
         self.assertTrue(any("- 'reception'" in s for s in executed))
 
+    def test_auto_reception_publishes_without_reviewed_by_and_invalidates_on_stale_basis(self) -> None:
+        from delphi.index import discuss
+
+        disc = [{"url": "https://example.org/a", "stance": "confirms"}]
+        entry = {
+            "discussion": disc,
+            "reception": {
+                "text": "Independent Lean checks passed.",
+                "written": "2026-12-23",
+                "links": ["https://example.org/a"],
+                "drafted_by": "helium",
+                "auto": True,
+                "basis": discuss.basis(disc),
+            },
+        }
+        self.assertEqual(discuss.reception_state(entry), "published")
+        pub = discuss.published_reception(entry)
+        self.assertEqual(
+            pub,
+            {
+                "text": "Independent Lean checks passed.",
+                "written": "2026-12-23",
+                "links": ["https://example.org/a"],
+                "drafted_by": "helium",
+            },
+        )
+        # Adding a new discussion link invalidates the auto summary until regenerated.
+        entry["discussion"] = [*disc, {"url": "https://example.org/b", "stance": "questions"}]
+        self.assertEqual(discuss.reception_state(entry), "stale")
+        self.assertIsNone(discuss.published_reception(entry))
+
     def test_cli_parser_exposes_audit_export_and_apply(self) -> None:
         parser = batch_curate.build_parser()
         a1 = parser.parse_args(["audit"])

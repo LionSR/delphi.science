@@ -3740,7 +3740,7 @@
 			},
 			"Reception": {
 				"type": "object",
-				"description": "Human-reviewed 1-2 sentence status summary of the record based on its linked responses. Omitted if unreviewed or invalidated by newer links.",
+				"description": "1-2 sentence status summary of the record based on its linked responses (human-reviewed or AI-generated). Omitted if unreviewed draft or invalidated by newer links.",
 				"properties": {
 					"text": {
 						"type": "string"
@@ -3758,7 +3758,11 @@
 					},
 					"reviewed_by": {
 						"type": "string",
-						"description": "GitHub login of the reviewer."
+						"description": "GitHub login of the human reviewer, when editor-reviewed."
+					},
+					"drafted_by": {
+						"type": "string",
+						"description": "Automated summarizer identifier when published as an AI-generated summary."
 					}
 				}
 			},
@@ -4833,7 +4837,7 @@
 							"links",
 							"basis"
 						],
-						"description": "Stored reception summary (draft or reviewed) and supporting link hash.",
+						"description": "Stored reception summary (draft, auto-published AI summary, or human-reviewed) and supporting link hash.",
 						"properties": {
 							"text": {
 								"type": "string",
@@ -4854,6 +4858,9 @@
 							},
 							"drafted_by": {
 								"type": "string"
+							},
+							"auto": {
+								"type": "boolean"
 							},
 							"basis": {
 								"type": "string",

@@ -8,9 +8,11 @@ test('tally uses singular and plural nouns for responses, reviews, comments, and
 	assert.equal(tally({ discussed: 3, reviews: 2, comments: 4, citations: 5, mentions: 2 }), '3 responses · 2 reviews · 4 comments · cited by 5 · mentioned by 2 people');
 });
 
-test('a record with a reviewed reception shows it; anything else shows none', () => {
+test('a record with a reviewed or AI-generated reception shows it; anything else shows none', () => {
 	const stands = { text: 'Withdrawn after a sign error.', written: '2026-10-07', links: ['https://e.org/a'], reviewed_by: 'LionSR' };
 	assert.deepEqual(reception({ reception: stands }), stands);
+	const auto = { text: 'Independent Lean checks passed.', written: '2026-12-23', links: ['https://e.org/b'], drafted_by: 'helium' };
+	assert.deepEqual(reception({ reception: auto }), auto);
 	for (const r of [{}, { reception: {} }, { reception: { text: '' } }, { reception: 'text' }]) assert.equal(reception(r), null);
 });
 

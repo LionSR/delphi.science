@@ -169,7 +169,9 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						<p>{tex(stands.text)}</p>
 						<p className="meta">
 							<span>{date(stands.written)}</span>
-							{stands.reviewed_by ? <span>reviewed by <PublicAuthor voter={stands.reviewed_by} who={names.get(stands.reviewed_by)} /></span> : null}
+							{stands.reviewed_by
+								? <span>reviewed by <PublicAuthor voter={stands.reviewed_by} who={names.get(stands.reviewed_by)} /></span>
+								: <span>AI-generated summary</span>}
 							{(stands.links ?? []).map((u) => <a key={u} href={u}>{cite(u)}</a>)}
 						</p>
 					</section>

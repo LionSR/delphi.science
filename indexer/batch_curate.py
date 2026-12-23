@@ -82,6 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_app = sub.add_parser("apply", help="Validate and apply a curation JSON payload (dry-run by default).")
     p_app.add_argument("kind", choices=sorted(APPLIERS.keys()), help="Curation batch type.")
     p_app.add_argument("input", type=Path, help="Input JSON file produced by the classifier/reviewer.")
+    p_app.add_argument("--auto", action="store_true", help="For `receptions`: publish directly as AI-generated summaries (no `reviewed_by`).")
     p_app.add_argument("--apply", action="store_true", help="Commit updates (default is dry-run).")
     return parser
 
@@ -103,7 +104,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     payload = json.loads(args.input.read_text(encoding="utf-8"))
-    stats = APPLIERS[args.kind](conn, payload, dry_run=not args.apply)
+    kwargs: dict[str, Any] = {"dry_run": not args.apply}
+    if args.kind == "receptions":
+        kwargs["auto"] = args.auto
+    stats = APPLIERS[args.kind](conn, payload, **kwargs)
     if args.apply:
         conn.commit()
     print(json.dumps({"cmd": "apply", "kind": args.kind, "dry_run": not args.apply, **stats}, ensure_ascii=False))

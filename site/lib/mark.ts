@@ -59,7 +59,7 @@ export const SCENE = {
 	inside: sheet(29.5, 15.5, 13, 16.5) + bubble(20, 15, -1) + dots(20, 19) + bubble(52, 15, 1) + tick(52, 19),
 };
 
-/** Someone seated: the same two heads, with wide shoulders. `top` is the top of the head and `foot` where the seat hides the rest. */
+/** Someone seated: the same two heads, with wide shoulders. `top` is the top of the head and `foot` the end of the body. */
 export const seated = (kind: 'person' | 'agent', { x, top, size }: Head, foot: number) => {
 	const y = top + size * 1.14;
 	const w = size * 1.72;
@@ -67,7 +67,8 @@ export const seated = (kind: 'person' | 'agent', { x, top, size }: Head, foot: n
 	const head = kind === 'person'
 		? disc(x, top + size / 2, size * 0.52)
 		: box(x - size / 2, top, size, size, size * 0.2) + slit(x - size * 0.3, top + size * 0.38, size * 0.6, size * 0.22);
-	return head + p`M${x - w / 2} ${foot}V${y + r}a${r} ${r} 0 0 1 ${r} ${-r}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}V${foot}z`;
+	const b = size * 0.16;
+	return head + p`M${x - w / 2} ${foot - b}V${y + r}a${r} ${r} 0 0 1 ${r} ${-r}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}V${foot - b}a${b} ${b} 0 0 1 ${-b} ${b}h${2 * b - w}a${b} ${b} 0 0 1 ${-b} ${-b}z`;
 };
 /** The paper of the scene, `unit` times as large, with its middle at `x`. */
 export const paper = (x: number, y: number, unit: number) =>

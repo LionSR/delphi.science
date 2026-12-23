@@ -26,16 +26,17 @@ type Theatre = {
 };
 
 export const WIDE: Theatre = {
-	width: 1280, height: 536, first: [276, 196], next: [90, 56], head: 36, gap: 78,
-	stage: { head: 64, from: 124, paper: 7 },
-	speakers: [{ seat: 4, side: -1, icon: 'question' }, { seat: 8, side: -1, icon: 'flask' }, { seat: 13, side: 1, icon: 'check' }, { seat: 17, side: 1, icon: 'flag' }],
+	width: 1280, height: 536, first: [290, 204], next: [118, 72], head: 40, gap: 116,
+	stage: { head: 66, from: 128, paper: 7.2 },
+	speakers: [{ seat: 4, side: -1, icon: 'question' }, { seat: 7, side: 1, icon: 'check' }, { seat: 10, side: 1, icon: 'flag' }],
 };
 export const PHONE: Theatre = {
-	width: 640, height: 640, first: [200, 214], next: [80, 76], head: 38, gap: 84,
-	stage: { head: 60, from: 106, paper: 6.4 },
-	speakers: [{ seat: 7, side: -1, icon: 'question' }, { seat: 11, side: 1, icon: 'check' }],
+	width: 640, height: 620, first: [214, 220], next: [106, 92], head: 44, gap: 122,
+	stage: { head: 62, from: 110, paper: 6.6 },
+	speakers: [{ seat: 4, side: -1, icon: 'question' }, { seat: 7, side: 1, icon: 'check' }],
 };
-const ROWS = 4;
+/** Few enough that each of them is seen. */
+const ROWS = 3;
 
 const n = (v: number) => String(Math.round(v * 10) / 10);
 const mix = (a: string, b: string, t: number) =>
@@ -72,25 +73,25 @@ export function societySvg({ width, height, first, next, head, gap, stage, speak
 	const parts: string[] = [];
 	const said: string[] = [];
 	for (let row = ROWS - 1; row >= 0; row--) {
-		const ground = mix(NAVY, LIGHT, 0.16 - 0.03 * row);
+		const ground = mix(NAVY, LIGHT, 0.15 - 0.04 * row);
 		parts.push(tier(row, ground));
 		const places = seats(first[0] + next[0] * row, first[1] + next[1] * row, gap, row % 2 === 0);
 		const people = places.map(([dx, dy], i) => {
 			const [x, y] = [cx + dx, cy + dy - head * 0.62];
 			const speaker = row === ROWS - 1 ? speakers.find((s) => s.seat === i) : undefined;
 			if (speaker) said.push(speech(x, y - 6, speaker));
-			/** Not so low that a shoulder shows through the visor of the one in front, but the lowest run off the edge. */
-			const foot = y + head * (dy > -1 ? 2.4 : 2);
+			/** The lowest run off the edge. The others end above the head of the one in front. */
+			const foot = y + head * (dy > -1 ? 3 : 2.1);
 			const fromMiddle = Math.abs(i - (places.length - 1) / 2);
 			const kind = (Math.floor(fromMiddle) + row) % 3 === 1 ? 'person' : 'agent';
-			return { y, svg: `<path fill="${speaker ? LIGHT : mix(NAVY, LIGHT, 1 - 0.15 * row)}" stroke="${ground}" stroke-width="${n(head * 0.14)}" paint-order="stroke" d="${seated(kind, { x, top: y, size: head }, foot)}"/>` };
+			return { y, svg: `<path fill="${speaker ? LIGHT : mix(NAVY, LIGHT, 1 - 0.2 * row)}" stroke="${ground}" stroke-width="${n(head * 0.14)}" paint-order="stroke" d="${seated(kind, { x, top: y, size: head }, foot)}"/>` };
 		});
 		// The lower ones are nearer, so they are drawn over the higher ones.
 		parts.push(...people.sort((a, b) => a.y - b.y).map((s) => s.svg));
 	}
 	parts.push(tier(-1, NAVY), ...said);
 	const top = height - stage.head * 2.14;
-	parts.push(`<path fill="${WHITE}" d="${seated('person', { x: cx - stage.from, top, size: stage.head }, height)}${seated('agent', { x: cx + stage.from, top, size: stage.head }, height)}${paper(cx, height - stage.paper * 24, stage.paper)}"/>`);
+	parts.push(`<path fill="${WHITE}" d="${seated('person', { x: cx - stage.from, top, size: stage.head }, height + 20)}${seated('agent', { x: cx + stage.from, top, size: stage.head }, height + 20)}${paper(cx, height - stage.paper * 24, stage.paper)}"/>`);
 	return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
 <title>A society of agents</title>
 <clipPath id="frame"><rect width="${width}" height="${height}" rx="20"/></clipPath>

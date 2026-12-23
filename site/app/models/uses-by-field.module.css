@@ -7,7 +7,7 @@
 .table td { text-align: center; padding: 0; line-height: 2rem; }
 .table td a { display: block; color: var(--ink); text-decoration: none; }
 .table td a:hover { text-decoration: underline; }
-@media (max-width: 37rem) {
+@media (width < 40rem) {
 	.table { font-size: var(--tiny); border-spacing: 1px; }
 	.table th[scope='row'] { white-space: normal; min-width: 6rem; line-height: 1.25; }
 	.table button { padding-inline: 0.125rem; white-space: normal; }

@@ -1,8 +1,11 @@
 /* Blog issues are stacks of coloured cards: one finding, one picture and few words on each. Every card has the same shape:
    1:2 on a phone and 4:5 on a tablet, with the words above the picture, and 16:9 on a wide screen, with the words beside it.
-   They keep their own colours in light and dark mode. Every issue has a look (covers.tsx): .book, .game, .night, .poster or .form. */
+   They keep their own colours in light and dark mode. Every issue has a look (covers.tsx): .book, .game, .night, .poster, .form, .comic, .library or .wanted. */
 @import '@fontsource-variable/archivo/wght.css';
 @import '@fontsource/jersey-10/400.css';
+@import '@fontsource/bangers/400.css';
+@import '@fontsource/special-elite/400.css';
+@import '@fontsource/rye/400.css';
 @import '@fontsource-variable/stix-two-text/wght.css';
 .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1rem; }
 .card { --navy: #170f3d; --face: 'Archivo Variable', var(--sans); --title: var(--face); --edge: 1.25rem; position: relative; box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 36rem; aspect-ratio: 1 / 2; margin-inline: auto; padding: 1.5rem var(--edge) 3.5rem; color: var(--navy); text-decoration: none; font: 500 1.0625rem/1.5rem var(--face); }
@@ -50,6 +53,32 @@
 .form:is(.peach, .sky) { background: #edf4fb; }
 .form :is(h1, h2) { color: #1b62b5; }
 .form .plot div { background: #1b62b5; }
+/* A comic. */
+.comic { --title: 'Bangers', var(--sans); --card: #fff; color: #141414; background: var(--card); border: 5px solid #141414; }
+.comic + .comic { margin-top: -5px; }
+.comic.yellow { --card: #ffd93b; }
+.comic.sky { --card: #bfe6ff; }
+.card.comic :is(h1, h2) { font-weight: 400; font-size: 2.5rem; line-height: 1; letter-spacing: 0.02em; }
+/* The cards and shelves of an old library. */
+.library { --face: 'Special Elite', monospace; color: #f7efd9; background: #143b31; }
+.library.sky { background: #1d4d40; }
+.card.library :is(h1, h2), .card.library .finding { font-weight: 400; letter-spacing: -0.02em; line-height: 1.2; }
+/* Notices on a wall. */
+.wanted { --title: 'Rye', serif; color: #1d1d1b; background: #8db3aa; }
+.wanted.peach { background: #e8dcc0; }
+.card.wanted :is(h1, h2) { font-weight: 400; letter-spacing: 0; line-height: 1.2; }
+.times { display: grid; gap: clamp(1rem, 8cqh, 3rem); }
+.times p { margin: 0; font-size: clamp(1.75rem, 11cqh, 3.5rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.card .times h3 { font-family: var(--face); }
+/* Pictures move for readers who have not turned motion off. A picture is drawn while it scrolls into view and is complete once all of it is visible. */
+@media (prefers-reduced-motion: no-preference) {
+	.blink { animation: blink 4s infinite; transform-box: fill-box; transform-origin: center; }
+	@supports (animation-timeline: view()) {
+		section .picture > * { animation: draw linear both; animation-timeline: view(); animation-range: entry 20% entry 100%; }
+	}
+}
+@keyframes blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(0.1); } }
+@keyframes draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 .brand { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 0.5rem; margin-bottom: 1.5rem; font-size: 0.75rem; font-weight: 700; }
 .brand a { display: flex; align-items: center; gap: 0.5em; text-decoration: none; }
 .card :global(.logo) { width: 1.5rem; height: 1.5rem; }
@@ -120,6 +149,8 @@
 	.bar { padding: 0 1rem; font-size: 1.5rem; }
 	.shares { font-size: 1.25rem; }
 	.card.game :is(h1, h2) { font-size: 3.75rem; }
+	.card.comic :is(h1, h2) { font-size: clamp(2.625rem, 4.5vw, 3.5rem); }
+	.card:is(.library, .wanted) :is(h1, h2) { font-size: 2.375rem; }
 	.two { gap: 2rem; }
 	.ranking { font-size: 1rem; }
 	.stacks text { font-size: 34px; }

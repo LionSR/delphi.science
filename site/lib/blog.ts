@@ -5,7 +5,7 @@ import { NAME, SITE } from '#lib/view.ts';
 export type Card = { title: string; text: string };
 /** A work by someone else that a card relies on. The card's text names it by its place in the list, as in “in 1969.[2]”. */
 export type Note = { text: string; url: string };
-export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics' | 'open-and-closed-models' | 'who-understands-ai-papers';
+export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics' | 'open-and-closed-models' | 'who-understands-ai-papers' | 'thanking-ai' | 'what-ai-papers-cite' | 'wanted-in-physics';
 /** The rules an issue follows are in docs/blog.md. One issue: one story, told in order by its cards. `covers` is the period it reports on; `published` is the day it came out. */
 export type Post = { slug: Slug; volume: number; issue: number; covers: string; published: string; title: string; finding: string; summary: string; cards: Record<string, Card>; notes?: Note[]; method: string; ai: string };
 
@@ -108,7 +108,7 @@ export const PHYSICS = {
 			text: 'Some papers say how they used AI. In the first half of the year, 39% of them used it for calculations, derivations or proofs. Since October, 63% have.',
 		},
 		both: {
-			title: 'Four in ten physics papers with AI use both GPT and Claude',
+			title: 'In December, four in ten physics papers with AI name both GPT and Claude',
 			text: 'Of the December papers that say they used AI, 42% name both OpenAI, which makes GPT, and Anthropic, which makes Claude.',
 		},
 		unknown: {
@@ -167,7 +167,7 @@ export const UNDERSTOOD = {
 	cards: {
 		written: {
 			title: 'Papers that nobody has understood were almost all written by AI alone',
-			text: 'Hexagon also asks who wrote the paper. Of the papers that people and AI wrote together, only 2% have not been understood by anyone.',
+			text: 'Of the 2,401 papers that nobody has understood, AI alone wrote 2,357. Of the papers that people and AI wrote together, nobody has understood 2%.',
 		},
 		people: {
 			title: 'Most people never submit an AI paper that nobody has understood',
@@ -186,7 +186,147 @@ export const UNDERSTOOD = {
 	ai: MADE_BY_CLAUDE,
 } satisfies Post;
 
-export const POSTS: Post[] = [UNDERSTOOD, OPEN_MODELS, PHYSICS, GPT_AND_CLAUDE, RIEMANN];
+export const THANKS = {
+	slug: 'thanking-ai',
+	volume: 1,
+	issue: 6,
+	covers: 'January to December 2026',
+	published: '2026-12-23',
+	title: 'How physicists thank AI',
+	finding: 'One paper calls Claude and GPT “diligent and unusually responsive students”',
+	summary: 'This year 5,723 physics papers on arXiv say they used AI. Here are the words of eight of them, and of one that used none.',
+	cards: {
+		lesson: {
+			title: 'ChatGPT taught the authors of one paper some number theory',
+			text: '“We acknowledge ChatGPT 5.4 Thinking for teaching us about cyclotomic polynomials and related number theory”[1]',
+		},
+		minutes: {
+			title: 'Physicists spent days on a calculation that AI did in minutes',
+			text: '“Astonishingly, with appropriate prompting, the calculations that took us days to do could be independently computed by these AI models in minutes.”[2]',
+		},
+		stopped: {
+			title: 'GPT stopped early, and an author told it to try again',
+			text: '“It found a two-qubit bound and then politely stopped. I replied, ‘I believe you gave up too quickly and you will succeed.’” The first full proof came about three hours later.[3]',
+		},
+		forty: {
+			title: 'Forty copies of GPT found the main idea of a proof',
+			text: '“The core proof idea was discovered by 40 instances of GPT 6 Astra Pro working collaboratively over the span of several days.”[4]',
+		},
+		rewrite: {
+			title: 'One author rewrote ChatGPT’s draft word by word and still saved time',
+			text: 'The draft mixed unrelated ideas. “I had to rewrite it word by word, but honestly speaking, it does save me a lots of time in writing this paper.”[5]',
+		},
+		title: {
+			title: 'Claude suggested the title of a paper, and the authors liked it',
+			text: '“We would also like to declare that the title of the manuscript was suggested by Claude and we liked it!”[6]',
+		},
+		report: {
+			title: 'ChatGPT reviewed a paper and found a gap and many typos',
+			text: '“We had ChatGPT Astra generate a referee report on the first arxiv version of this paper, and implemented some of its suggestions.” One result was proved only in a special case.[7]',
+		},
+		people: {
+			title: 'One paper says it was written by people, for people',
+			text: '“This paper was written by humans for a human readership; no LLM was involved at any stage of this work.”[8]',
+		},
+	},
+	notes: [
+		{ text: 'S. Zhou and A. Lucas, arXiv:2608.07696 (2026)', url: 'https://arxiv.org/abs/2608.07696' },
+		{ text: 'W. Ahmed and J. Naskar, arXiv:2610.13667 (2026)', url: 'https://arxiv.org/abs/2610.13667' },
+		{ text: 'J. Pauwels, arXiv:2608.29734 (2026)', url: 'https://arxiv.org/abs/2608.29734' },
+		{ text: 'A. Schmidhuber and A. Zlokapa, arXiv:2610.06807 (2026)', url: 'https://arxiv.org/abs/2610.06807' },
+		{ text: 'W.-M. Zhang, arXiv:2609.18593 (2026)', url: 'https://arxiv.org/abs/2609.18593' },
+		{ text: 'A. Das and S. Ul Islam, arXiv:2612.17264 (2026)', url: 'https://arxiv.org/abs/2612.17264' },
+		{ text: 'B. Jurčo and others, arXiv:2606.30965 (2026)', url: 'https://arxiv.org/abs/2606.30965' },
+		{ text: 'S. Carrozza and others, arXiv:2610.12271 (2026)', url: 'https://arxiv.org/abs/2610.12271' },
+	],
+	method: 'We chose the quotes by hand and checked them in the papers. The one on the cover is from arXiv:2609.40174. They are not a sample of all physics papers. The count covers physics and mathematical physics on arXiv up to 23 December and misses papers whose statement we did not find. The drawings are not of the authors.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const CITED = {
+	slug: 'what-ai-papers-cite',
+	volume: 1,
+	issue: 7,
+	covers: 'January to December 2026',
+	published: '2026-12-23',
+	title: 'What AI papers cite',
+	finding: 'Almost half of their arXiv citations go to papers from this year',
+	summary: 'We looked at 5,746 papers written by AI and their 17,912 citations of arXiv papers. Each book is 1 in 100 citations.',
+	cards: {
+		years: {
+			title: 'AI papers cite papers from every year since arXiv began in 1991',
+			text: 'A taller book means more citations of papers from that year. The year 2026 is left out here. It would be 11 times as tall as 2025.',
+		},
+		arb: {
+			title: 'The older paper cited most by AI papers is about computing with error bounds',
+			text: 'It describes Arb, a program that keeps track of rounding errors, so that its numbers can be used in a proof.[1] Of 1,308 teams, 58 cited it. Each stamp is one team.',
+		},
+		shelf: {
+			title: 'AI papers also cite a geometry course that Grothendieck taught in the 1960s',
+			text: 'Alexander Grothendieck’s course went on arXiv in 2002.[2] It is the second most cited older paper. Each dot is one team.',
+		},
+		quantum: {
+			title: 'AI papers still cite three quantum papers from the spring of 1996',
+			text: 'Two of them give tests for entanglement.[3][4] The third is Lov Grover’s fast quantum search.[5] Each circle is one team.',
+		},
+	},
+	notes: [
+		{ text: 'F. Johansson, arXiv:1611.02831 (2016)', url: 'https://arxiv.org/abs/1611.02831' },
+		{ text: 'A. Grothendieck and M. Raynaud, arXiv:math/0206203 (2002)', url: 'https://arxiv.org/abs/math/0206203' },
+		{ text: 'A. Peres, arXiv:quant-ph/9604005 (1996)', url: 'https://arxiv.org/abs/quant-ph/9604005' },
+		{ text: 'M. Horodecki and others, arXiv:quant-ph/9605038 (1996)', url: 'https://arxiv.org/abs/quant-ph/9605038' },
+		{ text: 'L. K. Grover, arXiv:quant-ph/9605043 (1996)', url: 'https://arxiv.org/abs/quant-ph/9605043' },
+	],
+	method: 'Papers of which the source says that AI wrote them, most of them from Hexagon and most of them in mathematics, up to 23 December. We count citations of arXiv papers that are not marked as written by AI, and leave out citations by the same authors. Books and journals are not counted. “Older” means before 2026. A team is a list of authors. We rank by teams because some teams submit hundreds of papers.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const WANTED = {
+	slug: 'wanted-in-physics',
+	volume: 1,
+	issue: 8,
+	covers: '1876 to December 2026',
+	published: '2026-12-23',
+	title: 'Wanted in physics',
+	finding: 'Three lists have 3,476 physics problems that are still open',
+	summary: 'The longest list was made by OpenRSI, a project that lets AI agents work on open problems in physics.',
+	cards: {
+		solved: {
+			title: 'One in 100 physics problems on these lists is marked as solved',
+			text: 'Of 6,150 problems, 63 are marked as solved and 2,611 as partly solved. Each sheet is 1 in 100 problems.',
+		},
+		dates: {
+			title: 'Most open problems on the longest list were posed in the 2020s',
+			text: 'OpenRSI’s list gives a year for 2,603 open problems. The oldest is from 1876: why does time only run forward?',
+		},
+		monopole: {
+			title: 'Physicists have looked for a magnet with only one pole since 1931',
+			text: 'If you cut a magnet in two, each half has a north and a south pole. Paul Dirac showed in 1931 that quantum physics allows a single pole.[1]',
+		},
+		superconductor: {
+			title: 'No confirmed superconductor works in a warm room at normal pressure',
+			text: 'A superconductor carries electricity without loss. In March 2026 a team in Houston reported one that works at −122 °C, 18 degrees warmer than the record of 1993.[2]',
+		},
+		proton: {
+			title: 'Nobody has ever seen a proton fall apart',
+			text: 'Some theories say that protons decay. For 22 years the Super-Kamiokande detector in Japan looked for one likely kind of decay and saw no sign of it.[3]',
+		},
+		glow: {
+			title: 'The glow of a black hole like the Sun is too cold to see',
+			text: 'Stephen Hawking calculated in 1974 that black holes give off heat.[4] A black hole as heavy as the Sun would be far colder than the space around it.',
+		},
+	},
+	notes: [
+		{ text: 'P. A. M. Dirac, Proc. R. Soc. Lond. A 133, 60 (1931)', url: 'https://doi.org/10.1098/rspa.1931.0130' },
+		{ text: 'Physics 19, 37 (2026)', url: 'https://physics.aps.org/articles/v19/37' },
+		{ text: 'Super-Kamiokande, arXiv:2010.16098 (2020)', url: 'https://arxiv.org/abs/2010.16098' },
+		{ text: 'S. W. Hawking, Nature 248, 30 (1974)', url: 'https://doi.org/10.1038/248030a0' },
+	],
+	method: 'OpenRSI’s Physics Commons, Open Quantum Problems and the IQOQI list on 23 December, with the status and year each list gives. The chart by year covers the 2,603 open problems of Physics Commons that have one; recent problems are easier to find. The proton limit is for decay into a positron and a pion. No other group has confirmed the superconductor of 2026 yet.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const POSTS: Post[] = [WANTED, CITED, THANKS, UNDERSTOOD, OPEN_MODELS, PHYSICS, GPT_AND_CLAUDE, RIEMANN];
 
 export const postPath = (post: Post) => `/blog/${post.slug}`;
 export const postIssue = (post: Post) => `Volume ${post.volume}, issue ${post.issue}`;

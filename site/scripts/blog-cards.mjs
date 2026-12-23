@@ -41,6 +41,7 @@ try {
 	};
 	const open = async (path, width, css) => {
 		await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: width === 540 ? 2 : 1, mobile: false });
+		await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 		await send('Page.navigate', { url: site + path });
 		for (let tries = 0; !(await run(`location.pathname === ${JSON.stringify(path)} && document.readyState === 'complete'`)); tries++) {
 			if (tries > 150) throw new Error(`${site}${path} did not load`);

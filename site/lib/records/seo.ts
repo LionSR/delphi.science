@@ -12,6 +12,7 @@ import {
 import prefixes from './prefixes.json' with { type: 'json' };
 import { COLLECTION_NAMES, collectionName } from './problem-collections.ts';
 import { parseTimeSpan } from './query.ts';
+import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN } from './home-sort.ts';
 import taxonomy from './taxonomy.json' with { type: 'json' };
 
 export {
@@ -250,12 +251,13 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	const pageNum = Math.max(1, Number.parseInt(params.page ?? '1', 10) || 1);
 	const atomHref = `/log.atom${q ? `?q=${encodeURIComponent(q)}` : ''}`;
 
-	if (!q) {
+	if (!q || (q.toLowerCase() === DEFAULT_HOME_QUERY && (!params.sort || params.sort === DEFAULT_HOME_SORT) && span === DEFAULT_HOME_SPAN)) {
+		const isExplicitDefault = Boolean(q);
 		return {
 			alternates: { canonical: '/', types: { 'application/atom+xml': atomHref } },
 			openGraph: { type: 'website', siteName: NAME, title: SITE_TITLE, description: DESCRIPTION, url: '/' },
 			twitter: { card: 'summary_large_image', title: SITE_TITLE, description: DESCRIPTION },
-			robots: { index: !sort && !span && pageNum === 1, follow: true },
+			robots: { index: !isExplicitDefault && !sort && !span && pageNum === 1, follow: true },
 		};
 	}
 

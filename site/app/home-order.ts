@@ -65,7 +65,7 @@ export function HomeTimeSpan({
 	feed?: string;
 }) {
 	if (!span && !SPAN_SORTS.has(sort)) return null;
-	const targetSort = sortParam ?? sort;
+	const targetSort = sortParam || sort;
 	return createElement(
 		'nav',
 		{ className: 'tabs subtabs home-span', 'aria-label': 'Publication time span' },

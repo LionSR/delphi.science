@@ -3,7 +3,7 @@
 // The saved-query unread activity log remains directly reachable at /?feed=mine.
 import { db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
-import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
+import { timeSpanLabel } from '#lib/records/query.ts';
 import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
 import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { } from '#lib/records/taxonomy.ts';
@@ -27,7 +27,7 @@ import { Icon } from './glyph.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
-import { homeSort } from '#lib/records/home-sort.ts';
+import { resolveHomeParams } from '#lib/records/home-sort.ts';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
 import { openFeed, QUERIES_PATH, queryLines, savedQueries } from '#lib/accounts/queries.ts';
@@ -73,16 +73,13 @@ async function MyFeed({ d, who, q, before, carried }: { d: Db; who: Person | nul
 
 export default async function Home({ searchParams }: { searchParams: Params }) {
 	const params = await searchParams;
-	const q = params.q ?? '';
-	const defaultSort = homeSort(q);
-	const sort = params.sort || defaultSort;
-	const span = parseTimeSpan(params.span);
 	const page = pageParam(params.page);
 	const notice = params.notice;
 	const d = await db();
 	const person = await me();
 
 	if (chooseFeed(params) === 'mine') {
+		const feedQ = params.q ?? '';
 		return (
 			<>
 				<Breadcrumbs items={[{ label: 'My feed' }]} />
@@ -91,12 +88,13 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<p className="count"><a href={`/${QUERIES_PATH}`}>Edit saved queries</a></p>
 				</div>
 				{notice && <p className="count">{notice}</p>}
-				<MyFeed d={d} who={person} q={q} before={seqParam(params.before)} carried={seqParam(params.line)} />
+				<MyFeed d={d} who={person} q={feedQ} before={seqParam(params.before)} carried={seqParam(params.line)} />
 			</>
 		);
 	}
 
-	const isLanding = !q.trim() && !params.sort && !span && page === 1 && !params.feed;
+	const { isDefault, q, sort, sortParam, span } = resolveHomeParams(params);
+	const isLanding = isDefault && page === 1 && !params.feed;
 	const showWelcome = isLanding && !person;
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
@@ -119,8 +117,8 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		publicFeedCards(recordIds),
 	]);
 	const months = recentMonths();
-	const sortParam = params.sort ?? '';
-	const here = pageHref('/', { q, sort: sortParam, span }, page);
+	const pagerParams: Record<string, string> = isDefault ? {} : { q, sort: sortParam, span };
+	const here = pageHref('/', pagerParams, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
 	// Plain words must all match; offer the search in which any one is enough.
@@ -146,10 +144,10 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			<ProviderLogoDefinitions />
 			<div className="home-layout">
 				<form action="/" className="search-bar">
-					{span && <input type="hidden" name="span" value={span} />}
+					{!isDefault && span && <input type="hidden" name="span" value={span} />}
 					<input
 						name="q"
-						defaultValue={q}
+						defaultValue={isDefault ? '' : q}
 						placeholder='Title, author or model, or a filter such as cat:math.NT or model:"Opus 5.5"'
 						aria-label="Search"
 					/>
@@ -175,7 +173,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										<>{res.total.toLocaleString('en')} works</>
 									)}
 									{spanLabel && `, ${spanLabel.toLowerCase()}`}
-									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam, span })}>Clear</a></>}
+									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam || sort, span })}>Clear</a></>}
 									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>
 								<HomeOrder q={q} sort={sort} span={span} />
@@ -241,7 +239,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 						})}
 					</ol>
 
-					{res && <Pager page={res.page} pages={res.pages} path="/" params={{ q, sort: sortParam, span }} />}
+					{res && <Pager page={res.page} pages={res.pages} path="/" params={pagerParams} />}
 				</div>
 			</div>
 		</>

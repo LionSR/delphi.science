@@ -2,10 +2,11 @@
 // Click-to-play native YouTube embed using privacy-enhanced youtube-nocookie.com.
 // Shows the native YouTube poster thumbnail until clicked so pages with many talks stay fast.
 import { useState } from 'react';
-import { youtubeEmbedUrl, youtubeThumbnailUrl } from '#lib/records/responses.ts';
+import { formatDuration, youtubeEmbedUrl, youtubeThumbnailUrl } from '#lib/records/responses.ts';
 
-export function YouTubeEmbed({ videoId, title, start }: { videoId: string; title: string; start?: number }) {
+export function YouTubeEmbed({ videoId, title, start, duration }: { videoId: string; title: string; start?: number; duration?: number }) {
 	const [playing, setPlaying] = useState(false);
+	const durLabel = formatDuration(duration);
 
 	if (playing) {
 		return (
@@ -39,6 +40,7 @@ export function YouTubeEmbed({ videoId, title, start }: { videoId: string; title
 						<path d="M45 24 27 14v20" fill="#fff" />
 					</svg>
 				</span>
+				{durLabel && <span className="youtube-duration">{durLabel}</span>}
 			</button>
 		</div>
 	);

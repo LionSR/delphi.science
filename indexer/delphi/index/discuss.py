@@ -33,7 +33,7 @@ from delphi.index.common import (
 )
 from delphi.index.deepseek import LABELER_ERRORS, MODEL, ask, canned_replies, validate_labeler
 
-KEPT = ("added", "stance", "type")  # a link's fields set by a person, kept when the link is read again
+KEPT = ("added", "stance", "type", "duration", "views", "likes", "series")  # a link's fields set by a person or metadata enrichment, kept when the link is read again
 DESCRIBED = ("title", "author", "date", "type", "site")  # a web link's description; discuss --title/--author/--date/--type give or correct it
 DISCUSSED = "entry ? 'discussion' AND jsonb_typeof(entry->'discussion') = 'array' AND jsonb_array_length(entry->'discussion') > 0"
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")  # a GitHub login

@@ -12,7 +12,7 @@ import type { PublicName } from '#lib/accounts/people.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { NewInThread, NewMark } from '#lib/feed-view.ts';
 import type { Post } from '#lib/posts/comments.ts';
-import { inferResponseType, responseTypeInfo, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from '#lib/records/responses.ts';
+import { formatCompactCount, inferResponseType, responseTypeInfo, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from '#lib/records/responses.ts';
 import { date, excerpt, recordPath, STANCES, tex } from '#lib/view.ts';
 
 export type DiscussionLink = {
@@ -27,6 +27,10 @@ export type DiscussionLink = {
 	date?: string;
 	record?: string;
 	stance?: string;
+	duration?: number;
+	views?: number;
+	likes?: number;
+	series?: string;
 };
 
 const DISPUTES = new Set(['refutes', 'questions']);
@@ -98,9 +102,11 @@ export function RecordResponses({ links }: { links: DiscussionLink[] }) {
 							const start = youtubeStartSeconds(l.url);
 							const watchUrl = youtubeWatchUrl(vid, start);
 							const title = l.title || watchUrl;
+							const viewsLabel = formatCompactCount(l.views);
+							const likesLabel = formatCompactCount(l.likes);
 							return (
 								<li key={l.url} id={anchor.get(l)} className="youtube-card">
-									<YouTubeEmbed videoId={vid} title={title} start={start} />
+									<YouTubeEmbed videoId={vid} title={title} start={start} duration={l.duration} />
 									<div className="youtube-meta">
 										<a className="work-title" href={watchUrl} rel="external">{tex(title)}</a>
 										<p className="meta">
@@ -108,6 +114,8 @@ export function RecordResponses({ links }: { links: DiscussionLink[] }) {
 											{l.author ? <span>{l.author}</span> : null}
 											{l.site && l.site !== 'YouTube' ? <span>{l.site}</span> : null}
 											{l.date ? <time dateTime={l.date}>{date(l.date)}</time> : null}
+											{viewsLabel ? <span>{viewsLabel} views</span> : null}
+											{likesLabel ? <span>{likesLabel} likes</span> : null}
 										</p>
 										{l.text ? <p className="excerpt">{tex(excerpt(l.text))}</p> : null}
 									</div>

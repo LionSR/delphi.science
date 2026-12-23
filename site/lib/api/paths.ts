@@ -17,11 +17,12 @@ import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
 import { getWithCitations, NAMED, type RecordWithCitations } from '#lib/records/query.ts';
 import { MISSION_KINDS, type MissionKind } from '#lib/records/missions.ts';
 import { resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#lib/records/responses.ts';
+import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
 export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'source'; source: string }
 	| { kind: 'missions'; view?: 'discrepancies' | 'reproductions' | 'formal' | 'experimental'; missionKind?: MissionKind }
-	| { kind: 'responses'; responseType?: ResponseType }
+	| { kind: 'responses'; responseType?: ResponseType; collections?: boolean; collection?: string }
 	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
 	| { kind: 'spaces' } | { kind: 'space'; space: string } | { kind: 'members'; space: string } | { kind: 'member'; space: string; login: string };
@@ -71,9 +72,15 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 	}
 	if (parts[0] === 'responses') {
 		if (parts.length === 1) return { kind: 'responses' };
+		if (parts.length === 2 && parts[1] === 'collections') return { kind: 'responses', collections: true };
+		if (parts.length === 3 && (parts[1] === 'collection' || parts[1] === 'collections')) {
+			const col = responseCollectionBySlug(parts[2]);
+			if (col) return { kind: 'responses', collection: col.slug };
+			throw new NotFoundError(`no ${path}`, `Available response collections: ${RESPONSE_COLLECTIONS.map((c) => c.slug).join(', ')}.`);
+		}
 		const respType = parts.length === 2 ? resolveResponseTypeQuery(parts[1]) : null;
 		if (respType) return { kind: 'responses', responseType: respType };
-		throw new NotFoundError(`no ${path}`, `Use responses, responses/talks, responses/workshops, responses/blogs, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
+		throw new NotFoundError(`no ${path}`, `Use responses, responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
 	}
 	if (parts[0] === 'forum') {
 		if (parts.length === 2 && isSection(parts[1])) return { kind: 'forum', section: parts[1] };

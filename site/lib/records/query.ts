@@ -10,6 +10,7 @@ import { idPath, truncate } from '#lib/view.ts';
 import { CARD_AUTHOR_LIMIT } from './authors.ts';
 import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, declaresAi, isAiWorkSql, recordCitationFields } from './citations.ts';
 import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
+import { AI_USE_IDS, resolveAiUseQuery } from './ai-uses.ts';
 import { FILTER_COUNTS, groupedCount } from './filter-counts.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
@@ -115,6 +116,7 @@ export const QUERY_FIELDS: Record<string, string> = {
 	cat: 'subject/division (cat:math)',
 	'source category origin family collection id': 'exact fields (source:arxiv, collection:kourovka)',
 	model: 'AI lab/version (model:openai, model:gpt-6)',
+	use: 'reported AI use (use:reasoning, use:code, use:writing, use:formalization, use:literature)',
 	'cites cited_by': 'citations by id, source, or ai',
 	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
 	published: 'published:[2026-10-01 TO *]',
@@ -123,7 +125,7 @@ export const OPERATORS = 'AND, OR, ANDNOT, NOT, (), "phrases", word*; adjacent t
 const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(' ');
 const HELP_IS = Object.keys(IS).filter((k) => k !== 'ai-acknowledged').join(', ');
 /** One paragraph, under the 700 characters tool importers allow a parameter. */
-export const QUERY_HELP = `arXiv-style query. ti: au: abs: all: text; cat: subject (cat:math); source: category: origin: family: collection: id: exact; model: AI lab/version; cites: cited_by: citations; is: ${HELP_IS}; published: [2026-10-01 TO *]. ${OPERATORS}. Empty lists all.`;
+export const QUERY_HELP = `arXiv-style query. ti: au: abs: all: text; cat: subject; source: category: origin: family: collection: id: exact; model: AI lab/version; use: ${AI_USE_IDS.join(', ')}; cites: cited_by: citations; is: ${HELP_IS}; published: [2026-10-01 TO *]. ${OPERATORS}. Empty lists all.`;
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
 export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most distinct commenters naming the record ID, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance).';
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
@@ -261,7 +263,7 @@ function date(s: string, end: boolean): string | null {
 
 
 // The fields suggested when a query uses an unknown one.
-export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'collection', 'is', 'published', 'cites', 'cited_by', 'model', 'ai'].sort();
+export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'collection', 'is', 'published', 'cites', 'cited_by', 'model', 'ai', 'use'].sort();
 
 /** Compiles a parsed query to SQL over the records table, aliased r. A subclass adds fields of its own by
  * overriding leaf (lib/posts/log.ts does, for the log's events). */
@@ -373,6 +375,11 @@ export class Compiler {
 				WHERE EXISTS (SELECT 1 FROM unnest(u.ai_model_ids) mid WHERE mid LIKE ${like})
 				   OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(u.raw_models) m WHERE lower(m) LIKE ${like})
 			))`;
+		}
+		if (f === 'use') {
+			const useId = resolveAiUseQuery(v);
+			if (!useId) throw new QueryError(`unknown AI use use:${v}`, `Use ${AI_USE_IDS.map((u) => 'use:' + u).join(', ')}.`);
+			return `r.id = ANY(ARRAY(SELECT u.id FROM open_index.record_ai_usage u WHERE u.ai_uses @> ARRAY[${this.p(useId)}]::text[]))`;
 		}
 		if (f === 'is') {
 			const low = v.toLowerCase();

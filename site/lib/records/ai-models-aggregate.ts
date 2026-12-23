@@ -6,10 +6,12 @@ import {
 	sortProviders,
 	type AiAcknowledgement,
 } from './ai-models-catalog.ts';
+import { AI_USES, type AiUseId } from './ai-uses.ts';
 import { versionUsage, type VersionUsage } from './model-usage.ts';
 import { modelImpact, type Credit, type ModelImpact } from './model-impact.ts';
 
 export type ProviderCount = { provider: string; n: number; months: Record<string, number> };
+export type AiUseCount = { use: AiUseId; n: number };
 
 export type TopModelCount = {
 	id: string;
@@ -77,6 +79,28 @@ export type ModelAnalytics = {
 		count: number;
 		months: Record<string, number>;
 	}[];
+	usePeriods: {
+		h1Label: string;
+		q4Label: string;
+		h1Total: number;
+		q4Total: number;
+		withQuote: number;
+	};
+	uses: {
+		id: AiUseId;
+		label: string;
+		shortLabel: string;
+		description: string;
+		total: number;
+		h1: number;
+		q4: number;
+		byProvider: Record<string, number>;
+	}[];
+	useMonthly: {
+		ym: string;
+		total: number;
+		byUse: Record<string, number>;
+	}[];
 	availableSources: { source: string; n: number }[];
 	availableDivisions: { division: string; n: number }[];
 	disclosure: {
@@ -132,6 +156,7 @@ export type AnalyticsBaseRow = {
 	unversioned: string[];
 	tools: string[];
 	texra: boolean;
+	ai_uses?: string[];
 };
 
 export type AvailableSourceRow = { source: string; n: number };
@@ -185,6 +210,9 @@ export function emptyModelAnalytics(): ModelAnalytics {
 		registries: [],
 		topModels: [],
 		topHarnesses: [],
+		usePeriods: { h1Label: 'Jan–Jun 2026', q4Label: 'Oct 2026 onward', h1Total: 0, q4Total: 0, withQuote: 0 },
+		uses: [],
+		useMonthly: [],
 		availableSources: [],
 		availableDivisions: [],
 		disclosure: { checked: 0, declared: 0, explicitNone: 0, noneFound: 0, recentExplicitNone: [] },
@@ -308,6 +336,8 @@ export function aggregateBaseRows(
 	let arxivPapers = 0;
 	let multiLabPapers = 0;
 	let withQuote = 0;
+	let h1Total = 0;
+	let q4Total = 0;
 
 	const provStats = new Map<string, ModelAnalytics['providers'][number]>();
 	const monthlyMap = new Map<string, ProviderBucket>();
@@ -318,6 +348,10 @@ export function aggregateBaseRows(
 	const versionMonths: ModelAnalytics['versionMonths'] = {};
 	const credits: Credit[] = [];
 	const toolCounts = new Map<string, ModelAnalytics['topHarnesses'][number]>();
+	const useMap = new Map<AiUseId, { total: number; h1: number; q4: number; byProvider: Record<string, number> }>(
+		AI_USES.map((u) => [u.id, { total: 0, h1: 0, q4: 0, byProvider: {} }]),
+	);
+	const useMonthMap = new Map<string, { total: number; byUse: Record<string, number> }>();
 
 	for (const r of baseRows) {
 		const providers = sortProviders(r.ai_providers ?? []);
@@ -355,7 +389,31 @@ export function aggregateBaseRows(
 		const isMulti = providers.length >= 2;
 		if (r.source === 'arxiv') arxivPapers++;
 		if (isMulti) multiLabPapers++;
-		if (r.has_quote) withQuote++;
+		if (r.has_quote) {
+			withQuote++;
+			const isH1 = month >= '2026-01' && month <= '2026-06';
+			const isQ4 = month >= '2026-10';
+			if (isH1) h1Total++;
+			if (isQ4) q4Total++;
+			let mBucket: { total: number; byUse: Record<string, number> } | undefined;
+			if (month) {
+				mBucket = useMonthMap.get(month);
+				if (!mBucket) {
+					mBucket = { total: 0, byUse: {} };
+					useMonthMap.set(month, mBucket);
+				}
+				mBucket.total++;
+			}
+			for (const rawUse of r.ai_uses ?? []) {
+				const bucket = useMap.get(rawUse as AiUseId);
+				if (!bucket) continue;
+				bucket.total++;
+				if (isH1) bucket.h1++;
+				if (isQ4) bucket.q4++;
+				if (mBucket) mBucket.byUse[rawUse] = (mBucket.byUse[rawUse] ?? 0) + 1;
+				for (const p of providers) bucket.byProvider[p] = (bucket.byProvider[p] ?? 0) + 1;
+			}
+		}
 
 		recordProviderStats(provStats, r, providers, isMulti);
 		addProviderCounts(registryMap, r.source, providers);
@@ -395,6 +453,29 @@ export function aggregateBaseRows(
 			.sort((a, b) => b.total - a.total || a.source.localeCompare(b.source)),
 		topModels,
 		topHarnesses,
+		usePeriods: {
+			h1Label: 'Jan–Jun 2026',
+			q4Label: 'Oct 2026 onward',
+			h1Total,
+			q4Total,
+			withQuote,
+		},
+		uses: AI_USES.map((meta) => {
+			const bucket = useMap.get(meta.id)!;
+			return {
+				id: meta.id,
+				label: meta.label,
+				shortLabel: meta.shortLabel,
+				description: meta.description,
+				total: bucket.total,
+				h1: bucket.h1,
+				q4: bucket.q4,
+				byProvider: bucket.byProvider,
+			};
+		}).filter((u) => u.total > 0),
+		useMonthly: [...useMonthMap.entries()]
+			.map(([ym, v]) => ({ ym, ...v }))
+			.sort((a, b) => a.ym.localeCompare(b.ym)),
 	};
 }
 

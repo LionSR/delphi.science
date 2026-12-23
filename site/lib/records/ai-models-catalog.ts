@@ -1,6 +1,7 @@
 // Pure, client-safe AI provider & llm-zoo model version catalog, alias resolution, and record normalization.
 // Safe to import in 'use client' components: zero database or server-only dependencies.
 import taxonomy from './ai-models.json' with { type: 'json' };
+import type { AiUseId } from './ai-uses.ts';
 
 export type AiProviderInfo = {
 	readonly id: string;
@@ -41,6 +42,8 @@ export type AiAcknowledgement = {
 	source: string;
 	url?: string;
 	extracted_at?: string;
+	uses?: AiUseId[];
+	uses_by?: string;
 };
 
 const AI_PROVIDERS: readonly AiProviderInfo[] = taxonomy.providers;

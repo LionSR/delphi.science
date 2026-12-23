@@ -10,6 +10,7 @@ import { DIVISIONS } from '#lib/records/taxonomy.ts';
 import { NAME, source } from '#lib/view.ts';
 import { n as fmt } from '../activity/format.ts';
 import { AcknowledgementFeed } from './ack-feed.tsx';
+import { AiUsesSection } from './ai-uses-section.tsx';
 import { DisclosureSummary } from './disclosure-summary.tsx';
 import { Harnesses } from './harnesses.tsx';
 import { ImpactTable } from './impact.tsx';
@@ -55,6 +56,9 @@ export async function ModelsView({ searchParams, basePath = '/models' }: { searc
 		registries,
 		topModels,
 		topHarnesses,
+		usePeriods,
+		uses,
+		useMonthly,
 		availableSources,
 		availableDivisions,
 		recentAcknowledgements,
@@ -76,6 +80,7 @@ export async function ModelsView({ searchParams, basePath = '/models' }: { searc
 
 	const onPage = totals.papers > 0
 		? [
+			...(uses.length > 0 ? [{ href: '#uses', label: 'How AI is used' }] : []),
 			{ href: '#versions', label: 'Model versions' },
 			{ href: '#h-index', label: 'AI h-index' },
 			...(topHarnesses.length > 0 ? [{ href: '#tools', label: 'Harnesses' }] : []),
@@ -152,6 +157,8 @@ export async function ModelsView({ searchParams, basePath = '/models' }: { searc
 
 				{totals.papers > 0 && (
 					<>
+						<AiUsesSection uses={uses} usePeriods={usePeriods} useMonthly={useMonthly} labs={stackedLabs} searchHref={searchHref} />
+
 						<section className="record-section" id="versions" aria-labelledby="specific-models-heading">
 							<h2 id="specific-models-heading">Model versions <Define term="share" /></h2>
 							{totals.versionedRecords !== 1 && (

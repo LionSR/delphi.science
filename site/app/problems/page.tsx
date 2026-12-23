@@ -69,17 +69,14 @@ export default async function ProblemsPage() {
 				<SideList title="Status" links={statusLinks} />
 				<SideList title="Properties" links={propertyLinks} />
 				<SubjectTree
-					title="Subjects (arXiv)"
+					title="Subjects"
 					subjects={subjects}
 					hrefFor={(key) => `/?q=${encodeURIComponent(`is:problem cat:${key}`)}`}
-					defaultOpenTop
-					showCodes
 				/>
 				<SubjectTree
 					title="Formal statements (Lean)"
 					subjects={formalizedSubjects}
 					hrefFor={(key) => `/?q=${encodeURIComponent(`is:problem is:formalized cat:${key}`)}`}
-					showCodes
 				/>
 				{collections.length > 0 && (
 					<section className="sidebar-section" aria-label="Collections">

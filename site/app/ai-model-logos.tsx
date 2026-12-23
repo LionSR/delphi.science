@@ -7,6 +7,7 @@ import {
 	type AiAcknowledgement,
 	type AiModelInfo,
 } from '#lib/records/ai-models-catalog.ts';
+import { aiUseInfo } from '#lib/records/ai-uses.ts';
 import { tex } from '#lib/view.ts';
 import { NoAiMark, ProviderLogo } from './provider-logos.tsx';
 
@@ -276,6 +277,22 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 							<span>{h.label}</span>
 						</a>
 					))}
+				</div>
+			)}
+
+			{(ack?.uses?.length ?? 0) > 0 && (
+				<div className="ai-ack-harnesses">
+					<a className="ai-ack-group-label" href="/models#uses">
+						Reported uses
+					</a>
+					{ack!.uses!.map((u) => {
+						const info = aiUseInfo(u);
+						return (
+							<a key={u} href={`/?q=${encodeURIComponent(`use:${u}`)}&sort=newest`} className="pill muted ai-harness-pill" title={info?.description}>
+								<span>{info?.shortLabel ?? u}</span>
+							</a>
+						);
+					})}
 				</div>
 			)}
 

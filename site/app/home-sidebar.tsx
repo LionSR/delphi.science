@@ -10,8 +10,9 @@ import { Icon, isIcon } from './glyph.tsx';
 import { SubjectTree } from './subject-tree.tsx';
 import { yearEnding } from './activity/months.ts';
 import { MonthBars } from './activity/month-bars.tsx';
-import type { ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
+import type { AiUseCount, ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
 import { providerInfo, resolveModelQuery } from '#lib/records/ai-models-catalog.ts';
+import { aiUseInfo, resolveAiUseQuery } from '#lib/records/ai-uses.ts';
 import { ProviderLogo } from './provider-logos.tsx';
 
 const PRIMARY_SOURCES = new Set([
@@ -54,6 +55,11 @@ export function activeFilterLabel(q: string, subjects: SubjectNode[]): string {
 		const raw = mod[1] ?? mod[2];
 		const resolved = resolveModelQuery(raw);
 		return `Names ${resolved.kind === 'substring' ? raw : resolved.label}`;
+	}
+	const useMatch = low.match(/^use:([a-z0-9_-]+)$/);
+	if (useMatch) {
+		const id = resolveAiUseQuery(useMatch[1]);
+		if (id) return `AI used for ${aiUseInfo(id)!.label.toLowerCase()}`;
 	}
 	const filter = filterOf(low);
 	if (filter) return filter.label;
@@ -110,6 +116,7 @@ export function HomeSidebarContent({
 	until,
 	providers = [],
 	topModels = [],
+	aiUses = [],
 	signedIn,
 	savedQueryLines,
 }: {
@@ -120,6 +127,7 @@ export function HomeSidebarContent({
 	until: string;
 	providers?: ProviderCount[];
 	topModels?: TopModelCount[];
+	aiUses?: AiUseCount[];
 	signedIn: boolean;
 	savedQueryLines: string[];
 }) {
@@ -140,6 +148,8 @@ export function HomeSidebarContent({
 	const activeProvider = activeModelResolved?.kind === 'provider' ? activeModelResolved.id : null;
 	const activeModelId = activeModelResolved?.kind === 'model' ? activeModelResolved.id : null;
 	const versionActive = Boolean(activeModelId && shownVersions.some((v) => v.id === activeModelId));
+	const activeUseMatch = active.match(/^use:([a-z0-9_-]+)$/);
+	const activeUseId = activeUseMatch ? resolveAiUseQuery(activeUseMatch[1]) : null;
 
 	return (
 		<div className="sidebar-sections">
@@ -147,7 +157,6 @@ export function HomeSidebarContent({
 				subjects={subjects}
 				activeCode={activeCode}
 				hrefFor={(key) => `/?q=${encodeURIComponent(scope ? `${scope} cat:${key}` : `cat:${key}`)}`}
-				showCodes={Boolean(scope)}
 				leading={
 					<li>
 						<a href="/" aria-current={!active ? 'page' : undefined}>
@@ -170,6 +179,28 @@ export function HomeSidebarContent({
 							</li>
 						))}
 					</ul>
+					{group.title === 'AI use' && aiUses.length > 0 && (
+						<details className="sidebar-more" open={Boolean(activeUseId)}>
+							<summary>By reported task ({aiUses.length})</summary>
+							<ul className="sidebar-list">
+								{aiUses.map((u) => {
+									const info = aiUseInfo(u.use);
+									return (
+										<li key={u.use}>
+											<a
+												href={`/?q=${encodeURIComponent(`use:${u.use}`)}&sort=newest`}
+												aria-current={activeUseId === u.use ? 'page' : undefined}
+												title={info?.description}
+											>
+												<span>{info?.shortLabel ?? u.use}</span>
+												<span className="n">{fmt(u.n)}</span>
+											</a>
+										</li>
+									);
+								})}
+							</ul>
+						</details>
+					)}
 				</section>
 			))}
 

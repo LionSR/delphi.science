@@ -37,12 +37,12 @@ PASSTHROUGH = (
     "source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref", "published_at",
     "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
     "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
-    "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories",
+    "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "languages", "code_tools", "languages_by", "repositories",
     "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json",
 )
 PREFIXES: dict[str, str] = json.loads(site_file("lib/records/prefixes.json").read_text())["prefixes"]
 # An X post's text is shown by X's own embed, so it is never served.
-X_FIELDS = ("kind", "url", "author", "handle", "date", "added", "stance")
+X_FIELDS = ("kind", "type", "url", "author", "handle", "date", "added", "stance")
 
 
 def load_entries() -> list[dict[str, Any]]:
@@ -90,20 +90,38 @@ def to_item(e: dict[str, Any]) -> dict[str, Any] | None:
         # Existing catalogue rows are not reinserted by harvest. Backfill on ordinary builds.
         e = S.IqoqiOqp.with_synopsis(e)
     subject = TX.subject_of(e.get("domain"), r.get("subject"))
+    if not subject and e.get("problem"):
+        from delphi.hygiene.records import _resolve_problem_subject
+
+        subject = _resolve_problem_subject(
+            str(e.get("source") or ""),
+            str(e.get("domain") or ""),
+            title=str(e.get("title") or ""),
+            tags=[str(t) for t in (e.get("tags") or [])],
+        )
     links = e.get("discussion") or []
     problem = e.get("problem")
-    if problem and any(d.get("stance") == "solves" for d in links):
-        problem = {**problem, "status": "solved"}
+    if problem:
+        problem = dict(problem)
+        if any(d.get("stance") == "solves" for d in links):
+            problem["status"] = "solved"
+        if isinstance(problem.get("statement"), str) and problem["statement"]:
+            problem["statement"] = S.normalize_paragraphs(problem["statement"])
     is_repo = e.get("source") in ("github", "lean") or (e.get("source") == "zenodo" and e.get("domain") == "software")
     is_dataset = e.get("source") == "zenodo" and e.get("domain") == "dataset"
     cat = r.get("category")
     if cat is None or (cat in ("research", "dataset") and is_repo) or (cat in ("research", "library") and is_dataset):
         cat = "library" if is_repo else "dataset" if is_dataset else "research"
+    passthrough = {k: e.get(k) for k in PASSTHROUGH}
+    if isinstance(passthrough.get("title"), str):
+        passthrough["title"] = S.normalize_title(passthrough["title"])
+    if isinstance(passthrough.get("summary"), str) and passthrough["summary"]:
+        passthrough["summary"] = S.normalize_summary(passthrough["summary"])
     return _drop_empty(
         {
             # Backfills can arrive years after publication. Leave missing publication dates unknown.
             "id": rid(e),
-            **{k: e.get(k) for k in PASSTHROUGH},
+            **passthrough,
             "problem": problem,
             "discussion": [served_link(d) for d in links],
             "disputed": disputed(links) or (problem or {}).get("disputed") or None,

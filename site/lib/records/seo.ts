@@ -3,19 +3,24 @@
 import type { Metadata } from 'next';
 import { DESCRIPTION, SITE_TITLE } from '#lib/agent-discovery.ts';
 import type { Item } from '#lib/api/schema.ts';
+import { pageImage } from '#lib/og-cards.ts';
 import { SECTIONS } from '#lib/posts/sections.ts';
-import { idPath, NAME, recordPath, SITE, source } from '#lib/view.ts';
+import { idPath, NAME, plainText, readableText, recordPath, SITE, source } from '#lib/view.ts';
+import { aiUseInfo, resolveAiUseQuery } from './ai-uses.ts';
+import { resolveCodeLanguageQuery, resolveCodeToolQuery } from './code-languages.ts';
 import {
-	cleanSnippet, extractArxivId, isScholarlyRecord, recordDescription, type ForumTopicDetail,
+	extractArxivId, isScholarlyRecord, readableSnippet, recordDescription, type ForumTopicDetail,
 } from './json-ld.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
+import { COLLECTION_NAMES, collectionName } from './problem-collections.ts';
 import { parseTimeSpan } from './query.ts';
+import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN } from './home-sort.ts';
 import taxonomy from './taxonomy.json' with { type: 'json' };
 
 export {
 	authorDirectoryJsonLd, authorProfileJsonLd, breadcrumbJsonLd, cleanSnippet, connectJsonLd,
-	forumIndexJsonLd, forumTopicJsonLd, missionsJsonLd, organizationProfileJsonLd,
-	recordBreadcrumbsJsonLd, recordJsonLd, userProfileJsonLd,
+	forumIndexJsonLd, forumTopicJsonLd, missionsJsonLd, organizationProfileJsonLd, reproductionsJsonLd,
+	readableSnippet, recordBreadcrumbsJsonLd, recordJsonLd, userProfileJsonLd,
 	type ForumTopicDetail,
 } from './json-ld.ts';
 
@@ -25,7 +30,7 @@ const DIVISIONS = new Map((taxonomy.divisions as { key: string; name: string }[]
 const SUBJECT_NAMES = taxonomy.names as Record<string, string>;
 
 const SCHOLARLY_INSTITUTION_SOURCES = new Set([
-	'arxiv', 'openai-math', 'anthropic-science', 'cogentic', 'yang-mills-group', 'app', 'hexagon', 'aixiv-online', 'palomar', 'zenodo',
+	'arxiv', 'iacr', 'openai-math', 'anthropic-science', 'anthropic-crypto-notes', 'cogentic', 'yang-mills-group', 'app', 'hexagon', 'aixiv-online', 'palomar', 'zenodo',
 ]);
 
 /** Shared Metadata builder for standard public pages (consistent canonicals, OpenGraph, Twitter cards, robots). */
@@ -39,10 +44,16 @@ export function pageMetadata(opts: {
 	noIndex?: boolean;
 	noFollow?: boolean;
 	keywords?: string[];
+	/** The page has an opengraph-image.tsx beside it, which Next.js adds. */
+	ownImage?: boolean;
+	/** The picture of a page whose address alone does not say which it is. */
+	image?: ReturnType<typeof pageImage>;
 }): Metadata {
 	const fullTitle = opts.absoluteTitle ? opts.title : `${opts.title} · ${NAME}`;
+	// Next.js title.template uses String.replace('%s', title), which interprets $` / $& / $' / $$ as special patterns.
+	const title = opts.absoluteTitle || opts.title.includes('$') ? { absolute: fullTitle } : opts.title;
 	return {
-		title: opts.absoluteTitle ? { absolute: opts.title } : opts.title,
+		title,
 		description: opts.description,
 		...(opts.keywords?.length ? { keywords: opts.keywords } : {}),
 		alternates: {
@@ -55,6 +66,8 @@ export function pageMetadata(opts: {
 			title: fullTitle,
 			description: opts.description,
 			url: opts.path,
+			// Without a picture here the page has none: its openGraph replaces the layout's, picture included. X's card copies it.
+			...(opts.ownImage ? {} : { images: [opts.image ?? pageImage(opts.path)] }),
 		},
 		twitter: {
 			card: 'summary_large_image',
@@ -69,6 +82,10 @@ export function pageMetadata(opts: {
 }
 
 const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string }> = {
+	paper: {
+		title: 'Research papers',
+		description: `Human, AI-assisted and AI-generated papers, with the citations, checks and technical responses that followed them, on ${NAME}.`,
+	},
 	'ai-generated': {
 		title: 'AI-generated research papers',
 		description: `Papers and preprints whose source lists AI authorship, with linked technical responses on ${NAME}.`,
@@ -133,6 +150,22 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		title: 'Open and solved research problems',
 		description: `Open and solved mathematics, quantum physics, and theoretical physics problems across problem catalogs on ${NAME}.`,
 	},
+	partial: {
+		title: 'Partially solved research problems',
+		description: `Open research problems with partial progress or special cases settled across indexed catalogs on ${NAME}.`,
+	},
+	'claimed-solved': {
+		title: 'Problems with claimed solutions pending review',
+		description: `Research problems with announced or claimed resolutions pending independent verification on ${NAME}.`,
+	},
+	checker: {
+		title: 'Research problems with automated checkers',
+		description: `Open research problems paired with computable checkers or verification scripts on ${NAME}.`,
+	},
+	prize: {
+		title: 'Prize research problems',
+		description: `Open research problems with listed prizes or bounties across indexed catalogs on ${NAME}.`,
+	},
 	mission: {
 		title: 'Research missions',
 		description: `Repositories and papers with open reproduction, certification, or formalization tasks on ${NAME}.`,
@@ -190,7 +223,60 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 		const info = INDEXABLE_IS_FILTERS[key];
 		if (info) return { ...info, canonicalQ: `is:${key}` };
 	}
+	const useMatch = q.match(/^use:([a-z0-9_-]+)$/i);
+	if (useMatch) {
+		const id = resolveAiUseQuery(useMatch[1]);
+		if (id) {
+			const info = aiUseInfo(id)!;
+			return {
+				title: `Works using AI for ${info.label.toLowerCase()}`,
+				description: `Research papers, formal proofs, and code whose AI declarations report ${info.label.toLowerCase()} on ${NAME}.`,
+				canonicalQ: `use:${id}`,
+			};
+		}
+	}
+	const langMatch = q.match(/^(?:lang|language):([a-z0-9_+#.-]+)$/i);
+	if (langMatch) {
+		const resolved = resolveCodeLanguageQuery(langMatch[1]);
+		if (resolved) {
+			const label = resolved.meta.label;
+			return {
+				title: `${label} research works and code`,
+				description: `Research papers, libraries, and formal proofs using ${label} on ${NAME}.`,
+				canonicalQ: resolved.kind === 'language' ? `lang:${resolved.meta.id}` : `tool:${resolved.meta.id}`,
+			};
+		}
+	}
+	const toolMatch = q.match(/^(?:tool|framework):([a-z0-9_+#.-]+)$/i);
+	if (toolMatch) {
+		const tool = resolveCodeToolQuery(toolMatch[1]);
+		if (tool) {
+			return {
+				title: `${tool.label} research works and code`,
+				description: `Research papers, libraries, and experiments using ${tool.label} on ${NAME}.`,
+				canonicalQ: `tool:${tool.id}`,
+			};
+		}
+	}
+	const colMatch = q.match(/^(?:is:problem\s+)?collection:([a-z0-9_-]+)$/i);
+	if (colMatch) {
+		const slug = colMatch[1].toLowerCase();
+		if (slug in COLLECTION_NAMES) {
+			const label = collectionName(slug);
+			return {
+				title: `${label} · Research problems`,
+				description: `Open, partially solved, and solved problems from ${label} indexed on ${NAME}.`,
+				canonicalQ: `collection:${slug}`,
+			};
+		}
+	}
 	return null;
+}
+
+/** The words on the link preview of the list that one known filter makes (app/og/list). */
+export function filterCard(q: string): { q: string; title: string; line: string } | null {
+	const filter = describeCleanFilter(q);
+	return filter && { q: filter.canonicalQ, title: filter.title.replace(/ · (?:Works|Research problems)$/, ''), line: filter.description.replace(`, on ${NAME}`, '').replace(` indexed on ${NAME}`, '').replace(` on ${NAME}`, '') };
 }
 
 /** Metadata for / — deduplicates feed=global, default sorts, time spans, and pagination while indexing curated filters. */
@@ -206,12 +292,13 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	const pageNum = Math.max(1, Number.parseInt(params.page ?? '1', 10) || 1);
 	const atomHref = `/log.atom${q ? `?q=${encodeURIComponent(q)}` : ''}`;
 
-	if (!q) {
+	if (!q || (q.toLowerCase() === DEFAULT_HOME_QUERY && (!params.sort || params.sort === DEFAULT_HOME_SORT) && span === DEFAULT_HOME_SPAN)) {
+		const isExplicitDefault = Boolean(q);
 		return {
 			alternates: { canonical: '/', types: { 'application/atom+xml': atomHref } },
 			openGraph: { type: 'website', siteName: NAME, title: SITE_TITLE, description: DESCRIPTION, url: '/' },
 			twitter: { card: 'summary_large_image', title: SITE_TITLE, description: DESCRIPTION },
-			robots: { index: !sort && !span && pageNum === 1, follow: true },
+			robots: { index: !isExplicitDefault && !sort && !span && pageNum === 1, follow: true },
 		};
 	}
 
@@ -221,6 +308,7 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 		title: curated ? curated.title : `${q.slice(0, 100)} · Search`,
 		description: curated ? curated.description : `AI, human–AI, and research papers matching ${q.slice(0, 180)}.`,
 		path: canonicalPath,
+		...(curated && curated.canonicalQ !== 'is:paper' ? { image: { ...pageImage('/'), url: `/og/list/${encodeURIComponent(curated.canonicalQ)}`, alt: curated.description } } : {}),
 		alternates: { 'application/atom+xml': atomHref },
 		noIndex: !(curated && !sort && !span && pageNum === 1),
 	});
@@ -228,7 +316,10 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 
 export function recordMetadata(record: Item, id: string): Metadata {
 	const path = recordPath(id);
+	const title = plainText(record.title) || String(record.title);
 	const authors = Array.isArray(record.authors) ? record.authors.map(String).filter(Boolean) : [];
+	// Citation managers read the title as published; a browser tab, a search result and a link preview cannot typeset TeX.
+	const heading = readableText(record.title) || title;
 	const summary = recordDescription(record);
 	const scholarly = isScholarlyRecord(record);
 	const srcName = source(record.source).name;
@@ -241,7 +332,7 @@ export function recordMetadata(record: Item, id: string): Metadata {
 
 	const other: Record<string, string | string[]> = {};
 	if (scholarly) {
-		other.citation_title = String(record.title);
+		other.citation_title = title;
 		other.citation_author = authors;
 		other.citation_abstract_html_url = `${SITE}${path}`;
 		other.citation_public_url = `${SITE}${path}`;
@@ -258,7 +349,7 @@ export function recordMetadata(record: Item, id: string): Metadata {
 		if (keywords.length) other.citation_keywords = keywords.join('; ');
 	}
 	// Dublin Core metadata for scholarly harvesters (Zotero, BASE, CORE, OpenAIRE).
-	other['DC.title'] = String(record.title);
+	other['DC.title'] = title;
 	if (authors.length) other['DC.creator'] = authors;
 	if (record.published) other['DC.date'] = String(record.published);
 	other['DC.identifier'] = [
@@ -273,10 +364,11 @@ export function recordMetadata(record: Item, id: string): Metadata {
 
 	return {
 		...pageMetadata({
-			title: String(record.title),
+			title: heading,
 			description: summary,
 			path,
 			type: scholarly ? 'article' : 'website',
+			ownImage: true,
 			keywords,
 			alternates: {
 				'application/json': `/api/v1/records/${idPath(id)}`,
@@ -287,7 +379,7 @@ export function recordMetadata(record: Item, id: string): Metadata {
 		openGraph: {
 			type: scholarly ? 'article' : 'website',
 			siteName: NAME,
-			title: `${String(record.title)} · ${NAME}`,
+			title: `${heading} · ${NAME}`,
 			description: summary,
 			url: path,
 			...(authors.length ? { authors } : {}),
@@ -299,16 +391,18 @@ export function recordMetadata(record: Item, id: string): Metadata {
 
 /** Metadata for a public forum topic (/forum/[id]). */
 export function forumTopicMetadata(t: ForumTopicDetail): Metadata {
-	const snippet = cleanSnippet(t.question.body, 180);
+	const title = readableText(t.title) || t.title;
+	const snippet = readableSnippet(t.question.body, 180);
 	const status = t.accepted_id ? 'Answered' : `${t.answers.length} ${t.answers.length === 1 ? 'reply' : 'replies'}`;
-	const description = snippet ? `${snippet} (${SECTIONS[t.section]} · ${status})` : `Research discussion in ${SECTIONS[t.section]} on ${NAME}: ${t.title}.`;
+	const description = snippet ? `${snippet} (${SECTIONS[t.section]} · ${status})` : `Research discussion in ${SECTIONS[t.section]} on ${NAME}: ${title}.`;
 	const path = `/forum/${t.id}`;
 	return {
 		...pageMetadata({
-			title: t.title,
+			title,
 			description,
 			path,
 			type: 'article',
+			ownImage: true,
 			alternates: {
 				'application/json': `/api/v1/forum/${t.id}`,
 				'text/plain': `${path}.txt`,
@@ -318,7 +412,7 @@ export function forumTopicMetadata(t: ForumTopicDetail): Metadata {
 		openGraph: {
 			type: 'article',
 			siteName: NAME,
-			title: `${t.title} · ${NAME}`,
+			title: `${title} · ${NAME}`,
 			description,
 			url: path,
 			publishedTime: t.at,

@@ -32,12 +32,12 @@
 .evidence a[data-next] { border-color: var(--rule); }
 .evidence a span { color: var(--muted); font-size: var(--tiny); }
 .evidence a:hover { background: var(--surface-hover); }
-@media (max-width: 45rem) {
+@media (width < 40rem) {
 	.board .extra { display: none; }
 	.board tbody th { width: 34%; }
 	.board :is(th, td) { padding: 0.25rem; }
 }
-@media (max-width: 31rem) {
+@media (width < 30rem) {
 	.board { font-size: var(--tiny); }
 	.board .plot { display: none; }
 	.board tbody th { width: auto; }

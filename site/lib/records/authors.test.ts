@@ -9,7 +9,7 @@ import { authorWorkScopeLinks } from './author-pages.ts';
 import { referencePage } from './references.ts';
 import { sitemapAuthors } from './sitemap.ts';
 import { load, type Item } from './load.ts';
-import { allowRouteImports, emptyDb, migratedDb, migrations, useDb } from '#lib/testing.ts';
+import { allowRouteImports, migratedDb, useDb } from '#lib/testing.ts';
 import { resolvePublicRoute } from '#lib/content-negotiation.ts';
 
 const FIXTURE: Item[] = [
@@ -37,18 +37,13 @@ const FIXTURE: Item[] = [
 	{ id: 'github/turing__lean-notes', source: 'github', title: 'Turing Lean Notes', authors: ['Alan Turing'], url: 'https://github.com/turing/lean-notes', published: '2026-12-05', category: 'research' },
 ];
 
-test('author migration backfills records that existed before the relation', async () => {
-	const db = emptyDb();
-	for (const migration of migrations()) {
-		if (migration.name === '20261220210000_authors.sql') {
-			for (const item of FIXTURE) await db.query(
-				`INSERT INTO open_index.records (id, source, url, title, authors, record, content_hash)
-				 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
-				[item.id, item.source, item.url, item.title, item.authors?.join('; ') ?? '', JSON.stringify(item), item.id],
-			);
-		}
-		await db.exec(migration.sql);
-	}
+test('inserting records fills the author relation', async () => {
+	const db = await migratedDb();
+	for (const item of FIXTURE) await db.query(
+		`INSERT INTO open_index.records (id, source, url, title, authors, record, content_hash)
+		 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
+		[item.id, item.source, item.url, item.title, item.authors?.join('; ') ?? '', JSON.stringify(item), item.id],
+	);
 	const counts = (await db.query<{ authors: number; authorships: number }>(
 		'SELECT (SELECT count(*)::int FROM open_index.authors) AS authors, (SELECT count(*)::int FROM open_index.record_authors) AS authorships',
 	)).rows[0];

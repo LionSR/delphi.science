@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import re
 import tomllib
 from typing import Any
+from urllib.parse import urljoin
 
 import delphi.core as CC
 import delphi.sources.base as SB
@@ -234,12 +236,77 @@ def parse_git_manifest_urls(
     return out
 
 
+# What only Delphi or a named registry can say about a report. A repository cannot set these for itself.
+_RESERVED_METRICS = frozenset({
+    "kind", "sync", "status", "audit", "audited", "ai", "claims", "version",
+    "mission_id", "mission_name", "mission_url", "mission_status", "goals", "goal_titles", "milestones",
+})
+
+MAX_METRICS = 8000  # characters of JSON; a larger set belongs in the repository
+
+
+def _report_ai(raw: Any) -> list[dict[str, str]] | None:
+    """The AI a report names: `[]` when it says none was used, `None` when it does not say."""
+    if isinstance(raw, str):
+        return [] if raw.strip().lower() == "none" else None
+    if not isinstance(raw, list):
+        return None
+    out = [
+        {k: CC.clean_text(a.get(k), lim) for k, lim in (("model", 80), ("agent", 80), ("did", 240)) if a.get(k)}
+        for a in raw[:8] if isinstance(a, dict) and CC.clean_text(a.get("model"))
+    ]
+    return out or None
+
+
+def _report_claims(raw: Any, manifest_url: str) -> list[dict[str, str]]:
+    """The results checked one by one, with evidence paths made into links to the repository."""
+    out: list[dict[str, str]] = []
+    for c in raw[:40] if isinstance(raw, list) else []:
+        target = CC.clean_text(c.get("target"), 160) if isinstance(c, dict) else ""
+        outcome = str(c.get("outcome") or "").strip().lower() if target else ""
+        if outcome not in CC.VALID_OUTCOMES:
+            continue
+        evidence = CC.clean_url(urljoin(manifest_url, str(c.get("evidence") or "").strip())) if c.get("evidence") else None
+        limits = CC.clean_text(c.get("limits"), 240)
+        out.append({
+            "target": target,
+            "outcome": outcome,
+            **({"evidence": evidence} if evidence else {}),
+            **({"limits": limits} if limits else {}),
+        })
+    return out
+
+
+def _report_metrics(item: dict[str, Any], manifest_url: str) -> dict[str, Any]:
+    """Metrics of a self-reported result: the author's own numbers plus kind, version, AI and claims."""
+    given = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
+    kind = str(item.get("kind") or given.get("kind") or "").strip().lower()
+    own = json.dumps({str(k): v for k, v in given.items() if k not in _RESERVED_METRICS}, default=str)
+    metrics = json.loads(own) if len(own) <= MAX_METRICS else {}
+    if kind == "formal":
+        metrics |= {"platform": "lean", "platform_label": "Lean"}
+    ai = _report_ai(item.get("ai"))
+    version = CC.clean_text(item.get("version"), 40)
+    claims = _report_claims(item.get("claims"), manifest_url)
+    return {
+        **metrics,
+        "status": "reported",
+        **({"kind": kind} if kind in ("formal", "experimental") else {}),
+        **({"version": version} if version else {}),
+        **({"ai": ai} if ai is not None else {}),
+        **({"claims": claims} if claims else {}),
+    }
+
+
 def parse_reproduction_manifest(
     text: str,
     citing_id: str,
     manifest_url: str = "",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Parses `reproduction.yaml` / `mission.yaml` into `(record_references[], structured reproduction rows[])`."""
+    """Parses `reproduction.yaml` / `mission.yaml` into `(record_references[], structured reproduction rows[])`.
+
+    Any repository can publish one, so its reports are never verified: that takes someone other than the author.
+    """
     doc = safe_yaml_dict(text)
     if not doc:
         return [], []
@@ -268,7 +335,6 @@ def parse_reproduction_manifest(
         discrepancy = SB.clean(str(item.get("discrepancy") or item.get("errata") or item.get("notes") or ""))[:500]
         compute = SB.clean(str(item.get("compute") or item.get("hardware") or ""))[:160]
         runtime = SB.clean(str(item.get("runtime") or ""))[:80]
-        metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
         refs.append({
             "citing_id": citing_id,
             "ref_index": len(refs),
@@ -297,8 +363,8 @@ def parse_reproduction_manifest(
             "discrepancy": discrepancy,
             "compute": compute,
             "runtime": runtime,
-            "metrics": metrics,
+            "metrics": _report_metrics(item, manifest_url),
             "source_kind": "manifest",
-            "verified": bool(item.get("verified", False)),
+            "verified": False,
         })
     return refs, reports

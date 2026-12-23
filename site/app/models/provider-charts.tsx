@@ -22,7 +22,7 @@ export function ProviderBars({
 				<div>
 					<h2 id="lab-adoption-heading">Works by provider</h2>
 					<p className="count">
-						Solid: works that name only this provider. Lighter: works that also name others.
+						The solid part counts works that name only this provider, and the lighter part works that also name others.
 					</p>
 				</div>
 			</div>
@@ -98,7 +98,7 @@ export function CoUsageMatrix({
 				<div>
 					<h2 id="cousage-heading">Providers named together</h2>
 					<p className="count">
-						On the diagonal, works that name only one provider.
+						Works that name both providers. The diagonal counts works that name only one.
 					</p>
 				</div>
 			</div>
@@ -166,7 +166,7 @@ export function CoUsageMatrix({
 
 				{coUsage.topCombos.length > 0 && (
 					<div className="combo-panel">
-						<h3>Exactly these providers</h3>
+						<h3>Most common combinations</h3>
 						<ol className="combo-list">
 							{coUsage.topCombos.map((combo) => (
 								<li key={combo.providers.join('+')}>

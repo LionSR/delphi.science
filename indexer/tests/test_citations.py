@@ -3,14 +3,22 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+from pathlib import Path
+import sys
 import unittest
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import citations as citations_cli
+import delphi.citations.pipeline as pipeline_mod
 import delphi.manifests as RP
 import delphi.citations.external.arxiv_promote as arxiv_promote
 import delphi.citations.external.proposals as proposals
 import delphi.citations.extractors as extractors
 import delphi.citations.resolver as resolver_mod
+import delphi.citations.software as software_mod
 import delphi.citations.storage as storage_mod
 import delphi.core as CC
 
@@ -66,12 +74,41 @@ class TestCitations(unittest.TestCase):
         \begin{thebibliography}{9}
         \bibitem{A} A. Author, \emph{Title}, \url{https://arxiv.org/abs/2501.00001}.
         \bibitem[B26]{B} B. Author, \emph{Second}, https://hexagonmath.org/abs/2612.00001v1.
+        \bibitem[C26]{C} C. Author, \emph{Third}, https://eprint.iacr.org/2026/001.
         \end{thebibliography}
         """
         items = CC.parse_tex_bibitems(tex)
-        self.assertEqual(len(items), 2)
+        self.assertEqual(len(items), 3)
         self.assertEqual(CC.canonical_target(raw_text=items[0]["raw_text"])[0], "arxiv/2501.00001")
         self.assertEqual(CC.canonical_target(raw_text=items[1]["raw_text"])[0], "hexagon/2612.00001")
+        self.assertEqual(CC.canonical_target(raw_text=items[2]["raw_text"])[0], "iacr/2026__001")
+
+    def test_tex_bibitems_without_their_environment_or_behind_a_macro(self) -> None:
+        bare = "\\bibitem{A} A. Author, First.\n\n\\bibitem[B26]{B} B. Author, Second.\n"
+        self.assertEqual([i["parsed"]["citation_key"] for i in CC.parse_tex_bibitems(bare)], ["A", "B"])
+        macro = r"""
+        \newcommand{\refitem}[1]{\bibitem[#1]{#1}\MakeLinkTarget*{ref:#1}}
+        \begin{document} Text.
+        \begin{thebibliography}{Ok}
+        \refitem{AG} J. Arthur and S. Gelbart, Lectures.
+        \refitem{Wi95}A. Wiles, Modular elliptic curves.
+        \end{thebibliography}
+        """
+        items = CC.parse_tex_bibitems(macro)
+        self.assertEqual([i["parsed"]["citation_key"] for i in items], ["AG", "Wi95"])
+        self.assertEqual(items[1]["raw_text"], "A. Wiles, Modular elliptic curves.")
+        self.assertEqual(CC.parse_tex_bibitems(r"\newcommand{\refitem}[1]{\bibitem[#1]{#1}} No bibliography."), [])
+
+    def test_openai_math_bibliography_is_read_before_the_sections(self) -> None:
+        folder = "Sharp-nodal-length-September-23-2026"
+        paths = [f"{folder}/build/{n}.tex" for n in ("a", "b", "c", "d", "paper", "bibliography")]
+
+        def text(url: str, bucket: str, **kw: object) -> str:
+            return "\\bibitem{Br78} J. Bruning, Knoten." if url.endswith("/bibliography.tex") else "Text."
+
+        with mock.patch.object(extractors, "openai_math_tree", return_value={folder: paths}), mock.patch.object(CC, "cached_text", text):
+            refs = extractors.extract_openai_math({"id": "openai-math/Sharp-nodal-length", "url": f"https://github.com/openai/math/tree/main/preprints/{folder}"})
+        self.assertEqual([r["parsed"]["citation_key"] for r in refs], ["Br78"])
 
     def test_parse_numbered_pdf_references(self) -> None:
         text = """
@@ -365,6 +402,37 @@ class TestCitations(unittest.TestCase):
         self.assertEqual(reports[0]["outcome"], "reproduced")
         self.assertEqual(reports[0]["coverage"], "Figs. 2-5")
 
+    def test_reproduction_manifest_keeps_ai_version_and_claims_but_never_its_own_verification(self) -> None:
+        text = """
+        reproductions:
+          - paper: arxiv/1604.07818
+            version: v3
+            kind: formal
+            outcome: partial
+            verified: true
+            metrics: {max_rel_err: 0.001, checked_on: 2026-12-22, audited: true, sync: prove2me, platform: prove2me, mission_status: Disproved}
+            ai:
+              - {model: Example Model 1.2, agent: Example CLI, did: wrote the proof}
+              - {agent: no model named}
+            claims:
+              - {target: Eq. 2.14, outcome: reproduced, evidence: code/Proof.lean}
+              - {target: Fig. 3, outcome: not a real outcome}
+          - paper: arxiv/2004.01015
+            ai: none
+        """
+        _, (lean, numeric) = RP.parse_reproduction_manifest(
+            text, "app/APP-1", manifest_url="https://github.com/org/repo/blob/main/reproduction.yaml",
+        )
+        self.assertEqual(lean["metrics"], {
+            "max_rel_err": 0.001, "checked_on": "2026-12-22", "platform": "lean", "platform_label": "Lean",
+            "status": "reported", "kind": "formal", "version": "v3",
+            "ai": [{"model": "Example Model 1.2", "agent": "Example CLI", "did": "wrote the proof"}],
+            "claims": [{"target": "Eq. 2.14", "outcome": "reproduced",
+                        "evidence": "https://github.com/org/repo/blob/main/code/Proof.lean"}],
+        })
+        self.assertFalse(lean["verified"])
+        self.assertEqual(numeric["metrics"], {"status": "reported", "ai": []})
+
     def test_two_letter_surnames_inplace_app_and_github_same_group(self) -> None:
         self.assertIn("lu", CC.surnames("Sirui Lu; Alice Smith"))
         self.assertIn("li", CC.surnames("Wei Li"))
@@ -626,6 +694,66 @@ class TestCitations(unittest.TestCase):
             })[:2],
             ("openai-math/Beals-conjecture-and-primes-of-order-three", "url"),
         )
+
+
+class TestExtractKeepsGoing(unittest.TestCase):
+    def test_lean_dependency_of_a_palomar_project(self) -> None:
+        files = {"proj/lakefile.toml": '[[require]]\nname = "PrimeNumberTheoremAnd"\ngit = "https://github.com/AlexKontorovich/PrimeNumberTheoremAnd"\nrev = "v1"\n'}
+
+        def text(url: str, bucket: str, **kw: object) -> str | None:
+            return files.get(url.split("/abc123/", 1)[1])
+
+        with mock.patch.object(CC, "cached_text", text):
+            refs = software_mod.extract_lean_deps_from_repo("palomar/P", "ada/proofs", "abc123", subpath="proj")
+        self.assertEqual([(r["target_id"], r["parsed"]["manifest"]) for r in refs],
+                         [("github/AlexKontorovich__PrimeNumberTheoremAnd", "lakefile.toml")])
+
+    def test_one_failing_record_does_not_stop_the_records_after_it(self) -> None:
+        rows = {"palomar": [("palomar/bad", "palomar", "", {})], "cogentic": [("cogentic/good", "cogentic", "", {})]}
+        ref = {"citing_id": "cogentic/good", "ref_index": 0}
+
+        class Conn:
+            def execute(self, sql: str, params: object = None) -> mock.Mock:
+                found = [r for src, rs in rows.items() for r in rs if params and src in str(params)]
+                return mock.Mock(fetchall=lambda: found, fetchone=lambda: None)
+
+        out = io.StringIO()
+        with mock.patch.object(pipeline_mod.store, "conn", Conn), mock.patch.object(pipeline_mod, "load_resolver"), \
+                mock.patch.object(pipeline_mod, "load_shared_github_repos", return_value=set()), \
+                mock.patch.object(pipeline_mod, "upsert_batch", return_value=(1, 1)) as upsert, \
+                mock.patch.dict(pipeline_mod.EXTRACTORS, {"palomar": lambda rec: rec["nope"], "cogentic": lambda rec: [ref]}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            stored: list = []
+            upsert.side_effect = lambda refs, *a, **kw: (stored.extend(refs), (len(refs), 0))[1]
+            code = citations_cli.main(["extract", "--sources", "palomar,cogentic", "--force", "--workers", "2"])
+        self.assertEqual(stored, [ref])
+        self.assertEqual(code, 1)
+        self.assertIn("failed palomar/bad: KeyError", out.getvalue())
+
+    def test_a_record_the_database_refuses_does_not_hold_back_its_batch(self) -> None:
+        rows = [(f"cogentic/{k}", "cogentic", "", {}) for k in ("a", "bad", "c")]
+        stored: list[str] = []
+
+        def upsert(refs: list[dict], *_: object, **__: object) -> tuple[int, int]:
+            if any(r["citing_id"] == "cogentic/bad" for r in refs):
+                raise pipeline_mod.psycopg.errors.ForeignKeyViolation("not present in table")
+            stored.extend(r["citing_id"] for r in refs)
+            return len(refs), 0
+
+        class Conn:
+            def execute(self, sql: str, params: object = None) -> mock.Mock:
+                return mock.Mock(fetchall=lambda: rows if params else [], fetchone=lambda: None)
+
+        out = io.StringIO()
+        with mock.patch.object(pipeline_mod.store, "conn", Conn), mock.patch.object(pipeline_mod, "load_resolver"), \
+                mock.patch.object(pipeline_mod, "load_shared_github_repos", return_value=set()), \
+                mock.patch.object(pipeline_mod, "upsert_batch", upsert), \
+                mock.patch.dict(pipeline_mod.EXTRACTORS, {"cogentic": lambda rec: [{"citing_id": rec["id"], "ref_index": n} for n in range(2)]}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = citations_cli.main(["extract", "--sources", "cogentic", "--force", "--workers", "2"])
+        self.assertEqual(stored, ["cogentic/a", "cogentic/a", "cogentic/c", "cogentic/c"])
+        self.assertEqual(code, 1)
+        self.assertIn("failed cogentic/bad: ForeignKeyViolation", out.getvalue())
 
 
 class TestSharedReadmeGuard(unittest.TestCase):

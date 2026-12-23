@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import itertools
 import math
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+
+import psycopg
 
 import delphi.core as CC
 import delphi.db.store as store
@@ -80,24 +84,48 @@ def extract_references(
     if shared_repos:
         print(f"Guarding {len(shared_repos):,} shared umbrella GitHub repos from readme_url fan-out.", flush=True)
 
-    total_refs = total_cits = done = empty = 0
+    total_refs = total_cits = done = empty = failed = 0
     batch_refs: list[dict[str, Any]] = []
     CHUNK = 100
 
-    def extract_one(rec: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
-        return rec["id"], EXTRACTORS[rec["source"]](rec)
+    def extract_one(rec: dict[str, Any]) -> tuple[str, list[dict[str, Any]] | None]:
+        try:
+            return rec["id"], EXTRACTORS[rec["source"]](rec)
+        except Exception as err:  # one unreadable record must not stop the records queued after it
+            print(f"  failed {rec['id']}: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
+            return rec["id"], None
+
+    def store_batch(refs: list[dict[str, Any]]) -> tuple[int, int, int]:
+        """Stores the references and returns how many, their edges, and how many records failed."""
+        try:
+            return *upsert_batch(refs, resolver, dry_run, shared_repos=shared_repos), 0
+        except (psycopg.DataError, psycopg.IntegrityError):
+            pass
+        nr = nc = bad = 0
+        for rid, own in itertools.groupby(refs, key=lambda r: r["citing_id"]):
+            try:
+                r, c = upsert_batch(list(own), resolver, dry_run, shared_repos=shared_repos)
+            except (psycopg.DataError, psycopg.IntegrityError) as err:
+                print(f"  failed {rid}: {type(err).__name__}: {err}", file=sys.stderr, flush=True)
+                bad += 1
+            else:
+                nr, nc = nr + r, nc + c
+        return nr, nc, bad
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for rid, refs in pool.map(extract_one, targets):
             done += 1
-            if not refs:
+            if refs is None:  # nothing is stored, so the next run reads it again
+                failed += 1
+            elif not refs:
                 empty += 1
             else:
                 batch_refs.extend(refs)
             if done % CHUNK == 0 or done == len(targets):
-                nr, nc = upsert_batch(batch_refs, resolver, dry_run, shared_repos=shared_repos)
+                nr, nc, bad = store_batch(batch_refs)
                 total_refs += nr
                 total_cits += nc
+                failed += bad
                 batch_refs.clear()
                 print(
                     f"  progress {done}/{len(targets)} records "
@@ -106,8 +134,8 @@ def extract_references(
                 )
 
     mode = "[dry-run] " if dry_run else ""
-    print(f"{mode}Done: {done} records processed, {total_refs:,} references, {total_cits:,} resolved citation edges.")
-    return 0
+    print(f"{mode}Done: {done} records processed, {total_refs:,} references, {total_cits:,} resolved citation edges, {failed} failed.")
+    return 1 if failed else 0
 
 
 def print_stats() -> int:

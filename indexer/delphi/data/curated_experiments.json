@@ -930,6 +930,22 @@
       "scale": { "count": 14, "unit": "ions" },
       "label": "Innsbruck MPS tomography (14q)",
       "hardware": "Up to 14 trapped 40Ca+ ion qubits reconstructed via matrix-product-state tomography"
+    },
+    "doi/10.1038__s41586-022-05424-3": {
+      "artifact_url": "https://doi.org/10.1038/s41586-022-05424-3",
+      "venue": "Nature 612, 51 (2022)",
+      "platform": "superconducting",
+      "device": "Google Sycamore",
+      "scale": { "count": 9, "unit": "qubits" },
+      "label": "Google Sycamore (9q)",
+      "hardware": "Google Sycamore · 9 superconducting qubits, 164 controlled-Z gates"
+    },
+    "arxiv/2507.07530": {
+      "platform": "trapped-ion",
+      "device": "Quantinuum System Model H1",
+      "scale": { "count": 13, "unit": "qubits" },
+      "label": "Quantinuum H1 (13q)",
+      "hardware": "Quantinuum System Model H1 · 13 trapped-ion qubits"
     }
   },
   "links": [
@@ -1957,6 +1973,23 @@
       "scope": "full",
       "outcome": "reproduced",
       "coverage": "Implements polynomial-scaling matrix-product-state tomography to reconstruct entangled 14-qubit trapped-ion many-body states from local measurements"
+    },
+    {
+      "experiment": "doi/10.1038__s41586-022-05424-3",
+      "target_id": "arxiv/1911.07416",
+      "system": "SYK-like model with 7 Majoranas and 5 terms on each side",
+      "scope": "proof-of-principle",
+      "outcome": "partial",
+      "coverage": "Runs the teleportation protocol with a small learned Hamiltonian. Whether it shows wormhole dynamics is disputed: see the comment arXiv:2302.07897 and the reply arXiv:2303.15423.",
+      "quote": "A qubit can be used to probe the SYK traversable wormhole dynamics through the corresponding teleportation protocol [9]."
+    },
+    {
+      "experiment": "arxiv/2507.07530",
+      "target_id": "arxiv/2008.02303",
+      "system": "Sparse SYK model with 24 Majoranas",
+      "scope": "proof-of-principle",
+      "outcome": "partial",
+      "coverage": "Measures how the all-zero state decays in time under the sparse SYK model, up to about Jt = 1. The holographic properties studied in the proposal are not tested."
     }
   ]
 }

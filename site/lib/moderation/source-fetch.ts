@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { resolve4 } from 'node:dns/promises';
 import blocklist from '#lib/records/blocklist.json' with { type: 'json' };
-import { decodeEntities } from '#lib/view.ts';
+import { decodeEntities, plainText } from '#lib/view.ts';
 import {
 	allowedHop,
 	BAD_REDIRECT,
@@ -39,7 +39,17 @@ const SOURCE_DEADLINE_MS = 8_000;
 const EVIDENCE_DEADLINE_MS = 6_000;
 const CREDENTIAL = /oik_[a-f0-9]{48}/i;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-const NOT_WEB_HOSTS = ['github.com', 'api.github.com', 'raw.githubusercontent.com', 'docs.google.com', 'drive.google.com', 'doi.org', 'arxiv.org', 'zenodo.org', 'aixiv.online', 'x.com', 'twitter.com'];
+const NOT_WEB_HOSTS = [
+	'github.com', 'api.github.com', 'raw.githubusercontent.com', 'docs.google.com', 'drive.google.com',
+	'doi.org', 'arxiv.org', 'zenodo.org', 'aixiv.online', 'x.com', 'twitter.com',
+	// Multi-creator video/podcast platforms belong in curated `discussion[]` (gated by media_whitelist.json),
+	// never as standalone `web/` research records.
+	'youtube.com', 'youtu.be', 'vimeo.com', 'tiktok.com', 'bilibili.com', 'twitch.tv', 'rumble.com', 'dailymotion.com',
+	'spotify.com', 'podcasts.apple.com', 'soundcloud.com', 'podbean.com', 'buzzsprout.com', 'transistor.fm',
+	'libsyn.com', 'megaphone.fm', 'simplecast.com', 'captivate.fm', 'anchor.fm', 'overcast.fm',
+	'pocketcasts.com', 'pca.st', 'castbox.fm', 'spreaker.com',
+];
+const isNotWebHost = (host: string) => NOT_WEB_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 const BLOCKED_HOSTS: readonly string[] = blocklist.hosts;
 export const isBlockedHost = (host: string) => BLOCKED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 
@@ -85,7 +95,7 @@ export function publicWebTarget(value: string): SourceTarget {
 	const url = inputURL(value);
 	const host = url.hostname;
 	if ([...url.searchParams].length || !host.includes('.') || /^[0-9.]+$/.test(host) || host.endsWith('.')
-		|| /(?:^|\.)(?:localhost|local|internal|test|invalid)$/.test(host) || NOT_WEB_HOSTS.includes(host)
+		|| /(?:^|\.)(?:localhost|local|internal|test|invalid)$/.test(host) || isNotWebHost(host)
 		|| isBlockedHost(host)) throw inputError();
 	return { canonical: url.href, requestUrl: url.href };
 }
@@ -295,8 +305,8 @@ export async function readPublicWeb(url: string, transport: SourceTransport = de
 		}
 	}
 	const first = (...keys: string[]) => keys.map((k) => meta.get(k)?.[0]).find(Boolean);
-	title = first('citation_title', 'og:title') ?? title;
-	const summary = first('citation_abstract', 'description', 'og:description') ?? inertText(html);
+	title = plainText(first('citation_title', 'og:title') ?? title);
+	const summary = plainText(first('citation_abstract', 'description', 'og:description') ?? inertText(html));
 	const authors = meta.get('citation_author') ?? meta.get('author') ?? [];
 	const published = first('citation_publication_date', 'citation_online_date', 'citation_date', 'article:published_time')
 		?.match(/\d{4}[-/]\d{2}[-/]\d{2}/)?.[0].replaceAll('/', '-');

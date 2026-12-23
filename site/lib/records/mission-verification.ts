@@ -84,6 +84,11 @@ export type FormalVerificationInfo = {
 	milestones?: { completed: number; disproved: number; total: number };
 	toolchain?: string;
 	mathlibRev?: string;
+	auditUrl?: string;
+	notesUrl?: string;
+	sourceVersion?: string;
+	divergences?: string;
+	reviewStatus?: string;
 };
 
 /** Extracts structured formal-verification metadata (e.g. Prove2Me Lean 4 missions) from a report's metrics JSON. */
@@ -131,6 +136,11 @@ export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' |
 		...(msObj && msObj.total > 0 ? { milestones: msObj } : {}),
 		...(typeof m.toolchain === 'string' && m.toolchain.trim() ? { toolchain: m.toolchain.trim() } : {}),
 		...(typeof m.mathlib_rev === 'string' && m.mathlib_rev.trim() ? { mathlibRev: m.mathlib_rev.trim() } : {}),
+		...(typeof m.audit_url === 'string' && /^https?:\/\//i.test(m.audit_url.trim()) ? { auditUrl: m.audit_url.trim() } : {}),
+		...(typeof m.notes_url === 'string' && /^https?:\/\//i.test(m.notes_url.trim()) ? { notesUrl: m.notes_url.trim() } : {}),
+		...(typeof m.source_version === 'string' && m.source_version.trim() ? { sourceVersion: m.source_version.trim() } : {}),
+		...(typeof m.divergences === 'string' && m.divergences.trim() ? { divergences: m.divergences.trim() } : {}),
+		...(typeof m.review_status === 'string' && m.review_status.trim() ? { reviewStatus: m.review_status.trim() } : {}),
 	};
 }
 
@@ -188,7 +198,40 @@ export function isFormalDisproof(rep: Pick<ReproductionReport, 'metrics' | 'arti
 		|| (info.milestones?.disproved ?? 0) > 0;
 }
 
-export type DiscrepancyEntry = { id?: string; title: string; url?: string; severity?: number; confidence?: number };
+/** The outcome of a formal report in one word. A proof counts as proved only once someone else than its author checked it. */
+export function formalOutcome(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url' | 'outcome' | 'verified'>): string {
+	if (isFormalDisproof(rep)) return 'disproved';
+	if (rep.outcome === 'reproduced') return rep.verified ? 'proved' : 'proof reported';
+	return rep.outcome;
+}
+
+export type ReportedAi = { model: string; agent?: string; did?: string };
+export type ReportedClaim = { target: string; outcome: ReproductionReport['outcome']; evidence?: string; limits?: string };
+
+/** What the author of a report states about it: the paper's version, the AI used and each result checked. */
+export function reportedDetails(rep: Pick<ReproductionReport, 'metrics'>): { version?: string; ai?: ReportedAi[]; claims?: ReportedClaim[] } {
+	const m = rep.metrics as { version?: unknown; ai?: unknown; claims?: unknown } | null | undefined;
+	return {
+		...(typeof m?.version === 'string' && m.version ? { version: m.version } : {}),
+		...(Array.isArray(m?.ai) ? { ai: m.ai as ReportedAi[] } : {}),
+		...(Array.isArray(m?.claims) && m.claims.length ? { claims: m.claims as ReportedClaim[] } : {}),
+	};
+}
+
+export type DiscrepancyEntry = {
+	id?: string;
+	title: string;
+	url?: string;
+	sourceUrl?: string;
+	severity?: number;
+	confidence?: number;
+	target?: 'source' | 'formalization';
+	kind?: string;
+	status?: string;
+	confirmedBy?: string;
+	location?: string;
+	sourceVersion?: string;
+};
 
 /** Calibrated severity & confidence definitions matching gaussianx's benchmark taxonomy (S1–S5, C1–C5). */
 export const SEVERITY_MEANING: Record<number, string> = {
@@ -252,27 +295,45 @@ export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' |
 	const fallbackUrl = /^https?:\/\//i.test(rep.artifact_url || '') ? rep.artifact_url : undefined;
 	if (Array.isArray(raw)) {
 		const out: DiscrepancyEntry[] = [];
+		let hadFiltered = false;
 		for (const item of raw) {
 			if (!item || typeof item !== 'object') continue;
 			const rec = item as Record<string, unknown>;
+			if (typeof rec.target === 'string' && rec.target.trim().toLowerCase() === 'formalization') {
+				hadFiltered = true;
+				continue;
+			}
 			const title = typeof rec.title === 'string' ? rec.title.trim() : '';
 			if (!title) continue;
 			const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : undefined;
 			const rawUrl = typeof rec.url === 'string' && /^https?:\/\//i.test(rec.url.trim()) ? rec.url.trim() : undefined;
+			const sourceUrl = typeof rec.source_url === 'string' && /^https?:\/\//i.test(rec.source_url.trim()) ? rec.source_url.trim() : undefined;
 			const severity = validLevel(rec.severity);
 			const confidence = validLevel(rec.confidence);
+			const kind = typeof rec.kind === 'string' && rec.kind.trim() ? rec.kind.trim() : undefined;
+			const status = typeof rec.status === 'string' && rec.status.trim() ? rec.status.trim() : undefined;
+			const confirmedBy = typeof rec.confirmed_by === 'string' && rec.confirmed_by.trim() ? rec.confirmed_by.trim() : undefined;
+			const location = typeof rec.location === 'string' && rec.location.trim() ? rec.location.trim() : undefined;
+			const sourceVersion = typeof rec.source_version === 'string' && rec.source_version.trim() ? rec.source_version.trim() : undefined;
 			out.push({
 				...(id ? { id } : {}),
 				title,
 				...(rawUrl || fallbackUrl ? { url: rawUrl || fallbackUrl } : {}),
+				...(sourceUrl ? { sourceUrl } : {}),
 				...(severity !== undefined ? { severity } : {}),
 				...(confidence !== undefined ? { confidence } : {}),
+				...(kind ? { kind } : {}),
+				...(status ? { status } : {}),
+				...(confirmedBy ? { confirmedBy } : {}),
+				...(location ? { location } : {}),
+				...(sourceVersion ? { sourceVersion } : {}),
 			});
 		}
 		if (out.length) {
 			out.sort((a, b) => (b.severity ?? 0) - (a.severity ?? 0) || (b.confidence ?? 0) - (a.confidence ?? 0));
 			return out;
 		}
+		if (hadFiltered) return [];
 	}
 	const text = (rep.discrepancy || '').trim();
 	if (!text) return [];
@@ -436,7 +497,18 @@ function formalBadge(repro: ReproductionSummary, formalLibs: ReproductionLibrary
 		if ((repro.formalDisproved ?? 0) > 0) {
 			return { cls: 'pill warn', text: `disproved${via}`, title: `Formal Lean disproof reported${via ? ` (${via.slice(3)})` : ''}`, formal: true };
 		}
-		return { cls: 'pill warn', text: `formal discrepancy${via}`, title: `Formalization discrepancy reported${via ? ` (${via.slice(3)})` : ''}`, formal: true };
+		const s = repro.outcomeScores?.discrepancy;
+		const code = scoreCode(s?.severity, s?.confidence);
+		const suffix = code ? ` · ${code}` : '';
+		const meaning = scoreMeaning(s?.severity, s?.confidence);
+		const isMuted = (s?.severity !== undefined && s.severity < 4) || (s?.confidence !== undefined && s.confidence < 3);
+		const titleParts = ['Formalization discrepancy reported', meaning, via ? via.slice(3) : ''].filter(Boolean);
+		return {
+			cls: isMuted ? 'pill muted' : 'pill warn',
+			text: `formal discrepancy${suffix}${via}`,
+			title: titleParts.join(' · '),
+			formal: true,
+		};
 	}
 	const proved = matchingLibraries(formalLibs, 'reproduced');
 	if (proved.length > 0) {

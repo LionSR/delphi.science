@@ -154,5 +154,40 @@ class TestDelphiLibrary(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+    def test_entry_schema_allows_partial_review_metadata(self) -> None:
+        from delphi.core import schema
+
+        base = {
+            "key": "early-progress-drug-development",
+            "source": "anthropic-science",
+            "url": "https://www.anthropic.com/research/early-progress-drug-development",
+            "title": "Early progress in drug development",
+        }
+        for review in (
+            {"tags": ["drug-discovery"]},
+            {"subject": "q-bio.BM"},
+            {"tags": ["drug-discovery"], "subject": "q-bio.BM"},
+            {"category": "research", "subject": "q-bio.BM"},
+        ):
+            self.assertEqual(
+                schema.problems({**base, "review": review}, {"$ref": "#/components/schemas/Entry"}, "entry"),
+                [],
+            )
+        self.assertTrue(
+            schema.problems(
+                {**base, "review": {"category": "invalid"}},
+                {"$ref": "#/components/schemas/Entry"},
+                "entry",
+            )
+        )
+        self.assertTrue(
+            schema.problems(
+                {**base, "review": {"unknown_field": "x"}},
+                {"$ref": "#/components/schemas/Entry"},
+                "entry",
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

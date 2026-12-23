@@ -141,10 +141,17 @@ def add_all(entries: list[tuple[str, dict[str, Any]]]) -> int:
     for start in range(0, len(entries), INSERT_BATCH):
         batch = entries[start:start + INSERT_BATCH]
         data = [checked(i, e) for i, e in batch]
-        with conn().cursor() as cur:
-            cur.execute("INSERT INTO open_index.entries (id, entry) SELECT * FROM unnest(%s::text[], %s::jsonb[]) ON CONFLICT (id) DO NOTHING",
-                        [[i for i, _ in batch], data])
-            added += cur.rowcount
+        for attempt in (1, 2):
+            try:
+                with conn().cursor() as cur:
+                    cur.execute("INSERT INTO open_index.entries (id, entry) SELECT * FROM unnest(%s::text[], %s::jsonb[]) ON CONFLICT (id) DO NOTHING",
+                                [[i for i, _ in batch], data])
+                    added += cur.rowcount
+                break
+            except psycopg.OperationalError:  # the pooler can close a connection left idle while a source is read
+                if attempt == 2:
+                    raise
+                reset()
     return added
 
 
@@ -168,6 +175,8 @@ def _record_row(
     include_ai_providers: bool = False,
     include_ai_model_ids: bool = False,
     include_ai_disclosure: bool = False,
+    include_languages: bool = False,
+    include_code_tools: bool = False,
 ) -> list[Any]:
     rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
     content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
@@ -177,6 +186,8 @@ def _record_row(
     model_ids = [str(m) for m in (item.get("ai_model_ids") or []) if m]
     raw_discl = str(item.get("ai_disclosure") or "").strip()
     ai_disclosure = raw_discl if raw_discl in ("declared", "explicit_none", "none_found") else ("declared" if providers else "")
+    languages = [str(x) for x in (item.get("languages") or []) if x]
+    code_tools = [str(x) for x in (item.get("code_tools") or []) if x]
     return [
         item["id"], item["source"], item["url"], item["title"],
         "; ".join(str(a) for a in (item.get("authors") or [])), str(item.get("summary") or ""),
@@ -189,6 +200,8 @@ def _record_row(
         *([providers] if include_ai_providers else []),
         *([model_ids] if include_ai_model_ids else []),
         *([ai_disclosure] if include_ai_disclosure else []),
+        *([languages] if include_languages else []),
+        *([code_tools] if include_code_tools else []),
         Jsonb(item), content_hash,
     ]
 
@@ -201,6 +214,8 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
     include_ai_providers = has_column(cur, "records", "ai_providers")
     include_ai_model_ids = has_column(cur, "records", "ai_model_ids")
     include_ai_disclosure = has_column(cur, "records", "ai_disclosure")
+    include_languages = has_column(cur, "records", "languages")
+    include_code_tools = has_column(cur, "records", "code_tools")
     cols = [
         "id", "source", "url", "title", "authors", "abstract", "tags", "subject", "division", "domain", "published",
         "category", "origin", "family", "agent_ready", "formalized", "verified", "withdrawn", "gone",
@@ -208,6 +223,8 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
         *(["ai_providers"] if include_ai_providers else []),
         *(["ai_model_ids"] if include_ai_model_ids else []),
         *(["ai_disclosure"] if include_ai_disclosure else []),
+        *(["languages"] if include_languages else []),
+        *(["code_tools"] if include_code_tools else []),
         "record", "content_hash",
     ]
     conflict = (
@@ -216,7 +233,18 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
     )
     placeholders = ", ".join(["%s"] * len(cols))
     sql = f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}"
-    rows = [_record_row(item, include_stars, include_ai_providers, include_ai_model_ids, include_ai_disclosure) for item in items]
+    rows = [
+        _record_row(
+            item,
+            include_stars,
+            include_ai_providers,
+            include_ai_model_ids,
+            include_ai_disclosure,
+            include_languages,
+            include_code_tools,
+        )
+        for item in items
+    ]
     if hasattr(cur, "executemany"):
         cur.executemany(sql, rows)
     elif hasattr(cur, "cursor"):
@@ -280,13 +308,26 @@ def _merged_formalizations(document: str) -> str:
     )"""
 
 
+def _execute(cur: Any, sql: str, params: list[Any]) -> None:
+    """Runs one statement again if it deadlocks with another job's: Postgres undid it, and the other one went on."""
+    for attempt in range(3):
+        try:
+            cur.execute(sql, params)
+            return
+        except psycopg.errors.DeadlockDetected:
+            if attempt == 2 or cur.connection.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                raise  # inside a transaction only the caller can start over
+            time.sleep(1 + attempt)
+
+
 def add_record_formalizations(
     cur: Any,
     pairs: Iterable[tuple[str, str, bool]],
     *,
     batch_size: int = 500,
 ) -> int:
-    """Batch-updates formalized/verified/formalizations[] monotonically across records and entries."""
+    """Batch-updates formalized/verified/formalizations[] monotonically across records and entries, where they change.
+    Returns how many records changed."""
     dedup: dict[tuple[str, str], bool] = {}
     for rid, url, ver in pairs:
         if not rid or not url:
@@ -305,7 +346,8 @@ def add_record_formalizations(
         b_rids = rids[i : i + batch_size]
         b_urls = urls[i : i + batch_size]
         b_vers = vers[i : i + batch_size]
-        cur.execute(
+        _execute(
+            cur,
             f"""
             {_FORMALIZATION_BATCH}
             UPDATE open_index.records r
@@ -314,11 +356,20 @@ def add_record_formalizations(
                 record = {_merged_formalizations('r.record')}
             FROM batch b
             WHERE r.id = b.rid
+              AND (
+                NOT (r.formalized AND r.record @> '{{"formalized": true}}')
+                OR (b.any_ver AND NOT (r.verified AND r.record @> '{{"verified": true}}'))
+                OR NOT (
+                  jsonb_typeof(r.record->'formalizations') = 'array'
+                  AND (r.record->'formalizations') @> to_jsonb(b.new_urls)
+                ) IS TRUE
+              )
             """,
             [b_rids, b_urls, b_vers],
         )
         updated += cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
-        cur.execute(
+        _execute(
+            cur,
             f"""
             {_FORMALIZATION_BATCH}
             UPDATE open_index.entries e
@@ -333,7 +384,7 @@ def add_record_formalizations(
                 OR NOT (
                   jsonb_typeof(e.entry->'formalizations') = 'array'
                   AND (e.entry->'formalizations') @> to_jsonb(b.new_urls)
-                )
+                ) IS TRUE
               )
             """,
             [b_rids, b_urls, b_vers],

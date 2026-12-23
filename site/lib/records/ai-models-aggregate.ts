@@ -6,10 +6,14 @@ import {
 	sortProviders,
 	type AiAcknowledgement,
 } from './ai-models-catalog.ts';
+import { AI_USES, type AiUseId } from './ai-uses.ts';
+import { codeLanguageInfo, codeToolInfo } from './code-languages.ts';
 import { versionUsage, type VersionUsage } from './model-usage.ts';
 import { modelImpact, type Credit, type ModelImpact } from './model-impact.ts';
 
 export type ProviderCount = { provider: string; n: number; months: Record<string, number> };
+export type AiUseCount = { use: AiUseId; n: number };
+export type LanguageCount = { id: string; n: number };
 
 export type TopModelCount = {
 	id: string;
@@ -77,6 +81,55 @@ export type ModelAnalytics = {
 		count: number;
 		months: Record<string, number>;
 	}[];
+	usePeriods: {
+		h1Label: string;
+		q4Label: string;
+		h1Total: number;
+		q4Total: number;
+		withQuote: number;
+	};
+	uses: {
+		id: AiUseId;
+		label: string;
+		shortLabel: string;
+		description: string;
+		total: number;
+		h1: number;
+		q4: number;
+		byProvider: Record<string, number>;
+	}[];
+	useMonthly: {
+		ym: string;
+		total: number;
+		byUse: Record<string, number>;
+	}[];
+	/** Declarations in arXiv papers since October 2026 by research field, for fields with at least 30 of them.
+	 *  Other sources are left out: one lab's collection can be most of a field and share one statement. */
+	useFields: {
+		field: string;
+		total: number;
+		byUse: Record<string, number>;
+	}[];
+	codeStats: {
+		withLanguage: number;
+		withTool: number;
+	};
+	codeLanguages: {
+		id: string;
+		label: string;
+		color: string;
+		kind: string;
+		total: number;
+		byProvider: Record<string, number>;
+	}[];
+	codeTools: {
+		id: string;
+		label: string;
+		color: string;
+		category: string;
+		total: number;
+		byProvider: Record<string, number>;
+	}[];
 	availableSources: { source: string; n: number }[];
 	availableDivisions: { division: string; n: number }[];
 	disclosure: {
@@ -132,6 +185,9 @@ export type AnalyticsBaseRow = {
 	unversioned: string[];
 	tools: string[];
 	texra: boolean;
+	ai_uses?: string[];
+	languages?: string[];
+	code_tools?: string[];
 };
 
 export type AvailableSourceRow = { source: string; n: number };
@@ -167,6 +223,9 @@ const listedWork = (r: ExplicitNoneRow) => ({
 	authors: Array.isArray(r.authors) ? r.authors.slice(0, 4).map(String) : [],
 });
 
+/** Below this, a share by field says more about chance than about the field. */
+const MIN_FIELD_DECLARATIONS = 30;
+
 export function toIsoDay(v: string | Date | null | undefined): string {
 	if (!v) return '';
 	if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -185,6 +244,13 @@ export function emptyModelAnalytics(): ModelAnalytics {
 		registries: [],
 		topModels: [],
 		topHarnesses: [],
+		usePeriods: { h1Label: 'Jan–Jun 2026', q4Label: 'Since Oct 2026', h1Total: 0, q4Total: 0, withQuote: 0 },
+		uses: [],
+		useMonthly: [],
+		useFields: [],
+		codeStats: { withLanguage: 0, withTool: 0 },
+		codeLanguages: [],
+		codeTools: [],
 		availableSources: [],
 		availableDivisions: [],
 		disclosure: { checked: 0, declared: 0, explicitNone: 0, noneFound: 0, recentExplicitNone: [] },
@@ -308,6 +374,8 @@ export function aggregateBaseRows(
 	let arxivPapers = 0;
 	let multiLabPapers = 0;
 	let withQuote = 0;
+	let h1Total = 0;
+	let q4Total = 0;
 
 	const provStats = new Map<string, ModelAnalytics['providers'][number]>();
 	const monthlyMap = new Map<string, ProviderBucket>();
@@ -318,6 +386,15 @@ export function aggregateBaseRows(
 	const versionMonths: ModelAnalytics['versionMonths'] = {};
 	const credits: Credit[] = [];
 	const toolCounts = new Map<string, ModelAnalytics['topHarnesses'][number]>();
+	const useMap = new Map<AiUseId, { total: number; h1: number; q4: number; byProvider: Record<string, number> }>(
+		AI_USES.map((u) => [u.id, { total: 0, h1: 0, q4: 0, byProvider: {} }]),
+	);
+	const useMonthMap = new Map<string, { total: number; byUse: Record<string, number> }>();
+	const useFieldMap = new Map<string, { total: number; byUse: Record<string, number> }>();
+	const langMap = new Map<string, ProviderBucket>();
+	const toolMap = new Map<string, ProviderBucket>();
+	let withLanguage = 0;
+	let withTool = 0;
 
 	for (const r of baseRows) {
 		const providers = sortProviders(r.ai_providers ?? []);
@@ -355,13 +432,54 @@ export function aggregateBaseRows(
 		const isMulti = providers.length >= 2;
 		if (r.source === 'arxiv') arxivPapers++;
 		if (isMulti) multiLabPapers++;
-		if (r.has_quote) withQuote++;
+		if (r.has_quote) {
+			withQuote++;
+			const isH1 = month >= '2026-01' && month <= '2026-06';
+			const isQ4 = month >= '2026-10';
+			if (isH1) h1Total++;
+			if (isQ4) q4Total++;
+			const field = isQ4 && r.source === 'arxiv' && r.subject;
+			const fBucket = field ? (useFieldMap.get(field) ?? { total: 0, byUse: {} }) : undefined;
+			if (field && fBucket) {
+				fBucket.total++;
+				useFieldMap.set(field, fBucket);
+			}
+			let mBucket: { total: number; byUse: Record<string, number> } | undefined;
+			if (month) {
+				mBucket = useMonthMap.get(month);
+				if (!mBucket) {
+					mBucket = { total: 0, byUse: {} };
+					useMonthMap.set(month, mBucket);
+				}
+				mBucket.total++;
+			}
+			for (const rawUse of r.ai_uses ?? []) {
+				const bucket = useMap.get(rawUse as AiUseId);
+				if (!bucket) continue;
+				bucket.total++;
+				if (isH1) bucket.h1++;
+				if (isQ4) bucket.q4++;
+				if (mBucket) mBucket.byUse[rawUse] = (mBucket.byUse[rawUse] ?? 0) + 1;
+				if (fBucket) fBucket.byUse[rawUse] = (fBucket.byUse[rawUse] ?? 0) + 1;
+				for (const p of providers) bucket.byProvider[p] = (bucket.byProvider[p] ?? 0) + 1;
+			}
+		}
 
 		recordProviderStats(provStats, r, providers, isMulti);
 		addProviderCounts(registryMap, r.source, providers);
 		if (month) addProviderCounts(monthlyMap, month, providers);
 		const subj = r.subject || r.division;
 		if (subj) addProviderCounts(subjectMap, subj, providers);
+		const langs = r.languages ?? [];
+		if (langs.length) {
+			withLanguage++;
+			for (const l of langs) addProviderCounts(langMap, l, providers);
+		}
+		const ctools = r.code_tools ?? [];
+		if (ctools.length) {
+			withTool++;
+			for (const t of ctools) addProviderCounts(toolMap, t, providers);
+		}
 		recordCoUsage(matrix, comboMap, providers);
 	}
 
@@ -395,6 +513,62 @@ export function aggregateBaseRows(
 			.sort((a, b) => b.total - a.total || a.source.localeCompare(b.source)),
 		topModels,
 		topHarnesses,
+		usePeriods: {
+			h1Label: 'Jan–Jun 2026',
+			q4Label: 'Since Oct 2026',
+			h1Total,
+			q4Total,
+			withQuote,
+		},
+		uses: AI_USES.map((meta) => {
+			const bucket = useMap.get(meta.id)!;
+			return {
+				id: meta.id,
+				label: meta.label,
+				shortLabel: meta.shortLabel,
+				description: meta.description,
+				total: bucket.total,
+				h1: bucket.h1,
+				q4: bucket.q4,
+				byProvider: bucket.byProvider,
+			};
+		}).filter((u) => u.total > 0),
+		useMonthly: [...useMonthMap.entries()]
+			.map(([ym, v]) => ({ ym, ...v }))
+			.sort((a, b) => a.ym.localeCompare(b.ym)),
+		useFields: [...useFieldMap.entries()]
+			.map(([field, v]) => ({ field, ...v }))
+			.filter((f) => f.total >= MIN_FIELD_DECLARATIONS)
+			.sort((a, b) => b.total - a.total || a.field.localeCompare(b.field)),
+		codeStats: { withLanguage, withTool },
+		codeLanguages: [...langMap.entries()]
+			.map(([id, v]) => {
+				const meta = codeLanguageInfo(id);
+				return {
+					id,
+					label: meta?.label ?? id,
+					color: meta?.color ?? '#64748B',
+					kind: meta?.kind ?? 'language',
+					total: v.total,
+					byProvider: v.byProvider,
+				};
+			})
+			.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
+			.slice(0, 16),
+		codeTools: [...toolMap.entries()]
+			.map(([id, v]) => {
+				const meta = codeToolInfo(id);
+				return {
+					id,
+					label: meta?.label ?? id,
+					color: meta?.color ?? '#64748B',
+					category: meta?.category ?? 'tool',
+					total: v.total,
+					byProvider: v.byProvider,
+				};
+			})
+			.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
+			.slice(0, 16),
 	};
 }
 

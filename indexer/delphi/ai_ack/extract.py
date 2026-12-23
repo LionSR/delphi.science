@@ -80,17 +80,21 @@ BODY_GENERIC_SELF_DISCLOSURE_RE = re.compile(
     re.I,
 )
 BENCHMARK_SENTENCE_RE = re.compile(
-    r"\b(?:we\s+(?:evaluate|benchmark|test|compare|probe|prompt|fine-?tune|train|distill|audit|red-?team|assess|remove)\b|"
+    r"\b(?:we\s+(?:evaluat(?:e|ed)|benchmark(?:ed)?|test(?:ed)?|compar(?:e|ed)|prob(?:e|ed)|prompt(?:ed)?|"
+    r"fine-?tun(?:e|ed)|train(?:ed)?|distill(?:ed)?|audit(?:ed)?|red-?team(?:ed)?|assess(?:ed)?|remov(?:e|ed))\b|"
+    r"(?:as\s+baselines?\b|backbone\s+llms?\b|benchmark\s+instances?\b)|"
+    r"(?:dataset\b[^.;]{0,140}\b(?:all\s+)?generated\s+by\b)|"
     r"(?:outperforms?|underperforms?|surpasses?|compared\s+(?:with|to|against)|baseline(?:s)?\s+(?:include|such\s+as|in\s+)|"
     r"evaluation\s+on|benchmark\s+results?|accuracy\s+of|score(?:s|d)?\s+on|api\s+calls?\s+to\s+evaluate|"
     r"temperature\s+set\s+to|with\s+identical\s+instructions|similarity\s+scores?|"
-    r"et\s+al\.?\s*(?:\[\s*\d+\s*\]|\(\s*20\d{2}\s*\))\s+(?:used|employed|deployed|showed|found|demonstrated|introduced|conjectured)))\b",
+    r"(?:et\s+al\.?|[A-Z][a-z]+\s*(?:&|and)\s*[A-Z][a-z]+)\s*(?:\[\s*\d+\s*\]|\(\s*20\d{2}[a-z]?\s*\))(?:\s*</cite>)?\s+"
+    r"(?:used|use|employed|deployed|leveraged|leverage|showed|found|demonstrated|introduced|conjectured)))\b",
     re.I,
 )
 SKIP_TIER3_HEADING_RE = re.compile(
     r"^(?:[\dA-Z.]+\s+)?(?:related\s+work|prior\s+work|background|experiments?|experimental\s+\w+|"
-    r"evaluation|benchmarks?|baselines?|discussion\s+of\s+other|llms?\s+in\s+|llm\s+and\s+prompting|"
-    r"llm-based\s+|examples?)\b",
+    r"evaluation|benchmarks?|baselines?|comparison\s+with\b|discussion\s+of\s+other|(?:backbone\s+)?llms?(?:\s+in\s+|\s*$)|"
+    r"large\s+language\s+models?(?:\s*$)|llm\s+and\s+prompting|llm-based\s+|datasets?|ai\s+for\s+|examples?)\b",
     re.I,
 )
 USAGE_PHRASE_RE = re.compile(
@@ -114,10 +118,14 @@ FUNDING_ONLY_RE = re.compile(
 )
 AI_HEADING_RE = re.compile(
     r"^(?:(?:appendix\s+)?[IVX\dA-Z.]+[:.\s]+)?(?:(?:acknowledg(?:e)?ments?|author\s+contributions?)\s*(?:[:—–-]|and|of)\s*)?(?:on\s+the\s+)?(?:"
-    r"(?:declaration\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|statement\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|disclosure\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|note\s+on\s+(?:the\s+)?(?:use\s+of\s+)?|use\s+of\s+|role\s+of\s+)?"
+    r"(?:declaration\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|statement\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|disclosure\s+(?:of|on)\s+(?:the\s+)?(?:use\s+of\s+)?|note\s+on\s+(?:the\s+)?(?:use\s+of\s+)?|use\s+of\s+|role\s+of\s+)"
     r"(?:generative[- ])?(?:ai|a\.i\.|artificial\s+intelligence|llms?|large[- ]language[- ]models?|ai[- ]assisted|ai[- ]generated)(?:\s*\((?:ai|llms?|generative[- ]ai)\))?"
     r"(?:[- ](?:and\s+(?:llm|ai[- ]assisted)\s+)?(?:usage|use|assistance|disclosure|statement|declaration|disclaimer|methodology|preparation|content|tools?|models?|technologies?|contributions?|compliant\s+acknowledg(?:e)?ments?|acknowledg(?:e)?ments?|attribution|policy|provenance|note)){0,3}"
     r"(?:\s+(?:in|for)\s+(?:this\s+(?:work|paper|manuscript)|the\s+(?:writing|manuscript(?:\s+preparation)?|research)\s+process|scientific\s+writing))?|"
+    r"(?:generative[- ])?(?:ai|a\.i\.|artificial\s+intelligence|llms?|large[- ]language[- ]models?|ai[- ]assisted|ai[- ]generated)(?:\s*\((?:ai|llms?|generative[- ]ai)\))?"
+    r"(?:[- ](?:and\s+(?:llm|ai[- ]assisted)\s+)?(?:usage|use|assistance|disclosure|statement|declaration|disclaimer|methodology|preparation|content|tools?|contributions?|compliant\s+acknowledg(?:e)?ments?|acknowledg(?:e)?ments?|attribution|policy|provenance|note)){1,3}"
+    r"(?:\s+(?:in|for)\s+(?:this\s+(?:work|paper|manuscript)|the\s+(?:writing|manuscript(?:\s+preparation)?|research)\s+process|scientific\s+writing))?|"
+    r"(?:generative[- ])?(?:ai|a\.i\.)|"
     r"(?:ai|tool)\s+(?:and\s+(?:tool|software|computational(?:\s+resource)?)\s+)?disclosure(?:\s*(?:&|and)\s*code\s+availability)?"
     r")[:.\s—–-]*$",
     re.I,

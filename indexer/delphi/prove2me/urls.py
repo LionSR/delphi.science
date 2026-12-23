@@ -18,7 +18,7 @@ USER_AGENT = "Delphi.science/1.0 (+https://delphi.science; formal-verification-s
 
 PAPER_SOURCES = frozenset({
     "arxiv", "hexagon", "openai-math", "app", "cogentic", "yang-mills-group",
-    "anthropic-science", "zenodo", "doi", "web",
+    "anthropic-science", "anthropic-crypto-notes", "zenodo", "doi", "web",
 })
 PROBLEM_SOURCES = frozenset({
     "formal-conjectures", "unsolvedmath", "open-problem-garden", "iqoqi-oqp",

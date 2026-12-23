@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import unicodedata
@@ -23,6 +24,7 @@ _CONSOLIDATE_SKIP_MONOREPOS = _CC.DEDICATED_MONOREPOS
 PAPER_CONSOLIDATION_PRIORITY: dict[str, int] = {
     "app": 0,
     "arxiv": 1,
+    "iacr": 2,
     "hexagon": 2,
     "aixiv-online": 3,
     "palomar": 4,
@@ -425,14 +427,31 @@ def consolidate_repos(all_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [replaced.get(i, it) for i, it in enumerate(all_items) if i not in dropped]
 
 
+def _is_retroactive_formalization(keep: dict[str, Any], dup: dict[str, Any]) -> bool:
+    """True when `dup` is a later Palomar formalization of an earlier paper whose AI tooling should not be attributed to the original paper."""
+    if keep.get("source") == "palomar" or dup.get("source") != "palomar":
+        return False
+    keep_pub = str(keep.get("published") or "")[:10]
+    dup_pub = str(dup.get("published") or "")[:10]
+    if keep_pub and keep_pub < "2026-01-01":
+        return True
+    if len(keep_pub) == 10 and len(dup_pub) == 10:
+        try:
+            return (dt.date.fromisoformat(dup_pub) - dt.date.fromisoformat(keep_pub)).days > 30
+        except ValueError:
+            return False
+    return False
+
+
 def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> dict[str, Any]:
     """Merges exact-same-paper duplicate listings across venues into one canonical record."""
     out = dict(keep)
     ordered = sorted(dups, key=lambda d: (PAPER_CONSOLIDATION_PRIORITY.get(str(d.get("source") or ""), 99), str(d.get("id") or "")))
+    ai_dups = [d for d in ordered if not _is_retroactive_formalization(keep, d)]
     for flag in ("formalized", "verified", "agent_ready"):
         if any(d.get(flag) for d in ordered):
             out[flag] = True
-    if not out.get("origin") and any(d.get("origin") == "ai-generated" for d in ordered):
+    if not out.get("origin") and any(d.get("origin") == "ai-generated" for d in ai_dups):
         out["origin"] = "ai-generated"
     for field in ("subject", "division", "domain", "pdf", "doi", "journal_ref", "repo", "trust",
                   "authorship", "human_understanding", "mission"):
@@ -440,11 +459,14 @@ def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> 
             val = next((d.get(field) for d in ordered if d.get(field)), None)
             if val:
                 out[field] = val
-    for list_field in ("ai_models", "ai_providers", "ai_model_ids", "formalizations"):
-        vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for d in ordered for x in (d.get(list_field) or []))]))
+    for list_field in ("ai_models", "ai_providers", "ai_model_ids"):
+        vals = list(dict.fromkeys([*(out.get(list_field) or []), *(x for d in ai_dups for x in (d.get(list_field) or []))]))
         if vals:
             out[list_field] = vals
-    _merge_ai_disclosure_and_ack(out, keep, ordered)
+    form_vals = list(dict.fromkeys([*(out.get("formalizations") or []), *(x for d in ordered for x in (d.get("formalizations") or []))]))
+    if form_vals:
+        out["formalizations"] = form_vals
+    _merge_ai_disclosure_and_ack(out, keep, ai_dups)
     repos_by_url: dict[str, dict[str, Any]] = {}
     for src in [out, *ordered]:
         for repo in src.get("repositories") or []:

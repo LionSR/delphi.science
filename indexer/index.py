@@ -1,26 +1,5 @@
 #!/usr/bin/env python3
-"""Delphi.science harvester, classifier, and static build CLI.
-
-Entries are stored in Postgres (open_index.entries, via store.py) keyed by <source>/<key>.
-APP papers are read from the published APP registry index at build time.
-
-Core pipeline modules live in `delphi.index`:
-  - `delphi.index.common`      — shared paths, constants, stances, and entry persistence helpers
-  - `delphi.index.deepseek`    — bounded DeepSeek client, run budget, and JSON validators
-  - `delphi.index.discuss`     — linked-response management, stances, and reception summaries
-  - `delphi.index.consolidate` — problem deduplication, cross-linking, and repo/paper consolidation
-  - `delphi.index.build`       — record projection (`to_item`), `items()`, and static `dist/index.json` build
-
-    python3 indexer/index.py add <url or id> --dry-run  # inspect only; submit through authenticated API
-    python3 indexer/index.py harvest [--source NAME] [--limit N] [--dry-run]
-    python3 indexer/index.py label [--all] [--labeler deepseek|none|canned:<file.json>]
-    python3 indexer/index.py refresh [--older-than DAYS] [--limit N] [--dry-run]
-    python3 indexer/index.py discuss <record id> <url>... [--stance STANCE] [--drop] [--dry-run]
-    python3 indexer/index.py discuss --recheck [<record id>...] [--dry-run]
-    python3 indexer/index.py discuss --propose-stances [<record id>...] [--labeler deepseek|canned:<file.json>]
-    python3 indexer/index.py reception [<record id>] [--draft [--labeler ...] | --text TEXT] [--reviewed-by LOGIN] [--links URL...]
-    python3 indexer/index.py build
-"""
+"""Command line for the Delphi.science index."""
 
 from __future__ import annotations
 
@@ -31,28 +10,22 @@ from typing import Iterable
 
 import delphi.core as CC
 import delphi.index.deepseek as deepseek
-
-from delphi.index.build import (
-    build,
-)
-from delphi.index.common import (
-    STANCES,
-)
-from delphi.index.deepseek import (
-    GenerationBudget,
-    _arg_type,
-    generation_settings,
-    parse_usd,
-    validate_labeler,
-)
+from delphi.index.build import build
+from delphi.index.common import STANCES
+from delphi.index.deepseek import GenerationBudget, generation_settings, parse_usd, validate_labeler
+from delphi.index.discuss import audit_media_whitelist, discuss, propose_stances, reception, recheck_all
 from delphi.index.ingest import add, harvest, refresh
 from delphi.index.labeling import label
-from delphi.index.discuss import (
-    discuss,
-    propose_stances,
-    reception,
-    recheck_all,
-)
+from delphi.sources.discussion import RESPONSE_TYPES
+
+
+def _arg_type(fn, message: str = ""):
+    def check(value: str):
+        try:
+            return fn(value)
+        except ValueError as err:
+            raise argparse.ArgumentTypeError(message or str(err)) from None
+    return check
 
 
 def parser() -> argparse.ArgumentParser:
@@ -68,6 +41,8 @@ def parser() -> argparse.ArgumentParser:
     h.add_argument("--source")
     h.add_argument("--query", help="override the query for one selected source job")
     h.add_argument("--limit", type=int)
+    h.add_argument("--all-windows", action="store_true", help="read every submission-date window of the arXiv jobs, not only today's share")
+    h.add_argument("--max-minutes", type=float, help="stop reading after this long and keep what was read")
     h.add_argument("--dry-run", action="store_true")
 
     lb = sub.add_parser("label")
@@ -77,8 +52,10 @@ def parser() -> argparse.ArgumentParser:
     lb.add_argument("--missing-subject", action="store_true")
 
     r = sub.add_parser("refresh")
+    r.add_argument("--source", help="limit refresh to a single source adapter")
     r.add_argument("--older-than", type=int, default=7)
     r.add_argument("--limit", type=int, default=200)
+    r.add_argument("--arxiv-limit", type=int, default=0, help="read this many arXiv entries as well, and none within --limit")
     r.add_argument("--dry-run", action="store_true")
 
     d = sub.add_parser("discuss")
@@ -91,6 +68,10 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--title", help="the link's title, for a page that does not give one (a PDF note on a home page)")
     d.add_argument("--author", help="who wrote it, for a page that does not say (a PDF)")
     d.add_argument("--date", type=lambda s: dt.date.fromisoformat(s).isoformat(), help="YYYY-MM-DD, for a page that does not say")
+    d.add_argument("--type", choices=list(RESPONSE_TYPES), help="response format (talk, workshop, blog, paper, forum, post)")
+    d.add_argument("--site", help="override site/venue name (e.g. IAS, KITP, Simons Institute)")
+    d.add_argument("--allow-unlisted", action="store_true", help="allow a vetted one-off YouTube/podcast/conference URL not listed in indexer/media_whitelist.json")
+    d.add_argument("--audit-media", action="store_true", help="audit stored media/talk/workshop links against indexer/media_whitelist.json; writes nothing")
     d.add_argument("--propose-stances", action="store_true", help="the labelling agent proposes stances for unlabelled links (or the named records'); prints them as commands, writes nothing")
     d.add_argument("--labeler", default="deepseek", type=_arg_type(validate_labeler), help="for --propose-stances: deepseek, or canned:<file.json>")
 
@@ -129,21 +110,24 @@ def main(argv: Iterable[str] | None = None) -> int:
         if args.cmd == "add":
             return add(args.url, args.by, args.dry_run)
         if args.cmd == "harvest":
-            return harvest(args.source, args.limit, args.dry_run, args.query)
+            return harvest(args.source, args.limit, args.dry_run, args.query, args.all_windows, args.max_minutes)
         if args.cmd == "label":
             return label(args.all, args.labeler, args.limit, args.missing_subject)
         if args.cmd == "refresh":
-            return refresh(args.older_than, args.limit, args.dry_run)
+            return refresh(args.older_than, args.limit, args.dry_run, args.arxiv_limit, args.source)
         if args.cmd == "discuss":
             named = [x for x in [args.record, *args.urls] if x]
             if args.recheck:
                 return recheck_all(named, args.dry_run)
+            if args.audit_media:
+                return audit_media_whitelist(named)
             if args.propose_stances:
                 return propose_stances(named, args.labeler)
             if not args.record:
-                ap.error("discuss needs a record id, or --recheck or --propose-stances")
+                ap.error("discuss needs a record id, or --recheck, --audit-media, or --propose-stances")
             return discuss(args.record, args.urls, args.drop, args.dry_run, args.stance,
-                           {"title": args.title, "author": args.author, "date": args.date})
+                           {"title": args.title, "author": args.author, "date": args.date, "type": args.type, "site": args.site},
+                           allow_unlisted=args.allow_unlisted)
         if args.cmd == "reception":
             return reception(args.record, args.draft, args.text, args.reviewed_by, args.links, args.labeler, args.dry_run)
         return build()

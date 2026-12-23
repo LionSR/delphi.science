@@ -5,128 +5,69 @@ import stances from './stances.json' with { type: 'json' };
 import type { Db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
 import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts';
-import { READABLE } from '#lib/posts/visibility.ts';
 import { idPath, truncate } from '#lib/view.ts';
 import { CARD_AUTHOR_LIMIT } from './authors.ts';
-import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, declaresAi, isAiWorkSql, recordCitationFields } from './citations.ts';
-import { resolveModelQuery, TEXRA_DISCLOSURE } from './ai-models.ts';
+import { recordCitationFields } from './citations.ts';
 import { FILTER_COUNTS, groupedCount } from './filter-counts.ts';
-import { FORMAL_DISPROOF_SQL } from './missions.ts';
-import { isSubjectCode, subjectNamed } from './taxonomy.ts';
+import {
+	compile,
+	Compiler,
+	FIELDS,
+	FILTER_FLAGS,
+	IS_FLAGS,
+	OPERATORS,
+	parse,
+	parseTimeSpan,
+	PROBLEM_FILTER,
+	ProblemCompiler,
+	PROBLEMS,
+	QUERY_FIELDS,
+	QUERY_GUIDE,
+	QUERY_HELP,
+	SOLVED_IN_FORUM,
+	SORT_HELP,
+	SORTS,
+	spanCutoffDate,
+	TIME_SPAN_BY_KEY,
+	TIME_SPANS,
+	timeSpanLabel,
+	type Leaf,
+	type TimeSpan,
+} from './query-compiler.ts';
 
-export type Leaf = { field: string; value: string; phrase: boolean };
-type Node = { op: 'AND' | 'OR' | 'NOT'; kids: Tree[] };
-type Tree = Leaf | Node;
-
-const TEXT: Record<string, [column: string, config: string]> = {
-	'': ['all_tsv', 'english'], all: ['all_tsv', 'english'], ti: ['ti_tsv', 'english'], title: ['ti_tsv', 'english'],
-	au: ['au_tsv', 'simple'], author: ['au_tsv', 'simple'], abs: ['abs_tsv', 'english'], abstract: ['abs_tsv', 'english'],
-	tag: ['tag_tsv', 'english'],
+export {
+	compile,
+	Compiler,
+	FIELDS,
+	OPERATORS,
+	parse,
+	parseTimeSpan,
+	PROBLEM_FILTER,
+	ProblemCompiler,
+	PROBLEMS,
+	QUERY_FIELDS,
+	QUERY_GUIDE,
+	QUERY_HELP,
+	SORT_HELP,
+	SORTS,
+	spanCutoffDate,
+	TIME_SPAN_BY_KEY,
+	TIME_SPANS,
+	timeSpanLabel,
+	type Leaf,
+	type TimeSpan,
 };
-const EXACT: Record<string, string> = { source: 'source', src: 'source', category: 'category', origin: 'origin', id: 'id', family: 'family' };
 
-// A public question that names a problem and has an accepted answer settles its served status, not its stored source metadata.
-const SOLVED_IN_FORUM = `EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
-	WHERE t.accepted_id IS NOT NULL AND ${READABLE('t.space_id', 'NULL')} AND m.record_id = r.id)`;
-const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.record->'problem'->>'status' END)`;
-export const PROBLEMS = `(SELECT r.*, ${SOLVED_IN_FORUM} AS accepted FROM open_index.record_problems r)`;
-// Keep the stored status visible to the planner so it can estimate the number of matches before a citation join.
-export const PROBLEM_FILTER = {
-	open: "(r.status = 'open' AND NOT r.accepted)",
-	solved: "(r.status = 'solved' OR r.accepted)",
-};
-
-// These predicates depend only on the columns in open_index.record_filter.
-const FILTER_FLAGS: Record<string, [sql: string, meaning: string]> = {
-	formalized: ['r.formalized', 'has a Lean formalization'],
-	verified: ['r.verified', 'checked in Lean (Palomar or Prove2Me) or verified by APP'],
-	withdrawn: ['r.withdrawn', 'withdrawn at its source'],
-	'agent-ready': ['r.agent_ready', 'includes instructions for AI agents (on agenticpapers.app)'],
-	'ai-generated': ["r.origin = 'ai-generated'", 'source declares AI authorship'],
-	'ai-acknowledged': [declaresAi('r'), 'declares AI assistance or models (alias of is:ai-declared)'],
-	'ai-declared': [declaresAi('r'), 'declares AI assistance or models'],
-	'no-ai-declared': ["r.ai_disclosure = 'explicit_none'", 'author states no AI was used'],
-	'no-ai-disclosure': ["r.ai_disclosure = 'none_found'", 'full text checked, no AI declaration found'],
-	'ai-checked': ["(r.ai_disclosure <> '' OR cardinality(r.ai_providers) > 0)", 'full text checked for AI declaration'],
-	'multi-model': ['cardinality(r.ai_providers) >= 2', 'declares two or more AI labs'],
-	app: ["r.source = 'app'", 'from agenticpapers.app'],
-	gone: ['r.gone', 'no longer available at its source'],
-};
-const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
-	...FILTER_FLAGS,
-	paper: ["(r.category = 'research' AND NOT EXISTS (SELECT 1 FROM open_index.record_problems p WHERE p.id = r.id))", 'a paper: not a repository, dataset or problem'],
-	library: ["r.category = 'library'", 'a software library or repository'],
-	problem: ["r.record ? 'problem'", 'research problem or conjecture'],
-	// Keep the problem test first so other records can be excluded before checking their forum links.
-	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'open problem with no linked solution or accepted forum answer'],
-	solved: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'solved')`, 'solved problem or one with an accepted forum answer'],
-	discussed: ['r.discussed > 0', 'has linked technical responses'],
-	disputed: ['r.disputed', 'debated (a response refutes or questions it; alias is:debated)'],
-	cited: ['r.citations_count > 0', 'cited by another work'],
-	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],
-	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a numerical reproduction or formal proof report'],
-	discrepancy: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome = 'discrepancy')", 'has a reported numerical or formal discrepancy'],
-	disproved: [`EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND ${FORMAL_DISPROOF_SQL})`, 'has a Lean disproof'],
-	prove2me: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.metrics->>'platform' = 'prove2me' AND rep.outcome = 'reproduced')", 'formally proved in Lean 4 on Prove2Me'],
-	experimental: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.kind = 'experimental')", 'has an experimental realization'],
-};
-export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
-export const TIME_SPANS = [
-	{ key: '', days: 0, label: 'All time', short: 'All time' },
-	{ key: '1d', days: 1, label: 'Past 24h', short: '24h' },
-	{ key: '7d', days: 7, label: 'Past 7 days', short: '7 days' },
-	{ key: '30d', days: 30, label: 'Past 30 days', short: '30 days' },
-	{ key: '90d', days: 90, label: 'Past 90 days', short: '90 days' },
-	{ key: '1y', days: 365, label: 'Past year', short: '1 year' },
-] as const;
-export type TimeSpan = (typeof TIME_SPANS)[number]['key'];
-const TIME_SPAN_BY_KEY = new Map<string, (typeof TIME_SPANS)[number]>(TIME_SPANS.map((s) => [s.key, s]));
-
-/** Normalizes a ?span= parameter into a known publication time span, defaulting to all time (''). */
-export function parseTimeSpan(value: string | string[] | undefined): TimeSpan {
-	const raw = (Array.isArray(value) ? value[0] : value ?? '').trim().toLowerCase();
-	if (!raw || raw === 'all') return '';
-	return TIME_SPAN_BY_KEY.has(raw) ? raw as TimeSpan : '';
-}
-
-export function timeSpanLabel(span: TimeSpan): string {
-	return TIME_SPAN_BY_KEY.get(span)?.label ?? 'All time';
-}
-
-/** Inclusive UTC YYYY-MM-DD lower bound for r.published, or null for all time. */
-export function spanCutoffDate(span: TimeSpan, now = new Date()): string | null {
-	const meta = TIME_SPAN_BY_KEY.get(span);
-	if (!meta || meta.days <= 0) return null;
-	const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - meta.days));
-	return cutoff.toISOString().slice(0, 10);
-}
 /** Search's page size (lib/paging.ts). */
 export const SEARCH_PAGE = pageSize('Results', 100, 20);
-
-// The query language as the docs describe it (OpenAPI, /api/v1, /llms.txt, MCP).
-const IS: Record<string, string> = Object.fromEntries(Object.entries(IS_FLAGS).map(([k, [, meaning]]) => [k, meaning]));
-export const QUERY_FIELDS: Record<string, string> = {
-	'ti au abs all': 'title, author, abstract, all',
-	cat: 'subject/division (cat:math)',
-	'source category origin family id': 'exact fields (source:arxiv)',
-	model: 'AI lab/version (model:openai, model:gpt-6)',
-	'cites cited_by': 'citations by id, source, or ai',
-	is: Object.entries(IS).map(([k, meaning]) => `${k} (${meaning})`).join(', '),
-	published: 'published:[2026-10-01 TO *]',
-};
-export const OPERATORS = 'AND, OR, ANDNOT, NOT, (), "phrases", word*; adjacent terms AND';
-const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(' ');
-/** One paragraph, under the 700 characters tool importers allow a parameter. */
-export const QUERY_HELP = `arXiv-style query. ${Object.entries(QUERY_FIELDS).map(([f, about]) =>
-	`${fieldNames(f)} ${f === 'is' ? Object.keys(IS).join(', ') : about}`).join('; ')}. ${OPERATORS}. Empty lists everything.`;
-export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
-export const SORT_HELP = 'relevance (default with a query), newest (default without), oldest, title, score (votes plus linked responses that confirm, simplify, or extend it or have no stance yet, all time), day, week, month (votes and such responses published in that window), cited (most cited by independent works, then newest), stars (most GitHub stars, then newest), mentions (most distinct commenters naming the record ID, then newest; excludes external responses, which count in score), responded (newest external response first, regardless of stance).';
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
-	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
+	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'languages', 'code_tools', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
 const LIVE_FIELDS = `jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
 	|| CASE WHEN r.stars > 0 THEN jsonb_build_object('stars', r.stars) ELSE '{}'::jsonb END
 	|| CASE WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_providers', to_jsonb(r.ai_providers)) ELSE '{}'::jsonb END
+	|| CASE WHEN cardinality(r.languages) > 0 THEN jsonb_build_object('languages', to_jsonb(r.languages)) ELSE '{}'::jsonb END
+	|| CASE WHEN cardinality(r.code_tools) > 0 THEN jsonb_build_object('code_tools', to_jsonb(r.code_tools)) ELSE '{}'::jsonb END
 	|| CASE WHEN r.ai_disclosure <> '' THEN jsonb_build_object('ai_disclosure', to_jsonb(r.ai_disclosure))
 	        WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_disclosure', to_jsonb('declared'::text))
 	        ELSE '{}'::jsonb END`;
@@ -177,283 +118,6 @@ const BRIEF_SERVED = `jsonb_strip_nulls(jsonb_build_object(
 	'score', r.score, 'citations', r.citations_count, 'discussed', r.discussed, 'stars', nullif(r.stars, 0),
 	'withdrawn', nullif(r.withdrawn, false), 'gone', nullif(r.gone, false), 'disputed', nullif(r.disputed, false),
 	'verified', nullif(r.verified, false), 'formalized', nullif(r.formalized, false)))`;
-
-// ---- Parsing ----
-
-const TOKEN = /\s*(\(|\)|[A-Za-z_-]+:\[[^\]]*\]|[A-Za-z_-]+:"[^"]*"|"[^"]*"|[^\s()]+)/y;
-
-function tokenize(q: string): string[] {
-	const out: string[] = [];
-	const text = q.trim();
-	TOKEN.lastIndex = 0;
-	while (TOKEN.lastIndex < text.length) {
-		const at = TOKEN.lastIndex;
-		const m = TOKEN.exec(text);
-		if (!m) throw new QueryError(`cannot read the query near ${JSON.stringify(text.slice(at, at + 20))}`, 'Close every quote and bracket.');
-		out.push(m[1]);
-	}
-	return out;
-}
-
-function leaf(tok: string): Leaf {
-	const m = tok.match(/^([A-Za-z_-]+):(.*)$/);
-	if (m && !tok.startsWith('"')) return { field: m[1].toLowerCase(), value: m[2].replace(/^"|"$/g, ''), phrase: m[2].startsWith('"') };
-	return { field: '', value: tok.replace(/^"|"$/g, ''), phrase: tok.startsWith('"') };
-}
-
-export function parse(q: string): Tree {
-	const toks = tokenize(q);
-	if (!toks.length) throw new QueryError('the query is empty', 'Send q, for example q=ti:grokking or q="zero-free region".');
-	let i = 0;
-	const peek = () => toks[i];
-	const expr = (): Tree => {
-		const kids = [conj()];
-		while (peek() === 'OR') { i++; kids.push(conj()); }
-		return kids.length === 1 ? kids[0] : { op: 'OR', kids };
-	};
-	const conj = (): Tree => {
-		const kids = [unary()];
-		while (peek() !== undefined && peek() !== ')' && peek() !== 'OR') {
-			if (peek() === 'AND') { i++; kids.push(unary()); }
-			else if (peek() === 'ANDNOT') { i++; kids.push({ op: 'NOT', kids: [unary()] }); }
-			else kids.push(unary()); // adjacent terms: implicit AND
-		}
-		return kids.length === 1 ? kids[0] : { op: 'AND', kids };
-	};
-	const unary = (): Tree => (peek() === 'NOT' ? (i++, { op: 'NOT', kids: [unary()] }) : primary());
-	const primary = (): Tree => {
-		const t = peek();
-		if (t === undefined) throw new QueryError('the query ends early', 'Put a term after the last operator.');
-		if (t === '(') {
-			i++;
-			const e = expr();
-			if (peek() !== ')') throw new QueryError('a parenthesis is not closed', "Add the missing ')'.");
-			i++;
-			return e;
-		}
-		if ([')', 'AND', 'OR', 'ANDNOT'].includes(t)) throw new QueryError(`unexpected ${JSON.stringify(t)}`, 'Put a term before AND, OR or ANDNOT, and balance parentheses.');
-		i++;
-		return leaf(t);
-	};
-	const tree = expr();
-	if (i < toks.length) throw new QueryError(`unexpected ${JSON.stringify(toks[i])}`, 'Balance parentheses.');
-	return tree;
-}
-
-// ---- Compiling ----
-
-function date(s: string, end: boolean): string | null {
-	s = s.trim();
-	if (s === '' || s === '*') return null;
-	const m = s.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/);
-	if (!m || (m[2] && (+m[2] < 1 || +m[2] > 12)) || (m[3] && (+m[3] < 1 || +m[3] > 31))) {
-		throw new QueryError(`cannot read the date ${JSON.stringify(s)}`, 'Write dates as YYYY, YYYY-MM or YYYY-MM-DD.');
-	}
-	if (!m[2]) return `${m[1]}-${end ? '12-31' : '01-01'}`;
-	if (!m[3]) return end ? new Date(Date.UTC(+m[1], +m[2], 0)).toISOString().slice(0, 10) : `${m[1]}-${m[2]}-01`;
-	return s;
-}
-
-
-// The fields suggested when a query uses an unknown one.
-export const FIELDS = [...Object.keys(TEXT).filter(Boolean), ...Object.keys(EXACT), 'cat', 'domain', 'is', 'published', 'cites', 'cited_by', 'model', 'ai'].sort();
-
-/** Compiles a parsed query to SQL over the records table, aliased r. A subclass adds fields of its own by
- * overriding leaf (lib/posts/log.ts does, for the log's events). */
-export class Compiler {
-	params: unknown[] = [];
-	ranks: string[] = []; // tsquery expressions of positive text terms, for ranking
-	/** The fields named when a query uses an unknown one. */
-	fields = FIELDS;
-	p(v: unknown) { this.params.push(v); return `$${this.params.length}`; }
-
-	tree(t: Tree, positive = true): string {
-		if ('op' in t) {
-			if (t.op === 'NOT') return `NOT (${this.tree(t.kids[0], !positive)})`;
-			return `(${t.kids.map((k) => this.tree(k, positive)).join(` ${t.op} `)})`;
-		}
-		return this.leaf(t, positive);
-	}
-
-	/** The tsquery of a text term and the column it searches; undefined for a field that is not text. */
-	text(t: Leaf, positive: boolean): { column: string; tsq: string } | undefined {
-		if (!(t.field in TEXT)) return undefined;
-		const [column, cfg] = TEXT[t.field];
-		const v = t.value;
-		let tsq: string;
-		if (!t.phrase && v.endsWith('*') && v.length > 1) {
-			const stem = v.slice(0, -1).replace(/[^\p{L}\p{N}]/gu, '');
-			if (!stem) throw new QueryError(`cannot search the prefix ${JSON.stringify(v)}`, 'Use letters or digits before *, e.g. grok*.');
-			tsq = `to_tsquery('${cfg}', ${this.p(stem + ':*')})`;
-		} else {
-			// Postgres indexes "Navier-Stokes" as a compound and its parts, but "Navier–Stokes" only as its parts.
-			// Search the parts next to each other, so a hyphen in the query finds a title set with a dash.
-			const parts = v.replace(/(?<=\p{L})[-‐‑–](?=\p{L})/gu, ' ');
-			tsq = `${t.phrase || parts !== v ? 'phraseto_tsquery' : 'plainto_tsquery'}('${cfg}', ${this.p(parts)})`;
-		}
-		if (positive) this.ranks.push(tsq.replace(`'simple'`, `'english'`));
-		return { column, tsq };
-	}
-
-	/** A text term over a record. Bare words also match author names as written (the 'simple' config does not stem). */
-	textMatch({ column, tsq }: { column: string; tsq: string }): string {
-		if (column === 'all_tsv') return `(r.all_tsv @@ ${tsq} OR r.au_tsv @@ ${tsq.replace(`'english'`, `'simple'`)})`;
-		return `r.${column} @@ ${tsq}`;
-	}
-
-	private citationFilter(field: 'cites' | 'cited_by', rawValue: string): string {
-		const val = rawValue.trim();
-		const low = val.toLowerCase();
-		if (val.includes('/')) {
-			// Resolve the requested work once, then expand only its graph neighbors. A correlated
-			// work_member_ids(r.id) here would run for every candidate in the entire index.
-			const target = this.p(val);
-			const incoming = field === 'cites';
-			const neighbor = incoming ? 'wc.citing_work_id' : 'wc.cited_work_id';
-			const match = incoming
-				? 'wc.cited_id = ANY(t.ids) AND wc.citing_id IS NOT NULL'
-				: '(wc.citing_id = ANY(t.ids) OR (wc.citing_id IS NULL AND wc.citing_key = ANY(t.ids)))';
-			return `r.id = ANY(ARRAY(
-				WITH target AS (SELECT ARRAY(SELECT open_index.work_member_ids(${target})) AS ids),
-				neighbors AS (
-					SELECT DISTINCT ${neighbor} AS work_id
-					FROM open_index.work_citations wc CROSS JOIN target t
-					WHERE wc.eligible AND ${match}
-				)
-				SELECT work_id FROM neighbors
-				UNION ALL
-				SELECT wr.record_id FROM neighbors n JOIN open_index.work_records wr ON wr.work_id = n.work_id
-			))`;
-		}
-		if (field === 'cites') {
-			if (low === 'ai') {
-				return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND ${isAiWorkSql('t', this.p([...AI_RESEARCH_SOURCE_LIST]))})`;
-			}
-			return `EXISTS (SELECT 1 FROM open_index.citations c JOIN open_index.records t ON t.id = c.cited_id WHERE c.citing_id = r.id AND c.eligible AND t.source = ${this.p(low)})`;
-		}
-		if (low === 'ai') {
-			return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND ${citedByAiSql('c', this.p([...AI_RESEARCH_SOURCE_LIST]))})`;
-		}
-		return `EXISTS (SELECT 1 FROM open_index.citations c WHERE c.cited_id = r.id AND c.eligible AND c.citing_source = ${this.p(low)})`;
-	}
-
-	leaf(t: Leaf, positive: boolean): string {
-		const { field: f, value: v } = t;
-		const text = this.text(t, positive);
-		if (text) return this.textMatch(text);
-		if (f === 'cat' || f === 'domain') {
-			const fromName = subjectNamed(v);
-			const code = fromName ?? v;
-			if (isSubjectCode(code)) {
-				const a = this.p(code), b = this.p(code + '.%'), c = this.p(code + '-%');
-				return `(r.subject = ${a} OR r.division = ${a} OR r.subject LIKE ${b} OR r.subject LIKE ${c})`;
-			}
-			return `lower(r.domain) LIKE ${this.p('%' + v.toLowerCase() + '%')}`;
-		}
-		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
-		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
-		if (f === 'model' || f === 'ai') {
-			const resolved = resolveModelQuery(v);
-			if (resolved.kind === 'provider') return `r.ai_providers @> ARRAY[${this.p(resolved.id)}]::text[]`;
-			if (resolved.kind === 'model' && resolved.id === 'texra')
-				return `(r.ai_model_ids @> ARRAY[${this.p(resolved.id)}]::text[] OR r.id = ANY(ARRAY(
-					SELECT r.id FROM open_index.record_ai_usage r WHERE ${TEXRA_DISCLOSURE}
-				)))`;
-			if (resolved.kind === 'model' || resolved.kind === 'family') return `r.ai_model_ids @> ARRAY[${this.p(resolved.id)}]::text[]`;
-			const like = this.p(`%${resolved.raw.toLowerCase()}%`);
-			// Resolve a non-catalog name once, including original labels without a normalized ID.
-			return `r.id = ANY(ARRAY(
-				SELECT u.id FROM open_index.record_ai_usage u
-				WHERE EXISTS (SELECT 1 FROM unnest(u.ai_model_ids) mid WHERE mid LIKE ${like})
-				   OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(u.raw_models) m WHERE lower(m) LIKE ${like})
-			))`;
-		}
-		if (f === 'is') {
-			const low = v.toLowerCase();
-			const flag = IS_FLAGS[low === 'debated' || low === 'challenged' ? 'disputed' : low];
-			if (!flag) throw new QueryError(`unknown flag is:${v}`, `Use ${Object.keys(IS_FLAGS).map((k) => 'is:' + k).join(', ')}.`);
-			return flag[0];
-		}
-		if (f === 'published' || f === 'date') {
-			const m = v.match(/^\[(.*?)\s+TO\s+(.*?)\]$/);
-			const [lo, hi] = m ? [date(m[1], false), date(m[2], true)] : [date(v, false), date(v, true)];
-			const conds = [lo && `r.published >= ${this.p(lo)}::date`, hi && `r.published <= ${this.p(hi)}::date`].filter(Boolean);
-			return `(${conds.join(' AND ') || 'true'})`;
-		}
-		throw new QueryError(`unknown field ${f}:`, `Use one of: ${this.fields.map((x) => x + ':').join(', ')}.`);
-	}
-}
-
-// A mixed query must use the records table if even one branch needs other fields.
-function supportsFilterCounts(t: Tree): boolean {
-	if ('op' in t) return t.kids.every(supportsFilterCounts);
-	switch (t.field) {
-		case 'source':
-		case 'src':
-		case 'category':
-		case 'origin':
-			return true;
-		case 'cat':
-		case 'domain':
-			return isSubjectCode(subjectNamed(t.value) ?? t.value);
-		case 'model':
-		case 'ai':
-			return resolveModelQuery(t.value).kind === 'provider';
-		case 'is':
-			return Object.hasOwn(FILTER_FLAGS, t.value.toLowerCase());
-		default:
-			return false;
-	}
-}
-
-// Check every branch, including exclusions. A single filter that needs a
-// different column sends the entire query to the original records table.
-function supportsSearchDocuments(t: Tree): boolean {
-	if ('op' in t) return t.kids.every(supportsSearchDocuments);
-	if (t.field === 'cat' || t.field === 'domain') return isSubjectCode(subjectNamed(t.value) ?? t.value);
-	return ['', 'all', 'au', 'author', 'source', 'src', 'category', 'published', 'date', 'id'].includes(t.field);
-}
-
-// The problem table omits other papers. A positive problem constraint must
-// hold on every alternative, and every filter must be available on that table.
-function requiresProblem(t: Tree): boolean {
-	if (!('op' in t)) return t.field === 'is' && ['problem', 'open', 'solved'].includes(t.value.toLowerCase());
-	if (t.op === 'NOT') return false;
-	return t.op === 'AND' ? t.kids.some(requiresProblem) : t.kids.every(requiresProblem);
-}
-
-function supportsProblems(t: Tree): boolean {
-	if ('op' in t) return t.kids.every(supportsProblems);
-	if (t.field === 'is') return ['problem', 'open', 'solved', 'formalized', 'verified', 'gone', 'app'].includes(t.value.toLowerCase());
-	if (t.field === 'cat' || t.field === 'domain') return isSubjectCode(subjectNamed(t.value) ?? t.value);
-	return ['source', 'src', 'category', 'published', 'date', 'id'].includes(t.field);
-}
-
-export class ProblemCompiler extends Compiler {
-	override leaf(t: Leaf, positive: boolean): string {
-		if (t.field === 'is') {
-			const kind = t.value.toLowerCase();
-			if (kind === 'problem') return 'true';
-			if (kind === 'open' || kind === 'solved') return PROBLEM_FILTER[kind];
-		}
-		return super.leaf(t, positive);
-	}
-}
-
-export function compile(q: string, allowProblems = false) {
-	const tree = parse(q);
-	const problems = allowProblems && requiresProblem(tree) && supportsProblems(tree);
-	const c = problems ? new ProblemCompiler() : new Compiler();
-	const where = c.tree(tree);
-	return {
-		where,
-		problems,
-		params: c.params,
-		ranks: c.ranks,
-		grouped: supportsFilterCounts(tree),
-		documents: c.ranks.length > 0 && supportsSearchDocuments(tree),
-	};
-}
 
 // ---- Running ----
 

@@ -30,6 +30,16 @@ class TestMissions(unittest.TestCase):
             group: Hubbard
             url: https://example.org/queue#hubbard-4x16
             summary: "Converge truncation error below 1e-6."
+            uses: [ladder, ladder, hubbard-4x16]
+            adds: "A contraction for wide cylinders."
+            why: "The reference for ground states of the doped model."
+        id: hubbard
+        reading:
+          - paper: 1008.3477
+            title: "DMRG in the age of matrix product states"
+            covers: "Matrix product states."
+          - paper: arxiv/1008.3477
+          - title: "No paper"
         stats:
           open_tasks: 5
           completed: 12
@@ -40,6 +50,11 @@ class TestMissions(unittest.TestCase):
         self.assertEqual(m["kind"], "reproduction")
         self.assertEqual(m["forum_topic"], 42)
         self.assertEqual(m["tasks"][0]["id"], "hubbard-4x16")
+        self.assertEqual(m["tasks"][0]["uses"], ["ladder"])
+        self.assertEqual(m["tasks"][0]["adds"], "A contraction for wide cylinders.")
+        self.assertEqual(m["tasks"][0]["why"], "The reference for ground states of the doped model.")
+        self.assertEqual(m["id"], "hubbard")
+        self.assertEqual(m["reading"], [{"paper": "arxiv/1008.3477", "title": "DMRG in the age of matrix product states", "covers": "Matrix product states."}])
         self.assertEqual(m["stats"]["discrepancies"], 2)
 
     def test_gaussianx_paper_and_queue_adapters(self) -> None:

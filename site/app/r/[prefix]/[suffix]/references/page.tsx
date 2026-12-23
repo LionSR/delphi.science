@@ -4,8 +4,9 @@ import { cache } from 'react';
 import { db } from '#lib/db.ts';
 import { referencePage, referenceStatus, type ReferenceStatus } from '#lib/records/references.ts';
 import { parseBibtex } from '#lib/records/bibtex.ts';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { Icon } from '#app/glyph.tsx';
-import { recordId, recordPath, tex, type IdParams } from '#lib/view.ts';
+import { NAME, readableText, recordId, recordPath, tex, type IdParams } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 
 export const dynamic = 'force-dynamic';
@@ -22,9 +23,10 @@ async function bibliography(ctx: Context) {
 }
 
 export async function generateMetadata(ctx: Context): Promise<Metadata> {
-	const { record } = await bibliography(ctx);
+	const { id, record } = await bibliography(ctx);
 	if (!record) return {};
-	return { title: `References of ${record.title}`, robots: { index: false, follow: true } };
+	const refTitle = `References of ${readableText(record.title) || record.title}`;
+	return { title: refTitle.includes('$') ? { absolute: `${refTitle} · ${NAME}` } : refTitle, alternates: { canonical: `${recordPath(id)}/references` }, robots: { index: false, follow: true } };
 }
 
 export default async function References(ctx: Context) {
@@ -35,21 +37,17 @@ export default async function References(ctx: Context) {
 
 	return (
 		<article className="references-page">
-			<nav className="breadcrumbs" aria-label="Breadcrumb">
-				<a href="/">Home</a>
-				<span aria-hidden="true">/</span>
-				<a href={back}>{tex(record.title)}</a>
-				<span aria-hidden="true">/</span>
-				<span aria-current="page">References</span>
-			</nav>
+			<Breadcrumbs items={[{ label: tex(record.title), href: back }, { label: 'References' }]} />
 			<h1>References</h1>
 			<form method="get" className="author-publication-sort">
-				<label htmlFor="reference-status">Show</label>
-				<select id="reference-status" name="status" defaultValue={status}>
-					<option value="">All {total.toLocaleString('en')}</option>
-					<option value="resolved">In Delphi ({resolved.toLocaleString('en')})</option>
-					<option value="unresolved">Not in Delphi ({(total - resolved).toLocaleString('en')})</option>
-				</select>
+				<label>
+					Show
+					<select name="status" defaultValue={status}>
+						<option value="">All {total.toLocaleString('en')}</option>
+						<option value="resolved">In Delphi ({resolved.toLocaleString('en')})</option>
+						<option value="unresolved">Not in Delphi ({(total - resolved).toLocaleString('en')})</option>
+					</select>
+				</label>
 				<button>Apply</button>
 			</form>
 			{shown.length ? (

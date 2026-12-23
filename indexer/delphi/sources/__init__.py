@@ -10,18 +10,71 @@ from __future__ import annotations
 import re
 import urllib.parse
 
-from delphi.sources.base import Source, blocked
-from delphi.sources.discussion import X_HOSTS
-from delphi.sources.general import (
+from delphi.sources.base import (  # noqa: F401
+    CACHE,
+    DEADLINE,
+    DELAY,
+    HTML_TAG,
+    ROOT,
+    SUMMARY_CHARS,
+    SURROGATE_PAIR,
+    TOKEN,
+    USER_AGENT,
+    HarvestDeadline,
+    MetaParser,
+    NotFound,
+    Source,
+    SourceError,
+    Unreachable,
+    blocked,
+    cache_path,
+    clean,
+    get,
+    get_json,
+    get_text,
+    invalidate_cache,
+    iso_date,
+    iso_time,
+    markdown_text,
+    normalize_paragraphs,
+    normalize_summary,
+    normalize_text,
+    normalize_title,
+    readme_lead,
+    today,
+    trim,
+)
+from delphi.sources.discussion import (  # noqa: F401
+    LINK_CHARS,
+    OEMBED,
+    RESPONSE_TYPES,
+    STACKEXCHANGE,
+    X_HOSTS,
+    YOUTUBE_HOSTS,
+    discussion_link,
+    discussion_link_with_meta,
+    infer_response_type,
+    page_author,
+    parse_oembed,
+    passage,
+    stackexchange,
+    stackexchange_item,
+)
+from delphi.sources.general import (  # noqa: F401
     ArXiv,
     Doi,
     GitHub,
     HuggingFace,
+    IacrEprint,
     Web,
     Zenodo,
+    _parse_citation_cff,
+    owner_name,
+    repo_title,
 )
-from delphi.sources.registries import (
+from delphi.sources.registries import (  # noqa: F401
     AiXivOnline,
+    AnthropicCryptoNotes,
     AnthropicScience,
     Cogentic,
     Formalization,
@@ -47,10 +100,10 @@ from delphi.sources.problems_physics import (
 
 # The first adapter that matches wins, so specific ones come before GitHub, DOI and Web.
 SOURCES: list[Source] = [
-    OpenAIMath(), Palomar(), AnthropicScience(), Cogentic(), YangMillsGroup(), Hexagon(), AiXivOnline(),
-    ArXiv(), Zenodo(), HuggingFace(), Formalization(), FormalConjectures(), OpenQuantumProblems(),
-    TNLeanProblems(), Qiqc(), IqoqiOqp(), PhysicsCommons(), PhysicsOpenProblems(), IampArchive(),
-    OpenProblemGarden(), UnsolvedMath(), GitHub(), Doi(), Web(),
+    OpenAIMath(), Palomar(), AnthropicScience(), AnthropicCryptoNotes(), Cogentic(), YangMillsGroup(),
+    Hexagon(), AiXivOnline(), ArXiv(), IacrEprint(), Zenodo(), HuggingFace(), Formalization(), FormalConjectures(),
+    OpenQuantumProblems(), TNLeanProblems(), Qiqc(), IqoqiOqp(), PhysicsCommons(), PhysicsOpenProblems(),
+    IampArchive(), OpenProblemGarden(), UnsolvedMath(), GitHub(), Doi(), Web(),
 ]
 BY_NAME = {s.name: s for s in SOURCES}
 

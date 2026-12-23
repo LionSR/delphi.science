@@ -9,11 +9,15 @@ Core logic lives in `delphi.ai_ack`:
   - `delphi.ai_ack.arxiv`      — INSPIRE-HEP / arXiv comment / local cohort discovery and paper inspection
   - `delphi.ai_ack.crawl`      — the crawls and statistics behind these subcommands
   - `delphi.ai_ack.persist`    — transactional bulk Postgres `unnest()` persistence
+  - `delphi.ai_ack.verify`     — Stage-2 adaptive LLM verification triage and learned-alias promotion
 
 Usage:
     python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--dry-run] [--limit N]
     python3 indexer/ai_acknowledgements.py crawl-arxiv [--since 2026-01-01] [--days N] [--workers 8] [--skip-existing]
     python3 indexer/ai_acknowledgements.py resync-cached [--dry-run]
+    python3 indexer/ai_acknowledgements.py audit-release-dates [--grace-days 3]
+    python3 indexer/ai_acknowledgements.py verify-ambiguous [--reason all] [--export queue.jsonl | --apply-file verdicts.jsonl | --deepseek --max-usd 0.50]
+    python3 indexer/ai_acknowledgements.py suggest-aliases [--min-records 2] [--promote]
     python3 indexer/ai_acknowledgements.py stats
 """
 
@@ -25,13 +29,25 @@ from pathlib import Path
 from typing import Iterable
 
 from delphi.ai_ack.cache import set_cache_root
-from delphi.ai_ack.crawl import crawl_arxiv, crawl_non_arxiv, print_stats, resync_cached
+from delphi.ai_ack.crawl import (
+    audit_release_dates,
+    crawl_arxiv,
+    crawl_non_arxiv,
+    print_stats,
+    resync_cached,
+    suggest_aliases,
+    verify_ambiguous,
+)
+from delphi.ai_ack.verify import REVIEW_REASONS
 
 COMMANDS = {
     "crawl-non-arxiv": crawl_non_arxiv,
     "crawl-arxiv": crawl_arxiv,
     "resync-cached": resync_cached,
     "stats": print_stats,
+    "audit-release-dates": audit_release_dates,
+    "verify-ambiguous": verify_ambiguous,
+    "suggest-aliases": suggest_aliases,
 }
 
 
@@ -69,9 +85,31 @@ def parser() -> argparse.ArgumentParser:
     p3 = sub.add_parser("resync-cached", help="Re-normalize existing records and re-classify cached arXiv files into 3-state disclosures.")
     p3.add_argument("--workers", type=int, default=8)
     p3.add_argument("--refresh", action="store_true")
+    p3.add_argument("--allow-downgrade", action="store_true", help="Allow re-parsed none_found/explicit_none results to clear stale declared false positives.")
     p3.add_argument("--dry-run", action="store_true")
 
     sub.add_parser("stats", help="Show AI disclosure, provider, registry, and model version counts in Postgres.")
+
+    p4 = sub.add_parser("audit-release-dates", help="Audit live Postgres AI attributions against model release dates and parser invariants.")
+    p4.add_argument("--grace-days", type=int, default=3)
+
+    p5 = sub.add_parser("verify-ambiguous", help="Triage and verify ambiguous AI disclosures via Stage-2 LLM review or JSONL import/export.")
+    p5.add_argument("--reason", choices=("all", *REVIEW_REASONS), default="all")
+    p5.add_argument("--sources", default="", help="Optional comma-separated source filter (e.g. arxiv,hexagon).")
+    p5.add_argument("--grace-days", type=int, default=3)
+    p5.add_argument("--limit", type=int, default=0)
+    p5.add_argument("--batch-size", type=int, default=20)
+    p5.add_argument("--export", default="", help="Export ambiguous review queue to JSONL without calling an LLM.")
+    p5.add_argument("--apply-file", default="", help="Apply pre-computed LLM verification verdicts from a JSONL file.")
+    p5.add_argument("--verifier", default="deepseek", help="Verifier tag stored in ai_acknowledgement.models_by (e.g. deepseek, helium).")
+    p5.add_argument("--deepseek", action="store_true", help="Run live bounded DeepSeek verification over the triage queue.")
+    p5.add_argument("--max-usd", type=float, default=0.50, help="Hard USD budget cap for --deepseek.")
+    p5.add_argument("--dry-run", action="store_true")
+
+    p6 = sub.add_parser("suggest-aliases", help="Inspect and optionally promote repeated Stage-2 alias candidates into learned-aliases.json.")
+    p6.add_argument("--min-records", type=int, default=2)
+    p6.add_argument("--promote", action="store_true", help="Merge safe promotable aliases into site/lib/records/learned-aliases.json.")
+
     return ap
 
 

@@ -1,27 +1,40 @@
 // The sitemap index at /sitemap.xml and its files at /sitemap/<n>.xml, /sitemap/forum.xml, and /sitemap/authors.xml.
 // Plain route handlers, because Next.js's generateSitemaps cannot serve a sitemap index at /sitemap.xml.
+import { postPath, POSTS } from '#lib/blog.ts';
 import type { Db } from '#lib/db.ts';
 import { DOCUMENT } from '#lib/api/cache.ts';
 import { FORUM } from '#lib/posts/visibility.ts';
 import { recordPath } from '#lib/view.ts';
 import { AI_CITATIONS_SOURCES, authorPath, CITED_PERSON_FROM } from './authors.ts';
+import { AI_USE_IDS } from './ai-uses.ts';
+import { missionPath, missionSlugs } from './missions.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 import { divisionCounts, sourceCounts } from './query.ts';
 
 const RETIRED_PREFIXES = new Set(
 	Object.entries(prefixes.prefixes as Record<string, { retired?: string }>).filter(([, info]) => Boolean(info.retired)).map(([k]) => k),
 );
-const CURATED_IS_FILTERS = ['ai-generated', 'ai-acknowledged', 'ai-declared', 'no-ai-declared', 'no-ai-disclosure', 'multi-model', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'prove2me', 'problem', 'mission', 'reproduced', 'discrepancy', 'disproved'];
+export const CURATED_IS_FILTERS = ['paper', 'ai-generated', 'ai-acknowledged', 'ai-declared', 'no-ai-declared', 'no-ai-disclosure', 'multi-model', 'agent-ready', 'discussed', 'disputed', 'formalized', 'verified', 'prove2me', 'problem', 'partial', 'mission', 'reproduced', 'discrepancy', 'disproved'];
 
 export const MAX_URLS = 50_000;
 export const PAGES = [
 	'',
 	'/ai-papers',
 	'/activity',
+	'/stats/leaderboard',
+	'/blog',
+	...POSTS.map(postPath),
 	'/models',
+	'/models/uses',
+	'/models/providers',
+	'/models/h-index',
+	'/models/harnesses',
+	'/models/declarations',
+	'/responses',
 	'/problems',
 	'/authors',
 	'/missions',
+	'/missions/reproductions',
 	'/forum',
 	'/about',
 	'/connect',
@@ -66,7 +79,9 @@ export async function sitemapFile(db: Db, site: string, n: number): Promise<Url[
 		[RECORDS_PER_FILE, offset],
 	);
 	const records = rows.map((r) => ({ loc: `${site}${recordPath(r.id)}`, lastmod: iso(r.updated_at) }));
-	return n === 0 ? [...PAGES.map((p) => ({ loc: `${site}${p}` })), ...records] : records;
+	if (n > 0) return records;
+	const missions = [...(await missionSlugs(db)).values()].map(missionPath);
+	return [...[...PAGES, ...missions].map((p) => ({ loc: `${site}${p}` })), ...records];
 }
 
 /** Public forum topics only (never private spaces), ordered by id. */
@@ -112,6 +127,9 @@ export async function sitemapCollections(db: Db, site: string): Promise<Url[]> {
 	}
 	for (const flag of CURATED_IS_FILTERS) {
 		urls.push({ loc: `${site}/?q=${encodeURIComponent(`is:${flag}`)}` });
+	}
+	for (const use of AI_USE_IDS) {
+		urls.push({ loc: `${site}/?q=${encodeURIComponent(`use:${use}`)}` });
 	}
 	return urls;
 }

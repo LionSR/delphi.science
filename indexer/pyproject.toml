@@ -27,6 +27,8 @@ site-files = [
     "openapi.json",
     "lib/records/ai-models.json",
     "lib/records/blocklist.json",
+    "lib/records/code-languages.json",
+    "lib/records/learned-aliases.json",
     "lib/records/prefixes.json",
     "lib/records/stances.json",
     "lib/records/taxonomy.json",

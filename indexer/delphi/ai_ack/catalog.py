@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from typing import Any, Iterable
@@ -34,8 +35,9 @@ NON_AI_TOOL_RE = re.compile(TAXONOMY.get("nonAiToolPattern") or _DEFAULT_NON_AI_
 
 # Short/ambiguous aliases that require explicit AI context in free text (or are only safe in structured declarations).
 DECLARED_ONLY_ALIASES = frozenset({
-    "openai", "anthropic", "google", "google ai studio", "harmonic", "lyra", "openai lyra",
-    "meta", "meta ai", "poe", "aleph", "bolzano", "cursor", "copilot", "perplexity",
+    "openai", "gpt", "anthropic", "google", "google ai", "google ai models", "google ai studio",
+    "harmonic", "lyra", "openai lyra",
+    "meta", "meta ai", "muse", "poe", "aleph", "bolzano", "cursor", "copilot", "perplexity",
     "minimax", "glm",
     "astra", "sol", "terra", "luna", "neon", "carbon", "hydrogen", "argon",
     "opus", "sonnet", "haiku", "fable", "mythos",
@@ -54,30 +56,41 @@ AI_CTX_REQUIRED_ALIASES = frozenset({
     "astra 6", "astra 6.2", "astra 6.3", "astra-6", "astra-6.2", "astra-6.3",
     "sol 5.6", "sol 6", "sol 6.1", "sol 6.2", "sol-5.6", "sol-6", "sol-6.1", "sol-6.2",
     "terra 5.6", "terra 6.1", "luna 5.6", "luna 6",
-    "opus 4", "opus 4.5", "opus 4.6", "opus 4.7", "opus 4.8", "opus 5", "opus 5.5",
+    "opus 4", "opus 4.5", "opus 4.6", "opus 4.7", "opus 4.8", "opus 5", "opus 5.5", "opus 5.6",
     "fable 5", "fable 5.1", "fable 5.2", "mythos 5", "mythos 5.1", "mythos 5.2",
-    "sonnet 3.5", "sonnet 3.7", "sonnet 4", "sonnet 4.5", "sonnet 4.6", "sonnet 5", "sonnet 5.5",
+    "sonnet 3.5", "sonnet 3.7", "sonnet 4", "sonnet 4.5", "sonnet 4.6", "sonnet 5", "sonnet 5.5", "sonnet 5.6",
     "haiku 3.5", "haiku 4.5", "haiku 5.5",
     "muse spark", "muse ember", "muse wonder",
 })
 
 HARMONIC_CTX_ALIASES = frozenset({"aristotle"})
 
-# Fast single-pass prefilter: skips running regex tiers on text that mentions zero AI/model stems.
-FAST_MODEL_PREFILTER_RE = re.compile(
-    r"(?:gpt|chatgpt|claude|sonnet|haiku|fable|mythos|gemini|antigravity|cogentic|"
-    r"alphaproof|alphaevolve|deepseek|moonshot|qwen|qwq|zhipu|minimax|llama|"
-    r"mistral|mixtral|codestral|aristotle|harmonic|axiomprover|cursor|copilot|perplexity|"
-    r"bolzano|aleph|texra|openai|anthropic|deepmind|doubao|le\s+chat|"
-    r"\b(?:codex|opus|grok|kimi|glm|muse|axiom|astra|sol|terra|luna|neon|carbon|hydrogen|argon|poe|"
-    r"o[134](?:[- ]?(?:pro|mini|preview|deep))?)\b)",
+# Base stems for the fast single-pass prefilter; `_init_catalog_matchers()` automatically augments
+# this with leading stems from every model/harness in `ai-models.json` so newly added models can never
+# be silently dropped by the prefilter.
+_BASE_PREFILTER_SUBSTRINGS = (
+    r"gpt", r"chatgpt", r"claude", r"sonnet", r"haiku", r"fable", r"mythos", r"gemini",
+    r"antigravity", r"cogentic", r"alphaproof", r"alphaevolve", r"deepseek", r"moonshot",
+    r"qwen", r"qwq", r"qvq", r"zhipu", r"chatglm", r"minimax", r"llama", r"mistral",
+    r"mixtral", r"codestral", r"aristotle", r"harmonic", r"axiomprover", r"cursor",
+    r"copilot", r"perplexity", r"bolzano", r"aleph", r"texra", r"autoresearch",
+    r"openai", r"anthropic", r"deepmind", r"google\s+ai", r"doubao", r"le\s+chat",
+)
+_BASE_PREFILTER_WORDS = (
+    r"codex", r"opus", r"grok", r"kimi", r"glm(?=\b|\d)", r"muse", r"axiom",
+    r"astra", r"sol", r"terra", r"luna", r"neon", r"carbon", r"hydrogen", r"argon",
+    r"poe", r"lyra", r"o[134](?:[- ]?(?:pro|mini|preview|deep))?",
+)
+_PREFILTER_STOPWORDS = frozenset({"ai", "model", "models", "pro", "max", "mini", "nano", "flash", "turbo"})
+FAST_MODEL_PREFILTER_RE: re.Pattern[str] = re.compile(
+    r"(?:" + "|".join(_BASE_PREFILTER_SUBSTRINGS) + r"|\b(?:" + "|".join(_BASE_PREFILTER_WORDS) + r")\b)",
     re.I,
 )
 
 AI_CONTEXT_RE = re.compile(
     r"\b(?:ai|a\.i\.|artificial\s+intelligence|llms?|large[- ]language[- ]models?|language\s+models?|"
     r"generative[- ]ai|ai[- ]assisted|ai[- ]generated|ai[- ]based\s+tools?|chatbot|coding\s+agent|ai\s+assistant|writing\s+assistant|"
-    r"openai|anthropic|deepmind|chatgpt|gpt[- ]?[456]|codex|claude\s*[\(\s]+(?:opus|sonnet|haiku|fable|mythos|code|anthropic|\d)|"
+    r"openai|anthropic|deepmind|chatgpt|gpt[- ]?(?:[456]|ada)|codex|claude\s*[\(\s]+(?:opus|sonnet|haiku|fable|mythos|code|anthropic|\d)|"
     r"gemini\s+[234]|deepseek|grok|kimi|qwen|glm|minimax|lean\s*4?|formaliz\w*|proofread\w*|draft\w*|manuscript|typeset\w*|"
     r"code\s+generation|codebase|code\s+debugging|language\s+(?:editing|polishing|refinement|revision)|copy-?editing|"
     r"shorten(?:ing)?\s+the\s+proof|assist(?:ed|ing|ance)?\s+(?:in|with)\s+(?:the\s+)?(?:proof|writing|editing|coding|drafting|formatting)|"
@@ -129,7 +142,8 @@ BARE_GEMINI_RE = re.compile(
 
 def alias_to_pattern(alias: str) -> str:
     """Converts a human/API alias string into a clean word-boundary regex branch allowing flexible [- ] separators."""
-    tokens = [t for t in re.split(r"[\s-]+", alias.strip()) if t]
+    s = alias.strip()
+    tokens = [t for t in re.split(r"[\s-]+", s) if t]
     if not tokens:
         return ""
     parts: list[str] = []
@@ -140,9 +154,90 @@ def alias_to_pattern(alias: str) -> str:
         else:
             parts.append(re.escape(tok))
     body = r"[- ]+".join(parts)
-    if re.search(r"\d$", alias):
-        return rf"(?<![A-Za-z0-9]){body}(?![0-9]|\.\d)"
-    return rf"(?<![A-Za-z0-9]){body}(?![A-Za-z0-9])"
+    # Disallow preceding '.' so fractional versions ("5.6 Sol") and dotted identifiers ("e.grok") cannot false-match.
+    left = r"(?<![A-Za-z0-9.])"
+    if re.search(r"\d$", s):
+        return rf"{left}{body}(?![0-9]|\.\d)"
+    return rf"{left}{body}(?![A-Za-z0-9])"
+
+
+_GLUED_MODEL_RE = re.compile(
+    r"\b(chatgpt|gpt|gemini|claude|opus|sonnet|haiku|fable|mythos)(\d+(?:\.\d+)?)(astra|sol|terra|luna|pro|mini|nano|flash|max)?\b",
+    re.I,
+)
+_PAREN_VERSION_RE = re.compile(
+    r"\b(chatgpt|gpt|gemini|claude(?:\s+(?:opus|sonnet|haiku|fable|mythos))?)\s*\(\s*([^()]{2,64})\s*\)",
+    re.I,
+)
+_VER_CODENAME_RE = re.compile(
+    r"\bv?(\d+(?:\.\d+)?)(?:\s*(?:pro\s+)?(astra|sol|terra|luna|pro|mini|nano|flash|max))?\b",
+    re.I,
+)
+_SHORTHAND_LIST_RE = re.compile(
+    r"\b(chatgpt|gpt(?:\s+codex)?|claude\s+(?:opus|sonnet|haiku|fable|mythos)|gemini|grok|glm|qwen)"
+    r"[- ]+v?(\d+(?:\.\d+)?)"
+    r"((?:\s*(?:/|&|\band\b|,)\s*v?\d+(?:\.\d+)?)+)"
+    r"(?:\s+(astra|sol|terra|luna|pro|mini|nano|flash|max))?",
+    re.I,
+)
+_SHORTHAND_TAIL_ITEM_RE = re.compile(r"(/|&|\band\b|,)\s*v?(\d+(?:\.\d+)?)", re.I)
+
+
+def _expand_model_shorthand(text: str) -> str:
+    """Expands glued names, parenthetical versions, and slash/and version lists on a scratch copy for matching."""
+    if not text:
+        return text
+
+    work = _GLUED_MODEL_RE.sub(
+        lambda m: f"{m.group(1)} {m.group(2)} {m.group(3)}".strip() if m.group(3) else f"{m.group(1)} {m.group(2)}",
+        text,
+    )
+    additions: list[str] = []
+
+    for m in _PAREN_VERSION_RE.finditer(work):
+        brand, inner = m.group(1).strip(), m.group(2).strip()
+        if re.fullmatch(
+            r"(?:v?\d+(?:\.\d+)?(?:\s+(?:pro|mini|nano|flash|max|astra|sol|terra|luna)){0,2}"
+            r"(?:\s*(?:/|&|,|\band\b|-)\s*)?)+",
+            inner,
+            re.I,
+        ):
+            for vm in _VER_CODENAME_RE.finditer(inner):
+                additions.append(f"{brand} {vm.group(1)} {vm.group(2) or ''}".strip())
+
+    for m in _SHORTHAND_LIST_RE.finditer(work):
+        brand = re.sub(r"\s+codex$", "", m.group(1).strip(), flags=re.I)
+        first_ver = m.group(2)
+        suffix = (m.group(4) or "").strip()
+        first_major = int(first_ver.split(".")[0])
+        vers = [first_ver]
+        for sep, tv in _SHORTHAND_TAIL_ITEM_RE.findall(m.group(3)):
+            if "." in tv:
+                vers.append(tv)
+            elif tv in ("4", "5", "6") and abs(int(tv) - first_major) <= 1 and ("." in first_ver or sep in ("/", "&")):
+                vers.append(tv)
+        if len(vers) > 1:
+            for v in vers:
+                additions.append(f"{brand} {v} {suffix}".strip())
+
+    return f"{work} ; " + ", ".join(dict.fromkeys(additions)) if additions else work
+
+
+def model_release_date(model_id: str) -> str:
+    """Returns the YYYY-MM-DD public release date for a canonical model ID, or '' if unknown."""
+    m = MODEL_BY_ID.get(model_id)
+    return str(m.get("released") or "") if m else ""
+
+
+def is_prerelease_model(model_id: str, published: str, *, grace_days: int = 3) -> bool:
+    """True when `published` (YYYY-MM-DD) is strictly more than `grace_days` before the model's release date."""
+    rel = model_release_date(model_id)
+    if not rel or not published or len(published) < 10:
+        return False
+    try:
+        return (dt.date.fromisoformat(rel[:10]) - dt.date.fromisoformat(published[:10])).days > grace_days
+    except ValueError:
+        return False
 
 
 def compile_alternation(patterns: list[str]) -> re.Pattern[str] | None:
@@ -268,6 +363,33 @@ def _init_catalog_matchers() -> None:
             if rx := compile_alternation(pats):
                 FREE_TIER_RES.append((tier, req, rx))
 
+    # Auto-augment FAST_MODEL_PREFILTER_RE with any catalog alias not already matched by the base stems,
+    # guaranteeing no newly added model/harness in ai-models.json can ever be silently dropped.
+    global FAST_MODEL_PREFILTER_RE
+    extra_branches: list[str] = []
+    for m in ordered:
+        for raw_a in (m["id"], m["label"], *(m.get("aliases") or [])):
+            nk = norm_key(raw_a)
+            if not nk or len(nk) < 3 or nk in _PREFILTER_STOPWORDS or FAST_MODEL_PREFILTER_RE.search(nk):
+                continue
+            if "/" in nk and not nk.startswith(_ALLOWED_REF_PREFIXES):
+                continue
+            pat = alias_to_pattern(nk)
+            if pat:
+                extra_branches.append(pat)
+    if extra_branches:
+        dedup_extra = list(dict.fromkeys(extra_branches))
+        FAST_MODEL_PREFILTER_RE = re.compile(
+            r"(?:"
+            + "|".join(_BASE_PREFILTER_SUBSTRINGS)
+            + r"|\b(?:"
+            + "|".join(_BASE_PREFILTER_WORDS)
+            + r")\b|"
+            + "|".join(dedup_extra)
+            + r")",
+            re.I,
+        )
+
 
 _init_catalog_matchers()
 
@@ -367,7 +489,7 @@ def normalize_declared_models(raw_items: Iterable[str]) -> tuple[list[str], list
                 continue
         if not FAST_MODEL_PREFILTER_RE.search(s):
             continue
-        masked = s
+        masked = _expand_model_shorthand(s)
         for tier, rx in DECLARED_TIER_RES:
             hits_in_tier = False
             for m in rx.finditer(masked):
@@ -398,7 +520,7 @@ def match_free_text_models(text: str, *, force_ai_ctx: bool = False) -> tuple[li
     has_harmonic_ctx = bool(HARMONIC_CONTEXT_RE.search(masked))
 
     found_ids: list[str] = []
-    work = masked
+    work = _expand_model_shorthand(masked)
     for pat, mid, _ in FREE_SPECIAL_SPECIFIC:
         if pat.search(work):
             found_ids.append(mid)

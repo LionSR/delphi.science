@@ -9,6 +9,7 @@ import {
 	reproductionSummary,
 	shortLibraryLabel,
 	validLevel,
+	VERIFICATION_MODES,
 	type OutcomeScorePairs,
 	type ReproductionLibrary,
 	type ReproductionSummary,
@@ -22,9 +23,11 @@ export {
 	VERIFICATION_MODES,
 	discrepancyEntries,
 	experimentalRealizationInfo,
+	formalOutcome,
 	formalVerificationInfo,
 	formatFormalizationLink,
 	isFormalDisproof,
+	reportedDetails,
 	reproBadges,
 	reproductionPaperStatus,
 	reproductionScores,
@@ -51,6 +54,10 @@ export const FORMAL_DISPROOF_SQL = `(rep.metrics->>'kind' = 'formal' AND (
   OR coalesce((rep.metrics->'milestones'->>'disproved')::int, 0) > 0
 ))`;
 
+/** The views under missions/ that are not a mission. A mission never takes one of these names. */
+export const MISSION_VIEWS = ['discrepancies', 'reproductions', 'formal', 'experimental'] as const;
+export type MissionView = (typeof MISSION_VIEWS)[number];
+
 export type MissionTask = {
 	id: string;
 	title?: string;
@@ -59,9 +66,20 @@ export type MissionTask = {
 	group?: string;
 	url?: string;
 	summary?: string;
+	/** Ids of tasks of the same project to finish first. */
+	uses?: string[];
+	/** What the task adds to the project's library. */
+	adds?: string;
+	/** Why the paper or problem is worth the work. */
+	why?: string;
 };
 
+/** Lecture notes or a review to read before the tasks. */
+export type MissionReading = { paper: string; title?: string; covers?: string };
+
 export type MissionData = {
+	/** The name in the address of its page, if it chose one. */
+	id?: string;
 	title?: string;
 	summary?: string;
 	kind?: MissionKind;
@@ -72,6 +90,7 @@ export type MissionData = {
 	prompt?: string;
 	skill?: string;
 	queue?: string[];
+	reading?: MissionReading[];
 	tasks?: MissionTask[];
 	stats?: {
 		open_tasks?: number;
@@ -81,8 +100,49 @@ export type MissionData = {
 	};
 };
 
+/** What a task of a mission is: an open problem, or a paper to reproduce. */
+export type TaskSection = 'problem' | 'reproduction';
+
+export const missionSection = (kind?: MissionKind): TaskSection => (kind === 'certification' || kind === 'research' ? 'problem' : 'reproduction');
+
+/** A task says so itself with its kind; any other kind, such as compute or lean, follows its mission. */
+export function taskSection(task: MissionTask, missionKind?: MissionKind): TaskSection {
+	const kind = (task.kind ?? '').trim().toLowerCase();
+	if (kind === 'open problem') return 'problem';
+	return (VERIFICATION_MODES as readonly string[]).includes(kind) ? 'reproduction' : missionSection(missionKind);
+}
+
+/** A mission's open tasks, all or in one section. The count can be higher than the tasks listed: a mission states its own. */
+export function openTasks(mission: MissionData | undefined, section?: TaskSection): { tasks: MissionTask[]; count: number } {
+	const all = mission?.tasks ?? [];
+	const tasks = section ? all.filter((t) => taskSection(t, mission?.kind) === section) : all;
+	if (tasks.length < all.length || (section && !all.length && missionSection(mission?.kind) !== section)) return { tasks, count: tasks.length };
+	return { tasks, count: mission?.stats?.open_tasks ?? (tasks.length || (mission?.queue?.length ?? 0)) };
+}
+
+/** Whether a mission is listed in a section: by its tasks, or by its kind while it lists none. */
+export const hasSection = (mission: MissionData, section: TaskSection) =>
+	mission.tasks?.length ? openTasks(mission, section).tasks.length > 0 : missionSection(mission.kind) === section;
+
+export type TaskGroup = { id: 'reproduce' | 'experiments' | 'problems'; title: string; tasks: MissionTask[]; count: number };
+
+/** The tasks of a mission as its page shows them: papers, then experiments to compare with, then open problems. */
+export function missionTaskGroups(mission: MissionData): TaskGroup[] {
+	const papers = openTasks(mission, 'reproduction');
+	const problems = openTasks(mission, 'problem');
+	const isExperiment = (t: MissionTask) => (t.kind ?? '').trim().toLowerCase() === 'experimental';
+	const experiments = papers.tasks.filter(isExperiment);
+	const groups: TaskGroup[] = [
+		{ id: 'reproduce', title: 'Papers to reproduce', tasks: papers.tasks.filter((t) => !isExperiment(t)), count: papers.count - experiments.length },
+		{ id: 'experiments', title: 'Experiments to match', tasks: experiments, count: experiments.length },
+		{ id: 'problems', title: 'Open problems', ...problems },
+	];
+	return groups.filter((g) => g.tasks.length > 0);
+}
+
 export type PaperMissionTask = {
 	mission_id: string;
+	mission_slug: string;
 	mission_title: string;
 	forum_topic?: number;
 	skill?: string;
@@ -100,6 +160,8 @@ export type ForumClaim = {
 
 export type MissionListing = {
 	id: string;
+	/** The last part of the address of its page. */
+	slug: string;
 	source: string;
 	title: string;
 	authors: string[];
@@ -139,6 +201,35 @@ export function taskPaperLink(paper: string): { href: string; external: boolean 
 	return { href: identifierUrl(p), external: true };
 }
 
+export const missionPath = (slug: string) => `/missions/${slug}`;
+/** The page with the reports of every mission. No mission can take this name: see TAKEN. */
+export const REPRODUCTIONS_PATH = '/missions/reproductions';
+/** The place of a task on the page of its mission. */
+export const taskAnchor = (taskId: string) => `task-${taskId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
+const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+const TAKEN = [...MISSION_VIEWS, ...MISSION_KINDS] as readonly string[];
+
+/** The slug of every mission: the id in its manifest, or the name of its repository. If two want the same one, the
+ * mission that was indexed first has it, and the other gets its record id. */
+export async function missionSlugs(db: Db): Promise<Map<string, string>> {
+	const { rows } = await db.query<{ id: string; own: string | null; repo: string | null }>(
+		`SELECT r.id, r.record->'mission'->>'id' AS own, r.record->>'repo' AS repo
+		 FROM open_index.records r
+		 WHERE NOT r.gone AND r.record ? 'mission'
+		 ORDER BY (SELECT min(c.seq) FROM open_index.changes c WHERE c.record_id = r.id) NULLS LAST, r.id`,
+	);
+	const slugs = new Map<string, string>();
+	const used = new Set<string>(TAKEN);
+	for (const { id, own, repo } of rows) {
+		const name = (repo ?? '').replace(/\/+$|\.git$/g, '').split('/').pop() ?? '';
+		const slug = [own ?? '', name, id].map(slugOf).find((s) => s && !used.has(s)) ?? slugOf(id);
+		used.add(slug);
+		slugs.set(id, slug);
+	}
+	return slugs;
+}
+
 /** Matches forum topics on a mission to a specific task ID (excluding the mission's general anchor thread). */
 export function matchTaskClaims(taskId: string, missionTopics: ForumClaim[], anchorTopicId?: number): ForumClaim[] {
 	const needle = taskId.trim().toLowerCase();
@@ -148,16 +239,16 @@ export function matchTaskClaims(taskId: string, missionTopics: ForumClaim[], anc
 	return missionTopics.filter((t) => t.id !== anchorTopicId && (re.test(t.title) || (t.body ? re.test(t.body) : false)));
 }
 
-/** Builds a pre-filled /forum URL so a contributor can publicly claim or discuss a mission task before running compute. */
-export function claimTaskHref(missionId: string, task: { id: string; title?: string; paper?: string; summary?: string }): string {
+/** A new forum topic about a mission task, filled in. It tells others who works on what; it reserves nothing. */
+export function taskTopicHref(missionId: string, task: { id: string; title?: string; paper?: string; summary?: string }): string {
 	const label = task.title && task.title.toLowerCase() !== task.id.toLowerCase() ? `${task.id}: ${task.title}` : task.id;
 	const title = `Working on ${label} (${missionId})`.slice(0, 190);
 	const body = [
-		`Claiming / coordinating work on mission task \`${task.id}\` from ${missionId}.`,
+		`I am working on the task \`${task.id}\` from ${missionId}.`,
 		task.paper ? `Target record: ${task.paper}` : '',
 		task.summary ? `Scope: ${task.summary}` : '',
 		'',
-		'Planned setup / compute / questions:',
+		'What I plan to do, and questions:',
 	].filter((line, idx, arr) => line !== '' || idx === arr.length - 2).join('\n');
 	return `/forum?${new URLSearchParams({ section: 'reproduction', title, body })}#start-topic`;
 }
@@ -299,7 +390,7 @@ export async function missionTasksForRecord(db: Db, recordId: string): Promise<P
 		if (tasks.length) matchedMissions.push({ row, tasks });
 	}
 	if (!matchedMissions.length) return [];
-	const claimsByMission = await forumClaimsByRecordIds(db, matchedMissions.map((m) => m.row.id));
+	const [claimsByMission, slugs] = await Promise.all([forumClaimsByRecordIds(db, matchedMissions.map((m) => m.row.id)), missionSlugs(db)]);
 	const out: PaperMissionTask[] = [];
 	for (const { row, tasks } of matchedMissions) {
 		const topics = claimsByMission.get(row.id) ?? [];
@@ -307,6 +398,7 @@ export async function missionTasksForRecord(db: Db, recordId: string): Promise<P
 		for (const task of tasks) {
 			out.push({
 				mission_id: row.id,
+				mission_slug: slugs.get(row.id) ?? '',
 				mission_title: mTitle,
 				forum_topic: row.mission?.forum_topic,
 				skill: row.mission?.skill,
@@ -393,7 +485,7 @@ export async function listMissions(
 		params.push(opts.kind);
 		kindSql = `AND coalesce(r.record->'mission'->>'kind', 'reproduction') = $${params.length}`;
 	}
-	const [missionRows, libCounts, reproductions, totalCounts] = await Promise.all([
+	const [missionRows, slugs, libCounts, reproductions, totalCounts] = await Promise.all([
 		db.query<{
 			id: string; source: string; title: string; authors: string; url: string; repo: string;
 			published: string | null; citations: number; mission: MissionData;
@@ -410,6 +502,7 @@ export async function listMissions(
 			 LIMIT 50`,
 			params,
 		).then((r) => r.rows),
+		missionSlugs(db),
 		db.query<{
 			lib: string; total: number; reproduced: number; partial: number; discrepancy: number; failed: number; verified: number;
 		}>(
@@ -455,6 +548,7 @@ export async function listMissions(
 		}
 		return {
 			id: row.id,
+			slug: slugs.get(row.id) ?? '',
 			source: row.source,
 			title: row.title,
 			authors: row.authors ? row.authors.split(';').map((s) => s.trim()).filter(Boolean) : [],
@@ -471,13 +565,13 @@ export async function listMissions(
 		};
 	});
 
-	const openTasks = missions.reduce((sum, m) => sum + (m.mission.stats?.open_tasks ?? m.mission.tasks?.length ?? m.mission.queue?.length ?? 0), 0);
+	const openCount = missions.reduce((sum, m) => sum + openTasks(m.mission).count, 0);
 	return {
 		missions,
 		reproductions,
 		counts: {
 			missions: missions.length,
-			open_tasks: openTasks,
+			open_tasks: openCount,
 			reproductions: Number(totalCounts.total),
 			discrepancies: Number(totalCounts.discrepancies),
 			formal: Number(totalCounts.formal),
@@ -487,12 +581,26 @@ export async function listMissions(
 	};
 }
 
-/** Shared default agent runner prompt for a mission repository (/missions and /r/<id>). */
+/** One mission by its slug, with the reports from its library and which of its papers are indexed; null if there is none. */
+export async function missionBySlug(db: Db, slug: string, reports = 20) {
+	const id = [...await missionSlugs(db)].find(([, s]) => s === slug)?.[0];
+	if (!id) return null;
+	const data = await listMissions(db, { library: id, limit: reports });
+	const mission = data.missions.find((m) => m.id === id);
+	if (!mission) return null;
+	const papers = [...mission.mission.reading ?? [], ...mission.mission.tasks ?? []].flatMap((x) => (x.paper ? [x.paper] : []));
+	const { rows } = await db.query<{ id: string }>('SELECT id FROM open_index.records WHERE id = ANY($1) AND NOT gone', [papers]);
+	return { mission, reports: data.reproductions, indexed: new Set(rows.map((r) => r.id)) };
+}
+
+/** The prompt for an agent to work on a mission, unless the mission has its own. */
 export function defaultMissionPrompt(opts: {
 	id: string;
 	repo?: string | null;
 	url: string;
 	mission?: MissionData;
+	/** The slug of its page. */
+	slug?: string;
 	site: string;
 }): string {
 	const ms = opts.mission;
@@ -500,8 +608,9 @@ export function defaultMissionPrompt(opts: {
 	return [
 		`Use ${opts.repo || opts.url} (${opts.id}) to work on an open task on my machine.`,
 		ms?.skill ? `Read ${ms.skill} in the repository first.` : 'Read AGENTS.md / README.md in the repository first.',
+		...(opts.slug ? [`What to read first and the tasks in order: ${opts.site}${missionPath(opts.slug)}.txt`] : []),
 		...(ms?.queue?.length ? [`Open targets: ${ms.queue.slice(0, 8).join(', ')}.`] : []),
-		`Before running compute, check ${opts.site}/missions (or Delphi CLI / MCP) for existing forum claims, partial reproductions, and known discrepancies.`,
-		'Run the calculation or formalization, open a PR (or APP release), and submit coverage, compute, runtime, and any discrepancies back to Delphi.',
+		`Before you start, look on ${opts.site} for earlier work on the paper or problem, reported discrepancies and forum topics.`,
+		'Do the work, then say what you covered, what you did not, the compute used and which AI model and version did what. Ask me before you submit or publish anything.',
 	].join('\n');
 }

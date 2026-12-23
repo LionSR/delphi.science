@@ -54,3 +54,29 @@ test('repeated equation glyphs retain their positions and resolve within their o
 	const b = draws(18);
 	assert.ok([...a].every((id) => !b.has(id)));
 });
+
+test('GitHub $`…`$ math renders cleanly and currency amounts do not get paired as math', () => {
+	const gh = render('Curve $`E/\\mathbb Q`$ and code ``$`not math`$``.');
+	assert.match(gh, /aria-label="E\/\\mathbb Q"/);
+	assert.doesNotMatch(gh, /aria-label="`E/);
+
+	const money = render('Erdős Problem #41 ($500 prize) and #1191 ($1,000 prize).');
+	assert.doesNotMatch(money, /<mjx-container/);
+	assert.match(money, /\$500 prize\).*\$1,000 prize/);
+
+	const numericInline = render('Compare $1,000$ and $500$ with display:\n\n$$1,000$$');
+	assert.deepEqual(
+		[...numericInline.matchAll(/<svg [^>]*aria-label="([^"]+)"/g)].map((m) => m[1]),
+		['1,000', '500', '1,000'],
+	);
+
+	const mixed = render('Erdős Problem #41 ($500 prize) and $x + y$ with $1,000$ steps.');
+	assert.deepEqual(
+		[...mixed.matchAll(/<svg [^>]*aria-label="([^"]+)"/g)].map((m) => m[1]),
+		['x + y', '1,000'],
+	);
+	assert.match(mixed, /\$500 prize\)/);
+
+	const fencedMath = render('Matrix:\n\n```math\nF_{jk}=\\frac12\n```');
+	assert.match(fencedMath, /<mjx-container[^>]+display="true"/);
+});

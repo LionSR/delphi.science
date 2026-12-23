@@ -1,6 +1,6 @@
 // Incoming/outgoing citations, bucket breakdowns, OpenAlex external counts, pending proposals, and structured reproductions.
 import type { Db } from '#lib/db.ts';
-import { discrepancyEntries, isFormalDisproof, verificationOf } from './missions.ts';
+import { discrepancyEntries, isFormalDisproof, reportedDetails, verificationOf } from './missions.ts';
 
 type CitationBucket = 'scholarly' | 'software' | 'reproduction';
 export type CitationSort = 'important' | 'newest';
@@ -106,7 +106,7 @@ export type RecordCitationHistory = RecordCitations & { independentByDay: Record
 
 export const AI_RESEARCH_SOURCE_LIST = [
 	'openai-math', 'hexagon', 'aixiv-online', 'palomar', 'app', 'cogentic',
-	'yang-mills-group', 'anthropic-science', 'lean', 'github',
+	'yang-mills-group', 'anthropic-science', 'anthropic-crypto-notes', 'lean', 'github',
 ] as const;
 
 const AI_RESEARCH_SOURCES = new Set<string>(AI_RESEARCH_SOURCE_LIST);
@@ -186,6 +186,7 @@ export async function recordCitationFields(db: Db, id: string) {
 			...(r.compute ? { compute: r.compute } : {}),
 			...(r.runtime ? { runtime: r.runtime } : {}),
 			verified: r.verified,
+			...reportedDetails(r),
 		};
 	});
 	return {
@@ -222,6 +223,7 @@ export function shortAuthors(authors: string | null | undefined, max = 3): strin
 export function externalCitingUrl(key: string): string {
 	if (/^https?:\/\//i.test(key)) return key;
 	if (key.startsWith('arxiv/')) return `https://arxiv.org/abs/${key.slice(6)}`;
+	if (key.startsWith('iacr/')) return `https://eprint.iacr.org/${key.slice(5).replace('__', '/')}`;
 	if (key.startsWith('doi/')) return `https://doi.org/${key.slice(4).replaceAll('__', '/')}`;
 	if (key.startsWith('hexagon/')) return `https://hexagonmath.org/abs/${key.slice(8)}`;
 	if (key.startsWith('aixiv-online/')) return `https://aixiv.online/abs/${key.slice(13)}`;

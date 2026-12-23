@@ -18,8 +18,8 @@ def label(relabel_all: bool, labeler: str, limit: int | None = None, missing_sub
     elif relabel_all:
         todo = load(limit=limit)
     else:
-        # Bulk-harvested arXiv papers are shown as research without a label.
-        todo = load("NOT entry ? 'review' AND NOT entry ? 'problem' AND coalesce(entry->>'added_by', '') NOT LIKE 'harvest:arxiv-%%'", limit=limit)
+        # Bulk-harvested arXiv and IACR ePrint papers are shown as research without a label.
+        todo = load("NOT entry ? 'review' AND NOT entry ? 'problem' AND source <> 'iacr' AND coalesce(entry->>'added_by', '') NOT LIKE 'harvest:arxiv-%%'", limit=limit)
     done, failed = 0, False
     for i in range(0, len(todo), BATCH):
         chunk = todo[i : i + BATCH]

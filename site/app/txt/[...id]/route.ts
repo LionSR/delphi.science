@@ -1,4 +1,4 @@
-// GET /txt/<path>: the text form of a record, a forum topic or a post (lib/api/text.ts). Pages link to it as
+// GET /txt/<path>: the text form of a record, a mission, a forum topic or a post (lib/api/text.ts). Pages link to it as
 // rel="alternate" under their own address with .txt added: /r/arxiv/2610.20058.txt, /forum/12.txt,
 // /forum/12/502.txt (next.config.ts rewrites those here).
 import { db } from '#lib/db.ts';

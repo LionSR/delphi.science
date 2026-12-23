@@ -145,7 +145,12 @@ def upsert_citations(
 
 # ---- Unified open_index.reproductions SQL persistence ----
 
-_REPRO_CONFLICT_SQL = """ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
+# A result its own author reported stays verified, once someone else verified it, until its outcome changes.
+_REPRO_VERIFIED_SQL = """(excluded.verified OR (
+    coalesce(excluded.metrics->>'status', '') = 'reported' AND open_index.reproductions.verified
+    AND open_index.reproductions.outcome = excluded.outcome))"""
+
+_REPRO_CONFLICT_SQL = f"""ON CONFLICT (target_id, coalesce(source_record_id, ''), artifact_url)
 DO UPDATE SET
   library_id  = excluded.library_id,
   coverage    = excluded.coverage,
@@ -154,7 +159,7 @@ DO UPDATE SET
   compute     = excluded.compute,
   runtime     = excluded.runtime,
   metrics     = excluded.metrics,
-  verified    = excluded.verified,
+  verified    = {_REPRO_VERIFIED_SQL},
   updated_at  = now()
 """
 
@@ -166,7 +171,7 @@ VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """ + _REPRO_CONFLICT_SQL
 
 
-_REPRO_UPSERT_BATCH_SQL = """
+_REPRO_UPSERT_BATCH_SQL = f"""
 INSERT INTO open_index.reproductions
   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
    compute, runtime, metrics, source_kind, verified)

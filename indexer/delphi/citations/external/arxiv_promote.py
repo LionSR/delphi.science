@@ -18,7 +18,7 @@ import delphi.sources.base as SB
 
 _PROMOTABLE_AI_SOURCES = [
     "hexagon", "palomar", "openai-math", "cogentic",
-    "yang-mills-group", "anthropic-science", "zenodo", "github",
+    "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "zenodo", "github",
 ]
 
 ARXIV_ID_RE = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?$", re.IGNORECASE)

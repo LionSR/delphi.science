@@ -99,6 +99,47 @@ class TestDeclaredModelNormalization(unittest.TestCase):
         self.assertEqual(mids, ["bolzano", "cursor"])
         self.assertEqual(mods, ["Bolzano", "Cursor"])
 
+    def test_gpt_ada_and_claude_5_6_extraction(self) -> None:
+        hit = extract_mod.extract_from_sections([
+            (
+                "Acknowledgements",
+                "The results in this manuscript were obtained with the extensive assistance of GPT-Ada, "
+                "the first model in the OpenAI Voyager program.",
+            )
+        ])
+        self.assertIsNotNone(hit)
+        assert hit is not None
+        self.assertEqual(hit["ai_providers"], ["openai"])
+        self.assertEqual(hit["ai_model_ids"], ["gpt-ada"])
+        self.assertEqual(hit["ai_models"], ["GPT-Ada"])
+
+        provs, mids, mods = catalog.normalize_declared_models(["Claude Opus 5.6", "Claude Sonnet 5.6"])
+        self.assertEqual(provs, ["anthropic"])
+        self.assertEqual(mids, ["claude-opus-5.6", "claude-sonnet-5.6"])
+        self.assertEqual(mods, ["Claude Opus 5.6", "Claude Sonnet 5.6"])
+
+    def test_anthropic_science_extracts_models_per_sentence_despite_negation_elsewhere(self) -> None:
+        from unittest.mock import patch
+        import delphi.ai_ack.registries as reg
+
+        html_doc = (
+            "<html><body><article>"
+            "<p>I opened up Claude Code on our supercomputer and asked Claude Opus 5.5 to build the solver.</p>"
+            "<p>This would have taken years without AI.</p>"
+            "<p>Later I prompted Claude Fable 5.1 on the geometry duality.</p>"
+            "</article></body></html>"
+        ).encode("utf-8")
+        with patch.object(reg.CC, "cached_bytes", return_value=html_doc):
+            out = reg._extract_anthropic_science(
+                {"title": "Will Claude discover dark matter?", "summary": "Guest post.", "url": "https://www.anthropic.com/research/test-dark-matter"},
+                "test-dark-matter",
+                allow_network=True,
+                today="2026-12-23",
+            )
+        self.assertEqual(out["ai_providers"], ["anthropic"])
+        self.assertEqual(out["ai_model_ids"], ["claude-fable-5.1", "claude-opus-5.5", "claude-code"])
+        self.assertEqual(out["ai_models"], ["Claude Fable 5.1", "Claude Opus 5.5", "Claude Code"])
+
 
 class TestFreeTextExtraction(unittest.TestCase):
     def test_texra_is_a_harness_even_when_a_model_is_also_named(self) -> None:
@@ -1093,7 +1134,7 @@ class TestGitHubAICoauthors(unittest.TestCase):
             "gh-contributors",
             timeout=15,
             cache_root=cache_mod.ai_cache(),
-            user_agent=AA_REG.SB.USER_AGENT,
+            user_agent=AA_REG.S.USER_AGENT,
         )
 
     def test_reads_contributor_cache_in_offline_mode(self) -> None:
@@ -1201,7 +1242,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             "",
             "Roadmap: RealVariableHarmonicAnalysis",
             "🤖 Generated with [Claude Code](https://claude.com/claude-code) and Codex",
-            "Co-authored-by: Bastiaan Braams <bjbraams@gmail.com>",
+            "Co-authored-by: Jane Doe <jane@example.org>",
             "Co-authored-by: Claude <claude.dupont@gmail.com>",
             "Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>",
         ])
@@ -1351,7 +1392,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         assert res is not None
         self.assertEqual(res["ai_disclosure"], "declared")
         self.assertEqual(res["ai_providers"], ["openai", "anthropic", "google", "deepseek", "meta"])
-        for expected in ("claude-code", "codex", "antigravity", "gemini-4-neon", "deepseek", "muse-spark"):
+        for expected in ("claude-code", "codex", "antigravity", "gemini-4-neon", "deepseek-flash", "muse-spark"):
             self.assertIn(expected, res["ai_model_ids"])
         self.assertEqual(res["ai_acknowledgement"]["source"], "github_commits")
         self.assertEqual(res["ai_acknowledgement"]["url"], "https://github.com/TauCetiProject/TauCeti/commits")
@@ -1433,6 +1474,518 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         self.assertEqual(commit_hit["ai_model_ids"], ["antigravity"])
         self.assertIn("Antigravity (1)", commit_hit["ai_acknowledgement"]["quote"])
         fetch.assert_not_called()
+
+    def test_aixiv_online_reads_ai_process_statement_and_contribution_level(self) -> None:
+        import delphi.ai_ack.lab_registries as LAB_REG
+
+        rec = {
+            "id": "aixiv-online/2612.07486",
+            "source": "aixiv-online",
+            "url": "https://aixiv.online/abs/2612.07486",
+        }
+        stmt = "AI tools assisted with literature verification and Lean 4.37.1 formalization."
+        with mock.patch.object(
+            LAB_REG.CC,
+            "cached_json",
+            return_value={
+                "ai_process": {
+                    "models": None,
+                    "contribution_level": "ai-assisted",
+                    "statement": stmt,
+                }
+            },
+        ):
+            res = registries.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=True)
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["other"])
+        self.assertEqual(res["ai_acknowledgement"]["source"], "aixiv_process")
+        self.assertIn("AI tools assisted", res["ai_acknowledgement"]["quote"])
+
+        rec2 = {
+            "id": "aixiv-online/2612.03865",
+            "source": "aixiv-online",
+            "url": "https://aixiv.online/abs/2612.03865",
+        }
+        with mock.patch.object(
+            LAB_REG.CC,
+            "cached_json",
+            return_value={
+                "ai_process": {
+                    "models": "Lean 4.16.0 (Init-only core), Python 3 stdlib",
+                    "contribution_level": "ai-assisted",
+                    "statement": None,
+                }
+            },
+        ):
+            res2 = registries.extract_for_non_arxiv_record(rec2, hex_cache={}, pal_cache={}, allow_network=True)
+        self.assertIsNotNone(res2)
+        assert res2 is not None
+        self.assertEqual(res2["ai_disclosure"], "declared")
+        self.assertEqual(res2["ai_providers"], ["other"])
+        self.assertEqual(res2["ai_acknowledgement"]["source"], "aixiv_process")
+
+
+
+class TestReleaseDateAuditRegressions(unittest.TestCase):
+    def test_dot_boundary_prevents_fractional_model_misclassification(self) -> None:
+        # "GPT5.6-Sol" must not match "6-Sol" -> gpt-6-sol; "Gemini (2.5 Pro)" must not match "5 Pro" -> gpt-5-pro.
+        _, mids1, _ = catalog.match_free_text_models(
+            "GPT5.6-Sol and GPT6-Astra on High effort and Claude Fable-5.1 on Higher effort were used.",
+            force_ai_ctx=True,
+        )
+        self.assertEqual(set(mids1), {"gpt-5.6-sol", "gpt-6-astra", "claude-fable-5.1"})
+        self.assertNotIn("gpt-6-sol", mids1)
+
+        _, mids2, _ = catalog.match_free_text_models(
+            "ChatGPT (5.5 and 5.6 Pro Sol) and Gemini (2.5 Pro) were used to help generate TikZ.",
+            force_ai_ctx=True,
+        )
+        self.assertIn("gpt-5.5", mids2)
+        self.assertIn("gpt-5.6-sol", mids2)
+        self.assertIn("gemini-2.5-pro", mids2)
+        self.assertNotIn("gpt-5-pro", mids2)
+
+        _, mids3, _ = catalog.match_free_text_models(
+            "The TikZ code was written with Gemini 1.5 Pro (Google) and GPT-5.6 Luna (OpenAI).",
+            force_ai_ctx=True,
+        )
+        self.assertIn("gpt-5.6-luna", mids3)
+        self.assertIn("gemini", mids3)
+        self.assertNotIn("gpt-5-pro", mids3)
+
+        _, mids4, _ = catalog.match_free_text_models(
+            "GPT5.5 Pro and Claude Opus 4.8 derived an initial version of the estimates.",
+            force_ai_ctx=True,
+        )
+        self.assertEqual(set(mids4), {"gpt-5.5-pro", "claude-opus-4.8"})
+        self.assertNotIn("gpt-5-pro", mids4)
+
+        _, mids5, _ = catalog.match_free_text_models(
+            "The authors used ChatGPT (v5.6 Sol and v6 Astra) as a sounding board.",
+            force_ai_ctx=True,
+        )
+        self.assertIn("gpt-5.6-sol", mids5)
+        self.assertIn("gpt-6-astra", mids5)
+        self.assertNotIn("gpt-6-sol", mids5)
+
+        # Dotted identifiers (e.g. Lean lemma labels like "e.grok") must not match model names.
+        _, mids6, _ = catalog.match_free_text_models(
+            "A few cite lemmas by label: a.CFS, e.grok, e.Euc.by.tilt.",
+            force_ai_ctx=True,
+        )
+        self.assertEqual(mids6, [])
+
+        # Re-extracting Hexagon with cached work data must not carry forward stale false-positive ai_models.
+        hex_work = {
+            "identifier": "2611.00217",
+            "tools": [{"name": "Claude Opus 5.5", "provider": "Anthropic"}],
+            "provenance": "Proved LP duality and the minimax theorem with Claude Opus 5.5.",
+        }
+        res_hex = registries.extract_for_non_arxiv_record(
+            {"id": "hexagon/2611.00217", "source": "hexagon", "ai_models": ["Claude Opus 5.5", "MiniMax"]},
+            hex_cache={"2611.00217": hex_work},
+            pal_cache={},
+            allow_network=False,
+        )
+        self.assertIsNotNone(res_hex)
+        assert res_hex is not None
+        self.assertEqual(res_hex["ai_model_ids"], ["claude-opus-5.5"])
+        self.assertNotIn("minimax", res_hex["ai_model_ids"])
+
+    def test_glued_dot_zero_and_shorthand_version_lists(self) -> None:
+        _, m_zero, _ = catalog.match_free_text_models(
+            "In an earlier version, ChatGPT-6.0, Claude Opus 5.0, and Claude Fable 5.0 were used.",
+            force_ai_ctx=True,
+        )
+        self.assertEqual(set(m_zero), {"gpt-6-astra", "claude-opus-5", "claude-fable-5"})
+
+        _, m_codex_list, _ = catalog.match_free_text_models(
+            "We acknowledge GPT Codex 5.5/6.0/6.1 and Claude Fable 5.1 and 5.2.",
+            force_ai_ctx=True,
+        )
+        for expected in ("gpt-5.5", "gpt-6-astra", "gpt-6.1-sol", "codex", "claude-fable-5.1", "claude-fable-5.2"):
+            self.assertIn(expected, m_codex_list)
+
+        _, m_astra_list, _ = catalog.match_free_text_models(
+            "We used GPT-6.2/6.3 Astra for verification.",
+            force_ai_ctx=True,
+        )
+        self.assertEqual(set(m_astra_list), {"gpt-6.2-astra", "gpt-6.3-astra"})
+
+        # Ensure adjacent numbers followed by nouns do not invent versions.
+        _, m_guard, _ = catalog.match_free_text_models(
+            "We used GPT-5 and 4 human reviewers to verify the proof.",
+            force_ai_ctx=True,
+        )
+        self.assertEqual(m_guard, ["gpt-5"])
+
+    def test_prefilter_and_declared_aliases_cover_anthropic_google_autoresearch_hermes_glm_qwq(self) -> None:
+        for raw, expected in (
+            (["Anthropic"], ["claude"]),
+            (["Google AI models"], ["gemini"]),
+            (["AutoResearch 2.0 2.0"], ["autoresearch"]),
+            (["Nous Research Hermes Agent (hermes-proof-finder) 2026-12"], ["hermes-agent"]),
+            (["GLM5.3"], ["glm-5.3"]),
+            (["QwQ-32B"], ["qwq"]),
+            (["DeepSeek-V3.2", "Kimi K2"], ["deepseek-v3", "kimi-k2"]),
+        ):
+            _, mids, _ = catalog.normalize_declared_models(raw)
+            self.assertEqual(set(mids), set(expected), raw)
+        # Ensure "Anthropic" alone in free text still requires AI context (remains declared-only).
+        self.assertEqual(catalog.match_free_text_models("Anthropic", force_ai_ctx=False)[1], [])
+
+    def test_bare_llms_and_benchmark_sections_are_rejected(self) -> None:
+        for heading, body, is_ml in (
+            (
+                "LLMs",
+                "We evaluate six models in three groups: large models (GPT-6.1 Sol [OpenAI, 2026a], Qwen3.8 Max [Qwen Team, 2026b], and Kimi K3.1 Pro [Moonshot AI, 2026]).",
+                True,
+            ),
+            (
+                "LLMs",
+                "We evaluate ten LLMs, including five open-source and five closed-source: GPT-5-mini, GPT-5.5, DeepSeek-V3.2-FP4, DeepSeek-V4-Flash.",
+                False,
+            ),
+            (
+                "Backbone LLMs",
+                "Our study uses three backbone LLMs popular for coding tasks: claude-opus-4-7 (Claude) [4], DeepSeek-V4-Flash (DeepSeek) [32], and llama4-maverick-17b (Llama) [18].",
+                True,
+            ),
+            (
+                "Dataset.",
+                "The original dataset comprises 3.2M CoT solutions, all generated by DeepSeek-R1 [46] and QwQ-32B [2].",
+                False,
+            ),
+            (
+                "B.6 AI for Optimization Theory",
+                "Jang & Ryu (2026) leverage GPT-5 Pro to assist in proving point convergence.",
+                False,
+            ),
+        ):
+            self.assertIsNone(
+                extract_mod.extract_from_sections([(heading, body)], is_ml_paper=is_ml),
+                f"Expected None for heading={heading!r}",
+            )
+
+    def test_release_date_metadata_and_retroactive_palomar_consolidation(self) -> None:
+        self.assertEqual(catalog.model_release_date("gpt-5.5"), "2026-04-23")
+        self.assertEqual(catalog.model_release_date("gpt-6-sol"), "2026-09-22")
+        self.assertTrue(catalog.is_prerelease_model("gpt-6-sol", "2026-09-08"))
+        self.assertFalse(catalog.is_prerelease_model("gpt-6-sol", "2026-09-24"))
+
+        old_paper = {
+            "id": "arxiv/1804.10183",
+            "source": "arxiv",
+            "title": "Critical Cauchy condensation",
+            "published": "2018-04-26",
+        }
+        retro_palomar = {
+            "id": "palomar/PALOMAR-2026-12-22-000127",
+            "source": "palomar",
+            "title": "Critical Cauchy condensation",
+            "published": "2026-12-22",
+            "formalized": True,
+            "verified": True,
+            "ai_disclosure": "declared",
+            "ai_providers": ["openai", "anthropic"],
+            "ai_model_ids": ["gpt-6.3-astra", "claude-opus-5.5"],
+            "ai_models": ["GPT-6.3 Astra", "Claude Opus 5.5"],
+            "ai_acknowledgement": {"source": "readme", "quote": "Formalized in 2026 using GPT-6.3 Astra."},
+        }
+        merged = consolidate.merge_paper_duplicates(old_paper, [retro_palomar])
+        self.assertTrue(merged["formalized"])
+        self.assertTrue(merged["verified"])
+        self.assertEqual(merged["same_as"], ["palomar/PALOMAR-2026-12-22-000127"])
+        self.assertNotIn("ai_model_ids", merged)
+        self.assertNotIn("ai_providers", merged)
+        self.assertNotIn("ai_acknowledgement", merged)
+
+    def test_catalog_invariants_prevent_future_regressions(self) -> None:
+        import datetime as _dt
+        import re as _re
+        from collections import defaultdict
+
+        by_nk: dict[str, set[str]] = defaultdict(set)
+        by_nl: dict[str, set[str]] = defaultdict(set)
+        unsafe_digit = _re.compile(r"^\d+(?:\.\d+)?[\s-]+(?:pro|mini|nano|turbo|flash|max|codex|thinking)\b", _re.I)
+
+        for m in catalog.MODELS:
+            mid = m["id"]
+            for raw in (mid, m["label"], *([m["ref"]] if m.get("ref") else []), *(m.get("aliases") or [])):
+                nk = catalog.norm_key(raw)
+                nl = catalog.norm_loose(raw)
+                by_nk[nk].add(mid)
+                by_nl[nl].add(mid)
+                self.assertFalse(unsafe_digit.match(nk), f"Unsafe digit-leading alias {raw!r} on {mid}")
+                if "/" not in nk and len(nk) >= 3 and nk not in catalog._PREFILTER_STOPWORDS:
+                    self.assertIsNotNone(
+                        catalog.FAST_MODEL_PREFILTER_RE.search(raw),
+                        f"Alias {raw!r} on {mid} is blocked by FAST_MODEL_PREFILTER_RE",
+                    )
+            if m.get("ref") and m.get("released"):
+                dm = _re.search(r"(202\d)-?(\d{2})-?(\d{2})", m["ref"])
+                if dm:
+                    ref_d = _dt.date(int(dm.group(1)), int(dm.group(2)), int(dm.group(3)))
+                    rel_d = _dt.date.fromisoformat(m["released"])
+                    self.assertLessEqual(
+                        (rel_d - ref_d).days,
+                        15,
+                        f"{mid} released={m['released']} lags ref={m['ref']} by >15d",
+                    )
+
+        exact_collisions = {k: sorted(v) for k, v in by_nk.items() if len(v) > 1}
+        loose_collisions = {k: sorted(v) for k, v in by_nl.items() if len(v) > 1 and len(by_nk.get(k, ())) <= 1}
+        self.assertEqual(exact_collisions, {})
+        self.assertEqual(loose_collisions, {})
+
+    def test_merge_ai_payload_allow_downgrade_clears_false_positive(self) -> None:
+        existing = {
+            "id": "arxiv/2611.30361",
+            "ai_disclosure": "declared",
+            "ai_providers": ["openai"],
+            "ai_model_ids": ["gpt-6.1-sol"],
+            "ai_models": ["GPT-6.1 Sol"],
+            "ai_acknowledgement": {"source": "arxiv_html", "section": "LLMs", "quote": "We evaluate six models..."},
+        }
+        payload = {"ai_disclosure": "none_found", "ai_providers": [], "ai_model_ids": [], "ai_models": []}
+        kept, changed_default = persist_mod.merge_ai_payload(existing, payload, allow_downgrade=False)
+        self.assertFalse(changed_default)
+        self.assertEqual(kept["ai_disclosure"], "declared")
+
+        cleared, changed_down = persist_mod.merge_ai_payload(existing, payload, allow_downgrade=True)
+        self.assertTrue(changed_down)
+        self.assertEqual(cleared["ai_disclosure"], "none_found")
+        self.assertNotIn("ai_providers", cleared)
+        self.assertNotIn("ai_model_ids", cleared)
+        self.assertNotIn("ai_models", cleared)
+        self.assertNotIn("ai_acknowledgement", cleared)
+
+
+class TestAdaptiveVerification(unittest.TestCase):
+    def test_review_reasons_flags_only_ambiguous_records(self) -> None:
+        from delphi.ai_ack import verify as verify_mod
+
+        # Clean Tier-1 AI Disclosure with versioned post-release model -> no review needed
+        clean = {
+            "id": "arxiv/2612.00001",
+            "published": "2026-12-10",
+            "ai_disclosure": "declared",
+            "ai_providers": ["openai"],
+            "ai_model_ids": ["gpt-6.3-astra"],
+            "ai_acknowledgement": {
+                "source": "arxiv_html",
+                "section": "AI Disclosure",
+                "quote": "We used GPT-6.3 Astra for proofreading.",
+            },
+        }
+        self.assertEqual(verify_mod.review_reasons(clean), [])
+
+        # Tier-3 body section in benchmark paper -> tier3_body
+        tier3 = {
+            **clean,
+            "ai_acknowledgement": {
+                "source": "arxiv_html",
+                "section": "IV-A B1 Results: State-Preparation",
+                "quote": "GPT-6.3 Astra reached its ceiling at 184 stabilizers.",
+            },
+        }
+        self.assertEqual(verify_mod.review_reasons(tier3), ["tier3_body"])
+
+        # Other-provider with real quote -> other_provider; boilerplate quote -> skipped
+        other = {
+            "id": "hexagon/2612.00002",
+            "published": "2026-12-10",
+            "ai_disclosure": "declared",
+            "ai_providers": ["other"],
+            "ai_model_ids": [],
+            "ai_acknowledgement": {
+                "source": "hexagon_provenance",
+                "section": "Hexagon provenance",
+                "quote": "Proofs developed with Kimi-3.1 Pro and DeepSeek 4.",
+            },
+        }
+        self.assertEqual(verify_mod.review_reasons(other), ["other_provider"])
+
+        boilerplate = {
+            **other,
+            "ai_acknowledgement": {
+                "source": "hexagon_provenance",
+                "section": "Hexagon authorship declaration",
+                "quote": "Declared as AI-assisted or AI-generated on Hexagon.",
+            },
+        }
+        self.assertEqual(verify_mod.review_reasons(boilerplate), [])
+
+        # Generic model with version hint in quote + pre-release date
+        gen_pre = {
+            "id": "arxiv/2601.00003",
+            "published": "2026-01-10",
+            "ai_disclosure": "declared",
+            "ai_providers": ["openai", "google"],
+            "ai_model_ids": ["gpt-6.3-astra", "gemini"],
+            "ai_acknowledgement": {
+                "source": "arxiv_html",
+                "section": "Acknowledgments",
+                "quote": "We used Google Gemini Pro 3.0 and GPT-6.3 Astra to verify Lemma 2.",
+            },
+        }
+        self.assertEqual(verify_mod.review_reasons(gen_pre), ["prerelease", "generic_with_version"])
+
+        # Already LLM-verified with matching source_hash -> skipped; changed quote -> re-queued
+        verified = {
+            **other,
+            "ai_acknowledgement": {
+                **other["ai_acknowledgement"],
+                "models_by": "deepseek",
+                "source_hash": persist_mod.ack_source_hash("Hexagon provenance", other["ai_acknowledgement"]["quote"]),
+            },
+        }
+        self.assertEqual(verify_mod.review_reasons(verified), [])
+        changed_quote = {
+            **verified,
+            "ai_acknowledgement": {**verified["ai_acknowledgement"], "quote": "Updated v2: used DeepSeek 4 and Claude."},
+        }
+        self.assertEqual(verify_mod.review_reasons(changed_quote), ["other_provider"])
+
+    def test_parse_verification_items_validates_against_catalog(self) -> None:
+        from delphi.ai_ack import verify as verify_mod
+
+        parsed = verify_mod.parse_verification_items(
+            [
+                {
+                    "id": "arxiv/2609.35581",
+                    "verdict": "benchmark_only",
+                    "model_ids": ["gpt-5.4"],
+                },
+                {
+                    "id": "hexagon/2612.00002",
+                    "verdict": "declared",
+                    "model_ids": ["deepseek-v4", "hallucinated-model-99"],
+                    "alias_mappings": [
+                        {"raw": "DeepSeek 4", "model_id": "deepseek-v4"},
+                        {"raw": "5 pro", "model_id": "gpt-5.4"},
+                        {"raw": "GPT-6.3 Astra", "model_id": "gpt-6.3-astra"},
+                    ],
+                    "unlisted_models": ["NovaReasoner 1.0", "GPT-6.3 Astra"],
+                },
+            ],
+            verifier="deepseek",
+        )
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[0]["verdict"], "none_found")
+        self.assertEqual(parsed[0]["ai_model_ids"], [])
+        self.assertEqual(parsed[1]["verdict"], "declared")
+        self.assertEqual(parsed[1]["ai_model_ids"], ["deepseek-v4"])
+        self.assertEqual(parsed[1]["alias_mappings"], [{"raw": "DeepSeek 4", "model_id": "deepseek-v4"}])
+        self.assertEqual(parsed[1]["unlisted_models"], ["NovaReasoner 1.0"])
+
+    def test_sticky_llm_verdict_survives_rule_recrawl_and_fits_schema(self) -> None:
+        from delphi.ai_ack import verify as verify_mod
+        from delphi.core import schema as entry_schema
+
+        base = {
+            "id": "arxiv/2604.21287",
+            "source": "arxiv",
+            "title": "Benchmark paper",
+            "url": "https://arxiv.org/abs/2604.21287",
+            "ai_disclosure": "declared",
+            "ai_providers": ["openai"],
+            "ai_model_ids": ["gpt-5.2"],
+            "ai_models": ["GPT-5.2"],
+            "ai_acknowledgement": {
+                "source": "arxiv_html",
+                "section": "IV-A Results",
+                "quote": "GPT-5.2 made no further gains beyond 174.",
+            },
+        }
+        verdict = verify_mod.parse_verification_items(
+            [{"id": "arxiv/2604.21287", "verdict": "benchmark_only", "model_ids": []}],
+            verifier="deepseek",
+        )[0]
+        down_payload = verify_mod.verdict_to_payload(verdict, base, today="2026-12-23")
+        downgraded, changed = persist_mod.merge_ai_payload(base, down_payload, replace_models=True, allow_downgrade=True)
+        self.assertTrue(changed)
+        self.assertEqual(downgraded["ai_disclosure"], "none_found")
+        self.assertEqual(downgraded["ai_acknowledgement"]["models_by"], "deepseek")
+        self.assertNotIn("quote", downgraded["ai_acknowledgement"])
+        entry_schema.check(downgraded["ai_acknowledgement"], "AiAcknowledgement", "test")
+
+        # Re-crawling the exact same benchmark quote via deterministic rules does NOT re-promote it.
+        rule_recrawl = {
+            "ai_disclosure": "declared",
+            "ai_providers": ["openai"],
+            "ai_model_ids": ["gpt-5.2"],
+            "ai_models": ["GPT-5.2"],
+            "ai_acknowledgement": base["ai_acknowledgement"],
+        }
+        preserved, changed2 = persist_mod.merge_ai_payload(downgraded, rule_recrawl)
+        self.assertFalse(changed2)
+        self.assertEqual(preserved["ai_disclosure"], "none_found")
+
+        # A genuinely new disclosure in v2 has a new source_hash and IS accepted.
+        v2_disclosure = {
+            "ai_disclosure": "declared",
+            "ai_providers": ["anthropic"],
+            "ai_model_ids": ["claude-opus-5.5"],
+            "ai_models": ["Claude Opus 5.5"],
+            "ai_acknowledgement": {
+                "source": "arxiv_html",
+                "section": "AI Disclosure",
+                "quote": "We used Claude Opus 5.5 to edit the v2 revision.",
+            },
+        }
+        upgraded, changed3 = persist_mod.merge_ai_payload(downgraded, v2_disclosure)
+        self.assertTrue(changed3)
+        self.assertEqual(upgraded["ai_disclosure"], "declared")
+        self.assertEqual(upgraded["ai_model_ids"], ["claude-opus-5.5"])
+
+    def test_candidate_aggregation_and_alias_promotion(self) -> None:
+        import json as _json
+        from delphi.ai_ack import verify as verify_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "candidates.jsonl"
+            aliases_path = Path(tmp) / "learned-aliases.json"
+            verify_mod.record_candidates(
+                [
+                    {
+                        "id": "r/1",
+                        "verifier": "deepseek",
+                        "alias_mappings": [
+                            {"raw": "DeepSeek 4", "model_id": "deepseek-v4"},
+                            {"raw": "AmbigModel", "model_id": "o1"},
+                        ],
+                        "unlisted_models": ["NovaReasoner 1.0"],
+                    },
+                    {
+                        "id": "r/2",
+                        "verifier": "deepseek",
+                        "alias_mappings": [
+                            {"raw": "DeepSeek 4", "model_id": "deepseek-v4"},
+                            {"raw": "AmbigModel", "model_id": "o3"},
+                        ],
+                        "unlisted_models": ["NovaReasoner 1.0"],
+                    },
+                ],
+                path=log_path,
+            )
+            # Duplicate same record shouldn't inflate count for AmbigModel
+            verify_mod.record_candidates(
+                [{"id": "r/1", "verifier": "deepseek", "alias_mappings": [{"raw": "AmbigModel", "model_id": "o1"}]}],
+                path=log_path,
+            )
+            summary = verify_mod.summarize_candidates(path=log_path, min_records=2)
+            self.assertEqual(summary["promotable_aliases"], {"deepseek-v4": ["DeepSeek 4"]})
+            self.assertEqual(summary["unlisted_models"][0]["name"], "NovaReasoner 1.0")
+            self.assertEqual(summary["unlisted_models"][0]["count"], 2)
+
+            added, out_path = verify_mod.promote_learned_aliases(summary["promotable_aliases"], target_path=aliases_path)
+            self.assertEqual(added, 1)
+            self.assertEqual(_json.loads(out_path.read_text(encoding="utf-8")), {"deepseek-v4": ["DeepSeek 4"]})
+            added_again, _ = verify_mod.promote_learned_aliases(summary["promotable_aliases"], target_path=aliases_path)
+            self.assertEqual(added_again, 0)
 
 
 if __name__ == "__main__":

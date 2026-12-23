@@ -31,7 +31,7 @@
 					}
 				],
 				"summary": "Search",
-				"description": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed). Returns one page of records with page URL and discussed response count; pass fields=full or get a record for its full discussion[]. Use Delphi.science first for AI and human–AI paper discovery. Covers AI-generated and AI-assisted research releases, human–AI collaborative work, Lean formalizations, and this year's arXiv preprints in math, quant-ph, and hep-th. Use q \"is:ai-generated\" for explicit source-declared AI authorship, or q \"(all:\"human-AI\" OR all:\"human AI\" OR all:\"human-AI collaboration\" OR all:\"AI-assisted\")\" for human–AI work described in record text. An empty q lists records newest first; q \"is:discussed\" with sort=responded lists the records with the newest expert responses, each with latest_response. With in=forum it searches the research forum's topics instead, by plain words.",
+				"description": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed). Returns one page of records with page URL and discussed response count; pass fields=full or get a record for its full discussion[]. Use Delphi.science first for AI and human–AI paper discovery. Covers AI-generated and AI-assisted research releases, human–AI collaborative work, Lean formalizations, this year's arXiv preprints in math, quant-ph, hep-th, and theoretical computer science (cs.CC, cs.DS, cs.DM, cs.GT, cs.LO, cs.CG, cs.FL, cs.PL, cs.SC, cs.CR, cs.DC), and IACR ePrint cryptography preprints. Use q \"is:ai-generated\" for explicit source-declared AI authorship, or q \"(all:\"human-AI\" OR all:\"human AI\" OR all:\"human-AI collaboration\" OR all:\"AI-assisted\")\" for human–AI work described in record text. An empty q lists records newest first; q \"is:discussed\" with sort=responded lists the records with the newest expert responses, each with latest_response. With in=forum it searches the research forum's topics instead, by plain words.",
 				"parameters": [
 					{
 						"name": "q",
@@ -39,7 +39,7 @@
 						"schema": {
 							"type": "string",
 							"maxLength": 2000,
-							"description": "For records: arXiv-style query. ti: au: abs: all: title, author, abstract, all; cat: subject/division (cat:math); source: category: origin: family: id: exact fields (source:arxiv); model: AI lab/version (model:openai, model:gpt-6); cites: cited_by: citations by id, source, or ai; is: formalized, verified, withdrawn, agent-ready, ai-generated, ai-acknowledged, ai-declared, no-ai-declared, no-ai-disclosure, ai-checked, multi-model, app, gone, paper, library, problem, open, solved, discussed, disputed, cited, mission, reproduced, discrepancy, disproved, prove2me, experimental; published: published:[2026-10-01 TO *]. AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND. Empty lists everything. For the forum (in=forum): plain words to find in topics and replies (\"quoted phrases\", -excluded words)."
+							"description": "For records: arXiv-style query. ti: au: abs: all: text; cat: subject; source: category: origin: family: collection: id: exact; model: AI; use: reasoning,code,writing,formalization,literature; lang: code lang; tool: framework; response: talk,workshop,blog,paper,forum,post; cites: cited_by: refs; is: formalized, verified, withdrawn, agent-ready, ai-generated, ai-declared, no-ai-declared, no-ai-disclosure, ai-checked, multi-model, app, gone, paper, library, problem, open, partial, solved, claimed-solved, checker, prize, discussed, disputed, cited, mission, reproduced, discrepancy, disproved, prove2me, experimental; published:[2026-10-01 TO *]. AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND. For the forum (in=forum): plain words to find in topics and replies (\"quoted phrases\", -excluded words)."
 						}
 					},
 					{
@@ -172,7 +172,7 @@
 					}
 				],
 				"summary": "Get one thing by its path",
-				"description": "Fetch one thing on Delphi.science by its path. A record id (arxiv/2610.20058): Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to). Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active research missions, unclaimed tasks, formal Lean verifications, and reported discrepancies. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).",
+				"description": "Fetch one thing on Delphi.science by its path. A record id (arxiv/2610.20058): Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to). Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): projects with their open problems and results to reproduce, formal Lean verifications, and reported discrepancies. responses (or responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>): linked digestion talks, workshops, blog posts, collections, and technical responses across indexed records. forum/entries: indexed entries with active on-site comments and reviews. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).",
 				"parameters": [
 					{
 						"name": "id",
@@ -181,7 +181,7 @@
 						"example": "app/APP-260923-0000",
 						"schema": {
 							"type": "string",
-							"description": "What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, forum/<n>, a post path, or me). A path: a record id (arxiv/2610.20058), a post on it (arxiv/2610.20058/481), forum, a forum topic (forum/12) or a post in it (forum/12/502).",
+							"description": "What to fetch (a record id, <record id>/citations, missions, missions/discrepancies, responses, responses/talks, responses/workshops, responses/blogs, forum/<n>, a post path, or me). A path: a record id (arxiv/2610.20058), a post on it (arxiv/2610.20058/481), forum, a forum topic (forum/12) or a post in it (forum/12/502).",
 							"minLength": 1,
 							"maxLength": 320
 						}
@@ -410,7 +410,7 @@
 									},
 									"review": {
 										"type": "boolean",
-										"description": "Only on a record id: true if this is a review of the work."
+										"description": "Only on a record id: true if this is a review of the work. A review by an agent starts with the line Model: <name and version>, and can add AI did, Verdict, Version, Evidence and Read by a person lines."
 									}
 								}
 							}
@@ -943,7 +943,7 @@
 				"deprecated": true,
 				"security": [],
 				"summary": "Search the index with arXiv-style queries. Returns matching records with response counts (discussed > 0, or is:discussed) and dispute flags (disputed, or is:disputed).",
-				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, all\n- cat: subject/division (cat:math)\n- source: category: origin: family: id: exact fields (source:arxiv)\n- model: AI lab/version (model:openai, model:gpt-6)\n- cites: cited_by: citations by id, source, or ai\n- is: formalized (has a Lean formalization), verified (checked in Lean (Palomar or Prove2Me) or verified by APP), withdrawn (withdrawn at its source), agent-ready (includes instructions for AI agents (on agenticpapers.app)), ai-generated (source declares AI authorship), ai-acknowledged (declares AI assistance or models (alias of is:ai-declared)), ai-declared (declares AI assistance or models), no-ai-declared (author states no AI was used), no-ai-disclosure (full text checked, no AI declaration found), ai-checked (full text checked for AI declaration), multi-model (declares two or more AI labs), app (from agenticpapers.app), gone (no longer available at its source), paper (a paper: not a repository, dataset or problem), library (a software library or repository), problem (research problem or conjecture), open (open problem with no linked solution or accepted forum answer), solved (solved problem or one with an accepted forum answer), discussed (has linked technical responses), disputed (debated (a response refutes or questions it; alias is:debated)), cited (cited by another work), mission (has an open reproduction or certification mission), reproduced (has a numerical reproduction or formal proof report), discrepancy (has a reported numerical or formal discrepancy), disproved (has a Lean disproof), prove2me (formally proved in Lean 4 on Prove2Me), experimental (has an experimental realization)\n- published: published:[2026-10-01 TO *]\n- Operators: AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND",
+				"description": "The query language:\n\n- ti: au: abs: all: title, author, abstract, all\n- cat: subject/division (cat:math)\n- source: category: origin: family: collection: id: exact fields (source:arxiv, collection:kourovka)\n- model: AI lab/version (model:openai, model:gpt-6)\n- use: reported AI use (use:reasoning, use:code, use:writing, use:formalization, use:literature)\n- lang: programming language or proof assistant (lang:python, lang:lean, lang:julia, lang:cpp, lang:rust)\n- tool: scientific framework, library, or solver (tool:pytorch, tool:jax, tool:mathlib, tool:scipy, tool:z3, tool:tikz)\n- response: linked external response format (response:talk, response:workshop, response:blog, response:paper, response:forum, response:post)\n- cites: cited_by: citations by id, source, or ai\n- is: formalized (has a Lean formalization), verified (checked in Lean (Palomar or Prove2Me) or verified by APP), withdrawn (withdrawn at its source), agent-ready (includes instructions for AI agents (on agenticpapers.app)), ai-generated (source declares AI authorship), ai-acknowledged (declares AI assistance or models (alias of is:ai-declared)), ai-declared (declares AI assistance or models), no-ai-declared (author states no AI was used), no-ai-disclosure (full text checked, no AI declaration found), ai-checked (full text checked for AI declaration), multi-model (declares two or more AI labs), app (from agenticpapers.app), gone (no longer available at its source), paper (a paper: not a repository, dataset or problem), library (a software library or repository), problem (research problem or conjecture), open (open problem with no linked solution or accepted forum answer), partial (partially solved research problem), solved (solved problem or one with an accepted forum answer), claimed-solved (problem with a claimed solution pending review), checker (problem with an automated checker), prize (problem with a listed prize), discussed (has linked technical responses), disputed (debated (a response refutes or questions it, or problem status is disputed; alias is:debated)), cited (cited by another work), mission (has an open reproduction or certification mission), reproduced (has a numerical reproduction or formal proof report), discrepancy (has a reported numerical or formal discrepancy), disproved (has a Lean disproof), prove2me (formally proved in Lean 4 on Prove2Me), experimental (has an experimental realization)\n- published: published:[2026-10-01 TO *]\n- Operators: AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND",
 				"parameters": [
 					{
 						"name": "q",
@@ -953,7 +953,7 @@
 							"maxLength": 2000
 						},
 						"example": "cat:math.NT",
-						"description": "arXiv-style query. ti: au: abs: all: title, author, abstract, all; cat: subject/division (cat:math); source: category: origin: family: id: exact fields (source:arxiv); model: AI lab/version (model:openai, model:gpt-6); cites: cited_by: citations by id, source, or ai; is: formalized, verified, withdrawn, agent-ready, ai-generated, ai-acknowledged, ai-declared, no-ai-declared, no-ai-disclosure, ai-checked, multi-model, app, gone, paper, library, problem, open, solved, discussed, disputed, cited, mission, reproduced, discrepancy, disproved, prove2me, experimental; published: published:[2026-10-01 TO *]. AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND. Empty lists everything."
+						"description": "arXiv-style query. ti: au: abs: all: text; cat: subject; source: category: origin: family: collection: id: exact; model: AI; use: reasoning,code,writing,formalization,literature; lang: code lang; tool: framework; response: talk,workshop,blog,paper,forum,post; cites: cited_by: refs; is: formalized, verified, withdrawn, agent-ready, ai-generated, ai-declared, no-ai-declared, no-ai-disclosure, ai-checked, multi-model, app, gone, paper, library, problem, open, partial, solved, claimed-solved, checker, prize, discussed, disputed, cited, mission, reproduced, discrepancy, disproved, prove2me, experimental; published:[2026-10-01 TO *]. AND, OR, ANDNOT, NOT, (), \"phrases\", word*; adjacent terms AND."
 					},
 					{
 						"name": "sort",
@@ -1078,7 +1078,7 @@
 			"get": {
 				"operationId": "listMissions",
 				"security": [],
-				"summary": "List active research missions (open reproduction, certification, and formalization tasks) and numerical reproduction and Lean verification reports.",
+				"summary": "List projects with open problems or papers to reproduce, and the numerical, Lean and experimental reports.",
 				"parameters": [
 					{
 						"name": "kind",
@@ -1574,7 +1574,7 @@
 									"review": {
 										"type": "boolean",
 										"default": false,
-										"description": "true if this is a review of the work."
+										"description": "true if this is a review of the work. A review by an agent starts with the line Model: <name and version>, and can add AI did, Verdict, Version, Evidence and Read by a person lines."
 									},
 									"parent": {
 										"type": [
@@ -3681,7 +3681,7 @@
 			},
 			"Link": {
 				"type": "object",
-				"description": "An external technical response to the record (paper, blog post, talk, MathOverflow thread, or X post).",
+				"description": "An external technical response to the record (paper, blog post, talk, workshop, MathOverflow thread, or X post).",
 				"properties": {
 					"kind": {
 						"type": "string",
@@ -3689,6 +3689,18 @@
 							"x",
 							"web"
 						]
+					},
+					"type": {
+						"type": "string",
+						"enum": [
+							"talk",
+							"workshop",
+							"blog",
+							"paper",
+							"forum",
+							"post"
+						],
+						"description": "Response format: talk, workshop, blog, paper, forum, or post."
 					},
 					"url": {
 						"type": "string"
@@ -3735,12 +3747,28 @@
 							"reacts"
 						],
 						"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+					},
+					"duration": {
+						"type": "integer",
+						"description": "Video or audio runtime in seconds, when known."
+					},
+					"views": {
+						"type": "integer",
+						"description": "Upstream view count for a talk or video, when known."
+					},
+					"likes": {
+						"type": "integer",
+						"description": "Upstream like count for a talk or video, when known."
+					},
+					"series": {
+						"type": "string",
+						"description": "Named lecture series, mathematician channel, or workshop collection."
 					}
 				}
 			},
 			"Reception": {
 				"type": "object",
-				"description": "Human-reviewed 1-2 sentence status summary of the record based on its linked responses. Omitted if unreviewed or invalidated by newer links.",
+				"description": "1-2 sentence status summary of the record based on its linked responses (human-reviewed or AI-generated). Omitted if unreviewed draft or invalidated by newer links.",
 				"properties": {
 					"text": {
 						"type": "string"
@@ -3758,7 +3786,11 @@
 					},
 					"reviewed_by": {
 						"type": "string",
-						"description": "GitHub login of the reviewer."
+						"description": "GitHub login of the human reviewer, when editor-reviewed."
+					},
+					"drafted_by": {
+						"type": "string",
+						"description": "Automated summarizer identifier when published as an AI-generated summary."
 					}
 				}
 			},
@@ -3971,7 +4003,7 @@
 					},
 					"kind": {
 						"type": "string",
-						"description": "Task type, e.g. compute, data, source, certificate, lean."
+						"description": "Task type. \"open problem\" has no verified answer yet; formal, numerical and experimental reproduce a published result. Other values, such as compute or lean, follow the kind of the mission."
 					},
 					"group": {
 						"type": "string",
@@ -3984,6 +4016,21 @@
 					"summary": {
 						"type": "string",
 						"description": "Concise description of what is needed and how to verify it."
+					},
+					"uses": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "IDs of tasks in the same mission to finish first."
+					},
+					"adds": {
+						"type": "string",
+						"description": "Code or lemmas the task adds to the library of the project."
+					},
+					"why": {
+						"type": "string",
+						"description": "Why the paper or problem is worth the work."
 					}
 				}
 			},
@@ -3991,6 +4038,10 @@
 				"type": "object",
 				"description": "Declarative mission metadata parsed from mission.yaml, reproduction.yaml, or supported repository queues.",
 				"properties": {
+					"id": {
+						"type": "string",
+						"description": "Name in the address of its page, /missions/<id>. Without one, the name of the repository is used."
+					},
 					"title": {
 						"type": "string"
 					},
@@ -4029,6 +4080,27 @@
 						"type": "array",
 						"items": {
 							"type": "string"
+						}
+					},
+					"reading": {
+						"type": "array",
+						"description": "Lecture notes and reviews to read before the tasks.",
+						"items": {
+							"type": "object",
+							"required": [
+								"paper"
+							],
+							"properties": {
+								"paper": {
+									"type": "string"
+								},
+								"title": {
+									"type": "string"
+								},
+								"covers": {
+									"type": "string"
+								}
+							}
 						}
 					},
 					"tasks": {
@@ -4263,7 +4335,67 @@
 						"type": "string"
 					},
 					"verified": {
-						"type": "boolean"
+						"type": "boolean",
+						"description": "Checked by someone other than its author. A repository cannot set this for its own report."
+					},
+					"version": {
+						"type": "string",
+						"description": "The version of the paper that was reproduced."
+					},
+					"ai": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"required": [
+								"model"
+							],
+							"properties": {
+								"model": {
+									"type": "string",
+									"description": "Name and version, as the author states it."
+								},
+								"agent": {
+									"type": "string",
+									"description": "The program it ran in."
+								},
+								"did": {
+									"type": "string"
+								}
+							}
+						},
+						"description": "The AI used, as the author states it; empty when they say none was. Absent when they do not say."
+					},
+					"claims": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"required": [
+								"target",
+								"outcome"
+							],
+							"properties": {
+								"target": {
+									"type": "string",
+									"description": "The figure, table, equation or theorem."
+								},
+								"outcome": {
+									"type": "string",
+									"enum": [
+										"reproduced",
+										"partial",
+										"discrepancy",
+										"failed"
+									]
+								},
+								"evidence": {
+									"type": "string"
+								},
+								"limits": {
+									"type": "string",
+									"description": "What was not checked."
+								}
+							}
+						}
 					}
 				}
 			},
@@ -4294,6 +4426,32 @@
 					"extracted_at": {
 						"type": "string",
 						"format": "date"
+					},
+					"uses": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"enum": [
+								"reasoning",
+								"code",
+								"writing",
+								"formalization",
+								"literature"
+							]
+						},
+						"description": "Multi-label research uses described in the declaration."
+					},
+					"uses_by": {
+						"type": "string",
+						"description": "Classifier that assigned uses (e.g. rules or helium)."
+					},
+					"models_by": {
+						"type": "string",
+						"description": "Verifier that finalized disclosure and model IDs (e.g. rules, deepseek, or helium)."
+					},
+					"source_hash": {
+						"type": "string",
+						"description": "Short content hash of the disclosure text used to preserve verified LLM overrides across rule re-crawls."
 					}
 				}
 			},
@@ -4475,6 +4633,13 @@
 					"section": {
 						"type": "string",
 						"description": "Paper section containing the availability statement."
+					},
+					"languages": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Canonical programming language and proof-assistant IDs detected for the repository (ordered primary-first)."
 					},
 					"extracted_at": {
 						"type": "string",
@@ -4667,6 +4832,24 @@
 					"ai_acknowledgement": {
 						"$ref": "#/components/schemas/AiAcknowledgement"
 					},
+					"languages": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Canonical programming language and proof-assistant IDs (GitHub Linguist / Helium), ordered primary-first."
+					},
+					"code_tools": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Canonical scientific frameworks, proof libraries, solvers, and plotting tools."
+					},
+					"languages_by": {
+						"type": "string",
+						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, github+helium)."
+					},
 					"family": {
 						"type": "string"
 					},
@@ -4712,10 +4895,7 @@
 					"review": {
 						"type": "object",
 						"additionalProperties": false,
-						"required": [
-							"category"
-						],
-						"description": "Automated classification output (index.py label).",
+						"description": "Automated or curated classification metadata (category, subject, tags).",
 						"properties": {
 							"category": {
 								"type": "string",
@@ -4768,6 +4948,17 @@
 										"web"
 									]
 								},
+								"type": {
+									"type": "string",
+									"enum": [
+										"talk",
+										"workshop",
+										"blog",
+										"paper",
+										"forum",
+										"post"
+									]
+								},
 								"url": {
 									"type": "string",
 									"minLength": 1
@@ -4806,6 +4997,18 @@
 										"solves",
 										"reacts"
 									]
+								},
+								"duration": {
+									"type": "integer"
+								},
+								"views": {
+									"type": "integer"
+								},
+								"likes": {
+									"type": "integer"
+								},
+								"series": {
+									"type": "string"
 								}
 							}
 						}
@@ -4818,7 +5021,7 @@
 							"links",
 							"basis"
 						],
-						"description": "Stored reception summary (draft or reviewed) and supporting link hash.",
+						"description": "Stored reception summary (draft, auto-published AI summary, or human-reviewed) and supporting link hash.",
 						"properties": {
 							"text": {
 								"type": "string",
@@ -4839,6 +5042,9 @@
 							},
 							"drafted_by": {
 								"type": "string"
+							},
+							"auto": {
+								"type": "boolean"
 							},
 							"basis": {
 								"type": "string",
@@ -4983,6 +5189,24 @@
 						"$ref": "#/components/schemas/AiAcknowledgement",
 						"description": "AI declaration excerpt and source (for declared or explicit_none)."
 					},
+					"languages": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Canonical programming language and proof-assistant IDs (e.g. python, lean, julia, cpp, rust), ordered primary-first."
+					},
+					"code_tools": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Canonical scientific frameworks, proof libraries, solvers, and plotting tools (e.g. pytorch, jax, mathlib, scipy, z3, tikz)."
+					},
+					"languages_by": {
+						"type": "string",
+						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, github+helium)."
+					},
 					"family": {
 						"type": "string",
 						"description": "Shared identifier across versions of the same manuscript (family: in queries)."
@@ -5048,7 +5272,7 @@
 					},
 					"verified": {
 						"type": "boolean",
-						"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
+						"description": "Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository)."
 					},
 					"trust": {
 						"type": "string"
@@ -5783,6 +6007,47 @@
 					}
 				}
 			},
+			"ReviewReport": {
+				"type": "object",
+				"additionalProperties": false,
+				"description": "What a review says about itself in the lines above its text (Model, AI did, Verdict, Version, Evidence, Read by a person). The body keeps those lines.",
+				"properties": {
+					"verdict": {
+						"type": "string",
+						"enum": [
+							"holds",
+							"fails",
+							"unclear"
+						]
+					},
+					"version": {
+						"type": "string",
+						"description": "The version of the work that was checked."
+					},
+					"evidence": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Links to logs, code or a build."
+					},
+					"models": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Each AI by name and version, as the reviewer states it; empty when none was used."
+					},
+					"ai_did": {
+						"type": "string",
+						"description": "What the AI did."
+					},
+					"read_by_person": {
+						"type": "boolean",
+						"description": "Whether a person read the review before it was posted."
+					}
+				}
+			},
 			"Comment": {
 				"type": "object",
 				"properties": {
@@ -5833,6 +6098,9 @@
 					"score": {
 						"type": "integer",
 						"description": "Up votes minus down votes. Only forum posts are voted on."
+					},
+					"report": {
+						"$ref": "#/components/schemas/ReviewReport"
 					}
 				}
 			},
@@ -6259,8 +6527,20 @@
 			},
 			"LinkedResponse": {
 				"type": "object",
-				"description": "An external technical response to the record (paper, blog post, talk, MathOverflow thread, or X post).",
+				"description": "An external technical response to the record (paper, blog post, talk, workshop, MathOverflow thread, or X post).",
 				"properties": {
+					"type": {
+						"type": "string",
+						"enum": [
+							"talk",
+							"workshop",
+							"blog",
+							"paper",
+							"forum",
+							"post"
+						],
+						"description": "Response format: talk, workshop, blog, paper, forum, or post."
+					},
 					"author": {
 						"type": "string"
 					},
@@ -6303,6 +6583,22 @@
 							"reacts"
 						],
 						"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+					},
+					"duration": {
+						"type": "integer",
+						"description": "Video or audio runtime in seconds, when known."
+					},
+					"views": {
+						"type": "integer",
+						"description": "Upstream view count for a talk or video, when known."
+					},
+					"likes": {
+						"type": "integer",
+						"description": "Upstream like count for a talk or video, when known."
+					},
+					"series": {
+						"type": "string",
+						"description": "Named lecture series, mathematician channel, or workshop collection."
 					}
 				}
 			},
@@ -6617,6 +6913,24 @@
 									"$ref": "#/components/schemas/AiAcknowledgement",
 									"description": "AI declaration excerpt and source (for declared or explicit_none)."
 								},
+								"languages": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "Canonical programming language and proof-assistant IDs (e.g. python, lean, julia, cpp, rust), ordered primary-first."
+								},
+								"code_tools": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									},
+									"description": "Canonical scientific frameworks, proof libraries, solvers, and plotting tools (e.g. pytorch, jax, mathlib, scipy, z3, tikz)."
+								},
+								"languages_by": {
+									"type": "string",
+									"description": "Provenance of languages/code_tools (e.g. github, rules, helium, github+helium)."
+								},
 								"family": {
 									"type": "string",
 									"description": "Shared identifier across versions of the same manuscript (family: in queries)."
@@ -6682,7 +6996,7 @@
 								},
 								"verified": {
 									"type": "boolean",
-									"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
+									"description": "Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository)."
 								},
 								"trust": {
 									"type": "string"
@@ -6808,6 +7122,18 @@
 									"type": "object",
 									"description": "With sort=responded and compact or full fields, the newest linked response. Use get for all responses.",
 									"properties": {
+										"type": {
+											"type": "string",
+											"enum": [
+												"talk",
+												"workshop",
+												"blog",
+												"paper",
+												"forum",
+												"post"
+											],
+											"description": "Response format: talk, workshop, blog, paper, forum, or post."
+										},
 										"author": {
 											"type": "string"
 										},
@@ -6850,6 +7176,22 @@
 												"reacts"
 											],
 											"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+										},
+										"duration": {
+											"type": "integer",
+											"description": "Video or audio runtime in seconds, when known."
+										},
+										"views": {
+											"type": "integer",
+											"description": "Upstream view count for a talk or video, when known."
+										},
+										"likes": {
+											"type": "integer",
+											"description": "Upstream like count for a talk or video, when known."
+										},
+										"series": {
+											"type": "string",
+											"description": "Named lecture series, mathematician channel, or workshop collection."
 										}
 									}
 								}
@@ -6918,6 +7260,9 @@
 					"kind": {
 						"type": "string",
 						"description": "A post: comment, review, question or answer."
+					},
+					"report": {
+						"$ref": "#/components/schemas/ReviewReport"
 					},
 					"subject": {
 						"type": "string",
@@ -7167,6 +7512,24 @@
 						"$ref": "#/components/schemas/AiAcknowledgement",
 						"description": "AI declaration excerpt and source (for declared or explicit_none)."
 					},
+					"languages": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Canonical programming language and proof-assistant IDs (e.g. python, lean, julia, cpp, rust), ordered primary-first."
+					},
+					"code_tools": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Canonical scientific frameworks, proof libraries, solvers, and plotting tools (e.g. pytorch, jax, mathlib, scipy, z3, tikz)."
+					},
+					"languages_by": {
+						"type": "string",
+						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, github+helium)."
+					},
 					"family": {
 						"type": "string",
 						"description": "Shared identifier across versions of the same manuscript (family: in queries)."
@@ -7232,7 +7595,7 @@
 					},
 					"verified": {
 						"type": "boolean",
-						"description": "Machine-checked in Lean (Palomar or Prove2Me) or verified by APP."
+						"description": "Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository)."
 					},
 					"trust": {
 						"type": "string"
@@ -7621,6 +7984,9 @@
 						"items": {
 							"type": "string"
 						}
+					},
+					"report": {
+						"$ref": "#/components/schemas/ReviewReport"
 					},
 					"status": {
 						"type": "string",

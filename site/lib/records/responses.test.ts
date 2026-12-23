@@ -1,0 +1,301 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { load } from './load.ts';
+import { QUERY_HELP, search } from './query.ts';
+import {
+	canonicalResponseKey,
+	feedResponses,
+	formatCompactCount,
+	formatDuration,
+	inferResponseType,
+	listResponses,
+	resolveResponseTypeQuery,
+	responseQualityScore,
+	responseStream,
+	youtubeEmbedUrl,
+	youtubeStartSeconds,
+	youtubeVideoId,
+	youtubeWatchUrl,
+} from './responses.ts';
+import { getTool } from '#lib/api/mcp-tools.ts';
+import { migratedDb } from '#lib/testing.ts';
+
+test('inferResponseType classifies talks, workshops, blogs, papers, forum threads, and posts', () => {
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://www.youtube.com/watch?v=f2EMyFdd5Qs' }), 'talk');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://youtu.be/5kNVdGQa7pI' }), 'talk');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://online.kitp.ucsb.edu/online/physicsai-m26/lu/' }), 'talk');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://scgp.stonybrook.edu/video_portal/video.php?id=7936' }), 'talk');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://online.kitp.ucsb.edu/online/physicsai-m26/' }), 'workshop');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://scgp.stonybrook.edu/archives/49084' }), 'workshop');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://terrytao.wordpress.com/2026/07/03/a-digestion-of-unit-distance-constructions/' }), 'blog');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://web.stanford.edu/~qren18/blog/s4pc/' }), 'blog');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://arxiv.org/abs/2612.32240' }), 'paper');
+	assert.equal(inferResponseType({ kind: 'web', url: 'https://mathoverflow.net/questions/519718/example' }), 'forum');
+	assert.equal(inferResponseType({ kind: 'x', url: 'https://x.com/example/status/1' }), 'post');
+	assert.equal(inferResponseType({ kind: 'web', type: 'workshop', url: 'https://example.org/event' }), 'workshop');
+});
+
+test('resolveResponseTypeQuery handles canonical names and aliases', () => {
+	assert.equal(resolveResponseTypeQuery('talk'), 'talk');
+	assert.equal(resolveResponseTypeQuery('talks'), 'talk');
+	assert.equal(resolveResponseTypeQuery('video'), 'talk');
+	assert.equal(resolveResponseTypeQuery('lecture'), 'talk');
+	assert.equal(resolveResponseTypeQuery('workshop'), 'workshop');
+	assert.equal(resolveResponseTypeQuery('conference'), 'workshop');
+	assert.equal(resolveResponseTypeQuery('blog'), 'blog');
+	assert.equal(resolveResponseTypeQuery('essay'), 'blog');
+	assert.equal(resolveResponseTypeQuery('unknown'), null);
+});
+
+test('youtubeVideoId and embed/watch URL helpers handle watch, short, live, embed, and timestamps', () => {
+	assert.equal(youtubeVideoId('https://www.youtube.com/watch?v=f2EMyFdd5Qs'), 'f2EMyFdd5Qs');
+	assert.equal(youtubeVideoId('https://youtu.be/5kNVdGQa7pI?t=1m30s'), '5kNVdGQa7pI');
+	assert.equal(youtubeVideoId('https://m.youtube.com/watch?v=YcDPWzjuG7A&list=PLM8ckIxI86jg'), 'YcDPWzjuG7A');
+	assert.equal(youtubeVideoId('https://www.youtube.com/live/uMrZxpr8gWE'), 'uMrZxpr8gWE');
+	assert.equal(youtubeVideoId('https://www.youtube-nocookie.com/embed/ZYI3rejibNM'), 'ZYI3rejibNM');
+	assert.equal(youtubeVideoId('https://online.kitp.ucsb.edu/online/physicsai-m26/lu/'), null);
+	assert.equal(youtubeStartSeconds('https://youtu.be/5kNVdGQa7pI?t=1m30s'), 90);
+	assert.equal(youtubeStartSeconds('https://www.youtube.com/watch?v=f2EMyFdd5Qs&t=42'), 42);
+	assert.equal(youtubeWatchUrl('5kNVdGQa7pI', 90), 'https://www.youtube.com/watch?v=5kNVdGQa7pI&t=90s');
+	assert.equal(youtubeEmbedUrl('5kNVdGQa7pI', 90), 'https://www.youtube-nocookie.com/embed/5kNVdGQa7pI?autoplay=1&rel=0&start=90');
+});
+
+test('response: search filter and responses/* MCP/CLI paths work end-to-end', async () => {
+	assert.ok(QUERY_HELP.length <= 700, `QUERY_HELP length ${QUERY_HELP.length} exceeds 700`);
+	const pg = await migratedDb();
+	await load(pg, [
+		{
+			id: 'openai-math/Test-Paper-A',
+			source: 'openai-math',
+			origin: 'ai-generated',
+			title: 'Test Paper A',
+			url: 'https://github.com/openai/math/tree/main/preprints/Test-Paper-A',
+			published: '2026-11-01',
+			category: 'research',
+			discussion: [
+				{
+					kind: 'web',
+					type: 'talk',
+					url: 'https://www.youtube.com/watch?v=f2EMyFdd5Qs',
+					title: 'Digestion Talk A',
+					author: 'Ashay Burungale',
+					site: 'IAS',
+					date: '2026-12-11',
+					stance: 'confirms',
+				},
+				{
+					kind: 'web',
+					type: 'workshop',
+					url: 'https://online.kitp.ucsb.edu/online/physicsai-m26/',
+					title: 'KITP AI for Physics Workshop',
+					author: 'KITP',
+					site: 'KITP Online',
+					date: '2026-10-19',
+					stance: 'reacts',
+				},
+			],
+		},
+		{
+			id: 'openai-math/Test-Paper-B',
+			source: 'openai-math',
+			origin: 'ai-generated',
+			title: 'Test Paper B',
+			url: 'https://github.com/openai/math/tree/main/preprints/Test-Paper-B',
+			published: '2026-11-02',
+			category: 'research',
+			discussion: [
+				{
+					kind: 'web',
+					url: 'https://sophie.huiberts.me/blog/2026/hirsch/',
+					title: 'Blog Digest B',
+					author: 'Sophie Huiberts',
+					site: 'sophie.huiberts.me',
+					date: '2026-11-27',
+					stance: 'reacts',
+				},
+			],
+		},
+	]);
+
+	const talks = await search(pg, 'response:talk');
+	assert.deepEqual(talks.results.map((r) => r.id), ['openai-math/Test-Paper-A']);
+
+	const workshops = await search(pg, 'response:conference');
+	assert.deepEqual(workshops.results.map((r) => r.id), ['openai-math/Test-Paper-A']);
+
+	const blogs = await search(pg, 'is:ai-generated response:blog');
+	assert.deepEqual(blogs.results.map((r) => r.id), ['openai-math/Test-Paper-B']);
+
+	const listed = await listResponses(pg, { type: 'talk' });
+	assert.equal(listed.counts.talk, 1);
+	assert.equal(listed.counts.workshop, 1);
+	assert.equal(listed.counts.blog, 1);
+	assert.equal(listed.items.length, 1);
+	assert.equal(listed.items[0].author, 'Ashay Burungale');
+
+	const talkPath = await getTool(pg, { id: 'responses/talks' }, null, 'mcp') as unknown as { id: string; body: string };
+	assert.equal(talkPath.id, 'responses/talks');
+	assert.match(talkPath.body, /openai-math\/Test-Paper-A\ttalk\t2026-12-11\tconfirms\tAshay Burungale/);
+
+	const rec = await getTool(pg, { id: 'openai-math/Test-Paper-A' }, null, 'mcp') as unknown as { discussion: { type: string }[] };
+	assert.deepEqual(rec.discussion.map((d) => d.type), ['talk', 'workshop']);
+
+	const previews = new Map(await feedResponses(pg, ['openai-math/Test-Paper-A', 'openai-math/Test-Paper-B'], 'workshop'));
+	const previewA = previews.get('openai-math/Test-Paper-A')!;
+	assert.equal(previewA.total, 2);
+	assert.equal(previewA.items[0].type, 'workshop');
+	assert.equal(previewA.items[1].youtubeId, 'f2EMyFdd5Qs');
+
+	const stream = await responseStream(pg, { type: 'talk', aiOnly: true });
+	assert.equal(stream.total, 1);
+	assert.equal(stream.counts.talk, 1);
+	assert.equal(stream.counts.workshop, 1);
+	assert.equal(stream.items[0].youtubeId, 'f2EMyFdd5Qs');
+	assert.equal(stream.items[0].targets[0].id, 'openai-math/Test-Paper-A');
+});
+
+test('responseStream preserves URL path case and per-target stances on mixed assessments', async () => {
+	const pg = await migratedDb();
+	await load(pg, [
+		{
+			id: 'openai-math/Case-A',
+			source: 'openai-math',
+			origin: 'ai-generated',
+			title: 'Case A',
+			url: 'https://github.com/openai/math/tree/main/preprints/Case-A',
+			published: '2026-12-01',
+			category: 'research',
+			discussion: [
+				{ kind: 'web', type: 'blog', url: 'https://Example.org/Commentary', title: 'Upper', author: 'A', date: '2026-12-10', stance: 'confirms' },
+				{ kind: 'web', type: 'blog', url: 'https://shared.example/post', title: 'Shared', author: 'B', date: '2026-12-11', stance: 'confirms' },
+			],
+		},
+		{
+			id: 'openai-math/Case-B',
+			source: 'openai-math',
+			origin: 'ai-generated',
+			title: 'Case B',
+			url: 'https://github.com/openai/math/tree/main/preprints/Case-B',
+			published: '2026-12-01',
+			category: 'research',
+			discussion: [
+				{ kind: 'web', type: 'blog', url: 'https://example.org/commentary', title: 'Lower', author: 'A', date: '2026-12-10', stance: 'reacts' },
+				{ kind: 'web', type: 'blog', url: 'https://shared.example/post', title: 'Shared', author: 'B', date: '2026-12-11', stance: 'refutes' },
+			],
+		},
+	]);
+
+	const stream = await responseStream(pg, { type: 'blog' });
+	// Uppercase /Commentary and lowercase /commentary remain distinct; shared post is grouped once.
+	assert.equal(stream.total, 3);
+	const shared = stream.items.find((i) => i.url === 'https://shared.example/post')!;
+	assert.equal(shared.stance, '');
+	assert.deepEqual(shared.targets.map((t) => [t.id, t.stance]), [
+		['openai-math/Case-A', 'confirms'],
+		['openai-math/Case-B', 'refutes'],
+	]);
+});
+
+test('response collections, objective quality ranking, and collection MCP paths work end-to-end', async () => {
+	assert.equal(canonicalResponseKey('https://youtu.be/f2EMyFdd5Qs?t=30'), 'yt:f2EMyFdd5Qs');
+	assert.equal(canonicalResponseKey('https://WWW.Example.org/Path/'), 'https://example.org/Path');
+	assert.equal(formatDuration(4414), '1:13:34');
+	assert.equal(formatDuration(670), '11:10');
+	assert.equal(formatCompactCount(14250), '14.3K');
+	assert.equal(formatCompactCount(1250000), '1.3M');
+
+	const pg = await migratedDb();
+	await load(pg, [
+		{
+			id: 'openai-math/Collection-Paper',
+			source: 'openai-math',
+			origin: 'ai-generated',
+			title: 'Collection Paper',
+			url: 'https://github.com/openai/math/tree/main/preprints/Collection-Paper',
+			published: '2026-12-01',
+			category: 'research',
+			discussion: [
+				{
+					kind: 'web',
+					type: 'talk',
+					url: 'https://www.youtube.com/watch?v=f2EMyFdd5Qs',
+					title: 'IAS Deep Dive',
+					author: 'Ashay Burungale',
+					site: 'IAS',
+					date: '2026-12-10',
+					stance: 'confirms',
+					duration: 4200,
+					views: 8500,
+					likes: 320,
+				},
+				{
+					kind: 'web',
+					type: 'talk',
+					url: 'https://www.youtube.com/watch?v=uMrZxpr8gWE',
+					title: 'Terence Tao Live Reading',
+					author: 'Terence Tao',
+					site: 'YouTube',
+					date: '2026-12-12',
+					stance: 'reacts',
+					duration: 2400,
+					views: 64000,
+					likes: 2800,
+				},
+				{
+					kind: 'x',
+					type: 'post',
+					url: 'https://x.com/someone/status/123',
+					author: 'Someone',
+					date: '2026-12-15',
+					stance: 'reacts',
+				},
+			],
+		},
+	]);
+
+	// Quality ranking puts deep institutional/mathematician talks ahead of bare X posts even when X is newer.
+	const byTop = await responseStream(pg, { sort: 'top' });
+	assert.equal(byTop.items[0].youtubeId, 'f2EMyFdd5Qs');
+	assert.ok(byTop.items[0].qualityScore > byTop.items[2].qualityScore);
+	assert.equal(byTop.items[2].type, 'post');
+	assert.equal(byTop.collectionCounts.ias, 1);
+	assert.equal(byTop.collectionCounts['terence-tao'], 1);
+	assert.equal(byTop.stanceCounts.confirms, 1);
+	assert.equal(byTop.stanceCounts.reacts, 2);
+
+	const byDeep = await responseStream(pg, { sort: 'deep' });
+	assert.equal(byDeep.items[0].youtubeId, 'f2EMyFdd5Qs');
+
+	const byViewed = await responseStream(pg, { sort: 'viewed' });
+	assert.equal(byViewed.items[0].youtubeId, 'uMrZxpr8gWE');
+
+	const taoOnly = await responseStream(pg, { collection: 'terence-tao' });
+	assert.equal(taoOnly.total, 1);
+	assert.equal(taoOnly.items[0].youtubeId, 'uMrZxpr8gWE');
+
+	assert.ok(responseQualityScore({
+		type: 'blog',
+		url: 'https://www.nature.com/articles/d41586-026-00001-x',
+		stance: 'reacts',
+		quote: 'A detailed Nature report examining the formal verification and reception of the proof.',
+		collections: [],
+		targets: [{ stance: 'reacts', origin: 'ai-generated' }],
+	}) > responseQualityScore({
+		type: 'post',
+		url: 'https://x.com/example/status/1',
+		stance: 'reacts',
+		quote: '',
+		collections: [],
+		targets: [{ stance: 'reacts', origin: 'ai-generated' }],
+	}));
+
+	// MCP/CLI collection paths.
+	const cols = await getTool(pg, { id: 'responses/collections' }, null, 'mcp') as unknown as { id: string; body: string };
+	assert.equal(cols.id, 'responses/collections');
+	assert.match(cols.body, /responses\/collection\/terence-tao\tperson\t1/);
+	assert.match(cols.body, /responses\/collection\/ias\tseries\t1/);
+
+	const iasCol = await getTool(pg, { id: 'responses/collection/ias' }, null, 'mcp') as unknown as { id: string; body: string };
+	assert.equal(iasCol.id, 'responses/collection/ias');
+	assert.match(iasCol.body, /openai-math\/Collection-Paper\ttalk\t2026-12-10\tconfirms\t1:10:00\tAshay Burungale/);
+});

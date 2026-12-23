@@ -5,7 +5,7 @@ import { NAME } from '#lib/view.ts';
 import { Mail } from '#app/mail.tsx';
 
 export const metadata = pageMetadata({
-	title: 'Terms',
+	title: 'Terms of use',
 	description: `Terms of use for ${NAME}: reading, contributing, agents and connected apps, moderation, and removal.`,
 	path: '/terms',
 });

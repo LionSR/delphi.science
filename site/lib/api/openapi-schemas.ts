@@ -1,9 +1,11 @@
 // Core OpenAPI 3.1 component schemas (imported by lib/api/openapi.ts).
 import { SECTION_SCHEMA } from '#lib/posts/sections.ts';
 import { CITATION_RELATIONS, REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
+import { RESPONSE_TYPES } from '#lib/records/responses.ts';
 import { STANCE_LIST, STANCES } from '#lib/view.ts';
 import { POST_KINDS, POST_TABS } from '#lib/accounts/profile.ts';
 import { PAGING } from '#lib/paging.ts';
+import { VERDICTS } from '#lib/posts/review.ts';
 
 const postBase = {
 	parent: { type: ['integer', 'null'] }, voter: { type: 'string', description: 'GitHub login' }, agent: { type: 'string' },
@@ -35,16 +37,23 @@ export const coreSchemas = {
 	EditedPost: { type: 'object', required: ['id', 'body', 'revision'], properties: {
 		id: { type: 'integer' }, body: { type: 'string' }, revision: { type: 'string' }, record_id: { type: ['string', 'null'] }, topic_id: { type: ['integer', 'null'] },
 	} },
-	Link: { type: 'object', description: 'An external technical response to the record (paper, blog post, talk, MathOverflow thread, or X post).', properties: {
-		kind: { type: 'string', enum: ['x', 'web'] }, url: { type: 'string' }, author: { type: 'string' }, handle: { type: 'string' },
+	Link: { type: 'object', description: 'An external technical response to the record (paper, blog post, talk, workshop, MathOverflow thread, or X post).', properties: {
+		kind: { type: 'string', enum: ['x', 'web'] },
+		type: { type: 'string', enum: [...RESPONSE_TYPES], description: 'Response format: talk, workshop, blog, paper, forum, or post.' },
+		url: { type: 'string' }, author: { type: 'string' }, handle: { type: 'string' },
 		site: { type: 'string' }, title: { type: 'string' }, text: { type: 'string', description: 'Verbatim excerpt from the source. Omitted for X posts: open url to read the post.' },
 		date: { type: 'string', format: 'date', description: 'Publication date at the source.' }, added: { type: 'string', format: 'date', description: 'Date the response was linked in the index.' },
 		record: { type: 'string', description: 'Record ID when the response is itself indexed.' },
 		stance: { type: 'string', enum: Object.keys(STANCES), description: `Editor-assigned stance: ${STANCE_LIST}. Omitted if unlabelled.` },
+		duration: { type: 'integer', description: 'Video or audio runtime in seconds, when known.' },
+		views: { type: 'integer', description: 'Upstream view count for a talk or video, when known.' },
+		likes: { type: 'integer', description: 'Upstream like count for a talk or video, when known.' },
+		series: { type: 'string', description: 'Named lecture series, mathematician channel, or workshop collection.' },
 	} },
-	Reception: { type: 'object', description: 'Human-reviewed 1-2 sentence status summary of the record based on its linked responses. Omitted if unreviewed or invalidated by newer links.', properties: {
+	Reception: { type: 'object', description: '1-2 sentence status summary of the record based on its linked responses (human-reviewed or AI-generated). Omitted if unreviewed draft or invalidated by newer links.', properties: {
 		text: { type: 'string' }, written: { type: 'string', format: 'date' }, links: { type: 'array', items: { type: 'string' }, description: 'Supporting URLs from discussion[].' },
-		reviewed_by: { type: 'string', description: 'GitHub login of the reviewer.' },
+		reviewed_by: { type: 'string', description: 'GitHub login of the human reviewer, when editor-reviewed.' },
+		drafted_by: { type: 'string', description: 'Automated summarizer identifier when published as an AI-generated summary.' },
 	} },
 	Formalizes: { type: 'object', required: ['identifier'], properties: {
 		identifier: { type: 'string', description: 'Target paper or result identifier (arXiv ID, DOI, or URL).' }, title: { type: 'string' }, record: { type: 'string', description: 'Record ID when the target is itself indexed; that record then lists this one under formalized_by.' },
@@ -84,12 +93,16 @@ export const coreSchemas = {
 		id: { type: 'string' },
 		title: { type: 'string' },
 		paper: { type: 'string', description: 'Target Delphi record ID or arXiv/DOI identifier, when the task targets a specific paper.' },
-		kind: { type: 'string', description: 'Task type, e.g. compute, data, source, certificate, lean.' },
+		kind: { type: 'string', description: 'Task type. "open problem" has no verified answer yet; formal, numerical and experimental reproduce a published result. Other values, such as compute or lean, follow the kind of the mission.' },
 		group: { type: 'string', description: 'Topic or model group.' },
 		url: { type: 'string', description: 'Direct URL to the task specification, benchmark page, or issue.' },
 		summary: { type: 'string', description: 'Concise description of what is needed and how to verify it.' },
+		uses: { type: 'array', items: { type: 'string' }, description: 'IDs of tasks in the same mission to finish first.' },
+		adds: { type: 'string', description: 'Code or lemmas the task adds to the library of the project.' },
+		why: { type: 'string', description: 'Why the paper or problem is worth the work.' },
 	} },
 	Mission: { type: 'object', description: 'Declarative mission metadata parsed from mission.yaml, reproduction.yaml, or supported repository queues.', properties: {
+		id: { type: 'string', description: 'Name in the address of its page, /missions/<id>. Without one, the name of the repository is used.' },
 		title: { type: 'string' },
 		summary: { type: 'string' },
 		kind: { type: 'string', enum: ['reproduction', 'certification', 'formalization', 'benchmark', 'research'] },
@@ -100,6 +113,9 @@ export const coreSchemas = {
 		prompt: { type: 'string' },
 		skill: { type: 'string' },
 		queue: { type: 'array', items: { type: 'string' } },
+		reading: { type: 'array', description: 'Lecture notes and reviews to read before the tasks.', items: { type: 'object', required: ['paper'], properties: {
+			paper: { type: 'string' }, title: { type: 'string' }, covers: { type: 'string' },
+		} } },
 		tasks: { type: 'array', items: { $ref: '#/components/schemas/MissionTask' } },
 		stats: { type: 'object', properties: {
 			open_tasks: { type: 'integer' },
@@ -138,7 +154,15 @@ export const coreSchemas = {
 			id: { type: 'string' }, title: { type: 'string' }, url: { type: 'string' },
 			severity: { type: 'integer' }, confidence: { type: 'integer' },
 		} } },
-		compute: { type: 'string' }, runtime: { type: 'string' }, verified: { type: 'boolean' },
+		compute: { type: 'string' }, runtime: { type: 'string' }, verified: { type: 'boolean', description: 'Checked by someone other than its author. A repository cannot set this for its own report.' },
+		version: { type: 'string', description: 'The version of the paper that was reproduced.' },
+		ai: { type: 'array', items: { type: 'object', required: ['model'], properties: {
+			model: { type: 'string', description: 'Name and version, as the author states it.' }, agent: { type: 'string', description: 'The program it ran in.' }, did: { type: 'string' },
+		} }, description: 'The AI used, as the author states it; empty when they say none was. Absent when they do not say.' },
+		claims: { type: 'array', items: { type: 'object', required: ['target', 'outcome'], properties: {
+			target: { type: 'string', description: 'The figure, table, equation or theorem.' }, outcome: { type: 'string', enum: [...REPRODUCTION_OUTCOMES] },
+			evidence: { type: 'string' }, limits: { type: 'string', description: 'What was not checked.' },
+		} } },
 	} },
 	AiAcknowledgement: { type: 'object', additionalProperties: false, required: ['source'], properties: {
 		quote: { type: 'string', description: 'Excerpt from the paper or source metadata noting AI model use or stating no AI was used.' },
@@ -146,6 +170,10 @@ export const coreSchemas = {
 		source: { type: 'string', minLength: 1, description: 'Where the disclosure was found (e.g. arxiv_html, arxiv_tex, hexagon_provenance, hexagon_tools, palomar, readme, pdf, venue, web).' },
 		url: { type: 'string', description: 'Direct URL where the disclosure was observed.' },
 		extracted_at: { type: 'string', format: 'date' },
+		uses: { type: 'array', items: { type: 'string', enum: ['reasoning', 'code', 'writing', 'formalization', 'literature'] }, description: 'Multi-label research uses described in the declaration.' },
+		uses_by: { type: 'string', description: 'Classifier that assigned uses (e.g. rules or helium).' },
+		models_by: { type: 'string', description: 'Verifier that finalized disclosure and model IDs (e.g. rules, deepseek, or helium).' },
+		source_hash: { type: 'string', description: 'Short content hash of the disclosure text used to preserve verified LLM overrides across rule re-crawls.' },
 	} },
 	RecordCitations: { type: 'object', required: ['id', 'citedBy', 'cites', 'totalCitedBy', 'independentCitedBy', 'arxivCitedBy', 'scholarlyCitedBy', 'softwareCitedBy', 'reproductionCitedBy', 'totalCites'], properties: {
 		id: { type: 'string' },
@@ -174,6 +202,7 @@ export const coreSchemas = {
 		kind: { type: 'string', enum: ['data', 'code', 'data-and-code'] },
 		evidence: { type: 'string', description: 'Availability statement from which the repository was extracted.' },
 		section: { type: 'string', description: 'Paper section containing the availability statement.' },
+		languages: { type: 'array', items: { type: 'string' }, description: 'Canonical programming language and proof-assistant IDs detected for the repository (ordered primary-first).' },
 		extracted_at: { type: 'string', format: 'date' },
 	} },
 	Entry: { type: 'object', additionalProperties: false, required: ['key', 'source', 'url', 'title'],
@@ -195,22 +224,26 @@ export const coreSchemas = {
 			ai_model_ids: { type: 'array', items: { type: 'string' } },
 			ai_disclosure: { type: 'string', enum: ['declared', 'explicit_none', 'none_found'], description: 'AI disclosure state on checked entries: declared, explicit_none, or none_found.' },
 			ai_acknowledgement: { $ref: '#/components/schemas/AiAcknowledgement' },
+			languages: { type: 'array', items: { type: 'string' }, description: 'Canonical programming language and proof-assistant IDs (GitHub Linguist / Helium), ordered primary-first.' },
+			code_tools: { type: 'array', items: { type: 'string' }, description: 'Canonical scientific frameworks, proof libraries, solvers, and plotting tools.' },
+			languages_by: { type: 'string', description: 'Provenance of languages/code_tools (e.g. github, rules, helium, github+helium).' },
 			family: { type: 'string' }, family_title: { type: 'string' }, formalized: { type: 'boolean' },
 			formalizes: { type: 'array', items: { $ref: '#/components/schemas/Formalizes' } }, formalizations: { type: 'array', items: { type: 'string' } },
 			authorship: { type: 'string' }, human_understanding: { type: 'string', enum: ['none', 'some', 'all'] },
 			withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, problem: { $ref: '#/components/schemas/Problem' },
-			review: { type: 'object', additionalProperties: false, required: ['category'], description: 'Automated classification output (index.py label).', properties: {
+			review: { type: 'object', additionalProperties: false, description: 'Automated or curated classification metadata (category, subject, tags).', properties: {
 				category: { type: 'string', enum: ['research', 'library', 'dataset', 'non-research', 'fiction', 'low-info', 'harmful'] }, subject: { type: 'string' },
 				tags: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' }, by: { type: 'string' }, at: { type: 'string', format: 'date' },
 			} },
 			discussion: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'url'], description: 'Stored external response link (X posts omit text).', properties: {
-				kind: { type: 'string', enum: ['x', 'web'] }, url: { type: 'string', minLength: 1 }, author: { type: 'string' }, handle: { type: 'string' },
+				kind: { type: 'string', enum: ['x', 'web'] }, type: { type: 'string', enum: [...RESPONSE_TYPES] }, url: { type: 'string', minLength: 1 }, author: { type: 'string' }, handle: { type: 'string' },
 				site: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, date: { type: 'string', format: 'date' }, added: { type: 'string', format: 'date' },
 				stance: { type: 'string', enum: Object.keys(STANCES) },
+				duration: { type: 'integer' }, views: { type: 'integer' }, likes: { type: 'integer' }, series: { type: 'string' },
 			} } },
-			reception: { type: 'object', additionalProperties: false, required: ['text', 'links', 'basis'], description: 'Stored reception summary (draft or reviewed) and supporting link hash.', properties: {
+			reception: { type: 'object', additionalProperties: false, required: ['text', 'links', 'basis'], description: 'Stored reception summary (draft, auto-published AI summary, or human-reviewed) and supporting link hash.', properties: {
 				text: { type: 'string', minLength: 1 }, written: { type: 'string', format: 'date' }, links: { type: 'array', items: { type: 'string' } },
-				reviewed_by: { type: 'string' }, drafted_by: { type: 'string' }, basis: { type: 'string', description: 'SHA-1 prefix of linked URLs and stances at review time.' },
+				reviewed_by: { type: 'string' }, drafted_by: { type: 'string' }, auto: { type: 'boolean' }, basis: { type: 'string', description: 'SHA-1 prefix of linked URLs and stances at review time.' },
 			} },
 		} },
 	Record: { type: 'object', required: ['id', 'title', 'url', 'source'], properties: {
@@ -229,6 +262,9 @@ export const coreSchemas = {
 		ai_model_ids: { type: 'array', items: { type: 'string' }, description: 'Normalized model version and coding tool IDs (e.g. gpt-6.3-astra, claude-opus-5.5, gemini-4-neon, codex).' },
 		ai_disclosure: { type: 'string', enum: ['declared', 'explicit_none', 'none_found'], description: 'AI declaration status on checked records: declared (declares AI use or models), explicit_none (author states no AI was used), or none_found (full text checked, no AI declaration found). Omitted when unchecked.' },
 		ai_acknowledgement: { $ref: '#/components/schemas/AiAcknowledgement', description: 'AI declaration excerpt and source (for declared or explicit_none).' },
+		languages: { type: 'array', items: { type: 'string' }, description: 'Canonical programming language and proof-assistant IDs (e.g. python, lean, julia, cpp, rust), ordered primary-first.' },
+		code_tools: { type: 'array', items: { type: 'string' }, description: 'Canonical scientific frameworks, proof libraries, solvers, and plotting tools (e.g. pytorch, jax, mathlib, scipy, z3, tikz).' },
+		languages_by: { type: 'string', description: 'Provenance of languages/code_tools (e.g. github, rules, helium, github+helium).' },
 		family: { type: 'string', description: 'Shared identifier across versions of the same manuscript (family: in queries).' }, family_title: { type: 'string' },
 		agent_ready: { type: 'boolean', description: 'Whether the record or repository ships agent instructions.' },
 		citation_cff: { type: 'boolean', description: 'Whether the repository provides a CITATION.cff file.' },
@@ -241,7 +277,7 @@ export const coreSchemas = {
 		mission: { $ref: '#/components/schemas/Mission' },
 		problem: { $ref: '#/components/schemas/Problem' }, formalized: { type: 'boolean' }, formalizes: { type: 'array', description: 'Papers or results formalized by this Lean entry.', items: { $ref: '#/components/schemas/Formalizes' } },
 		formalizations: { type: 'array', items: { type: 'string' }, description: 'Lean formalizations associated with this record.' },
-		verified: { type: 'boolean', description: 'Machine-checked in Lean (Palomar or Prove2Me) or verified by APP.' }, trust: { type: 'string' },
+		verified: { type: 'boolean', description: 'Checked by a formal proof kernel (currently Lean 4 via Palomar, Prove2Me, or a comparator-checked repository).' }, trust: { type: 'string' },
 		withdrawn: { type: 'boolean' }, withdrawn_on: { type: 'string', format: 'date' }, gone: { type: 'boolean', description: 'Upstream URL now returns 404/410.' }, stars: { type: 'integer', description: 'GitHub stars for repository-backed records (sort=stars).' },
 		same_as: { type: 'array', items: { type: 'string' }, description: 'Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record).' },
 		score: { type: 'integer' }, reactions: { type: 'object' }, comments: { type: 'integer' }, reviews: { type: 'integer' },
@@ -302,10 +338,19 @@ export const coreSchemas = {
 		value: { type: ['integer', 'null'], enum: [1, -1, null] }, emoji: { type: ['string', 'null'] }, note: { type: ['string', 'null'] },
 		at: { type: 'string', format: 'date-time' }, permalink: { type: 'string', description: 'Path of the record on the site.' },
 	} },
+	ReviewReport: { type: 'object', additionalProperties: false, description: 'What a review says about itself in the lines above its text (Model, AI did, Verdict, Version, Evidence, Read by a person). The body keeps those lines.', properties: {
+		verdict: { type: 'string', enum: [...VERDICTS] },
+		version: { type: 'string', description: 'The version of the work that was checked.' },
+		evidence: { type: 'array', items: { type: 'string' }, description: 'Links to logs, code or a build.' },
+		models: { type: 'array', items: { type: 'string' }, description: 'Each AI by name and version, as the reviewer states it; empty when none was used.' },
+		ai_did: { type: 'string', description: 'What the AI did.' },
+		read_by_person: { type: 'boolean', description: 'Whether a person read the review before it was posted.' },
+	} },
 	Comment: { type: 'object', properties: {
 		id: { type: 'integer' }, record_id: { type: 'string', description: 'In the reply to postComment: the record commented on.' },
 		topic_id: { type: 'integer', description: 'In the reply to answerQuestion: the topic posted in.' }, ...postBase,
 		score: { type: 'integer', description: 'Up votes minus down votes. Only forum posts are voted on.' },
+		report: { $ref: '#/components/schemas/ReviewReport' },
 	} },
 	Post: { type: 'object', description: 'A forum question or answer, with the comments on it.', properties: {
 		id: { type: 'integer' }, ...postBase,

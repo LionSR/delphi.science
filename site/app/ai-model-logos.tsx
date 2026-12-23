@@ -7,6 +7,8 @@ import {
 	type AiAcknowledgement,
 	type AiModelInfo,
 } from '#lib/records/ai-models-catalog.ts';
+import { aiUseInfo } from '#lib/records/ai-uses.ts';
+import { tex } from '#lib/view.ts';
 import { NoAiMark, ProviderLogo } from './provider-logos.tsx';
 
 const ACK_SOURCE_LABELS: Record<string, string> = {
@@ -44,7 +46,7 @@ function AckQuoteAndMeta({ ack }: { ack?: AiAcknowledgement }) {
 		<>
 			{ack.quote && (
 				<blockquote className="ai-ack-quote">
-					<p>“{ack.quote}”</p>
+					<p>“{tex(ack.quote)}”</p>
 				</blockquote>
 			)}
 			{(showSection || srcLabel) && (
@@ -264,17 +266,33 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 
 			{harnesses.length > 0 && (
 				<div className="ai-ack-harnesses">
-					<a className="ai-ack-group-label" href="/models#tools">
+					<a className="ai-ack-group-label" href="/models/harnesses">
 						Harnesses
 					</a>
 					{harnesses.map((h) => (
 						<a key={h.id} href={`/?q=${encodeURIComponent(`model:${h.id}`)}&sort=newest`} className="pill muted ai-harness-pill" title={h.label}>
 							<span className={`ai-color-${h.provider}`}>
-								<ProviderLogo provider={h.provider} size={12} />
+								<ProviderLogo provider={h.provider} tool={h.id} size={12} />
 							</span>
 							<span>{h.label}</span>
 						</a>
 					))}
+				</div>
+			)}
+
+			{(ack?.uses?.length ?? 0) > 0 && (
+				<div className="ai-ack-harnesses">
+					<a className="ai-ack-group-label" href="/models/uses">
+						Reported uses
+					</a>
+					{ack!.uses!.map((u) => {
+						const info = aiUseInfo(u);
+						return (
+							<a key={u} href={`/?q=${encodeURIComponent(`use:${u}`)}&sort=newest`} className="pill muted ai-harness-pill" title={info?.description}>
+								<span>{info?.shortLabel ?? u}</span>
+							</a>
+						);
+					})}
 				</div>
 			)}
 

@@ -21,8 +21,16 @@ from delphi.ai_ack.extract import (
     markdown_to_sections,
     tex_to_sections,
 )
-from delphi.ai_ack.persist import persist_updates
+from delphi.ai_ack.persist import ack_source_hash, persist_updates
 from delphi.ai_ack.registries import extract_for_non_arxiv_record
+from delphi.ai_ack.verify import (
+    apply_verifications,
+    build_review_item,
+    parse_verification_items,
+    promote_learned_aliases,
+    review_reasons,
+    summarize_candidates,
+)
 
 __all__ = [
     "DISCLOSURE_RANK",
@@ -30,6 +38,9 @@ __all__ = [
     "PROVIDERS",
     "TAXONOMY",
     "TAXONOMY_PATH",
+    "ack_source_hash",
+    "apply_verifications",
+    "build_review_item",
     "cache_root",
     "effective_disclosure",
     "extract_disclosure_from_sections",
@@ -43,7 +54,11 @@ __all__ = [
     "markdown_to_sections",
     "match_free_text_models",
     "normalize_declared_models",
+    "parse_verification_items",
     "persist_updates",
+    "promote_learned_aliases",
+    "review_reasons",
     "set_cache_root",
+    "summarize_candidates",
     "tex_to_sections",
 ]

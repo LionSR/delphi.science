@@ -11,9 +11,12 @@ import {
 	type AuthorDirectoryOptions,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
-import { modelAnalytics, providerCounts, topModelCounts, type ModelAnalyticsOptions } from './ai-models.ts';
+import { languageCounts, modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { feedCards } from './cards.ts';
+import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
+import { citedLabs, labRanking } from './lab-ranking.ts';
 import { listMissions } from './missions.ts';
+import { feedResponses, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
 import { subjectTree } from './subjects.ts';
@@ -46,17 +49,59 @@ export async function publicFeedCards(ids: string[]) {
 	return new Map(ids.length ? await cachedCards(ids) : []);
 }
 
+const cachedFeedResponses = cachedPublic(
+	'feed-responses-v1', 60, RECORDS,
+	async (ids: string[], preferredType: ResponseType | '') => feedResponses(await db(), ids, preferredType || undefined),
+);
+
+export async function publicFeedResponses(ids: string[], preferredType?: ResponseType) {
+	return new Map(ids.length ? await cachedFeedResponses(ids, preferredType ?? '') : []);
+}
+
+const cachedResponseStream = cachedPublic(
+	'response-stream-v3', 60, RECORDS,
+	async (type: ResponseType | '', stance: string, collection: string, sort: ResponseSort, aiOnly: boolean, page: number, limit: number) =>
+		responseStream(await db(), {
+			type: type || undefined,
+			stance: stance || undefined,
+			collection: collection || undefined,
+			sort,
+			aiOnly,
+			page,
+			limit,
+		}),
+);
+
+export async function publicResponseStream(
+	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
+) {
+	return cachedResponseStream(
+		opts.type ?? '',
+		opts.stance ?? '',
+		opts.collection ?? '',
+		opts.sort ?? 'newest',
+		Boolean(opts.aiOnly),
+		opts.page ?? 1,
+		opts.limit ?? 30,
+	);
+}
+
 const today = () => new Date().toISOString().slice(0, 10);
 // A backfill can change an older period while a reader is viewing it. Stamp each dataset when
 // it is counted, inside the cache, and give the figures the same refresh interval as search.
 const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });
 const publicHistory = cachedPublic('source-history-v2', 60, RECORDS, async (until: string) => counted(sourceHistory(await db(), until)));
-const publicFacets = cachedPublic('record-facets-v3', 300, RECORDS, async () => {
+const publicFacets = cachedPublic('record-facets-v5', 300, RECORDS, async () => {
 	const d = await db();
-	const [subjects, flags, providers, topModels] = await Promise.all([
-		subjectCounts(d), flagCounts(d, FILTER_GROUPS.flatMap((g) => g.filters.map((f) => f.flag))), providerCounts(d), topModelCounts(d, 10),
+	const [subjects, flags, providers, topModels, aiUses, languages] = await Promise.all([
+		subjectCounts(d),
+		flagCounts(d, FILTER_GROUPS.flatMap((g) => g.filters.map((f) => f.flag))),
+		providerCounts(d),
+		topModelCounts(d, 10),
+		useCounts(d),
+		languageCounts(d, 12),
 	]);
-	return { subjects: subjectTree(subjects), flags, providers, topModels };
+	return { subjects: subjectTree(subjects), flags, providers, topModels, aiUses, languages };
 });
 
 export async function publicRecordFilters() {
@@ -65,7 +110,7 @@ export async function publicRecordFilters() {
 }
 
 const cachedModelAnalytics = cachedPublic(
-	'public-model-analytics-v10', 300, [...RECORDS, 'authors'],
+	'public-model-analytics-v15', 300, [...RECORDS, 'authors'],
 	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
 );
 export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
@@ -77,8 +122,8 @@ export const publicAiPaperSections = (limit = 12) => cachedAiPaperSections(limit
 const cachedMissions = cachedPublic('public-missions-v1', 60, RECORDS, async (limit: number) => listMissions(await db(), { limit }));
 export const publicMissions = (limit = 80) => cachedMissions(limit);
 
-const cachedProblems = cachedPublic('public-problems-v1', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
-export const publicProblems = (limit = 12) => cachedProblems(limit);
+const cachedProblems = cachedPublic('public-problems-v3', 60, RECORDS, async (limit: number) => problemsHub(await db(), limit));
+export const publicProblems = (limit = 10) => cachedProblems(limit);
 
 const publicCitationNetwork = cachedPublic('citation-network-v3', 60, RECORDS, async () => counted(citationNetwork(await db())));
 const publicDirect = cachedPublic('direct-submissions-v2', 60, RECORDS, async (until: string) => counted(directCounts(await db(), until)));
@@ -92,6 +137,14 @@ export async function publicActivity() {
 		countedAt: [citations.at, history.at, direct.at],
 	};
 }
+
+export const publicLeaderboard = cachedPublic('public-leaderboard-v1', 300, RECORDS, async (sort: LeaderboardSort) => counted(leaderboard(await db(), sort)));
+
+export const publicLabRanking = cachedPublic('public-lab-ranking-v2', 300, RECORDS, async () => {
+	const d = await db();
+	const [ranking, cited] = await Promise.all([labRanking(d), citedLabs(d)]);
+	return { at: Date.now(), value: { ranking, cited } };
+});
 
 export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
 	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? after : undefined);

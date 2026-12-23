@@ -18,6 +18,7 @@ from delphi.core import (
     GENERIC_REPO_NAMES,
     GH_SUBPATH_RE,
     HEX_RE,
+    IACR_RE,
     OAI_FAMILY_RE,
     OWNER_REPO_RE,
     PALOMAR_RE,
@@ -37,7 +38,7 @@ from delphi.core import (
 )
 
 _BARE_URL_SKIP_HOSTS = frozenset({
-    "github.com", "arxiv.org", "doi.org", "dx.doi.org", "x.com", "twitter.com",
+    "github.com", "arxiv.org", "eprint.iacr.org", "doi.org", "dx.doi.org", "x.com", "twitter.com",
     "zenodo.org", "hexagonmath.org", "aixiv.online", "youtube.com", "youtu.be",
     "data.palomar-registry.org", "agenticpapers.app",
 })
@@ -65,7 +66,7 @@ _OAI_LEAN_PATH_RE = re.compile(
 
 _CORE_TITLE_SOURCES = frozenset({
     "openai-math", "hexagon", "aixiv-online", "palomar", "cogentic", "app",
-    "yang-mills-group", "anthropic-science", "lean", "github", "web",
+    "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "lean", "github", "web",
 })
 
 
@@ -548,6 +549,8 @@ class Resolver:
         if raw:
             for hm in HEX_RE.finditer(raw):
                 _push(self.canonical_id(f"hexagon/{strip_ver(hm[1])}"), "id", 1.0)
+            for im in IACR_RE.finditer(raw):
+                _push(self.canonical_id(f"iacr/{im[1].replace('/', '__')}"), "id", 1.0)
             for am in ARXIV_RE.finditer(raw):
                 _push(self.canonical_id(f"arxiv/{strip_ver(am[1])}"), "id", 1.0)
             for pm in PALOMAR_RE.finditer(raw):
@@ -651,7 +654,7 @@ def load_resolver(sources: Iterable[str] | None = None) -> Resolver:
     # Query per source via the `records_source` B-tree index and avoid detoasting wide JSONB / abstract columns on bulk sources.
     rich_sources = frozenset({
         "github", "lean", "app", "doi", "zenodo", "palomar", "openai-math",
-        "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "web",
+        "hexagon", "aixiv-online", "cogentic", "yang-mills-group", "anthropic-science", "anthropic-crypto-notes", "web",
     })
     if sources is not None:
         src_list = list(dict.fromkeys(sources))

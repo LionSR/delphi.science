@@ -3,6 +3,51 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'node:test';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow } from '#app/home-order.ts';
+import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN, homePagerParams, resolveHomeParams } from '#lib/records/home-sort.ts';
+import { pageHref } from '#lib/pager.ts';
+
+test('default homepage resolves bare / to papers sorted by citations over the last 30 days', () => {
+	assert.deepEqual(resolveHomeParams({}), {
+		isDefault: true,
+		q: DEFAULT_HOME_QUERY,
+		sort: DEFAULT_HOME_SORT,
+		sortParam: DEFAULT_HOME_SORT,
+		span: DEFAULT_HOME_SPAN,
+	});
+	// Explicit empty or sort-only URLs leave the default homepage view (e.g. clicking "All works" or "All time").
+	assert.deepEqual(resolveHomeParams({ sort: 'cited' }), {
+		isDefault: false,
+		q: '',
+		sort: 'cited',
+		sortParam: 'cited',
+		span: '',
+	});
+	assert.deepEqual(resolveHomeParams({ q: 'is:paper', sort: 'cited' }), {
+		isDefault: false,
+		q: 'is:paper',
+		sort: 'cited',
+		sortParam: 'cited',
+		span: '',
+	});
+	assert.deepEqual(resolveHomeParams({ q: 'spin glass' }), {
+		isDefault: false,
+		q: 'spin glass',
+		sort: 'relevance',
+		sortParam: '',
+		span: '',
+	});
+	assert.deepEqual(resolveHomeParams({ q: '' }), {
+		isDefault: false,
+		q: '',
+		sort: 'cited',
+		sortParam: '',
+		span: '',
+	});
+	// Pagination on an explicit empty search (`/?q=`) keeps sort=cited so page 2 does not bounce into bare /.
+	assert.equal(pageHref('/', homePagerParams(resolveHomeParams({})), 2), '/?page=2');
+	assert.equal(pageHref('/', homePagerParams(resolveHomeParams({ q: '' })), 2), '/?sort=cited&page=2');
+	assert.equal(pageHref('/', homePagerParams(resolveHomeParams({ q: 'cat:math' })), 2), '/?q=cat%3Amath&page=2');
+});
 
 test('homepage order exposes ranking and chronological choices and marks the active one', () => {
 	const top = renderToStaticMarkup(createElement(HomeOrder, { q: '', sort: 'week' }));
@@ -62,4 +107,8 @@ test('homepage time span picker renders for stars and cited views and omits redu
 	assert.equal(renderToStaticMarkup(createElement(HomeTimeSpan, { q: '', sort: 'week', span: '' })), '');
 	assert.equal(renderToStaticMarkup(createElement(HomeTimeSpan, { q: '', sort: 'newest', span: '' })), '');
 	assert.match(renderToStaticMarkup(createElement(HomeTimeSpan, { q: '', sort: 'newest', sortParam: 'newest', span: '7d' })), /aria-current="page">7 days/);
+
+	// Empty sortParam still preserves effective sort so "All time" does not bounce back to bare /.
+	const spanOnly = renderToStaticMarkup(createElement(HomeTimeSpan, { q: '', sort: 'cited', sortParam: '', span: '30d' }));
+	assert.match(spanOnly, /href="\/\?sort=cited">All time/);
 });

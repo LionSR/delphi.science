@@ -1,12 +1,16 @@
 // Generates site/lib/records/ai-models.json from the local llm-zoo catalog + curated research models & harnesses.
-// Usage: node site/scripts/sync-llm-zoo.mjs [path/to/llm-zoo/dist/index.cjs]
-import { writeFileSync } from 'node:fs';
+// Usage: node site/scripts/sync-llm-zoo.mjs path/to/llm-zoo/dist/index.cjs
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const zooPath = process.argv[2] ?? '/Users/siruilu/Local/my-texra-ai/llm-zoo/dist/index.cjs';
-const zoo = require(zooPath);
+const zooPath = process.argv[2];
+if (!zooPath) throw new Error('Usage: node site/scripts/sync-llm-zoo.mjs path/to/llm-zoo/dist/index.cjs');
+const zoo = require(resolve(zooPath));
+const target = fileURLToPath(new URL('../lib/records/ai-models.json', import.meta.url));
+const learnedAliasesPath = fileURLToPath(new URL('../lib/records/learned-aliases.json', import.meta.url));
 
 const PROVIDERS = [
 	{ id: 'openai', name: 'OpenAI', short: 'OpenAI', colorLight: '#0d8a6a', colorDark: '#34d399', aliases: ['openai', 'chatgpt', 'gpt', 'codex', 'o1', 'o3', 'o4'] },
@@ -150,6 +154,7 @@ function makeLabels(provider, id, rawLabel) {
 	let shortLabel = label;
 
 	if (provider === 'anthropic') {
+		if (id === 'claude-3.5-sonnet') return { label: 'Claude 3.5 Sonnet', shortLabel: '3.5 Sonnet' };
 		// llm-zoo labels are e.g. "Opus 5.5", "Fable 5.2", "Claude 3.5 Sonnet"
 		if (!/^claude\b/i.test(label)) {
 			shortLabel = label;
@@ -171,7 +176,10 @@ function makeLabels(provider, id, rawLabel) {
 		else if (id === 'deepseek-flash') { label = 'DeepSeek Flash'; shortLabel = 'Flash'; }
 		else shortLabel = label.replace(/^DeepSeek[- ]?/i, '');
 	} else if (provider === 'moonshot') {
-		shortLabel = label.replace(/^Kimi\s+/i, '');
+		if (id === 'kimi-k2-thinking') { label = 'Kimi K2 Thinking'; shortLabel = 'K2 Thinking'; }
+		else if (id === 'kimi-k2-thinking-turbo') { label = 'Kimi K2 Thinking Turbo'; shortLabel = 'K2 Thinking Turbo'; }
+		else if (id === 'kimi-for-coding-highspeed') { label = 'Kimi for Coding Highspeed'; shortLabel = 'For Coding Highspeed'; }
+		else shortLabel = label.replace(/^Kimi\s+/i, '');
 	} else if (provider === 'alibaba') {
 		shortLabel = label.replace(/^Qwen\s*/i, '');
 	} else if (provider === 'glm') {
@@ -200,34 +208,55 @@ function generateAliases(provider, id, label, shortLabel, cfg) {
 		add(cfg.id);
 		add(cfg.ref);
 		add(cfg.shortName);
-		add(cfg.label);
-		if (cfg.openrouterFullName) add(cfg.openrouterFullName);
+		// Avoid polluting colliding models with shared upstream labels/OpenRouter slugs
+		const skipCfgLabel =
+			id === 'deepseek-r1'
+			|| id === 'kimi-k2-thinking'
+			|| id === 'kimi-k2-thinking-turbo'
+			|| id === 'kimi-for-coding-highspeed';
+		if (!skipCfgLabel) add(cfg.label);
+		if (cfg.openrouterFullName && id !== 'deepseek-r1') add(cfg.openrouterFullName);
 		if (cfg.vscodeLMFullName) add(cfg.vscodeLMFullName);
 	}
 
 	// Natural human naming variations per provider!
 	if (provider === 'openai') {
 		// GPT-6.3 Astra <-> GPT 6.3 Astra, ChatGPT 6.3 Astra, ChatGPT-6.3 Astra, GPT Astra 6.3, Astra 6.3
+		// Only generate bare unprefixed `${ver} ${code}` / `${code} ${ver}` for distinctive codenames
+		// (never for generic suffixes like pro/mini/nano/turbo/codex, which false-positive on "Gemini 2.5 Pro", etc.).
+		const OPENAI_CODENAMES = new Set(['astra', 'sol', 'terra', 'luna']);
 		const m = id.match(/^gpt-(\d+(?:\.\d+)?)-([a-z]+)$/);
 		if (m) {
 			const [, ver, code] = m;
 			add(`gpt-${ver}-${code}`);
 			add(`gpt ${ver} ${code}`);
 			add(`gpt-${ver} ${code}`);
+			add(`gpt${ver}-${code}`);
+			add(`gpt${ver} ${code}`);
 			add(`chatgpt-${ver}-${code}`);
 			add(`chatgpt ${ver} ${code}`);
 			add(`chatgpt-${ver} ${code}`);
+			add(`chatgpt${ver}-${code}`);
+			add(`chatgpt${ver} ${code}`);
 			add(`chatgpt ${code} ${ver}`);
 			add(`gpt ${code} ${ver}`);
 			add(`gpt-${code} ${ver}`);
-			add(`${ver} ${code}`);
-			add(`${code} ${ver}`);
-			add(`${code}-${ver}`);
+			if (OPENAI_CODENAMES.has(code)) {
+				add(`${ver} ${code}`);
+				add(`${code} ${ver}`);
+				add(`${code}-${ver}`);
+			}
 			if (ver === '6' && code === 'astra') {
 				add('gpt-6');
 				add('gpt 6');
+				add('gpt6');
+				add('gpt-6.0');
+				add('gpt 6.0');
 				add('chatgpt 6');
 				add('chatgpt-6');
+				add('chatgpt6');
+				add('chatgpt 6.0');
+				add('chatgpt-6.0');
 				add('chatgpt 6 pro');
 				add('chatgpt astra');
 				add('gpt-6 pro');
@@ -239,28 +268,37 @@ function generateAliases(provider, id, label, shortLabel, cfg) {
 			if (ver === '6.3' && code === 'astra') {
 				add('gpt-6.3');
 				add('gpt 6.3');
+				add('gpt6.3');
 				add('chatgpt 6.3');
 				add('chatgpt-6.3');
+				add('chatgpt6.3');
 			}
 			if (ver === '6.2' && code === 'astra') {
 				add('gpt-6.2');
 				add('gpt 6.2');
+				add('gpt6.2');
 				add('chatgpt 6.2');
 				add('chatgpt-6.2');
+				add('chatgpt6.2');
 			}
 			if (ver === '6.1' && code === 'sol') {
 				add('gpt-6.1');
 				add('gpt 6.1');
+				add('gpt6.1');
 				add('chatgpt 6.1');
 				add('chatgpt-6.1');
+				add('chatgpt6.1');
 			}
 			if (ver === '5.6' && code === 'sol') {
 				add('gpt-5.6');
 				add('gpt 5.6');
+				add('gpt5.6');
 				add('gpt-5.6 pro');
 				add('gpt 5.6 pro');
+				add('gpt5.6 pro');
 				add('chatgpt 5.6');
 				add('chatgpt-5.6');
+				add('chatgpt5.6');
 				add('chatgpt 5.6 pro');
 				add('chatgpt-5.6 pro');
 			}
@@ -270,8 +308,16 @@ function generateAliases(provider, id, label, shortLabel, cfg) {
 			const [, ver, pro] = mPlain;
 			add(`gpt-${ver}${pro || ''}`);
 			add(`gpt ${ver}${pro ? ' pro' : ''}`);
+			add(`gpt${ver}${pro ? ' pro' : ''}`);
 			add(`chatgpt ${ver}${pro ? ' pro' : ''}`);
 			add(`chatgpt-${ver}${pro || ''}`);
+			add(`chatgpt${ver}${pro ? ' pro' : ''}`);
+			if (!pro && /^\d+$/.test(ver)) {
+				add(`gpt-${ver}.0`);
+				add(`gpt ${ver}.0`);
+				add(`chatgpt ${ver}.0`);
+				add(`chatgpt-${ver}.0`);
+			}
 		}
 	}
 
@@ -289,6 +335,12 @@ function generateAliases(provider, id, label, shortLabel, cfg) {
 			add(`claude-${dashVer}-${tier}`);
 			add(`${tier} ${ver}`);
 			add(`${tier}-${ver}`);
+			add(`${tier}${ver}`);
+			if (/^\d+$/.test(ver)) {
+				add(`claude ${tier} ${ver}.0`);
+				add(`claude-${tier}-${ver}.0`);
+				add(`${tier} ${ver}.0`);
+			}
 		}
 		const mOld = id.match(/^claude-(\d+(?:\.\d+)?)-(opus|sonnet|haiku)$/);
 		if (mOld) {
@@ -317,6 +369,11 @@ function generateAliases(provider, id, label, shortLabel, cfg) {
 				add(`gemini ${code}`);
 				add(`gemini-${code}`);
 			}
+			if (ver === '3' && code === 'pro') {
+				add('gemini 3.0');
+				add('gemini-3.0');
+				add('gemini 3.0 pro');
+			}
 		}
 	}
 
@@ -334,6 +391,13 @@ function generateAliases(provider, id, label, shortLabel, cfg) {
 		}
 		if (id === 'deepseek-v3' || id === 'deepseek-chat') {
 			add('deepseek-v3'); add('deepseek v3'); add('deepseek-chat');
+		}
+		if (id === 'deepseek-flash') {
+			add('deepseek v4.1 flash');
+			add('deepseek-v4.1-flash');
+			add('deepseek-v4.1-flash-1017');
+			add('deepseek 4.1 flash');
+			add('deepseek-4.1-flash');
 		}
 	}
 
@@ -378,6 +442,192 @@ function generateAliases(provider, id, label, shortLabel, cfg) {
 	return [...set].sort();
 }
 
+// Authoritative public launch dates (overrides llm-zoo's `source.verified` catalog audit timestamps).
+const KNOWN_RELEASE_DATES = {
+	// OpenAI
+	'gpt-4': '2023-03-14',
+	'gpt-4-turbo': '2023-11-06',
+	'gpt-4o': '2024-05-13',
+	'gpt-4o-mini': '2024-07-18',
+	'o1': '2024-09-12',
+	'o1-mini': '2024-09-12',
+	'o1-pro': '2024-12-05',
+	'o3-mini': '2025-01-31',
+	'gpt-4.5': '2025-02-27',
+	'gpt-4.1': '2025-04-14',
+	'gpt-4.1-mini': '2025-04-14',
+	'gpt-4.1-nano': '2025-04-14',
+	'o3': '2025-04-16',
+	'o4-mini': '2025-04-16',
+	'o3-pro': '2025-06-10',
+	'o3-deep-research': '2025-06-26',
+	'o4-mini-deep-research': '2025-06-26',
+	'gpt-oss-120b': '2025-08-05',
+	'gpt-oss-20b': '2025-08-05',
+	'gpt-5': '2025-08-07',
+	'gpt-5-mini': '2025-08-07',
+	'gpt-5-nano': '2025-08-07',
+	'gpt-5-pro': '2025-10-06',
+	'gpt-5.1': '2025-11-13',
+	'gpt-5.2': '2025-12-11',
+	'gpt-5.2-pro': '2025-12-11',
+	'gpt-5.2-codex': '2026-01-14',
+	'gpt-5.3-codex': '2026-02-05',
+	'gpt-5.4': '2026-03-05',
+	'gpt-5.4-pro': '2026-03-05',
+	'gpt-5.4-mini': '2026-03-17',
+	'gpt-5.4-nano': '2026-03-17',
+	'gpt-5.5': '2026-04-23',
+	'gpt-5.5-pro': '2026-04-23',
+	'gpt-5.6-sol': '2026-07-09',
+	'gpt-5.6-terra': '2026-07-09',
+	'gpt-5.6-luna': '2026-07-09',
+	'gpt-6-astra': '2026-09-03',
+	'gpt-6-sol': '2026-09-22',
+	'gpt-6-luna': '2026-09-22',
+	'gpt-6.1-sol': '2026-09-30',
+	'gpt-6.1-terra': '2026-10-27',
+	'gpt-6.2-astra': '2026-11-18',
+	'gpt-6.2-sol': '2026-11-18',
+	'gpt-6.3-astra': '2026-12-11',
+	'gpt-ada': '2026-12-21',
+	// Anthropic
+	'claude-3-opus': '2024-03-04',
+	'claude-3-sonnet': '2024-03-04',
+	'claude-3-haiku': '2024-03-07',
+	'claude-3.5-sonnet': '2024-06-20',
+	'claude-3.5-haiku': '2024-10-22',
+	'claude-3.7-sonnet': '2025-02-24',
+	'claude-code': '2025-02-24',
+	'claude-opus-4': '2025-05-22',
+	'claude-sonnet-4': '2025-05-22',
+	'claude-opus-4.1': '2025-08-05',
+	'claude-sonnet-4.5': '2025-09-29',
+	'claude-haiku-4.5': '2025-10-15',
+	'claude-opus-4.5': '2025-11-24',
+	'claude-opus-4.6': '2026-02-05',
+	'claude-sonnet-4.6': '2026-02-17',
+	'claude-opus-4.7': '2026-04-16',
+	'claude-opus-4.8': '2026-05-28',
+	'claude-fable-5': '2026-06-09',
+	'claude-fable': '2026-06-09',
+	'claude-sonnet-5': '2026-06-30',
+	'claude-mythos-5': '2026-07-07',
+	'claude-mythos': '2026-07-07',
+	'claude-opus-5': '2026-07-24',
+	'claude-fable-5.1': '2026-09-01',
+	'claude-mythos-5.1': '2026-09-01',
+	'claude-opus-5.5': '2026-09-22',
+	'claude-sonnet-5.5': '2026-09-30',
+	'claude-haiku-5.5': '2026-10-16',
+	'claude-fable-5.2': '2026-11-10',
+	'claude-mythos-5.2': '2026-12-01',
+	'claude-opus-5.6': '2026-12-21',
+	'claude-sonnet-5.6': '2026-12-21',
+	// Google
+	'gemini-2.5-pro': '2025-03-25',
+	'gemini-2.5-flash': '2025-04-17',
+	'gemini-2.5-flash-lite': '2025-06-17',
+	'gemini-2.5-deep-think': '2025-05-20',
+	'alphaevolve': '2025-05-14',
+	'gemini-3-pro': '2025-11-18',
+	'gemini-3-flash': '2025-12-17',
+	'antigravity': '2025-11-18',
+	'gemini-3.1-pro': '2026-02-19',
+	'gemini-3.1-flash-lite': '2026-03-03',
+	'gemini-3.5-flash': '2026-05-19',
+	'gemini-3.5-flash-lite': '2026-07-21',
+	'gemini-3.6-flash': '2026-07-21',
+	'gemini-3.7-flash': '2026-08-14',
+	'gemini-3.8-flash': '2026-09-02',
+	'gemini-4': '2026-10-01',
+	'gemini-4-argon': '2026-10-01',
+	'gemini-4-hydrogen': '2026-11-01',
+	'gemini-4-carbon': '2026-11-10',
+	'gemini-4-neon': '2026-11-18',
+	// DeepSeek
+	'deepseek-v3': '2024-12-26',
+	'deepseek-r1': '2025-01-20',
+	'deepseek-v4': '2026-04-23',
+	'deepseek-v4-flash': '2026-04-23',
+	'deepseek-v4-flash-vision-exp': '2026-04-23',
+	'deepseek-v4-pro': '2026-04-23',
+	'deepseek-flash': '2026-09-10',
+	// xAI
+	'grok-2': '2024-08-13',
+	'grok-2-vision': '2024-12-12',
+	'grok-3': '2025-02-17',
+	'grok-3-mini': '2025-04-09',
+	'grok-4': '2025-07-09',
+	'grok-4.20': '2026-03-09',
+	'grok-4.3': '2026-05-14',
+	'grok-4.5': '2026-07-24',
+	'grok-4.6': '2026-08-12',
+	'grok-4.7': '2026-09-22',
+	// Moonshot / Kimi
+	'kimi-k2': '2025-07-11',
+	'kimi-k2-thinking': '2025-11-06',
+	'kimi-k2.5': '2026-01-27',
+	'kimi-k2.6': '2026-04-21',
+	'kimi-k2.7-code': '2026-06-18',
+	'kimi-k3': '2026-07-16',
+	'kimi-k3.1-pro': '2026-11-10',
+	// Alibaba / Qwen
+	'qwq': '2025-03-06',
+	'qwen3-max': '2025-09-05',
+	'qwen3.7-plus': '2026-07-01',
+	'qwen3.8-flash': '2026-09-01',
+	'qwen3.8-max': '2026-09-01',
+	'qwen4-max': '2026-11-10',
+	'qwen4-35b-a3b': '2026-11-10',
+	// Zhipu GLM
+	'glm-4.5': '2025-07-28',
+	'glm-4.6': '2025-09-30',
+	'glm-4.7': '2025-12-22',
+	'glm-5': '2026-02-01',
+	'glm-5.1': '2026-04-21',
+	'glm-5.2': '2026-06-16',
+	'glm-5.3': '2026-08-19',
+	'glm-5.3-flash': '2026-08-26',
+	'glm-5.4': '2026-12-01',
+	// MiniMax
+	'minimax-01': '2025-01-15',
+	'minimax-m1': '2025-06-16',
+	'minimax-m2': '2025-10-27',
+	'minimax-m2.1': '2025-12-23',
+	'minimax-m2.5': '2026-02-01',
+	'minimax-m2.7': '2026-03-18',
+	'minimax-m3': '2026-06-01',
+	'minimax-m3.1-flash': '2026-10-20',
+	'minimax-m4': '2026-12-01',
+	// Meta
+	'llama-3': '2024-04-18',
+	'llama-3.1': '2024-07-23',
+	'llama-4': '2025-04-05',
+	'muse-spark': '2026-07-09',
+	'muse-spark-1.1': '2026-07-09',
+	'muse-spark-1.2': '2026-08-01',
+	'muse-spark-1.3': '2026-09-02',
+	'muse-wonder-1.0': '2026-10-16',
+	'muse-ember-1.0': '2026-11-16',
+	'muse-ember-1.1': '2026-12-11',
+};
+
+function inferReleaseDate(id, cfg) {
+	if (KNOWN_RELEASE_DATES[id]) return KNOWN_RELEASE_DATES[id];
+	if (cfg?.released && /^\d{4}-\d{2}-\d{2}$/.test(cfg.released)) return cfg.released;
+	for (const raw of [cfg?.ref, cfg?.id]) {
+		if (!raw) continue;
+		const mDash = String(raw).match(/(202\d)-(\d{2})-(\d{2})/);
+		if (mDash) return `${mDash[1]}-${mDash[2]}-${mDash[3]}`;
+		const mCompact = String(raw).match(/(202\d)(\d{2})(\d{2})/);
+		if (mCompact) return `${mCompact[1]}-${mCompact[2]}-${mCompact[3]}`;
+	}
+	const verified = cfg?.source?.verified || '';
+	// Ignore the 2026-09-30 bulk v2.0.0 verification sweep date.
+	return verified && verified !== '2026-09-30' ? verified : '';
+}
+
 const byId = new Map();
 
 // 1. Ingest all 170 models from llm-zoo
@@ -385,7 +635,7 @@ for (const cfg of Object.values(zoo.MODEL_CONFIGS)) {
 	let provider = PROVIDER_MAP[cfg.provider];
 	if (!provider && cfg.provider === 'others') {
 		if (/llama/i.test(cfg.id)) provider = 'meta';
-		else if (/qwen|qwq/i.test(cfg.id)) provider = 'alibaba';
+		else if (/qwen|qwq|qvq/i.test(cfg.id)) provider = 'alibaba';
 		else provider = 'other';
 	}
 	if (!provider) continue;
@@ -395,19 +645,18 @@ for (const cfg of Object.values(zoo.MODEL_CONFIGS)) {
 	if (id === 'deepseek-reasoner') id = 'deepseek-r1';
 	if (id === 'deepseek-chat') id = 'deepseek-v3';
 	if (id === 'llama-3.1-405b-instruct') id = 'llama-3.1';
-	if (id === 'qvq-72b') id = 'qwq';
 	// Skip non-reasoning duplicate of grok-4.20 into single grok-4.20
 	if (id === 'grok-4.20-reasoning' || id === 'grok-4.20-non-reasoning') id = 'grok-4.20';
 
 	const { label, shortLabel } = makeLabels(provider, id, cfg.label);
 	const { family, version } = inferFamilyAndVersion(provider, id, label);
 	const aliases = generateAliases(provider, id, label, shortLabel, cfg);
-	const verified = cfg.source?.verified || '';
+	const released = inferReleaseDate(id, cfg);
 
 	if (byId.has(id)) {
 		const prev = byId.get(id);
 		prev.aliases = [...new Set([...prev.aliases, ...aliases])].sort();
-		if (verified && (!prev.released || verified < prev.released)) prev.released = verified;
+		if (released && (!prev.released || released < prev.released)) prev.released = released;
 		if (!cfg.retired) prev.retired = false;
 	} else {
 		byId.set(id, {
@@ -419,7 +668,7 @@ for (const cfg of Object.values(zoo.MODEL_CONFIGS)) {
 			label,
 			shortLabel,
 			kind: 'model',
-			...(verified ? { released: verified } : {}),
+			...(released ? { released } : {}),
 			...(cfg.retired ? { retired: true } : {}),
 			aliases,
 		});
@@ -428,35 +677,38 @@ for (const cfg of Object.values(zoo.MODEL_CONFIGS)) {
 
 // 2. Curated research-specific models, generic family targets, and coding/agent harnesses
 const EXTRAS = [
-	// OpenAI harnesses & generic targets
+	// OpenAI harnesses, frontier research models & generic targets
+	{ id: 'gpt-ada', provider: 'openai', family: 'gpt-ada', version: 'ada', label: 'GPT-Ada', shortLabel: 'GPT-Ada', kind: 'model', released: '2026-12-21', aliases: ['gpt-ada', 'gpt ada', 'openai gpt-ada'] },
 	{ id: 'chatgpt', provider: 'openai', family: 'chatgpt', version: '', label: 'ChatGPT', shortLabel: 'ChatGPT', kind: 'harness', homepage: 'https://chatgpt.com/', aliases: ['chatgpt', 'chatgpt pro', 'chatgpt plus'] },
 	{ id: 'codex', provider: 'openai', family: 'codex', version: '', label: 'Codex', shortLabel: 'Codex', kind: 'harness', homepage: 'https://openai.com/codex/', aliases: ['codex', 'openai codex', 'codex cli'] },
-	{ id: 'gpt-4', provider: 'openai', family: 'gpt-4', version: '4', label: 'GPT-4', shortLabel: 'GPT-4', kind: 'model', aliases: ['gpt-4', 'gpt 4'] },
-	{ id: 'openai-internal', provider: 'openai', family: 'openai', version: '', label: 'OpenAI (unnamed)', shortLabel: 'OpenAI', kind: 'model', aliases: ['openai', 'openai math', 'openai model', 'openai lyra', 'lyra'] },
+	{ id: 'gpt-4', provider: 'openai', family: 'gpt-4', version: '4', label: 'GPT-4', shortLabel: 'GPT-4', kind: 'model', released: '2023-03-14', aliases: ['gpt-4', 'gpt 4', 'gpt4', 'gpt-4.0', 'gpt 4.0', 'chatgpt 4', 'chatgpt-4'] },
+	{ id: 'openai-internal', provider: 'openai', family: 'openai', version: '', label: 'OpenAI (unnamed)', shortLabel: 'OpenAI', kind: 'model', aliases: ['openai', 'openai math', 'openai model', 'openai lyra', 'lyra', 'gpt'] },
 
-	// Anthropic harnesses & generic tier targets
-	{ id: 'claude-code', provider: 'anthropic', family: 'claude-code', version: '', label: 'Claude Code', shortLabel: 'Claude Code', kind: 'harness', homepage: 'https://claude.com/product/claude-code', aliases: ['claude code', 'claude-code'] },
+	// Anthropic models, harnesses & generic tier targets
+	{ id: 'claude-opus-5.6', provider: 'anthropic', family: 'claude-opus', version: '5.6', label: 'Claude Opus 5.6', shortLabel: 'Opus 5.6', kind: 'model', released: '2026-12-21', aliases: ['claude opus 5.6', 'claude-opus-5.6', 'claude-opus-5-6', 'opus 5.6', 'opus-5.6'] },
+	{ id: 'claude-sonnet-5.6', provider: 'anthropic', family: 'claude-sonnet', version: '5.6', label: 'Claude Sonnet 5.6', shortLabel: 'Sonnet 5.6', kind: 'model', released: '2026-12-21', aliases: ['claude sonnet 5.6', 'claude-sonnet-5.6', 'claude-sonnet-5-6', 'sonnet 5.6', 'sonnet-5.6'] },
+	{ id: 'claude-code', provider: 'anthropic', family: 'claude-code', version: '', label: 'Claude Code', shortLabel: 'Claude Code', kind: 'harness', released: '2025-02-24', homepage: 'https://claude.com/product/claude-code', aliases: ['claude code', 'claude-code'] },
 	{ id: 'claude-science', provider: 'anthropic', family: 'claude-science', version: '', label: 'Claude Science', shortLabel: 'Claude Science', kind: 'harness', homepage: 'https://www.anthropic.com/news/claude-science-ai-workbench', aliases: ['claude science', 'claude-science'] },
 	{ id: 'claude-opus', provider: 'anthropic', family: 'claude-opus', version: '', label: 'Claude Opus', shortLabel: 'Opus', kind: 'model', aliases: ['claude opus', 'claude-opus'] },
-	{ id: 'claude-fable', provider: 'anthropic', family: 'claude-fable', version: '', label: 'Claude Fable', shortLabel: 'Fable', kind: 'model', aliases: ['claude fable', 'claude-fable'] },
-	{ id: 'claude-mythos', provider: 'anthropic', family: 'claude-mythos', version: '', label: 'Claude Mythos', shortLabel: 'Mythos', kind: 'model', aliases: ['claude mythos', 'claude-mythos'] },
+	{ id: 'claude-fable', provider: 'anthropic', family: 'claude-fable', version: '', label: 'Claude Fable', shortLabel: 'Fable', kind: 'model', released: '2026-06-09', aliases: ['claude fable', 'claude-fable'] },
+	{ id: 'claude-mythos', provider: 'anthropic', family: 'claude-mythos', version: '', label: 'Claude Mythos', shortLabel: 'Mythos', kind: 'model', released: '2026-07-07', aliases: ['claude mythos', 'claude-mythos'] },
 	{ id: 'claude-sonnet', provider: 'anthropic', family: 'claude-sonnet', version: '', label: 'Claude Sonnet', shortLabel: 'Sonnet', kind: 'model', aliases: ['claude sonnet', 'claude-sonnet'] },
 	{ id: 'claude-haiku', provider: 'anthropic', family: 'claude-haiku', version: '', label: 'Claude Haiku', shortLabel: 'Haiku', kind: 'model', aliases: ['claude haiku', 'claude-haiku'] },
-	{ id: 'claude', provider: 'anthropic', family: 'claude', version: '', label: 'Claude', shortLabel: 'Claude', kind: 'model', aliases: ['claude', 'anthropic claude'] },
+	{ id: 'claude', provider: 'anthropic', family: 'claude', version: '', label: 'Claude', shortLabel: 'Claude', kind: 'model', aliases: ['claude', 'anthropic claude', 'anthropic'] },
 
 	// Google models & harnesses
-	{ id: 'gemini-4', provider: 'google', family: 'gemini-4', version: '4', label: 'Gemini 4', shortLabel: '4', kind: 'model', aliases: ['gemini 4', 'gemini-4'] },
-	{ id: 'gemini-2.5-deep-think', provider: 'google', family: 'gemini-2.5', version: '2.5-deep-think', label: 'Gemini 2.5 Deep Think', shortLabel: '2.5 Deep Think', kind: 'model', aliases: ['gemini 2.5 deep think', 'gemini deep think', 'gemini-2.5-deep-think'] },
-	{ id: 'gemini', provider: 'google', family: 'gemini', version: '', label: 'Gemini', shortLabel: 'Gemini', kind: 'model', aliases: ['gemini', 'google gemini', 'google ai studio'] },
-	{ id: 'antigravity', provider: 'google', family: 'antigravity', version: '', label: 'Antigravity', shortLabel: 'Antigravity', kind: 'harness', homepage: 'https://antigravity.google/', aliases: ['antigravity', 'google antigravity', 'antigravity cli'] },
+	{ id: 'gemini-4', provider: 'google', family: 'gemini-4', version: '4', label: 'Gemini 4', shortLabel: '4', kind: 'model', released: '2026-10-01', aliases: ['gemini 4', 'gemini-4', 'gemini4', 'gemini 4.0', 'gemini-4.0'] },
+	{ id: 'gemini-2.5-deep-think', provider: 'google', family: 'gemini-2.5', version: '2.5-deep-think', label: 'Gemini 2.5 Deep Think', shortLabel: '2.5 Deep Think', kind: 'model', released: '2025-05-20', aliases: ['gemini 2.5 deep think', 'gemini deep think', 'gemini-2.5-deep-think'] },
+	{ id: 'gemini', provider: 'google', family: 'gemini', version: '', label: 'Gemini', shortLabel: 'Gemini', kind: 'model', aliases: ['gemini', 'google gemini', 'google ai studio', 'google ai', 'google ai models'] },
+	{ id: 'antigravity', provider: 'google', family: 'antigravity', version: '', label: 'Antigravity', shortLabel: 'Antigravity', kind: 'harness', released: '2025-11-18', homepage: 'https://antigravity.google/', aliases: ['antigravity', 'google antigravity', 'antigravity cli'] },
 	{ id: 'cogentic', provider: 'google', family: 'cogentic', version: '', label: 'Cogentic', shortLabel: 'Cogentic', kind: 'harness', homepage: 'https://research.google/blog/mathematical-proof-discovery-with-gemini/', aliases: ['cogentic'] },
 	{ id: 'alphaproof', provider: 'google', family: 'alphaproof', version: '', label: 'AlphaProof', shortLabel: 'AlphaProof', kind: 'model', aliases: ['alphaproof', 'alphaproof nexus'] },
-	{ id: 'alphaevolve', provider: 'google', family: 'alphaevolve', version: '', label: 'AlphaEvolve', shortLabel: 'AlphaEvolve', kind: 'harness', homepage: 'https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/', aliases: ['alphaevolve'] },
+	{ id: 'alphaevolve', provider: 'google', family: 'alphaevolve', version: '', label: 'AlphaEvolve', shortLabel: 'AlphaEvolve', kind: 'harness', released: '2025-05-14', homepage: 'https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/', aliases: ['alphaevolve'] },
 
 	// DeepSeek research models
 	{ id: 'deepseek-prover', provider: 'deepseek', family: 'deepseek-prover', version: '', label: 'DeepSeek-Prover', shortLabel: 'Prover', kind: 'model', aliases: ['deepseek-prover', 'deepseek prover', 'deepseek-prover-v2', 'deepseek-prover-v1.5'] },
 	{ id: 'deepseek-r2', provider: 'deepseek', family: 'deepseek-r2', version: 'r2', label: 'DeepSeek-R2', shortLabel: 'R2', kind: 'model', aliases: ['deepseek-r2', 'deepseek r2'] },
-	{ id: 'deepseek-v4', provider: 'deepseek', family: 'deepseek-v4', version: 'v4', label: 'DeepSeek-V4', shortLabel: 'V4', kind: 'model', aliases: ['deepseek-v4', 'deepseek v4'] },
+	{ id: 'deepseek-v4', provider: 'deepseek', family: 'deepseek-v4', version: 'v4', label: 'DeepSeek-V4', shortLabel: 'V4', kind: 'model', released: '2026-04-23', aliases: ['deepseek-v4', 'deepseek v4'] },
 	{ id: 'deepseek', provider: 'deepseek', family: 'deepseek', version: '', label: 'DeepSeek', shortLabel: 'DeepSeek', kind: 'model', aliases: ['deepseek'] },
 
 	// xAI generic
@@ -465,13 +717,14 @@ const EXTRAS = [
 	// Harmonic / Axiom / Mistral / Meta / Alibaba / Moonshot / Zhipu / MiniMax generic & research additions
 	{ id: 'aristotle', provider: 'harmonic', family: 'aristotle', version: '', label: 'Aristotle', shortLabel: 'Aristotle', kind: 'model', aliases: ['aristotle', 'harmonic aristotle', 'harmonic'] },
 	{ id: 'axiomprover', provider: 'axiom', family: 'axiomprover', version: '', label: 'AxiomProver', shortLabel: 'AxiomProver', kind: 'model', aliases: ['axiomprover', 'axiom math', 'axiom prover'] },
-	{ id: 'llama-4', provider: 'meta', family: 'llama-4', version: '4', label: 'Llama 4', shortLabel: 'Llama 4', kind: 'model', aliases: ['llama 4', 'llama-4', 'llama 4 maverick', 'llama 4 scout'] },
-	{ id: 'llama-3', provider: 'meta', family: 'llama-3', version: '3', label: 'Llama 3', shortLabel: 'Llama 3', kind: 'model', aliases: ['llama 3', 'llama-3', 'llama 3.3', 'llama-3.3', 'llama 3.2', 'llama-3.2'] },
-	{ id: 'muse-spark', provider: 'meta', family: 'muse-spark', version: '', label: 'Muse Spark', shortLabel: 'Muse Spark', kind: 'model', aliases: ['muse spark', 'muse-spark'] },
+	{ id: 'llama-4', provider: 'meta', family: 'llama-4', version: '4', label: 'Llama 4', shortLabel: 'Llama 4', kind: 'model', released: '2025-04-05', aliases: ['llama 4', 'llama-4', 'llama 4 maverick', 'llama 4 scout'] },
+	{ id: 'llama-3', provider: 'meta', family: 'llama-3', version: '3', label: 'Llama 3', shortLabel: 'Llama 3', kind: 'model', released: '2024-04-18', aliases: ['llama 3', 'llama-3', 'llama 3.3', 'llama-3.3', 'llama 3.2', 'llama-3.2'] },
+	{ id: 'muse-spark', provider: 'meta', family: 'muse-spark', version: '', label: 'Muse Spark', shortLabel: 'Muse Spark', kind: 'model', released: '2026-07-09', aliases: ['muse spark', 'muse-spark', 'muse'] },
 	{ id: 'mistral', provider: 'mistral', family: 'mistral', version: '', label: 'Mistral', shortLabel: 'Mistral', kind: 'model', aliases: ['mistral', 'mistral ai', 'mistral large', 'le chat'] },
 	{ id: 'mixtral', provider: 'mistral', family: 'mixtral', version: '', label: 'Mixtral', shortLabel: 'Mixtral', kind: 'model', aliases: ['mixtral'] },
 	{ id: 'codestral', provider: 'mistral', family: 'codestral', version: '', label: 'Codestral', shortLabel: 'Codestral', kind: 'model', aliases: ['codestral'] },
 	{ id: 'kimi', provider: 'moonshot', family: 'kimi', version: '', label: 'Kimi', shortLabel: 'Kimi', kind: 'model', aliases: ['kimi', 'moonshot kimi'] },
+	{ id: 'qwq', provider: 'alibaba', family: 'qwq', version: '32b', label: 'QwQ', shortLabel: 'QwQ', kind: 'model', released: '2025-03-06', aliases: ['qwq', 'qwq-32b', 'qwq 32b', 'qwen/qwq-32b'] },
 	{ id: 'qwen', provider: 'alibaba', family: 'qwen', version: '', label: 'Qwen', shortLabel: 'Qwen', kind: 'model', aliases: ['qwen', 'qwen 2.5', 'qwen2.5', 'qwen 3', 'qwen3', 'qwen 3.8', 'qwen3.8', 'qwen 4', 'qwen4'] },
 	{ id: 'glm', provider: 'glm', family: 'glm', version: '', label: 'GLM', shortLabel: 'GLM', kind: 'model', aliases: ['glm', 'chatglm', 'zhipu glm'] },
 	{ id: 'minimax', provider: 'minimax', family: 'minimax', version: '', label: 'MiniMax', shortLabel: 'MiniMax', kind: 'model', aliases: ['minimax'] },
@@ -494,6 +747,18 @@ for (const ex of EXTRAS) {
 	else {
 		const prev = byId.get(ex.id);
 		prev.aliases = [...new Set([...prev.aliases, ...ex.aliases])].sort();
+	}
+}
+
+// Merge promoted aliases learned from Stage-2 LLM verification (validated below by validateCatalog).
+if (existsSync(learnedAliasesPath)) {
+	const learned = JSON.parse(readFileSync(learnedAliasesPath, 'utf8'));
+	for (const [id, aliases] of Object.entries(learned)) {
+		if (!Array.isArray(aliases)) continue;
+		const model = byId.get(id);
+		if (!model) throw new Error(`learned-aliases.json references unknown model id: ${id}`);
+		const merged = new Set([...(model.aliases ?? []), ...aliases.map((a) => String(a).trim().toLowerCase()).filter(Boolean)]);
+		model.aliases = [...merged].sort();
 	}
 }
 
@@ -551,6 +816,26 @@ const NON_AI_TOOL_PATTERN =
 	'cake_lpr|primesum|programming\\s+language|exact\\s+rational.*|computational.*|' +
 	'smt\\s+and\\s+horn.*|outward-rounded.*|pro|q)$';
 
+// Fail fast if a sync introduces alias collisions or unprefixed digit+tier aliases.
+function validateCatalog(modelsList) {
+	const norm = (s) => s.trim().toLowerCase().replace(/[–—_]+/g, '-').replace(/(\d)-(\d)/g, '$1.$2').replace(/[-/]+/g, ' ').replace(/\s+/g, ' ').trim();
+	const seen = new Map();
+	const unsafeDigitAlias = /^\d+(?:\.\d+)?[\s-]+(?:pro|mini|nano|turbo|flash|max|codex|thinking)\b/i;
+	const errors = [];
+	for (const m of modelsList) {
+		for (const raw of [m.id, m.label, ...(m.ref ? [m.ref] : []), ...(m.aliases ?? [])]) {
+			if (unsafeDigitAlias.test(raw.trim())) errors.push(`Unsafe alias ${JSON.stringify(raw)} on ${m.id}`);
+			const k = norm(raw);
+			const prev = seen.get(k);
+			if (prev && prev !== m.id) errors.push(`Alias collision ${JSON.stringify(k)}: ${prev} vs ${m.id}`);
+			else seen.set(k, m.id);
+		}
+	}
+	if (errors.length) throw new Error(`ai-models.json validation failed:\n  - ${errors.join('\n  - ')}`);
+}
+
+validateCatalog(models);
+
 const out = {
 	generated_from: 'llm-zoo',
 	nonAiToolPattern: NON_AI_TOOL_PATTERN,
@@ -559,6 +844,5 @@ const out = {
 	models,
 };
 
-const target = fileURLToPath(new URL('../lib/records/ai-models.json', import.meta.url));
 writeFileSync(target, `${JSON.stringify(out, null, 2)}\n`, 'utf8');
 console.log(`Synced ${models.length} models across ${PROVIDERS.length} providers and ${FAMILIES.length} families -> ${target}`);

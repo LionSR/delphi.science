@@ -3,7 +3,7 @@
 // alternates directly from canonical page URLs without affecting browsers or Next.js RSC requests.
 import { apiSearchPath, DISCOVERY_QUERIES, feedPath } from './agent-discovery.ts';
 import { PAGE_SIZE, pageParam } from './pager.ts';
-import { homeSort } from './records/home-sort.ts';
+import { resolveHomeParams } from './records/home-sort.ts';
 import { decodeSegment, joinId } from './view.ts';
 
 export type Format = 'html' | 'text' | 'json';
@@ -111,16 +111,19 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		// Personal feeds, saved-query cursors and Next.js navigations have no public alternate.
 		if (['feed', 'before', 'line', 'notice', '_rsc'].some((key) => params.has(key))) return { links: SITEWIDE_LINKS };
 		if (['q', 'sort', 'span', 'page'].some((key) => params.has(key))) {
-			const q = params.get('q') ?? '';
+			const resolved = resolveHomeParams({
+				q: params.get('q') ?? undefined,
+				sort: params.get('sort') ?? undefined,
+				span: params.get('span') ?? undefined,
+			});
 			const query = new URLSearchParams({
-				q,
-				sort: params.get('sort') || homeSort(q),
+				q: resolved.q,
+				sort: resolved.sort,
 				page: String(pageParam(params.get('page') ?? undefined)),
 				limit: String(PAGE_SIZE),
 				fields: 'brief',
 			});
-			const span = params.get('span');
-			if (span) query.set('span', span);
+			if (resolved.span) query.set('span', resolved.span);
 			const json = `/api/v1/search?${query}`;
 			return { json, text: `${json}&format=md`, links: SITEWIDE_LINKS };
 		}
@@ -155,7 +158,7 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		};
 	}
 
-	if (pathname === '/missions') {
+	if (pathname === '/missions' || pathname === '/missions/reproductions') {
 		return {
 			text: '/missions.txt',
 			json: `/api/v1/missions${search}`,
@@ -164,6 +167,14 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 				'</missions.txt>; rel="alternate"; type="text/plain"; title="Missions & reproductions (plain text)"',
 				'</api/v1/missions>; rel="alternate"; type="application/json"; title="Missions JSON API"',
 			],
+		};
+	}
+
+	const mission = pathname.match(/^\/missions\/([a-z0-9-]+)$/);
+	if (mission) {
+		return {
+			text: `/txt/missions/${mission[1]}`,
+			links: [...SITEWIDE_LINKS, `</missions/${mission[1]}.txt>; rel="alternate"; type="text/plain"`],
 		};
 	}
 

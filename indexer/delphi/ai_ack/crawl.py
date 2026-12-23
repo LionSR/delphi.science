@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import delphi.db.store as store
 from delphi.ai_ack.arxiv import (
+    CURATED_ARXIV_AI_DISCLOSURES,
     discover_arxiv_comment_candidates,
     discover_cohort_arxiv_candidates,
     discover_inspire_arxiv_candidates,
@@ -21,7 +25,9 @@ from delphi.ai_ack.arxiv import (
 from delphi.ai_ack.cache import ai_cache, arxiv_cit_cache, cache_root, effective_disclosure, set_cache_root
 from delphi.ai_ack.catalog import (
     ids_to_providers_and_labels,
+    is_prerelease_model,
     match_free_text_models,
+    model_release_date,
     normalize_declared_models,
     sort_providers,
 )
@@ -31,9 +37,18 @@ from delphi.ai_ack.registries import (
     extract_hexagon_cached_map,
     extract_palomar_cached_map,
 )
+from delphi.ai_ack.verify import (
+    apply_verifications,
+    build_review_item,
+    parse_verification_items,
+    promote_learned_aliases,
+    review_reasons,
+    summarize_candidates,
+    verify_batch_deepseek,
+)
 
 DEFAULT_NON_ARXIV_SOURCES = [
-    "hexagon", "aixiv-online", "openai-math", "anthropic-science", "cogentic",
+    "hexagon", "aixiv-online", "openai-math", "anthropic-science", "anthropic-crypto-notes", "cogentic",
     "yang-mills-group", "palomar", "app", "lean", "github", "zenodo",
 ]
 
@@ -58,7 +73,11 @@ def crawl_non_arxiv(
     print(f"  cached hexagon={len(hex_cache)}, palomar={len(pal_cache)}", flush=True)
 
     has_discl = store.has_column(c, "records", "ai_disclosure")
-    skip_clause = " AND ai_disclosure = ''" if (skip_checked and has_discl) else ""
+    skip_clause = (
+        " AND (ai_disclosure = '' OR (source = 'anthropic-science' AND ai_model_ids = ARRAY['claude']))"
+        if (skip_checked and has_discl)
+        else ""
+    )
     params: list[Any] = [sources]
     days_clause = ""
     if days > 0:
@@ -153,7 +172,13 @@ def _resync_one_arxiv(args: tuple[str, str, str, bool]) -> tuple[str, dict[str, 
     return aid, inspect_arxiv_paper(aid, subject=subj, refresh=force_refresh, offline=True)
 
 
-def resync_cached(*, workers: int = 8, refresh: bool = False, dry_run: bool = False) -> int:
+def resync_cached(
+    *,
+    workers: int = 8,
+    refresh: bool = False,
+    allow_downgrade: bool = False,
+    dry_run: bool = False,
+) -> int:
     """Re-normalizes existing AI-tagged records AND re-classifies all cached arXiv HTML/TeX files into 3-state disclosures."""
     c = store.conn()
     arxiv_rows = c.execute(
@@ -222,7 +247,12 @@ def resync_cached(*, workers: int = 8, refresh: bool = False, dry_run: bool = Fa
         print("(dry-run: no DB writes)")
         return 0
 
-    ew, rw, mw = persist_updates(updates, prefer_new_ack=False, replace_models=True)
+    ew, rw, mw = persist_updates(
+        updates,
+        prefer_new_ack=refresh,
+        replace_models=True,
+        allow_downgrade=allow_downgrade,
+    )
     print(f"Resynced: entries={ew}, records={rw}, record_ai_models={mw}")
     return 0
 
@@ -254,6 +284,7 @@ def crawl_arxiv(
     pub_by_aid: dict[str, str] = {}
     already_checked: set[str] = set()
     already_resolved: set[str] = set()
+    curated_needs_update: set[str] = set()
     for rid, subj, pub, cur_mids, cur_discl in rows:
         if "/" not in rid:
             continue
@@ -264,6 +295,11 @@ def crawl_arxiv(
             already_checked.add(aid)
         if cur_mids or cur_discl in ("declared", "explicit_none"):
             already_resolved.add(aid)
+        if aid in CURATED_ARXIV_AI_DISCLOSURES:
+            want = set(CURATED_ARXIV_AI_DISCLOSURES[aid]["model_ids"])
+            have = set(cur_mids or ())
+            if not want.issubset(have):
+                curated_needs_update.add(aid)
     indexed_ids = set(subj_by_aid)
     print(f"Indexed arXiv corpus: {len(indexed_ids)} papers ({len(already_checked)} already checked)", flush=True)
 
@@ -331,9 +367,14 @@ def crawl_arxiv(
         if arxiv
         else filter_candidates_by_date(candidates.keys(), pub_by_aid, since=since, until=until)
     )
+    if not arxiv and curated_needs_update:
+        cand_keys = list(dict.fromkeys([*cand_keys, *sorted(curated_needs_update)]))
     cand_list = sorted(cand_keys, reverse=True)
     if skip_existing and not refresh:
-        cand_list = [aid for aid in cand_list if aid not in already_checked or (aid in arxiv_comments and aid not in already_resolved)]
+        cand_list = [
+            aid for aid in cand_list
+            if aid not in already_checked or aid in curated_needs_update or (aid in arxiv_comments and aid not in already_resolved)
+        ]
     if limit:
         cand_list = cand_list[: limit]
     print(f"Stage 2: Verifying {len(cand_list)} arXiv candidates (workers={workers})...", flush=True)
@@ -422,4 +463,173 @@ def print_stats() -> int:
         "SELECT model_id, label, kind, count(*)::int FROM open_index.record_ai_models GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 20"
     ).fetchall():
         print(f"  {mid:24s} {label:24s} [{kind:7s}] {n:6d}")
+    return 0
+
+
+def audit_release_dates(*, grace_days: int = 3) -> int:
+    """Reports Postgres AI model attributions whose publication date precedes the model's release date."""
+    c = store.conn()
+    grace = int(grace_days or 3)
+    rows = c.execute(
+        """
+        SELECT m.model_id, r.source, r.published::text,
+               coalesce(r.record->'ai_acknowledgement'->>'source', '') AS ack_src
+        FROM open_index.record_ai_models m
+        JOIN open_index.records r ON r.id = m.record_id
+        WHERE NOT r.gone AND r.published IS NOT NULL
+        """
+    ).fetchall()
+
+    by_src: Counter[str] = Counter()
+    by_model: Counter[str] = Counter()
+    for mid, src, pub, ack_src in rows:
+        if is_prerelease_model(mid, pub, grace_days=grace):
+            by_src[f"{src}/{ack_src or 'none'}"] += 1
+            by_model[mid] += 1
+
+    print(f"Pre-release pairs (published < release - {grace}d): {sum(by_src.values())}")
+    for k, v in by_src.most_common():
+        print(f"  {k:36s} {v:5d}")
+    if by_model:
+        print("Top pre-release models:")
+        for mid, v in by_model.most_common(15):
+            print(f"  {mid:24s} (rel={model_release_date(mid)}) : {v:4d}")
+    return 0
+
+
+def verify_ambiguous(
+    *,
+    reason: str = "all",
+    sources: str = "",
+    grace_days: int = 3,
+    limit: int = 0,
+    batch_size: int = 20,
+    export: str = "",
+    apply_file: str = "",
+    verifier: str = "deepseek",
+    deepseek: bool = False,
+    max_usd: float = 0.50,
+    dry_run: bool = False,
+) -> int:
+    """Stage-2 adaptive triage & verification for ambiguous AI disclosures."""
+    c = store.conn()
+    source_list = [s.strip() for s in sources.split(",") if s.strip()] if sources else []
+
+    if apply_file:
+        path = Path(apply_file)
+        raw_rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        verdicts = parse_verification_items(raw_rows, verifier=verifier)
+        rids = [v["id"] for v in verdicts]
+        existing_by_id: dict[str, dict[str, Any]] = {}
+        if rids:
+            for rid, rec in c.execute(
+                "SELECT id, record FROM open_index.records WHERE id = ANY(%s)",
+                [rids],
+            ).fetchall():
+                if isinstance(rec, dict):
+                    existing_by_id[rid] = rec
+        stats = apply_verifications(verdicts, existing_by_id, dry_run=dry_run)
+        print(f"Loaded {len(verdicts)} validated verdicts from {path} -> {stats}")
+        return 0
+
+    sql = "SELECT id, source, published::text, record FROM open_index.records WHERE NOT gone AND ai_disclosure = 'declared'"
+    params: list[Any] = []
+    if source_list:
+        sql += " AND source = ANY(%s)"
+        params.append(source_list)
+    sql += ' ORDER BY id COLLATE "C"'
+
+    queue: list[dict[str, Any]] = []
+    existing_by_id = {}
+    by_reason: Counter[str] = Counter()
+    by_source: Counter[str] = Counter()
+    want_reason = reason if reason != "all" else ""
+
+    for rid, src, pub, rec in c.execute(sql, params).fetchall():
+        if not isinstance(rec, dict):
+            continue
+        if pub and not rec.get("published"):
+            rec = {**rec, "published": pub}
+        reasons = review_reasons(rec, grace_days=grace_days)
+        if not reasons:
+            continue
+        if want_reason and want_reason not in reasons:
+            continue
+        for r in reasons:
+            by_reason[r] += 1
+        by_source[src] += 1
+        existing_by_id[rid] = rec
+        queue.append(build_review_item(rec, reasons))
+        if limit and len(queue) >= limit:
+            break
+
+    print(f"Ambiguous review queue: {len(queue)} records")
+    for k, v in by_reason.most_common():
+        print(f"  reason={k:22s} {v:5d}")
+    for k, v in by_source.most_common(10):
+        print(f"  source={k:22s} {v:5d}")
+
+    if export:
+        out_path = Path(export)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with out_path.open("w", encoding="utf-8") as fh:
+            for item in queue:
+                fh.write(json.dumps(item, ensure_ascii=False) + "\n")
+        print(f"Exported {len(queue)} review items -> {out_path}")
+        return 0
+
+    if not deepseek:
+        for item in queue[:8]:
+            print(f"  [{','.join(item['reasons'])}] {item['id']} ({item['section']}): {item['quote'][:110]}")
+        print("(preview only: pass --export <file.jsonl>, --apply-file <file.jsonl>, or --deepseek --max-usd <usd>)")
+        return 0
+
+    from delphi.index import deepseek as deepseek_mod
+
+    budget_usd = Decimal(str(max_usd))
+    if budget_usd <= 0:
+        raise SystemExit("--max-usd must be > 0 when using --deepseek")
+    deepseek_mod.GENERATION_BUDGET = deepseek_mod.GenerationBudget(enabled=True, limit=budget_usd)
+
+    step = max(1, int(batch_size))
+    verdicts: list[dict[str, Any]] = []
+    for start in range(0, len(queue), step):
+        chunk = queue[start : start + step]
+        verdicts.extend(verify_batch_deepseek(chunk, verifier=verifier or "deepseek"))
+        print(
+            f"  verified {min(start + step, len(queue))}/{len(queue)} "
+            f"(budget used=${deepseek_mod.GENERATION_BUDGET.used:.4f})",
+            flush=True,
+        )
+
+    stats = apply_verifications(verdicts, existing_by_id, dry_run=dry_run)
+    print(f"Verification results ({'dry-run' if dry_run else 'applied'}): {stats}")
+    return 0
+
+
+def suggest_aliases(*, min_records: int = 2, promote: bool = False) -> int:
+    """Summarizes Stage-2 alias and unlisted-model candidates and optionally promotes safe aliases."""
+    summary = summarize_candidates(min_records=min_records)
+    promotable = summary["promotable_aliases"]
+    unlisted = summary["unlisted_models"]
+
+    print(f"Promotable learned aliases (min_records={min_records}): {sum(len(v) for v in promotable.values())}")
+    for mid, aliases in promotable.items():
+        print(f"  {mid:24s} <- {aliases}")
+
+    ambiguous = [a for a in summary["alias_counts"] if a["ambiguous"]]
+    if ambiguous:
+        print(f"Skipped ambiguous alias candidates: {len(ambiguous)}")
+        for a in ambiguous[:10]:
+            print(f"  {a['raw']!r} -> {a['model_id']} (n={a['count']})")
+
+    if unlisted:
+        print(f"Top unlisted model mentions ({len(unlisted)} distinct):")
+        for u in unlisted[:15]:
+            print(f"  {u['name']:30s} n={u['count']:3d}  sample={u['records'][:3]}")
+
+    if promote and promotable:
+        added, path = promote_learned_aliases(promotable)
+        print(f"Promoted {added} new aliases -> {path}")
+        print("Next step: run `node site/scripts/sync-llm-zoo.mjs <path to llm-zoo/dist/index.cjs>` to validate and rebuild ai-models.json.")
     return 0

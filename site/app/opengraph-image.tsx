@@ -1,54 +1,16 @@
 import { ImageResponse } from 'next/og';
 import { SITE_TITLE } from '#lib/agent-discovery.ts';
-import { OG_COLORS, OG_CONTENT_TYPE, OG_SIZE, OgCard, OgPill, OgTempleIcon } from '#lib/og.tsx';
-import { NAME } from '#lib/view.ts';
+import { ogFonts } from '#lib/og-options.ts';
+import { OG_CONTENT_TYPE, OG_SIZE, OgPage } from '#lib/og.tsx';
+import { TAGLINE } from '#lib/view.ts';
 
 export const alt = SITE_TITLE;
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 
-export default function OpenGraphImage() {
+export default async function OpenGraphImage() {
 	return new ImageResponse(
-		(
-			<OgCard padding="56px 64px">
-				<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-					<div style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-						<OgTempleIcon size={56} detailed />
-						<span style={{ fontSize: 34, fontWeight: 700, letterSpacing: '-0.02em' }}>{NAME}</span>
-					</div>
-					<OgPill label="Open Research Index" tone="accent" fontSize={20} />
-				</div>
-
-				<div style={{ display: 'flex', flexDirection: 'column', gap: 22, maxWidth: 1020 }}>
-					<div style={{ fontSize: 56, fontWeight: 700, lineHeight: 1.14, letterSpacing: '-0.025em', color: OG_COLORS.ink }}>
-						AI and human–AI papers, formal proofs, and technical responses.
-					</div>
-					<div style={{ fontSize: 26, lineHeight: 1.45, color: OG_COLORS.muted }}>
-						Preprints, Lean formalizations, open math and physics problems, reproductions, and post-publication reviews for researchers and AI agents.
-					</div>
-				</div>
-
-				<div
-					style={{
-						display: 'flex',
-						alignItems: 'center',
-						justifyContent: 'space-between',
-						paddingTop: 24,
-						borderTop: `1px solid ${OG_COLORS.rule}`,
-						fontSize: 20,
-						color: OG_COLORS.muted,
-					}}
-				>
-					<div style={{ display: 'flex', gap: 14 }}>
-						<OgPill label="MCP · /mcp" fontSize={19} />
-						<OgPill label="REST API · /api/v1" fontSize={19} />
-						<OgPill label="CLI · delphi-science" fontSize={19} />
-						<OgPill label="llms.txt" fontSize={19} />
-					</div>
-					<span style={{ fontWeight: 600, color: OG_COLORS.accent }}>delphi.science</span>
-				</div>
-			</OgCard>
-		),
-		{ ...size },
+		<OgPage title={TAGLINE} line="Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them." />,
+		{ ...size, fonts: await ogFonts() },
 	);
 }

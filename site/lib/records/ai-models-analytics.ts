@@ -7,11 +7,13 @@ import {
 	assembleModelAnalytics,
 	emptyModelAnalytics,
 	shapeTopModelCounts,
+	type AiUseCount,
 	type AnalyticsBaseRow,
 	type AvailableDivisionRow,
 	type AvailableSourceRow,
 	type DisclosureCountRow,
 	type ExplicitNoneRow,
+	type LanguageCount,
 	type ModelAnalytics,
 	type ModelAnalyticsOptions,
 	type ProviderCount,
@@ -19,8 +21,11 @@ import {
 	type TopModelCount,
 	type TopModelRow,
 } from './ai-models-aggregate.ts';
+import { AI_USE_IDS } from './ai-uses.ts';
 
 export {
+	type AiUseCount,
+	type LanguageCount,
 	type ModelAnalytics,
 	type ModelAnalyticsOptions,
 	type ProviderCount,
@@ -50,6 +55,45 @@ export async function providerCounts(db: Db): Promise<ProviderCount[]> {
 			ORDER BY n DESC, provider ASC
 		`)
 		).rows;
+	} catch {
+		return [];
+	}
+}
+
+/** Reported AI use counts across live declarations (for homepage sidebar quick-filters). */
+export async function useCounts(db: Db): Promise<AiUseCount[]> {
+	try {
+		const { rows } = await db.query<{ use: string; n: number }>(`
+			SELECT u AS use, count(*)::int AS n
+			FROM open_index.record_ai_usage r, unnest(r.ai_uses) AS u
+			WHERE NOT r.gone AND cardinality(r.ai_uses) > 0
+			GROUP BY u
+		`);
+		const byId = new Map(rows.map((r) => [r.use, Number(r.n)]));
+		return AI_USE_IDS
+			.map((use) => ({ use, n: byId.get(use) ?? 0 }))
+			.filter((row) => row.n > 0)
+			.sort((a, b) => b.n - a.n);
+	} catch {
+		return [];
+	}
+}
+
+/** Top programming languages and proof assistants across all live records (for homepage sidebar). */
+export async function languageCounts(db: Db, limit = 12): Promise<LanguageCount[]> {
+	try {
+		const { rows } = await db.query<{ id: string; n: number }>(
+			`
+			SELECT l AS id, count(*)::int AS n
+			FROM open_index.records r, unnest(r.languages) AS l
+			WHERE NOT r.gone AND cardinality(r.languages) > 0
+			GROUP BY l
+			ORDER BY n DESC, l ASC
+			LIMIT $1
+		`,
+			[limit],
+		);
+		return rows.map((r) => ({ id: r.id, n: Number(r.n) }));
 	} catch {
 		return [];
 	}
@@ -144,7 +188,7 @@ function queryAnalyticsBaseRows(db: Db, where: string, params: unknown[]): Promi
 				r.source, r.published, r.division, r.subject, r.formalized, r.ai_providers,
 				coalesce(m.versions, '{}') AS versions, coalesce(m.unversioned, '{}') AS unversioned,
 				coalesce(m.tools, '{}') AS tools, ${TEXRA_DISCLOSURE} AS texra,
-				(r.quote <> '') AS has_quote
+				(r.quote <> '') AS has_quote, r.ai_uses, r.languages, r.code_tools
 			FROM open_index.record_ai_usage r
 			LEFT JOIN open_index.work_records wr ON wr.record_id = r.id
 			LEFT JOIN impact i ON i.cited_work_id = coalesce(wr.work_id, r.id)

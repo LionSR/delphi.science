@@ -88,6 +88,8 @@ from .feeds import (
     FediverseAccount,
     FediverseFeedStrategy,
     FeedStrategy,
+    YouTubeChannel,
+    YouTubeFeedStrategy,
     fetch_feed,
     load_blogs,
     posts,
@@ -104,6 +106,7 @@ from .hubs import (
     github_recent_files,
     hub_page_author,
     load_hubs,
+    load_youtube,
 )
 from .matching import (
     COMMAND,
@@ -162,15 +165,20 @@ def default_registry(
     blogs: list[Blog] | None = None,
     hubs: list[Hub] | None = None,
     fediverse: list[FediverseAccount] | None = None,
+    youtube: list[YouTubeChannel] | None = None,
+    config_dir: Path | None = None,
 ) -> StrategyRegistry:
-    """Builds the default StrategyRegistry covering all 10 response discovery classes."""
-    blog_list = load_blogs(DATA / "blogs.json") if blogs is None else blogs
+    """Builds the default StrategyRegistry covering all response discovery classes."""
+    base_dir = config_dir or DATA
+    blog_list = load_blogs(base_dir / "blogs.json") if blogs is None else blogs
     if hubs is None or fediverse is None:
-        loaded_hubs, loaded_fedi = load_hubs(DATA / "hubs.json")
+        loaded_hubs, loaded_fedi = load_hubs(base_dir / "hubs.json")
         hub_list = loaded_hubs if hubs is None else hubs
         fedi_list = loaded_fedi if fediverse is None else fediverse
     else:
         hub_list, fedi_list = hubs, fediverse
+    yt_path = base_dir / "media_whitelist.json"
+    yt_list = load_youtube(yt_path if yt_path.exists() else base_dir / "hubs.json") if youtube is None else youtube
 
     strategies: list[DiscoveryStrategy] = [
         ArxivLabStrategy(),
@@ -187,6 +195,7 @@ def default_registry(
         *(BlogFeedStrategy(blog) for blog in blog_list),
         *(build_hub_strategy(hub) for hub in hub_list),
         *(FediverseFeedStrategy(acct) for acct in fedi_list),
+        *(YouTubeFeedStrategy(ch) for ch in yt_list),
         BlueskyStrategy(),
     ]
     return StrategyRegistry(strategies)

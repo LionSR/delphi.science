@@ -12,10 +12,12 @@ import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
 import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
-import { experimentalRealizationInfo, forumClaimsByRecordIds, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
+import { experimentalRealizationInfo, missionSlugs, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
+import { abstractParagraph, date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
+import { resolveAuthorProfiles } from '#lib/records/authors.ts';
+import { buildReceptionMentionMap, discussionAuthorNames, linkReceptionPeople } from '#lib/records/reception-links.ts';
 import { divisionOf, subjectLabel } from '#lib/records/taxonomy.ts';
 import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
@@ -27,6 +29,7 @@ import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordAiModels } from '#app/ai-model-logos.tsx';
 import { RecordRepositories } from '#app/record-repositories.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
+import { CodeLanguageBadges } from '#app/code-language-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
 import { citingAnchor, isRepository, RecordCitationsSection, RecordProposals, sourceOf } from '#app/record-citations.tsx';
 import { RecordTimeline } from '#app/record-timeline.tsx';
@@ -74,22 +77,21 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		? libRepros.filter((x) => !experimentalRealizationInfo(x))
 		: [];
 	const mission = r.mission as MissionData | undefined;
-	// Forum threads (with opening bodies) naming this mission for task claim matching.
-	const missionClaimsMap = mission?.tasks?.length ? await forumClaimsByRecordIds(d, [id]) : new Map();
-	const missionTopics = missionClaimsMap.get(id) ?? [];
+	const missionSlug = mission ? (await missionSlugs(d)).get(id) : undefined;
 	const reproSummary = summarizeReproductions(reproductions);
 	const stands = reception(r);
 	const owner = who?.login ?? '';
 	const mine = who ? voters.find((v) => v.voter === who.login) : undefined;
-	const [fresh, names] = await Promise.all([
+	// External posts and articles about the record (index.py discuss).
+	const links = (Array.isArray(r.discussion) ? r.discussion : []) as DiscussionLink[];
+	const [fresh, names, receptionProfiles] = await Promise.all([
 		// The posts that came after the reader last opened My feed (docs/my-feed.md).
 		newInThread(d, who, { record: id }, seqParam(carried)),
 		publicNames(d, [...voters.map((v) => v.voter), ...thread.map((c) => c.voter), ...(stands?.reviewed_by ? [String(stands.reviewed_by)] : [])]),
+		stands ? resolveAuthorProfiles(d, discussionAuthorNames(links)) : Promise.resolve(new Map()),
 	]);
 	const back = recordPath(id), slug = idPath(id);
 	const reactions = Object.entries((r.reactions ?? {}) as Record<string, number>).filter(([k]) => k !== 'up' && k !== 'down');
-	// External posts and articles about the record (index.py discuss).
-	const links = (Array.isArray(r.discussion) ? r.discussion : []) as DiscussionLink[];
 	// Records whose discussion links this one, set at build time.
 	const discusses = (Array.isArray(r.discusses) ? r.discusses : []) as { id: string; title: string }[];
 	// What a Lean record formalizes (for a problem: the paper or question that poses it), and a record's Lean formalizations.
@@ -116,6 +118,9 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const monthly: Record<string, number> = {};
 	for (const [day, n] of Object.entries(citData.independentByDay)) monthly[day.slice(0, 7)] = (monthly[day.slice(0, 7)] ?? 0) + n;
 	const anchors = responseAnchors(links);
+	const receptionSegments = stands
+		? linkReceptionPeople(stands.text, buildReceptionMentionMap(links, stands.links ?? [], receptionProfiles, anchors))
+		: null;
 	const questioned = links.filter(disputes);
 	// A response that is also a citing work shows once, as a response. A work can cite in several ways; it is one event.
 	const answered = new Set(links.flatMap((l) => (l.record ? [l.record] : [])));
@@ -142,7 +147,22 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={byline} record={r} />
 					{r.published || r.journal_ref ? <p className="dateline">{r.published ? <time dateTime={String(r.published_at ?? r.published)}>{r.source === 'arxiv' ? 'Submitted' : 'Published'} {publishedWhen(r)}</time> : null}{r.published && r.journal_ref ? ', ' : ''}{r.journal_ref ? tex(r.journal_ref) : null}</p> : null}
 				</header>
-				{summary ? <p className="abstract">{!problem && <strong>Abstract: </strong>}{tex(summary)}</p> : null}
+				{summary ? (() => {
+					const paragraphs = summary
+						.replace(/```math[ \t]*\n([\s\S]*?)\n```/g, (_, m: string) => `\n\n$$${m.trim()}$$\n\n`)
+						.replace(/^(?:abstract|summary)\s*[:.—–-]\s*/i, '')
+						.split(/\n{2,}/)
+						.map((p) => p.trim())
+						.filter(Boolean);
+					return (
+						<div className="abstract">
+							{!problem && <p className="abstract-label">Abstract</p>}
+							{paragraphs.map((para, idx) => (
+								<p key={idx}>{tex(abstractParagraph(para))}</p>
+							))}
+						</div>
+					);
+				})() : null}
 				<p className="read-links">
 					{from && <a className="btn-primary" href={from.href} rel="external" title={from.href}>Read at {from.host}<Icon name="out" /></a>}
 					{r.pdf && r.pdf !== from?.href ? <a className="btn" href={String(r.pdf)}><Icon name="paper" />PDF</a> : null}
@@ -151,10 +171,18 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				{stands && (
 					<section className="reception" aria-label="Reception summary">
 						<h2>Reception</h2>
-						<p>{stands.text}</p>
+						<p>
+							{(receptionSegments ?? [{ kind: 'text' as const, text: stands.text }]).map((seg, idx) =>
+								seg.kind === 'link'
+									? <a key={idx} className={seg.isProfile ? 'reception-person' : 'reception-mention'} href={seg.href} title={seg.title}>{seg.text}</a>
+									: <span key={idx}>{tex(seg.text)}</span>,
+							)}
+						</p>
 						<p className="meta">
 							<span>{date(stands.written)}</span>
-							{stands.reviewed_by ? <span>reviewed by <PublicAuthor voter={stands.reviewed_by} who={names.get(stands.reviewed_by)} /></span> : null}
+							{stands.reviewed_by
+								? <span>reviewed by <PublicAuthor voter={stands.reviewed_by} who={names.get(stands.reviewed_by)} /></span>
+								: <span>AI-generated summary</span>}
 							{(stands.links ?? []).map((u) => <a key={u} href={u}>{cite(u)}</a>)}
 						</p>
 					</section>
@@ -179,6 +207,19 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					{/* The source filters the index; it is not a link to the paper. */}
 					<div><dt>Source</dt><dd><a href={tag.href} title={tag.title}>{tag.name}</a></dd></div>
 					{r.doi ? <div><dt>DOI</dt><dd><a href={identifierUrl(String(r.doi))} rel="external">{String(r.doi)}</a></dd></div> : null}
+					{((Array.isArray(r.languages) && r.languages.length > 0) || (Array.isArray(r.code_tools) && r.code_tools.length > 0)) && (
+						<div>
+							<dt>Languages &amp; tools</dt>
+							<dd className="code-stack-list">
+								<CodeLanguageBadges
+									languages={Array.isArray(r.languages) ? (r.languages as string[]) : []}
+									tools={Array.isArray(r.code_tools) ? (r.code_tools as string[]) : []}
+									maxLanguages={6}
+									maxTools={8}
+								/>
+							</dd>
+						</div>
+					)}
 					<div><dt>Index ID</dt><dd>{id}</dd></div>
 					{stars > 0 ? <div><dt>GitHub stars</dt><dd><a href={String(r.repo || r.url)} rel="external">{stars.toLocaleString('en')}</a></dd></div> : null}
 				</dl>
@@ -224,9 +265,9 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						{asked.map((t) => <a key={t.id} href={`/forum/${t.id}`}>{tex(t.title)} ({t.open ? 'open' : 'answered'})</a>)}
 					</p>
 				)}
-				<RecordMissionSection id={id} record={r} libRepros={missionLibRepros} missionTopics={missionTopics} />
+				<RecordMissionSection id={id} slug={missionSlug} record={r} libRepros={missionLibRepros} />
 				<RecordImplementedSection implementations={implementedTargets} />
-				<RecordReproductionsSection reproductions={reproductions} openTasks={paperTasks} />
+				<RecordReproductionsSection reproductions={reproductions} tasks={paperTasks} />
 				{/* In order of what a reader needs: outside responses, then works that build on it, then the thread here. */}
 				<RecordResponses links={links} />
 

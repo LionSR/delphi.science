@@ -209,6 +209,9 @@ class Finding(unittest.TestCase):
         self.assertNotIn("cs.CR", RS.VENDOR_CATEGORIES)
         self.assertNotIn("web", RS.SKIP_SOURCES)
         self.assertIn("arxiv", RS.SKIP_SOURCES)
+        self.assertIn("iacr", RS.SKIP_SOURCES)
+        self.assertIn("iacr/", RS.PAPERS)
+        self.assertEqual(RS.named('<a href="https://eprint.iacr.org/2026/001">ePrint</a>'), ["iacr/2026__001"])
 
     def test_iacr_candidates_parses_recent_preprints(self):
         listing = '<a href="/2026/3212">2026/3212</a><strong>Quasi-Polynomial Quantum Algorithms</strong>'

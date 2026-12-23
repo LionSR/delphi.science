@@ -23,4 +23,16 @@ export const subjectLabel = (c: string) => {
 export const isSubjectCode = (c: string) => /^[a-z]+(?:-[a-z]+)?(?:\.[A-Za-z-]+)?$/.test(c) && (isNamedSubject(c) || divisionOf(c) !== 'other');
 
 /** The code for a subject's name, case-insensitively, if the taxonomy has it. */
-export const subjectNamed = (name: string): string | undefined => (taxonomy.from_name as Record<string, string>)[name.toLowerCase()];
+export const subjectNamed = (name: string): string | undefined => {
+	const map = taxonomy.from_name as Record<string, string>;
+	const low = name.trim().toLowerCase();
+	if (low in map) return map[low];
+	const idx = low.indexOf('›');
+	if (idx >= 0) {
+		const tail = low.slice(idx + 1).trim();
+		if (tail in map) return map[tail];
+		const head = low.slice(0, idx).trim();
+		if (head in map) return map[head];
+	}
+	return undefined;
+};

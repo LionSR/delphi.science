@@ -18,7 +18,10 @@ from delphi.citations.repo_discover import upsert_external_citations
 # 2026-12-20 backfill was collected (https://openalex.org/S4306400562).
 OPENALEX_ZENODO_SOURCE = "s4306400562"
 ZENODO_CITER_SINCE = "2026-01-01"
-ZENODO_CITER_DOMAINS = frozenset({"quant-ph", "hep-th", "hep-lat", "math-ph"})
+ZENODO_CITER_DOMAINS = frozenset({
+    "quant-ph", "hep-th", "hep-lat", "math-ph",
+    "cs.CC", "cs.DS", "cs.DM", "cs.GT", "cs.LO", "cs.CG", "cs.FL", "cs.PL", "cs.SC", "cs.CR", "cs.DC",
+})
 # Bare "formal" and "formalism" are not this class. British spelling, a double hyphen
 # in Yang--Mills, a hyphen in spectral-gap, and "formally verified" / "formal verification" are.
 ZENODO_CITER_TITLE = re.compile(

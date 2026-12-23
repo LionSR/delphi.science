@@ -85,6 +85,7 @@ function Composer({ kind, owner, topic, parent, record, space, section, defaultT
 					value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} /> : <textarea name="body" rows={rows} maxLength={MAX_BODY} required placeholder={placeholder} aria-label={label}
 					value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />}
 				{kind === 'record' && <label><input type="checkbox" name="review" checked={draft.review} onChange={(e) => setDraft({ ...draft, review: e.target.checked })} /> This is a review</label>}
+				{kind === 'record' && draft.review && <p className="count">{copy.reviewHelp}</p>}
 				{kind !== 'submission' && <p className="count">{copy.syntaxHelp}</p>}
 
 				{feedback && result.status === 'failed' && <div className="post-feedback" role="alert">

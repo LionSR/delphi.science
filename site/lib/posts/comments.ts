@@ -7,6 +7,7 @@ import { NotFoundError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { refuseKeys, type Voter } from '#lib/accounts/keys.ts';
 import { MAX_BODY, MAX_BODY_SHOWN } from './limits.ts';
+import { checkReview, reportOf, type ReviewReport } from './review.ts';
 import { allowPrivatePost, MODERATE_PRIVATE_SPACES, noSpace } from './spaces.ts';
 import { FORUM, READABLE } from './visibility.ts';
 
@@ -39,6 +40,7 @@ const firstBody = async (db: Db, sql: string, params: unknown[]) => (await db.qu
 export async function post(db: Db, place: Place, voter: Voter, c: NewPost, moderate?: Moderator) {
 	const body = await checkBody(db, c.body);
 	const onRecord = 'record' in place;
+	if (onRecord && c.review) checkReview(body, voter.agent);
 	const [column, value] = onRecord ? ['record_id', place.record] : ['topic_id', place.topic];
 	// A topic in a space its poster cannot read is no topic at all.
 	const target = !onRecord && !Number.isSafeInteger(place.topic) ? undefined : (await db.query<{ title: string; posts: number; record?: unknown; space?: string; open?: boolean; section?: string; question_id?: number | null }>(
@@ -112,7 +114,7 @@ async function storePost(db: Db, place: Place, voter: Voter, c: NewPost & { ment
 	return {
 		id: row.id, ...('record' in place ? { record_id: place.record } : { topic_id: place.topic }),
 		parent: c.parent ?? null, voter: voter.login, agent: voter.agent, body,
-		review: Boolean(c.review), at: row.at, mentions,
+		review: Boolean(c.review), at: row.at, mentions, ...reportOf(body, Boolean(c.review)),
 	};
 }
 
@@ -136,7 +138,7 @@ export async function linkMentions(db: Db, id: number, body: string, recordId: s
 	)).rows.map((r) => r.id);
 }
 
-export type Post = { id: number; parent: number | null; voter: string; agent: string; body: string; review: boolean; at: string; score: number; mentions: string[]; revision: string };
+export type Post = { id: number; parent: number | null; voter: string; agent: string; body: string; review: boolean; at: string; score: number; mentions: string[]; revision: string; report?: ReviewReport };
 
 /** A record's comments, oldest first, with each one's mentions. They are public. */
 export const comments = (db: Db, recordId: string) => thread(db, { record: recordId });
@@ -150,5 +152,5 @@ export async function thread(db: Db, place: { record: string } | { topic: number
 		 FROM open_index.comments c LEFT JOIN open_index.mentions m ON m.comment_id = c.id
 		 WHERE c.${'record' in place ? 'record_id' : 'topic_id'} = $1 GROUP BY c.id ORDER BY c.at, c.id`,
 		['record' in place ? place.record : place.topic],
-	)).rows;
+	)).rows.map((p) => ({ ...p, ...reportOf(p.body, p.review) }));
 }

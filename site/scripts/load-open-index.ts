@@ -10,7 +10,7 @@ const url = process.env.SUPABASE_DB_URL;
 if (!url) throw new Error('Set SUPABASE_DB_URL to the project database URL (Supabase: Project Settings → Database).');
 const path = process.argv[2] ?? new URL('../../dist/index.json', import.meta.url).pathname;
 
-const sql = postgres(url, { max: 1, prepare: false });
+const sql = postgres(url, { max: 1, prepare: false, connection: { lock_timeout: 30000 } });
 const db = postgresDb(sql);
 try {
 	const { items } = JSON.parse(readFileSync(path, 'utf8'));

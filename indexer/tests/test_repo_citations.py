@@ -543,6 +543,25 @@ preferred-citation:
         self.assertEqual(len(captured), 1)
         self.assertFalse(captured[0]["eligible"])
 
+    def test_star_sync_notes_a_mission_that_a_listed_repository_added(self) -> None:
+        listed = [("github/a__new", "github", "https://github.com/a/new", "", 1, 1), ("github/a__known", "github", "https://github.com/a/known", "", 1, 1)]
+        conn = mock.MagicMock()
+        conn.execute.side_effect = lambda sql, *_a: mock.Mock(fetchall=lambda: [("github/a__new",)] if "reproduction_manifest" in sql else listed)
+        asked: list[str] = []
+
+        def graphql(query: str, _token: str) -> dict:
+            asked.append(query)
+            return {"data": {"r0": {"stargazerCount": 1, "m0": {"__typename": "Blob"}, "m1": None}, "r1": {"stargazerCount": 1}}}
+
+        with mock.patch.object(maintenance.CC, "github_token", return_value="t"), \
+             mock.patch.object(maintenance.store, "conn", return_value=conn), \
+             mock.patch.object(maintenance.store, "has_column", return_value=True), \
+             mock.patch.object(maintenance.CC, "github_graphql", side_effect=graphql), \
+             mock.patch.object(maintenance.store, "patch_record_json") as patch:
+            self.assertEqual(maintenance.sync_stars(dry_run=False), 0)
+        self.assertEqual(asked[0].count("HEAD:mission.yaml"), 1)  # not asked again for the one that is known
+        self.assertEqual([c.args[1:] for c in patch.call_args_list], [("github/a__new", {"reproduction_manifest": "mission.yaml"})])
+
 
 class TestZenodoCiters(unittest.TestCase):
     def test_class_is_formalization_and_gap_papers_in_harvest_subjects(self) -> None:
@@ -557,6 +576,9 @@ class TestZenodoCiters(unittest.TestCase):
         self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "title": "Formal Verification of Quantum Ancilla Safety"}))
         self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "title": "A formally verified proof of critical connectivity"}))
         self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "domain": "math.HO", "title": "An environment for proof assistants"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "domain": "cs.CC", "title": "Formalization of circuit lower bounds in Lean"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "domain": "cs.CR", "title": "Formally verified lattice cryptography"}))
+        self.assertTrue(zenodo_citers.in_zenodo_citer_class({**yes, "domain": "cs.DC", "title": "Formal verification of Byzantine consensus"}))
         self.assertFalse(zenodo_citers.in_zenodo_citer_class({**yes, "domain": "cs.AI", "title": "Choir autoformalization"}))
         self.assertFalse(zenodo_citers.in_zenodo_citer_class({**yes, "title": "A note on operator algebras"}))
         self.assertFalse(zenodo_citers.in_zenodo_citer_class({**yes, "published": "2024-01-01"}))

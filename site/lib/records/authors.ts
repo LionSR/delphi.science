@@ -905,3 +905,36 @@ export function groupAuthorLinks(rows: RecordAuthorLink[]) {
 	}
 	return out;
 }
+
+/** Resolves candidate author names to live Delphi.science author profiles (keyed by requested authorKey). */
+export async function resolveAuthorProfiles(
+	d: Db,
+	names: readonly string[],
+): Promise<Map<string, { key: string; name: string; kind: AuthorKind }>> {
+	const keys = [...new Set(names.map((n) => authorKey(n)).filter(Boolean))];
+	const out = new Map<string, { key: string; name: string; kind: AuthorKind }>();
+	if (!keys.length) return out;
+	const { rows } = await d.query<{
+		requested_key: string;
+		key: string;
+		name: string;
+		kind: AuthorKind;
+	}>(
+		`SELECT a.key AS requested_key,
+		        coalesce(c.key, a.key) AS key,
+		        coalesce(c.name, a.name) AS name,
+		        coalesce(c.kind, a.kind) AS kind
+		 FROM open_index.authors a
+		 LEFT JOIN open_index.authors c ON c.id = a.canonical_id
+		 WHERE a.key = ANY($1::text[])
+		   AND EXISTS (
+		     SELECT 1 FROM open_index.author_directory_stats s
+		     WHERE s.scope = '' AND s.source = '' AND s.author_id = coalesce(a.canonical_id, a.id)
+		   )`,
+		[keys],
+	);
+	for (const row of rows) {
+		out.set(row.requested_key, { key: row.key, name: row.name, kind: row.kind });
+	}
+	return out;
+}

@@ -73,7 +73,7 @@ class FormalConjectures(Source):
         collection, number = "", ""
         if folder in self.COLLECTIONS:
             collection, number = self.COLLECTIONS[folder][0], self.COLLECTIONS[folder][1](stem)
-        title = clean(head[1]) if head else stem
+        title = clean(markdown_text(head[1])) if head else stem
         if collection in self.PREFIX:
             title = f"{self.PREFIX[collection]} {number}" + ("" if number in title else f": {title}")
         msc = next((int(n) for m in found for n in re.findall(r"\d+", m[2].partition("AMS")[2]) if int(n) in TX.FROM_MSC), None)
@@ -223,8 +223,8 @@ class UnsolvedMath(Source):
         return self.entry(
             number,
             url=f"{self.DATA}?problem={number}",
-            title=clean(p.get("title")),
-            summary=trim(p.get("statement")),
+            title=clean(markdown_text(p.get("title") or "")),
+            summary=trim(markdown_text(p.get("statement") or "")),
             domain=((p.get("category") or {}).get("display_name") or "").lower(),
             license="CC-BY-4.0",
             problem={k: v for k, v in problem.items() if v},

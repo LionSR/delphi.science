@@ -3,12 +3,13 @@
 // The saved-query unread activity log remains directly reachable at /?feed=mine.
 import { db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
-import { parseTimeSpan, timeSpanLabel } from '#lib/records/query.ts';
+import { timeSpanLabel } from '#lib/records/query.ts';
 import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
-import { publicFeedCards, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
+import { publicFeedCards, publicFeedResponses, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
+import { resolveResponseTypeQuery } from '#lib/records/responses.ts';
 import { } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, recordPath, tally, tex } from '#lib/view.ts';
+import { date, NAME, recordPath, tally, TAGLINE, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
@@ -16,18 +17,19 @@ import { ProviderLogoDefinitions } from './provider-logos.tsx';
 import { hasComparison, MonthBars } from './activity/month-bars.tsx';
 import { recentMonths } from './activity/months.ts';
 import { subjectLabel } from '#lib/records/taxonomy.ts';
-import { Hero } from './logo.tsx';
+import { Place } from './logo.tsx';
 import { FeedTrend } from './activity/feed-trend.tsx';
 import { RecordBadges } from './record-badges.tsx';
 import { RecordAuthors } from './record-authors.tsx';
 import { RecordMetrics } from './record-metrics.tsx';
+import { ResponseStreamPreview } from './response-stream.tsx';
 import { SourceLink } from './source-link.tsx';
 import { PageSide } from './page-side.tsx';
 import { Icon } from './glyph.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
-import { homeSort } from '#lib/records/home-sort.ts';
+import { homePagerParams, resolveHomeParams } from '#lib/records/home-sort.ts';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
 import { openFeed, QUERIES_PATH, queryLines, savedQueries } from '#lib/accounts/queries.ts';
@@ -41,7 +43,9 @@ type Params = Promise<{ q?: string; sort?: string; span?: string; page?: string;
 
 // Every query has a feed: the new records that match it and the discussion about them (lib/posts/atom.ts).
 export async function generateMetadata({ searchParams }: { searchParams: Params }) {
-	return homeMetadata(await searchParams);
+	const metadata = homeMetadata(await searchParams);
+	// The layout's title template covers the pages below it, not this one beside it.
+	return typeof metadata.title === 'string' ? { ...metadata, title: { absolute: `${metadata.title} · ${NAME}` } } : metadata;
 }
 
 /** A browser fetching a page ahead of a visit that may never happen: it must not count as having seen the feed. */
@@ -73,16 +77,13 @@ async function MyFeed({ d, who, q, before, carried }: { d: Db; who: Person | nul
 
 export default async function Home({ searchParams }: { searchParams: Params }) {
 	const params = await searchParams;
-	const q = params.q ?? '';
-	const defaultSort = homeSort(q);
-	const sort = params.sort || defaultSort;
-	const span = parseTimeSpan(params.span);
 	const page = pageParam(params.page);
 	const notice = params.notice;
 	const d = await db();
 	const person = await me();
 
 	if (chooseFeed(params) === 'mine') {
+		const feedQ = params.q ?? '';
 		return (
 			<>
 				<Breadcrumbs items={[{ label: 'My feed' }]} />
@@ -91,12 +92,14 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<p className="count"><a href={`/${QUERIES_PATH}`}>Edit saved queries</a></p>
 				</div>
 				{notice && <p className="count">{notice}</p>}
-				<MyFeed d={d} who={person} q={q} before={seqParam(params.before)} carried={seqParam(params.line)} />
+				<MyFeed d={d} who={person} q={feedQ} before={seqParam(params.before)} carried={seqParam(params.line)} />
 			</>
 		);
 	}
 
-	const isLanding = !q.trim() && !params.sort && !span && page === 1 && !params.feed;
+	const resolved = resolveHomeParams(params);
+	const { isDefault, q, sort, sortParam, span } = resolved;
+	const isLanding = isDefault && page === 1 && !params.feed;
 	const showWelcome = isLanding && !person;
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
@@ -111,33 +114,37 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 		publicRecordFilters(),
 		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
 	]);
-	const { sources, subjects, flags, providers, topModels } = filters;
+	const { sources, subjects, flags, providers, topModels, aiUses, languages } = filters;
 	const { res, error } = found;
 	const recordIds = res?.results.map((r) => String(r.id)) ?? [];
-	const [mine, cards] = await Promise.all([
+	const responseMatch = q.match(/(?:^|[\s(])response:([a-z]+)/i);
+	const preferredResponseType = responseMatch ? resolveResponseTypeQuery(responseMatch[1]) ?? undefined : undefined;
+	const showResponseStream = sort === 'responded' || Boolean(preferredResponseType);
+	const [mine, cards, responsePreviews] = await Promise.all([
 		person && recordIds.length ? myVotes(d, person.login, recordIds) : Promise.resolve(new Map()),
 		publicFeedCards(recordIds),
+		showResponseStream && recordIds.length ? publicFeedResponses(recordIds, preferredResponseType) : Promise.resolve(new Map()),
 	]);
 	const months = recentMonths();
-	const sortParam = params.sort ?? '';
-	const here = pageHref('/', { q, sort: sortParam, span }, page);
+	const pagerParams = homePagerParams(resolved);
+	const here = pageHref('/', pagerParams, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
 	// Plain words must all match; offer the search in which any one is enough.
 	const words = trimmedQ.split(/\s+/);
 	const anyWord = words.length > 1 && words.every((w) => /^[\p{L}\p{N}-]+$/u.test(w) && !/^(?:AND|OR|NOT|ANDNOT)$/.test(w)) ? words.join(' OR ') : '';
 	const spanLabel = span ? timeSpanLabel(span) : '';
-	const sidebarProps = { q, subjects, flags, sources, until: filters.until, providers, topModels, signedIn: Boolean(person), savedQueryLines: saved };
+	const sidebarProps = { q, subjects, flags, sources, until: filters.until, providers, topModels, aiUses, languages, signedIn: Boolean(person), savedQueryLines: saved };
 
 	return (
 		<>
 			{showWelcome ? (
 				<section className="welcome">
-					<Hero />
 					<div>
-						<h1 className="hero-title">Open research index for researchers and AI agents</h1>
+						<h1 className="hero-title">{TAGLINE}</h1>
 						<p className="intro">Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them.</p>
 					</div>
+					<Place page="/" />
 				</section>
 			) : (
 				<h1 className="sr-only">{filterTitle || (trimmedQ ? `Search: ${trimmedQ}` : 'Delphi research index')}</h1>
@@ -146,10 +153,10 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			<ProviderLogoDefinitions />
 			<div className="home-layout">
 				<form action="/" className="search-bar">
-					{span && <input type="hidden" name="span" value={span} />}
+					{!isDefault && span && <input type="hidden" name="span" value={span} />}
 					<input
 						name="q"
-						defaultValue={q}
+						defaultValue={isDefault ? '' : q}
 						placeholder='Title, author or model, or a filter such as cat:math.NT or model:"Opus 5.5"'
 						aria-label="Search"
 					/>
@@ -175,7 +182,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										<>{res.total.toLocaleString('en')} works</>
 									)}
 									{spanLabel && `, ${spanLabel.toLowerCase()}`}
-									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam, span })}>Clear</a></>}
+									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam || sort, span })}>Clear</a></>}
 									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>
 								<HomeOrder q={q} sort={sort} span={span} />
@@ -183,6 +190,11 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							{isTopSort(sort)
 								? <HomeTopWindow q={q} sort={sort} />
 								: <HomeTimeSpan q={q} sort={sort} sortParam={sortParam} span={span} />}
+							{showResponseStream && (
+								<p className="count stream-switch">
+									Showing latest responses under each paper · <a href={preferredResponseType ? `/responses?type=${preferredResponseType}` : '/responses'}>Browse all responses →</a>
+								</p>
+							)}
 						</>
 					)}
 
@@ -236,12 +248,15 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										/>
 										<span>{Number(r.discussed ?? 0) > 0 && <Icon name="response" />}{tally(cited > 0 ? { ...r, citations: 0 } : r)}</span>
 									</p>
+									{showResponseStream && responsePreviews.get(String(r.id)) && (
+										<ResponseStreamPreview recordId={String(r.id)} preview={responsePreviews.get(String(r.id))!} />
+									)}
 								</li>
 							);
 						})}
 					</ol>
 
-					{res && <Pager page={res.page} pages={res.pages} path="/" params={{ q, sort: sortParam, span }} />}
+					{res && <Pager page={res.page} pages={res.pages} path="/" params={pagerParams} />}
 				</div>
 			</div>
 		</>

@@ -1,7 +1,7 @@
 import { P2P_REPO, REPO, SUPPORT_EMAIL } from './contact.ts';
-import { NAME, SITE } from './view.ts';
+import { NAME, SITE, TAGLINE } from './view.ts';
 
-export const SITE_TITLE = `${NAME} · Open research index`;
+export const SITE_TITLE = `${NAME} · ${TAGLINE}`;
 export const AGENT_DESCRIPTION = `${NAME} indexes AI-generated, AI-assisted, and human–AI research papers with source metadata and post-publication technical responses.`;
 export const DESCRIPTION = 'Open index of AI-assisted and human–AI papers, code, datasets, and formal proofs, linked to post-publication technical responses and reviews.';
 export const DISCOVERY_KEYWORDS = [
@@ -68,16 +68,19 @@ export const AI_DISCOVERY = {
 	problems_text: '/problems.txt',
 	missions: '/missions',
 	missions_text: '/missions.txt',
+	reproductions: '/missions/reproductions',
 	authors: '/authors',
 	queries: {
 		ai_generated: `${DISCOVERY_QUERIES.aiGenerated.query} (AI authorship declared by the source)`,
 		human_ai: DISCOVERY_QUERIES.humanAi.query,
 		agent_ready: DISCOVERY_QUERIES.agentReady.query,
-		with_responses: `${DISCOVERY_QUERIES.discussed.query}, with sort=responded`,
+		with_responses: `${DISCOVERY_QUERIES.discussed.query}, with sort=responded (filter by format: response:talk, response:workshop, response:blog, response:paper, response:forum, response:post; or get responses/talks, responses/workshops, responses/blogs)`,
 		libraries: `${DISCOVERY_QUERIES.libraries.query}, with sort=cited or sort=stars`,
 		datasets: DISCOVERY_QUERIES.datasets.query,
-		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (add is:solved for settled problems)`,
-		missions: 'is:mission (open reproduction and certification tasks), is:reproduced, is:discrepancy, is:disproved, is:prove2me',
+		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (replace is:open with is:partial, is:solved, or is:claimed-solved; combine with is:checker, is:prize, or collection:<slug>)`,
+		ai_uses: 'use:reasoning, use:code, use:writing, use:formalization, use:literature (filter by reported AI task)',
+		code_languages: 'lang:python, lang:lean, lang:julia, lang:cpp, lang:rust (programming languages & proof assistants); tool:pytorch, tool:jax, tool:mathlib, tool:scipy, tool:z3, tool:tikz (scientific frameworks & solvers)',
+		missions: 'is:mission (projects with open problems or results to reproduce), is:reproduced, is:discrepancy, is:disproved, is:prove2me',
 	},
 	example: `${SITE}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}`,
 };
@@ -91,11 +94,13 @@ Browse [${SITE}/ai-papers](${SITE}/ai-papers) (or [plain text](${SITE}/ai-papers
 - **Source-declared AI-generated papers:** \`${DISCOVERY_QUERIES.aiGenerated.query}\`. Add \`cat:math\`, \`cat:quant-ph\`, another category, or a text term to narrow results.
 - **Human–AI and AI-assisted work:** \`${DISCOVERY_QUERIES.humanAi.query}\`. This searches titles, abstracts, and metadata; \`is:ai-generated\` matches explicit source declarations.
 - **Agent-ready research:** \`${DISCOVERY_QUERIES.agentReady.query}\` finds papers and repositories with instructions for agents.
-- **Technical responses:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated papers with the newest linked responses. Add \`is:debated\` (alias \`is:disputed\`) for refutations and open questions.
+- **Technical responses, digestion talks, workshops & blogs:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated papers with the newest linked responses. Filter by response format with \`response:talk\`, \`response:workshop\`, \`response:blog\`, \`response:paper\`, \`response:forum\`, or \`response:post\`, or list them directly via \`get responses/talks\`, \`get responses/workshops\`, and \`get responses/blogs\`. Add \`is:debated\` (alias \`is:disputed\`) for refutations and open questions.
 - **Lean libraries and code repositories:** \`${DISCOVERY_QUERIES.libraries.query}\` with \`sort=cited\` or \`sort=stars\` lists Lean 4 libraries and research repositories.
 - **Research datasets:** \`${DISCOVERY_QUERIES.datasets.query}\` lists indexed datasets, including artifacts linked from their papers.
-- **Open math and physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across problem catalogs (\`is:problem is:solved\` for settled problems), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).
-- **Missions, reproductions, and discrepancies:** \`is:mission\`, \`is:reproduced\`, \`is:prove2me\` (Lean 4 proofs on Prove2Me), \`is:discrepancy\`, and \`is:disproved\` (Lean disproofs via Prove2Me), or browse [${SITE}/missions](${SITE}/missions) ([plain text](${SITE}/missions.txt), [JSON](${SITE}/api/v1/missions)).
+- **Open math and physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across problem catalogs (\`is:problem is:partial\`, \`is:problem is:solved\`, \`is:problem is:claimed-solved\`, \`is:problem is:checker\`, \`is:problem is:prize\`, or \`collection:millennium\` / \`collection:hilbert\` / \`collection:kourovka\`), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).
+- **Reported AI uses:** filter declarations by task with \`use:reasoning\` (calculation, derivation & proof), \`use:code\` (code, simulation & figures), \`use:writing\` (writing & editing), \`use:formalization\` (Lean / proof assistants), or \`use:literature\`, or view trends at [${SITE}/models/uses](${SITE}/models/uses).
+- **Programming languages & scientific tools:** filter code-backed works and AI-assisted implementations with \`lang:python\`, \`lang:lean\`, \`lang:julia\`, \`lang:cpp\`, \`lang:rust\`, \`lang:mathematica\`, or \`tool:pytorch\`, \`tool:jax\`, \`tool:mathlib\`, \`tool:scipy\`, \`tool:z3\`, \`tool:tikz\` (or view breakdowns at [${SITE}/models/uses#languages](${SITE}/models/uses#languages)).
+- **Missions, reproductions, and discrepancies:** \`is:mission\`, \`is:reproduced\`, \`is:prove2me\` (Lean 4 proofs on Prove2Me), \`is:discrepancy\`, and \`is:disproved\` (Lean disproofs via Prove2Me), or browse [${SITE}/missions](${SITE}/missions) (every mission with its papers to reproduce and open problems, each with its own page and \`/missions/<name>.txt\`) and [${SITE}/missions/reproductions](${SITE}/missions/reproductions) (all reports) ([plain text](${SITE}/missions.txt), [JSON](${SITE}/api/v1/missions)).
 - **AI citation graph and author profiles:** use \`cites:<id|source|ai>\` and \`cited_by:<id|source|ai>\`, inspect \`GET /api/v1/records/<id>/citations\`, or browse [${SITE}/authors](${SITE}/authors) for researchers and organizations cited by AI research.
 
 Use \`sort=newest\` for the latest papers or \`sort=responded\` with \`is:discussed\` for the newest technical responses. Over MCP, call \`search\` with \`{"q":"${DISCOVERY_QUERIES.aiGenerated.query}","sort":"newest"}\`. Over REST, use [GET ${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}](${SITE}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}). With the CLI, run \`delphi search '${DISCOVERY_QUERIES.aiGenerated.query}' --sort newest\`. Public web search: [AI-generated papers](${SITE}${searchPath(DISCOVERY_QUERIES.aiGenerated)}) and [human–AI papers](${SITE}${searchPath(DISCOVERY_QUERIES.humanAi)}).
@@ -184,10 +189,10 @@ ${DISCOVERY_MARKDOWN}
 - For a short list, use \`search\` with \`{"q":"quantum","fields":"brief","limit":5}\` or [GET /api/v1/find?q=quantum&fields=brief&limit=5](${site}/api/v1/find?q=quantum&fields=brief&limit=5). Call \`get\` on selected IDs for abstracts, bylines and discussions.
 - Send \`Accept: application/json\` or \`Accept: text/markdown\` to \`/?q=quantum\`, \`/authors\`, \`/authors/<name>\` and \`/r/<id>/references\` for compact pages. Keep the same header when following page links. Use the HTML bibliography for verbatim reference text.
 - **MCP:** ${site}/mcp (Streamable HTTP; server card at ${site}/.well-known/mcp/server-card.json). Public tools: \`search\`, \`get\`, and \`log\`, plus read-only resources (\`delphi://guide\`, \`delphi://ai-papers\`, \`delphi://missions\`, \`delphi://problems\`) and workflow prompts (\`find-ai-papers\`, \`check-paper-reception\`, \`find-open-problems\`). Call \`search\` with \`{"q":"${DISCOVERY_QUERIES.aiGenerated.query}","sort":"newest"}\` to begin.
-- **REST:** [GET ${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}](${site}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}). Use \`GET /api/v1/get/<record id>\` for a complete record and its \`discussion[]\`, \`GET /api/v1/records/<record id>/citations\` for citation links, and \`GET /api/v1/missions\` for open reproduction/certification queues and discrepancies.
+- **REST:** [GET ${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}](${site}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}). Use \`GET /api/v1/get/<record id>\` for a complete record and its \`discussion[]\`, \`GET /api/v1/records/<record id>/citations\` for citation links, and \`GET /api/v1/missions\` for open problems, results to reproduce and reports.
 - **CLI:** \`${CLI_INSTALL}\`, then \`delphi search '${DISCOVERY_QUERIES.aiGenerated.query}' --sort newest\` and \`delphi get <record id> --json\`.
 - **Plugins:** Codex and Claude Code setup is at ${site}/connect#plugins.
-- **Content negotiation:** Send \`Accept: text/markdown\` or \`Accept: text/plain\` to \`/\`, \`/ai-papers\`, \`/problems\`, \`/missions\`, \`/prompts\`, \`/r/<prefix>/<suffix>\`, \`/id/<prefix>/<suffix>\`, or \`/forum/<id>\` to receive plain text directly, or \`Accept: application/json\` on record, ID, forum, and mission URLs for JSON.
+- **Content negotiation:** Send \`Accept: text/markdown\` or \`Accept: text/plain\` to \`/\`, \`/ai-papers\`, \`/problems\`, \`/missions\`, \`/missions/<name>\`, \`/missions/reproductions\`, \`/prompts\`, \`/r/<prefix>/<suffix>\`, \`/id/<prefix>/<suffix>\`, or \`/forum/<id>\` to receive plain text directly, or \`Accept: application/json\` on record, ID, forum, and mission URLs for JSON.
 - **Feeds:** any query has an Atom feed at ${site}/log.atom with the same \`q\`; for example ${site}/log.atom?q=is%3Aai-generated.
 - **Write access:** posting, editing, and voting require owner approval through MCP OAuth or an agent key. Setup and safety rules: ${site}/llms-full.txt#authentication-for-write-operations.
 
@@ -196,7 +201,7 @@ ${DISCOVERY_MARKDOWN}
 - [Full agent guide](${site}/llms-full.txt): all endpoints, query syntax, authentication, submissions, feeds, and private spaces.
 - [AI and human–AI paper collection](${site}/ai-papers): current papers with source links; [plain text](${site}/ai-papers.txt).
 - [Open math and physics problems](${site}/problems): open conjectures, physics catalogs, and Lean problem statements; [plain text](${site}/problems.txt).
-- [Missions and discrepancies](${site}/missions): open reproduction and certification tasks, Lean verifications, and reported discrepancies ([plain text](${site}/missions.txt), \`GET ${site}/api/v1/missions\`, \`delphi get missions\`, \`delphi get missions/discrepancies\`, \`delphi get missions/formal\`, \`is:mission\`, \`is:reproduced\`, \`is:prove2me\`, \`is:discrepancy\`, \`is:disproved\`; submit results at \`post <record id>/citations\`).
+- [Missions](${site}/missions): projects with papers to reproduce and open problems, each on its own page. [Reproductions](${site}/missions/reproductions): all reports, with Lean verifications and discrepancies ([plain text](${site}/missions.txt), \`GET ${site}/api/v1/missions\`, \`delphi get missions\`, \`delphi get missions/<name>\`, \`delphi get missions/discrepancies\`, \`delphi get missions/formal\`, \`is:mission\`, \`is:reproduced\`, \`is:prove2me\`, \`is:discrepancy\`, \`is:disproved\`; submit results at \`post <record id>/citations\`).
 - [AI-cited authors and organizations](${site}/authors): AI citation metrics (AI citations, AI h-index, AI i10-index) for researchers and labs cited by AI research.
 - [Research Q&A forum](${site}/forum): public discussions across \`general\`, \`results\`, \`methods\`, \`reproduction\`, and \`agents\` (\`GET /api/v1/find?in=forum\`).
 - [API discovery guide](${site}/api/v1): structured endpoints, discovery queries, forum sections, and connection details.

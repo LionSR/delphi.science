@@ -51,6 +51,13 @@ export const config = {
 			],
 		},
 		{
+			source: '/missions/:slug',
+			missing: [
+				{ type: 'header', key: 'rsc' },
+				{ type: 'query', key: '_rsc' },
+			],
+		},
+		{
 			source: '/authors/:path*',
 			missing: [
 				{ type: 'header', key: 'rsc' },

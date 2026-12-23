@@ -8,7 +8,7 @@ import { expandIndexModelIds, inferModelIds, recordAiDisclosure, recordModelRows
 export type { Item };
 
 export const COLUMNS = ['id', 'source', 'url', 'title', 'authors', 'abstract', 'tags', 'subject', 'division', 'domain', 'published',
-	'category', 'origin', 'family', 'agent_ready', 'formalized', 'verified', 'withdrawn', 'gone', 'stars', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'record', 'content_hash'];
+	'category', 'origin', 'family', 'agent_ready', 'formalized', 'verified', 'withdrawn', 'gone', 'stars', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'languages', 'code_tools', 'record', 'content_hash'];
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
@@ -28,9 +28,25 @@ export function row(it: Item): unknown[] {
 		providers,
 		modelIds,
 		aiDisclosure,
+		list(it.languages),
+		list(it.code_tools),
 		it, // the object, not the string: postgres.js would encode a string again as a jsonb string
 		sha256(record),
 	];
+}
+
+const RETRYABLE_PG_CODES = new Set(['55P03', '40P01']);
+
+async function runWithLockRetry<T>(fn: () => Promise<T>, maxAttempts = 4, baseDelayMs = 1000): Promise<T> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await fn();
+		} catch (err) {
+			const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+			if (!RETRYABLE_PG_CODES.has(code) || attempt >= maxAttempts) throw err;
+			await new Promise((resolve) => setTimeout(resolve, baseDelayMs * 2 ** (attempt - 1)));
+		}
+	}
 }
 
 /** Upserts the new and changed items in batches and returns how many were written. */
@@ -77,8 +93,7 @@ export async function load(db: Db, items: Item[], batch = 200): Promise<number> 
 				);
 			}
 		};
-		if (db.transaction) await db.transaction(write);
-		else await write(db);
+		await runWithLockRetry(() => (db.transaction ? db.transaction(write) : write(db)));
 	}
 	return rows.length;
 }

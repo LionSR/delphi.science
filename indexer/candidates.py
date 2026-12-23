@@ -40,7 +40,6 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--list-strategies", action="store_true", help="list registered discovery strategies and exit")
     return ap
 
-
 def main(argv: Iterable[str] | None = None) -> int:
     a = parser().parse_args(list(argv) if argv is not None else None)
     registry = default_registry()

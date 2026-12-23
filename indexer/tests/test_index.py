@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import datetime as dt
 import io
 import json
 import re
@@ -18,12 +19,13 @@ import tempfile
 import unittest
 import urllib.request
 from decimal import Decimal
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import index
 from delphi.db.store import Ref
+import delphi.citations.storage as storage
 import delphi.core.schema as S_
 import delphi.db.store as store
 import delphi.index.build as build_mod
@@ -55,6 +57,102 @@ def database() -> None:
         store.use(url)
 
 
+class HarvestWindowTests(unittest.TestCase):
+    JOB = {"name": "arxiv-math", "source": "arxiv", "query": "cat:math*", "since": "2026-01-01", "window_days": 15}
+
+    def names(self, day: dt.date, every: bool = False) -> list[str]:
+        return [w["window"] for w in ingest.windows(self.JOB, day, every)]
+
+    def test_new_submissions_are_read_daily_and_every_window_weekly(self) -> None:
+        for day in (dt.date(2026, 12, 22), dt.date(2027, 1, 1), dt.date(2027, 3, 9)):
+            with self.subTest(day=day):
+                week = [day + dt.timedelta(days=n) for n in range(7)]
+                for d in week:
+                    newest = dt.date.fromisoformat(self.names(d)[0])
+                    self.assertLessEqual(newest, d)
+                    self.assertLess(d, newest + dt.timedelta(days=15))
+                    self.assertLessEqual(len(self.names(d)), 7)
+                self.assertLessEqual(set(self.names(day, True)), {w for d in week for w in self.names(d)})
+
+    def test_windows_leave_no_day_out(self) -> None:
+        spans = [re.search(r"\[(\d{8})0000 TO (\d{8})2359\]", w["query"]).groups() for w in ingest.windows(self.JOB, dt.date(2027, 1, 5), True)][::-1]
+        self.assertEqual(spans[0][0], "20260101")
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            self.assertEqual(dt.datetime.strptime(end, "%Y%m%d") + dt.timedelta(days=1), dt.datetime.strptime(start, "%Y%m%d"))
+        self.assertGreaterEqual(spans[-1][1], "20270105")
+
+    def test_a_job_without_windows_is_unchanged(self) -> None:
+        job = {"name": "hexagon", "source": "hexagon"}
+        self.assertEqual(ingest.windows(job, dt.date(2026, 12, 22)), [job])
+
+    def test_a_job_with_every_days_is_read_once_in_that_many_days(self) -> None:
+        job, start = {"name": "garden", "source": "open-problem-garden", "every_days": 7}, dt.date(2026, 12, 22)
+        self.assertEqual(sum(ingest.windows(job, start + dt.timedelta(days=n)) == [job] for n in range(21)), 3)
+        self.assertTrue(all(ingest.windows(job, start + dt.timedelta(days=n), True) == [job] for n in range(7)))
+
+    def test_harvest_config_includes_tcs_arxiv_jobs(self) -> None:
+        config = json.loads((ingest.DATA / "harvest.json").read_text())
+        arxiv_jobs = {j["name"]: j for j in config["jobs"] if j["source"] == "arxiv" and j.get("enabled", True)}
+        for name in ("arxiv-tcs", "arxiv-cs-cr", "arxiv-cs-dc"):
+            self.assertIn(name, arxiv_jobs)
+            self.assertEqual(arxiv_jobs[name]["since"], "2026-01-01")
+        tcs_query = arxiv_jobs["arxiv-tcs"]["query"]
+        self.assertTrue(tcs_query.startswith("(") and tcs_query.endswith(")"))
+        for cat in ("cs.CC", "cs.DS", "cs.DM", "cs.GT", "cs.LO", "cs.CG", "cs.FL", "cs.PL", "cs.SC"):
+            self.assertIn(f"cat:{cat}", tcs_query)
+        self.assertEqual(arxiv_jobs["arxiv-cs-cr"]["query"], "cat:cs.CR")
+        self.assertEqual(arxiv_jobs["arxiv-cs-dc"]["query"], "cat:cs.DC")
+        sample = ingest.windows(arxiv_jobs["arxiv-tcs"], dt.date(2026, 12, 22))
+        self.assertTrue(sample[0]["query"].startswith(f"{tcs_query} AND submittedDate:["))
+        iacr_jobs = [j for j in config["jobs"] if j["source"] == "iacr" and j.get("enabled", True)]
+        self.assertEqual(len(iacr_jobs), 1)
+        iacr_wins = ingest.windows(iacr_jobs[0], dt.date(2026, 12, 22))
+        self.assertRegex(iacr_wins[0]["query"], r"^from=\d{4}-\d{2}-\d{2} until=\d{4}-\d{2}-\d{2} since=2026-01-01$")
+
+
+class NewRecordsOnlyTests(unittest.TestCase):
+    """Sources that pay one request per record read only the records not yet indexed."""
+
+    def test_hexagon_reads_details_of_new_works(self) -> None:
+        works = [{"id": f"hexagon:2612.0000{n}v1", "identifier": f"2612.0000{n}", "title": f"T{n}"} for n in (1, 2, 3)]
+        asked = []
+
+        def detail(url: str, bucket: str, **kw: object) -> dict | None:
+            asked.append(url.rsplit("/", 1)[-1])
+            return {"work": {"palomarUrl": "https://p.org/1"}} if url.endswith("2v1") else None
+
+        src = S.Hexagon()
+        src.stored = {"hexagon/2612.00001"}
+        with patch.object(SB, "get_json", return_value={"works": works, "page": {}}), patch("delphi.core.cached_json", detail):
+            got = list(src.harvest(None, 10))
+        self.assertEqual(sorted(asked), ["2612.00002v1", "2612.00003v1"])
+        self.assertEqual([(e["key"], e.get("formalized")) for e in got], [("2612.00002", True), ("2612.00003", False)])
+
+    def test_palomar_starts_again_when_the_registry_changes_during_the_read(self) -> None:
+        result = lambda n: {"id": f"PALOMAR-2026-12-22-00000{n}", "title": f"T{n}", "path": f"entries/{n}.json"}  # noqa: E731
+        pages = iter([
+            {"entries": [result(3)], "next": "old"}, S.SourceError("HTTP 409 from https://data.palomar-registry.org/api"),
+            {"entries": [result(4), result(3)], "next": "new"}, {"entries": [result(2), result(1)]},
+        ])
+        details = []
+
+        def get_json(url: str, **kw: object) -> dict:
+            if "/results" not in url:
+                details.append(url)
+                return {}
+            page = next(pages)
+            if isinstance(page, Exception):
+                raise page
+            return page
+
+        src = S.Palomar()
+        src.stored = {"palomar/PALOMAR-2026-12-22-000001"}
+        with patch.object(SB, "get_json", get_json):
+            got = [e["key"][-1] for e in src.harvest(None, 10)]
+        self.assertEqual(got, ["3", "4", "2"])
+        self.assertEqual(len(details), 3)
+
+
 class Stored(unittest.TestCase):
     """Each test starts with no entries."""
 
@@ -70,6 +168,10 @@ class Detect(unittest.TestCase):
         "https://arxiv.org/abs/1706.03762v7": ("arxiv", "1706.03762"),
         "10.5281/zenodo.123456": ("zenodo", "123456"),
         "hexagon:2609.00104": ("hexagon", "2609.00104"),
+        "https://eprint.iacr.org/2026/3550": ("iacr", "2026__3550"),
+        "https://eprint.iacr.org/2026/3550.pdf": ("iacr", "2026__3550"),
+        "iacr:2026/3550": ("iacr", "2026__3550"),
+        "eprint:2026/3550": ("iacr", "2026__3550"),
         "https://aixiv.online/abs/2612.07844": ("aixiv-online", "2612.07844"),
         "aixiv-online:2612.07844": ("aixiv-online", "2612.07844"),
         "10.1038/nature14539": ("doi", "10.1038__nature14539"),
@@ -179,6 +281,81 @@ class Detect(unittest.TestCase):
         self.assertEqual(entry["origin"], "ai-generated")
         self.assertTrue(entry["formalized"])
         self.assertEqual(entry["ai_models"], ["OpenAI GPT", "Google Gemini"])
+
+    def test_iacr_eprint_fetch_and_harvest(self) -> None:
+        get_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <GetRecord><record>
+            <header><identifier>oai:eprint.iacr.org:2026/001</identifier></header>
+            <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+              <dc:title>The Cokernel Pairing</dc:title>
+              <dc:creator>Krijn Reijnders</dc:creator>
+              <dc:subject>Public-key cryptography</dc:subject>
+              <dc:description>We study a new pairing $E[m] \\times E[m] \\to \\mu_m$.</dc:description>
+              <dc:date>2026-01-01T00:01:03Z</dc:date>
+              <dc:date>2026-09-01T15:33:33Z</dc:date>
+              <dc:rights>https://creativecommons.org/licenses/by/4.0/</dc:rights>
+            </oai_dc:dc></metadata>
+          </record></GetRecord>
+        </OAI-PMH>"""
+        missing_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <error code="idDoesNotExist">No matching records</error>
+        </OAI-PMH>"""
+        deleted_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <GetRecord><record><header status="deleted"><identifier>oai:eprint.iacr.org:2026/002</identifier></header></record></GetRecord>
+        </OAI-PMH>"""
+        list_p1 = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <ListRecords>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2005/123</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Old Edited Paper</dc:title><dc:date>2005-04-01T00:00:00Z</dc:date><dc:date>2026-12-02T00:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2026/100</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>New Crypto Paper</dc:title><dc:creator>Ada Lovelace</dc:creator><dc:date>2026-12-01T10:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+            <resumptionToken>tok1</resumptionToken>
+          </ListRecords>
+        </OAI-PMH>"""
+        list_p2 = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <ListRecords>
+            <record><header status="deleted"><identifier>oai:eprint.iacr.org:2026/101</identifier></header></record>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2026/102</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Second Page Paper</dc:title><dc:date>2026-12-03T10:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+          </ListRecords>
+        </OAI-PMH>"""
+
+        adapter = S.IacrEprint()
+        with patch.object(SB, "get", side_effect=lambda url, **kw: get_xml if "2026/001" in url else deleted_xml if "2026/002" in url else missing_xml):
+            e = adapter.fetch("2026__001")
+            self.assertEqual(e["source"], "iacr")
+            self.assertEqual(e["key"], "2026__001")
+            self.assertEqual(e["url"], "https://eprint.iacr.org/2026/001")
+            self.assertEqual(e["pdf"], "https://eprint.iacr.org/2026/001.pdf")
+            self.assertEqual(e["domain"], "cs.CR")
+            self.assertEqual(e["authors"], ["Krijn Reijnders"])
+            self.assertEqual((e["published"], e["updated"]), ("2026-01-01", "2026-09-01"))
+            self.assertEqual(e["license"], "https://creativecommons.org/licenses/by/4.0/")
+            with self.assertRaises(S.NotFound):
+                adapter.fetch("2026__002")
+            with self.assertRaises(S.NotFound):
+                adapter.fetch("2099__999")
+
+        with patch.object(SB, "get", side_effect=lambda url, **kw: list_p2 if "resumptionToken=tok1" in url else list_p1):
+            got = list(adapter.harvest("from=2026-12-01 until=2026-12-05 since=2026-01-01", 10))
+        self.assertEqual([e["key"] for e in got], ["2026__100", "2026__102"])
 
     def test_zenodo_harvest_paginates_up_to_the_limit(self) -> None:
         records = [{
@@ -903,17 +1080,166 @@ class Store(Stored):
             ingest.DATA, S.BY_NAME["web"], build_mod.load_entries = saved
             tmp.cleanup()
 
+    def run_harvest(self, jobs: list[dict], adapters: dict[str, object], **kw: object) -> str:
+        """The harvest's output for these jobs and adapters."""
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "harvest.json").write_text(json.dumps({"jobs": jobs}))
+            with patch.object(ingest, "DATA", Path(tmp)), patch.dict(S.BY_NAME, adapters), patch.object(build_mod, "load_entries", lambda: []), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                ingest.harvest(None, None, False, **kw)
+        return out.getvalue()
+
+    def test_harvest_keeps_what_it_read_when_time_runs_out(self) -> None:
+        class Slow:
+            def harvest(_, query: str | None, limit: int):
+                yield self.entry("new")
+                clock.append(120.0)
+                for _ in range(1000):
+                    read.append("known")
+                    yield self.entry("known")
+
+        clock, read = [0.0], []
+        common_mod.save(Ref("web/known"), self.entry("known"))
+        with patch.object(ingest.time, "monotonic", lambda: clock[-1]):
+            out = self.run_harvest([{"name": "slow", "source": "web"}, {"name": "next", "source": "web"}], {"web": Slow()}, max_minutes=1)
+        self.assertEqual(sorted(store.ids()), ["web/known", "web/new"])
+        self.assertEqual(len(read), 1)
+        self.assertIn("slow: stopped: out of time", out)
+        self.assertIn("next: not read, out of time", out)
+
+    def test_harvest_reads_arxiv_windows_last_and_gives_up_when_arxiv_is_down(self) -> None:
+        asked: list[str] = []
+
+        class Feed:
+            def harvest(_, query: str | None, limit: int):
+                asked.append("feed")
+                yield self.entry("new")
+
+        class Down:
+            def harvest(_, query: str | None, limit: int):
+                asked.append(query or "")
+                raise S.SourceError("arXiv returned nothing")
+                yield
+
+        jobs = [{"name": "arxiv-math", "source": "arxiv", "query": "cat:math*", "since": "2026-01-01", "window_days": 15}, {"name": "feed", "source": "web"}]
+        with patch.object(S, "today", lambda: "2026-12-22"):
+            out = self.run_harvest(jobs, {"web": Feed(), "arxiv": Down()}, every_window=True)
+        self.assertEqual(asked, ["feed", "cat:math* AND submittedDate:[202612120000 TO 202612262359]"])
+        self.assertEqual(out.count("arxiv is not answering"), 23)
+
+    def test_refresh_reads_arxiv_entries_in_one_request(self) -> None:
+        for key in ("2601.00001", "2601.00002"):
+            common_mod.save(Ref(f"arxiv/{key}"), {**self.entry(key), "source": "arxiv", "refreshed": "2026-01-01"})
+        fresh = {k: {**self.entry(k), "source": "arxiv", "title": f"New {k}"} for k in ("2601.00001", "2601.00002")}
+        arxiv = S.BY_NAME["arxiv"]
+        with patch.object(arxiv, "fetch_many", return_value=fresh) as many, patch.object(arxiv, "refetch") as one, contextlib.redirect_stdout(io.StringIO()):
+            ingest.refresh(7, 200, False)
+        self.assertEqual(many.call_count, 1)
+        one.assert_not_called()
+        self.assertEqual(store.get("arxiv/2601.00002")[1]["title"], "New 2601.00002")
+
+        common_mod.save(Ref("web/w"), self.entry("w", refreshed="2026-01-01"))
+        with store.conn().cursor() as cur:
+            cur.execute("""UPDATE open_index.entries SET entry = entry || '{"refreshed": "2026-01-01"}' WHERE source = 'arxiv'""")
+        out = io.StringIO()
+        with patch.object(arxiv, "fetch_many", side_effect=S.SourceError("HTTP 429")), patch.object(arxiv, "refetch") as one, \
+                patch.object(S.BY_NAME["web"], "refetch", return_value=self.entry("w")), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            ingest.refresh(7, 200, False)
+        one.assert_not_called()  # arXiv is refusing requests: its entries wait for the next run
+        self.assertEqual(store.get("arxiv/2601.00001")[1]["refreshed"], "2026-01-01")
+        self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())
+
+    def test_refresh_keeps_the_arxiv_batches_read_before_a_refusal(self) -> None:
+        for n in (1, 2, 3):
+            common_mod.save(Ref(f"arxiv/2601.0000{n}"), {**self.entry(f"2601.0000{n}"), "source": "arxiv", "refreshed": f"2026-01-0{n}"})
+        common_mod.save(Ref("web/w"), self.entry("w", refreshed="2026-02-01"))
+        arxiv = S.BY_NAME["arxiv"]
+
+        def many(keys: list[str], **_: object) -> dict:
+            if "2601.00002" in keys:
+                raise S.SourceError("HTTP 429")
+            return {k: {**self.entry(k), "source": "arxiv", "title": f"New {k}"} for k in keys}
+
+        out = io.StringIO()
+        with patch.object(ingest, "ARXIV_BATCH", 1), patch.object(arxiv, "fetch_many", side_effect=many), patch.object(arxiv, "refetch") as one, \
+                patch.object(S.BY_NAME["web"], "refetch", return_value=self.entry("w")), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            ingest.refresh(7, 1, False, arxiv_limit=3)
+        one.assert_not_called()
+        self.assertEqual([store.get(f"arxiv/2601.0000{n}")[1]["refreshed"] for n in (1, 2, 3)], [S.today(), "2026-01-02", "2026-01-03"])
+        self.assertEqual(store.get("web/w")[1]["refreshed"], S.today())  # arXiv's quota does not use up the others'
+        self.assertIn("skipped  2 arXiv entries", out.getvalue())
+
+    def test_an_empty_arxiv_page_does_not_mark_papers_gone(self) -> None:
+        for n in (1, 2):
+            common_mod.save(Ref(f"arxiv/2601.0000{n}"), {**self.entry(f"2601.0000{n}"), "source": "arxiv", "refreshed": "2026-01-01"})
+        arxiv, out = S.BY_NAME["arxiv"], io.StringIO()
+        with patch.object(arxiv, "_feed", return_value=(0, [])), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            ingest.refresh(7, 0, False, arxiv_limit=10)
+        self.assertEqual([store.get(f"arxiv/2601.0000{n}")[1].get("gone") for n in (1, 2)], [None, None])
+        self.assertIn("skipped  2 arXiv entries: arXiv returned an empty page", out.getvalue())
+        with patch.object(arxiv, "_feed", return_value=(1, [])), self.assertRaises(S.SourceError):
+            arxiv.fetch("2601.00001")
+        with patch.object(arxiv, "_feed", return_value=(0, [])), self.assertRaises(S.NotFound):
+            arxiv.fetch("2601.00001")
+
+    def test_an_arxiv_harvest_waits_longer_each_time_and_says_why_it_stopped(self) -> None:
+        with patch.object(S.BY_NAME["arxiv"], "_feed", side_effect=S.SourceError("HTTP 503")), patch("delphi.sources.general.time.sleep") as sleep:
+            with self.assertRaisesRegex(S.SourceError, "HTTP 503"):
+                list(S.BY_NAME["arxiv"].harvest("cat:math*", 10))
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [10, 30, 90, 0])
+
+    def served(self, *keys: str, **kw: object) -> None:
+        """Entries for these keys, with the records the site serves for them."""
+        store.conn().execute("TRUNCATE open_index.records CASCADE")
+        for key in keys:
+            common_mod.save(Ref(f"web/{key}"), self.entry(key, **kw))
+        store.upsert_records(store.conn(), [build_mod.to_item(e) for _, e in common_mod.load()])
+
+    def test_formalizations_are_written_only_where_they_change(self) -> None:
+        self.served("flagged", formalized=True)  # formalized, but with no link yet
+        pairs = [("web/flagged", "https://github.com/o/lean", False)]
+        with store.conn().cursor() as cur:
+            self.assertEqual(store.add_record_formalizations(cur, pairs), 1)
+            version = store.get("web/flagged")[0].version
+            self.assertEqual(store.add_record_formalizations(cur, pairs), 0)
+            self.assertEqual(store.get("web/flagged")[0].version, version)
+            record = cur.execute("SELECT record->'formalizations' FROM open_index.records WHERE id = 'web/flagged'").fetchone()[0]
+            self.assertEqual(store.add_record_formalizations(cur, [(*pairs[0][:2], True)]), 1)  # now verified
+        self.assertEqual(record, ["https://github.com/o/lean"])
+        self.assertEqual(store.get("web/flagged")[1]["formalizations"], ["https://github.com/o/lean"])
+
+    def test_a_statement_that_deadlocks_is_run_again(self) -> None:
+        with store.conn().cursor() as cur:
+            deadlock = store.psycopg.errors.DeadlockDetected("deadlock detected")
+            run = Mock(side_effect=[deadlock, None])
+            with patch.object(store.time, "sleep"):
+                store._execute(Mock(execute=run, connection=cur.connection), "UPDATE", [])
+                self.assertEqual(run.call_count, 2)
+                run.side_effect = deadlock
+                with self.assertRaises(store.psycopg.errors.DeadlockDetected):
+                    store._execute(Mock(execute=run, connection=cur.connection), "UPDATE", [])
+
+    def test_references_with_characters_postgres_refuses_are_stored(self) -> None:
+        self.served("citing")
+        ref = {"citing_id": "web/citing", "ref_index": 0, "raw_text": "v(1 + e) with e = (z \x00", "parsed": {"title": "A\x00B", "authors": ["C\ud835"]},
+               "relation": "cites", "extractor": "pdf_refs"}
+        self.assertEqual(storage.upsert_batch([ref], Mock(resolve_all=lambda r: []), False), (1, 0))
+        row = store.conn().execute("SELECT raw_text, parsed FROM open_index.record_references").fetchone()
+        self.assertEqual(row, ("v(1 + e) with e = (z  ", {"title": "A B", "authors": ["C "]}))
+
     def test_label_reads_only_unlabelled_entries_outside_the_arxiv_harvest(self) -> None:
         common_mod.save(Ref("web/a"), self.entry("a"))
         common_mod.save(Ref("web/b"), self.entry("b", review={"category": "fiction"}))
         common_mod.save(Ref("arxiv/c"), {**self.entry("c"), "source": "arxiv", "added_by": "harvest:arxiv-math"})
+        common_mod.save(Ref("iacr/2026__001"), {**self.entry("2026__001"), "source": "iacr", "added_by": "harvest:iacr-2026-12-01"})
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-            json.dump({k: {"category": "research"} for k in "abc"}, f)
+            json.dump({k: {"category": "research"} for k in ("a", "b", "c", "2026__001")}, f)
             f.flush()
             with contextlib.redirect_stdout(io.StringIO()):
                 labeling.label(False, f"canned:{f.name}")
-        self.assertEqual({r.id: e.get("review", {}).get("category") for r, e in [store.get(x) for x in ("web/a", "web/b", "arxiv/c")]},
-                         {"web/a": "research", "web/b": "fiction", "arxiv/c": None})
+        self.assertEqual({r.id: e.get("review", {}).get("category") for r, e in [store.get(x) for x in ("web/a", "web/b", "arxiv/c", "iacr/2026__001")]},
+                         {"web/a": "research", "web/b": "fiction", "arxiv/c": None, "iacr/2026__001": None})
 
 
     def test_refresh_reads_the_stalest_entries_first(self) -> None:
@@ -1069,11 +1395,14 @@ class Entries(Stored):
     def setUp(self) -> None:
         super().setUp()
         self.tmp = tempfile.TemporaryDirectory()
-        self.saved = SD.discussion_link
+        self.saved = S.discussion_link
+        self.saved_sd = SD.discussion_link
+        S.discussion_link = self.link
         SD.discussion_link = self.link
 
     def tearDown(self) -> None:
-        SD.discussion_link = self.saved
+        S.discussion_link = self.saved
+        SD.discussion_link = self.saved_sd
         self.tmp.cleanup()
 
     def link(self, url: str) -> dict:
@@ -1126,6 +1455,41 @@ class Recheck(Entries):
         self.assertNotIn("text", after[0])  # read again, without the post's text
         self.assertEqual(after[0]["added"], "2026-10-09")
         self.assertEqual(after[1], links[2])  # unreachable: kept as it was
+
+    def test_recheck_stops_trying_a_site_that_does_not_answer(self) -> None:
+        silent = [{"kind": "web", "url": f"https://silent.example/{n}", "title": f"P{n}", "added": "2026-10-10"} for n in range(5)]
+        self.entry("k", [*silent, {"kind": "x", "url": "https://x.com/a/status/2/deleted", "added": "2026-10-09"}])
+        read: list[str] = []
+
+        def link(url: str) -> dict:
+            read.append(url)
+            if "silent" in url:
+                raise S.Unreachable(f"timed out reading {url}")
+            return self.link(url)
+
+        S.discussion_link = link
+        self.assertEqual(self.cmd("discuss", "--recheck"), 0)
+        self.assertEqual(sorted(read), ["https://silent.example/0", "https://silent.example/1", "https://x.com/a/status/2/deleted"])
+        self.assertEqual(self.read()["discussion"], silent)  # not read is not deleted
+
+    def test_recheck_reads_a_shared_link_once_and_keeps_one_added_meanwhile(self) -> None:
+        shared = {"kind": "x", "url": "https://x.com/a/status/1/deleted", "added": "2026-10-09"}
+        late = {"kind": "x", "url": "https://x.com/a/status/9", "author": "B", "added": "2026-12-22"}
+        self.entry("k", [shared])
+        self.entry("j", [shared])
+        read: list[str] = []
+
+        def link(url: str) -> dict:
+            read.append(url)
+            ref, e = store.get("web/k")
+            common_mod.save(ref, {**e, "discussion": [shared, late]})  # another job attaches a link while this one reads
+            return self.link(url)
+
+        S.discussion_link = link
+        self.assertEqual(self.cmd("discuss", "--recheck"), 0)
+        self.assertEqual(read, [shared["url"]])
+        self.assertEqual(self.read()["discussion"], [late])
+        self.assertNotIn("discussion", store.get("web/j")[1])
 
 
 class Stance(Entries):
@@ -1219,6 +1583,13 @@ class RefreshKeepFields(unittest.TestCase):
         # Authoritative CITATION.cff updates remain allowed when the title did not diverge.
         fresh_cff = {"source": "github", "title": "ExoticFourSphere", "authors": ["Ciprian Manolescu"], "citation_cff": True}
         self.assertNotIn("authors", ingest._refresh_keep_fields(existing, fresh_cff))
+
+    def test_keeps_openai_text_until_a_new_edition(self) -> None:
+        existing = {"source": "openai-math", "url": "u/tree/main/preprints/P-October-4-2026", "title": "Time $`O(2^{0.49n})`$", "summary": "By a person"}
+        fresh = {**existing, "title": "Time O(2 0.49 n )", "summary": "We prove P"}
+        self.assertTrue({"title", "summary"} <= set(ingest._refresh_keep_fields(existing, fresh)))
+        self.assertNotIn("summary", ingest._refresh_keep_fields(existing, {**fresh, "url": "u/tree/main/preprints/P-December-20-2026"}))
+        self.assertNotIn("summary", ingest._refresh_keep_fields(existing, {**fresh, "withdrawn": True}))
 
     def test_source_entry_omits_none_fields(self) -> None:
         e = S.GitHub().entry("alice__demo", url="https://github.com/alice/demo", title="Demo", mission=None)

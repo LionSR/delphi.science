@@ -23,7 +23,7 @@ from delphi.index.consolidate import (
     plan_paper_consolidation,
     plan_repo_consolidation,
 )
-from delphi.index.deepseek import GenerationBudget, ask, chat, generation_settings, parse_usd
+from delphi.index.deepseek import GenerationBudget, ask_all, chat, generation_settings, parse_usd
 from delphi.index.discuss import DISCUSSED, disputed, reception, reception_state, upvoting
 
 __all__ = [
@@ -33,7 +33,7 @@ __all__ = [
     "GenerationBudget",
     "DATA",
     "ROOT",
-    "ask",
+    "ask_all",
     "chat",
     "consolidate_papers",
     "consolidate_repos",

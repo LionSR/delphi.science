@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import date as dt_date
-from typing import Any
+from typing import Any, Iterator
 
 from psycopg.types.json import Jsonb
 
@@ -13,6 +13,8 @@ import delphi.core as CC
 import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.manifests as RP
+from delphi.citations.resolver import title_words
+from delphi.index.deepseek import quoted
 
 _PROPOSAL_PROBE_FILES: tuple[str, ...] = (
     "CITATION.cff",
@@ -177,7 +179,7 @@ def _persist_proposal_verdict(
     dry_run: bool,
 ) -> bool:
     """Persists one proposal verification outcome and returns True if auto-verified."""
-    if verdict["verified"] and verdict["deterministic"]:
+    if verdict["verified"]:
         print(f"  + proposal #{pid}: {citing_id} -[{relation}]-> {cited_id} ({verdict['method']})")
         if not dry_run:
             pub = citing_info.get("published")
@@ -208,6 +210,82 @@ def _persist_proposal_verdict(
     return False
 
 
+def pending_proposals(conn: Any, resolver: Any, limit: int) -> Iterator[dict[str, Any]]:
+    """The pending proposals between indexed records, each with its evidence text and the rules' verdict: the arguments
+    of _persist_proposal_verdict, and `text`."""
+    rows = conn.execute(
+        "SELECT id, citing_id, cited_id, relation, evidence_url, note FROM open_index.citation_proposals WHERE status = 'pending' ORDER BY created_at ASC LIMIT %s",
+        [limit],
+    ).fetchall()
+    print(f"Checking {len(rows)} pending citation proposals...", flush=True)
+    doi_by_id: dict[str, str] = {}
+    for doi, rid in resolver.by_doi.items():
+        doi_by_id.setdefault(rid, doi)
+    for pid, citing_id, cited_id, relation, ev_url, note in rows:
+        citing_info, cited_info = resolver.by_id.get(citing_id), resolver.by_id.get(cited_id)
+        if not citing_info or not cited_info:
+            continue
+        text, gh_meta = _fetch_proposal_evidence(ev_url, citing_info)
+        verdict = verify_proposal_evidence(
+            {"id": pid, "citing_id": citing_id, "cited_id": cited_id, "relation": relation, "evidence_url": ev_url, "note": note},
+            citing_info,
+            _build_cited_record(cited_id, cited_info, doi_by_id),
+            evidence_text=text,
+            github_meta=gh_meta,
+        )
+        yield {"pid": pid, "citing_id": citing_id, "cited_id": cited_id, "relation": relation, "ev_url": ev_url, "note": note,
+               "citing_info": citing_info, "verdict": verdict, "text": text or ""}
+
+
+PASSAGE = 500
+NAMED = 0.6  # the share of a title's words that a quoted reference must have
+
+
+def _title_share(title: str, text: str) -> float:
+    title_set = set(title_words(title))
+    return len(title_set & set(title_words(text))) / len(title_set) if title_set else 0.0
+
+
+def held_proposals(conn: Any, resolver: Any, limit: int = 50) -> list[dict[str, Any]]:
+    """The `cites` proposals the rules leave open, with the passages of the evidence that share most words with the cited
+    title. One whose evidence shares too few is left for a person."""
+    items = []
+    for p in pending_proposals(conn, resolver, limit):
+        cited = resolver.by_id[p["cited_id"]]
+        if p["verdict"]["verified"] or p["relation"] != "cites":
+            continue
+        text = re.sub(r"\s+", " ", p["text"])
+        parts = [text[i:i + PASSAGE] for i in range(0, len(text), PASSAGE // 2)]
+        best = sorted(((_title_share(cited["title"], part), part) for part in parts), key=lambda x: -x[0])[:3]
+        if passages := [part for share, part in best if share >= NAMED]:
+            items.append({
+                "cited": {"title": cited["title"], "authors": cited["authors"][:200], "published": str(cited["published"] or "")},
+                "passages": passages, "_proposal": p,
+            })
+    return items
+
+
+def check_cites(item: dict[str, Any], r: dict[str, Any]) -> dict[str, Any]:
+    """{cites, quote}; a yes needs a reference that stands in a passage and names the cited title."""
+    if r["cites"] is not True:
+        return {"cites": False, "quote": ""}
+    if not any(quoted(r["quote"], p) for p in item["passages"]) or _title_share(item["cited"]["title"], r["quote"]) < NAMED:
+        raise ValueError("the quote does not show the reference")
+    return {"cites": True, "quote": r["quote"][:280]}
+
+
+def store_cites(conn: Any, answers: list[tuple[dict[str, Any], dict[str, Any]]], resolver: Any) -> dict[str, int]:
+    """Verifies the proposals whose reference was found; the others keep waiting for a person."""
+    verified = 0
+    for item, r in answers:
+        if r["cites"]:
+            verdict = {"verified": True, "deterministic": False, "method": "deepseek_quote", "eligible": True,
+                       "evidence_snippet": r["quote"], "checked_at": dt_date.today().isoformat()}
+            context = {k: v for k, v in item["_proposal"].items() if k not in ("text", "verdict")}
+            verified += _persist_proposal_verdict(conn, **context, verdict=verdict, resolver=resolver, dry_run=False)
+    return {"verified": verified, "waiting": len(answers) - verified}
+
+
 def verify_proposals(*, limit: int = 50, dry_run: bool = False) -> int:
     """Runs automated upstream evidence checks on pending open_index.citation_proposals."""
     from delphi.citations.resolver import load_resolver
@@ -216,43 +294,10 @@ def verify_proposals(*, limit: int = 50, dry_run: bool = False) -> int:
     CC.set_github_token(tok)
     resolver = load_resolver()
     conn = store.conn()
-    rows = conn.execute(
-        "SELECT id, citing_id, cited_id, relation, evidence_url, note FROM open_index.citation_proposals WHERE status = 'pending' ORDER BY created_at ASC LIMIT %s",
-        [limit],
-    ).fetchall()
-    print(f"Checking {len(rows)} pending citation proposals...", flush=True)
-
-    doi_by_id: dict[str, str] = {}
-    for doi, rid in resolver.by_doi.items():
-        doi_by_id.setdefault(rid, doi)
-
     promoted = held = 0
-    for pid, citing_id, cited_id, relation, ev_url, note in rows:
-        citing_info, cited_info = resolver.by_id.get(citing_id), resolver.by_id.get(cited_id)
-        if not citing_info or not cited_info:
-            continue
-        ev_text, gh_meta = _fetch_proposal_evidence(ev_url, citing_info)
-        cited_rec = _build_cited_record(cited_id, cited_info, doi_by_id)
-        verdict = verify_proposal_evidence(
-            {"id": pid, "citing_id": citing_id, "cited_id": cited_id, "relation": relation, "evidence_url": ev_url, "note": note},
-            citing_info,
-            cited_rec,
-            evidence_text=ev_text,
-            github_meta=gh_meta,
-        )
-        if _persist_proposal_verdict(
-            conn,
-            pid=pid,
-            citing_id=citing_id,
-            cited_id=cited_id,
-            relation=relation,
-            ev_url=ev_url,
-            note=note,
-            citing_info=citing_info,
-            verdict=verdict,
-            resolver=resolver,
-            dry_run=dry_run,
-        ):
+    for proposal in pending_proposals(conn, resolver, limit):
+        proposal.pop("text")
+        if _persist_proposal_verdict(conn, **proposal, resolver=resolver, dry_run=dry_run):
             promoted += 1
         else:
             held += 1

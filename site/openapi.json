@@ -3787,7 +3787,7 @@
 							"solves",
 							"reacts"
 						],
-						"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+						"description": "What the response does, assigned by an editor or a language model; refutes, questions and solves only with a person's approval: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
 					},
 					"duration": {
 						"type": "integer",
@@ -4561,7 +4561,7 @@
 					},
 					"uses_by": {
 						"type": "string",
-						"description": "Classifier that assigned uses (e.g. rules or helium)."
+						"description": "Classifier that assigned uses (e.g. rules, helium or deepseek)."
 					},
 					"models_by": {
 						"type": "string",
@@ -4966,7 +4966,7 @@
 					},
 					"languages_by": {
 						"type": "string",
-						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, github+helium)."
+						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, deepseek, github+deepseek)."
 					},
 					"family": {
 						"type": "string"
@@ -5323,7 +5323,7 @@
 					},
 					"languages_by": {
 						"type": "string",
-						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, github+helium)."
+						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, deepseek, github+deepseek)."
 					},
 					"family": {
 						"type": "string",
@@ -6700,7 +6700,7 @@
 							"solves",
 							"reacts"
 						],
-						"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+						"description": "What the response does, assigned by an editor or a language model; refutes, questions and solves only with a person's approval: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
 					},
 					"duration": {
 						"type": "integer",
@@ -7047,7 +7047,7 @@
 								},
 								"languages_by": {
 									"type": "string",
-									"description": "Provenance of languages/code_tools (e.g. github, rules, helium, github+helium)."
+									"description": "Provenance of languages/code_tools (e.g. github, rules, helium, deepseek, github+deepseek)."
 								},
 								"family": {
 									"type": "string",
@@ -7293,7 +7293,7 @@
 												"solves",
 												"reacts"
 											],
-											"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+											"description": "What the response does, assigned by an editor or a language model; refutes, questions and solves only with a person's approval: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
 										},
 										"duration": {
 											"type": "integer",
@@ -7646,7 +7646,7 @@
 					},
 					"languages_by": {
 						"type": "string",
-						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, github+helium)."
+						"description": "Provenance of languages/code_tools (e.g. github, rules, helium, deepseek, github+deepseek)."
 					},
 					"family": {
 						"type": "string",

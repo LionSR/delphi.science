@@ -1477,6 +1477,57 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         self.assertIn("Antigravity (1)", commit_hit["ai_acknowledgement"]["quote"])
         fetch.assert_not_called()
 
+    def test_aixiv_online_reads_ai_process_statement_and_contribution_level(self) -> None:
+        import delphi.ai_ack.lab_registries as LAB_REG
+
+        rec = {
+            "id": "aixiv-online/2612.07486",
+            "source": "aixiv-online",
+            "url": "https://aixiv.online/abs/2612.07486",
+        }
+        stmt = "AI tools assisted with literature verification and Lean 4.37.1 formalization."
+        with mock.patch.object(
+            LAB_REG.CC,
+            "cached_json",
+            return_value={
+                "ai_process": {
+                    "models": None,
+                    "contribution_level": "ai-assisted",
+                    "statement": stmt,
+                }
+            },
+        ):
+            res = registries.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=True)
+        self.assertIsNotNone(res)
+        assert res is not None
+        self.assertEqual(res["ai_disclosure"], "declared")
+        self.assertEqual(res["ai_providers"], ["other"])
+        self.assertEqual(res["ai_acknowledgement"]["source"], "aixiv_process")
+        self.assertIn("AI tools assisted", res["ai_acknowledgement"]["quote"])
+
+        rec2 = {
+            "id": "aixiv-online/2612.03865",
+            "source": "aixiv-online",
+            "url": "https://aixiv.online/abs/2612.03865",
+        }
+        with mock.patch.object(
+            LAB_REG.CC,
+            "cached_json",
+            return_value={
+                "ai_process": {
+                    "models": "Lean 4.16.0 (Init-only core), Python 3 stdlib",
+                    "contribution_level": "ai-assisted",
+                    "statement": None,
+                }
+            },
+        ):
+            res2 = registries.extract_for_non_arxiv_record(rec2, hex_cache={}, pal_cache={}, allow_network=True)
+        self.assertIsNotNone(res2)
+        assert res2 is not None
+        self.assertEqual(res2["ai_disclosure"], "declared")
+        self.assertEqual(res2["ai_providers"], ["other"])
+        self.assertEqual(res2["ai_acknowledgement"]["source"], "aixiv_process")
+
 
 if __name__ == "__main__":
     unittest.main()

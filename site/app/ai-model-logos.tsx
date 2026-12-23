@@ -266,7 +266,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 
 			{harnesses.length > 0 && (
 				<div className="ai-ack-harnesses">
-					<a className="ai-ack-group-label" href="/models#tools">
+					<a className="ai-ack-group-label" href="/models/harnesses">
 						Harnesses
 					</a>
 					{harnesses.map((h) => (
@@ -282,7 +282,7 @@ export function RecordAiModels({ record }: { record: Record<string, unknown> }) 
 
 			{(ack?.uses?.length ?? 0) > 0 && (
 				<div className="ai-ack-harnesses">
-					<a className="ai-ack-group-label" href="/models#uses">
+					<a className="ai-ack-group-label" href="/models/uses">
 						Reported uses
 					</a>
 					{ack!.uses!.map((u) => {

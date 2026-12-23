@@ -63,7 +63,7 @@ async function DeclaredImpact({ provider }: { provider: string }) {
 	if (!row) return null;
 	return (
 		<p className="count">
-			<a href="/models?by=providers#h-index">Works that declare {providerInfo(provider).name} models</a>: AI h-index {n(row.all.h)}, {count(row.all.citations, 'AI citation')}
+			<a href="/models/h-index?by=providers">Works that declare {providerInfo(provider).name} models</a>: AI h-index {n(row.all.h)}, {count(row.all.citations, 'AI citation')}
 		</p>
 	);
 }

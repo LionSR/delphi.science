@@ -17,6 +17,7 @@ export const MEASURES = {
 export const DECLARATIONS = {
 	'ai-declaration': { term: 'AI declaration', text: 'A statement of AI use in the source’s metadata, the paper or the repository README. A work without one may still have used AI.' },
 	'ai-uses': { term: 'Reported AI uses', text: 'Five multi-label task categories (calculation, derivation & proof; code, simulation & figures; writing & editing; formalization; literature & references) classified from declaration text using negation-aware rules and LLM review on ambiguous statements. One declaration can name several uses.' },
+	'code-languages': { term: 'Programming languages & tools', text: 'Canonical programming languages, proof assistants, and scientific frameworks linked to code-backed repositories via GitHub Linguist and to AI-assisted papers via rule and LLM extraction.' },
 	'model-not-named': { term: 'Model not named', text: 'The work names a product such as Claude, but not which model, such as Opus or Sonnet.' },
 	harness: { term: 'Harness', text: 'A tool that runs a model, such as Claude Code or Codex. Naming a harness does not count as naming a model.' },
 } satisfies Record<string, Definition>;

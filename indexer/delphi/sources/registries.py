@@ -312,6 +312,8 @@ class Formalization(Source):
             published=published or iso_date(info.get("created_at")),
             updated=updated or iso_date(info.get("pushed_at")),
             formalized=True,
+            languages=["lean"],
+            languages_by="github",
             formalizes=papers,
             ai_models=models,
             license=str(proj.get("license") or (info.get("license") or {}).get("spdx_id") or ""),
@@ -584,6 +586,10 @@ class YangMillsGroup(Source):
         head, lead = readme_lead(S.get_text(readme["download_url"], max_age=3600)) if readme else ("", "")
         pdf = next((f["html_url"] for f in files if f["name"].lower().endswith(".pdf")), "")
         day = self.DAY.findall(received)
+        import delphi.code_languages as CL
+
+        lang_map = S.get_json(f"{api}/languages", max_age=3600)
+        gh_langs = CL.normalize_linguist_languages(lang_map if isinstance(lang_map, dict) else {})
         return self.entry(
             repo,
             url=info["html_url"],
@@ -594,7 +600,8 @@ class YangMillsGroup(Source):
             summary=trim(info.get("description") or markdown_text(lead)),
             published=dt.datetime.strptime(" ".join(day[-1]), "%d %B %Y").date().isoformat() if day else "",
             updated=iso_date(info.get("pushed_at")),
-            formalized="Lean" in S.get_json(f"{api}/languages", max_age=3600),
+            formalized="Lean" in (lang_map if isinstance(lang_map, dict) else {}),
+            **({"languages": gh_langs, "languages_by": "github"} if gh_langs else {}),
             license=(info.get("license") or {}).get("spdx_id") or "",
         )
 

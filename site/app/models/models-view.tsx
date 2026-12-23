@@ -11,6 +11,7 @@ import { NAME, source } from '#lib/view.ts';
 import { n as fmt } from '../activity/format.ts';
 import { AcknowledgementFeed } from './ack-feed.tsx';
 import { AiUsesSection } from './ai-uses-section.tsx';
+import { CodeLanguagesSection } from './code-languages-section.tsx';
 import { DisclosureSummary } from './disclosure-summary.tsx';
 import { Harnesses } from './harnesses.tsx';
 import { ImpactTable } from './impact.tsx';
@@ -62,6 +63,9 @@ export async function ModelsView({ searchParams, section = 'versions', basePath 
 		usePeriods,
 		uses,
 		useMonthly,
+		codeStats,
+		codeLanguages,
+		codeTools,
 		availableSources,
 		availableDivisions,
 		recentAcknowledgements,
@@ -82,7 +86,7 @@ export async function ModelsView({ searchParams, section = 'versions', basePath 
 	};
 
 	const { title } = MODEL_SECTIONS.find((s) => s.id === section)!;
-	const empty = section === 'declarations' ? disclosure.checked === 0 : totals.papers === 0 || (section === 'uses' && usePeriods.withQuote === 0) || (section === 'harnesses' && topHarnesses.length === 0);
+	const empty = section === 'declarations' ? disclosure.checked === 0 : totals.papers === 0 || (section === 'uses' && usePeriods.withQuote === 0 && codeLanguages.length === 0 && codeTools.length === 0) || (section === 'harnesses' && topHarnesses.length === 0);
 
 	return (
 		<article className="page-grid models-page">
@@ -189,7 +193,12 @@ export async function ModelsView({ searchParams, section = 'versions', basePath 
 					</>
 				)}
 
-				{!empty && section === 'uses' && <AiUsesSection uses={uses} usePeriods={usePeriods} useMonthly={useMonthly} labs={stackedLabs} searchHref={searchHref} />}
+				{!empty && section === 'uses' && (
+					<>
+						<AiUsesSection uses={uses} usePeriods={usePeriods} useMonthly={useMonthly} labs={stackedLabs} searchHref={searchHref} />
+						<CodeLanguagesSection codeLanguages={codeLanguages} codeTools={codeTools} codeStats={codeStats} labs={stackedLabs} searchHref={searchHref} />
+					</>
+				)}
 
 				{!empty && section === 'providers' && (
 					<>

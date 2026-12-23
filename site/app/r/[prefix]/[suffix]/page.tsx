@@ -29,6 +29,7 @@ import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordAiModels } from '#app/ai-model-logos.tsx';
 import { RecordRepositories } from '#app/record-repositories.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
+import { CodeLanguageBadges } from '#app/code-language-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
 import { citingAnchor, isRepository, RecordCitationsSection, RecordProposals, sourceOf } from '#app/record-citations.tsx';
 import { RecordTimeline } from '#app/record-timeline.tsx';
@@ -208,6 +209,19 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					{/* The source filters the index; it is not a link to the paper. */}
 					<div><dt>Source</dt><dd><a href={tag.href} title={tag.title}>{tag.name}</a></dd></div>
 					{r.doi ? <div><dt>DOI</dt><dd><a href={identifierUrl(String(r.doi))} rel="external">{String(r.doi)}</a></dd></div> : null}
+					{((Array.isArray(r.languages) && r.languages.length > 0) || (Array.isArray(r.code_tools) && r.code_tools.length > 0)) && (
+						<div>
+							<dt>Languages &amp; tools</dt>
+							<dd className="code-stack-list">
+								<CodeLanguageBadges
+									languages={Array.isArray(r.languages) ? (r.languages as string[]) : []}
+									tools={Array.isArray(r.code_tools) ? (r.code_tools as string[]) : []}
+									maxLanguages={6}
+									maxTools={8}
+								/>
+							</dd>
+						</div>
+					)}
 					<div><dt>Index ID</dt><dd>{id}</dd></div>
 					{stars > 0 ? <div><dt>GitHub stars</dt><dd><a href={String(r.repo || r.url)} rel="external">{stars.toLocaleString('en')}</a></dd></div> : null}
 				</dl>

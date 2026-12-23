@@ -11,9 +11,10 @@ import { sourceIcon } from './sidebar-icons.ts';
 import { SubjectTree } from './subject-tree.tsx';
 import { yearEnding } from './activity/months.ts';
 import { MonthBars } from './activity/month-bars.tsx';
-import type { AiUseCount, ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
+import type { AiUseCount, LanguageCount, ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
 import { providerInfo, resolveModelQuery } from '#lib/records/ai-models-catalog.ts';
 import { aiUseInfo, resolveAiUseQuery, type AiUseId } from '#lib/records/ai-uses.ts';
+import { codeLanguageInfo, resolveCodeLanguageQuery, resolveCodeToolQuery } from '#lib/records/code-languages.ts';
 import { ProviderLogo } from './provider-logos.tsx';
 
 const AI_USE_ICONS: Record<AiUseId, IconName> = { reasoning: 'math', code: 'code', writing: 'pen', formalization: 'lean', literature: 'book' };
@@ -63,6 +64,16 @@ export function activeFilterLabel(q: string, subjects: SubjectNode[]): string {
 	if (useMatch) {
 		const id = resolveAiUseQuery(useMatch[1]);
 		if (id) return `AI used for ${aiUseInfo(id)!.label.toLowerCase()}`;
+	}
+	const langMatch = low.match(/^(?:lang|language):([a-z0-9_+#.-]+)$/);
+	if (langMatch) {
+		const resolved = resolveCodeLanguageQuery(langMatch[1]);
+		if (resolved) return `${resolved.meta.label} works`;
+	}
+	const toolMatch = low.match(/^(?:tool|framework):([a-z0-9_+#.-]+)$/);
+	if (toolMatch) {
+		const tool = resolveCodeToolQuery(toolMatch[1]);
+		if (tool) return `${tool.label} works`;
 	}
 	const filter = filterOf(low);
 	if (filter) return filter.label;
@@ -120,6 +131,7 @@ export function HomeSidebarContent({
 	providers = [],
 	topModels = [],
 	aiUses = [],
+	languages = [],
 	signedIn,
 	savedQueryLines,
 }: {
@@ -131,6 +143,7 @@ export function HomeSidebarContent({
 	providers?: ProviderCount[];
 	topModels?: TopModelCount[];
 	aiUses?: AiUseCount[];
+	languages?: LanguageCount[];
 	signedIn: boolean;
 	savedQueryLines: string[];
 }) {
@@ -153,6 +166,9 @@ export function HomeSidebarContent({
 	const versionActive = Boolean(activeModelId && shownVersions.some((v) => v.id === activeModelId));
 	const activeUseMatch = active.match(/^use:([a-z0-9_-]+)$/);
 	const activeUseId = activeUseMatch ? resolveAiUseQuery(activeUseMatch[1]) : null;
+	const activeLangMatch = active.match(/^(?:lang|language):([a-z0-9_+#.-]+)$/);
+	const activeLangResolved = activeLangMatch ? resolveCodeLanguageQuery(activeLangMatch[1]) : null;
+	const activeLangId = activeLangResolved?.kind === 'language' ? activeLangResolved.meta.id : null;
 
 	return (
 		<div className="sidebar-sections">
@@ -182,6 +198,31 @@ export function HomeSidebarContent({
 							</li>
 						))}
 					</ul>
+					{group.title === 'Type' && languages.length > 0 && (
+						<details className="sidebar-more" open={Boolean(activeLangId)}>
+							<summary>By language ({languages.length})</summary>
+							<ul className="sidebar-list">
+								{languages.map((lang) => {
+									const info = codeLanguageInfo(lang.id);
+									return (
+										<li key={lang.id}>
+											<a
+												href={`/?q=${encodeURIComponent(`lang:${lang.id}`)}&sort=newest`}
+												aria-current={activeLangId === lang.id ? 'page' : undefined}
+												title={`Works using ${info?.label ?? lang.id}`}
+											>
+												<span className="sidebar-lang-label">
+													<span className="lang-dot" style={{ backgroundColor: info?.color ?? '#64748B' }} aria-hidden="true" />
+													<span>{info?.shortLabel ?? info?.label ?? lang.id}</span>
+												</span>
+												<span className="n">{fmt(lang.n)}</span>
+											</a>
+										</li>
+									);
+								})}
+							</ul>
+						</details>
+					)}
 					{group.title === 'AI use' && aiUses.length > 0 && (
 						<details className="sidebar-more" open={Boolean(activeUseId)}>
 							<summary>By reported task ({aiUses.length})</summary>

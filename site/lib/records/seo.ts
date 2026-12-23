@@ -6,6 +6,7 @@ import type { Item } from '#lib/api/schema.ts';
 import { SECTIONS } from '#lib/posts/sections.ts';
 import { idPath, NAME, plainText, recordPath, SITE, source } from '#lib/view.ts';
 import { aiUseInfo, resolveAiUseQuery } from './ai-uses.ts';
+import { resolveCodeLanguageQuery, resolveCodeToolQuery } from './code-languages.ts';
 import {
 	cleanSnippet, extractArxivId, isScholarlyRecord, recordDescription, type ForumTopicDetail,
 } from './json-ld.ts';
@@ -220,6 +221,29 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 				title: `Works using AI for ${info.label.toLowerCase()}`,
 				description: `Research papers, formal proofs, and code whose AI declarations report ${info.label.toLowerCase()} on ${NAME}.`,
 				canonicalQ: `use:${id}`,
+			};
+		}
+	}
+	const langMatch = q.match(/^(?:lang|language):([a-z0-9_+#.-]+)$/i);
+	if (langMatch) {
+		const resolved = resolveCodeLanguageQuery(langMatch[1]);
+		if (resolved) {
+			const label = resolved.meta.label;
+			return {
+				title: `${label} research works and code`,
+				description: `Research papers, libraries, and formal proofs using ${label} on ${NAME}.`,
+				canonicalQ: resolved.kind === 'language' ? `lang:${resolved.meta.id}` : `tool:${resolved.meta.id}`,
+			};
+		}
+	}
+	const toolMatch = q.match(/^(?:tool|framework):([a-z0-9_+#.-]+)$/i);
+	if (toolMatch) {
+		const tool = resolveCodeToolQuery(toolMatch[1]);
+		if (tool) {
+			return {
+				title: `${tool.label} research works and code`,
+				description: `Research papers, libraries, and experiments using ${tool.label} on ${NAME}.`,
+				canonicalQ: `tool:${tool.id}`,
 			};
 		}
 	}

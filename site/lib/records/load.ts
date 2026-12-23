@@ -8,7 +8,7 @@ import { expandIndexModelIds, inferModelIds, recordAiDisclosure, recordModelRows
 export type { Item };
 
 export const COLUMNS = ['id', 'source', 'url', 'title', 'authors', 'abstract', 'tags', 'subject', 'division', 'domain', 'published',
-	'category', 'origin', 'family', 'agent_ready', 'formalized', 'verified', 'withdrawn', 'gone', 'stars', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'record', 'content_hash'];
+	'category', 'origin', 'family', 'agent_ready', 'formalized', 'verified', 'withdrawn', 'gone', 'stars', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'languages', 'code_tools', 'record', 'content_hash'];
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
@@ -28,6 +28,8 @@ export function row(it: Item): unknown[] {
 		providers,
 		modelIds,
 		aiDisclosure,
+		list(it.languages),
+		list(it.code_tools),
 		it, // the object, not the string: postgres.js would encode a string again as a jsonb string
 		sha256(record),
 	];

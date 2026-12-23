@@ -326,6 +326,17 @@ class GitHub(Source):
                 })
         parent = (d.get("parent") or {}).get("full_name") or (d.get("template_repository") or {}).get("full_name") or ""
         owner_login = ((d.get("owner") or {}).get("login") or "").strip()
+        import delphi.code_languages as CL
+
+        gh_langs: list[str] = (
+            CL.normalize_linguist_languages({str(d["language"]): 1})
+            if d.get("language")
+            else []
+        )
+        topic_langs, gh_tools = CL.extract_github_topics_stack(topics)
+        gh_langs = CL.normalize_languages([*gh_langs, *topic_langs], preserve_order=True)
+        if is_lean and "lean" not in gh_langs:
+            gh_langs = CL.normalize_languages(["lean", *gh_langs], preserve_order=True)
         return self.entry(
             repo.replace("/", "__"),
             url=d["html_url"],
@@ -340,6 +351,9 @@ class GitHub(Source):
             agent_ready=bool(files & {"AGENTS.md", "CLAUDE.md"}) or bool(manifest_file),
             citation_cff="CITATION.cff" in files,
             formalized=is_lean,
+            **({"languages": gh_langs} if gh_langs else {}),
+            **({"code_tools": gh_tools} if gh_tools else {}),
+            **({"languages_by": "github"} if (gh_langs or gh_tools) else {}),
             **({"formalizes": fyaml_formalizes} if fyaml_formalizes else {}),
             **({"ai_models": fyaml_models} if fyaml_models else {}),
             doi=cff.get("doi") or "",

@@ -134,6 +134,9 @@ jobs:
       - name: Sync GitHub stars
         if: ${{ !cancelled() }}
         run: python3 indexer/repo_citations.py sync-stars
+      - name: Sync GitHub repository languages and topics
+        if: ${{ !cancelled() }}
+        run: python3 indexer/code_languages.py sync-github
 
   citations:
     needs: [ingest, consolidate]

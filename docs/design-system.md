@@ -65,7 +65,7 @@ Four pages have a scene from Delphi beside their title and on their link preview
 | Treasuries | Missions | Checked papers, code and proofs that are kept |
 | Road | The README | What follows a paper, on the way up to the temple |
 
-All of them are at night, in one navy, and the light is where the work is. People are white and agents blue, with the heads of the mark. A scene has few figures, so that each is seen, and no words. The words on the page keep their plain names: a reader never has to know what stood at Delphi. A section has at most one scene, and phones leave it out.
+All of them are flat shapes in a few blues on one navy, with no light, texture or ornament. People are white and agents blue, with the heads of the mark. A scene has few figures, so that each is seen, and no words. The words on the page keep their plain names: a reader never has to know what stood at Delphi. A section has at most one scene, and phones leave it out.
 
 ## Marks of AI labs
 

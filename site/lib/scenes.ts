@@ -1,6 +1,6 @@
-// The places of Delphi at night, one for each part of the site: the theatre for the community, the stadium for work that many
+// The places of Delphi, one for each part of the site: the theatre for the community, the stadium for work that many
 // take on, the treasuries for what is kept, and the road that joins them. People and agents are those of the mark, white and
-// blue. Each scene is an SVG text without words in it: `npm run mark` writes the files that the site and the README show, and
+// blue, on the navy of the site. Everything is flat: no light, texture or ornament. Each scene is an SVG text without words in it: `npm run mark` writes the files that the site and the README show, and
 // link previews draw them too. docs/design-system.md says which page has which.
 import { ICON_PATHS } from './icon-paths.ts';
 
@@ -12,9 +12,9 @@ const DARK = '#0b1a3a';
 const NAVY = '#0f2348';
 const PALE = '#e6eefc';
 const LIGHT = '#8fb5ef';
-const EDGE = '#a9c8f7';
 const WHITE = '#ffffff';
 const ACCENT = '#1d54a6';
+const STONE = '#4a75bd';
 
 const n = (v: number) => String(Math.round(v * 10) / 10);
 const mix = (a: string, b: string, t: number) =>
@@ -26,30 +26,17 @@ const shadow = (x: number, y: number, r: number) => `<ellipse cx="${n(x)}" cy="$
 const drawn = (icon: Icon, x: number, y: number, size: number, colour: string) =>
 	`<path transform="translate(${n(x - size / 2)} ${n(y - size / 2)}) scale(${(size / 16).toFixed(3)})" fill="none" stroke="${colour}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="${ICON_PATHS[icon]}"/>`;
 
-const GRADIENTS = `<defs>
-<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${DARK}"/><stop offset="1" stop-color="#1a3870"/></linearGradient>
-<linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d3d78"/><stop offset="1" stop-color="${NAVY}"/></linearGradient>
-<linearGradient id="lanes" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b3768"/><stop offset="1" stop-color="#4a75bd"/></linearGradient>
-<linearGradient id="near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${EDGE}"/><stop offset="1" stop-color="#5c86cc"/></linearGradient>
-<linearGradient id="far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5c86cc"/><stop offset="1" stop-color="#2f5494"/></linearGradient>
-<linearGradient id="person" x1="0" y1="0" x2="0" y2="1"><stop offset=".5" stop-color="${PALE}"/><stop offset="1" stop-color="${PALE}" stop-opacity="0"/></linearGradient>
-<linearGradient id="agent" x1="0" y1="0" x2="0" y2="1"><stop offset=".5" stop-color="${LIGHT}"/><stop offset="1" stop-color="${LIGHT}" stop-opacity="0"/></linearGradient>
-<radialGradient id="glow"><stop offset="0" stop-color="${EDGE}" stop-opacity=".85"/><stop offset=".45" stop-color="#6d97dc" stop-opacity=".4"/><stop offset="1" stop-color="#6d97dc" stop-opacity="0"/></radialGradient>
-<radialGradient id="lit" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="#9dc0f5"/><stop offset=".55" stop-color="#5c86cc"/><stop offset="1" stop-color="#3a62a8"/></radialGradient>
-</defs>`;
+/** The only gradients: someone seated fades into the row below. */
+const FADES = `<defs>${[['person', PALE], ['agent', LIGHT]].map(([id, colour]) => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset=".6" stop-color="${colour}"/><stop offset="1" stop-color="${colour}" stop-opacity="0"/></linearGradient>`).join('')}</defs>`;
 
-/** Mount Parnassus: the heights of two ridges, from one side to the other. */
-const RIDGES = [
-	[0.62, 0.5, 0.58, 0.26, 0.38, 0.3, 0.6, 0.44, 0.06, 0.24, 0.16, 0.5, 0.34, 0.44, 0.28, 0.52],
-	[0.84, 0.76, 0.86, 0.62, 0.78, 0.7, 0.5, 0.66, 0.6, 0.8, 0.68, 0.74, 0.56, 0.72, 0.66, 0.78],
-];
+/** Mount Parnassus, as one faint ridge: its heights from one side to the other. */
+const RIDGE = [0.62, 0.5, 0.58, 0.26, 0.38, 0.3, 0.6, 0.44, 0.06, 0.24, 0.16, 0.5, 0.34, 0.44, 0.28, 0.52];
 const mountains = (w: number, top: number, height: number, bottom: number) =>
-	RIDGES.map((ridge, i) => `<path fill="${['#1a3569', '#17305f'][i]}" d="${polygon([[0, bottom], ...ridge.map((v, j): Point => [(w * j) / (ridge.length - 1), top + height * v]), [w, bottom]])}"/>`).join('');
+	`<path fill="#142b56" d="${polygon([[0, bottom], ...RIDGE.map((v, j): Point => [(w * j) / (RIDGE.length - 1), top + height * v]), [w, bottom]])}"/>`;
 
 const scene = (w: number, h: number, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">
-${GRADIENTS}
-<clipPath id="frame"><rect width="${w}" height="${h}" rx="${w > 1000 ? 20 : 16}"/></clipPath>
-<g clip-path="url(#frame)"><rect width="${w}" height="${h}" fill="url(#sky)"/>
+${body.includes('url(#person)') ? `${FADES}\n` : ''}<clipPath id="frame"><rect width="${w}" height="${h}" rx="${w > 1000 ? 20 : 16}"/></clipPath>
+<g clip-path="url(#frame)"><rect width="${w}" height="${h}" fill="${NAVY}"/>
 ${body}
 </g>
 </svg>
@@ -104,22 +91,22 @@ type Theatre = {
 };
 const THEATRES = {
 	wide: {
-		width: 1280, height: 540, stage: [232, 70, 440], row: [43.5, 13.4, 17.4], rows: 9,
-		seats: [[6, [14, 33, 56, 82, 98, 124, 147, 166]], [3, [5, 37, 62, 90, 118, 143, 175]], [1, [20, 160]]],
+		width: 1280, height: 540, stage: [232, 70, 440], row: [78, 24, 31.4], rows: 5,
+		seats: [[3, [14, 34, 57, 80, 100, 123, 146, 166]], [1, [4, 36, 64, 116, 144, 176]]],
 		size: [17, 0.034],
-		speakers: [{ row: 6, seat: 2, side: -1, icon: 'question' }, { row: 6, seat: 5, side: 1, icon: 'check' }, { row: 3, seat: 5, side: 1, icon: 'flag' }],
+		speakers: [{ row: 3, seat: 2, side: -1, icon: 'question' }, { row: 3, seat: 5, side: 1, icon: 'check' }],
 	},
 	phone: {
-		width: 640, height: 600, stage: [150, 60, 484], row: [33, 18, 23], rows: 9,
-		seats: [[6, [38, 62, 90, 118, 142]], [3, [22, 52, 128, 158]], [1, [12, 168]]],
+		width: 640, height: 600, stage: [150, 60, 484], row: [59, 32, 41], rows: 5,
+		seats: [[3, [40, 65, 90, 115, 140]], [1, [10, 42, 138, 170]]],
 		size: [20, 0.036],
-		speakers: [{ row: 6, seat: 1, side: -1, icon: 'question' }, { row: 6, seat: 3, side: 1, icon: 'check' }],
+		speakers: [{ row: 3, seat: 1, side: -1, icon: 'question' }, { row: 3, seat: 3, side: 1, icon: 'check' }],
 	},
 	small: {
-		width: 720, height: 440, stage: [142, 50, 352], row: [31, 12, 17], rows: 8,
-		seats: [[5, [20, 48, 76, 104, 132, 160]], [2, [12, 44, 136, 168]]],
+		width: 720, height: 440, stage: [142, 50, 352], row: [50, 19.4, 27], rows: 5,
+		seats: [[3, [22, 50, 77, 103, 130, 158]], [1, [8, 42, 138, 172]]],
 		size: [17, 0.042],
-		speakers: [{ row: 5, seat: 1, side: -1, icon: 'question' }, { row: 5, seat: 4, side: 1, icon: 'check' }],
+		speakers: [{ row: 3, seat: 1, side: -1, icon: 'question' }, { row: 3, seat: 4, side: 1, icon: 'check' }],
 	},
 } satisfies Record<string, Theatre>;
 
@@ -140,13 +127,9 @@ export function theatre(size: keyof typeof THEATRES) {
 		const [rx, ry] = radii(row);
 		return `${back ? 'L' : 'M'}${at(row, from).map(n).join(' ')}A${n(rx)} ${n(ry)} 0 1 ${back ? 0 : 1} ${at(row, to).map(n).join(' ')}`;
 	};
-	const steps = Array.from({ length: t.rows }, (_, i) => t.rows - 1 - i).map((row) => {
-		const near = 1 - row / (t.rows - 1);
-		return `<path fill="${mix('#1b3768', '#3a62a8', near * 0.85)}" d="${line(row)}${line(row + 1, true)}z"/>
-<path fill="${mix('#122a56', '#2a4d8c', near * 0.9)}" d="${line(row + 0.62)}${line(row + 1, true)}z"/>
-<path fill="none" stroke="${EDGE}" stroke-opacity="${(0.12 + 0.3 * near).toFixed(2)}" stroke-width="1.4" d="${line(row)}"/>`;
-	});
-	const stairs = [36, 72, 108, 144].map((a) => `<path fill="${NAVY}" fill-opacity=".5" d="${polygon([at(0, a - 2.4), at(0, a + 2.4), at(t.rows, a + 1.1), at(t.rows, a - 1.1)])}"/>`);
+	/** Each step has a seat and, darker, the face of the step above it. */
+	const steps = Array.from({ length: t.rows }, (_, i) => t.rows - 1 - i).map((row) =>
+		`<path fill="${mix('#29508f', '#1b3768', row / (t.rows - 1))}" d="${line(row)}${line(row + 1, true)}z"/><path fill="${mix('#22437b', '#162d59', row / (t.rows - 1))}" d="${line(row + 0.66)}${line(row + 1, true)}z"/>`);
 	const said: string[] = [];
 	let count = 0;
 	const people = t.seats.flatMap(([row, angles]) => angles.map((angle, seat) => {
@@ -161,8 +144,8 @@ export function theatre(size: keyof typeof THEATRES) {
 	const foot = y + ry * 0.48;
 	const s = (size === 'wide' ? 19 : 26.5) * u;
 	return scene(t.width, t.height, [
-		mountains(t.width, t.height * 0.06, t.height * 0.3, t.height), ...steps, ...stairs,
-		`<ellipse cx="${cx}" cy="${y}" rx="${rx}" ry="${ry}" fill="url(#lit)"/><ellipse cx="${cx}" cy="${y}" rx="${rx - 9}" ry="${ry - 4}" fill="none" stroke="${EDGE}" stroke-opacity=".35" stroke-width="1.4"/>`,
+		mountains(t.width, t.height * 0.06, t.height * 0.3, t.height), ...steps,
+		`<ellipse cx="${cx}" cy="${y}" rx="${rx}" ry="${ry}" fill="${STONE}"/>`,
 		...people,
 		standing('person', cx - s * 2.1, foot, s), standing('agent', cx + s * 2.1, foot, s), shadow(cx, foot, s), paper(cx, foot - 3, s * 0.12), ...said,
 	].join('\n'));
@@ -177,53 +160,46 @@ export function stadium(task: Icon) {
 	const depth = (y: number) => (y - far) / (near - far);
 	const half = (y: number) => 52 + 378 * depth(y);
 	const lane = (i: number, y: number) => cx + half(y) * ((2 * i) / lanes - 1);
-	const stands = [-1, 1].flatMap((side) => Array.from({ length: 7 }, (_, i) => 6 - i).map((row) => {
-		const at = (y: number, r: number): Point => [cx + side * (half(y) + (6 + 44 * depth(y)) * r), y - (5 + 30 * depth(y)) * r];
-		return `<path fill="${mix('#3a62a8', '#1b3768', row / 6)}" d="${polygon([at(far, row), at(near, row), at(near, row + 1), at(far, row + 1)])}"/><path stroke="${EDGE}" stroke-opacity="${(0.45 - 0.05 * row).toFixed(2)}" stroke-width="1.3" d="${polygon([at(far, row), at(near, row)])}"/>`;
+	const stands = [-1, 1].flatMap((side) => [2, 1, 0].map((row) => {
+		const at = (y: number, r: number): Point => [cx + side * (half(y) + (14 + 104 * depth(y)) * r), y - (12 + 70 * depth(y)) * r];
+		return `<path fill="${mix('#29508f', '#1b3768', row / 2)}" d="${polygon([at(far, row), at(near, row), at(near, row + 1), at(far, row + 1)])}"/>`;
 	}));
 	const across = (y: number, h: number, fill: string) => `<path ${fill} d="${polygon([[lane(0, y), y], [lane(lanes, y), y], [lane(lanes, y + h), y + h], [lane(0, y + h), y + h]])}"/>`;
 	const run = (kind: Kind, i: number, y: number) => runner(kind, lane(i + 0.5, y), y, 12 + 40 * depth(y));
 	return scene(WIDTH, HEIGHT, [
-		mountains(WIDTH, 26, 130, HEIGHT), ...stands, across(far, near - far, 'fill="url(#lanes)"'),
-		...[1, 2, 3, 4].map((i) => `<path stroke="#cfe0fb" stroke-opacity=".5" stroke-width="1.6" d="M${n(lane(i, far))} ${far}L${n(lane(i, near))} ${near}"/>`),
+		mountains(WIDTH, 26, 130, HEIGHT), ...stands, across(far, near - far, `fill="${STONE}"`),
+		...[1, 2, 3, 4].map((i) => `<path stroke="${NAVY}" stroke-opacity=".35" stroke-width="2" d="M${n(lane(i, far))} ${far}L${n(lane(i, near))} ${near}"/>`),
 		across(346, 13, `fill="${PALE}" fill-opacity=".9"`),
 		run('agent', 3, 172), run('person', 1, 196), run('agent', 2, 232), run('agent', 0, 252), run('person', 4, 266),
-		`<ellipse cx="${cx}" cy="384" rx="160" ry="74" fill="url(#glow)"/><circle cx="${cx}" cy="380" r="40" fill="${WHITE}"/>`, drawn(task, cx, 380, 46, ACCENT),
+		`<circle cx="${cx}" cy="380" r="40" fill="${WHITE}"/>`, drawn(task, cx, 380, 46, ACCENT),
 	].join('\n'));
 }
 
 /** A small temple, `w` wide, on its steps at (cx, foot). `inside` is what stands in its door. */
-function house(cx: number, foot: number, w: number, stone: 'near' | 'far', inside: string) {
+function house(cx: number, foot: number, w: number, stone: string, inside: string) {
 	const u = w / 20;
 	const left = cx - w / 2;
 	const top = foot - 21.3 * u;
-	const fill = `fill="url(#${stone})"`;
-	const block = (x: number, y: number, bw: number, bh: number, style = fill) => `<rect x="${n(x)}" y="${n(y)}" width="${n(bw)}" height="${n(bh)}" ${style}/>`;
-	const cut = `fill="${NAVY}" fill-opacity=".28"`;
-	const column = (x: number) => block(x - 0.95 * u, top + 6.9 * u, 1.9 * u, foot - top - 8.1 * u) + block(x - 1.35 * u, top + 6.1 * u, 2.7 * u, 0.9 * u) +
-		[-0.4, 0.2].map((d) => block(x + d * u, top + 7.5 * u, 0.2 * u, foot - top - 9 * u, cut)).join('');
+	const block = (x: number, y: number, bw: number, bh: number, fill = stone) => `<rect x="${n(x)}" y="${n(y)}" width="${n(bw)}" height="${n(bh)}" fill="${fill}"/>`;
+	const column = (x: number) => block(x - u, top + 7 * u, 2 * u, foot - top - 8.4 * u);
 	return [
-		`<ellipse cx="${cx}" cy="${n(foot - 4 * u)}" rx="${n(0.62 * w)}" ry="${n(13 * u)}" fill="url(#glow)" fill-opacity=".55"/>`,
-		`<path ${fill} d="${polygon([[left - 0.6 * u, top + 4.6 * u], [cx, top], [left + w + 0.6 * u, top + 4.6 * u]])}"/>`,
-		`<path ${cut} d="${polygon([[left + 3 * u, top + 4 * u], [cx, top + 1.2 * u], [left + w - 3 * u, top + 4 * u]])}"/>`,
-		block(left, top + 4.8 * u, w, 1.2 * u), ...[0, 1, 2, 3, 4, 5, 6].map((i) => block(left + (0.9 + 2.8 * i) * u, top + 4.95 * u, 1.2 * u, 0.9 * u, cut)),
-		block(left + 0.8 * u, top + 6.1 * u, w - 1.6 * u, foot - top - 7.3 * u, 'fill="#14306a"'), block(left + 5.4 * u, top + 6.6 * u, w - 10.8 * u, foot - top - 7.8 * u, 'fill="url(#lit)"'),
-		inside, ...[1.9, 4.6].flatMap((d) => [column(left + d * u), column(left + w - d * u)]),
-		block(left - 0.3 * u, foot - 1.2 * u, w + 0.6 * u, 0.65 * u), block(left - u, foot - 0.6 * u, w + 2 * u, 0.75 * u),
+		`<path fill="${stone}" d="${polygon([[left - 0.6 * u, top + 4.6 * u], [cx, top], [left + w + 0.6 * u, top + 4.6 * u]])}"/>`,
+		block(left, top + 5.2 * u, w, 1.2 * u), block(left + 0.8 * u, top + 6.4 * u, w - 1.6 * u, foot - top - 7.8 * u, '#1b3768'),
+		inside, ...[1.8, 5].flatMap((d) => [column(left + d * u), column(left + w - d * u)]), block(left - 0.6 * u, foot - 1.4 * u, w + 1.2 * u, 1.4 * u),
 	].join('');
 }
 
 /** Checked papers, code and proofs, each in its house. */
 export const treasuries = () => scene(WIDTH, HEIGHT, [
-	mountains(WIDTH, 40, 190, HEIGHT), `<rect y="300" width="${WIDTH}" height="${HEIGHT - 300}" fill="url(#ground)"/>`,
-	house(136, 322, 150, 'far', drawn('code', 136, 266, 38, WHITE)), house(584, 322, 150, 'far', drawn('lean', 584, 266, 38, WHITE)),
-	house(360, 362, 220, 'near', paper(360, 336, 5.6)),
+	mountains(WIDTH, 40, 190, HEIGHT), `<rect y="318" width="${WIDTH}" height="${HEIGHT - 318}" fill="#1b3768"/>`,
+	house(136, 322, 150, STONE, drawn('code', 136, 266, 38, WHITE)), house(584, 322, 150, STONE, drawn('lean', 584, 266, 38, WHITE)),
+	house(360, 362, 220, LIGHT, paper(360, 336, 5.6)),
 	standing('person', 230, 404, 34), standing('agent', 490, 404, 34),
 ].join('\n'));
 
 /** Where the four stops of the road are, for the words beside them (scripts/readme-pictures.ts). */
 export const STOPS = {
-	wide: { width: 1280, height: 505, at: [[150, 292], [450, 244], [750, 192], [1050, 146]] as Point[] },
+	wide: { width: 1280, height: 530, at: [[150, 292], [450, 244], [750, 192], [1050, 146]] as Point[] },
 	phone: { width: 640, height: 820, at: [[124, 120], [196, 312], [112, 504], [188, 700]] as Point[] },
 };
 /** The road up to the temple, with a stop for each thing that follows a paper. */
@@ -238,10 +214,10 @@ export function road(size: keyof typeof STOPS, icons: Icon[]) {
 	const path = `M${line[0].join(' ')}${through(line)}`;
 	return scene(width, height, [
 		mountains(width, wide ? 10 : 0, wide ? 190 : 120, height),
-		wide ? `<path fill="url(#ground)" d="${path}V${height}H-40z"/>` : `<rect width="${width}" height="${height}" fill="${NAVY}" fill-opacity=".55"/>`,
-		`<path fill="none" stroke="#3a62a8" stroke-width="${wide ? 20 : 26}" d="${path}"/><path fill="none" stroke="${EDGE}" stroke-opacity=".6" stroke-width="2" stroke-dasharray="2 14" stroke-linecap="round" d="${path}"/>`,
-		...(wide ? [house(1196, 112, 92, 'near', ''), runner('person', 286, 262, 20), runner('agent', 326, 252, 20), runner('agent', 910, 162, 17)] : [runner('person', 142, 226, 19), runner('agent', 178, 236, 19)]),
-		...at.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="86" fill="url(#glow)" fill-opacity=".6"/><circle cx="${x}" cy="${y}" r="36" fill="${WHITE}"/>${drawn(icons[i], x, y, 40, ACCENT)}`),
+		wide ? `<path fill="#1b3768" d="${path}V${height}H-40z"/>` : '',
+		`<path fill="none" stroke="${STONE}" stroke-width="${wide ? 16 : 22}" d="${path}"/>`,
+		...(wide ? [house(1196, 112, 92, LIGHT, ''), runner('person', 286, 262, 20), runner('agent', 326, 252, 20), runner('agent', 910, 162, 17)] : [runner('person', 142, 226, 19), runner('agent', 178, 236, 19)]),
+		...at.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="36" fill="${WHITE}"/>${drawn(icons[i], x, y, 40, ACCENT)}`),
 	].join('\n'));
 }
 

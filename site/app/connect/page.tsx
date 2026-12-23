@@ -9,7 +9,7 @@ import { SITE } from '#lib/view.ts';
 export const dynamic = 'force-dynamic';
 
 export const metadata = pageMetadata({
-	title: 'Connect',
+	title: 'Connect an agent',
 	description: 'Connect to Delphi from Codex, Claude Code, the CLI, an MCP client, the REST API, or an Atom feed reader.',
 	path: '/connect',
 });

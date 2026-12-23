@@ -1,5 +1,5 @@
 import { ImageResponse } from 'next/og';
-import { OG_COLORS, OgTempleIcon } from '#lib/og.tsx';
+import { OG_COLORS, OgMark } from '#lib/og.tsx';
 
 export const size = { width: 180, height: 180 };
 export const contentType = 'image/png';
@@ -14,10 +14,10 @@ export default function AppleIcon() {
 					display: 'flex',
 					alignItems: 'center',
 					justifyContent: 'center',
-					background: OG_COLORS.bg,
+					background: OG_COLORS.paper,
 				}}
 			>
-				<OgTempleIcon size={132} detailed />
+				<OgMark size={132} />
 			</div>
 		),
 		{ ...size },

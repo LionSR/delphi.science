@@ -45,6 +45,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 		description,
 		path: authorPath(profile.key),
 		type: 'profile',
+		ownImage: true,
 		noIndex: Boolean(citingSource || works || release || family || field || (sort && sort !== 'cited') || page > 1),
 	});
 }
@@ -208,21 +209,21 @@ export default async function Author({ params, searchParams }: Context) {
 			)}
 
 			<section aria-labelledby="publications-heading">
-				<div className="author-section-heading publications-heading">
+				<div className="publications-heading">
 					<h2 id="publications-heading">Publications</h2>
-					<PublicationSortForm
-						action={authorPath(profile.key)}
-						sort={sort}
-						citingSource={citingSource}
-						works={works}
-						releaseOptions={profile.releaseOptions}
-						familyOptions={profile.familyOptions}
-						fieldOptions={profile.fieldOptions}
-						activeRelease={release}
-						activeFamily={family}
-						activeField={field}
-					/>
 				</div>
+				<PublicationSortForm
+					action={authorPath(profile.key)}
+					sort={sort}
+					citingSource={citingSource}
+					works={works}
+					releaseOptions={profile.releaseOptions}
+					familyOptions={profile.familyOptions}
+					fieldOptions={profile.fieldOptions}
+					activeRelease={release}
+					activeFamily={family}
+					activeField={field}
+				/>
 				{shown.length ? (
 					publicationGroups.length > 0 ? (
 						<div className="publication-groups">

@@ -1,8 +1,9 @@
 // The page of one issue: its cover, a card for each step of the story, and how the numbers were made.
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import { type Post, postDate, postImage, postIssue, postPages, postPath } from '#lib/blog.ts';
-import { pageMetadata } from '#lib/records/seo.ts';
+import { JsonLd } from '#app/json-ld.tsx';
+import { blogPostJsonLd, type Post, postDate, postImage, postIssue, postPages, postPath } from '#lib/blog.ts';
+import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { SITE } from '#lib/view.ts';
 import { COVERS, LOOKS } from './covers.tsx';
 import styles from './blog.module.css';
@@ -13,7 +14,7 @@ export type Colour = 'navy' | 'sky' | 'yellow' | 'green' | 'peach' | 'orange';
 export function issueMetadata(post: Post): Metadata {
 	const page = pageMetadata({ title: post.title, description: `${post.finding}. ${post.summary}`, path: postPath(post), type: 'article', alternates: { 'application/atom+xml': '/blog.atom' } });
 	const images = [{ url: postImage(post, 'share'), width: 1200, height: 630, alt: `${post.title}: ${post.finding}` }];
-	return { ...page, openGraph: { ...page.openGraph, images }, twitter: { ...page.twitter, images } };
+	return { ...page, openGraph: { ...page.openGraph, type: 'article', publishedTime: post.published, images }, twitter: { ...page.twitter, images } };
 }
 
 const PageNumber = ({ n }: { n: number }) => <a href={`#p${n}`} className={styles.page} data-page aria-label={`Page ${n}`}>{n}</a>;
@@ -25,6 +26,8 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 	const [first] = postPages(post);
 	return (
 		<article className="full">
+			<JsonLd data={blogPostJsonLd(post)} />
+			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Blog', path: '/blog' }, { name: post.title, path: postPath(post) }])} />
 			<header id={`p${first}`} className={`${styles.card} ${styles[look]} ${styles[colour]}`}>
 				<div className={styles.brand}><a href="/blog">Delphi Blog</a><span>{postIssue(post)}</span><time dateTime={post.published}>{postDate(post)}</time></div>
 				<div className={styles.body}>

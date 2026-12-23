@@ -46,6 +46,8 @@ const PATHS = {
 export type IconName = keyof typeof PATHS;
 /** States are drawn heavier than kinds of work and subjects. */
 const STATES = new Set<IconName>(['check', 'cross', 'question', 'alert', 'part', 'out']);
+/** The drawing alone, for pictures that are not part of a page (lib/og.tsx). */
+export const iconPath = (name: IconName) => PATHS[name];
 export const isIcon = (name: string): name is IconName => Object.hasOwn(PATHS, name);
 
 /** Decorative: the word beside it says the same thing. */

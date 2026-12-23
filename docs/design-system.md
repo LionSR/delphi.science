@@ -1,0 +1,55 @@
+# Design system
+
+The site is set like a scientific paper: one serif for titles and quoted prose, the reader's own sans for everything else, one accent colour, and rules instead of boxes. The tokens and shared classes are in `site/app/globals.css`. A page with a chart or table of its own keeps those rules in a CSS module beside it, built from the same tokens. Blog issues each have their own look ([blog.md](blog.md)).
+
+## Tokens
+
+- **Type.** Six sizes: `--tiny` 12 px, `--small` 14 px, `1rem` 16 px, `--title` 18 px, `--h2` 24 px and `--h1` 32 px, which is 28 px on a phone. Weights are 400, 500 and 600. Line height follows from the size through `--lead`, so set `--leading` and not `line-height`.
+- **Space.** Steps of 0.25rem, with 0.125rem inside small controls.
+- **Colour.** `--ink` for text, `--muted` and `--subtle` for what matters less, `--rule` for lines, `--surface` for a filled area, `--accent` for links and the current choice, `--warn` for a problem with a work. Dark values are set beside the light ones, so a rule never names a colour itself.
+- **Controls.** `--control` is the height of every field and button and `--control-text` its text size. Both grow where the pointer is a finger.
+
+## Layout
+
+The frame is 70rem wide, in four columns with 3rem gutters. A page takes one of three shapes:
+
+- **One column**, three columns wide, for prose, a topic or an author. This is the default for anything in `main`.
+- **Content and side column**, `page-grid` with `page-head`, `PageSide` and `page-main`, for a list with filters. On a narrow screen the side column folds behind its summary, above the list.
+- **The full frame**, class `full`, for a table or picture that needs it.
+
+A page below a section starts with `Breadcrumbs`. The h1 comes next, then at most one line about the page, then its controls.
+
+## Widths
+
+There are four breakpoints, written `(width < …)` or `(width >= …)`:
+
+| Width | What changes below it |
+| --- | --- |
+| 60rem | The header takes two rows. Wide tables become rows with labels. |
+| 54rem | The side column folds. |
+| 40rem | Grids become one or two columns. Tabs scroll sideways. |
+| 30rem | Phones. Labels shorten, and minor columns are left out. |
+
+Nothing may make the page itself scroll sideways, down to 320 px. A table, formula or row of tabs that is wider scrolls inside its own box.
+
+`(pointer: coarse)` is a separate question from width. There a control is 44 px high, a link that stands alone is at least 24 px high, and a field's text is 16 px, because iOS zooms the page on anything smaller.
+
+## Parts
+
+- **Buttons.** Outline is the default. `btn-primary` writes something, once in a form. `button.link` is a minor action inside text.
+- **Tabs** (`tabs`, and `subtabs` for a second row). The current one has `aria-current="page"` and stands on a 2 px line. The header marks the current section in the same way (`app/site-nav.tsx`).
+- **Status words** (`pill`) are text and never boxes. They have a colour only when the status changes how to read the work.
+- **Stripes.** A 2 px line at the left with 1rem of space marks a quotation, a notice, an accepted answer or an unread post.
+- **Links** inside sentences are underlined. In rows made of links the underline shows on hover.
+
+## Link previews
+
+Every page has a picture for shared links, 1200 × 630, drawn by `site/lib/og.tsx`:
+
+- **A page of the site** is a temple on navy with the page's mark between the columns. Its title, line and mark are in `PAGE_CARDS` (`site/lib/og-cards.ts`), and `pageMetadata` adds the picture. A new page needs a row there; a test fails without it.
+- **A work, author, topic, mission or person** is a sheet of paper on navy, drawn from the database by the `opengraph-image.tsx` beside the page.
+- **A blog issue** uses its saved cover (`npm run blog-cards`).
+
+Pictures, page titles and search descriptions cannot typeset TeX, so they show mathematics as Unicode (`readableText`).
+
+`site/lib/design-system.test.ts` checks the breakpoints, the tokens and the link previews.

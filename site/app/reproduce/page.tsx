@@ -22,7 +22,7 @@ type Params = Promise<{ outcome?: string; verification?: string; library?: strin
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
 	const { outcome, verification, library, page } = await searchParams;
 	return pageMetadata({
-		title: 'Reproduce',
+		title: 'Reproduce a paper',
 		description: `Papers to reproduce with a calculation, a Lean proof or experimental data, and the reports, on ${NAME}.`,
 		path: '/reproduce',
 		alternates: { 'text/plain': '/missions.txt', 'application/json': '/api/v1/missions' },

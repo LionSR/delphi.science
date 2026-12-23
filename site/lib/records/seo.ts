@@ -3,12 +3,13 @@
 import type { Metadata } from 'next';
 import { DESCRIPTION, SITE_TITLE } from '#lib/agent-discovery.ts';
 import type { Item } from '#lib/api/schema.ts';
+import { pageImage } from '#lib/og-cards.ts';
 import { SECTIONS } from '#lib/posts/sections.ts';
-import { idPath, NAME, plainText, recordPath, SITE, source } from '#lib/view.ts';
+import { idPath, NAME, plainText, readableText, recordPath, SITE, source } from '#lib/view.ts';
 import { aiUseInfo, resolveAiUseQuery } from './ai-uses.ts';
 import { resolveCodeLanguageQuery, resolveCodeToolQuery } from './code-languages.ts';
 import {
-	cleanSnippet, extractArxivId, isScholarlyRecord, recordDescription, type ForumTopicDetail,
+	extractArxivId, isScholarlyRecord, readableSnippet, recordDescription, type ForumTopicDetail,
 } from './json-ld.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 import { COLLECTION_NAMES, collectionName } from './problem-collections.ts';
@@ -19,7 +20,7 @@ import taxonomy from './taxonomy.json' with { type: 'json' };
 export {
 	authorDirectoryJsonLd, authorProfileJsonLd, breadcrumbJsonLd, cleanSnippet, connectJsonLd,
 	forumIndexJsonLd, forumTopicJsonLd, missionsJsonLd, organizationProfileJsonLd, reproduceJsonLd,
-	recordBreadcrumbsJsonLd, recordJsonLd, userProfileJsonLd,
+	readableSnippet, recordBreadcrumbsJsonLd, recordJsonLd, userProfileJsonLd,
 	type ForumTopicDetail,
 } from './json-ld.ts';
 
@@ -43,6 +44,8 @@ export function pageMetadata(opts: {
 	noIndex?: boolean;
 	noFollow?: boolean;
 	keywords?: string[];
+	/** The page has an opengraph-image.tsx beside it, which Next.js adds. */
+	ownImage?: boolean;
 }): Metadata {
 	const fullTitle = opts.absoluteTitle ? opts.title : `${opts.title} · ${NAME}`;
 	// Next.js title.template uses String.replace('%s', title), which interprets $` / $& / $' / $$ as special patterns.
@@ -61,6 +64,8 @@ export function pageMetadata(opts: {
 			title: fullTitle,
 			description: opts.description,
 			url: opts.path,
+			// Without a picture here the page has none: its openGraph replaces the layout's, picture included. X's card copies it.
+			...(opts.ownImage ? {} : { images: [pageImage(opts.path)] }),
 		},
 		twitter: {
 			card: 'summary_large_image',
@@ -75,6 +80,10 @@ export function pageMetadata(opts: {
 }
 
 const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string }> = {
+	paper: {
+		title: 'Research papers',
+		description: `Human, AI-assisted and AI-generated papers, with the citations, checks and technical responses that followed them, on ${NAME}.`,
+	},
 	'ai-generated': {
 		title: 'AI-generated research papers',
 		description: `Papers and preprints whose source lists AI authorship, with linked technical responses on ${NAME}.`,
@@ -300,6 +309,8 @@ export function recordMetadata(record: Item, id: string): Metadata {
 	const path = recordPath(id);
 	const title = plainText(record.title) || String(record.title);
 	const authors = Array.isArray(record.authors) ? record.authors.map(String).filter(Boolean) : [];
+	// Citation managers read the title as published; a browser tab, a search result and a link preview cannot typeset TeX.
+	const heading = readableText(record.title) || title;
 	const summary = recordDescription(record);
 	const scholarly = isScholarlyRecord(record);
 	const srcName = source(record.source).name;
@@ -344,10 +355,11 @@ export function recordMetadata(record: Item, id: string): Metadata {
 
 	return {
 		...pageMetadata({
-			title,
+			title: heading,
 			description: summary,
 			path,
 			type: scholarly ? 'article' : 'website',
+			ownImage: true,
 			keywords,
 			alternates: {
 				'application/json': `/api/v1/records/${idPath(id)}`,
@@ -358,7 +370,7 @@ export function recordMetadata(record: Item, id: string): Metadata {
 		openGraph: {
 			type: scholarly ? 'article' : 'website',
 			siteName: NAME,
-			title: `${title} · ${NAME}`,
+			title: `${heading} · ${NAME}`,
 			description: summary,
 			url: path,
 			...(authors.length ? { authors } : {}),
@@ -370,8 +382,8 @@ export function recordMetadata(record: Item, id: string): Metadata {
 
 /** Metadata for a public forum topic (/forum/[id]). */
 export function forumTopicMetadata(t: ForumTopicDetail): Metadata {
-	const title = plainText(t.title) || t.title;
-	const snippet = cleanSnippet(t.question.body, 180);
+	const title = readableText(t.title) || t.title;
+	const snippet = readableSnippet(t.question.body, 180);
 	const status = t.accepted_id ? 'Answered' : `${t.answers.length} ${t.answers.length === 1 ? 'reply' : 'replies'}`;
 	const description = snippet ? `${snippet} (${SECTIONS[t.section]} · ${status})` : `Research discussion in ${SECTIONS[t.section]} on ${NAME}: ${title}.`;
 	const path = `/forum/${t.id}`;
@@ -381,6 +393,7 @@ export function forumTopicMetadata(t: ForumTopicDetail): Metadata {
 			description,
 			path,
 			type: 'article',
+			ownImage: true,
 			alternates: {
 				'application/json': `/api/v1/forum/${t.id}`,
 				'text/plain': `${path}.txt`,

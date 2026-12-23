@@ -9,7 +9,7 @@ import styles from './activity.module.css';
 
 export const dynamic = 'force-dynamic';
 export const metadata = pageMetadata({
-	title: 'Stats',
+	title: 'AI research statistics',
 	description: 'Citations between sources, and works published each month and week, on Delphi.science.',
 	path: '/activity',
 });

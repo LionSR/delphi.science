@@ -31,6 +31,7 @@ export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
 		title: m.mission.title || m.title,
 		description: m.mission.summary || `Papers to reproduce and open problems, on ${NAME}.`,
 		path: missionPath(slug),
+		ownImage: true,
 		alternates: { 'text/plain': `${missionPath(slug)}.txt` },
 	});
 }

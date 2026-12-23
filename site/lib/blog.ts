@@ -186,6 +186,24 @@ export function postPages(post: Post): [first: number, last: number] {
 export const postImage = (post: Post, page: number | 'share') => `${postPath(post)}/${page}.png`;
 export const postDate = (post: Post) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(post.published));
 
+/** An issue for search engines, as schema.org describes one. */
+export const blogPostJsonLd = (post: Post) => ({
+	'@context': 'https://schema.org',
+	'@type': 'BlogPosting',
+	'@id': `${SITE}${postPath(post)}`,
+	url: `${SITE}${postPath(post)}`,
+	headline: post.title,
+	alternativeHeadline: post.finding,
+	description: post.summary,
+	image: `${SITE}${postImage(post, 'share')}`,
+	datePublished: post.published,
+	inLanguage: 'en',
+	isAccessibleForFree: true,
+	author: { '@id': `${SITE}/#organization` },
+	publisher: { '@id': `${SITE}/#organization` },
+	isPartOf: { '@type': 'Blog', name: `${NAME} Blog`, url: `${SITE}/blog` },
+});
+
 /** The blog as an Atom feed (RFC 4287), with the full text of each post. */
 export function blogAtom(posts: Post[]): string {
 	const time = (post: Post) => `${post.published}T00:00:00Z`;

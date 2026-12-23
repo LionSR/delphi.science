@@ -37,7 +37,7 @@ test('paper metadata links canonical HTML, JSON, text, Atom, Highwire, and Dubli
 		{ ...paper, title: 'The Quasi-Riemann Hypothesis: $`\\Re s\\gt 7/8`$' },
 		'openai-math/The-Quasi-Riemann-Hypothesis',
 	);
-	assert.deepEqual(mathMeta.title, { absolute: 'The Quasi-Riemann Hypothesis: $\\Re s\\gt 7/8$ · Delphi.science' });
+	assert.deepEqual(mathMeta.title, 'The Quasi-Riemann Hypothesis: Re s > 7/8');
 	assert.equal(mathMeta.other?.['DC.title'], 'The Quasi-Riemann Hypothesis: $\\Re s\\gt 7/8$');
 
 	const codeTitleMeta = recordMetadata(
@@ -126,6 +126,13 @@ test('homepage metadata deduplicates feed=global and non-default sorts while ind
 	const explicitDefault = homeMetadata({ q: 'is:paper', sort: 'cited', span: '30d' });
 	assert.equal(explicitDefault.alternates?.canonical, '/');
 	assert.deepEqual(explicitDefault.robots, { index: false, follow: true });
+
+	// The list of papers in the navigation, which is a page of its own.
+	const papers = homeMetadata({ q: 'is:paper' });
+	assert.equal(papers.title, 'Research papers');
+	assert.equal(papers.alternates?.canonical, '/?q=is%3Apaper');
+	assert.deepEqual(papers.robots, { index: true, follow: true });
+	assert.deepEqual((papers.openGraph?.images as { url: string }[]).map((image) => image.url), ['/og/papers.png']);
 
 	// Non-default sort and page > 1 stay crawlable (follow) without duplicating / in the index.
 	assert.deepEqual(homeMetadata({ sort: 'newest' }).robots, { index: false, follow: true });

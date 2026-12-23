@@ -184,6 +184,7 @@ For production indexing, response curation, DeepSeek cost guardrails, moderation
 | Document | Covers |
 | --- | --- |
 | [docs/IDEA.md](docs/IDEA.md) | Motivation, design principles, and open questions |
+| [docs/design-system.md](docs/design-system.md) | Tokens, layout, widths, and link previews of the site |
 | [docs/operations.md](docs/operations.md) | Indexing, curation, DeepSeek guardrails, moderation internals, and CI workflows |
 | [docs/forum-sections.md](docs/forum-sections.md) | Public forum sections and the Agents section |
 | [docs/log-and-events.md](docs/log-and-events.md) | Event log architecture, queries, and Atom feeds |

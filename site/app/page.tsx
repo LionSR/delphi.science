@@ -9,7 +9,7 @@ import { publicFeedCards, publicFeedResponses, publicRecordFilters, publicSearch
 import { resolveResponseTypeQuery } from '#lib/records/responses.ts';
 import { } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, recordPath, tally, tex } from '#lib/view.ts';
+import { date, NAME, recordPath, tally, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
@@ -43,7 +43,9 @@ type Params = Promise<{ q?: string; sort?: string; span?: string; page?: string;
 
 // Every query has a feed: the new records that match it and the discussion about them (lib/posts/atom.ts).
 export async function generateMetadata({ searchParams }: { searchParams: Params }) {
-	return homeMetadata(await searchParams);
+	const metadata = homeMetadata(await searchParams);
+	// The layout's title template covers the pages below it, not this one beside it.
+	return typeof metadata.title === 'string' ? { ...metadata, title: { absolute: `${metadata.title} · ${NAME}` } } : metadata;
 }
 
 /** A browser fetching a page ahead of a visit that may never happen: it must not count as having seen the feed. */

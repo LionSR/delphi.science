@@ -188,6 +188,11 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							{isTopSort(sort)
 								? <HomeTopWindow q={q} sort={sort} />
 								: <HomeTimeSpan q={q} sort={sort} sortParam={sortParam} span={span} />}
+							{showResponseStream && (
+								<p className="count stream-switch">
+									Showing latest responses under each paper · <a href={preferredResponseType ? `/responses?type=${preferredResponseType}` : '/responses'}>Open chronological response stream →</a>
+								</p>
+							)}
 						</>
 					)}
 

@@ -451,6 +451,26 @@ main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1r
 .stream-more { margin: 0.4rem 0 0; font-size: var(--tiny); }
 .stream-more a { color: var(--muted); text-decoration: none; }
 .stream-more a:hover { color: var(--accent); text-decoration: underline; }
+.stream-switch { margin: 0.4rem 0 0; font-size: var(--small); }
+
+/* Chronological response stream (/responses) */
+.response-feed { list-style: none; margin: 0; padding: 0; }
+.response-card { padding: 1.1rem 0; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 0.55rem; }
+.response-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.55rem; font-size: var(--small); }
+.response-card-author { font-weight: 500; color: var(--ink); }
+.response-card-site, .response-card-date { color: var(--muted); font-size: var(--tiny); }
+.response-card-body { display: flex; flex-direction: column; gap: 0.3rem; }
+.response-card-body .excerpt, .response-card-video-info .excerpt { margin: 0; font-size: var(--small); color: var(--muted); line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.response-card-video { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.response-card-video-info { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.response-card-video .youtube-frame { border-radius: var(--radius); overflow: hidden; border: 1px solid var(--rule); }
+.response-targets { display: flex; flex-direction: column; gap: 0.25rem; padding-left: 0.75rem; border-left: 2px solid var(--rule); }
+.response-target-link { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.5rem; font-size: var(--small); color: var(--muted); text-decoration: none; }
+.response-target-link:hover .response-target-title { color: var(--accent); text-decoration: underline; }
+.response-target-arrow { color: var(--subtle); }
+.response-target-title { color: var(--ink); }
+.response-target-count { font-size: var(--tiny); color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 52rem) { .response-card-video { grid-template-columns: 1fr; gap: 0.6rem; } }
 
 /* Forum */
 .post { display: flex; gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }

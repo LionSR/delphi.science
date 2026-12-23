@@ -14,7 +14,7 @@ import { aiPaperSections } from './discovery.ts';
 import { modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { feedCards } from './cards.ts';
 import { listMissions } from './missions.ts';
-import { feedResponses, type ResponseType } from './responses.ts';
+import { feedResponses, responseStream, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
 import { subjectTree } from './subjects.ts';
@@ -54,6 +54,16 @@ const cachedFeedResponses = cachedPublic(
 
 export async function publicFeedResponses(ids: string[], preferredType?: ResponseType) {
 	return new Map(ids.length ? await cachedFeedResponses(ids, preferredType ?? '') : []);
+}
+
+const cachedResponseStream = cachedPublic(
+	'response-stream-v1', 60, RECORDS,
+	async (type: ResponseType | '', stance: string, aiOnly: boolean, page: number, limit: number) =>
+		responseStream(await db(), { type: type || undefined, stance: stance || undefined, aiOnly, page, limit }),
+);
+
+export async function publicResponseStream(opts: { type?: ResponseType; stance?: string; aiOnly?: boolean; page?: number; limit?: number } = {}) {
+	return cachedResponseStream(opts.type ?? '', opts.stance ?? '', Boolean(opts.aiOnly), opts.page ?? 1, opts.limit ?? 30);
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

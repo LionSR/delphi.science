@@ -276,3 +276,176 @@ export async function listResponses(
 
 	return { counts, items: rows };
 }
+
+export type StreamTarget = {
+	id: string;
+	title: string;
+	origin: string;
+	source: string;
+	formalized: boolean;
+	verified: boolean;
+	disputed: boolean;
+	discussed: number;
+};
+
+export type StreamEntry = {
+	url: string;
+	type: ResponseType;
+	title: string;
+	author: string;
+	handle: string;
+	site: string;
+	date: string;
+	stance: string;
+	quote: string;
+	record?: string;
+	youtubeId?: string;
+	targets: StreamTarget[];
+};
+
+export type ResponseStreamPayload = {
+	counts: Record<ResponseType, number> & { total: number };
+	total: number;
+	page: number;
+	pages: number;
+	items: StreamEntry[];
+};
+
+const VALID_STANCE_FILTERS = new Set(['disputed', 'refutes', 'questions', 'confirms', 'simplifies', 'extends', 'solves', 'reacts']);
+
+/** Chronological stream of external responses deduplicated by URL (grouping sibling target papers on one card). */
+export async function responseStream(
+	db: Db,
+	opts: { type?: ResponseType; stance?: string; aiOnly?: boolean; page?: number; limit?: number } = {},
+): Promise<ResponseStreamPayload> {
+	const limit = Math.max(1, Math.min(60, opts.limit ?? 30));
+	const page = Math.max(1, opts.page ?? 1);
+	const stance = opts.stance && VALID_STANCE_FILTERS.has(opts.stance) ? opts.stance : undefined;
+	const aiOnly = Boolean(opts.aiOnly);
+
+	const baseConds = ['NOT r.gone', 'r.discussed > 0'];
+	const params: unknown[] = [];
+	if (aiOnly) baseConds.push(`r.origin = 'ai-generated'`);
+	if (stance === 'disputed') {
+		baseConds.push(`d->>'stance' IN ('refutes', 'questions')`);
+	} else if (stance) {
+		params.push(stance);
+		baseConds.push(`d->>'stance' = $${params.length}`);
+	}
+	const baseWhere = baseConds.join(' AND ');
+
+	const { rows: rawRows } = await db.query<{
+		url: string;
+		type: ResponseType;
+		title: string;
+		author: string;
+		handle: string;
+		site: string;
+		date: string;
+		stance: string;
+		quote: string;
+		linked_record: string;
+		record_id: string;
+		record_title: string;
+		origin: string;
+		source: string;
+		formalized: boolean;
+		verified: boolean;
+		disputed: boolean;
+		discussed: number;
+	}>(
+		`SELECT coalesce(d->>'url', '') AS url,
+		        (${RESPONSE_TYPE_SQL}) AS type,
+		        coalesce(d->>'title', '') AS title,
+		        coalesce(d->>'author', '') AS author,
+		        coalesce(d->>'handle', '') AS handle,
+		        coalesce(d->>'site', '') AS site,
+		        coalesce(nullif(d->>'date', ''), nullif(d->>'added', ''), '') AS date,
+		        coalesce(d->>'stance', '') AS stance,
+		        coalesce(d->>'text', '') AS quote,
+		        coalesce(d->>'record', '') AS linked_record,
+		        r.id AS record_id,
+		        r.title AS record_title,
+		        coalesce(r.origin, '') AS origin,
+		        r.source AS source,
+		        r.formalized AS formalized,
+		        r.verified AS verified,
+		        r.disputed AS disputed,
+		        r.discussed AS discussed
+		 FROM open_index.records r,
+		      jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d
+		 WHERE ${baseWhere} AND coalesce(d->>'url', '') <> ''`,
+		params,
+	);
+
+	// Deduplicate by canonical key (YouTube video ID or normalized URL) so one talk covering 3 sibling papers appears once.
+	const grouped = new Map<string, StreamEntry>();
+	for (const row of rawRows) {
+		const yt = youtubeVideoId(row.url) ?? undefined;
+		const key = yt ? `yt:${yt}` : row.url.trim().replace(/\/+$/, '').toLowerCase();
+		const target: StreamTarget = {
+			id: row.record_id,
+			title: row.record_title,
+			origin: row.origin,
+			source: row.source,
+			formalized: row.formalized,
+			verified: row.verified,
+			disputed: row.disputed,
+			discussed: row.discussed,
+		};
+		const existing = grouped.get(key);
+		if (!existing) {
+			grouped.set(key, {
+				url: row.url,
+				type: row.type,
+				title: row.title,
+				author: row.author || (row.handle ? `@${row.handle}` : ''),
+				handle: row.handle,
+				site: row.site,
+				date: row.date,
+				stance: row.stance,
+				quote: row.quote,
+				...(row.linked_record ? { record: row.linked_record } : {}),
+				...(yt ? { youtubeId: yt } : {}),
+				targets: [target],
+			});
+		} else {
+			if (!existing.targets.some((t) => t.id === target.id)) existing.targets.push(target);
+			if (row.date > existing.date) existing.date = row.date;
+			if (!existing.title && row.title) existing.title = row.title;
+			if (!existing.quote && row.quote) existing.quote = row.quote;
+			if (!existing.stance && row.stance) existing.stance = row.stance;
+		}
+	}
+
+	const allEntries = [...grouped.values()];
+	const counts: Record<ResponseType, number> & { total: number } = {
+		talk: 0, workshop: 0, blog: 0, paper: 0, forum: 0, post: 0, total: 0,
+	};
+	for (const entry of allEntries) {
+		counts[entry.type] += 1;
+		counts.total += 1;
+	}
+
+	const filtered = opts.type ? allEntries.filter((e) => e.type === opts.type) : allEntries;
+	filtered.sort((a, b) => {
+		const d = b.date.localeCompare(a.date);
+		if (d !== 0) return d;
+		const aRich = a.type === 'post' && !a.title ? 1 : 0;
+		const bRich = b.type === 'post' && !b.title ? 1 : 0;
+		if (aRich !== bRich) return aRich - bRich;
+		return a.url.localeCompare(b.url);
+	});
+
+	const total = filtered.length;
+	const pages = Math.max(1, Math.ceil(total / limit));
+	const safePage = Math.min(page, pages);
+	const start = (safePage - 1) * limit;
+	return {
+		counts,
+		total,
+		page: safePage,
+		pages,
+		items: filtered.slice(start, start + limit),
+	};
+}

@@ -426,7 +426,7 @@ async function getResponsesPath(db: Db, opts: { responseType?: ResponseType }) {
 		id,
 		kind: 'responses',
 		title: meta ? `Linked ${meta.plural} across indexed records` : 'Linked external responses (talks, workshops, blogs, papers)',
-		page: `${SITE}/?q=${encodeURIComponent(opts.responseType ? `response:${opts.responseType}` : 'is:discussed')}&sort=responded`,
+		page: `${SITE}/responses${opts.responseType ? `?type=${opts.responseType}` : ''}`,
 		body: rows.length
 			? `${summary}\n\n${header}\n${rows.join('\n')}\n\n${next}`
 			: `${summary}\n\nNo matching linked responses yet.\n\n${next}`,

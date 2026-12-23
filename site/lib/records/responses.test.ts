@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { load } from './load.ts';
 import { QUERY_HELP, search } from './query.ts';
-import { feedResponses, inferResponseType, listResponses, resolveResponseTypeQuery, youtubeEmbedUrl, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from './responses.ts';
+import { feedResponses, inferResponseType, listResponses, resolveResponseTypeQuery, responseStream, youtubeEmbedUrl, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from './responses.ts';
 import { getTool } from '#lib/api/mcp-tools.ts';
 import { migratedDb } from '#lib/testing.ts';
 
@@ -131,4 +131,11 @@ test('response: search filter and responses/* MCP/CLI paths work end-to-end', as
 	assert.equal(previewA.total, 2);
 	assert.equal(previewA.items[0].type, 'workshop');
 	assert.equal(previewA.items[1].youtubeId, 'f2EMyFdd5Qs');
+
+	const stream = await responseStream(pg, { type: 'talk', aiOnly: true });
+	assert.equal(stream.total, 1);
+	assert.equal(stream.counts.talk, 1);
+	assert.equal(stream.counts.workshop, 1);
+	assert.equal(stream.items[0].youtubeId, 'f2EMyFdd5Qs');
+	assert.equal(stream.items[0].targets[0].id, 'openai-math/Test-Paper-A');
 });

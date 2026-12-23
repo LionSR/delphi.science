@@ -148,8 +148,10 @@ def build_formal_paper_report(
     notes_url, divergences_summary = _formal_papers_divergence_info(
         repo, pkg_rel_dir, str(meta.get("divergences") or "")
     )
-    source_version = CC.clean_text(meta.get("source_version"), 40)
-    author_endorsement = CC.clean_text(meta.get("author_endorsement"), 40)
+    per_target = meta.get("per_target") if isinstance(meta.get("per_target"), dict) else {}
+    target_meta = per_target.get(target_id) if isinstance(per_target.get(target_id), dict) else {}
+    source_version = CC.clean_text(target_meta.get("source_version") or (meta.get("source_version") if not per_target else ""), 40)
+    author_endorsement = CC.clean_text(target_meta.get("author_endorsement") or (meta.get("author_endorsement") if not per_target else ""), 40)
 
     metrics: dict[str, Any] = {
         "kind": "formal",

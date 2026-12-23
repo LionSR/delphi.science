@@ -176,6 +176,8 @@ def _parse_per_target_meta(sources: Any, role: str) -> dict[str, dict[str, Any]]
                 entry_meta["audit_url"] = sa
         if endorse := S.clean(str(src.get("author_endorsement") or "")):
             entry_meta["author_endorsement"] = endorse
+        if sv := S.clean(str(src.get("arxiv_version") or src.get("version") or "")):
+            entry_meta["source_version"] = sv
         if entry_meta:
             per_target[tid] = entry_meta
     return per_target
@@ -213,19 +215,19 @@ def parse_formalization_yaml_meta(text: str) -> dict[str, Any]:
 
     source_version = ""
     author_endorsement = ""
-    for src in doc.get("sources") or []:
-        if not isinstance(src, dict):
-            continue
-        if not source_version:
-            sv = S.clean(str(src.get("arxiv_version") or src.get("version") or ""))
-            if sv:
-                source_version = sv
-        if not author_endorsement:
-            ae = S.clean(str(src.get("author_endorsement") or ""))
-            if ae:
-                author_endorsement = ae
-        if source_version and author_endorsement:
-            break
+    # Only fall back to top-level version/endorsement from `formalizes` targets (never background refs).
+    if len(per_target) == 1:
+        sole = next(iter(per_target.values()))
+        source_version = str(sole.get("source_version") or "")
+        author_endorsement = str(sole.get("author_endorsement") or "")
+    else:
+        for tmeta in per_target.values():
+            if not source_version and tmeta.get("source_version"):
+                source_version = str(tmeta["source_version"])
+            if not author_endorsement and tmeta.get("author_endorsement"):
+                author_endorsement = str(tmeta["author_endorsement"])
+            if source_version and author_endorsement:
+                break
 
     # Strictly verified only when: not statement-only, 0 sorries (repo-level or every main_result),
     # standard axioms only (across both repo-level and main_results), AND backed by comparator or

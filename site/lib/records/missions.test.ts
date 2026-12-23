@@ -720,6 +720,19 @@ describe('missions, search filters, reproduction ranking, and forum claims', () 
 			['issue-422', 2, 5, 'author', undefined],
 		]);
 
+		// When all structured entries target formalization, do NOT fall back to legacy discrepancy text.
+		const filteredOnly = discrepancyEntries({
+			discrepancy: 'Internal design note',
+			artifact_url: 'https://github.com/LionSR/MIPStarRE/blob/main/Main.lean',
+			metrics: {
+				kind: 'formal',
+				discrepancies: [
+					{ id: 'internal-1', target: 'formalization', severity: 5, confidence: 5, title: 'Internal design note' },
+				],
+			},
+		});
+		assert.deepEqual(filteredOnly, []);
+
 		// Formal Papers notes_url + source_version metadata parses cleanly.
 		const fpInfo = formalVerificationInfo({
 			artifact_url: 'https://github.com/google-deepmind/formal-papers-2026/tree/main/arxiv/2601.00032',

@@ -937,6 +937,24 @@ class DiscrepancyProtocolTest(unittest.TestCase):
         self.assertEqual(confirmed_major["metrics"]["max_severity"], 4)
         self.assertEqual(confirmed_major["metrics"]["max_confidence"], 3)
 
+        # An unaudited S5/C1 note must NOT suppress an S4/C5 confirmed major finding's badge score.
+        mixed_major = F.attach_discrepancies_to_report(base, [
+            F.normalize_finding({
+                "id": "ai-s5", "repo": "lab/lean", "target_id": "arxiv/2601.00001",
+                "target": "source", "severity": 5, "confidence": 1, "confirmed_by": "none",
+                "title": "Unaudited S5 AI claim",
+            }),
+            F.normalize_finding({
+                "id": "confirmed-s4", "repo": "lab/lean", "target_id": "arxiv/2601.00001",
+                "target": "source", "severity": 4, "confidence": 5, "confirmed_by": "author",
+                "title": "Author-confirmed S4 restriction",
+            }),
+        ])
+        self.assertEqual(mixed_major["outcome"], "discrepancy")
+        self.assertEqual(mixed_major["metrics"]["max_severity"], 4)
+        self.assertEqual(mixed_major["metrics"]["max_confidence"], 5)
+        self.assertEqual(mixed_major["metrics"]["discrepancies"][0]["id"], "confirmed-s4")
+
     def test_formal_papers_divergence_parsing_and_muted_c1_linking(self) -> None:
         import delphi.manifests as RP
 
@@ -1013,6 +1031,43 @@ review:
         self.assertIn("notes_url", rep_paren["metrics"])
         self.assertNotIn("divergences", rep_paren["metrics"])
         self.assertNotIn("discrepancies", rep_paren["metrics"])
+
+        # Background references must not leak arxiv_version / author_endorsement onto the formalized target.
+        yaml_multi = """
+sources:
+  - id: "https://arxiv.org/abs/1901.00001"
+    relationship: "background"
+    arxiv_version: "v7"
+    author_endorsement: "confirmed"
+  - id: "https://arxiv.org/abs/2601.00032"
+    relationship: "formalizes"
+    arxiv_version: "v1"
+    author_endorsement: "not-contacted"
+  - id: "https://arxiv.org/abs/2601.00099"
+    relationship: "formalizes"
+    arxiv_version: "v3"
+    author_endorsement: "author-verified"
+status:
+  sorry_count: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+fidelity:
+  divergences: "See README.md#formalization-notes"
+review:
+  status: "agent-reviewed"
+"""
+        meta_multi = RP.parse_formalization_yaml_meta(yaml_multi)
+        rep_a = L.build_formal_paper_report(
+            target_id="arxiv/2601.00032", year="2026", pkg_rel_dir="arxiv/2601.00032",
+            meta=meta_multi, source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        rep_b = L.build_formal_paper_report(
+            target_id="arxiv/2601.00099", year="2026", pkg_rel_dir="arxiv/2601.00099",
+            meta=meta_multi, source_record_id="github/google-deepmind__formal-papers-2026",
+        )
+        self.assertEqual(rep_a["metrics"]["source_version"], "v1")
+        self.assertEqual(rep_a["metrics"]["author_endorsement"], "not-contacted")
+        self.assertEqual(rep_b["metrics"]["source_version"], "v3")
+        self.assertEqual(rep_b["metrics"]["author_endorsement"], "author-verified")
 
 
 if __name__ == "__main__":

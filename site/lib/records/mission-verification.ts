@@ -275,10 +275,14 @@ export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' |
 	const fallbackUrl = /^https?:\/\//i.test(rep.artifact_url || '') ? rep.artifact_url : undefined;
 	if (Array.isArray(raw)) {
 		const out: DiscrepancyEntry[] = [];
+		let hadFiltered = false;
 		for (const item of raw) {
 			if (!item || typeof item !== 'object') continue;
 			const rec = item as Record<string, unknown>;
-			if (typeof rec.target === 'string' && rec.target.trim().toLowerCase() === 'formalization') continue;
+			if (typeof rec.target === 'string' && rec.target.trim().toLowerCase() === 'formalization') {
+				hadFiltered = true;
+				continue;
+			}
 			const title = typeof rec.title === 'string' ? rec.title.trim() : '';
 			if (!title) continue;
 			const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : undefined;
@@ -309,6 +313,7 @@ export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' |
 			out.sort((a, b) => (b.severity ?? 0) - (a.severity ?? 0) || (b.confidence ?? 0) - (a.confidence ?? 0));
 			return out;
 		}
+		if (hadFiltered) return [];
 	}
 	const text = (rep.discrepancy || '').trim();
 	if (!text) return [];

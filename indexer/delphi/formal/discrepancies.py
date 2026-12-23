@@ -281,24 +281,30 @@ def attach_discrepancies_to_report(
         return out
 
     ordered = sorted(source_findings, key=_score_sort_key, reverse=True)
-    scored = [f for f in ordered if f.get("severity") is not None or f.get("confidence") is not None]
-    if scored:
-        top = scored[0]
-        if top.get("severity") is not None:
-            metrics["max_severity"] = int(top["severity"])
-        if top.get("confidence") is not None:
-            metrics["max_confidence"] = int(top["confidence"])
+    # Qualifying confirmed major findings (S4–S5, C3+) promote outcome to "discrepancy" and
+    # must govern the report-level badge score so an unaudited S5/C1 note cannot mute an S4/C5 warning.
+    major_confirmed = [
+        f for f in ordered
+        if int(f.get("severity") or 0) >= 4 and int(f.get("confidence") or 0) >= 3
+    ]
+    if major_confirmed:
+        major_ids = {f["id"] for f in major_confirmed}
+        ordered = major_confirmed + [f for f in ordered if f["id"] not in major_ids]
+        top = major_confirmed[0]
+        metrics["max_severity"] = int(top["severity"])
+        metrics["max_confidence"] = int(top["confidence"])
+        out["outcome"] = "discrepancy"
+    else:
+        scored = [f for f in ordered if f.get("severity") is not None or f.get("confidence") is not None]
+        if scored:
+            top = scored[0]
+            if top.get("severity") is not None:
+                metrics["max_severity"] = int(top["severity"])
+            if top.get("confidence") is not None:
+                metrics["max_confidence"] = int(top["confidence"])
 
     metrics["discrepancies"] = [_compact_metric_entry(f) for f in ordered[:25]]
     metrics["source_finding_count"] = len(ordered)
-
-    # Promote to outcome="discrepancy" only for high-severity, human-checked findings (S4–S5, C3+).
-    has_major_confirmed = any(
-        int(f.get("severity") or 0) >= 4 and int(f.get("confidence") or 0) >= 3
-        for f in ordered
-    )
-    if has_major_confirmed:
-        out["outcome"] = "discrepancy"
 
     out["discrepancy"] = format_discrepancy_summary(ordered)
     out["metrics"] = metrics

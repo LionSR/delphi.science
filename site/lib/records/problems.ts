@@ -157,7 +157,8 @@ export async function problemsHub(db: Db, limit = 10): Promise<ProblemsHubData> 
 		`WITH problems AS MATERIALIZED (SELECT * FROM ${PROBLEMS} p),
 		 enriched AS MATERIALIZED (
 		   SELECT r.id, r.source, r.division, r.subject, r.formalized, r.status, r.accepted,
-		          rec.citations_count, rec.discussed, rec.disputed,
+		          rec.citations_count, rec.discussed,
+		          (rec.disputed OR coalesce((rec.record->'problem'->>'disputed')::boolean, false)) AS disputed,
 		          lower(coalesce(rec.record->'problem'->>'collection', '')) AS collection,
 		          coalesce((rec.record->'problem'->>'claimed_solved')::boolean, false) AS claimed_solved,
 		          coalesce(rec.record->'problem'->>'verification', '') = 'checker' AS has_checker,

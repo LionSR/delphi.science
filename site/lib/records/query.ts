@@ -66,7 +66,7 @@ const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	checker: ["(r.record->'problem'->>'verification' = 'checker')", 'problem with an automated checker'],
 	prize: ["(coalesce(r.record->'problem'->>'prize', '') <> '')", 'problem with a listed prize'],
 	discussed: ['r.discussed > 0', 'has linked technical responses'],
-	disputed: ['r.disputed', 'debated (a response refutes or questions it; alias is:debated)'],
+	disputed: ["(r.disputed OR (r.record->'problem'->>'disputed')::boolean IS TRUE)", 'debated (a response refutes or questions it, or problem status is disputed; alias is:debated)'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
 	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],
 	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a numerical reproduction or formal proof report'],

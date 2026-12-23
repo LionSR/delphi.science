@@ -107,7 +107,7 @@ FROM_NAME = {
     "optics & photonics": "physics.optics", "optics": "physics.optics", "atomic & molecular": "physics.atom-ph",
     "statistical physics": "cond-mat.stat-mech", "statistical mechanics": "cond-mat.stat-mech",
     "plasma physics": "physics.plasm-ph", "soft matter": "cond-mat.soft", "materials": "cond-mat.mtrl-sci",
-    "fluid dynamics": "physics.flu-dyn", "nonlinear dynamics": "nlin.CD", "biophysics": "physics.bio-ph",
+    "fluid dynamics": "physics.flu-dyn", "magnetohydrodynamics": "physics.flu-dyn", "nonlinear dynamics": "nlin.CD", "biophysics": "physics.bio-ph",
     "interdisciplinary": "physics", "quantum chemistry": "physics.chem-ph", "celestial mechanics": "physics.class-ph",
     "discrete geometry": "math.MG", "mathematics": "math.GM",
     "conformal bootstrap": "hep-th", "scattering amplitudes": "hep-th", "euler equations": "physics.flu-dyn",

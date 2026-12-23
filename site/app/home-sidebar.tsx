@@ -159,7 +159,7 @@ export function HomeSidebarContent({
 				hrefFor={(key) => `/?q=${encodeURIComponent(scope ? `${scope} cat:${key}` : `cat:${key}`)}`}
 				leading={
 					<li>
-						<a href="/" aria-current={!active ? 'page' : undefined}>
+						<a href="/?sort=cited" aria-current={!active ? 'page' : undefined}>
 							<span>All works</span>
 						</a>
 					</li>

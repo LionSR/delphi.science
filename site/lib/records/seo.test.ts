@@ -122,6 +122,11 @@ test('homepage metadata deduplicates feed=global and non-default sorts while ind
 	assert.equal(feedGlobal.alternates?.canonical, '/');
 	assert.deepEqual(feedGlobal.robots, { index: true, follow: true });
 
+	// Explicit default homepage query canonicalizes to / without duplicating it in the index.
+	const explicitDefault = homeMetadata({ q: 'is:paper', sort: 'cited', span: '30d' });
+	assert.equal(explicitDefault.alternates?.canonical, '/');
+	assert.deepEqual(explicitDefault.robots, { index: false, follow: true });
+
 	// Non-default sort and page > 1 stay crawlable (follow) without duplicating / in the index.
 	assert.deepEqual(homeMetadata({ sort: 'newest' }).robots, { index: false, follow: true });
 	assert.deepEqual(homeMetadata({ page: '2' }).robots, { index: false, follow: true });

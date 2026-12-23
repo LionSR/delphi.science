@@ -63,6 +63,15 @@ describe('public route alternate resolution & Link headers', () => {
 		});
 		const filtered = resolvePublicRoute('/', '?q=model%3Aopenai');
 		assert.equal(new URL(filtered.json!, 'https://example.org').searchParams.get('sort'), 'cited');
+		const pagedDefault = resolvePublicRoute('/', '?page=2');
+		assert.deepEqual(Object.fromEntries(new URL(pagedDefault.json!, 'https://example.org').searchParams), {
+			q: 'is:paper',
+			sort: 'cited',
+			page: '2',
+			limit: '50',
+			fields: 'brief',
+			span: '30d',
+		});
 		for (const params of ['?feed=mine&q=spin', '?line=1', '?before=2', '?_rsc=abc&q=spin']) {
 			const page = resolvePublicRoute('/', params);
 			assert.equal(page.text, undefined);

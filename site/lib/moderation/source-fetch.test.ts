@@ -58,7 +58,9 @@ test('a page that is not HTML, or not found, is refused', async () => {
 
 test('non-https, credentialed, IP, local and adapter-owned targets are refused', () => {
 	for (const input of ['http://blog.example.org/page', 'https://reader:secret@blog.example.org/page', 'https://blog.example.org:444/page',
-		`${url}?token=secret`, 'https://127.0.0.1/page', 'https://localhost/page', 'https://intranet.internal/page', 'https://arxiv.org/abs/1706.03762']) {
+		`${url}?token=secret`, 'https://127.0.0.1/page', 'https://localhost/page', 'https://intranet.internal/page', 'https://arxiv.org/abs/1706.03762',
+		'https://youtu.be/YcDPWzjuG7A', 'https://www.youtube.com/live/YcDPWzjuG7A', 'https://www.tiktok.com/@aihype/video/123',
+		'https://open.spotify.com/episode/abc123', 'https://www.bilibili.com/video/BV1xx411c7mD']) {
 		assert.throws(() => publicWebTarget(input), SourceInputError, input);
 	}
 });

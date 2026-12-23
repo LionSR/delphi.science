@@ -23,9 +23,13 @@ export default function Blog() {
 				return (
 					<a key={post.slug} href={postPath(post)} className={`${styles.card} ${styles[colour]} ${styles.teaser}`}>
 						<div className={styles.brand}><span>{postIssue(post)}, pages {postPages(post).join('–')}</span><time dateTime={post.published}>{postDate(post)}</time></div>
-						<h2>{post.title}</h2>
-						<p className={styles.finding}>{post.finding}</p>
-						{cover}
+						<div className={styles.body}>
+							<div>
+								<h2>{post.title}</h2>
+								<p className={styles.finding}>{post.finding}</p>
+							</div>
+							<div className={styles.picture}>{cover}</div>
+						</div>
 					</a>
 				);
 			})}

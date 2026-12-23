@@ -26,10 +26,14 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 		<article className="full">
 			<header id={`p${first}`} className={`${styles.card} ${styles[colour]}`}>
 				<div className={styles.brand}><a href="/blog">Delphi Blog</a><span>{postIssue(post)}</span><time dateTime={post.published}>{postDate(post)}</time></div>
-				<h1>{post.title}</h1>
-				<p className={styles.finding}>{post.finding}</p>
-				<p>{post.summary}</p>
-				{cover}
+				<div className={styles.body}>
+					<div>
+						<h1>{post.title}</h1>
+						<p className={styles.finding}>{post.finding}</p>
+						<p data-summary>{post.summary}</p>
+					</div>
+					<div className={styles.picture}>{cover}</div>
+				</div>
 				<ShareCard image={postImage(post, first)} page={first} />
 				<PageNumber n={first} />
 			</header>
@@ -37,9 +41,13 @@ export function Issue<P extends Post>({ post, pictures }: { post: P; pictures: R
 				const [background, picture] = pictures[key as keyof P['cards']];
 				return (
 					<section key={key} id={`p${first + 1 + i}`} className={`${styles.card} ${styles[background]}`}>
-						<h2>{card.title}</h2>
-						<p>{card.text}</p>
-						{picture}
+						<div className={styles.body}>
+							<div>
+								<h2>{card.title}</h2>
+								<p>{card.text}</p>
+							</div>
+							<div className={styles.picture}>{picture}</div>
+						</div>
 						<ShareCard image={postImage(post, first + 1 + i)} page={first + 1 + i} />
 						<PageNumber n={first + 1 + i} />
 					</section>

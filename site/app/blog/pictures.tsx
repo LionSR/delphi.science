@@ -1,4 +1,4 @@
-// Pictures for blog posts.
+// Pictures for blog posts. Each one fills the space that its card gives it, whatever its shape.
 import type { CSSProperties } from 'react';
 import styles from './blog.module.css';
 
@@ -10,7 +10,7 @@ export function EveryPaper({ months }: { months: [month: string, papers: number,
 		<div className={styles.months}>
 			{months.map(([month, papers, declared]) => (
 				<div key={month}>
-					<svg viewBox={`0 0 98 ${rows * 10}`} role="img" aria-label={`${month}: ${declared} of ${papers} papers`}>
+					<svg viewBox={`0 0 98 ${rows * 10}`} preserveAspectRatio="xMidYMax" role="img" aria-label={`${month}: ${declared} of ${papers} papers`}>
 						<path d={marks(0, declared)} fill="#2ecfa0" />
 						<path d={marks(declared, papers)} fill="#5d5590" />
 					</svg>
@@ -24,7 +24,12 @@ export function EveryPaper({ months }: { months: [month: string, papers: number,
 
 /** Every paper as one small mark, the first `found` ones filled. */
 export function Found({ papers, found }: { papers: number; found: number }) {
-	return <div className={styles.found} role="img" aria-label={`${found} of ${papers} papers`}>{Array.from({ length: papers }, (_, i) => <i key={i} className={i < found ? styles.on : undefined} />)}</div>;
+	const wide = 40;
+	return (
+		<svg className={styles.fill} viewBox={`0 0 ${wide * 10} ${Math.ceil(papers / wide) * 10}`} role="img" aria-label={`${found} of ${papers} papers`}>
+			{Array.from({ length: papers }, (_, i) => <rect key={i} x={(i % wide) * 10 + 1.5} y={Math.floor(i / wide) * 10 + 1.5} width="7" height="7" rx="1" fill={i < found ? '#170f3d' : 'none'} stroke="#170f3d" />)}
+		</svg>
+	);
 }
 
 type Interval = [low: number, value: number, high: number];
@@ -52,24 +57,29 @@ const LABS = [['OpenAI', '#0b6b52'], ['Claude', '#c93f14']] as const;
 
 /** Proofs and code over the periods of the year: a line for each lab in its 95% band. */
 export function Trends({ periods, proofs, code }: { periods: string[]; proofs: [openai: Interval[], claude: Interval[]]; code: [openai: Interval[], claude: Interval[]] }) {
-	const x = (i: number) => 24 + (i * 280) / (periods.length - 1), y = (n: number) => 250 - n * 2.8;
+	const x = (i: number) => 28 + (i * 144) / (periods.length - 1), y = (n: number) => 232 - n * 2.5;
 	return (
-		<div className={`${styles.two} ${styles.stack}`}>
+		<div className={styles.two}>
 			{([['Proofs', proofs], ['Code', code]] as const).map(([use, series]) => (
 				<div key={use}>
 					<h3>{use}</h3>
-					<svg viewBox="0 0 400 290" role="img" aria-label={series.map((line, k) => `${LABS[k][0]}: ${line.map(([, n]) => `${n}%`).join(', ')}`).join('. ')}>
-						{series.map((line, k) => (
-							<g key={k} fill={LABS[k][1]} fontSize="19" fontWeight="700">
-								<path d={`M${line.map(([low], i) => `${x(i)} ${y(low)}`).join('L')}L${line.map(([, , high], i) => `${x(i)} ${y(high)}`).reverse().join('L')}z`} opacity="0.2" />
-								<path d={`M${line.map(([, n], i) => `${x(i)} ${y(n)}`).join('L')}`} fill="none" stroke={LABS[k][1]} strokeWidth="4" />
-								{line.map(([, n], i) => <circle key={i} cx={x(i)} cy={y(n)} r="5" />)}
-								<text x={x(0)} y={y(line[0][1]) + (line[0][1] > series[1 - k][0][1] ? -14 : 28)} textAnchor="middle">{line[0][1]}%</text>
-								<text x={x(line.length - 1) + 12} y={y(line.at(-1)![1]) - 2}>{LABS[k][0]}</text>
-								<text x={x(line.length - 1) + 12} y={y(line.at(-1)![1]) + 19}>{line.at(-1)![1]}%</text>
-							</g>
-						))}
-						{periods.map((period, i) => <text key={period} x={x(i)} y="280" fontSize="16" fill="#170f3d" textAnchor={i ? 'middle' : 'start'} dx={i ? 0 : -24}>{period}</text>)}
+					<svg className={styles.fill} viewBox="0 0 200 232" preserveAspectRatio="xMidYMin" role="img" aria-label={series.map((line, k) => `${LABS[k][0]}: ${line.map(([, n]) => `${n}%`).join(', ')}`).join('. ')}>
+						{series.map((line, k) => {
+							const upper = line[0][1] > series[1 - k][0][1];
+							return (
+								<g key={k} fill={LABS[k][1]} fontSize="15" fontWeight="700" textAnchor="middle">
+									<path d={`M${line.map(([low], i) => `${x(i)} ${y(low)}`).join('L')}L${line.map(([, , high], i) => `${x(i)} ${y(high)}`).reverse().join('L')}z`} opacity="0.2" />
+									<path d={`M${line.map(([, n], i) => `${x(i)} ${y(n)}`).join('L')}`} fill="none" stroke={LABS[k][1]} strokeWidth="3" />
+									{line.map(([low, n, high], i) => (
+										<g key={i}>
+											<circle cx={x(i)} cy={y(n)} r="4" />
+											<text x={x(i)} y={upper ? y(high) - 7 : y(low) + 17}>{i === 1 ? LABS[k][0] : `${n}%`}</text>
+										</g>
+									))}
+								</g>
+							);
+						})}
+						{periods.map((period, i) => <text key={period} x={x(i)} y="227" fontSize="13" fill="#170f3d" textAnchor="middle">{period}</text>)}
 					</svg>
 				</div>
 			))}
@@ -79,14 +89,16 @@ export function Trends({ periods, proofs, code }: { periods: string[]; proofs: [
 
 /** One sheet for every paper; the first `marked` ones of each group are coloured. */
 export function Papers({ groups, marked }: { groups: [label: string, papers: number, marked: number][]; marked: string }) {
+	const wide = 10, rows = Math.ceil(Math.max(...groups.map(([, papers]) => papers)) / wide);
 	return (
 		<>
 			<div className={styles.two}>
 				{groups.map(([label, papers, n]) => (
 					<div key={label}>
-						<div className={styles.big}>{papers}</div>
-						<b>{label}</b>
-						<div className={styles.papers}>{Array.from({ length: papers }, (_, i) => <i key={i} className={i < n ? styles.on : undefined} />)}</div>
+						<div><span className={styles.big}>{papers}</span> <b>{label}</b></div>
+						<svg className={styles.fill} viewBox={`0 0 ${wide * 10} ${rows * 12}`} preserveAspectRatio="xMinYMin" role="img" aria-label={`${label}: ${n} of ${papers}`}>
+							{Array.from({ length: papers }, (_, i) => <rect key={i} x={(i % wide) * 10} y={Math.floor(i / wide) * 12} width="8.5" height="10.5" rx="1.5" fill={i < n ? '#170f3d' : '#fff'} />)}
+						</svg>
 					</div>
 				))}
 			</div>
@@ -98,7 +110,7 @@ export function Papers({ groups, marked }: { groups: [label: string, papers: num
 /** Proofs and code in percent, OpenAI above Claude, each with its 95% interval as a thin line. */
 export function Compare({ proofs, code }: { proofs: [openai: Interval, claude: Interval]; code: [openai: Interval, claude: Interval] }) {
 	return (
-		<div className={`${styles.two} ${styles.stack}`}>
+		<div className={styles.compare}>
 			{([['Proofs', proofs], ['Code', code]] as const).map(([use, values]) => (
 				<div key={use}>
 					<h3>{use}</h3>
@@ -114,11 +126,11 @@ export function Compare({ proofs, code }: { proofs: [openai: Interval, claude: I
 	);
 }
 
-/** Parts of a hundred, as one strip. */
+/** Parts of a hundred, each as high as its share. */
 export function Strip({ parts }: { parts: [label: string, percent: number, colour: string][] }) {
 	return (
-		<div className={styles.strip} style={{ '--parts': parts.map(([, n]) => `${n}fr`).join(' ') } as CSSProperties}>
-			{parts.map(([label, n, colour]) => <div key={label} style={{ background: colour }}><strong>{n}%</strong><span>{label}</span></div>)}
+		<div className={styles.strip}>
+			{parts.map(([label, n, colour]) => <div key={label} style={{ background: colour, flexGrow: n }}><strong>{n}%</strong><span>{label}</span></div>)}
 		</div>
 	);
 }
@@ -127,7 +139,7 @@ export function Strip({ parts }: { parts: [label: string, percent: number, colou
 export function Stacks() {
 	const metre = 18, floor = 580, person = 1.75 * metre;
 	return (
-		<svg className={`${styles.wide} ${styles.stacks}`} viewBox="0 0 1000 640" role="img" aria-label="A stack of paper 31 metres high, a person, and a stack 15 centimetres high">
+		<svg className={`${styles.fill} ${styles.stacks}`} viewBox="0 0 1000 640" role="img" aria-label="A stack of paper 31 metres high, a person, and a stack 15 centimetres high">
 			<g fill="#fff">{Array.from({ length: 62 }, (_, i) => <rect key={i} x={60 + ((i * 7) % 5) * 2} y={floor - (i + 1) * 9} width="200" height="7.5" />)}</g>
 			<g fill="#170f3d"><circle cx="400" cy={floor - person + 4} r="5" /><rect x="394" y={floor - person + 11} width="12" height={person - 11} rx="4" /></g>
 			<rect x="620" y={floor - 0.15 * metre} width="200" height={0.15 * metre} fill="#c93f14" />
@@ -167,7 +179,7 @@ export function EmptyStamp({ name }: { name: string }) {
 /** Pages spread like a hand of cards. */
 export function Fan({ pages }: { pages: number }) {
 	return (
-		<svg className={styles.wide} viewBox="0 0 1000 480" role="img" aria-label={`${pages} pages`}>
+		<svg className={styles.fill} viewBox="0 0 1000 480" role="img" aria-label={`${pages} pages`}>
 			{Array.from({ length: pages }, (_, i) => <rect key={i} x="450" y="20" width="100" height="250" fill="#fff6e6" stroke="#170f3d" strokeWidth="2" transform={`rotate(${-86 + (172 * i) / (pages - 1)} 500 460)`} />)}
 			<text x="500" y="460" textAnchor="middle" fontSize="130" fontWeight="700" fill="#170f3d">{pages}</text>
 		</svg>
@@ -182,7 +194,7 @@ export function Citations() {
 	return (
 		<>
 			<p className={styles.key}><i style={{ background: '#2ecfa0' }} /> by AI <i style={{ background: '#ffc31f' }} /> by others</p>
-			<svg className={styles.wide} viewBox="0 0 1024 512" role="img" aria-label="Works citing the proof on each day, 21 November to 22 December">
+			<svg className={styles.fill} viewBox="0 0 1024 512" preserveAspectRatio="xMidYMax" role="img" aria-label="Works citing the proof on each day, 21 November to 22 December">
 				{CITING.map(([ai, other], day) => Array.from({ length: ai + other }, (_, i) => <rect key={`${day}.${i}`} x={day * 32 + 2} y={512 - (i + 1) * 23} width="28" height="20" rx="3" fill={i < ai ? '#2ecfa0' : '#ffc31f'} />))}
 			</svg>
 			<div className={styles.ends}><b>21 November</b><b>22 December</b></div>
@@ -205,13 +217,13 @@ function zeta(t: number): number {
 const ZEROS = [14.1347, 21.022, 25.0109, 30.4249, 32.9351, 37.5862, 40.9187, 43.3271, 48.0052, 49.7738];
 
 export function Zeta() {
-	const x = (t: number) => (t / 51) * 1120, floor = 300;
-	const curve = Array.from({ length: 901 }, (_, i) => (i * 51) / 900).map((t) => `${x(t).toFixed(1)} ${(floor - 80 * zeta(t)).toFixed(1)}`);
+	const x = (t: number) => (t / 51) * 1120, floor = 600;
+	const curve = Array.from({ length: 901 }, (_, i) => (i * 51) / 900).map((t) => `${x(t).toFixed(1)} ${(floor - 160 * zeta(t)).toFixed(1)}`);
 	return (
-		<svg className={styles.wide} viewBox="0 0 1120 330" role="img" aria-label="The size of the Riemann zeta function on the critical line. It reaches zero ten times.">
+		<svg className={styles.fill} viewBox="0 0 1120 616" role="img" aria-label="The size of the Riemann zeta function on the critical line. It reaches zero ten times.">
 			<path d={`M${curve.join('L')}V${floor}H0z`} fill="#2ecfa0" />
 			<path d={`M0 ${floor}H1120`} stroke="#f5efdd" strokeWidth="3" />
-			{ZEROS.map((t) => <circle key={t} cx={x(t)} cy={floor} r="10" fill="#ffc31f" />)}
+			{ZEROS.map((t) => <circle key={t} cx={x(t)} cy={floor} r="14" fill="#ffc31f" />)}
 		</svg>
 	);
 }

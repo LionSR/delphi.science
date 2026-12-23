@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { blogAtom, postImage, postPages, postPath, POSTS } from './blog.ts';
 import { PAGES } from './records/sitemap.ts';
@@ -27,10 +27,13 @@ test('pages run on through a volume without gaps', () => {
 	}
 });
 
-test('every page and link preview has its picture (npm run blog-cards)', () => {
+test('every page and link preview has its picture, all in one shape (npm run blog-cards)', () => {
 	for (const post of POSTS) {
 		const [first, last] = postPages(post);
-		for (const page of ['share' as const, ...Array.from({ length: last - first + 1 }, (_, i) => first + i)]) assert.ok(existsSync(new URL(`../public${postImage(post, page)}`, import.meta.url)), postImage(post, page));
+		for (const page of ['share' as const, ...Array.from({ length: last - first + 1 }, (_, i) => first + i)]) {
+			const png = readFileSync(new URL(`../public${postImage(post, page)}`, import.meta.url));
+			assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], page === 'share' ? [1200, 630] : [1080, 1350], postImage(post, page));
+		}
 	}
 });
 

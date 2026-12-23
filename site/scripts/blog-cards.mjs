@@ -1,6 +1,6 @@
 // Saves every card of the blog as a picture for social media, from the pages of a running site:
 //   npm run dev, then: npm run blog-cards
-// Writes public/blog/<slug>/<page>.png (1080 px wide) and public/blog/<slug>/share.png (1200 x 630, the link preview).
+// Writes public/blog/<slug>/<page>.png (1080 x 1350) and public/blog/<slug>/share.png (1200 x 630, the link preview).
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,15 +13,9 @@ const profile = mkdtempSync(join(tmpdir(), 'blog-cards-'));
 const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const closed = new Promise((resolve) => browser.once('exit', resolve));
 
-const CARD = '[data-share] { display: none !important; } [data-page]::before { content: "delphi.science/blog  "; } nextjs-portal { display: none; } article > [id^="p"] { padding-bottom: 4.5rem; }';
-const PREVIEW = `${CARD}
-	main { max-width: none; padding: 0; } main > header { display: none; }
-	article > header { box-sizing: border-box; width: 1200px; height: 630px; padding: 48px 56px 56px !important; display: grid !important; grid-template-columns: 500px 1fr; grid-template-rows: auto auto auto 1fr; column-gap: 56px; overflow: hidden; }
-	article > header > :first-child { grid-column: 1 / -1; margin-bottom: 32px; }
-	article > header > h1 { grid-column: 1; font-size: 46px !important; } article > header > p { grid-column: 1; font-size: 30px !important; }
-	article > header > p:nth-of-type(2) { display: none; }
-	article > header > :nth-child(5) { grid-column: 2; grid-row: 2 / 5; align-self: center; margin-top: 0; max-height: 470px; }
-	article > header > div:nth-child(5):has(h3) { grid-template-columns: 1fr; gap: 16px; }`;
+const CARD = `[data-share], nextjs-portal { display: none !important; } [data-page]::before { content: "delphi.science/blog  "; }
+	main { max-width: none !important; margin: 0 !important; padding: 0 !important; } article > [id^="p"] { max-width: none !important; aspect-ratio: 4 / 5 !important; }`;
+const PREVIEW = `${CARD} article > [id^="p"] { aspect-ratio: 1200 / 630 !important; } [data-summary] { display: none; }`;
 
 try {
 	const address = await new Promise((resolve, reject) => {

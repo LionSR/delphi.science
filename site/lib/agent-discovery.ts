@@ -76,7 +76,7 @@ export const AI_DISCOVERY = {
 		with_responses: `${DISCOVERY_QUERIES.discussed.query}, with sort=responded`,
 		libraries: `${DISCOVERY_QUERIES.libraries.query}, with sort=cited or sort=stars`,
 		datasets: DISCOVERY_QUERIES.datasets.query,
-		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (add is:partial, is:solved, is:claimed-solved, is:checker, is:prize, or collection:<slug>)`,
+		open_problems: `${DISCOVERY_QUERIES.openProblems.query} (replace is:open with is:partial, is:solved, or is:claimed-solved; combine with is:checker, is:prize, or collection:<slug>)`,
 		ai_uses: 'use:reasoning, use:code, use:writing, use:formalization, use:literature (filter by reported AI task)',
 		missions: 'is:mission (open reproduction and certification tasks), is:reproduced, is:discrepancy, is:disproved, is:prove2me',
 	},

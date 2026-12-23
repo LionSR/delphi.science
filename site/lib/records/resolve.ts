@@ -167,6 +167,37 @@ const SOURCES: Source[] = [
 		},
 	},
 	{
+		name: 'iacr',
+		patterns: [/^(?:https?:\/\/)?(?:www\.)?eprint\.iacr\.org\/(\d{4}\/\d+)(?:\.pdf)?\/?$/i, /^(?:iacr|eprint):(\d{4}\/\d+)$/i],
+		key: (m) => m[1].replace('/', '__'),
+		async read(key, get) {
+			const ep = key.replace('__', '/');
+			const xml = await (await get(`https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=${encodeURIComponent(`oai:eprint.iacr.org:${ep}`)}`)).text();
+			const err = xml.match(/<error\s+code="([^"]+)"[^>]*>([\s\S]*?)<\/error>/i);
+			if (err) {
+				if (err[1] === 'idDoesNotExist') throw new NotFound(`iacr/${key}`);
+				throw new Error(`IACR OAI-PMH error (${err[1]}): ${clean(err[2])}`);
+			}
+			const rec = xmlTags(xml, 'record')[0] ?? '';
+			if (!rec || /<header\b[^>]*status="deleted"/i.test(rec)) throw new NotFound(`iacr/${key}`);
+			const dates = xmlTags(rec, 'dc:date').map((d) => d.trim()).filter(Boolean).sort();
+			const tags = [...new Set(xmlTags(rec, 'dc:subject').map((s) => clean(s)).filter(Boolean))].slice(0, 12);
+			const license = xmlTags(rec, 'dc:rights').map((s) => clean(s)).find(Boolean) ?? '';
+			return entry('iacr', key, {
+				url: `https://eprint.iacr.org/${ep}`,
+				pdf: `https://eprint.iacr.org/${ep}.pdf`,
+				title: clean(xmlTags(rec, 'dc:title').join(' ')),
+				authors: xmlTags(rec, 'dc:creator').map((a) => clean(a)).filter(Boolean),
+				summary: summarize(xmlTags(rec, 'dc:description').join(' ')),
+				domain: 'cs.CR',
+				tags,
+				published: isoDate(dates[0] ?? ''),
+				updated: isoDate(dates.at(-1) ?? ''),
+				...(license ? { license } : {}),
+			});
+		},
+	},
+	{
 		name: 'aixiv-online',
 		patterns: [/^(?:https?:\/\/)?(?:www\.)?aixiv\.online\/(?:abs|pdf|api\/v1\/papers)\/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?\/?$/i, /^aixiv-online:(\d{4}\.\d{4,5})(?:v\d+)?$/i],
 		async read(key, get) {

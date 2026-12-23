@@ -88,6 +88,25 @@ class HarvestWindowTests(unittest.TestCase):
         self.assertEqual(sum(index.windows(job, start + dt.timedelta(days=n)) == [job] for n in range(21)), 3)
         self.assertTrue(all(index.windows(job, start + dt.timedelta(days=n), True) == [job] for n in range(7)))
 
+    def test_harvest_config_includes_tcs_arxiv_jobs(self) -> None:
+        config = json.loads((index.HERE / "harvest.json").read_text())
+        arxiv_jobs = {j["name"]: j for j in config["jobs"] if j["source"] == "arxiv" and j.get("enabled", True)}
+        for name in ("arxiv-tcs", "arxiv-cs-cr", "arxiv-cs-dc"):
+            self.assertIn(name, arxiv_jobs)
+            self.assertEqual(arxiv_jobs[name]["since"], "2026-01-01")
+        tcs_query = arxiv_jobs["arxiv-tcs"]["query"]
+        self.assertTrue(tcs_query.startswith("(") and tcs_query.endswith(")"))
+        for cat in ("cs.CC", "cs.DS", "cs.DM", "cs.GT", "cs.LO", "cs.CG", "cs.FL", "cs.PL", "cs.SC"):
+            self.assertIn(f"cat:{cat}", tcs_query)
+        self.assertEqual(arxiv_jobs["arxiv-cs-cr"]["query"], "cat:cs.CR")
+        self.assertEqual(arxiv_jobs["arxiv-cs-dc"]["query"], "cat:cs.DC")
+        sample = index.windows(arxiv_jobs["arxiv-tcs"], dt.date(2026, 12, 22))
+        self.assertTrue(sample[0]["query"].startswith(f"{tcs_query} AND submittedDate:["))
+        iacr_jobs = [j for j in config["jobs"] if j["source"] == "iacr" and j.get("enabled", True)]
+        self.assertEqual(len(iacr_jobs), 1)
+        iacr_wins = index.windows(iacr_jobs[0], dt.date(2026, 12, 22))
+        self.assertRegex(iacr_wins[0]["query"], r"^from=\d{4}-\d{2}-\d{2} until=\d{4}-\d{2}-\d{2} since=2026-01-01$")
+
 
 class NewRecordsOnlyTests(unittest.TestCase):
     """Sources that pay one request per record read only the records not yet indexed."""
@@ -147,6 +166,10 @@ class Detect(unittest.TestCase):
         "https://arxiv.org/abs/1706.03762v7": ("arxiv", "1706.03762"),
         "10.5281/zenodo.123456": ("zenodo", "123456"),
         "hexagon:2609.00104": ("hexagon", "2609.00104"),
+        "https://eprint.iacr.org/2026/3550": ("iacr", "2026__3550"),
+        "https://eprint.iacr.org/2026/3550.pdf": ("iacr", "2026__3550"),
+        "iacr:2026/3550": ("iacr", "2026__3550"),
+        "eprint:2026/3550": ("iacr", "2026__3550"),
         "https://aixiv.online/abs/2612.07844": ("aixiv-online", "2612.07844"),
         "aixiv-online:2612.07844": ("aixiv-online", "2612.07844"),
         "10.1038/nature14539": ("doi", "10.1038__nature14539"),
@@ -256,6 +279,81 @@ class Detect(unittest.TestCase):
         self.assertEqual(entry["origin"], "ai-generated")
         self.assertTrue(entry["formalized"])
         self.assertEqual(entry["ai_models"], ["OpenAI GPT", "Google Gemini"])
+
+    def test_iacr_eprint_fetch_and_harvest(self) -> None:
+        get_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <GetRecord><record>
+            <header><identifier>oai:eprint.iacr.org:2026/001</identifier></header>
+            <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+              <dc:title>The Cokernel Pairing</dc:title>
+              <dc:creator>Krijn Reijnders</dc:creator>
+              <dc:subject>Public-key cryptography</dc:subject>
+              <dc:description>We study a new pairing $E[m] \\times E[m] \\to \\mu_m$.</dc:description>
+              <dc:date>2026-01-01T00:01:03Z</dc:date>
+              <dc:date>2026-09-01T15:33:33Z</dc:date>
+              <dc:rights>https://creativecommons.org/licenses/by/4.0/</dc:rights>
+            </oai_dc:dc></metadata>
+          </record></GetRecord>
+        </OAI-PMH>"""
+        missing_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <error code="idDoesNotExist">No matching records</error>
+        </OAI-PMH>"""
+        deleted_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <GetRecord><record><header status="deleted"><identifier>oai:eprint.iacr.org:2026/002</identifier></header></record></GetRecord>
+        </OAI-PMH>"""
+        list_p1 = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <ListRecords>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2005/123</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Old Edited Paper</dc:title><dc:date>2005-04-01T00:00:00Z</dc:date><dc:date>2026-12-02T00:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2026/100</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>New Crypto Paper</dc:title><dc:creator>Ada Lovelace</dc:creator><dc:date>2026-12-01T10:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+            <resumptionToken>tok1</resumptionToken>
+          </ListRecords>
+        </OAI-PMH>"""
+        list_p2 = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+          <ListRecords>
+            <record><header status="deleted"><identifier>oai:eprint.iacr.org:2026/101</identifier></header></record>
+            <record>
+              <header><identifier>oai:eprint.iacr.org:2026/102</identifier></header>
+              <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>Second Page Paper</dc:title><dc:date>2026-12-03T10:00:00Z</dc:date>
+              </oai_dc:dc></metadata>
+            </record>
+          </ListRecords>
+        </OAI-PMH>"""
+
+        adapter = S.IacrEprint()
+        with patch.object(S, "get", side_effect=lambda url, **kw: get_xml if "2026/001" in url else deleted_xml if "2026/002" in url else missing_xml):
+            e = adapter.fetch("2026__001")
+            self.assertEqual(e["source"], "iacr")
+            self.assertEqual(e["key"], "2026__001")
+            self.assertEqual(e["url"], "https://eprint.iacr.org/2026/001")
+            self.assertEqual(e["pdf"], "https://eprint.iacr.org/2026/001.pdf")
+            self.assertEqual(e["domain"], "cs.CR")
+            self.assertEqual(e["authors"], ["Krijn Reijnders"])
+            self.assertEqual((e["published"], e["updated"]), ("2026-01-01", "2026-09-01"))
+            self.assertEqual(e["license"], "https://creativecommons.org/licenses/by/4.0/")
+            with self.assertRaises(S.NotFound):
+                adapter.fetch("2026__002")
+            with self.assertRaises(S.NotFound):
+                adapter.fetch("2099__999")
+
+        with patch.object(S, "get", side_effect=lambda url, **kw: list_p2 if "resumptionToken=tok1" in url else list_p1):
+            got = list(adapter.harvest("from=2026-12-01 until=2026-12-05 since=2026-01-01", 10))
+        self.assertEqual([e["key"] for e in got], ["2026__100", "2026__102"])
 
     def test_zenodo_harvest_paginates_up_to_the_limit(self) -> None:
         records = [{
@@ -1132,13 +1230,14 @@ class Store(Stored):
         common_mod.save(Ref("web/a"), self.entry("a"))
         common_mod.save(Ref("web/b"), self.entry("b", review={"category": "fiction"}))
         common_mod.save(Ref("arxiv/c"), {**self.entry("c"), "source": "arxiv", "added_by": "harvest:arxiv-math"})
+        common_mod.save(Ref("iacr/2026__001"), {**self.entry("2026__001"), "source": "iacr", "added_by": "harvest:iacr-2026-12-01"})
         with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-            json.dump({k: {"category": "research"} for k in "abc"}, f)
+            json.dump({k: {"category": "research"} for k in ("a", "b", "c", "2026__001")}, f)
             f.flush()
             with contextlib.redirect_stdout(io.StringIO()):
                 index.label(False, f"canned:{f.name}")
-        self.assertEqual({r.id: e.get("review", {}).get("category") for r, e in [store.get(x) for x in ("web/a", "web/b", "arxiv/c")]},
-                         {"web/a": "research", "web/b": "fiction", "arxiv/c": None})
+        self.assertEqual({r.id: e.get("review", {}).get("category") for r, e in [store.get(x) for x in ("web/a", "web/b", "arxiv/c", "iacr/2026__001")]},
+                         {"web/a": "research", "web/b": "fiction", "arxiv/c": None, "iacr/2026__001": None})
 
 
     def test_refresh_reads_the_stalest_entries_first(self) -> None:

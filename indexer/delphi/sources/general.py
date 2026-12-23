@@ -538,6 +538,138 @@ class ArXiv(Source):
             start += len(page)
 
 
+class IacrEprint(Source):
+    """IACR Cryptology ePrint Archive via its official OAI-PMH endpoint."""
+
+    name, label = "iacr", "IACR ePrint"
+    OAI = "https://eprint.iacr.org/oai"
+    patterns = [
+        r"^(?:https?://)?(?:www\.)?eprint\.iacr\.org/(\d{4}/\d+)(?:\.pdf)?/?$",
+        r"^(?:iacr|eprint):(\d{4}/\d+)$",
+    ]
+    NS = {
+        "oai": "http://www.openarchives.org/OAI/2.0/",
+        "dc": "http://purl.org/dc/elements/1.1/",
+    }
+
+    def key_of(self, m: re.Match[str]) -> str:
+        return m.group(1).replace("/", "__")
+
+    def _oai(self, params: str, *, cache: bool = True) -> ET.Element:
+        url = f"{self.OAI}?{params}"
+        raw = S.get(url, cache=cache)
+        try:
+            root = ET.fromstring(raw)
+        except ET.ParseError:
+            S.invalidate_cache(url)
+            raise SourceError(f"IACR OAI-PMH did not return XML for {params}") from None
+        return root
+
+    def _entry_from_record(self, rec: ET.Element) -> dict[str, Any] | None:
+        header = rec.find("oai:header", self.NS)
+        if header is None or header.get("status") == "deleted":
+            return None
+        ident = (header.findtext("oai:identifier", "", self.NS) or "").strip()
+        m = re.search(r":(\d{4}/\d+)$", ident)
+        if not m:
+            return None
+        ep = m.group(1)
+        key = ep.replace("/", "__")
+        dc_el = rec.find(".//{http://www.openarchives.org/OAI/2.0/oai_dc/}dc")
+        if dc_el is None:
+            return None
+        texts = lambda tag: [clean(el.text) for el in dc_el.findall(tag, self.NS) if clean(el.text)]  # noqa: E731
+        raw_dates = sorted(d.strip() for d in (el.text or "" for el in dc_el.findall("dc:date", self.NS)) if d.strip())
+        earliest = raw_dates[0] if raw_dates else ""
+        latest = raw_dates[-1] if raw_dates else ""
+        title = " ".join(texts("dc:title"))
+        if not title:
+            return None
+        return self.entry(
+            key,
+            url=f"https://eprint.iacr.org/{ep}",
+            pdf=f"https://eprint.iacr.org/{ep}.pdf",
+            title=title,
+            authors=texts("dc:creator"),
+            summary=trim(" ".join(texts("dc:description"))),
+            domain="cs.CR",
+            tags=list(dict.fromkeys(texts("dc:subject")))[:12],
+            published=iso_date(earliest),
+            published_at=iso_time(earliest),
+            updated=iso_date(latest),
+            license=(texts("dc:rights") or [""])[0],
+        )
+
+    def fetch(self, key: str) -> dict[str, Any]:
+        ep = key.replace("__", "/", 1)
+        root = self._oai(
+            f"verb=GetRecord&metadataPrefix=oai_dc&identifier={urllib.parse.quote(f'oai:eprint.iacr.org:{ep}', safe='/:')}"
+        )
+        err = root.find("oai:error", self.NS)
+        if err is not None:
+            code = err.get("code", "")
+            if code == "idDoesNotExist":
+                raise NotFound(f"iacr/{key}")
+            raise SourceError(f"IACR OAI-PMH error ({code}) for {ep}: {(err.text or '').strip()}")
+        rec = root.find(".//oai:GetRecord/oai:record", self.NS)
+        if rec is None:
+            raise NotFound(f"iacr/{key}")
+        entry = self._entry_from_record(rec)
+        if entry is None:
+            raise NotFound(f"iacr/{key}")
+        return entry
+
+    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
+        q_raw = (query or "").strip()
+        from_m = re.search(r"\bfrom=(\d{4}-\d{2}-\d{2})\b", q_raw)
+        until_m = re.search(r"\buntil=(\d{4}-\d{2}-\d{2})\b", q_raw)
+        since_m = re.search(r"\bsince=(\d{4}-\d{2}-\d{2})\b", q_raw)
+        from_date = from_m.group(1) if from_m else ""
+        until_date = until_m.group(1) if until_m else ""
+        since_date = since_m.group(1) if since_m else ""
+        since_year = int(since_date[:4]) if since_date else 0
+
+        params_dict: dict[str, str] = {"verb": "ListRecords", "metadataPrefix": "oai_dc"}
+        if from_date:
+            params_dict["from"] = from_date
+        if until_date:
+            params_dict["until"] = until_date
+        params = urllib.parse.urlencode(params_dict)
+
+        seen: set[str] = set()
+        yielded = 0
+        while yielded < limit:
+            root = self._oai(params, cache=not from_date and not until_date)
+            err = root.find("oai:error", self.NS)
+            if err is not None:
+                code = err.get("code", "")
+                if code == "noRecordsMatch":
+                    return
+                raise SourceError(f"IACR OAI-PMH error ({code}) for {params}: {(err.text or '').strip()}")
+            for rec in root.findall(".//oai:ListRecords/oai:record", self.NS):
+                entry = self._entry_from_record(rec)
+                if entry is None:
+                    continue
+                key = entry["key"]
+                if key in seen:
+                    continue
+                seen.add(key)
+                if since_date:
+                    pub = entry.get("published") or ""
+                    ep_year = int(key.split("__", 1)[0])
+                    if (pub and pub < since_date) or (not pub and ep_year < since_year):
+                        continue
+                yield entry
+                yielded += 1
+                if yielded >= limit:
+                    return
+            token_el = root.find(".//oai:ListRecords/oai:resumptionToken", self.NS)
+            token = (token_el.text or "").strip() if token_el is not None else ""
+            if not token:
+                return
+            params = urllib.parse.urlencode({"verb": "ListRecords", "resumptionToken": token})
+
+
 class Zenodo(Source):
     name, label = "zenodo", "Zenodo"
     patterns = [r"^(?:https?://)?zenodo\.org/(?:records?|doi/10\.5281/zenodo\.)/?(\d+)", r"^(?:https?://doi\.org/)?10\.5281/zenodo\.(\d+)$"]

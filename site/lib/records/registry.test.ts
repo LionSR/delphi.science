@@ -41,8 +41,29 @@ function fake(table: Record<string, string | object>) {
 	f.calls = 0;
 	return f as typeof f & typeof fetch;
 }
+const IACR_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+  <GetRecord><record>
+    <header><identifier>oai:eprint.iacr.org:2026/001</identifier></header>
+    <metadata><oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:title>The Cokernel Pairing</dc:title>
+      <dc:creator>Krijn Reijnders</dc:creator>
+      <dc:subject>Public-key cryptography</dc:subject>
+      <dc:description>We study a new pairing beyond the Weil and Tate pairing.</dc:description>
+      <dc:date>2026-01-01T00:01:03Z</dc:date>
+      <dc:date>2026-09-01T15:33:33Z</dc:date>
+      <dc:rights>https://creativecommons.org/licenses/by/4.0/</dc:rights>
+    </oai_dc:dc></metadata>
+  </record></GetRecord>
+</OAI-PMH>`;
+const IACR_MISSING = `<?xml version="1.0" encoding="UTF-8"?>
+<OAI-PMH xmlns="http://www.openarchives.org/OAI/2.0/">
+  <error code="idDoesNotExist">No matching records</error>
+</OAI-PMH>`;
 const SOURCES = fake({
 	'https://export.arxiv.org/api/query?id_list=1706.03762': ATOM,
+	'https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=oai%3Aeprint.iacr.org%3A2026%2F001': IACR_XML,
+	'https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=oai%3Aeprint.iacr.org%3A2099%2F999': IACR_MISSING,
 	'https://api.github.com/repos/karpathy/nanoGPT': REPO,
 	'https://api.github.com/repos/karpathy/nanoGPT/contents/': [{ name: 'README.md' }, { name: 'AGENTS.md' }],
 	'https://api.github.com/repos/someone/tiny': { ...REPO, full_name: 'someone/tiny', html_url: 'https://github.com/someone/tiny', name: 'tiny', stargazers_count: 0 },
@@ -104,6 +125,10 @@ describe('reading a link', () => {
 		const id = (u: string) => { const h = detect(u); return h && `${h.source.name}/${h.key}`; };
 		assert.equal(id('https://arxiv.org/abs/1706.03762v7'), 'arxiv/1706.03762');
 		assert.equal(id('arXiv:2406.01234'), 'arxiv/2406.01234');
+		assert.equal(id('https://eprint.iacr.org/2026/001'), 'iacr/2026__001');
+		assert.equal(id('https://eprint.iacr.org/2026/001.pdf'), 'iacr/2026__001');
+		assert.equal(id('iacr:2026/001'), 'iacr/2026__001');
+		assert.equal(id('eprint:2026/001'), 'iacr/2026__001');
 		assert.equal(id('github.com/owner/repo.git'), 'github/owner__repo');
 		assert.equal(id('https://github.com/o/r/tree/main/src'), 'github/o__r');
 		assert.equal(id('10.1038/nature14539'), 'doi/10.1038__nature14539');
@@ -228,6 +253,10 @@ describe('submitting and the forum, on Postgres', () => {
 		const ax = await submit(db, 'https://aixiv.online/abs/2612.07844', bo, SOURCES);
 		assert.equal(ax.status, 'listed');
 		assert.equal(ax.id, 'aixiv-online/2612.07844');
+		const ep = await submit(db, 'https://eprint.iacr.org/2026/001', bo, SOURCES);
+		assert.equal(ep.status, 'listed');
+		assert.equal(ep.id, 'iacr/2026__001');
+		await assert.rejects(submit(db, 'https://eprint.iacr.org/2099/999', bo, SOURCES), /not found or is not public/);
 		await assert.rejects(submit(db, 'https://github.com/astral-sh/uv', bo, SOURCES), /venue is not supported/);
 		await assert.rejects(submit(db, 'https://github.com/casey/just', bo, SOURCES), /venue is not supported/);
 		await assert.rejects(submit(db, 'https://github.com/containers/bubblewrap', bo, SOURCES), /venue is not supported/);

@@ -18,6 +18,7 @@ from delphi.core import (
     GENERIC_REPO_NAMES,
     GH_SUBPATH_RE,
     HEX_RE,
+    IACR_RE,
     OAI_FAMILY_RE,
     OWNER_REPO_RE,
     PALOMAR_RE,
@@ -37,7 +38,7 @@ from delphi.core import (
 )
 
 _BARE_URL_SKIP_HOSTS = frozenset({
-    "github.com", "arxiv.org", "doi.org", "dx.doi.org", "x.com", "twitter.com",
+    "github.com", "arxiv.org", "eprint.iacr.org", "doi.org", "dx.doi.org", "x.com", "twitter.com",
     "zenodo.org", "hexagonmath.org", "aixiv.online", "youtube.com", "youtu.be",
     "data.palomar-registry.org", "agenticpapers.app",
 })
@@ -548,6 +549,8 @@ class Resolver:
         if raw:
             for hm in HEX_RE.finditer(raw):
                 _push(self.canonical_id(f"hexagon/{strip_ver(hm[1])}"), "id", 1.0)
+            for im in IACR_RE.finditer(raw):
+                _push(self.canonical_id(f"iacr/{im[1].replace('/', '__')}"), "id", 1.0)
             for am in ARXIV_RE.finditer(raw):
                 _push(self.canonical_id(f"arxiv/{strip_ver(am[1])}"), "id", 1.0)
             for pm in PALOMAR_RE.finditer(raw):

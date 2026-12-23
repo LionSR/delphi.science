@@ -132,8 +132,11 @@ def windows(job: dict[str, Any], today: dt.date, every: bool = False) -> list[di
     for n in range((today - since).days // days + 1):
         start, end = since + dt.timedelta(days=n * days), since + dt.timedelta(days=(n + 1) * days - 1)
         if every or end >= today - dt.timedelta(days=LISTING_LAG) or n % ROTATION == today.toordinal() % ROTATION:
-            out.append({**job, "name": f"{job['name']}-{start}", "window": start.isoformat(),
-                        "query": f"{job['query']} AND submittedDate:[{start:%Y%m%d}0000 TO {end:%Y%m%d}2359]"})
+            if job["source"] == "iacr":
+                q = f"from={start.isoformat()} until={end.isoformat()} since={since.isoformat()}"
+            else:
+                q = f"{job['query']} AND submittedDate:[{start:%Y%m%d}0000 TO {end:%Y%m%d}2359]"
+            out.append({**job, "name": f"{job['name']}-{start}", "window": start.isoformat(), "query": q})
     return out[::-1]
 
 
@@ -247,8 +250,13 @@ def label(relabel_all: bool, labeler: str, limit: int | None = None, missing_sub
     elif relabel_all:
         todo = load(limit=limit)
     else:
-        # Bulk-harvested arXiv papers are shown as research without a label.
-        todo = load("NOT entry ? 'review' AND NOT entry ? 'problem' AND coalesce(entry->>'added_by', '') NOT LIKE 'harvest:arxiv-%%'", limit=limit)
+        # Bulk-harvested arXiv and IACR ePrint papers are shown as research without a label.
+        todo = load(
+            "NOT entry ? 'review' AND NOT entry ? 'problem' "
+            "AND coalesce(entry->>'added_by', '') NOT LIKE 'harvest:arxiv-%%' "
+            "AND coalesce(entry->>'added_by', '') NOT LIKE 'harvest:iacr-%%'",
+            limit=limit,
+        )
     done, failed = 0, False
     for i in range(0, len(todo), BATCH):
         chunk = todo[i : i + BATCH]

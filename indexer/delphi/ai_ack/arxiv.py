@@ -95,6 +95,7 @@ ARXIV_COMMENT_POSITIVE_QUERIES: tuple[str, ...] = (
     '(co:GPT-4 OR co:GPT-5 OR co:GPT-6 OR co:GPT-Ada OR co:DeepSeek OR co:Aristotle OR co:Copilot OR co:Antigravity OR co:TeXRA)',
     '(co:AI-assisted OR co:"generative AI" OR co:"AI assistance" OR co:"AI disclosure" OR co:"large language model")',
     '(co:Claude OR co:ChatGPT OR co:Gemini OR co:GPT OR co:AI OR co:LLM OR co:Codex OR co:Aristotle OR co:TeXRA) AND cat:math.*',
+    '(co:Claude OR co:ChatGPT OR co:Gemini OR co:GPT OR co:AI OR co:LLM OR co:Codex OR co:Aristotle OR co:TeXRA) AND (cat:cs.CC OR cat:cs.DS OR cat:cs.DM OR cat:cs.GT OR cat:cs.LO OR cat:cs.CG OR cat:cs.FL OR cat:cs.PL OR cat:cs.SC OR cat:cs.CR OR cat:cs.DC)',
 )
 
 ARXIV_COMMENT_NO_AI_QUERIES: tuple[str, ...] = (

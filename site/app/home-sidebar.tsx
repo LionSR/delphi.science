@@ -16,7 +16,7 @@ import { aiUseInfo, resolveAiUseQuery } from '#lib/records/ai-uses.ts';
 import { ProviderLogo } from './provider-logos.tsx';
 
 const PRIMARY_SOURCES = new Set([
-	'arxiv', 'hexagon', 'palomar', 'github', 'openai-math', 'aixiv-online',
+	'arxiv', 'iacr', 'hexagon', 'palomar', 'github', 'openai-math', 'aixiv-online',
 ]);
 
 const PROBLEM_SOURCES = new Set([

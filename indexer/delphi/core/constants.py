@@ -36,7 +36,7 @@ AI_TARGET_SOURCES: frozenset[str] = frozenset({
 })
 # Core paper/preprint sources eligible as formalization targets (excludes problem lists and repos).
 PAPER_SOURCES = (
-    "arxiv", "openai-math", "hexagon", "app",
+    "arxiv", "iacr", "openai-math", "hexagon", "app",
     "anthropic-science", "anthropic-crypto-notes", "cogentic", "yang-mills-group", "web",
 )
 # Broader paper sources including Zenodo & aiXiv (used for cross-source work unification).
@@ -270,6 +270,7 @@ ARXIV_RE = re.compile(
 )
 ARXIV_DOI_RE = re.compile(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
 ARXIV_URL_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
+IACR_RE = re.compile(r"\b(?:iacr[:\s]+|eprint[:\s]+|eprint\.iacr\.org/)(\d{4}/\d+)\b", re.I)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s,;}\])>\"']+)", re.I)
 URL_RE = re.compile(r"https?://[^\s<>\"'}\])\\]+")
 HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)

@@ -6,6 +6,7 @@ import { ICON_PATHS } from '#lib/icon-paths.ts';
 import { MARK, MARK_LINE } from '#lib/mark.ts';
 import { ogFonts } from '#lib/og-options.ts';
 import { INKS, PLACES, road, STOPS } from '#lib/scenes.ts';
+import { NAME, TAGLINE } from '#lib/view.ts';
 
 /** GitHub shows a README at most about 1000 px wide, so twice this is sharp on every screen. */
 const WIDTH = 1280;
@@ -28,8 +29,8 @@ const banner = (look: Look) =>
 		{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'space-between', fontFamily: SANS },
 		box(
 			{ flexDirection: 'column', width: px(660) },
-			box({ alignItems: 'center', gap: px(14), marginBottom: px(28) }, h('svg', { viewBox: '0 0 32 32', width: px(48), height: px(48) }, h('path', { d: MARK, stroke: WORDS[look].text, ...MARK_LINE })), text(30, WORDS[look].text, 'Delphi.science', { fontWeight: 600 })),
-			text(56, WORDS[look].text, 'Open research index for researchers and AI agents', { fontFamily: SERIF, fontWeight: 600, lineHeight: 1.14, textWrap: 'balance' }),
+			box({ alignItems: 'center', gap: px(14), marginBottom: px(28) }, h('svg', { viewBox: '0 0 32 32', width: px(48), height: px(48) }, h('path', { d: MARK, stroke: WORDS[look].text, ...MARK_LINE })), text(30, WORDS[look].text, NAME, { fontWeight: 600 })),
+			text(56, WORDS[look].text, TAGLINE, { fontFamily: SERIF, fontWeight: 600, lineHeight: 1.14, textWrap: 'balance' }),
 		),
 		scene(PLACES['/'].svg(INKS[look]), 540, 261),
 	);

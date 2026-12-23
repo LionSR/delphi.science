@@ -2,6 +2,7 @@
 // from the database (opengraph-image.tsx beside each page), and every blog issue has a saved one (npm run blog-cards).
 import type { IconName } from '#app/glyph.tsx';
 import type { PlacePath } from '#lib/scenes.ts';
+import { NAME, TAGLINE } from '#lib/view.ts';
 
 /** A page with a scene of its own (lib/scenes.ts) names it as its `place`; any other has the temple with its icon. */
 export type PageCard = { title: string; line: string; icon?: IconName; place?: PlacePath };
@@ -52,5 +53,5 @@ export function pageImage(path: string) {
 	const q = pathname === '/' && searchParams.get('q');
 	const key = q ? (q === 'is:paper' ? '/papers' : '/search') : pathname;
 	const card: PageCard | undefined = PAGE_CARDS[key as CardPath];
-	return { url: card ? `/og/${cardFile(key)}` : '/opengraph-image', width: 1200, height: 630, alt: card ? `${card.title}. ${card.line}` : 'Delphi.science, the open research index' };
+	return { url: card ? `/og/${cardFile(key)}` : '/opengraph-image', width: 1200, height: 630, alt: card ? `${card.title}. ${card.line}` : `${NAME}. ${TAGLINE}` };
 }

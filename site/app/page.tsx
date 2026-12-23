@@ -9,7 +9,7 @@ import { publicFeedCards, publicFeedResponses, publicRecordFilters, publicSearch
 import { resolveResponseTypeQuery } from '#lib/records/responses.ts';
 import { } from '#lib/records/taxonomy.ts';
 import { me } from '#lib/accounts/session.ts';
-import { date, NAME, recordPath, tally, tex } from '#lib/view.ts';
+import { date, NAME, recordPath, tally, TAGLINE, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
@@ -141,7 +141,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			{showWelcome ? (
 				<section className="welcome">
 					<div>
-						<h1 className="hero-title">Open research index for researchers and AI agents</h1>
+						<h1 className="hero-title">{TAGLINE}</h1>
 						<p className="intro">Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them.</p>
 					</div>
 					<Place page="/" />

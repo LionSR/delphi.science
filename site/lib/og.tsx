@@ -58,7 +58,7 @@ function Ground({ kicker, children }: { kicker?: string; children: ReactNode }) 
 
 /** A page of the site: its place, or the temple with its icon. The home page's picture stands in where there is neither. */
 export function OgPage({ title, line, icon, place, kicker }: { title: string; line: string; icon?: IconName; place?: PlacePath; kicker?: string }) {
-	const size = title.length > 44 ? 58 : title.length > 24 ? 68 : title.length > 14 || place ? 80 : 100;
+	const size = title.length > 36 ? 58 : title.length > 24 ? 68 : title.length > 14 || place ? 80 : 100;
 	return (
 		<Ground kicker={kicker}>
 			<div style={{ display: 'flex', flex: 1, alignItems: 'center', justifyContent: 'space-between', gap: 48, padding: `0 ${MARGIN}px 56px` }}>

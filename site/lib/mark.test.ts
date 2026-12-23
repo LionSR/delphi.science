@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { svgFiles } from '../scripts/mark.ts';
 import { MARK, TAB_MARK } from './mark.ts';
 import { gate, INKS, PLACES, SCENE_FILES } from './scenes.ts';
+import { NAME, TAGLINE } from './view.ts';
 
 test('the files that npm run mark writes are up to date', () => {
 	for (const [file, svg] of Object.entries(svgFiles())) {
@@ -36,8 +37,10 @@ test('every scene is a whole drawing without words', () => {
 	}
 });
 
-test('the pictures that the README shows are in the repository', () => {
-	const files = [...readFileSync('../README.md', 'utf8').matchAll(/(?:src|srcset)="(docs\/[^"]+)"/g)].map((m) => m[1]);
+test('the README has the title of the site, and its pictures are in the repository', () => {
+	const readme = readFileSync('../README.md', 'utf8');
+	assert.ok(readme.includes(`alt="${NAME}. ${TAGLINE}"`));
+	const files = [...readme.matchAll(/(?:src|srcset)="(docs\/[^"]+)"/g)].map((m) => m[1]);
 	assert.ok(files.length > 4);
 	for (const file of files) assert.ok(existsSync(`../${file}`), file);
 });

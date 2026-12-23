@@ -1,6 +1,8 @@
 // Canonical external response formats (talks, workshops, blogs, papers, forum threads, social posts)
 // shared across query filtering (`response:talk`), MCP/CLI paths (`responses/talks`), and record pages.
 import type { Db } from '#lib/db.ts';
+import { RESPONSE_COLLECTIONS, responseCollectionBySlug, responseCollectionsFor } from './response-collections.ts';
+import { responseVoteTallies, type ResponseVoteTally } from './response-votes.ts';
 
 export const RESPONSE_TYPES = ['talk', 'workshop', 'blog', 'paper', 'forum', 'post'] as const;
 export type ResponseType = (typeof RESPONSE_TYPES)[number];
@@ -78,6 +80,40 @@ export const youtubeThumbnailUrl = (id: string) =>
 
 export const youtubeMiniThumbnailUrl = (id: string) =>
 	`https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`;
+
+/** Canonical dedup/vote key for an external response URL (YouTube video ID, or host-lowercased URL preserving path/query case). */
+export function canonicalResponseKey(rawUrl: string): string {
+	const trimmed = rawUrl.trim();
+	const yt = youtubeVideoId(trimmed);
+	if (yt) return `yt:${yt}`;
+	try {
+		const u = new URL(trimmed);
+		const host = u.hostname.toLowerCase().replace(/^www\./, '');
+		const path = u.pathname.replace(/\/+$/, '');
+		return `${u.protocol.toLowerCase()}//${host}${u.port ? `:${u.port}` : ''}${path}${u.search}${u.hash}`;
+	} catch {
+		return trimmed.replace(/\/+$/, '');
+	}
+}
+
+/** Formats an integer duration in seconds as H:MM:SS or M:SS for video thumbnails and metadata. */
+export function formatDuration(seconds: number | undefined): string {
+	if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '';
+	const total = Math.round(seconds);
+	const h = Math.floor(total / 3600);
+	const m = Math.floor((total % 3600) / 60);
+	const s = total % 60;
+	const pad = (n: number) => String(n).padStart(2, '0');
+	return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+/** Formats a view or like count compactly (e.g. 14.2K, 1.3M, 840). */
+export function formatCompactCount(n: number | undefined): string {
+	if (!n || !Number.isFinite(n) || n <= 0) return '';
+	if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1).replace(/\.0$/, '')}M`;
+	if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1).replace(/\.0$/, '')}K`;
+	return String(Math.round(n));
+}
 
 export type FeedResponseItem = {
 	type: ResponseType;
@@ -220,6 +256,10 @@ export type ListedResponse = {
 	date: string;
 	stance: string;
 	quote: string;
+	duration?: number;
+	views?: number;
+	likes?: number;
+	series?: string;
 };
 
 export type ResponsesPayload = {
@@ -227,11 +267,15 @@ export type ResponsesPayload = {
 	items: ListedResponse[];
 };
 
+const SQL_OPT_INT = (field: string) =>
+	`CASE WHEN coalesce(d->>'${field}', '') ~ '^[0-9]+$' THEN (d->>'${field}')::int ELSE NULL END`;
+
 export async function listResponses(
 	db: Db,
-	opts: { type?: ResponseType; limit?: number } = {},
+	opts: { type?: ResponseType; collection?: string; limit?: number } = {},
 ): Promise<ResponsesPayload> {
 	const limit = Math.max(1, Math.min(200, opts.limit ?? 100));
+	const collectionDef = opts.collection ? responseCollectionBySlug(opts.collection) : undefined;
 	const countRows = (await db.query<{ rtype: ResponseType; n: number }>(
 		`SELECT (${RESPONSE_TYPE_SQL}) AS rtype, count(*)::int AS n
 		 FROM open_index.records r,
@@ -251,10 +295,27 @@ export async function listResponses(
 	}
 
 	const whereType = opts.type ? `AND (${RESPONSE_TYPE_SQL}) = $1` : '';
-	const params = opts.type ? [opts.type, limit] : [limit];
+	const sqlLimit = collectionDef ? 2000 : limit;
+	const params = opts.type ? [opts.type, sqlLimit] : [sqlLimit];
 	const limitParam = opts.type ? '$2' : '$1';
 
-	const rows = (await db.query<ListedResponse>(
+	const rows = (await db.query<{
+		record_id: string;
+		record_title: string;
+		origin: string;
+		type: ResponseType;
+		url: string;
+		title: string;
+		author: string;
+		site: string;
+		date: string;
+		stance: string;
+		quote: string;
+		duration: number | null;
+		views: number | null;
+		likes: number | null;
+		series: string;
+	}>(
 		`SELECT r.id AS record_id,
 		        r.title AS record_title,
 		        coalesce(r.origin, '') AS origin,
@@ -265,7 +326,11 @@ export async function listResponses(
 		        coalesce(d->>'site', '') AS site,
 		        coalesce(nullif(d->>'date', ''), nullif(d->>'added', ''), '') AS date,
 		        coalesce(d->>'stance', '') AS stance,
-		        coalesce(d->>'text', '') AS quote
+		        coalesce(d->>'text', '') AS quote,
+		        ${SQL_OPT_INT('duration')} AS duration,
+		        ${SQL_OPT_INT('views')} AS views,
+		        ${SQL_OPT_INT('likes')} AS likes,
+		        coalesce(d->>'series', '') AS series
 		 FROM open_index.records r,
 		      jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d
 		 WHERE NOT r.gone AND r.discussed > 0 ${whereType}
@@ -274,8 +339,33 @@ export async function listResponses(
 		params,
 	)).rows;
 
-	return { counts, items: rows };
+	let mapped: ListedResponse[] = rows.map((row) => ({
+		record_id: row.record_id,
+		record_title: row.record_title,
+		origin: row.origin,
+		type: row.type,
+		url: row.url,
+		title: row.title,
+		author: row.author,
+		site: row.site,
+		date: row.date,
+		stance: row.stance,
+		quote: row.quote,
+		...(row.duration ? { duration: row.duration } : {}),
+		...(row.views ? { views: row.views } : {}),
+		...(row.likes ? { likes: row.likes } : {}),
+		...(row.series ? { series: row.series } : {}),
+	}));
+
+	if (collectionDef) {
+		mapped = mapped.filter((r) => collectionDef.match(r)).slice(0, limit);
+	}
+
+	return { counts, items: mapped };
 }
+
+export type ResponseSort = 'newest' | 'top' | 'deep' | 'viewed';
+export const RESPONSE_SORTS: readonly ResponseSort[] = ['newest', 'top', 'deep', 'viewed'];
 
 export type StreamTarget = {
 	id: string;
@@ -291,6 +381,7 @@ export type StreamTarget = {
 
 export type StreamEntry = {
 	url: string;
+	urlKey: string;
 	type: ResponseType;
 	title: string;
 	author: string;
@@ -301,11 +392,19 @@ export type StreamEntry = {
 	quote: string;
 	record?: string;
 	youtubeId?: string;
+	duration?: number;
+	views?: number;
+	likes?: number;
+	series?: string;
+	collections: string[];
+	votes: ResponseVoteTally;
 	targets: StreamTarget[];
 };
 
 export type ResponseStreamPayload = {
 	counts: Record<ResponseType, number> & { total: number };
+	stanceCounts: Record<string, number>;
+	collectionCounts: Record<string, number>;
 	total: number;
 	page: number;
 	pages: number;
@@ -314,25 +413,20 @@ export type ResponseStreamPayload = {
 
 const VALID_STANCE_FILTERS = new Set(['disputed', 'refutes', 'questions', 'confirms', 'simplifies', 'extends', 'solves', 'reacts']);
 
-/** Chronological stream of external responses deduplicated by URL (grouping sibling target papers on one card). */
+/** Chronological/ranked stream of external responses deduplicated by URL (grouping sibling target papers on one card). */
 export async function responseStream(
 	db: Db,
-	opts: { type?: ResponseType; stance?: string; aiOnly?: boolean; page?: number; limit?: number } = {},
+	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
 ): Promise<ResponseStreamPayload> {
 	const limit = Math.max(1, Math.min(60, opts.limit ?? 30));
 	const page = Math.max(1, opts.page ?? 1);
 	const stance = opts.stance && VALID_STANCE_FILTERS.has(opts.stance) ? opts.stance : undefined;
+	const collectionDef = opts.collection ? responseCollectionBySlug(opts.collection) : undefined;
+	const sort: ResponseSort = opts.sort && RESPONSE_SORTS.includes(opts.sort) ? opts.sort : 'newest';
 	const aiOnly = Boolean(opts.aiOnly);
 
-	const baseConds = ['NOT r.gone', 'r.discussed > 0'];
-	const params: unknown[] = [];
+	const baseConds = ['NOT r.gone', 'r.discussed > 0', `coalesce(d->>'url', '') <> ''`];
 	if (aiOnly) baseConds.push(`r.origin = 'ai-generated'`);
-	if (stance === 'disputed') {
-		baseConds.push(`d->>'stance' IN ('refutes', 'questions')`);
-	} else if (stance) {
-		params.push(stance);
-		baseConds.push(`d->>'stance' = $${params.length}`);
-	}
 	const baseWhere = baseConds.join(' AND ');
 
 	const { rows: rawRows } = await db.query<{
@@ -346,6 +440,10 @@ export async function responseStream(
 		stance: string;
 		quote: string;
 		linked_record: string;
+		duration: number | null;
+		views: number | null;
+		likes: number | null;
+		series: string;
 		record_id: string;
 		record_title: string;
 		origin: string;
@@ -365,6 +463,10 @@ export async function responseStream(
 		        coalesce(d->>'stance', '') AS stance,
 		        coalesce(d->>'text', '') AS quote,
 		        coalesce(d->>'record', '') AS linked_record,
+		        ${SQL_OPT_INT('duration')} AS duration,
+		        ${SQL_OPT_INT('views')} AS views,
+		        ${SQL_OPT_INT('likes')} AS likes,
+		        coalesce(d->>'series', '') AS series,
 		        r.id AS record_id,
 		        r.title AS record_title,
 		        coalesce(r.origin, '') AS origin,
@@ -375,28 +477,13 @@ export async function responseStream(
 		        r.discussed AS discussed
 		 FROM open_index.records r,
 		      jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d
-		 WHERE ${baseWhere} AND coalesce(d->>'url', '') <> ''`,
-		params,
+		 WHERE ${baseWhere}`,
 	);
-
-	// Deduplicate by canonical key (YouTube video ID or host-lowercased URL preserving path/query case)
-	// so one talk covering multiple sibling papers appears once without conflating case-sensitive URLs.
-	const canonicalUrlKey = (rawUrl: string) => {
-		const trimmed = rawUrl.trim();
-		try {
-			const u = new URL(trimmed);
-			const host = u.hostname.toLowerCase().replace(/^www\./, '');
-			const path = u.pathname.replace(/\/+$/, '');
-			return `${u.protocol.toLowerCase()}//${host}${u.port ? `:${u.port}` : ''}${path}${u.search}${u.hash}`;
-		} catch {
-			return trimmed.replace(/\/+$/, '');
-		}
-	};
 
 	const grouped = new Map<string, StreamEntry>();
 	for (const row of rawRows) {
 		const yt = youtubeVideoId(row.url) ?? undefined;
-		const key = yt ? `yt:${yt}` : canonicalUrlKey(row.url);
+		const key = canonicalResponseKey(row.url);
 		const target: StreamTarget = {
 			id: row.record_id,
 			title: row.record_title,
@@ -412,6 +499,7 @@ export async function responseStream(
 		if (!existing) {
 			grouped.set(key, {
 				url: row.url,
+				urlKey: key,
 				type: row.type,
 				title: row.title,
 				author: row.author || (row.handle ? `@${row.handle}` : ''),
@@ -422,6 +510,12 @@ export async function responseStream(
 				quote: row.quote,
 				...(row.linked_record ? { record: row.linked_record } : {}),
 				...(yt ? { youtubeId: yt } : {}),
+				...(row.duration ? { duration: row.duration } : {}),
+				...(row.views ? { views: row.views } : {}),
+				...(row.likes ? { likes: row.likes } : {}),
+				...(row.series ? { series: row.series } : {}),
+				collections: [],
+				votes: { up: 0, down: 0, score: 0 },
 				targets: [target],
 			});
 		} else {
@@ -429,25 +523,89 @@ export async function responseStream(
 			if (row.date > existing.date) existing.date = row.date;
 			if (!existing.title && row.title) existing.title = row.title;
 			if (!existing.quote && row.quote) existing.quote = row.quote;
+			if (row.duration && (!existing.duration || row.duration > existing.duration)) existing.duration = row.duration;
+			if (row.views && (!existing.views || row.views > existing.views)) existing.views = row.views;
+			if (row.likes && (!existing.likes || row.likes > existing.likes)) existing.likes = row.likes;
+			if (!existing.series && row.series) existing.series = row.series;
 		}
 	}
 
 	const allEntries = [...grouped.values()].map((entry) => {
 		entry.targets.sort((a, b) => a.id.localeCompare(b.id));
 		const stances = new Set(entry.targets.map((t) => t.stance).filter(Boolean));
-		// Keep a single card-level stance only when all labelled targets agree; mixed stances stay per-target.
-		return { ...entry, stance: stances.size === 1 ? [...stances][0] : '' };
+		return {
+			...entry,
+			stance: stances.size === 1 ? [...stances][0] : '',
+			collections: responseCollectionsFor(entry),
+		};
 	});
+
+	const collectionCounts: Record<string, number> = Object.fromEntries(RESPONSE_COLLECTIONS.map((c) => [c.slug, 0]));
+	for (const entry of allEntries) {
+		for (const slug of entry.collections) {
+			collectionCounts[slug] = (collectionCounts[slug] ?? 0) + 1;
+		}
+	}
+
+	const inCollection = collectionDef ? allEntries.filter((e) => e.collections.includes(collectionDef.slug)) : allEntries;
+
+	const matchesStance = (entry: StreamEntry, s: string) =>
+		s === 'disputed'
+			? entry.targets.some((t) => t.stance === 'refutes' || t.stance === 'questions')
+			: entry.targets.some((t) => t.stance === s);
+
+	const stanceCounts: Record<string, number> = {
+		total: inCollection.length,
+		disputed: 0,
+		confirms: 0,
+		simplifies: 0,
+		extends: 0,
+		reacts: 0,
+	};
+	for (const entry of inCollection) {
+		if (matchesStance(entry, 'disputed')) stanceCounts.disputed += 1;
+		for (const s of ['confirms', 'simplifies', 'extends', 'reacts'] as const) {
+			if (matchesStance(entry, s)) stanceCounts[s] += 1;
+		}
+	}
+
+	const inStance = stance ? inCollection.filter((e) => matchesStance(e, stance)) : inCollection;
+
 	const counts: Record<ResponseType, number> & { total: number } = {
 		talk: 0, workshop: 0, blog: 0, paper: 0, forum: 0, post: 0, total: 0,
 	};
-	for (const entry of allEntries) {
+	for (const entry of inStance) {
 		counts[entry.type] += 1;
 		counts.total += 1;
 	}
 
-	const filtered = opts.type ? allEntries.filter((e) => e.type === opts.type) : allEntries;
+	const filtered = opts.type ? inStance.filter((e) => e.type === opts.type) : inStance;
+	const tallies = await responseVoteTallies(db, filtered.map((e) => e.urlKey));
+	for (const entry of filtered) {
+		entry.votes = tallies.get(entry.urlKey) ?? { up: 0, down: 0, score: 0 };
+	}
+
 	filtered.sort((a, b) => {
+		if (sort === 'top') {
+			const s = b.votes.score - a.votes.score;
+			if (s !== 0) return s;
+			const u = b.votes.up - a.votes.up;
+			if (u !== 0) return u;
+			const l = (b.likes ?? 0) - (a.likes ?? 0);
+			if (l !== 0) return l;
+			const v = (b.views ?? 0) - (a.views ?? 0);
+			if (v !== 0) return v;
+		} else if (sort === 'deep') {
+			const dur = (b.duration ?? 0) - (a.duration ?? 0);
+			if (dur !== 0) return dur;
+			const t = b.targets.length - a.targets.length;
+			if (t !== 0) return t;
+		} else if (sort === 'viewed') {
+			const v = (b.views ?? 0) - (a.views ?? 0);
+			if (v !== 0) return v;
+			const l = (b.likes ?? 0) - (a.likes ?? 0);
+			if (l !== 0) return l;
+		}
 		const d = b.date.localeCompare(a.date);
 		if (d !== 0) return d;
 		const aRich = a.type === 'post' && !a.title ? 1 : 0;
@@ -462,6 +620,8 @@ export async function responseStream(
 	const start = (safePage - 1) * limit;
 	return {
 		counts,
+		stanceCounts,
+		collectionCounts,
 		total,
 		page: safePage,
 		pages,

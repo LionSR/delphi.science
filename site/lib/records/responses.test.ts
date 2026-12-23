@@ -2,7 +2,21 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { load } from './load.ts';
 import { QUERY_HELP, search } from './query.ts';
-import { feedResponses, inferResponseType, listResponses, resolveResponseTypeQuery, responseStream, youtubeEmbedUrl, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from './responses.ts';
+import {
+	canonicalResponseKey,
+	feedResponses,
+	formatCompactCount,
+	formatDuration,
+	inferResponseType,
+	listResponses,
+	resolveResponseTypeQuery,
+	responseStream,
+	youtubeEmbedUrl,
+	youtubeStartSeconds,
+	youtubeVideoId,
+	youtubeWatchUrl,
+} from './responses.ts';
+import { myResponseVotes, responseVoteTallies, voteResponse } from './response-votes.ts';
 import { getTool } from '#lib/api/mcp-tools.ts';
 import { migratedDb } from '#lib/testing.ts';
 
@@ -180,4 +194,96 @@ test('responseStream preserves URL path case and per-target stances on mixed ass
 		['openai-math/Case-A', 'confirms'],
 		['openai-math/Case-B', 'refutes'],
 	]);
+});
+
+test('response collections, quality sorting, voting, and collection MCP paths work end-to-end', async () => {
+	assert.equal(canonicalResponseKey('https://youtu.be/f2EMyFdd5Qs?t=30'), 'yt:f2EMyFdd5Qs');
+	assert.equal(canonicalResponseKey('https://WWW.Example.org/Path/'), 'https://example.org/Path');
+	assert.equal(formatDuration(4414), '1:13:34');
+	assert.equal(formatDuration(670), '11:10');
+	assert.equal(formatCompactCount(14250), '14.3K');
+	assert.equal(formatCompactCount(1250000), '1.3M');
+
+	const pg = await migratedDb();
+	await load(pg, [
+		{
+			id: 'openai-math/Collection-Paper',
+			source: 'openai-math',
+			origin: 'ai-generated',
+			title: 'Collection Paper',
+			url: 'https://github.com/openai/math/tree/main/preprints/Collection-Paper',
+			published: '2026-12-01',
+			category: 'research',
+			discussion: [
+				{
+					kind: 'web',
+					type: 'talk',
+					url: 'https://www.youtube.com/watch?v=f2EMyFdd5Qs',
+					title: 'IAS Deep Dive',
+					author: 'Ashay Burungale',
+					site: 'IAS',
+					date: '2026-12-10',
+					stance: 'confirms',
+					duration: 4200,
+					views: 8500,
+					likes: 320,
+				},
+				{
+					kind: 'web',
+					type: 'talk',
+					url: 'https://www.youtube.com/watch?v=uMrZxpr8gWE',
+					title: 'Terence Tao Live Reading',
+					author: 'Terence Tao',
+					site: 'YouTube',
+					date: '2026-12-12',
+					stance: 'reacts',
+					duration: 2400,
+					views: 64000,
+					likes: 2800,
+				},
+			],
+		},
+	]);
+
+	// Upvote, flip, and toggle off on a response.
+	const voter = { login: 'alice', agent: '' };
+	const up = await voteResponse(pg, 'https://www.youtube.com/watch?v=f2EMyFdd5Qs', voter, 1);
+	assert.deepEqual(up, { up: 1, down: 0, score: 1 });
+	const mine = await myResponseVotes(pg, 'alice', ['yt:f2EMyFdd5Qs', 'yt:uMrZxpr8gWE']);
+	assert.equal(mine.get('yt:f2EMyFdd5Qs'), 1);
+	assert.equal(mine.get('yt:uMrZxpr8gWE'), undefined);
+
+	// Sort by top rated puts voted talk first; sort by deep puts longest first; sort by viewed puts highest views first.
+	const byTop = await responseStream(pg, { sort: 'top' });
+	assert.equal(byTop.items[0].youtubeId, 'f2EMyFdd5Qs');
+	assert.equal(byTop.items[0].votes.up, 1);
+	assert.equal(byTop.collectionCounts.ias, 1);
+	assert.equal(byTop.collectionCounts['terence-tao'], 1);
+	assert.equal(byTop.stanceCounts.confirms, 1);
+	assert.equal(byTop.stanceCounts.reacts, 1);
+
+	const byDeep = await responseStream(pg, { sort: 'deep' });
+	assert.equal(byDeep.items[0].youtubeId, 'f2EMyFdd5Qs');
+
+	const byViewed = await responseStream(pg, { sort: 'viewed' });
+	assert.equal(byViewed.items[0].youtubeId, 'uMrZxpr8gWE');
+
+	const taoOnly = await responseStream(pg, { collection: 'terence-tao' });
+	assert.equal(taoOnly.total, 1);
+	assert.equal(taoOnly.items[0].youtubeId, 'uMrZxpr8gWE');
+
+	// Toggle off vote returns to 0.
+	const cleared = await voteResponse(pg, 'yt:f2EMyFdd5Qs', voter, 1);
+	assert.deepEqual(cleared, { up: 0, down: 0, score: 0 });
+	assert.equal((await responseVoteTallies(pg, ['yt:f2EMyFdd5Qs'])).size, 0);
+
+	// MCP/CLI collection paths.
+	const cols = await getTool(pg, { id: 'responses/collections' }, null, 'mcp') as unknown as { id: string; body: string };
+	assert.equal(cols.id, 'responses/collections');
+	assert.match(cols.body, /responses\/collection\/terence-tao\tperson\t1/);
+	assert.match(cols.body, /responses\/collection\/ias\tseries\t1/);
+
+	const iasCol = await getTool(pg, { id: 'responses/collection/ias' }, null, 'mcp') as unknown as { id: string; body: string };
+	assert.equal(iasCol.id, 'responses/collection/ias');
+	assert.match(iasCol.body, /openai-math\/Collection-Paper\ttalk\t2026-12-10\tconfirms\t1:10:00\tAshay Burungale/);
 });

@@ -40,6 +40,7 @@ const PATHS = {
 	key: 'M5 8a3 3 0 1 0 0 .1zM8 8h6M12 8v3M14 8v2',
 	feed: 'M3 3c5.5 0 10 4.5 10 10M3 7.4c3.1 0 5.6 2.5 5.6 5.6M3.6 12.4v.1',
 	link: 'M6.8 9.2l2.4-2.4M7.4 4.6l1.4-1.4a2.8 2.8 0 0 1 4 4l-1.4 1.4M8.6 11.4l-1.4 1.4a2.8 2.8 0 0 1-4-4l1.4-1.4',
+	video: 'M2 4.2h8.2v7.6H2zM10.2 6.8l3.8-2v6.4l-3.8-2',
 } as const;
 
 export type IconName = keyof typeof PATHS;

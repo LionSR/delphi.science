@@ -14,7 +14,7 @@ import { aiPaperSections } from './discovery.ts';
 import { modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { feedCards } from './cards.ts';
 import { listMissions } from './missions.ts';
-import { feedResponses, responseStream, type ResponseType } from './responses.ts';
+import { feedResponses, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
 import { subjectTree } from './subjects.ts';
@@ -57,13 +57,31 @@ export async function publicFeedResponses(ids: string[], preferredType?: Respons
 }
 
 const cachedResponseStream = cachedPublic(
-	'response-stream-v1', 60, RECORDS,
-	async (type: ResponseType | '', stance: string, aiOnly: boolean, page: number, limit: number) =>
-		responseStream(await db(), { type: type || undefined, stance: stance || undefined, aiOnly, page, limit }),
+	'response-stream-v2', 60, RECORDS,
+	async (type: ResponseType | '', stance: string, collection: string, sort: ResponseSort, aiOnly: boolean, page: number, limit: number) =>
+		responseStream(await db(), {
+			type: type || undefined,
+			stance: stance || undefined,
+			collection: collection || undefined,
+			sort,
+			aiOnly,
+			page,
+			limit,
+		}),
 );
 
-export async function publicResponseStream(opts: { type?: ResponseType; stance?: string; aiOnly?: boolean; page?: number; limit?: number } = {}) {
-	return cachedResponseStream(opts.type ?? '', opts.stance ?? '', Boolean(opts.aiOnly), opts.page ?? 1, opts.limit ?? 30);
+export async function publicResponseStream(
+	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
+) {
+	return cachedResponseStream(
+		opts.type ?? '',
+		opts.stance ?? '',
+		opts.collection ?? '',
+		opts.sort ?? 'newest',
+		Boolean(opts.aiOnly),
+		opts.page ?? 1,
+		opts.limit ?? 30,
+	);
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

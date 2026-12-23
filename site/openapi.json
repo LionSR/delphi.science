@@ -172,7 +172,7 @@
 					}
 				],
 				"summary": "Get one thing by its path",
-				"description": "Fetch one thing on Delphi.science by its path. A record id (arxiv/2610.20058): Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to). Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active research missions, unclaimed tasks, formal Lean verifications, and reported discrepancies. responses (or responses/talks, responses/workshops, responses/blogs, responses/papers, responses/forum, responses/posts): linked digestion talks, workshops, blog posts, and technical responses across indexed records. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).",
+				"description": "Fetch one thing on Delphi.science by its path. A record id (arxiv/2610.20058): Fetch a single record: metadata, votes, reviewed reception summary, discussion[] (linked technical responses with author, date, quote, and stance), and discusses[] (records this item responds to). Response quote fields are short verbatim excerpts (open url for the full text); an empty discussion[] means no responses have been linked yet. <record id>/citations: incoming/outgoing citations and structured reproductions for that record. missions (or missions/discrepancies, missions/formal, missions/reproductions, missions/<kind>): active research missions, unclaimed tasks, formal Lean verifications, and reported discrepancies. responses (or responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>): linked digestion talks, workshops, blog posts, collections, and technical responses across indexed records. forum/<number>: a forum topic with its opening post, answers and comments. A post's path (as log shows it): that post in full, with the revision edit needs. me: the signed-in account and how its votes and posts are signed (needs sign-in; everything else here does not).",
 				"parameters": [
 					{
 						"name": "id",
@@ -3747,6 +3747,22 @@
 							"reacts"
 						],
 						"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+					},
+					"duration": {
+						"type": "integer",
+						"description": "Video or audio runtime in seconds, when known."
+					},
+					"views": {
+						"type": "integer",
+						"description": "Upstream view count for a talk or video, when known."
+					},
+					"likes": {
+						"type": "integer",
+						"description": "Upstream like count for a talk or video, when known."
+					},
+					"series": {
+						"type": "string",
+						"description": "Named lecture series, mathematician channel, or workshop collection."
 					}
 				}
 			},
@@ -4848,6 +4864,18 @@
 										"solves",
 										"reacts"
 									]
+								},
+								"duration": {
+									"type": "integer"
+								},
+								"views": {
+									"type": "integer"
+								},
+								"likes": {
+									"type": "integer"
+								},
+								"series": {
+									"type": "string"
 								}
 							}
 						}
@@ -6360,6 +6388,22 @@
 							"reacts"
 						],
 						"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+					},
+					"duration": {
+						"type": "integer",
+						"description": "Video or audio runtime in seconds, when known."
+					},
+					"views": {
+						"type": "integer",
+						"description": "Upstream view count for a talk or video, when known."
+					},
+					"likes": {
+						"type": "integer",
+						"description": "Upstream like count for a talk or video, when known."
+					},
+					"series": {
+						"type": "string",
+						"description": "Named lecture series, mathematician channel, or workshop collection."
 					}
 				}
 			},
@@ -6919,6 +6963,22 @@
 												"reacts"
 											],
 											"description": "Editor-assigned stance: refutes (finds an error that breaks the main result), questions (a gap, a Lean/prose mismatch, a weaker statement than claimed, or priority), confirms (checks or formalizes it independently), simplifies (a shorter or human-readable proof), extends (builds on it), solves (settles the open problem the record states: a proof, a disproof or an answer), reacts (no technical claim). Omitted if unlabelled."
+										},
+										"duration": {
+											"type": "integer",
+											"description": "Video or audio runtime in seconds, when known."
+										},
+										"views": {
+											"type": "integer",
+											"description": "Upstream view count for a talk or video, when known."
+										},
+										"likes": {
+											"type": "integer",
+											"description": "Upstream like count for a talk or video, when known."
+										},
+										"series": {
+											"type": "string",
+											"description": "Named lecture series, mathematician channel, or workshop collection."
 										}
 									}
 								}

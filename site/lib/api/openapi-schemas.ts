@@ -44,6 +44,10 @@ export const coreSchemas = {
 		date: { type: 'string', format: 'date', description: 'Publication date at the source.' }, added: { type: 'string', format: 'date', description: 'Date the response was linked in the index.' },
 		record: { type: 'string', description: 'Record ID when the response is itself indexed.' },
 		stance: { type: 'string', enum: Object.keys(STANCES), description: `Editor-assigned stance: ${STANCE_LIST}. Omitted if unlabelled.` },
+		duration: { type: 'integer', description: 'Video or audio runtime in seconds, when known.' },
+		views: { type: 'integer', description: 'Upstream view count for a talk or video, when known.' },
+		likes: { type: 'integer', description: 'Upstream like count for a talk or video, when known.' },
+		series: { type: 'string', description: 'Named lecture series, mathematician channel, or workshop collection.' },
 	} },
 	Reception: { type: 'object', description: '1-2 sentence status summary of the record based on its linked responses (human-reviewed or AI-generated). Omitted if unreviewed draft or invalidated by newer links.', properties: {
 		text: { type: 'string' }, written: { type: 'string', format: 'date' }, links: { type: 'array', items: { type: 'string' }, description: 'Supporting URLs from discussion[].' },
@@ -213,6 +217,7 @@ export const coreSchemas = {
 				kind: { type: 'string', enum: ['x', 'web'] }, type: { type: 'string', enum: [...RESPONSE_TYPES] }, url: { type: 'string', minLength: 1 }, author: { type: 'string' }, handle: { type: 'string' },
 				site: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, date: { type: 'string', format: 'date' }, added: { type: 'string', format: 'date' },
 				stance: { type: 'string', enum: Object.keys(STANCES) },
+				duration: { type: 'integer' }, views: { type: 'integer' }, likes: { type: 'integer' }, series: { type: 'string' },
 			} } },
 			reception: { type: 'object', additionalProperties: false, required: ['text', 'links', 'basis'], description: 'Stored reception summary (draft, auto-published AI summary, or human-reviewed) and supporting link hash.', properties: {
 				text: { type: 'string', minLength: 1 }, written: { type: 'string', format: 'date' }, links: { type: 'array', items: { type: 'string' } },

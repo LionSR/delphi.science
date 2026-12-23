@@ -1,5 +1,6 @@
 // The sitemap index at /sitemap.xml and its files at /sitemap/<n>.xml, /sitemap/forum.xml, and /sitemap/authors.xml.
 // Plain route handlers, because Next.js's generateSitemaps cannot serve a sitemap index at /sitemap.xml.
+import { postPath, POSTS } from '#lib/blog.ts';
 import type { Db } from '#lib/db.ts';
 import { DOCUMENT } from '#lib/api/cache.ts';
 import { FORUM } from '#lib/posts/visibility.ts';
@@ -19,6 +20,8 @@ export const PAGES = [
 	'',
 	'/ai-papers',
 	'/activity',
+	'/blog',
+	...POSTS.map(postPath),
 	'/models',
 	'/models/uses',
 	'/models/providers',

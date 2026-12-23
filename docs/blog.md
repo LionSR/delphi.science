@@ -1,0 +1,18 @@
+# Editorial rules for the blog
+
+Each issue tells one story about AI in research to a reader who is not in the field.
+
+1. **One question.** Every card answers the question the card before it raises. A finding that does not fit goes to another issue.
+2. **The title is the finding.** Someone outside the field can repeat it after reading it once.
+3. **Every card is a picture.** A card has one picture, a title, and at most 45 words. Every mark in the picture stands for something counted: a paper, a page, a day, a share. No decoration, and no axis or label that a phone cannot show.
+4. **Every number can be recounted.** The issue says what was counted, how many, until when and what is missing. A share from a small count shows its 95% interval. A difference or a trend is stated only if it is larger than chance, and only after checking that it holds inside each field and each part of the year. A field that the index covers badly gets no percentage.
+5. **Claims stop at the evidence.** Two things that happen together are not called cause and effect. What authors say they did is reported as what they say. A guess is called a guess.
+6. **Sources are primary and quotes are exact.** Someone opens every source on the day of publication.
+7. **People.** A single work is named only if it changed its field. No issue is built on the mistakes of one author. Labs are compared by what people use them for, with the same counting for each.
+8. **The last card says what we do not know.**
+9. **AI use is stated** on every issue: what a model did, and who checked it.
+10. **Dates are real.** An issue about an earlier period gives that period and the day it was published. A correction is added to the issue with its date, and the old number stays readable.
+
+Before publication: recount the numbers, have a second model look for unclear or mannered sentences, look at every card on a phone, and have a person approve the issue.
+
+Issues are numbered like a journal, one volume a year. The text is in `site/lib/blog.ts`, and the pictures are in `site/app/blog/pictures.tsx`.

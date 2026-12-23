@@ -1,5 +1,5 @@
-// The log's events (supabase/migrations/20261117130000_events.sql) and its query: one event per record and per post,
-// none on a reload, the cursor kept across the migration, and each term of the query.
+// The log's events (open_index.events) and its query: one event per record and per post,
+// none on a reload, and each term of the query.
 import { strict as assert } from 'node:assert';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';

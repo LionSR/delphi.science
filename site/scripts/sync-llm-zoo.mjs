@@ -1,12 +1,14 @@
 // Generates site/lib/records/ai-models.json from the local llm-zoo catalog + curated research models & harnesses.
-// Usage: node site/scripts/sync-llm-zoo.mjs [path/to/llm-zoo/dist/index.cjs]
+// Usage: node site/scripts/sync-llm-zoo.mjs path/to/llm-zoo/dist/index.cjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const zooPath = process.argv[2] ?? '/Users/siruilu/Local/my-texra-ai/llm-zoo/dist/index.cjs';
-const zoo = require(zooPath);
+const zooPath = process.argv[2];
+if (!zooPath) throw new Error('Usage: node site/scripts/sync-llm-zoo.mjs path/to/llm-zoo/dist/index.cjs');
+const zoo = require(resolve(zooPath));
 const target = fileURLToPath(new URL('../lib/records/ai-models.json', import.meta.url));
 const learnedAliasesPath = fileURLToPath(new URL('../lib/records/learned-aliases.json', import.meta.url));
 

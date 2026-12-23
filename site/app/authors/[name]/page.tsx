@@ -45,6 +45,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 		description,
 		path: authorPath(profile.key),
 		type: 'profile',
+		ownImage: true,
 		noIndex: Boolean(citingSource || works || release || family || field || (sort && sort !== 'cited') || page > 1),
 	});
 }
@@ -97,7 +98,8 @@ export default async function Author({ params, searchParams }: Context) {
 	const kicker = profile.kind === 'person' ? '' : (profile.aiAuthor ? 'AI author' : 'Organization');
 	const provider = Object.values(scope).some(Boolean) ? '' : authorProvider(profile.key);
 	const worksMetricLabel = aiWorksLabel(works);
-	const sharedLogos = hasRepeatedLogos(shown.flatMap((work) => work.aiProviders ?? []));
+	const logos = shown.flatMap((work) => work.aiProviders ?? []);
+	const sharedLogos = hasRepeatedLogos(logos);
 	const scopeLinks = authorWorkScopeLinks(profile.key, scope, scopeCounts);
 	const leadParts = [
 		works ? AUTHOR_WORK_SCOPE_LABELS[works] : '',
@@ -106,7 +108,7 @@ export default async function Author({ params, searchParams }: Context) {
 
 	return (
 		<article className="author-profile">
-			{sharedLogos && <ProviderLogoDefinitions />}
+			{sharedLogos && <ProviderLogoDefinitions providers={logos} />}
 			<JsonLd data={profile.kind === 'person' ? authorProfileJsonLd(profile) : organizationProfileJsonLd(profile)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Stats', path: '/activity' }, { name: 'Authors', path: '/authors' }, { name: profile.name, path: authorPath(profile.key) }])} />
 			<AuthorBreadcrumbs name={profile.name} citingSource={citingSource} works={works} />
@@ -208,21 +210,21 @@ export default async function Author({ params, searchParams }: Context) {
 			)}
 
 			<section aria-labelledby="publications-heading">
-				<div className="author-section-heading publications-heading">
+				<div className="publications-heading">
 					<h2 id="publications-heading">Publications</h2>
-					<PublicationSortForm
-						action={authorPath(profile.key)}
-						sort={sort}
-						citingSource={citingSource}
-						works={works}
-						releaseOptions={profile.releaseOptions}
-						familyOptions={profile.familyOptions}
-						fieldOptions={profile.fieldOptions}
-						activeRelease={release}
-						activeFamily={family}
-						activeField={field}
-					/>
 				</div>
+				<PublicationSortForm
+					action={authorPath(profile.key)}
+					sort={sort}
+					citingSource={citingSource}
+					works={works}
+					releaseOptions={profile.releaseOptions}
+					familyOptions={profile.familyOptions}
+					fieldOptions={profile.fieldOptions}
+					activeRelease={release}
+					activeFamily={family}
+					activeField={field}
+				/>
 				{shown.length ? (
 					publicationGroups.length > 0 ? (
 						<div className="publication-groups">

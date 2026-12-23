@@ -7,11 +7,11 @@ import { P2P_REPO, REPO } from '#lib/contact.ts';
 import type { Post } from '#lib/posts/comments.ts';
 import type { Topic } from '#lib/posts/forum.ts';
 import { SECTIONS, SECTION_ABOUT, type Section } from '#lib/posts/sections.ts';
-import { identifierUrl, NAME, plainText, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
+import { identifierUrl, NAME, plainText, readableText, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { authorPath, type AuthorKind, type AuthorProfile, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, OutgoingCitation, ReproductionReport } from './citations.ts';
 import type { MissionsPayload } from './discovery.ts';
-import { experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof, missionPath } from './missions.ts';
+import { experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof, missionPath, REPRODUCTIONS_PATH } from './missions.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 
 type PrefixInfo = { name: string; home?: string; retired?: string };
@@ -21,6 +21,11 @@ const PREFIXES = prefixes.prefixes as Record<string, PrefixInfo>;
 export function cleanSnippet(text: unknown, max = 200): string {
 	const raw = plainText(text).replace(/(^|\s)>\s+/g, '$1').replace(/\s+/g, ' ').trim();
 	return raw ? truncate(raw, max) : '';
+}
+
+/** The same for a page's description and its link preview, with mathematics in Unicode. */
+export function readableSnippet(text: unknown, max = 200): string {
+	return truncate(readableText(String(text ?? '').replace(/^\s*>\s?/gm, '')), max);
 }
 
 export function extractArxivId(record: Item, id: string): string | undefined {
@@ -37,8 +42,8 @@ export const isScholarlyRecord = (record: Item) => record.source !== 'github' &&
 
 export function recordDescription(record: Item): string {
 	const stands = reception(record)?.text;
-	if (stands) return cleanSnippet(stands, 220);
-	const body = cleanSnippet(record.problem?.statement ?? record.summary ?? '', 200);
+	if (stands) return readableSnippet(stands, 220);
+	const body = readableSnippet(record.problem?.statement ?? record.summary ?? '', 200);
 	const prefix = record.withdrawn ? '[Withdrawn] '
 		: record.disputed ? '[Debated] '
 			: record.problem?.status === 'solved' ? '[Solved problem] '
@@ -413,17 +418,17 @@ export const missionsJsonLd = (data: Pick<MissionsPayload, 'missions'>): JsonLd 
 	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: missionPath(m.slug) })),
 });
 
-export const reproduceJsonLd = (data: Pick<MissionsPayload, 'missions'> & { counts: { reproductions: number; discrepancies: number } }): JsonLd => collectionPageJsonLd({
-	id: `${SITE}/reproduce#collection`,
-	name: `Reproduce · ${NAME}`,
-	description: `Papers to reproduce with a calculation, a Lean proof or experimental data, and the reports, on ${NAME}.`,
-	path: '/reproduce',
-	items: data.missions.map((m) => ({ name: m.mission.title || m.title, path: missionPath(m.slug) })),
+export const reproductionsJsonLd = (data: Pick<MissionsPayload, 'reproductions'> & { counts: { reproductions: number; discrepancies: number } }): JsonLd => collectionPageJsonLd({
+	id: `${SITE}${REPRODUCTIONS_PATH}#collection`,
+	name: `Reproductions · ${NAME}`,
+	description: `Reports on papers reproduced with a calculation, a Lean proof or experimental data, on ${NAME}.`,
+	path: REPRODUCTIONS_PATH,
+	items: [...new Map(data.reproductions.map((r) => [r.target_id, { name: r.target_title || r.target_id, path: recordPath(r.target_id) }])).values()],
 	hasPart: {
 		'@type': 'Dataset',
 		name: `${NAME} Reproduction and Verification Reports`,
 		description: `${data.counts.reproductions} numerical reproduction and formal verification reports including ${data.counts.discrepancies} reported discrepancies.`,
-		url: `${SITE}/reproduce#reports`,
+		url: `${SITE}${REPRODUCTIONS_PATH}#reports`,
 		isAccessibleForFree: true,
 		distribution: [
 			{ '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${SITE}/api/v1/missions` },

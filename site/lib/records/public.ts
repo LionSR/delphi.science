@@ -13,6 +13,7 @@ import {
 import { aiPaperSections } from './discovery.ts';
 import { languageCounts, modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
 import { feedCards } from './cards.ts';
+import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
 import { listMissions } from './missions.ts';
 import { feedResponses, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
@@ -108,7 +109,7 @@ export async function publicRecordFilters() {
 }
 
 const cachedModelAnalytics = cachedPublic(
-	'public-model-analytics-v13', 300, [...RECORDS, 'authors'],
+	'public-model-analytics-v15', 300, [...RECORDS, 'authors'],
 	async (source: string, division: string) => modelAnalytics(await db(), { source, division }),
 );
 export const publicModelAnalytics = (opts: ModelAnalyticsOptions = {}) =>
@@ -135,6 +136,8 @@ export async function publicActivity() {
 		countedAt: [citations.at, history.at, direct.at],
 	};
 }
+
+export const publicLeaderboard = cachedPublic('public-leaderboard-v1', 300, RECORDS, async (sort: LeaderboardSort) => counted(leaderboard(await db(), sort)));
 
 export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
 	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? after : undefined);

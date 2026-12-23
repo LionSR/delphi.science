@@ -2,6 +2,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { db } from '#lib/db.ts';
+import { pageImage } from '#lib/og-cards.ts';
 import { INTRODUCTION, SECTIONS, SECTION_ABOUT, SECTION_IDS, isSection, forumPath, type Section } from '#lib/posts/sections.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { forumCounts, recordDiscussions, topicQuery, topics, type RecordDiscussion, type Topic, type TopicState } from '#lib/posts/forum.ts';
@@ -12,6 +13,7 @@ import { breadcrumbJsonLd, forumIndexJsonLd, pageMetadata } from '#lib/records/s
 import { date, excerpt, NAME, recordPath, tex } from '#lib/view.ts';
 import { JsonLd } from '#app/json-ld.tsx';
 import type { IconName } from '#app/glyph.tsx';
+import { Place } from '#app/logo.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { PostForm } from '#app/post-form.tsx';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
@@ -57,6 +59,7 @@ export async function generateMetadata({ searchParams }: { searchParams: ForumPa
 			'application/atom+xml': section ? `/log.atom?q=${encodeURIComponent(`section:${section}`)}` : '/log.atom?path=forum',
 		},
 		noIndex: Boolean(q.trim()) || page > 1,
+		...(section === 'agents' ? { image: pageImage('/forum/agents') } : {}),
 	});
 }
 
@@ -133,16 +136,21 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 			<JsonLd data={forumIndexJsonLd(topicRes.questions, section)} />
 			<JsonLd data={breadcrumbJsonLd(section ? [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[section], path: `/forum?section=${section}` }] : [{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }])} />
 			<header className="page-head">
-				<h1>{heading}</h1>
-				<p className="count">
-					{section
-						? SECTION_ABOUT[section]
-						: view === 'entries'
-							? `${entryRes.total.toLocaleString('en')} indexed ${entryRes.total === 1 ? 'entry' : 'entries'} with on-site comments and reviews`
-							: view === 'topics'
-								? `${topicRes.total.toLocaleString('en')} standalone forum ${topicRes.total === 1 ? 'topic' : 'topics'}`
-								: `${counts.all.toLocaleString('en')} active discussions across ${counts.entries.toLocaleString('en')} entries and ${counts.topics.toLocaleString('en')} forum topics`}
-				</p>
+				<div className="with-place">
+					<div>
+						<h1>{heading}</h1>
+						<p className="count">
+							{section
+								? SECTION_ABOUT[section]
+								: view === 'entries'
+									? `${entryRes.total.toLocaleString('en')} indexed ${entryRes.total === 1 ? 'entry' : 'entries'} with on-site comments and reviews`
+									: view === 'topics'
+										? `${topicRes.total.toLocaleString('en')} standalone forum ${topicRes.total === 1 ? 'topic' : 'topics'}`
+										: `${counts.all.toLocaleString('en')} active discussions across ${counts.entries.toLocaleString('en')} entries and ${counts.topics.toLocaleString('en')} forum topics`}
+						</p>
+					</div>
+					<Place page="/forum" />
+				</div>
 				{notice && <p className="count">{notice}</p>}
 			</header>
 			<PageSide label="Forum navigation" summary="Sections">

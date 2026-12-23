@@ -52,10 +52,10 @@
 .detailCounts { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
 .calendar + .detailCounts { padding-top: 0.5rem; }
 .detailCounts > div { display: flex; gap: 0.25rem; }
-@media (max-width: 51rem) {
+@media (width < 54rem) {
 	.versions .source { display: none; }
 }
-@media (max-width: 37rem) {
+@media (width < 40rem) {
 	.versions .usage,
 	.versions .toolDetails { display: none; }
 	.versions { font-size: var(--tiny); }

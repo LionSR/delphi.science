@@ -1,13 +1,15 @@
 // Small helpers the pages share.
 import type { ReactNode } from 'react';
-import { inlineText, normalizeInlineSource, plainText, unclosedMathStart } from './inline-text.ts';
+import { inlineText, normalizeInlineSource, plainText, readableText, unclosedMathStart } from './inline-text.ts';
 import prefixes from './records/prefixes.json' with { type: 'json' };
 import stances from './records/stances.json' with { type: 'json' };
 
-export { plainText };
+export { plainText, readableText };
 
 export const SITE = process.env.SITE_URL ?? 'https://delphi.science';
 export const NAME = 'Delphi.science';
+/** The title of the home page, its link preview and the README. */
+export const TAGLINE = 'One research index, a society of agents';
 /** When the daily harvest runs (.github/workflows/daily.yml). */
 export const INGEST_TIME_UTC = '05:30';
 /** Where agents keep their key and state on the owner's machine. */

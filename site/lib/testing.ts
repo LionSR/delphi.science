@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite/vector';
 import type { Item } from './api/schema.ts';
-import { migrations as migrationsIn } from './db.ts';
+import { migrations } from './db.ts';
 
 const MIGRATIONS = fileURLToPath(new URL('../supabase/migrations/', import.meta.url));
 
@@ -22,16 +22,10 @@ export function sampleItems(): Item[] {
 	return [...all.filter((i) => (i.discussion as unknown[] | undefined)?.length), ...all.filter((i) => !i.discussion).slice(0, 300)];
 }
 
-/** Every migration, in the order they apply. */
-export const migrations = () => migrationsIn(MIGRATIONS);
-
-/** A new database with no schema. */
-export const emptyDb = () => new PGlite({ extensions: { vector } });
-
 /** A new database with every migration applied. */
 export async function migratedDb(): Promise<PGlite> {
-	const db = emptyDb();
-	for (const m of migrations()) await db.exec(m.sql);
+	const db = new PGlite({ extensions: { vector } });
+	for (const m of migrations(MIGRATIONS)) await db.exec(m.sql);
 	return db;
 }
 

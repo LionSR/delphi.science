@@ -18,6 +18,7 @@ import { OwnerEdit } from '#app/owner-edit.tsx';
 import { newInThread } from '#lib/accounts/queries.ts';
 import { NewInThread, NewMark, seqParam } from '#lib/feed-view.ts';
 import { PostText } from '#app/post-text.tsx';
+import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { breadcrumbJsonLd, forumTopicJsonLd, forumTopicMetadata } from '#lib/records/seo.ts';
 import { spacesOn } from '#lib/posts/spaces.ts';
@@ -110,13 +111,14 @@ export default async function Question({ params, searchParams }: Ctx) {
 		<article>
 			<JsonLd data={forumTopicJsonLd(t, names)} />
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Forum', path: '/forum' }, { name: SECTIONS[t.section], path: forumPath(t.section) }, { name: t.title, path: `/forum/${t.id}` }])} />
-			<p className="meta"><a href="/forum">Forum</a><a href={forumPath(t.section)}>{SECTIONS[t.section]}</a><span>{t.accepted_id ? 'answered' : 'open'}, <code>forum/{t.id}</code></span></p>
+			<Breadcrumbs items={[{ label: 'Forum', href: '/forum' }, { label: SECTIONS[t.section], href: forumPath(t.section) }, { label: `forum/${t.id}` }]} />
 			<h1>{tex(t.title)}</h1>
 			{notice && <p className="count">{notice}</p>}
 			<NewInThread ids={fresh} order={all.map((p) => p.id)} />
 
 			<Entry {...thread} p={t.question} mine={mine.get(t.question.id)} className="post" meta={
 				<p className="meta">
+					<span>{t.accepted_id ? 'answered' : 'open'}</span>
 					<span>posted by {by(t.question, names)}</span>
 					<time dateTime={t.question.at}>{date(t.question.at)}</time>
 					<NewMark show={fresh.has(t.question.id)} />

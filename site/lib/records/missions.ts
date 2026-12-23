@@ -100,7 +100,7 @@ export type MissionData = {
 	};
 };
 
-/** Where a task belongs: an open problem (/missions), or a paper to reproduce (/reproduce). */
+/** What a task of a mission is: an open problem, or a paper to reproduce. */
 export type TaskSection = 'problem' | 'reproduction';
 
 export const missionSection = (kind?: MissionKind): TaskSection => (kind === 'certification' || kind === 'research' ? 'problem' : 'reproduction');
@@ -202,6 +202,8 @@ export function taskPaperLink(paper: string): { href: string; external: boolean 
 }
 
 export const missionPath = (slug: string) => `/missions/${slug}`;
+/** The page with the reports of every mission. No mission can take this name: see TAKEN. */
+export const REPRODUCTIONS_PATH = '/missions/reproductions';
 /** The place of a task on the page of its mission. */
 export const taskAnchor = (taskId: string) => `task-${taskId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 

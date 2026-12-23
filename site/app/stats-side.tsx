@@ -1,6 +1,6 @@
 import { PageSide, SideList, type SideLink } from '#app/page-side.tsx';
 
-export type StatsSection = 'overview' | 'authors' | 'models';
+export type StatsSection = 'overview' | 'leaderboard' | 'authors' | 'models';
 
 export function StatsSide({ current, onPage, sections }: { current: StatsSection; onPage?: SideLink[]; sections?: { title: string; links: SideLink[] } }) {
 	return (
@@ -9,6 +9,7 @@ export function StatsSide({ current, onPage, sections }: { current: StatsSection
 				title="Stats"
 				links={[
 					{ href: '/activity', label: 'Overview', icon: 'chart', current: current === 'overview' },
+					{ href: '/stats/leaderboard', label: 'Leaderboard', icon: 'trophy', current: current === 'leaderboard' },
 					{ href: '/stats/authors', label: 'Authors', icon: 'people', current: current === 'authors' },
 					{ href: '/stats/models', label: 'Models', icon: 'chip', current: current === 'models' },
 				]}

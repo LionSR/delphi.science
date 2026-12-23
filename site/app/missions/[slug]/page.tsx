@@ -16,7 +16,7 @@ import { NAME, recordPath, SITE, tex } from '#lib/view.ts';
 export const dynamic = 'force-dynamic';
 
 type Ctx = { params: Promise<{ slug: string }> };
-/** The reports shown here. The rest are on /reproduce. */
+/** The reports shown here. The rest are on /missions/reproductions. */
 const REPORTS = 10;
 const GROUP_ICONS: Record<TaskGroup['id'], IconName> = { reproduce: 'paper', experiments: 'flask', problems: 'problem' };
 
@@ -31,6 +31,7 @@ export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
 		title: m.mission.title || m.title,
 		description: m.mission.summary || `Papers to reproduce and open problems, on ${NAME}.`,
 		path: missionPath(slug),
+		ownImage: true,
 		alternates: { 'text/plain': `${missionPath(slug)}.txt` },
 	});
 }

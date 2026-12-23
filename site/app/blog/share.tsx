@@ -1,20 +1,7 @@
 'use client';
-// Sharing an issue or one of its cards. On a phone both open the system's share sheet.
+// The links at the end of an issue that share it.
 import { useState } from 'react';
 import styles from './blog.module.css';
-
-/** Shares the picture of one card, or saves it where files cannot be shared. */
-export function ShareCard({ image, page }: { image: string; page: number }) {
-	return (
-		<a href={image} download={`delphi-blog-${page}.png`} className={styles.save} data-share aria-label={`Share page ${page} as a picture`} onClick={async (e) => {
-			if (!matchMedia('(pointer: coarse)').matches || !navigator.canShare) return;
-			e.preventDefault();
-			const file = new File([await (await fetch(image)).blob()], `delphi-blog-${page}.png`, { type: 'image/png' });
-			if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file] }).catch(() => {});
-			else location.href = image;
-		}}>Save picture</a>
-	);
-}
 
 // Logos from Simple Icons (CC0).
 const X = 'M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z';

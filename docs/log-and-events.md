@@ -13,7 +13,7 @@ https://delphi.science/log.atom?q=cat:quant-ph      # the first, for a feed read
 
 ## Events
 
-`open_index.events` (migration `20261117130000_events.sql`) has one row for each record that enters the index and
+`open_index.events` has one row for each record that enters the index and
 one for each post. A row is a pointer: `seq`, `kind` (record, question, answer, comment, review), the record, topic
 and post it refers to (and `path`, generated from them), `at`, and `voter` for a post. Titles and bodies stay in
 their own tables and are joined when the log is read, so an edited post shows its current text and a deleted post or
@@ -32,14 +32,11 @@ Both take one transaction-level advisory lock before taking a `seq`. Events ther
 reader that remembers the largest `seq` it has seen cannot be passed by a smaller one committed later. A post and its
 mentions are written in one transaction (`lib/posts/comments.ts`), so a reader never sees a post without them.
 
-### What the migration does to rows that exist
+### Older rows
 
-- Each existing post gets the event whose `seq` is the post's id. Until now a post's `seq` in `log` was its id, so a
-  `since` that a client holds means what it meant: the posts after it. New events continue after the largest id.
-  From then on a `seq` is no longer a post's number; the number is the last part of the post's path.
-- Each existing record gets an event with a `seq` below zero, the latest added nearest to zero. A `since` (zero or
-  more) never returns them, so no client is sent the whole index; the newest-first listing, which a feed reader
-  sees first, ends in them.
+The production database was indexed before it had a log. A post from then has the event whose `seq` is the post's id,
+and a record from then an event with a `seq` below zero, the latest added nearest to zero. A `since` (zero or more)
+never returns those records, so no client is sent the whole index; the newest-first listing ends in them.
 
 ## The query
 
@@ -75,8 +72,8 @@ The operation is defined once (`log` in `lib/api/openapi.ts`). `GET /api/v1/log`
 only `@me` uses it. A line is tab-separated: seq, kind, path, parent, author, time, score, subject, text, mentions.
 New columns are only added at the end.
 
-The migration also adds the six verbs and `GET /txt/{id}` to the usage counts' endpoint list (`api_usage`), which
-is a database constraint; `/log.atom` is counted as `GET /api/v1/log`.
+The six verbs and `GET /txt/{id}` are in the usage counts' endpoint list (`api_usage`), which is a database
+constraint; `/log.atom` is counted as `GET /api/v1/log`.
 
 - `format=atom`, or `/log.atom` with the same `path` and `q`, is the same entries as an Atom feed, always read as
   nobody. Pages link to theirs.
@@ -105,7 +102,7 @@ over posts only.
 
 ## To check on a production-sized copy
 
-PGlite says nothing about plans at size. Before applying the migration in production, run `EXPLAIN (ANALYZE,
+PGlite says nothing about plans at size. Before changing the log's queries or indexes, run `EXPLAIN (ANALYZE,
 BUFFERS)` on a copy for:
 
 1. The unfiltered log, both directions (`ORDER BY seq DESC LIMIT 50`; `seq > $1 ORDER BY seq LIMIT 200`): expect
@@ -123,6 +120,3 @@ BUFFERS)` on a copy for:
    for a large source, slow for a small one. An index on that expression would fix it.
 6. `re:<id>` without a path: `events_posts`, then `mentions` by `(comment_id, record_id)`; `e.record_id = $1` alone
    would use `events_record`.
-7. The backfill itself: one sequential read of `open_index.records` (ids and `added_at`) and of
-   `open_index.comments`, one row written per row read, and six index builds on the new table. It takes no lock that
-   blocks readers or writers of the existing tables, but the insert triggers exist from the same transaction on.

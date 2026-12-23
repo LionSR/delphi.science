@@ -1,6 +1,7 @@
 // Math-aware inline Markdown & LaTeX text renderer for titles, abstracts, excerpts, and summaries.
 // Pure TypeScript (createElement) so node --test can exercise it without a JSX loader.
 import { createElement, Fragment, type ReactNode } from 'react';
+import { mathToText } from './readable-math.ts';
 
 const CURRENCY_RE = /^\$(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\w^_/\\])|\d+(?:\.\d+)?[kKmMbB](?!\w)|\d+(?:\.\d+)?\s+(?:prize|bounty|USD|reward|dollars?|million|billion|thousand)\b)/;
 const LINK_URL_RE = /^(?:https?:\/\/|mailto:|\/|#)/i;
@@ -412,18 +413,19 @@ function renderTokens(tokens: Token[], keyPrefix = ''): ReactNode[] {
 	});
 }
 
-function tokensToPlain(tokens: Token[]): string {
+function tokensToPlain(tokens: Token[], math = (tex: string) => tex): string {
 	return tokens.map((tok) => {
 		switch (tok.kind) {
-			case 'text':
 			case 'math':
+				return math(tok.value);
+			case 'text':
 			case 'code':
 				return tok.value;
 			case 'currency-dollar':
 				return '$';
 			case 'strong':
 			case 'em':
-				return tokensToPlain(tok.children);
+				return tokensToPlain(tok.children, math);
 		}
 	}).join('');
 }
@@ -446,3 +448,9 @@ export function plainText(s: unknown): string {
 	if (!raw) return '';
 	return tokensToPlain(tokenize(raw)).replace(/\s+/g, ' ').trim();
 }
+
+/** Plain text for people to read where nothing typesets TeX: page titles, search results and link previews. */
+export const readableText = (s: unknown): string => tokensToPlain(tokenize(normalizeInlineSource(s)), (tex) => {
+	const text = mathToText(tex);
+	return /^(?:\$\$|\\\[)/.test(tex) ? ` ${text} ` : text;
+}).replace(/\s+/g, ' ').trim();

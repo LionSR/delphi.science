@@ -54,15 +54,15 @@ export async function load(db: Db, items: Item[], batch = 200): Promise<number> 
 	const HASH = COLUMNS.indexOf('content_hash');
 	const stored = new Map((await db.query<{ id: string; content_hash: string }>('SELECT id, content_hash FROM open_index.records')).rows
 		.map((r) => [r.id, r.content_hash]));
-	const changed: { item: Item; row: unknown[] }[] = [];
+	const changedItems: Item[] = [];
+	const rows: unknown[][] = [];
 	for (const it of items) {
 		const r = row(it);
-		if (stored.get(r[0] as string) !== r[HASH]) changed.push({ item: it, row: r });
+		if (stored.get(r[0] as string) !== r[HASH]) {
+			changedItems.push(it);
+			rows.push(r);
+		}
 	}
-	// Deterministic id order minimizes lock-order deadlocks against concurrent writers.
-	changed.sort((a, b) => (a.item.id < b.item.id ? -1 : a.item.id > b.item.id ? 1 : 0));
-	const changedItems = changed.map((c) => c.item);
-	const rows = changed.map((c) => c.row);
 	const updates = COLUMNS.filter((c) => c !== 'id').map((c) => `${c} = excluded.${c}`).join(', ');
 	for (let i = 0; i < rows.length; i += batch) {
 		const chunk = rows.slice(i, i + batch);

@@ -5,7 +5,7 @@ import { Icon } from '#app/glyph.tsx';
 import { externalCitingUrl, type ReproductionReport } from '#lib/records/citations.ts';
 import {
 	CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof,
-	hasSection, missionPath, openTasks, reportedDetails, reproductionPaperStatus, REPRODUCTIONS_PATH, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskAnchor, taskPaperLink, taskTopicHref,
+	hasSection, isAddress, missionPath, openTasks, reportedDetails, reproductionPaperStatus, REPRODUCTIONS_PATH, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskAnchor, taskPaperLink, taskTopicHref,
 	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask, type TaskSection,
 } from '#lib/records/missions.ts';
 import { recordPath, SITE, tex } from '#lib/view.ts';
@@ -165,7 +165,7 @@ export function MissionTaskList({
 						{t.uses?.length ? (
 							<p className="mission-task-summary">
 								<strong>Uses:</strong>{' '}
-								{t.uses.map((id, i) => <span key={id}>{i > 0 ? ', ' : ''}<a href={`${missionHref}#${taskAnchor(id)}`}>{tex(titles.get(id) ?? id)}</a></span>)}
+								{t.uses.map((id, i) => <span key={id}>{i > 0 ? ', ' : ''}<a href={isAddress(id) && !titles.has(id) ? missionPath(id) : `${missionHref}#${taskAnchor(id)}`}>{tex(titles.get(id) ?? id)}</a></span>)}
 							</p>
 						) : null}
 						{t.adds ? <p className="mission-task-summary"><strong>Adds to the library:</strong> {tex(t.adds)}</p> : null}

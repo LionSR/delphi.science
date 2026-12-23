@@ -32,7 +32,7 @@ export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
 		description: m.mission.summary || `Papers to reproduce and open problems, on ${NAME}.`,
 		path: missionPath(slug),
 		ownImage: true,
-		alternates: { 'text/plain': `${missionPath(slug)}.txt` },
+		alternates: { 'text/plain': `${missionPath(slug)}.txt`, 'application/json': `${missionPath(slug)}.json` },
 	});
 }
 
@@ -78,7 +78,7 @@ export default async function MissionPage({ params }: Ctx) {
 					{ href: '/submit?tab=report', label: 'Submit a reproduction', icon: 'paper' },
 					{ href: '/submit', label: 'Submit a solution', icon: 'paper' },
 				]} />
-				<SideList title="Data" links={[{ href: `${path}.txt`, label: 'Plain text', icon: 'paper' }]} />
+				<SideList title="Data" links={[{ href: `${path}.txt`, label: 'Plain text', icon: 'paper' }, { href: `${path}.json`, label: 'JSON', icon: 'paper' }]} />
 			</PageSide>
 			<div className="page-main">
 				{ms.reading?.length ? (

@@ -90,6 +90,9 @@ describe('public route alternate resolution & Link headers', () => {
 		const missions = resolvePublicRoute('/missions', '?kind=reproduction');
 		assert.equal(missions.text, '/missions.txt');
 		assert.equal(missions.json, '/api/v1/missions?kind=reproduction');
+		const mission = resolvePublicRoute('/missions/LionSR/gaussianx');
+		assert.equal(mission.text, '/txt/missions/LionSR/gaussianx');
+		assert.equal(mission.json, '/api/v1/missions/LionSR/gaussianx');
 
 		const rec = resolvePublicRoute('/r/arxiv/2610.20058');
 		assert.equal(rec.text, '/txt/arxiv/2610.20058');

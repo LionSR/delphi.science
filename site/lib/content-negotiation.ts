@@ -170,11 +170,17 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		};
 	}
 
-	const mission = pathname.match(/^\/missions\/([a-z0-9-]+)$/);
+	// A mission by its slug or its repository, /missions/<owner>/<repo>.
+	const mission = pathname.match(/^\/missions\/([a-z0-9-]+|[A-Za-z0-9-]+\/[A-Za-z0-9._-]+)$/);
 	if (mission) {
 		return {
 			text: `/txt/missions/${mission[1]}`,
-			links: [...SITEWIDE_LINKS, `</missions/${mission[1]}.txt>; rel="alternate"; type="text/plain"`],
+			json: `/api/v1/missions/${mission[1]}`,
+			links: [
+				...SITEWIDE_LINKS,
+				`</missions/${mission[1]}.txt>; rel="alternate"; type="text/plain"`,
+				`</missions/${mission[1]}.json>; rel="alternate"; type="application/json"`,
+			],
 		};
 	}
 

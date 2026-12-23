@@ -66,7 +66,7 @@ export type MissionTask = {
 	group?: string;
 	url?: string;
 	summary?: string;
-	/** Ids of tasks of the same project to finish first. */
+	/** What to finish first: ids of tasks of the same mission, or addresses in another one (see ADDRESS). */
 	uses?: string[];
 	/** What the task adds to the project's library. */
 	adds?: string;
@@ -204,8 +204,14 @@ export function taskPaperLink(paper: string): { href: string; external: boolean 
 export const missionPath = (slug: string) => `/missions/${slug}`;
 /** The page with the reports of every mission. No mission can take this name: see TAKEN. */
 export const REPRODUCTIONS_PATH = '/missions/reproductions';
-/** The place of a task on the page of its mission. */
-export const taskAnchor = (taskId: string) => `task-${taskId.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+/** The place of a task on the page of its mission: its id, so that /missions/<address of the task> leads there. */
+export const taskAnchor = (taskId: string) => taskId.trim().replace(/\s+/g, '-');
+
+/** The address of a mission is its repository on GitHub, `owner/repo`, and that of a task is `owner/repo#id`
+ * (https://github.com/LionSR/physics-missions/blob/main/PROTOCOL.md#addresses). Unlike a slug, it never changes hands. */
+const ADDRESS = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+(?:#\S+)?$/;
+export const isAddress = (text: string) => ADDRESS.test(text);
+const addressOf = (repo: string) => /^https?:\/\/(?:www\.)?github\.com\/([^/\s]+\/[^/\s]+?)(?:\.git)?\/*$/i.exec(repo.trim())?.[1] ?? '';
 
 const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 const TAKEN = [...MISSION_VIEWS, ...MISSION_KINDS] as readonly string[];
@@ -228,6 +234,22 @@ export async function missionSlugs(db: Db): Promise<Map<string, string>> {
 		slugs.set(id, slug);
 	}
 	return slugs;
+}
+
+/** The mission with this slug or address, in upper or lower case; null if none is listed. */
+export async function missionNamed(db: Db, name: string): Promise<{ id: string; slug: string } | null> {
+	const slugs = await missionSlugs(db);
+	if (!name.includes('/')) {
+		const id = [...slugs].find(([, slug]) => slug === name)?.[0];
+		return id ? { id, slug: name } : null;
+	}
+	const { rows } = await db.query<{ id: string; repo: string }>(
+		`SELECT id, coalesce(record->>'repo', '') AS repo FROM open_index.records WHERE id = ANY($1)`, [[...slugs.keys()]],
+	);
+	// In the order of the slugs, so that the first of two records of one repository has the address as well.
+	const repos = new Map(rows.map((r) => [r.id, addressOf(r.repo).toLowerCase()]));
+	const id = [...slugs.keys()].find((key) => repos.get(key) === name.toLowerCase());
+	return id ? { id, slug: slugs.get(id)! } : null;
 }
 
 /** Matches forum topics on a mission to a specific task ID (excluding the mission's general anchor thread). */
@@ -477,13 +499,17 @@ async function listReproductions(
 /** Lists active missions, reproduction counts, and matching forum claims alongside reproduction and verification reports. */
 export async function listMissions(
 	db: Db,
-	opts: { kind?: string; outcome?: string; library?: string; verification?: VerificationMode; limit?: number } = {},
+	opts: { id?: string; kind?: string; outcome?: string; library?: string; verification?: VerificationMode; limit?: number } = {},
 ) {
 	const params: unknown[] = [];
-	let kindSql = '';
+	let filterSql = '';
 	if (opts.kind && opts.kind !== 'all') {
 		params.push(opts.kind);
-		kindSql = `AND coalesce(r.record->'mission'->>'kind', 'reproduction') = $${params.length}`;
+		filterSql = `AND coalesce(r.record->'mission'->>'kind', 'reproduction') = $${params.length}`;
+	}
+	if (opts.id) {
+		params.push(opts.id);
+		filterSql += ` AND r.id = $${params.length}`;
 	}
 	const [missionRows, slugs, libCounts, reproductions, totalCounts] = await Promise.all([
 		db.query<{
@@ -496,7 +522,7 @@ export async function listMissions(
 			        r.citations_count AS citations,
 			        r.record->'mission' AS mission
 			 FROM open_index.records r
-			 WHERE NOT r.gone AND r.record ? 'mission' ${kindSql}
+			 WHERE NOT r.gone AND r.record ? 'mission' ${filterSql}
 			 ORDER BY coalesce((r.record->'mission'->'stats'->>'open_tasks')::int, 0) DESC,
 			          r.citations_count DESC, r.published DESC NULLS LAST, r.id
 			 LIMIT 50`,
@@ -581,12 +607,12 @@ export async function listMissions(
 	};
 }
 
-/** One mission by its slug, with the reports from its library and which of its papers are indexed; null if there is none. */
+/** One mission by its slug or address, with the reports from its library and which of its papers are indexed; null if there is none. */
 export async function missionBySlug(db: Db, slug: string, reports = 20) {
-	const id = [...await missionSlugs(db)].find(([, s]) => s === slug)?.[0];
+	const id = (await missionNamed(db, slug))?.id;
 	if (!id) return null;
-	const data = await listMissions(db, { library: id, limit: reports });
-	const mission = data.missions.find((m) => m.id === id);
+	const data = await listMissions(db, { id, library: id, limit: reports });
+	const mission = data.missions[0];
 	if (!mission) return null;
 	const papers = [...mission.mission.reading ?? [], ...mission.mission.tasks ?? []].flatMap((x) => (x.paper ? [x.paper] : []));
 	const { rows } = await db.query<{ id: string }>('SELECT id FROM open_index.records WHERE id = ANY($1) AND NOT gone', [papers]);

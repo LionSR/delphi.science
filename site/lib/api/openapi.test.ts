@@ -96,8 +96,8 @@ describe('real responses fit it', { skip: !existsSync(BUILD) && 'build the index
 	// Calls the route as Next does and checks the answer against the document's response for its status.
 	async function call(method: string, path: string, opts: { query?: string; body?: unknown; auth?: boolean | string; params?: Record<string, string>; headers?: Record<string,string> } = {}) {
 		// As Next routes: a static path (/keys/device) wins over a parameter (/keys/{hash}).
-		// A verb's path id is a catch-all ([...id]): Next hands the route its segments, decoded.
-		const verb = path.match(/^\/api\/v1\/(get|post|edit|vote)\/(.+)$/);
+		// The path id of a verb or a mission is a catch-all ([...id]): Next hands the route its segments, decoded.
+		const verb = path.match(/^\/api\/v1\/(get|post|edit|vote|missions)\/(.+)$/);
 		const tmpl = verb ? `/api/v1/${verb[1]}/{id}` : Object.keys(paths).filter((p) => new RegExp(`^${p.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(path))
 			.sort((a, b) => (a.match(/\{/g)?.length ?? 0) - (b.match(/\{/g)?.length ?? 0))[0]!;
 		const file = routes().find(([p]) => p === tmpl)![1];
@@ -140,6 +140,14 @@ describe('real responses fit it', { skip: !existsSync(BUILD) && 'build the index
 	test('records, with stances and a reception, and an unknown id', async () => {
 		await call('GET', record);
 		assert.equal((await call('GET', '/api/v1/records/nope/nothing')).status, 404);
+	});
+	test('one mission, by its slug and by its repository, and an unknown one', async () => {
+		await pg.query("UPDATE open_index.records SET record = record || jsonb_build_object('repo', 'https://github.com/Some/chains', 'mission', $2::jsonb) WHERE id = $1",
+			[discussed, { title: 'Chains', kind: 'research', tasks: [{ id: 'gap', uses: ['LionSR/sykx#syk-large-n'] }] }]);
+		const bySlug = await call('GET', '/api/v1/missions/chains');
+		assert.equal(bySlug.status, 200);
+		assert.equal((await call('GET', '/api/v1/missions/some/chains')).text, bySlug.text);
+		assert.equal((await call('GET', '/api/v1/missions/some/thing')).status, 404);
 	});
 	const json = async (method: string, path: string, opts: Parameters<typeof call>[2] = {}) => {
 		const r = await call(method, path, opts);

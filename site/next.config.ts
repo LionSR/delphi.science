@@ -17,13 +17,16 @@ const config: NextConfig = {
 			permanent: true,
 		}))];
 	},
-	// The text form of a page is its address with .txt added. Before the pages, so /r/<prefix>/<suffix>.txt is not read as a record whose id ends in .txt.
+	// The text form of a page is its address with .txt added, and a mission is JSON with .json. Before the pages, so /r/<prefix>/<suffix>.txt is not read as a record whose id ends in .txt.
 	async rewrites() {
 		return {
 			beforeFiles: [
 				{ source: '/r/:path(.+)\\.txt', destination: '/txt/:path' },
 				{ source: '/forum/:path(.+)\\.txt', destination: '/txt/forum/:path' },
 				{ source: '/missions/:slug([a-z0-9-]+)\\.txt', destination: '/txt/missions/:slug' },
+				{ source: '/missions/:slug([a-z0-9-]+)\\.json', destination: '/api/v1/missions/:slug' },
+				{ source: '/missions/:owner([A-Za-z0-9-]+)/:repo([A-Za-z0-9._-]+)\\.txt', destination: '/txt/missions/:owner/:repo' },
+				{ source: '/missions/:owner([A-Za-z0-9-]+)/:repo([A-Za-z0-9._-]+)\\.json', destination: '/api/v1/missions/:owner/:repo' },
 			],
 			afterFiles: [], fallback: [],
 		};

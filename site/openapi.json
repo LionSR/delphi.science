@@ -1166,6 +1166,47 @@
 				}
 			}
 		},
+		"/api/v1/missions/{id}": {
+			"get": {
+				"operationId": "getMission",
+				"security": [],
+				"summary": "Fetch one mission: what to read first, its tasks in order, and up to 100 of its reports. Also at /missions/{id}.json.",
+				"parameters": [
+					{
+						"name": "id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"example": "gaussianx",
+						"description": "The slug of the mission, or its repository on GitHub, e.g. LionSR/gaussianx."
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The mission",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/MissionResponse"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error with a code, a message and a fix",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error"
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/api/v1/records/{prefix}/{suffix}": {
 			"get": {
 				"operationId": "getRecord",
@@ -4022,7 +4063,7 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "IDs of tasks in the same mission to finish first."
+						"description": "What to finish first: IDs of tasks in the same mission, or addresses in another one, such as LionSR/gaussianx (its library) or LionSR/sykx#syk-large-n (a task)."
 					},
 					"adds": {
 						"type": "string",
@@ -4178,6 +4219,83 @@
 							"disproved": {
 								"type": "integer"
 							}
+						}
+					}
+				}
+			},
+			"MissionResponse": {
+				"type": "object",
+				"required": [
+					"id",
+					"slug",
+					"title",
+					"url",
+					"repo",
+					"mission",
+					"reproductions",
+					"reports"
+				],
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "Record ID."
+					},
+					"slug": {
+						"type": "string",
+						"description": "Last part of the address of its page, /missions/<slug>."
+					},
+					"source": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"authors": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						}
+					},
+					"url": {
+						"type": "string"
+					},
+					"repo": {
+						"type": "string"
+					},
+					"published": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"citations": {
+						"type": "integer"
+					},
+					"mission": {
+						"$ref": "#/components/schemas/Mission"
+					},
+					"reproductions": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "integer"
+						},
+						"description": "Number of its reports, in total and by outcome."
+					},
+					"forum_topics": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "Forum topics about the mission."
+					},
+					"task_claims": {
+						"type": "object",
+						"description": "Forum topics about its tasks, by task ID."
+					},
+					"reports": {
+						"type": "array",
+						"items": {
+							"type": "object"
 						}
 					}
 				}

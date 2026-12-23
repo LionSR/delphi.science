@@ -328,15 +328,11 @@ class GitHub(Source):
         owner_login = ((d.get("owner") or {}).get("login") or "").strip()
         import delphi.code_languages as CL
 
-        gh_langs: list[str] = []
-        try:
-            lang_bytes = S.get_json(f"https://api.github.com/repos/{repo}/languages", max_age=3600)
-            if isinstance(lang_bytes, dict):
-                gh_langs = CL.normalize_linguist_languages(lang_bytes)
-        except (NotFound, SourceError):
-            pass
-        if not gh_langs and d.get("language"):
-            gh_langs = CL.normalize_linguist_languages({str(d["language"]): 1})
+        gh_langs: list[str] = (
+            CL.normalize_linguist_languages({str(d["language"]): 1})
+            if d.get("language")
+            else []
+        )
         topic_langs, gh_tools = CL.extract_github_topics_stack(topics)
         gh_langs = CL.normalize_languages([*gh_langs, *topic_langs], preserve_order=True)
         if is_lean and "lean" not in gh_langs:

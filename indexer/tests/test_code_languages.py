@@ -86,8 +86,6 @@ def test_github_from_api_labels_languages_and_tools_on_fetch(monkeypatch) -> Non
     def fake_get_json(url: str, max_age: int = 0):
         if url.endswith("/contents/"):
             return [{"name": "pyproject.toml"}, {"name": "README.md"}]
-        if url.endswith("/languages"):
-            return {"Python": 80000, "Cuda": 20000, "TeX": 50000, "Shell": 1000}
         raise S.NotFound(url)
 
     monkeypatch.setattr(S, "get_json", fake_get_json)
@@ -101,7 +99,7 @@ def test_github_from_api_labels_languages_and_tools_on_fetch(monkeypatch) -> Non
         "pushed_at": "2026-11-01T00:00:00Z",
         "stargazers_count": 42,
         "language": "Python",
-        "topics": ["pytorch", "qiskit", "quantum-computing"],
+        "topics": ["cuda", "pytorch", "qiskit", "quantum-computing"],
         "owner": {"login": "org"},
         "license": {"spdx_id": "MIT"},
     })

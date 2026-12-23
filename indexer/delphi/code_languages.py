@@ -23,7 +23,9 @@ CATALOG_PATH: Path = ROOT / "site" / "lib" / "records" / "code-languages.json"
 
 
 def _load_catalog() -> dict[str, Any]:
-    return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    if CATALOG_PATH.exists():
+        return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    return {"ignored_linguist": [], "languages": [], "tools": []}
 
 
 _CATALOG: dict[str, Any] = _load_catalog()

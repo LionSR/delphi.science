@@ -1,7 +1,8 @@
 // For tests: an in-process Postgres (PGlite with pgvector) carrying the same migrations as production, the last local
 // build of the records, and the hooks that let tests call route handlers.
-import { readFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createRequire, registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite/vector';
@@ -22,10 +23,25 @@ export function sampleItems(): Item[] {
 	return [...all.filter((i) => (i.discussion as unknown[] | undefined)?.length), ...all.filter((i) => !i.discussion).slice(0, 300)];
 }
 
-/** A new database with every migration applied. */
+const SNAPSHOTS = fileURLToPath(new URL('../node_modules/.cache/delphi-db/', import.meta.url));
+
+/** Where the migrated database is kept, named by the migrations and the PGlite version it was made with. */
+function snapshotPath(files: { name: string; sql: string }[]): string {
+	const version = JSON.parse(readFileSync(createRequire(import.meta.url).resolve('@electric-sql/pglite').replace(/dist\/.*$/, 'package.json'), 'utf8')).version;
+	return `${SNAPSHOTS}${createHash('sha256').update(JSON.stringify([version, files])).digest('hex').slice(0, 16)}.tar`;
+}
+
+/** A new database with every migration applied: a copy of a snapshot, made the first time these migrations are seen. */
 export async function migratedDb(): Promise<PGlite> {
-	const db = new PGlite({ extensions: { vector } });
-	for (const m of migrations(MIGRATIONS)) await db.exec(m.sql);
+	const files = migrations(MIGRATIONS);
+	const snapshot = snapshotPath(files);
+	if (existsSync(snapshot)) return PGlite.create({ extensions: { vector }, loadDataDir: new Blob([readFileSync(snapshot)]) });
+	const db = await PGlite.create({ extensions: { vector } });
+	for (const m of files) await db.exec(m.sql);
+	const dump = Buffer.from(await (await db.dumpDataDir('none')).arrayBuffer());
+	mkdirSync(SNAPSHOTS, { recursive: true });
+	writeFileSync(`${snapshot}.${process.pid}`, dump); // renamed when whole, as test files run side by side
+	renameSync(`${snapshot}.${process.pid}`, snapshot);
 	return db;
 }
 

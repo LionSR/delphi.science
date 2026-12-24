@@ -8,7 +8,7 @@ import re
 import shlex
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 import delphi.db.store as store
 import delphi.index as I
@@ -137,6 +137,41 @@ def companion_map(entries: Iterable[dict[str, Any]], *, load_db: bool = True) ->
     return CompanionPropagator.build(entries, load_db=load_db).edges
 
 
+Match = tuple[float, str, dict[str, Any]]  # score, how it was found, and the record's entry
+Matched = list[tuple[Candidate, list[Match]]]
+
+
+def match_all(
+    candidates: list[Candidate],
+    matcher: Matcher,
+    linked: dict[str, dict[str, Any]],
+    known: set[tuple[str, str]],
+    *,
+    companions: dict[str, list[str]] | CompanionPropagator | None = None,
+    records_by_id: dict[str, dict[str, Any]] | None = None,
+) -> Matched:
+    """The candidates that match a record they are not known for, those that name it first."""
+    seen = {u for _, u in known}
+    propagator = companions if isinstance(companions, CompanionPropagator) else CompanionPropagator(companions)
+    by_id = records_by_id or {I.rid(e): e for e in linked.values()}
+
+    def matches(c: Candidate) -> list[Match]:
+        url = S.identity(c["url"])
+        found = [(1.0, c["how"], linked[r]) for r in c["records"] if r in linked and r != url]
+        if found:
+            found = propagator.expand(found, by_id, url)
+        if not found and url not in seen:
+            found = [(s, f"title {s:.0%}", e) for s, e in matcher.match(f"{c['title']} {c['text']}", c["labs"])]
+        return [m for m in found if (I.rid(m[2]), url) not in known]
+
+    return sorted(((c, m) for c in candidates if (m := matches(c))), key=lambda cm: (cm[1][0][1].startswith("title"), -cm[1][0][0]))
+
+
+def discuss_command(c: Candidate, e: dict[str, Any]) -> str:
+    author = f" --author {shlex.quote(c['author'])}" if c["author"] else ""
+    return f"`python3 indexer/index.py discuss {I.rid(e)} {shlex.quote(c['url'])}{author}`"
+
+
 def report(
     candidates: list[Candidate],
     matcher: Matcher,
@@ -148,32 +183,24 @@ def report(
     *,
     companions: dict[str, list[str]] | CompanionPropagator | None = None,
     records_by_id: dict[str, dict[str, Any]] | None = None,
+    decide: Callable[[Matched], tuple[Matched, list[str]]] | None = None,
 ) -> str:
-    """Renders the Markdown review report listing `index.py discuss` commands for unmatched candidate responses."""
+    """Renders the Markdown review report listing `index.py discuss` commands for unmatched candidate responses.
+    `decide` may settle some of them first; it returns the ones left for a person and its own lines."""
     lines = [
         f"# Candidate responses, {start} to {end}",
         "",
-        "Found by `candidates.py`; nothing is attached. Read each one, and if it responds to the record, run the command "
+        "Found by `candidates.py`; nothing under these headings is attached. Read each one, and if it responds to the record, run the command "
         "under it (only voices with a public scholarly record, as the README says).",
         "",
     ]
     lines += [f"> Not searched: {e}" for e in errors] + ([""] if errors else [])
-    seen = {u for _, u in known}
-    propagator = companions if isinstance(companions, CompanionPropagator) else CompanionPropagator(companions)
-    by_id = records_by_id or {I.rid(e): e for e in linked.values()}
-
-    def matches(c: Candidate) -> list[tuple[float, str, dict[str, Any]]]:
-        url = S.identity(c["url"])
-        found = [(1.0, c["how"], linked[r]) for r in c["records"] if r in linked and r != url]
-        if found:
-            found = propagator.expand(found, by_id, url)
-        if not found and url not in seen:
-            found = [(s, f"title {s:.0%}", e) for s, e in matcher.match(f"{c['title']} {c['text']}", c["labs"])]
-        return [m for m in found if (I.rid(m[2]), url) not in known]
-
-    matched = sorted(((c, m) for c in candidates if (m := matches(c))), key=lambda cm: (cm[1][0][1].startswith("title"), -cm[1][0][0]))
+    matched = match_all(candidates, matcher, linked, known, companions=companions, records_by_id=records_by_id)
+    done: list[str] = []
+    if decide:
+        matched, done = decide(matched)
     if not matched:
-        return "\n".join(lines + [f"No candidates ({len(candidates)} new items read, none matched a record).", ""])
+        return "\n".join(lines + [f"No candidates ({len(candidates)} new items read, none left to review).", *done, ""])
     lines.append(f"{len(matched)} of {len(candidates)} new items match a record.")
     by_title = False
     for c, m in matched:
@@ -187,8 +214,7 @@ def report(
             ]
         who = ", ".join(c["authors"][:4]) + (" et al." if len(c["authors"]) > 4 else "")
         lines += ["", f"## [{c['title'] or SB.trim(c['text'], 80)}]({c['url']})", f"{c['where']}, {c['date']}, {who}", ""]
-        author = f" --author {shlex.quote(c['author'])}" if c["author"] else ""
         for _, how, e in m:
             lines.append(f"- {how} `{I.rid(e)}`: {e.get('title')}")
-            lines.append(f"  `python3 indexer/index.py discuss {I.rid(e)} {shlex.quote(c['url'])}{author}`")
-    return "\n".join(lines) + "\n"
+            lines.append(f"  {discuss_command(c, e)}")
+    return "\n".join(lines + done) + "\n"

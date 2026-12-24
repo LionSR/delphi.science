@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import json
 import os
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import delphi.db.store as store
 from delphi.ai_ack.arxiv import (
@@ -40,11 +41,12 @@ from delphi.ai_ack.registries import (
 from delphi.ai_ack.verify import (
     apply_verifications,
     build_review_item,
+    check_verdict,
     parse_verification_items,
     promote_learned_aliases,
     review_reasons,
     summarize_candidates,
-    verify_batch_deepseek,
+    system_prompt,
 )
 
 DEFAULT_NON_ARXIV_SOURCES = [
@@ -497,6 +499,25 @@ def audit_release_dates(*, grace_days: int = 3) -> int:
     return 0
 
 
+def review_queue(c: Any, *, reason: str = "all", sources: Iterable[str] = (), grace_days: int = 3) -> list[dict[str, Any]]:
+    """The declared records whose AI disclosure the rules leave open, each with its record under `_record`."""
+    sql = "SELECT id, published::text, record FROM open_index.records WHERE NOT gone AND ai_disclosure = 'declared'"
+    params: list[Any] = []
+    if sources:
+        sql += " AND source = ANY(%s)"
+        params.append(list(sources))
+    queue: list[dict[str, Any]] = []
+    for _, pub, rec in c.execute(sql + ' ORDER BY id COLLATE "C"', params).fetchall():
+        if not isinstance(rec, dict):
+            continue
+        if pub and not rec.get("published"):
+            rec = {**rec, "published": pub}
+        reasons = review_reasons(rec, grace_days=grace_days)
+        if reasons and (reason == "all" or reason in reasons):
+            queue.append({**build_review_item(rec, reasons), "_record": rec})
+    return queue
+
+
 def verify_ambiguous(
     *,
     reason: str = "all",
@@ -532,36 +553,10 @@ def verify_ambiguous(
         print(f"Loaded {len(verdicts)} validated verdicts from {path} -> {stats}")
         return 0
 
-    sql = "SELECT id, source, published::text, record FROM open_index.records WHERE NOT gone AND ai_disclosure = 'declared'"
-    params: list[Any] = []
-    if source_list:
-        sql += " AND source = ANY(%s)"
-        params.append(source_list)
-    sql += ' ORDER BY id COLLATE "C"'
-
-    queue: list[dict[str, Any]] = []
-    existing_by_id = {}
-    by_reason: Counter[str] = Counter()
-    by_source: Counter[str] = Counter()
-    want_reason = reason if reason != "all" else ""
-
-    for rid, src, pub, rec in c.execute(sql, params).fetchall():
-        if not isinstance(rec, dict):
-            continue
-        if pub and not rec.get("published"):
-            rec = {**rec, "published": pub}
-        reasons = review_reasons(rec, grace_days=grace_days)
-        if not reasons:
-            continue
-        if want_reason and want_reason not in reasons:
-            continue
-        for r in reasons:
-            by_reason[r] += 1
-        by_source[src] += 1
-        existing_by_id[rid] = rec
-        queue.append(build_review_item(rec, reasons))
-        if limit and len(queue) >= limit:
-            break
+    queue = review_queue(c, reason=reason, sources=source_list, grace_days=grace_days)[: limit or None]
+    existing_by_id = {item["id"]: item["_record"] for item in queue}
+    by_reason = Counter(r for item in queue for r in item["reasons"])
+    by_source = Counter(item["source"] for item in queue)
 
     print(f"Ambiguous review queue: {len(queue)} records")
     for k, v in by_reason.most_common():
@@ -574,7 +569,7 @@ def verify_ambiguous(
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with out_path.open("w", encoding="utf-8") as fh:
             for item in queue:
-                fh.write(json.dumps(item, ensure_ascii=False) + "\n")
+                fh.write(json.dumps({k: x for k, x in item.items() if k != "_record"}, ensure_ascii=False) + "\n")
         print(f"Exported {len(queue)} review items -> {out_path}")
         return 0
 
@@ -591,19 +586,13 @@ def verify_ambiguous(
         raise SystemExit("--max-usd must be > 0 when using --deepseek")
     deepseek_mod.GENERATION_BUDGET = deepseek_mod.GenerationBudget(enabled=True, limit=budget_usd)
 
-    step = max(1, int(batch_size))
-    verdicts: list[dict[str, Any]] = []
-    for start in range(0, len(queue), step):
-        chunk = queue[start : start + step]
-        verdicts.extend(verify_batch_deepseek(chunk, verifier=verifier or "deepseek"))
-        print(
-            f"  verified {min(start + step, len(queue))}/{len(queue)} "
-            f"(budget used=${deepseek_mod.GENERATION_BUDGET.used:.4f})",
-            flush=True,
-        )
+    stats: Counter[str] = Counter()
 
-    stats = apply_verifications(verdicts, existing_by_id, dry_run=dry_run)
-    print(f"Verification results ({'dry-run' if dry_run else 'applied'}): {stats}")
+    def use(answers: list[tuple[dict[str, Any], Any]], _failed: list[dict[str, Any]]) -> None:
+        stats.update(apply_verifications([v for _, v in answers], existing_by_id, dry_run=dry_run))
+
+    tally = deepseek_mod.ask_all(system_prompt(), queue, functools.partial(check_verdict, verifier=verifier or "deepseek"), use, size=max(1, int(batch_size)))
+    print(f"Verification ({'dry-run' if dry_run else 'applied'}): {tally}; {dict(stats)}; {deepseek_mod.GENERATION_BUDGET}")
     return 0
 
 

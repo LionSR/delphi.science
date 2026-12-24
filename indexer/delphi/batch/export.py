@@ -108,7 +108,7 @@ def export_stances(conn: Any) -> list[dict[str, Any]]:
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT r.id, r.title, coalesce(r.record->>'summary', ''), r.record->'discussion'
+            SELECT r.id, r.title, coalesce(r.record->>'summary', ''), r.record->'discussion', r.record ? 'problem'
             FROM open_index.records r
             WHERE NOT r.gone
               AND jsonb_typeof(r.record->'discussion') = 'array'
@@ -119,7 +119,7 @@ def export_stances(conn: Any) -> list[dict[str, Any]]:
             ORDER BY r.id
             """
         )
-        for rec_id, title, summary, disc in cur.fetchall():
+        for rec_id, title, summary, disc, is_problem in cur.fetchall():
             for d in disc or []:
                 if not d.get("stance"):
                     out.append(
@@ -128,6 +128,7 @@ def export_stances(conn: Any) -> list[dict[str, Any]]:
                             "url": d.get("url", ""),
                             "rec_title": (title or "")[:200],
                             "rec_summary": (summary or "")[:300],
+                            "is_problem": is_problem,
                             "kind": d.get("kind", ""),
                             "author": d.get("author", ""),
                             "site": d.get("site", ""),
@@ -275,7 +276,7 @@ def export_missing_ai_models(conn: Any) -> dict[str, Any]:
 
 
 def export_missing_ai_uses(conn: Any) -> list[dict[str, Any]]:
-    """Exports unique declaration quotes lacking `ai_uses` and not yet audited by Helium."""
+    """Exports unique declaration quotes lacking `ai_uses` and not yet classified by a model."""
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -286,7 +287,7 @@ def export_missing_ai_uses(conn: Any) -> list[dict[str, Any]]:
               AND r.ai_disclosure = 'declared'
               AND coalesce(u.quote, '') <> ''
               AND coalesce(array_length(u.ai_uses, 1), 0) = 0
-              AND coalesce(r.record->'ai_acknowledgement'->>'uses_by', '') <> 'helium'
+              AND coalesce(r.record->'ai_acknowledgement'->>'uses_by', '') IN ('', 'rules')
             ORDER BY u.id
             """
         )

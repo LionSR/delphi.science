@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Audit, export, and apply schema-validated LLM/editorial curation batches on Postgres.
 
-Standard 4-step procedure (see `docs/batch-curation.md`):
+`run` does all of it with DeepSeek, within a spending cap; the daily workflow `deepseek.yml` calls it.
+
+By hand, in 4 steps (see `docs/batch-curation.md`):
     1. python3 indexer/batch_curate.py audit
     2. python3 indexer/batch_curate.py export <kind> -o <input.json>
     3. Classify <input.json> -> <output.json> (parallel LLM / Helium / human review)
@@ -12,11 +14,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
 
+import delphi.core as CC
 import delphi.db.store as store
+import delphi.index.deepseek as deepseek
+from delphi.batch import daily
 from delphi.batch.curate import (
     apply_ai_models,
     apply_ai_uses,
@@ -84,12 +90,53 @@ def build_parser() -> argparse.ArgumentParser:
     p_app.add_argument("input", type=Path, help="Input JSON file produced by the classifier/reviewer.")
     p_app.add_argument("--auto", action="store_true", help="For `receptions`: publish directly as AI-generated summaries (no `reviewed_by`).")
     p_app.add_argument("--apply", action="store_true", help="Commit updates (default is dry-run).")
+
+    p_run = sub.add_parser("run", help="Put every open question to DeepSeek and store the checked answers.")
+    p_run.add_argument("--only", nargs="+", choices=[q.name for q in daily.questions()], default=[], help="Ask these questions only.")
+    p_run.add_argument("--limit", type=int, help="At most this many items for each question.")
+    p_run.add_argument("--allow-paid-deepseek", action="store_true", help="Authorize DeepSeek for this run; needs a positive cap.")
+    p_run.add_argument("--max-cost-usd", help="Spending cap of the run (default: ORI_DEEPSEEK_MAX_RUN_USD).")
+
+    p_set = sub.add_parser("settle", help="List the answers that wait for a person, or approve and dismiss some by name.")
+    p_set.add_argument("--approve", nargs="+", default=[], metavar="NAME")
+    p_set.add_argument("--dismiss", nargs="+", default=[], metavar="NAME")
     return parser
+
+
+def publish(text: str) -> None:
+    """Prints a report, and adds it to the summary of a workflow run."""
+    print(text)
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text + "\n")
+
+
+def run_daily(args: argparse.Namespace) -> int:
+    enabled, cap = deepseek.generation_settings()
+    if args.max_cost_usd is not None:
+        cap = deepseek.parse_usd(args.max_cost_usd, "--max-cost-usd must be a finite nonnegative number")
+    deepseek.GENERATION_BUDGET = deepseek.GenerationBudget(enabled or args.allow_paid_deepseek, cap)
+    deepseek.GENERATION_BUDGET.require_enabled()
+    CC.set_github_token(CC.github_token())  # evidence of citation proposals is read from GitHub
+    results, failed = daily.run(args.only, limit=args.limit)
+    publish(daily.report(results, daily.waiting(store.conn())))
+    for r in results:
+        if r.error:
+            print(f"::error::DeepSeek review, {r.name}: {r.error}")
+    return 1 if failed else 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     conn = store.conn()
+
+    if args.cmd == "run":
+        return run_daily(args)
+
+    if args.cmd == "settle":
+        unknown = daily.settle(args.approve, args.dismiss)
+        publish(daily.report([], daily.waiting(conn)) if not unknown else f"Not waiting: {', '.join(unknown)}\n")
+        return 1 if unknown else 0
 
     if args.cmd == "audit":
         print(json.dumps(audit_gaps(conn), indent=2, ensure_ascii=False))

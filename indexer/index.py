@@ -112,7 +112,11 @@ def main(argv: Iterable[str] | None = None) -> int:
         if args.cmd == "harvest":
             return harvest(args.source, args.limit, args.dry_run, args.query, args.all_windows, args.max_minutes)
         if args.cmd == "label":
-            return label(args.all, args.labeler, args.limit, args.missing_subject)
+            try:
+                return label(args.all, args.labeler, args.limit, args.missing_subject)
+            except deepseek.Refused as err:
+                print(f"::error::Labelling stopped: {err}")
+                return 1
         if args.cmd == "refresh":
             return refresh(args.older_than, args.limit, args.dry_run, args.arxiv_limit, args.source)
         if args.cmd == "discuss":
@@ -133,8 +137,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         return build()
     finally:
         if uses_generation and deepseek.GENERATION_BUDGET.calls:
-            print(f"DeepSeek run budget: ${deepseek.GENERATION_BUDGET.used} of ${deepseek.GENERATION_BUDGET.limit} "
-                  f"used/reserved across {len(deepseek.GENERATION_BUDGET.calls)} requests (unknown usage retains reservation)", file=sys.stderr)
+            print(f"DeepSeek run budget: {deepseek.GENERATION_BUDGET} (unknown usage retains reservation)", file=sys.stderr)
 
 
 if __name__ == "__main__":

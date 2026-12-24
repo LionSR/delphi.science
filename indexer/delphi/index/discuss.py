@@ -35,7 +35,7 @@ from delphi.index.common import (
     save,
     saved,
 )
-from delphi.index.deepseek import LABELER_ERRORS, MODEL, ask, canned_replies, validate_labeler
+from delphi.index.deepseek import LABELER_ERRORS, MODEL, ask_all, canned_replies, is_text, prompt, validate_labeler
 
 KEPT = ("added", "stance", "type", "duration", "views", "likes", "series")  # a link's fields set by a person or metadata enrichment, kept when the link is read again
 DESCRIBED = ("title", "author", "date", "type", "site")  # a web link's description; discuss --title/--author/--date/--type give or correct it
@@ -117,40 +117,47 @@ def recheck(links: list[dict[str, Any]], read: dict[str, Read] | None = None) ->
     return out
 
 
+def stance_item(record: dict[str, Any], link: dict[str, Any]) -> dict[str, Any]:
+    """The question about one link: the record (title, summary, is_problem) and what the link says."""
+    return {"record": record, **{k: str(link.get(k) or "")[:500] for k in ("author", "site", "title", "text")}}
+
+
+def check_stance(item: dict[str, Any], r: dict[str, Any]) -> dict[str, Any]:
+    """{stance, reason}; stance None if the response does not show one. Only a problem can be solved."""
+    stance = r["stance"]
+    if stance is not None and stance not in STANCES:
+        raise ValueError("not a stance")
+    if stance == "solves" and not item["record"]["is_problem"]:
+        stance = None
+    return {"stance": stance, "reason": str(r.get("reason") or "")[:200]}
+
+
 def propose_stances(records: list[str], labeler: str) -> int:
     """Prints a proposed `discuss --stance` command for each unlabelled link; writes nothing.
     canned:<file.json> reads {url: {stance, reason}}."""
     canned = canned_replies(labeler)
     todo = [e for _, e in load(DISCUSSED) if (not records or rid(e) in records) and unlabelled(e)]
-    batches: list[list[dict[str, Any]]] = [[]]
-    for e in todo:  # about BATCH links per batch; a record is never split across batches
-        if sum(len(x["discussion"]) for x in batches[-1]) >= BATCH:
-            batches.append([])
-        batches[-1].append(e)
-    n, failed = 0, False
-    for batch in filter(None, batches):
-        data = [{
-            "id": rid(e),
-            "title": e["title"],
-            "summary": e.get("summary", ""),
-            "responses": [pick(d, ("url", "kind", "author", "title", "text")) for d in unlabelled(e)],
-        } for e in batch]
-        try:
-            replies = canned if canned is not None else {r["url"]: r for r in ask("stance.md", "RECORDS", data)}
-        except LABELER_ERRORS as err:
-            print(f"skipped {len(batch)} records: {err}", file=sys.stderr)
-            failed = True
-            continue
-        for r in data:
-            print(f"\n# {r['id']}: {r['title'][:90]}")
-            for d in r["responses"]:
-                p = replies.get(d["url"]) or {}
-                if p.get("stance") in STANCES:
-                    n += 1
-                    print(f"python3 indexer/index.py discuss {shlex.quote(r['id'])} {shlex.quote(d['url'])} --stance {p['stance']}"
-                          f"   # {str(p.get('reason', ''))[:120]}")
-                else:
-                    print(f"# no proposal, open it: {d['url']}")
+    proposed: dict[tuple[str, str], dict[str, Any]] = {}
+    failed = False
+    if canned is not None:
+        proposed = {(rid(e), d["url"]): canned.get(d["url"]) or {} for e in todo for d in unlabelled(e)}
+    else:
+        items = [{**stance_item({"title": e["title"], "summary": e.get("summary", ""), "is_problem": "problem" in e}, d), "_link": (rid(e), d["url"])}
+                 for e in todo for d in unlabelled(e)]
+        tally = ask_all(prompt("stance"), items, check_stance, lambda answers, _: proposed.update((i["_link"], r) for i, r in answers), size=BATCH)
+        print(f"stances: {tally}", file=sys.stderr)
+        failed = bool(tally.failed or tally.unreached)
+    n = 0
+    for e in todo:
+        print(f"\n# {rid(e)}: {e['title'][:90]}")
+        for d in unlabelled(e):
+            p = proposed.get((rid(e), d["url"])) or {}
+            if p.get("stance") in STANCES:
+                n += 1
+                print(f"python3 indexer/index.py discuss {shlex.quote(rid(e))} {shlex.quote(d['url'])} --stance {p['stance']}"
+                      f"   # {str(p.get('reason', ''))[:120]}")
+            else:
+                print(f"# no proposal, open it: {d['url']}")
     print(f"\n{n} stances proposed for {sum(len(unlabelled(e)) for e in todo)} unlabelled links on {len(todo)} records; nothing written."
           " Run the commands you agree with.")
     return 2 if failed else 0
@@ -334,6 +341,14 @@ def published_reception(e: dict[str, Any]) -> dict[str, Any] | None:
     return pick(r, ("text", "written", "links", "drafted_by"))
 
 
+def check_reception(item: dict[str, Any], r: dict[str, Any]) -> dict[str, Any]:
+    """{text, links}: a short text resting on links that the record really has."""
+    known = {d["url"] for d in item["responses"]}
+    if not is_text(r["text"], RECEPTION_CHARS) or not r["links"] or not set(r["links"]) <= known:
+        raise ValueError("no text of the right length, or a link that is not the record's")
+    return {"text": SB.clean(r["text"]), "links": list(dict.fromkeys(r["links"]))}
+
+
 def draft_reception(e: dict[str, Any], labeler: str) -> dict[str, Any]:
     """The model's draft from the labelled links. canned:<file.json> reads {record id: {text, links}}."""
     validate_labeler(labeler)
@@ -351,7 +366,9 @@ def draft_reception(e: dict[str, Any], labeler: str) -> dict[str, Any]:
             "withdrawn": e.get("withdrawn_on") or bool(e.get("withdrawn")),
             "responses": [pick(d, ("url", "kind", "author", "site", "date", "stance", "title", "text")) for d in labelled],
         }
-        reply = ask("reception.md", "RECORD", data)
+        replies: list[Any] = []
+        ask_all(prompt("reception"), [data], check_reception, lambda answers, _: replies.extend(r for _, r in answers))
+        reply = replies[0] if replies else {}
     if not isinstance(reply, dict):
         raise ValueError("the labeler did not reply with an object")
     text = SB.clean(str(reply.get("text", "")))

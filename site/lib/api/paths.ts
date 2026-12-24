@@ -15,7 +15,7 @@ import type { Db } from '#lib/db.ts';
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
 import { getWithCitations, NAMED, type RecordWithCitations } from '#lib/records/query.ts';
-import { MISSION_KINDS, MISSION_VIEWS, missionSlugs, type MissionKind, type MissionView } from '#lib/records/missions.ts';
+import { MISSION_KINDS, MISSION_VIEWS, missionNamed, type MissionKind, type MissionView } from '#lib/records/missions.ts';
 import { resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#lib/records/responses.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
@@ -68,8 +68,10 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 		if (parts.length === 1) return { kind: 'missions' };
 		if (parts.length === 2 && (MISSION_VIEWS as readonly string[]).includes(parts[1])) return { kind: 'missions', view: parts[1] as MissionView };
 		if (parts.length === 2 && (MISSION_KINDS as readonly string[]).includes(parts[1])) return { kind: 'missions', missionKind: parts[1] as MissionKind };
-		if (parts.length === 2 && [...(await missionSlugs(db)).values()].includes(parts[1])) return { kind: 'missions', slug: parts[1] };
-		throw new NotFoundError(`no ${path}`, `Use missions, a mission it lists (missions/<name>), ${MISSION_VIEWS.map((v) => `missions/${v}`).join(', ')}, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
+		// A mission by its slug or address, missions/owner/repo. In the address of a task, #<task> is left out: the task is in the mission.
+		const mission = parts.length <= 3 ? await missionNamed(db, parts.slice(1).join('/').split('#')[0]) : null;
+		if (mission) return { kind: 'missions', slug: mission.slug };
+		throw new NotFoundError(`no ${path}`, `Use missions, a mission it lists (missions/<name> or missions/<owner>/<repo>), ${MISSION_VIEWS.map((v) => `missions/${v}`).join(', ')}, or missions/<kind> (${MISSION_KINDS.join(', ')}).`);
 	}
 	if (parts[0] === 'responses') {
 		if (parts.length === 1) return { kind: 'responses' };

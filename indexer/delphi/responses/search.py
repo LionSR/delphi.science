@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 import delphi.sources as S
 from delphi.index.common import rid as rid_of
 from delphi.responses.base import SKIP_SOURCES, SearchContext, StrategyRegistry, live, new_papers
-from delphi.responses.matching import CompanionPropagator, Matcher, attached, report, reported
+from delphi.responses.matching import CompanionPropagator, Matched, Matcher, attached, report, reported
 
 
 def find_responses(
@@ -20,8 +20,10 @@ def find_responses(
     only: Iterable[str] = (),
     exclude: Iterable[str] = (),
     reports_dir: Path | None = None,
+    decide: Callable[[Matched], tuple[Matched, list[str]]] | None = None,
 ) -> tuple[str, list[str]]:
-    """The Markdown report for these days, and the strategies that failed. What a report in reports_dir lists is left out."""
+    """The Markdown report for these days, and the strategies that failed. What a report in reports_dir lists is left out.
+    `decide` settles some of the matches before the report is written (delphi.responses.attach)."""
     entries = live("source <> ALL(%s)", [sorted(SKIP_SOURCES)])
     ctx = SearchContext(start=start, end=end, live_fn=live, new_papers_fn=new_papers)
     result = registry.run(ctx, only=only, exclude=exclude)
@@ -53,5 +55,6 @@ def find_responses(
         result.errors,
         companions=propagator,
         records_by_id=records_by_id,
+        decide=decide,
     )
     return text, result.errors

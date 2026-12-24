@@ -9,6 +9,7 @@ from typing import Any
 
 import psycopg
 import delphi.db.store as store
+from delphi.core.constants import MODEL_LABELERS
 
 from .cache import DISCLOSURE_RANK, effective_disclosure
 from .uses import classify_ai_uses
@@ -178,12 +179,12 @@ def merge_ai_payload(
         # Preserve an existing LLM classification when the quote did not change.
         if (
             old_ack
-            and old_ack.get("uses_by") == "helium"
+            and old_ack.get("uses_by") in MODEL_LABELERS
             and quote == old_quote
             and isinstance(old_ack.get("uses"), list)
         ):
             new_ack["uses"] = old_ack["uses"]
-            new_ack["uses_by"] = "helium"
+            new_ack["uses_by"] = old_ack["uses_by"]
         elif quote and not new_ack.get("uses"):
             uses = classify_ai_uses(quote)
             if uses:

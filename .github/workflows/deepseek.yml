@@ -1,0 +1,103 @@
+# Daily: what the records need a language model for, asked of DeepSeek Flash after the rules have done their part. First
+# the labels of new records, then the load, then every open question of indexer/delphi/batch/daily.py: stances and
+# reception summaries, missing subjects, tags and summaries, AI declarations, code languages, and references that may cite
+# an indexed record. Each question is asked once for each state of a record.
+#
+# It runs after DeepSeek's peak hours, when a token costs half. Each of the two steps that ask stops at its cap. The
+# repository variables ORI_DEEPSEEK_ENABLED ('false' turns this off) and ORI_DEEPSEEK_MAX_RUN_USD override the defaults
+# below. An empty balance or a refused key fails the run.
+#
+# Answers that need a person are listed in the run's summary. To settle some, start this workflow by hand with their
+# names; that run asks nothing.
+name: DeepSeek review
+
+on:
+  schedule:
+    - cron: '23 10 * * *'
+  workflow_dispatch:
+    inputs:
+      approve:
+        description: Names of waiting answers to store, separated by spaces
+        required: false
+        default: ''
+        type: string
+      dismiss:
+        description: Names of waiting answers to drop, separated by spaces
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: registry
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+  DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }} # optional; otherwise the key in Supabase Vault
+  ORI_DEEPSEEK_ENABLED: ${{ vars.ORI_DEEPSEEK_ENABLED || 'true' }}
+  ORI_DEEPSEEK_MAX_RUN_USD: ${{ vars.ORI_DEEPSEEK_MAX_RUN_USD || '0.50' }}
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  settle:
+    if: inputs.approve || inputs.dismiss
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Store or drop the named answers
+        env:
+          APPROVE: ${{ inputs.approve }}
+          DISMISS: ${{ inputs.dismiss }}
+        run: |
+          read -ra approve <<< "$APPROVE"
+          read -ra dismiss <<< "$DISMISS"
+          python3 indexer/batch_curate.py settle ${approve:+--approve "${approve[@]}"} ${dismiss:+--dismiss "${dismiss[@]}"}
+
+  review:
+    if: ${{ !inputs.approve && !inputs.dismiss && (vars.ORI_DEEPSEEK_ENABLED || 'true') == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      # A step that fails does not stop the ones after it, but it fails the job.
+      - name: Label new records
+        run: python3 indexer/index.py label
+      - name: Build
+        id: build
+        if: ${{ !cancelled() }}
+        run: python3 indexer/index.py build
+      - name: Load into Supabase
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: site
+        run: |
+          npm ci
+          node --experimental-strip-types scripts/load-open-index.ts ../dist/index.json
+      # Repairs the first run, which accepted matches from 0.8 on. It finds nothing after it has run once: remove it then.
+      - name: Take back weak reference matches of the first run
+        if: ${{ !cancelled() }}
+        run: python3 indexer/citations.py retract-llm --since 2026-12-23T20:00:00Z
+      - name: Ask the open questions
+        if: ${{ !cancelled() }}
+        run: python3 indexer/batch_curate.py run
+      - name: Rebuild citation rollups
+        if: ${{ !cancelled() }}
+        run: python3 indexer/hygiene.py --apply --phase citations
+      - name: Rebuild works graph
+        if: ${{ !cancelled() }}
+        run: python3 indexer/works.py --apply
+      - name: Rebuild count, author, and record text/subject rollups
+        if: ${{ !cancelled() }}
+        run: python3 indexer/hygiene.py --apply --phase counts,authors,records

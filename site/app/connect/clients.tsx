@@ -81,7 +81,7 @@ export function clients(url: string): Client[] {
 						<li><p>To sign in, open a new session, run <code>/mcp</code>, pick <code>delphi</code> and choose <b>Authenticate</b>.</p></li>
 					</Steps>
 					<p>Without the plugin:</p>
-					{code(`claude mcp add --transport http delphi ${url}`, 'Copy Claude Code MCP command')}
+					{code(`claude mcp add --scope user --transport http delphi ${url}\nclaude mcp login delphi`, 'Copy Claude Code MCP commands')}
 				</>
 			),
 		},

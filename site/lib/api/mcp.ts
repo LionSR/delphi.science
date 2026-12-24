@@ -10,6 +10,7 @@ import { inputSchema, operationById, spec, VERBS, type Auth } from './openapi.ts
 import { CodedError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, DISCOVERY_QUERIES, llmsGuide } from '#lib/agent-discovery.ts';
+import { signInText } from '#lib/connect-agent.ts';
 import { mcpIcons, MCP_PROMPTS, MCP_RESOURCES } from '#lib/api/mcp-guide.ts';
 import { aiPaperSections, aiPapersMarkdown, missionsMarkdown } from '#lib/records/discovery.ts';
 import { listMissions } from '#lib/records/missions.ts';
@@ -111,13 +112,11 @@ type Result = { content: { type: 'text'; text: string }[]; structuredContent?: R
 type ToolDef = { title: string; description: string; inputSchema: z.ZodType; outputSchema: z.ZodType; annotations: typeof READ_ONLY | typeof ADDS; auth: Auth;
 	work: (db: Db, args: any, who: any, door: 'mcp') => Promise<Record<string, unknown>>; text?: (out: Record<string, any>) => string };
 
-const SIGN_IN = `Sign-in required: this acts for a person on ${NAME}. Connect the account (GitHub sign-in at ${SITE}/oauth/authorize, started by your client), or send Authorization: Bearer <agent key> (${SITE}/llms.txt). Searching and reading need no sign-in.`;
-
 /** Wraps a tool. Results are returned as structured content and as text (JSON, unless the tool has its own lines); an
  * error the caller can act on is its message and fix; a tool that needs a person, called without one, asks the client
  * to sign in. */
 const tool = (db: () => Promise<Db>, who: Caller, t: ToolDef) => async (args: unknown): Promise<Result> => {
-	const signIn = (): Result => ({ content: [{ type: 'text', text: SIGN_IN }], isError: true, _meta: { 'mcp/www_authenticate': [challenge('insufficient_scope', 'Sign in to vote, post or edit')] } });
+	const signIn = (): Result => ({ content: [{ type: 'text', text: signInText() }], isError: true, _meta: { 'mcp/www_authenticate': [challenge('insufficient_scope', 'Sign in to vote, post or edit')] } });
 	if (t.auth === 'required' && !who) return signIn();
 	try {
 		// Through JSON, as the REST API replies: dates become strings.

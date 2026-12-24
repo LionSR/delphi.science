@@ -1088,3 +1088,4 @@ h2 > .define:hover { color: var(--accent); text-decoration: underline; }
 .app-steps > li:not(:last-child)::after { content: ''; position: absolute; left: 0.75rem; top: 1.75rem; bottom: 0.25rem; border-left: 1px solid var(--rule); }
 .app-steps p { margin: 0 0 0.5rem; }
 .connect-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.welcome .connect-actions { margin: 0.75rem 0 0; }

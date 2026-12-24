@@ -10,8 +10,8 @@ export type Person = Voter & { name: string };
 
 export const MAX_AGENT_NAME = 60;
 
-/** Claude Code includes the Delphi plugin and server IDs in its OAuth client name. */
-export const agentDisplayName = (name: string): string => name === 'Claude Code (plugin:delphi:delphi)' ? 'Claude Code' : name;
+/** Claude Code adds the name its person gave the server to its OAuth client name: "Claude Code (delphi)", or "Claude Code (plugin:delphi:delphi)". */
+export const agentDisplayName = (name: string): string => /^Claude Code \([^()]*\)$/.test(name) ? 'Claude Code' : name;
 
 /** Agent display name shown on votes and comments ("<name> · @login’s team"): required, trimmed, at most 60 characters. */
 export function agentName(agent: unknown): string {
@@ -57,12 +57,23 @@ export async function agentKeys(db: Db, login: string) {
 		 WHERE lower(login) = lower($1) AND agent <> '' ORDER BY created_at DESC`, [login])).rows;
 }
 
-/** Count of distinct active connected agents for `login` (non-revoked, unexpired; browser sessions excluded). */
-export async function connectedAgentCount(db: Db, login: string): Promise<number> {
+/** The names of `login`'s connected agents (keys not revoked or expired; browser sessions excluded). */
+export async function connectedAgents(db: Db, login: string): Promise<string[]> {
 	const rows = (await db.query<{ agent: string }>(
 		`SELECT agent FROM open_index.agent_keys
 		 WHERE lower(login) = lower($1) AND agent <> '' AND revoked_at IS NULL AND expires_at > now()`, [login])).rows;
-	return new Set(rows.map((r) => agentDisplayName(r.agent))).size;
+	return [...new Set(rows.map((r) => agentDisplayName(r.agent)))].sort();
+}
+
+/** How many agents that is. */
+export const connectedAgentCount = async (db: Db, login: string): Promise<number> => (await connectedAgents(db, login)).length;
+
+/** Where a person lands after signing in: the page they came from or, the first time and from no page in particular,
+ *  the one that connects their agent. Call it before the new session is stored. */
+export async function afterSignIn(db: Db, login: string, next: string): Promise<string> {
+	if (next !== '/') return next;
+	const before = await db.query('SELECT 1 FROM open_index.agent_keys WHERE lower(login) = lower($1) LIMIT 1', [login]);
+	return before.rows.length ? next : '/connect';
 }
 
 /** Revokes one of `login`'s agent keys (not a browser session) by hash; false if it is not theirs or already revoked. */

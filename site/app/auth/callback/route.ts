@@ -4,9 +4,9 @@ import { exchangeWebFlowCode } from '@octokit/oauth-methods';
 import { cookies } from 'next/headers';
 import { callbackUrl } from '#lib/accounts/callback.ts';
 import { db } from '#lib/db.ts';
-import { COOKIE, STATE } from '#lib/accounts/session.ts';
+import { STATE } from '#lib/accounts/session.ts';
 import { rememberGitHubProfile } from '#lib/accounts/people.ts';
-import { createSession } from '#lib/accounts/keys.ts';
+import { finishSignIn } from '#lib/accounts/sign-in.ts';
 
 export async function GET(req: Request) {
 	const url = new URL(req.url);
@@ -22,8 +22,6 @@ export async function GET(req: Request) {
 	const user = await fetch('https://api.github.com/user', { headers: { Authorization: `Bearer ${authentication.token}`, 'User-Agent': 'delphi.science' } });
 	if (!user.ok) return new Response('GitHub did not say who you are. Try again.', { status: 502 });
 	const { login, name, company } = (await user.json()) as { login: string; name?: unknown; company?: unknown };
-	const d = await db();
-	await rememberGitHubProfile(d, login, { name, company });
-	jar.set(COOKIE, await createSession(d, login, name), { httpOnly: true, secure: url.protocol === 'https:', sameSite: 'lax', path: '/', maxAge: 90 * 86400 });
-	return Response.redirect(new URL(next, url.origin), 302);
+	await rememberGitHubProfile(await db(), login, { name, company });
+	return finishSignIn(url, login, name, next);
 }

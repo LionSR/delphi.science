@@ -454,7 +454,7 @@ describe('citations schema and sorting', () => {
 				},
 				id,
 			);
-		assert.match(await read(), /Graph limits/);
+		assert.match(await read(), /Graph limits[\s\S]*\nReply: .+\/connect\n/);
 		assert.equal(reads, 1);
 		await db.query(
 			`INSERT INTO open_index.citations (citing_key, citing_source, cited_id, eligible, extractor, cited_at)

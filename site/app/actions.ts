@@ -17,6 +17,7 @@ import { profilePath } from '#lib/accounts/public-author.ts';
 import { postFeedback, type PostFeedback, type PostFormState } from '#lib/posts/feedback.ts';
 import { FORM_KINDS, type PostInput, submitPostForm } from '#lib/posts/form-submit.ts';
 import { QueryError } from '#lib/errors.ts';
+import { PENDING_VOTE, PENDING_VOTE_COOKIE, type PendingVote, withNotice } from '#lib/accounts/pending-vote.ts';
 import { COOKIE, me, safeNext, signedIn } from '#lib/accounts/session.ts';
 import { recordPath } from '#lib/view.ts';
 import { myVotes, unvote, vote } from '#lib/records/votes.ts';
@@ -35,7 +36,7 @@ async function thenBack(back: string, act: () => Promise<unknown>) {
 		await act();
 	} catch (e) {
 		if (!(e instanceof QueryError)) throw e;
-		to = `${back}${back.includes('?') ? '&' : '?'}notice=${encodeURIComponent(e.message)}`;
+		to = withNotice(back, e.message);
 	}
 	redirect(to);
 }
@@ -82,12 +83,19 @@ export async function sendPost(_previous: PostFormState, form: FormData): Promis
 	}
 }
 
+/** The signed-in person. Anyone else signs in first, and their vote is cast when they come back. */
+async function signedInToVote(back: string, waiting: PendingVote) {
+	const who = await me();
+	if (!who) (await cookies()).set(PENDING_VOTE, JSON.stringify(waiting), PENDING_VOTE_COOKIE);
+	return who ?? signedIn(back);
+}
+
 /** Clicking the vote you already gave takes it back; an emoji or note you left is kept. */
 export async function voteOn(form: FormData) {
 	const id = String(form.get('id'));
 	const value = Number(form.get('value')) === -1 ? -1 : 1;
 	const back = safeNext(form.get('back'));
-	const who = await signedIn(back);
+	const who = await signedInToVote(back, { record: id, value });
 	const d = await db();
 	const mine = (await myVotes(d, who.login, [id])).get(id);
 	await thenBack(back, () => mine?.value === value && !mine.emoji
@@ -97,10 +105,10 @@ export async function voteOn(form: FormData) {
 
 /** Clicking the vote you already gave takes it back. */
 export async function votePostOn(form: FormData) {
-	const topic = Number(form.get('topic')), back = `/forum/${topic}`;
-	const who = await signedIn(back);
+	const topic = Number(form.get('topic')), post = Number(form.get('post')), back = `/forum/${topic}`;
 	const value = Number(form.get('value')), mine = Number(form.get('mine') ?? 0);
-	await thenBack(back, async () => votePost(await db(), topic, Number(form.get('post')), who, value === mine ? 0 : value, FORUM));
+	const who = await signedInToVote(back, { topic, post, value: value === -1 ? -1 : 1 });
+	await thenBack(back, async () => votePost(await db(), topic, post, who, value === mine ? 0 : value, FORUM));
 }
 
 export async function acceptOn(form: FormData) {

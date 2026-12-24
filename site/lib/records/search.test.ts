@@ -10,6 +10,7 @@ import { agentKeys, createAgentKey, createSession, revokeKey, voterFromKey } fro
 import { unvote, vote as actualVote } from './votes.ts';
 import { comment as actualComment, comments } from '#lib/posts/comments.ts';
 import { approveDevice, denyDevice, pendingDevice, redeemDevice, startDevice } from '#lib/accounts/device.ts';
+import { CODE_MINUTES } from '#lib/connect-agent.ts';
 import { BUILD, buildItems, migratedDb } from '#lib/testing.ts';
 
 const yes = async () => ({ decision: 'ACCEPT' as const, reason: 'Test fixture only.', verification_needed: false });
@@ -320,12 +321,17 @@ describe('on Postgres', { skip: !existsSync(BUILD) && 'build the index first' },
 		assert.match(d.user_code, /^[B-Z]{4}-[B-Z]{4}$/);
 		assert.equal(await redeemDevice(db, d.device_code), 'pending');
 		assert.deepEqual(await pendingDevice(db, d.user_code.toLowerCase()), { agent: 'Claude Code', login: null });
+		const { rows: [left] } = await db.query<{ minutes: number }>('SELECT extract(epoch FROM expires_at - now())::float8 / 60 AS minutes FROM open_index.device_codes WHERE user_code = $1', [d.user_code]);
+		assert.equal(Math.round(left.minutes), CODE_MINUTES, 'the code lasts as long as the agent is told');
+		assert.equal(d.expires_in, CODE_MINUTES * 60);
 		await approveDevice(db, d.user_code, 'gina');
 		await assert.rejects(approveDevice(db, d.user_code, 'mallory'), /already used/);
 		const got = await redeemDevice(db, d.device_code);
 		assert.ok(got !== 'pending');
 		assert.deepEqual(await voterFromKey(db, got.key), { login: 'gina', agent: 'Claude Code' });
 		await assert.rejects(redeemDevice(db, d.device_code), /used/);
+		assert.deepEqual(await pendingDevice(db, d.user_code, 'gina'), { agent: 'Claude Code', login: 'gina' }, 'the person still sees that they approved it');
+		assert.deepEqual([await pendingDevice(db, d.user_code), await pendingDevice(db, d.user_code, 'mallory')], [null, null], 'nobody else does');
 		const denied = await startDevice(db, 'Grok bot');
 		await denyDevice(db, denied.user_code);
 		await assert.rejects(redeemDevice(db, denied.device_code), /denied/);

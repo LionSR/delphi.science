@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { DISCOVERY_LINKS } from './lib/discovery-links.ts';
 
 const config: NextConfig = {
 	// Disable streaming metadata so AI crawlers, citation extractors, and HTTP agents always receive complete <head> tags on first byte.
@@ -39,6 +40,7 @@ const config: NextConfig = {
 			{ source: '/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }] },
 			{ source: '/oauth/authorize', headers: unframed },
 			{ source: '/keys/approve', headers: unframed },
+			...DISCOVERY_LINKS,
 		];
 	},
 };

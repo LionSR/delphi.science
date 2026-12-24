@@ -23,7 +23,7 @@ export const COVERS = {
 	'thanking-ai': ['yellow', <Students />],
 	'what-ai-papers-cite': ['green', <Shelves recent={49} />],
 	'wanted-in-physics': ['sky', <Notices />],
-	'new-model-same-lab': ['green', <Changed lines={[['Replaced all models', 53, 'RED'], ['Replaced the lab', 3, 'YELLOW']]} />],
+	'new-model-same-lab': ['green', <Changed lines={[['Replaced all models', 54, 'RED'], ['Replaced the lab', 2, 'YELLOW']]} />],
 	'year-of-the-conjecture': ['sky', <Columns rows={ABSTRACTS} />],
 } satisfies Record<string, [Colour, ReactNode]>;
 

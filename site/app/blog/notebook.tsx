@@ -56,3 +56,21 @@ export function Questions({ crossed }: { crossed: number }) {
 		</svg>
 	);
 }
+
+/** Counts as tally marks: four strokes and a fifth across them. */
+export function Tally({ rows }: { rows: [name: string, n: number][] }) {
+	return (
+		<svg className={styles.fill} viewBox="0 0 640 580" role="img" aria-label={rows.map(([name, n]) => `${name}: ${n}`).join(', ')}>
+			{rows.map(([name, n], k) => (
+				<g key={name} transform={`translate(0 ${k * 83})`}>
+					<text x="4" y="46" fontSize="34" fill={INK}>{name}</text>
+					{Array.from({ length: n }, (_, i) => {
+						const x = Math.floor(i / 5) * 72 + 262, c = i % 5, lean = ((i * 5 + k * 3) % 5) - 2;
+						return <path key={i} d={c < 4 ? `M${x + c * 13 + lean} 14L${x + c * 13 - lean} 58` : `M${x - 9} 50L${x + 50} 22`} stroke={RED} strokeWidth="4.5" strokeLinecap="round" />;
+					})}
+					<text x="636" y="46" fontSize="34" textAnchor="end" fill={RED}>{n}</text>
+				</g>
+			))}
+		</svg>
+	);
+}

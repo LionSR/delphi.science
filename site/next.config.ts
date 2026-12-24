@@ -1,5 +1,15 @@
 import type { NextConfig } from 'next';
 
+// The site is at delphi.science. These addresses serve it too, and in December 2026 half of all requests were crawlers
+// reading the same pages there again. Pages and their text forms go to the main address. The API, MCP, sign-in and feeds
+// stay, because a client that sends a key drops it on a redirect to another host; so do readers who are signed in there.
+const OTHER_HOSTS = ['www.delphi.science', 'open-research-index.vercel.app', 'delphi.texra.ai'];
+const PAGES = ['/', '/:page(r|txt|authors|responses|missions|forum|problems|models|activity|blog|ai-papers|u|stats|reproduce|about|connect|definitions|p2p|privacy|prompts|support|terms)/:path*'];
+const otherHosts = OTHER_HOSTS.flatMap((host) => PAGES.map((source) => ({
+	source, destination: `https://delphi.science${source.replace(/\(.*\)/, '')}`, permanent: true,
+	has: [{ type: 'host' as const, value: host }], missing: [{ type: 'cookie' as const, key: 'oi_session' }],
+})));
+
 const config: NextConfig = {
 	// Disable streaming metadata so AI crawlers, citation extractors, and HTTP agents always receive complete <head> tags on first byte.
 	htmlLimitedBots: /.*/,
@@ -11,7 +21,7 @@ const config: NextConfig = {
 		const reports = [{ key: 'outcome' }, { key: 'verification' }, { key: 'library' }, { key: 'kind', value: 'reproduction' }].map((query) => ({
 			source: '/missions', has: [{ type: 'query' as const, ...query }], destination: '/missions/reproductions', permanent: true,
 		}));
-		return [{ source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, { source: '/reproduce', destination: '/missions/reproductions', permanent: true }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
+		return [...otherHosts, { source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, { source: '/reproduce', destination: '/missions/reproductions', permanent: true }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
 			source: `${base}/arxiv/:archive([A-Za-z.-]+)/:number(\\d{7})`,
 			destination: `${base}/arxiv/:archive%2F:number`,
 			permanent: true,
@@ -21,6 +31,9 @@ const config: NextConfig = {
 	async rewrites() {
 		return {
 			beforeFiles: [
+				// Browsers and feed readers ask for these names without reading the page's links.
+				{ source: '/favicon.ico', destination: '/icon.svg' },
+				{ source: '/apple-touch-icon:rest(-precomposed)?.png', destination: '/apple-icon' },
 				{ source: '/r/:path(.+)\\.txt', destination: '/txt/:path' },
 				{ source: '/forum/:path(.+)\\.txt', destination: '/txt/forum/:path' },
 				{ source: '/missions/:slug([a-z0-9-]+)\\.txt', destination: '/txt/missions/:slug' },

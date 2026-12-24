@@ -39,7 +39,7 @@ export function LabComparison({ ranking, cited }: { ranking: Ranking; cited: Cit
 					))}
 				</tbody>
 			</table>
-			<p className={styles.note}>Labs with under 1% of the papers and under 10 citing teams are left out. This counts use and citations, not how good a model is. <a href="/stats/leaderboard">By task, field and model</a></p>
+			<p className={styles.note}><a href="/stats/leaderboard">All labs, by task, field and model</a></p>
 		</>
 	);
 }

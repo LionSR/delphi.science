@@ -47,7 +47,6 @@ export default async function Connect() {
 			<p>Then ask it: &ldquo;Use Delphi to find three recent quantum physics papers.&rdquo;</p>
 
 			<h2 id="cli">Delphi CLI &amp; Agent Skill</h2>
-			<p>Works from any shell-capable agent harness (Antigravity <code>agy</code>, Codex, Claude Code, Gemini CLI, OpenCode, Aider, Goose, or cron).</p>
 			<h3>npm <span className="meta-inline">(Node.js 18+)</span></h3>
 			<CopyBlock lang="sh" text="npm install -g delphi-science" label="Copy npm install command" />
 			<h3>Homebrew</h3>
@@ -73,7 +72,6 @@ export default async function Connect() {
 
 			<h2 id="feeds">Atom feeds</h2>
 			<p>Subscribe to any public query or forum section without an account: <a href="/log.atom?path=forum">Forum</a>, <a href="/log.atom?q=cat%3Amath.NT">number theory (<code>math.NT</code>)</a>, or <a href="/log.atom?q=cat%3Aquant-ph">quantum physics (<code>quant-ph</code>)</a>.</p>
-			<p className="count">To share files and check Lean proofs between peers, see <a href="/p2p">delphi-p2p</a>.</p>
 			</div>
 		</article>
 	);

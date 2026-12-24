@@ -347,7 +347,7 @@ class Review(test_index.Stored):
         self.assertEqual(self.resolved("arxiv/2612.0000y"), ("hexagon/1", "llm"))
 
         self.answers["resolve_citations"] = lambda i: {"resolved_id": None, "reason": "another work"}
-        self.cite("arxiv/2612.0000z", "B. Other, On sharp thresholds for hypergraph Ramsey colourings again, 2026.")
+        self.cite("arxiv/2612.0000z", "B. Quill, On sharp thresholds for hypergraph Ramsey colourings again, 2026.")
         self.run_only("references")
         self.run_only("references")
         self.assertEqual((self.resolved("arxiv/2612.0000z"), len(self.asked)), ((None, "llm_none"), 3))
@@ -373,6 +373,40 @@ class Review(test_index.Stored):
         store.conn().execute("TRUNCATE open_index.tasks")
         self.run_only("references")  # with the present limit
         self.assertEqual(self.resolved("arxiv/2612.0000a"), (None, "llm_none"))
+
+    def test_a_match_to_a_record_the_reference_does_not_name_is_taken_back_whatever_the_confidence(self) -> None:
+        self.add("hexagon/1", title="Sharp thresholds for hypergraph Ramsey colourings", authors=["Ada Quill"], published="2026-11-01")
+        self.add("arxiv/2612.00001", title="Unrelated")
+        self.cite("arxiv/2612.00001", "B. Other, Sharp thresholds for hypergraph Ramsey colourings, 2026.")
+        self.answers["resolve_citations"] = lambda i: {"resolved_id": "hexagon/1", "confidence": 0.99, "reason": "same topic"}
+        with patch.object(llm_resolve, "names_record", return_value=True):
+            self.run_only("references")
+        self.assertEqual(self.resolved("arxiv/2612.00001"), ("hexagon/1", "llm"))
+        with quiet():
+            llm_resolve.retract_llm(since="2026-12-23T20:00:00Z")
+        self.assertEqual(self.resolved("arxiv/2612.00001")[0], None)
+        self.run_only("references")
+        self.assertEqual((self.resolved("arxiv/2612.00001")[0], len(self.asked)), (None, 1))  # the rule settles it, unasked
+
+    def test_what_names_a_record(self) -> None:
+        paper = {"title": "Two-sided bounds for lattice packings of spheres", "surnames": {"quill"}, "gh_repo": "", "family": ""}
+        repo = {"title": "Packings in Lean", "surnames": set(), "gh_repo": "quill/packings", "family": ""}
+        openai = {"title": "The Exponential Time Hypothesis is False", "surnames": set(), "gh_repo": "openai/math", "family": "161"}
+        cases = [
+            (True, "A. Quill, Two-sided bounds for lattice packing of spheres, 2026", "hexagon/2612.00001", paper),
+            (False, "A. Quill, One-sided bounds for lattice coverings, 2026", "hexagon/2612.00001", paper),  # another work of the author
+            (False, "B. Other, Two-sided bounds for lattice packings of spheres, 2026", "hexagon/2612.00001", paper),
+            (True, "Quill, Hexagon 2612.00001, 2026", "hexagon/2612.00001", paper),
+            (False, "Other, arXiv:2612.00001, 2026", "hexagon/2612.00001", paper),  # arXiv uses the same numbers
+            (True, "https://github.com/Quill/Packings, commit 1a2b", "github/quill__packings", repo),
+            (False, "https://github.com/quill/packings-old", "github/quill__packings", repo),
+            (False, "https://github.com/openai/math", "openai-math/ETH", openai),  # many works share it
+            (True, "OpenAI, The exponential time hypothesis is false, 2026", "openai-math/ETH", openai),
+            (False, "OpenAI refutes a famous conjecture on exponential algorithms, Quanta, 2026", "openai-math/ETH", openai),
+        ]
+        for want, raw, rid, info in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(llm_resolve.names_record(raw, rid, info, {"openai/math"}), want)
 
     def test_a_proposal_needs_the_reference_itself(self) -> None:
         item = {"cited": {"title": "Sharp thresholds for hypergraph Ramsey colourings"},

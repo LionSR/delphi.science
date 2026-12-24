@@ -82,7 +82,7 @@ def parser() -> argparse.ArgumentParser:
     rl.add_argument("--dry-run", action="store_true")
     rl.add_argument("--verbose", action="store_true")
 
-    rt = sub.add_parser("retract-llm", help=f"take back matches below {MIN_CONFIDENCE} that a model stored since a time")
+    rt = sub.add_parser("retract-llm", help="take back a model's matches since a time that would not be made today")
     rt.add_argument("--since", required=True, help="ISO time, e.g. 2026-12-23T20:00:00Z")
     rt.add_argument("--dry-run", action="store_true")
 

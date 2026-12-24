@@ -4,6 +4,7 @@
 Usage:
     python3 indexer/note_added.py extract 2610.12345 [--cache-root PATH] [--offline]
     python3 indexer/note_added.py scan --cached-only [--since 2026-01-01] [--division math] [--dry-run]
+    python3 indexer/note_added.py scan --openalex [--since 2026-01-01] [--apply] [--attach-responses]
     python3 indexer/note_added.py scan --inspire [--since 2026-01-01] [--apply] [--attach-responses]
     python3 indexer/note_added.py scan --abstracts [--dry-run]
 """
@@ -34,8 +35,9 @@ def parser() -> argparse.ArgumentParser:
     ex.add_argument("--refresh", action="store_true")
     ex.add_argument("--offline", action="store_true")
 
-    sc = sub.add_parser("scan", help="scan cached HTML, INSPIRE full-text, or abstracts for 'Note added' links")
+    sc = sub.add_parser("scan", help="scan cached HTML, OpenAlex/INSPIRE full-text, or abstracts for 'Note added' links")
     sc.add_argument("--cached-only", action="store_true", help="scan already-cached arXiv HTML files (zero network)")
+    sc.add_argument("--openalex", action="store_true", help="discover candidates across all arXiv fields via OpenAlex full-text search")
     sc.add_argument("--inspire", action="store_true", help="discover candidates via INSPIRE-HEP full-text search")
     sc.add_argument("--abstracts", action="store_true", help="scan live record abstracts mentioning 'Note added'")
     sc.add_argument("--ids", nargs="*", default=None, help="explicit arXiv IDs to scan")

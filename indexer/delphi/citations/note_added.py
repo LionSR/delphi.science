@@ -6,6 +6,7 @@ import datetime as dt
 import hashlib
 import html
 import json
+import os
 import re
 import time
 import urllib.parse
@@ -18,6 +19,7 @@ import delphi.core as CC
 import delphi.sources as S
 import delphi.sources.base as SB
 from delphi.core import schema
+from delphi.core.openalex import openalex_arxiv_id, openalex_works_url
 
 NOTE_ADDED_REF_INDEX_BASE = 900_000
 MAX_NOTE_CHARS = 800
@@ -30,6 +32,15 @@ INSPIRE_NOTE_ADDED_QUERIES: tuple[str, ...] = (
     'ft "note added after"',
     'ft "while preparing this manuscript"',
     'ft "after the completion of this work"',
+)
+
+OPENALEX_NOTE_ADDED_QUERIES: tuple[str, ...] = (
+    '"note added"',
+    '"note added in proof"',
+    '"note on concurrent work"',
+    '"note on related work"',
+    '"note on independent work"',
+    '"note on subsequent work"',
 )
 
 # Fast byte/string prefilter so scanning thousands of cached HTML files skips ~97% immediately.
@@ -839,7 +850,7 @@ def build_discussion_entry(
     date_str = str(citing_date or "")[:10]
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str):
         item["date"] = date_str
-    # Per repo policy, disputing stances ("questions"/"refutes") and "solves" require human approval.
+    # Per repo policy, disputing stances ("questions"/"refutes"), "priority", and "solves" require human approval.
     if stance in ("confirms", "simplifies", "extends", "reacts") or (allow_disputing and stance == "questions"):
         item["stance"] = stance
     return {k: v for k, v in item.items() if v not in (None, "")}
@@ -965,6 +976,119 @@ def discover_inspire_note_added_candidates(
         for qterm in INSPIRE_NOTE_ADDED_QUERIES:
             _query_window(qterm, w_start, w_end)
     return found
+
+
+def discover_openalex_candidates(
+    *,
+    since: str = "2026-01-01",
+    until: str = "",
+    limit: int | None = None,
+    queries: Iterable[str] = OPENALEX_NOTE_ADDED_QUERIES,
+    max_pages: int = 50,
+    refresh: bool = False,
+    cache_root: Path | None = None,
+) -> list[str]:
+    """Queries OpenAlex full-text search across all arXiv fields for 'Note added' candidates.
+
+    Uses `page=1..N` pagination (`per-page=200`) by default because OpenAlex rejects `cursor=*`
+    with HTTP 401 when `OPENALEX_API_KEY` is not set. When `OPENALEX_API_KEY` is set, uses
+    `cursor=*` and falls back to `page=1..N` if the initial cursor request fails.
+    """
+    if limit is not None and limit <= 0:
+        return []
+
+    from delphi.ai_ack.cache import ai_cache
+
+    eff_cache = (cache_root / "citations" / "ai-ack") if cache_root else ai_cache()
+    mailto = os.environ.get("OPENALEX_MAILTO", "").strip() or "admin@delphi.science"
+    use_cursor = bool(os.environ.get("OPENALEX_API_KEY", "").strip())
+    per_page = 200
+    found: set[str] = set()
+
+    def _collect_results(results: Any) -> int:
+        if not isinstance(results, list):
+            return 0
+        for work in results:
+            if not isinstance(work, dict):
+                continue
+            aid = openalex_arxiv_id(work)
+            if aid:
+                found.add(aid)
+        return len(results)
+
+    def _fetch(params: dict[str, Any]) -> dict[str, Any] | None:
+        url = openalex_works_url(params)
+        data = CC.cached_json(
+            url,
+            "openalex-note-added",
+            timeout=20,
+            refresh=refresh,
+            cache_root=eff_cache,
+            user_agent=SB.USER_AGENT,
+        )
+        return data if isinstance(data, dict) else None
+
+    def _paginate_by_page(base_params: dict[str, Any]) -> None:
+        for page in range(1, max(1, max_pages) + 1):
+            if limit is not None and len(found) >= limit:
+                return
+            data = _fetch({**base_params, "page": page})
+            if data is None:
+                return
+            results = data.get("results") or []
+            n = _collect_results(results)
+            if n == 0 or n < per_page:
+                return
+            meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+            count = meta.get("count")
+            if isinstance(count, int) and page * per_page >= count:
+                return
+            time.sleep(0.12)
+
+    def _paginate_by_cursor(base_params: dict[str, Any]) -> bool:
+        cursor = "*"
+        for _ in range(max(1, max_pages)):
+            if limit is not None and len(found) >= limit:
+                return True
+            data = _fetch({**base_params, "cursor": cursor})
+            if data is None:
+                return cursor != "*"
+            results = data.get("results") or []
+            n = _collect_results(results)
+            meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+            next_cursor = meta.get("next_cursor")
+            if n == 0 or n < per_page or not next_cursor:
+                return True
+            cursor = str(next_cursor)
+            time.sleep(0.12)
+        return True
+
+    for qterm in queries:
+        if limit is not None and len(found) >= limit:
+            break
+        filters = [
+            f"fulltext.search:{qterm}",
+            f"primary_location.source.id:{CC.OPENALEX_ARXIV_SOURCE}",
+        ]
+        if since:
+            filters.append(f"from_publication_date:{since}")
+        if until:
+            filters.append(f"to_publication_date:{until}")
+        base_params: dict[str, Any] = {
+            "filter": ",".join(filters),
+            "select": "id,doi,ids,primary_location,locations",
+            "per-page": per_page,
+            "mailto": mailto,
+        }
+        if use_cursor:
+            if not _paginate_by_cursor(base_params):
+                use_cursor = False
+                _paginate_by_page(base_params)
+        else:
+            _paginate_by_page(base_params)
+
+    ordered = sorted(found)
+    return ordered[:limit] if limit is not None else ordered
 
 
 def print_extract(
@@ -1189,6 +1313,7 @@ def scan(
     *,
     cached_only: bool = False,
     inspire: bool = False,
+    openalex: bool = False,
     abstracts: bool = False,
     ids: list[str] | None = None,
     since: str = "2026-01-01",
@@ -1203,7 +1328,7 @@ def scan(
     target_sources: str = "",
     samples: int = 10,
 ) -> int:
-    """Scans cached arXiv HTML, INSPIRE full-text, or abstracts for 'Note added' cross-references."""
+    """Scans cached arXiv HTML, OpenAlex/INSPIRE full-text, or abstracts for 'Note added' cross-references."""
     import delphi.db.store as store
     from delphi.ai_ack.arxiv import fetch_arxiv_html, strip_ver
     from delphi.ai_ack.cache import set_cache_root
@@ -1213,7 +1338,7 @@ def scan(
     if effective_apply:
         dry_run = False
 
-    if not (cached_only or inspire or abstracts or ids):
+    if not (cached_only or inspire or openalex or abstracts or ids):
         cached_only = True
 
     root_cache = cache_root if cache_root is not None else (CC.ROOT / ".cache")
@@ -1297,8 +1422,8 @@ def scan(
             }
             _record_notes(rid, meta, notes)
 
-    # Mode: cached-only / inspire / explicit ids
-    if cached_only or inspire or ids:
+    # Mode: cached-only / openalex / inspire / explicit ids
+    if cached_only or inspire or openalex or ids:
         explicit = [strip_ver(x.removeprefix("arxiv/")) for x in (ids or [])]
         arxiv_meta = _load_arxiv_candidates(since=since, until=until, division=division, explicit_ids=explicit or None)
         print(f"Loaded {len(arxiv_meta):,} indexed arXiv candidate metadata rows.", flush=True)
@@ -1321,15 +1446,34 @@ def scan(
                 hk = arxiv_html_hash(aid)
                 if hk in avail:
                     work_items.append((aid, avail[hk]))
-        elif inspire:
-            cand_map = discover_inspire_note_added_candidates(
-                set(arxiv_meta),
-                since=since,
-                until=until,
-                cache_root=root_cache,
-            )
-            print(f"INSPIRE full-text discovered {len(cand_map):,} indexed arXiv candidates.", flush=True)
-            for aid in sorted(cand_map):
+        else:
+            discovered_ids: set[str] = set()
+            if openalex:
+                oa_ids = discover_openalex_candidates(
+                    since=since,
+                    until=until,
+                    limit=None,
+                    cache_root=root_cache,
+                )
+                oa_indexed = [aid for aid in oa_ids if aid in arxiv_meta]
+                discovered_ids.update(oa_indexed)
+                print(
+                    f"OpenAlex full-text discovered {len(oa_ids):,} arXiv candidates "
+                    f"({len(oa_indexed):,} indexed).",
+                    flush=True,
+                )
+            if inspire:
+                cand_map = discover_inspire_note_added_candidates(
+                    set(arxiv_meta),
+                    since=since,
+                    until=until,
+                    cache_root=root_cache,
+                )
+                discovered_ids.update(cand_map)
+                print(f"INSPIRE full-text discovered {len(cand_map):,} indexed arXiv candidates.", flush=True)
+            if openalex and inspire:
+                print(f"Combined unique indexed arXiv candidates: {len(discovered_ids):,}.", flush=True)
+            for aid in sorted(discovered_ids):
                 work_items.append((aid, []))
 
         if limit is not None:

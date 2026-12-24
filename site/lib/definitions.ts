@@ -29,6 +29,7 @@ export const STATUSES = {
 	'lean-checked': { term: 'Lean-checked', text: 'A formal verification report whose Lean 4 proof was accepted by the Lean kernel (distinguished from verified numerical or experimental reproductions).' },
 	reproduced: { term: 'Reproduced', text: 'A report reproduces the numerical results or proves the result formally.' },
 	debated: { term: 'Debated', text: 'At least one linked response refutes or questions the work.' },
+	'priority-disputed': { term: 'Priority claim', text: 'At least one linked response claims prior work, an earlier proof, or a scooping dispute. Kept separate from mathematical refutations and neutral for popularity rankings.' },
 } satisfies Record<string, Definition>;
 
 /** The labels editors give to responses, as the index defines them. */

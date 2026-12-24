@@ -11,6 +11,7 @@ export const FILTER_GROUPS: { title: string; filters: Filter[] }[] = [
 		{ flag: 'formalized', label: 'Lean formalization', icon: 'lean' },
 		{ flag: 'reproduced', label: 'Reproduced', icon: 'check' },
 		{ flag: 'disputed', label: 'Debated', icon: 'question', aliases: ['debated', 'challenged'] },
+		{ flag: 'priority-disputed', label: 'Priority claim', icon: 'flag', aliases: ['priority'] },
 		{ flag: 'experimental', label: 'Experiment', icon: 'flask' },
 	] },
 	{ title: 'AI use', filters: [

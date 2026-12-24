@@ -37,9 +37,9 @@ export type DiscussionLink = {
 const DISPUTES = new Set(['refutes', 'questions']);
 /** Whether a response disputes the work: what a reader should know before relying on it. */
 export const disputes = (l: DiscussionLink) => DISPUTES.has(l.stance ?? '');
-/** Disputes first, then other technical claims, then the rest; each in the stored order, which is by date. */
+/** Disputes first, then priority claims, then other technical claims, then the rest; each in the stored order, which is by date. */
 const bySubstance = (links: DiscussionLink[]) => {
-	const rank = (l: DiscussionLink) => (disputes(l) ? 0 : claims(l.stance) ? 1 : 2);
+	const rank = (l: DiscussionLink) => (disputes(l) ? 0 : l.stance === 'priority' ? 1 : claims(l.stance) ? 2 : 3);
 	return [...links].sort((a, b) => rank(a) - rank(b));
 };
 /** The page anchor of each response, by its place in the record. */

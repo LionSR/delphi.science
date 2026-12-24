@@ -18,7 +18,7 @@ import { feedCards } from './cards.ts';
 import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
 import { citedLabs, labRanking } from './lab-ranking.ts';
 import { listMissions } from './missions.ts';
-import { feedResponses, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
+import { feedResponses, priorityClaims, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
 import { isFrontView } from './home-sort.ts';
@@ -60,15 +60,22 @@ export async function publicFeedResponses(ids: string[], preferredType?: Respons
 }
 
 const cachedResponseStream = cachedPublic(
-	'response-stream-v4', 60, RECORDS, async (sort: ResponseSort, limit: number) => responseStream(await db(), { sort, limit }),
+	'response-stream-v5', 60, RECORDS, async (sort: ResponseSort, limit: number) => responseStream(await db(), { sort, limit }),
 );
 
 export async function publicResponseStream(
-	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; page?: number; limit?: number } = {},
+	opts: { type?: ResponseType; stance?: string; collection?: string; cat?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; page?: number; limit?: number } = {},
 ) {
 	const { sort = 'newest', limit = 30, page = 1 } = opts;
-	const front = page <= 1 && !opts.type && !opts.stance && !opts.collection && !opts.aiOnly && !opts.span;
+	const front = page <= 1 && !opts.type && !opts.stance && !opts.collection && !opts.cat && !opts.aiOnly && !opts.span;
 	return front ? cachedResponseStream(sort, limit) : responseStream(await db(), { ...opts, sort, limit, page });
+}
+
+const cachedPriorityClaims = cachedPublic('priority-claims-v2', 60, RECORDS, async (limit: number) => priorityClaims(await db(), { limit }));
+
+export async function publicPriorityClaims(opts: { source?: string; limit?: number } = {}) {
+	const limit = opts.limit ?? 100;
+	return opts.source ? priorityClaims(await db(), { source: opts.source, limit }) : cachedPriorityClaims(limit);
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

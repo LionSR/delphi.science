@@ -56,8 +56,6 @@ export type Submissions = {
 	until: string;
 	published: ActivitySeries[];
 	direct: ActivitySeries[];
-	undated: number;
-	missingDates: string[];
 };
 
 type DailyCount = { source: string; age: number; n: number };
@@ -142,7 +140,5 @@ export function submissions(
 		until,
 		published,
 		direct: activityBySource(submitted, keys),
-		undated: sources.reduce((total, row) => total + row.undated, 0),
-		missingDates: sources.filter((row) => row.undated === row.n).map((row) => row.source),
 	};
 }

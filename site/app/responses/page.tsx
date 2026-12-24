@@ -3,6 +3,7 @@
 import type { Metadata } from 'next';
 import type { IconName } from '#app/glyph.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
+import { Place } from '#app/logo.tsx';
 import { PageSide, SideList, type SideLink } from '#app/page-side.tsx';
 import { Stance } from '#app/stance.tsx';
 import { YouTubeEmbed } from '#app/youtube-embed.tsx';
@@ -135,18 +136,23 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 		<article className="page-grid responses-page">
 			<JsonLd data={breadcrumbJsonLd([{ name: 'Home', path: '/' }, { name: 'Responses', path: '/responses' }])} />
 			<header className="page-head">
-				<h1>Responses</h1>
-				<p className="count">
-					{activeCollection
-						? activeCollection.shortTitle
-						: activeType
-							? `${activeType.label}s`
-							: 'Talks, workshops, blog posts, science press, and follow-up papers'}
-					{' '}· {data.total.toLocaleString('en')} {data.total === 1 ? 'response' : 'responses'}
-					{aiOnly ? ' on AI-generated papers' : ''}
-					{stance ? ` (${STANCE_FILTERS.find((s) => s.id === stance)?.label.toLowerCase()})` : ''}
-					{hasFilters && <> · <a href="/responses">Clear filters</a></>}
-				</p>
+				<div className="with-place">
+					<div>
+						<h1>Responses</h1>
+						<p className="count">
+							{activeCollection
+								? activeCollection.shortTitle
+								: activeType
+									? `${activeType.label}s`
+									: 'Talks, workshops, blog posts, science press, and follow-up papers'}
+							{' '}· {data.total.toLocaleString('en')} {data.total === 1 ? 'response' : 'responses'}
+							{aiOnly ? ' on AI-generated papers' : ''}
+							{stance ? ` (${STANCE_FILTERS.find((s) => s.id === stance)?.label.toLowerCase()})` : ''}
+							{hasFilters && <> · <a href="/responses">Clear filters</a></>}
+						</p>
+					</div>
+					<Place page="/responses" />
+				</div>
 			</header>
 
 			<PageSide label="Filter responses" summary="Filter responses">

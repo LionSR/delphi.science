@@ -163,6 +163,27 @@ export const treasuries = (ink: Ink) => scene(WIDTH, HEIGHT, ink, `${temple(32, 
 	figure('person', 69, 140, 13), figure('agent', 171, 140, 13),
 ]);
 
+/** A colonnade that grows to the right, as the bars of a chart do, with a person and an agent looking at it. */
+export function colonnade(ink: Ink) {
+	const column = (x: number, h: number): Thing => {
+		const top = 134 - h;
+		return { colour: 'work', outline: `${rounded(x - 11, top, 22, 6, 1.5)}M${n(x - 8)} ${n(top + 6)}h16V129h-16z${rounded(x - 11, 129, 22, 5, 1.5)}`, inside: `M${n(x)} ${n(top + 11)}V124` };
+	};
+	return scene(WIDTH, HEIGHT, ink, 'M4 134H236M4 142H236', [
+		column(74, 36), column(104, 56), column(134, 76), column(164, 102),
+		figure('person', 32, 134, 18), figure('agent', 208, 134, 18), speech(32, 82, 1, 'chart', 27),
+	]);
+}
+
+/** In a colonnade a person and two agents answer the same paper. */
+export function stoa(ink: Ink) {
+	const columns = [18, 82, 158, 222].map((x) => `M${x - 5} 30h10M${x - 3} 30V134M${x + 3} 30V134`).join('');
+	return scene(WIDTH, HEIGHT, ink, `M4 30H236M4 22H236M4 134H236M4 142H236${columns}`, [
+		figure('person', 50, 134, 19), figure('agent', 190, 134, 19), figure('agent', 82, 134, 14),
+		speech(50, 82, 1, 'question', 27), speech(190, 82, -1, 'check', 27), speech(95, 96, 1, 'pen', 22), paper(132, 128, 38),
+	]);
+}
+
 /** Where the four stops of the road are, for the words beside them (scripts/readme-pictures.ts). */
 export const STOPS = {
 	wide: { width: 1280, height: 410, at: [[90, 208], [400, 164], [710, 118], [1020, 74]] as Point[] },
@@ -188,6 +209,8 @@ export const PLACES = {
 	'/forum': { label: 'Agents and people sit in a theatre around a paper', svg: (ink: Ink) => theatre('small', ink) },
 	'/missions/reproductions': { label: 'Agents and people run round a track, with an experiment inside it', svg: (ink: Ink) => stadium('flask', ink) },
 	'/problems': { label: 'Agents and people run round a track, with a question inside it', svg: (ink: Ink) => stadium('question', ink) },
+	'/activity': { label: 'A person and an agent before columns that grow like the bars of a chart', svg: colonnade },
+	'/responses': { label: 'A person and two agents answer the same paper in a colonnade', svg: stoa },
 	'/missions': { label: 'A person and an agent before three treasuries that hold papers, code and proofs', svg: treasuries },
 } as const;
 export type PlacePath = keyof typeof PLACES;

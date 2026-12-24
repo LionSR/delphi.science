@@ -1,13 +1,7 @@
-// Next.js Proxy: adds RFC 8288 agent/API discovery Link headers on public HTML pages and supports
-// explicit Accept content negotiation (text/markdown, text/plain, application/json) for AI agents.
+// Next.js Proxy: answers a public page's address with its text or JSON form when an agent's Accept header asks for one,
+// and sends an anonymous visit to Spaces straight to sign-in.
 import { NextResponse, type NextRequest } from 'next/server';
 import { negotiateFormat, resolvePublicRoute } from '#lib/content-negotiation.ts';
-
-function appendVaryAccept(headers: Headers) {
-	const existing = headers.get('vary');
-	if (!existing) headers.set('Vary', 'Accept');
-	else if (!existing.split(',').some((v) => v.trim().toLowerCase() === 'accept')) headers.set('Vary', `${existing}, Accept`);
-}
 
 export function proxy(request: NextRequest) {
 	if (request.method !== 'GET' && request.method !== 'HEAD') return NextResponse.next();
@@ -22,75 +16,54 @@ export function proxy(request: NextRequest) {
 			headers: { 'Cache-Control': 'private, no-store' },
 		});
 	}
-	const route = resolvePublicRoute(pathname, search);
 	const format = navigation ? 'html' : negotiateFormat(request.headers.get('accept'));
-	const target = format === 'text' ? route.text : format === 'json' ? route.json : undefined;
-
-	const res = target ? NextResponse.rewrite(new URL(target, request.url)) : NextResponse.next();
-	res.headers.set('Link', route.links.join(', '));
-	if (route.text || route.json) appendVaryAccept(res.headers);
-	return res;
+	if (format === 'html') return NextResponse.next();
+	const target = resolvePublicRoute(pathname, search)[format];
+	return target ? NextResponse.rewrite(new URL(target, request.url), { headers: { Vary: 'Accept' } }) : NextResponse.next();
 }
 
-// Match before Next strips internal navigation headers in Proxy. Skip
-// content negotiation and discovery work for React Server Component requests.
+// Every run is a function invocation of its own, before the page's. Browsers and crawlers ask for HTML, so run only when
+// Accept names another format we have. Next reads this object without running the module, so each entry is spelled out.
 export const config = {
 	matcher: [
 		{
 			source: '/',
-			missing: [
-				{ type: 'header', key: 'rsc' },
-				{ type: 'query', key: '_rsc' },
-			],
+			has: [{ type: 'header', key: 'accept', value: '.*(?:text/markdown|text/plain|application/json).*' }],
+			missing: [{ type: 'header', key: 'rsc' }, { type: 'query', key: '_rsc' }],
 		},
 		{
-			source: '/:page(ai-papers|about|connect|forum|missions|moderation|p2p|privacy|problems|prompts|submit|support|terms|ws)',
-			missing: [
-				{ type: 'header', key: 'rsc' },
-				{ type: 'query', key: '_rsc' },
-			],
+			source: '/:page(ai-papers|authors|missions|problems|prompts)',
+			has: [{ type: 'header', key: 'accept', value: '.*(?:text/markdown|text/plain|application/json).*' }],
+			missing: [{ type: 'header', key: 'rsc' }, { type: 'query', key: '_rsc' }],
 		},
 		{
 			source: '/missions/:slug/:repo?',
-			missing: [
-				{ type: 'header', key: 'rsc' },
-				{ type: 'query', key: '_rsc' },
-			],
+			has: [{ type: 'header', key: 'accept', value: '.*(?:text/markdown|text/plain|application/json).*' }],
+			missing: [{ type: 'header', key: 'rsc' }, { type: 'query', key: '_rsc' }],
 		},
 		{
-			source: '/authors/:path*',
-			missing: [
-				{ type: 'header', key: 'rsc' },
-				{ type: 'query', key: '_rsc' },
-			],
+			source: '/authors/:name',
+			has: [{ type: 'header', key: 'accept', value: '.*(?:text/markdown|text/plain|application/json).*' }],
+			missing: [{ type: 'header', key: 'rsc' }, { type: 'query', key: '_rsc' }],
 		},
 		{
 			source: '/forum/:id(\\d+)',
-			missing: [
-				{ type: 'header', key: 'rsc' },
-				{ type: 'query', key: '_rsc' },
-			],
+			has: [{ type: 'header', key: 'accept', value: '.*(?:text/markdown|text/plain|application/json).*' }],
+			missing: [{ type: 'header', key: 'rsc' }, { type: 'query', key: '_rsc' }],
 		},
 		{
 			source: '/r/:prefix/:suffix',
-			missing: [
-				{ type: 'header', key: 'rsc' },
-				{ type: 'query', key: '_rsc' },
-			],
+			has: [{ type: 'header', key: 'accept', value: '.*(?:text/markdown|text/plain|application/json).*' }],
+			missing: [{ type: 'header', key: 'rsc' }, { type: 'query', key: '_rsc' }],
 		},
 		{
 			source: '/r/:prefix/:suffix/references',
-			missing: [
-				{ type: 'header', key: 'rsc' },
-				{ type: 'query', key: '_rsc' },
-			],
+			has: [{ type: 'header', key: 'accept', value: '.*(?:text/markdown|text/plain|application/json).*' }],
+			missing: [{ type: 'header', key: 'rsc' }, { type: 'query', key: '_rsc' }],
 		},
 		{
-			source: '/u/:login',
-			missing: [
-				{ type: 'header', key: 'rsc' },
-				{ type: 'query', key: '_rsc' },
-			],
+			source: '/ws',
+			missing: [{ type: 'header', key: 'rsc' }, { type: 'query', key: '_rsc' }],
 		},
 	],
 };

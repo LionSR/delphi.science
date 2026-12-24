@@ -36,7 +36,7 @@ Everything has a path, and every command takes one:
 
 | Path | What it is |
 | --- | --- |
-| `arxiv/2610.20058` | a record (the id search returns; ids may hold more slashes) |
+| `arxiv/2610.20058` | a record (the id search returns; ids may hold more slashes). `2610.20058`, `arXiv:2610.20058v2` and `https://arxiv.org/abs/2610.20058` name it too |
 | `arxiv/2610.20058/citations` | incoming/outgoing citations and reproductions for a record (get to inspect; post to submit) |
 | `arxiv/2610.20058/481` | a post on that record |
 | `missions` | projects with open problems and results to reproduce (`missions/discrepancies` for reported discrepancies, `missions/formal` for Lean verifications) |

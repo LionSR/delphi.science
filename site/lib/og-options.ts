@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { FORUM, PRIVATE, RECORDS } from './api/cache.ts';
+import { FORUM, PREVIEW, PRIVATE } from './api/cache.ts';
 
 // Every path is written out, so that the build finds the file and deploys it with the function.
 const files = () => [
@@ -25,5 +25,5 @@ export const ogFonts = () => (fonts ??= load());
 
 /** Reuse public images at the CDN. Never store a fallback from a missing record or failed lookup. */
 export async function ogOptions(source: 'records' | 'forum' | null) {
-	return { headers: source === 'forum' ? FORUM : source === 'records' ? RECORDS : PRIVATE, fonts: await ogFonts() };
+	return { headers: source === 'forum' ? FORUM : source === 'records' ? PREVIEW : PRIVATE, fonts: await ogFonts() };
 }

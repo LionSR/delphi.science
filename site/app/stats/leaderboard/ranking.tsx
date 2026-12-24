@@ -82,7 +82,7 @@ export function RankingTable({ ranking, since }: { ranking: Ranking; since: stri
 				</table>
 			)}
 			<p className={styles.note}>
-				Share of the {n(total)} arXiv papers here from the last 30 days that {level === 'labs' ? 'say they used AI' : 'name an exact model version'}. A paper can name several, so the shares add up to more than 100%. <span className={styles.wide}>The thin line is the 95% range. </span>Change is in percentage points against the 30 days before. This ranks what researchers use, not how good a model is.
+				Share of the {n(total)} arXiv papers here from the last 30 days that {level === 'labs' ? 'say they used AI' : 'name an exact model version'}. <span className={styles.wide}>The thin line is the 95% range. </span>Change is in percentage points against the 30 days before.
 			</p>
 		</>
 	);

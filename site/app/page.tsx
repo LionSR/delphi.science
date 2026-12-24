@@ -28,9 +28,9 @@ import { SourceLink } from './source-link.tsx';
 import { PageSide } from './page-side.tsx';
 import { Icon } from './glyph.tsx';
 import { Vote } from './vote.tsx';
-import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
+import { clearSearchHref, HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
-import { homePagerParams, resolveHomeParams } from '#lib/records/home-sort.ts';
+import { homePagerParams, isFrontView, resolveHomeParams } from '#lib/records/home-sort.ts';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
 import { openFeed, QUERIES_PATH, queryLines, savedQueries } from '#lib/accounts/queries.ts';
@@ -124,7 +124,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const showResponseStream = sort === 'responded' || Boolean(preferredResponseType);
 	const [mine, cards, responsePreviews] = await Promise.all([
 		person && recordIds.length ? myVotes(d, person.login, recordIds) : Promise.resolve(new Map()),
-		publicFeedCards(recordIds),
+		publicFeedCards(recordIds, isFrontView(q, page)),
 		showResponseStream && recordIds.length ? publicFeedResponses(recordIds, preferredResponseType) : Promise.resolve(new Map()),
 	]);
 	const months = recentMonths();
@@ -132,6 +132,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const here = pageHref('/', pagerParams, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
+	const clearHref = clearSearchHref(q, filterTitle, sortParam || sort, span);
 	// Plain words must all match; offer the search in which any one is enough.
 	const words = trimmedQ.split(/\s+/);
 	const anyWord = words.length > 1 && words.every((w) => /^[\p{L}\p{N}-]+$/u.test(w) && !/^(?:AND|OR|NOT|ANDNOT)$/.test(w)) ? words.join(' OR ') : '';
@@ -190,7 +191,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										<>{res.total.toLocaleString('en')} works</>
 									)}
 									{spanLabel && `, ${spanLabel.toLowerCase()}`}
-									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam || sort, span })}>Clear</a></>}
+									{clearHref && <> <a className="clear-filter" href={clearHref}>Clear</a></>}
 									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>
 								<HomeOrder q={q} sort={sort} span={span} />

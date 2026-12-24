@@ -24,7 +24,7 @@ test('social cards render mathematical titles without fetching fonts or caching 
 	const image = new ImageResponse(createElement('div', null, title), await ogOptions('records'));
 	assert.ok((await image.arrayBuffer()).byteLength > 0);
 	assert.deepEqual(requests, []);
-	assert.match(image.headers.get('cache-control') ?? '', /s-maxage=/);
+	assert.match(image.headers.get('cache-control') ?? '', /s-maxage=86400/);
 	const missing = await ogOptions(null);
 	assert.match(missing.headers['Cache-Control'], /no-store/);
 });

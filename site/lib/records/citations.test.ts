@@ -6,7 +6,8 @@ import { get, getWithCitations, QUERY_HELP, search } from './query.ts';
 import { pathText } from '#lib/api/text.ts';
 import { comment } from '#lib/posts/comments.ts';
 import { citationNetwork } from './activity.ts';
-import { recordAuthorLinks, refreshAuthorDirectory } from './authors.ts';
+import { recordAuthorLinks } from './authors.ts';
+import { rebuildAuthorDirectory, refreshAuthorDirectory } from './author-refresh.ts';
 import { getRecordPage, emptyCitationHistory } from './detail.ts';
 import {
 	citationsOf,
@@ -501,15 +502,15 @@ describe('citations schema and sorting', () => {
 				[id],
 			);
 			// Keep the live link even when nobody has opened the directory since the import.
-			const pending: (() => Promise<void>)[] = [];
-			const read = () => getRecordPage(db, id, (work) => pending.push(work));
+			let asked = 0;
+			const read = () => getRecordPage(db, id, () => asked++);
 			const changed = await read();
 			assert.equal(changed?.byline?.[0].has_profile, true);
-			assert.equal(pending.length, 0);
+			assert.equal(asked, 0);
 			await db.query("UPDATE open_index.author_directory_state SET refreshed_at = now() - interval '5 minutes'");
-			await Promise.all([read(), read()]);
-			assert.equal(pending.length, 1);
-			await pending[0]();
+			await read();
+			assert.equal(asked, 1);
+			assert.equal(await rebuildAuthorDirectory(db), true);
 			assert.equal(await refreshAuthorDirectory(db), false);
 			assert.deepEqual((await read())?.byline, changed?.byline);
 		} finally {

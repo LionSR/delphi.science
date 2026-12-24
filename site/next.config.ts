@@ -1,11 +1,36 @@
 import type { NextConfig } from 'next';
+import { DISCOVERY_LINKS } from './lib/discovery-links.ts';
 
-// The site's other addresses. Search engines indexed the same pages under each, so their pages go to the canonical one.
-// Preview deployments have their own *.vercel.app names and are left alone.
-const OTHER_HOSTS = ['open-research-index\\.vercel\\.app', 'www\\.delphi\\.science', 'delphi\\.texra\\.ai'];
-// Still answered there: what installed agents and scripts call without following a redirect, sign-in for them, and
-// the scripts and styles of pages already open.
-const ANSWERED_THERE = ['mcp', 'api', 'oauth', '\\.well-known', '_next', '_vercel'];
+const SESSION = { type: 'cookie' as const, key: 'oi_session' };
+
+// The site is at delphi.science. These addresses serve it too, and in December 2026 half of all requests were crawlers
+// reading the same pages there again. Pages, their text forms and a record's JSON go to the main address, and so does
+// everyone who starts to sign in. A session belongs to the address where it began, so a reader who had signed in at
+// another address signs in once more. The rest of the API, MCP, the end of a sign-in, app approval and feeds stay,
+// because a client that sends a key drops it on a redirect to another host. So do requests that carry a key, and the
+// form actions of a page that was already open.
+const OTHER_HOSTS = ['www.delphi.science', 'open-research-index.vercel.app'];
+const PAGES = ['/', ...['', '/:path+'].map((rest) => `/:page(r|txt|authors|responses|missions|forum|problems|models|activity|blog|ai-papers|u|stats|reproduce|about|connect|definitions|p2p|privacy|prompts|support|terms|submit|keys|ws|me|moderation)${rest}`), '/auth/github', '/api/v1/records/:prefix/:suffix'];
+const otherHosts = OTHER_HOSTS.flatMap((host) => PAGES.map((source) => ({
+	source, destination: `https://delphi.science${source.replace(/\(.*\)/, '')}`, permanent: true,
+	has: [{ type: 'host' as const, value: host }], missing: ['authorization', 'next-action'].map((key) => ({ type: 'header' as const, key })),
+})));
+
+// Every reader who is not signed in gets the same page, so the CDN answers them and a page that many people open at once
+// runs once a minute in each region. Only the CDN reads this header: a browser still asks each time.
+// The link preview images are not listed, because their routes set a longer time.
+const SHARED_PAGES = [
+	'/', '/r/:prefix/:suffix', '/r/:prefix/:suffix/references', '/authors', '/authors/:name', '/responses', '/missions', '/missions/:slug', '/missions/:owner/:repo',
+	'/forum', '/forum/:id', '/problems', '/models', '/models/:section', '/activity', '/ai-papers', '/u/:login', '/stats/:view(authors|models|leaderboard)',
+];
+const shared = SHARED_PAGES.map((source) => ({
+	source, missing: [SESSION, { type: 'query' as const, key: 'signed_in' }],
+	headers: [{ key: 'Vercel-CDN-Cache-Control', value: 'max-age=60, stale-while-revalidate=300' }],
+}));
+// The CDN stores a page by its address and refuses `Vary: Cookie`. A signed-in reader's request therefore gets an address
+// of its own inside Vercel, where nothing is ever stored, also when someone without a session asks for that address. The
+// pages do not read the parameter.
+const signedIn = SHARED_PAGES.map((source) => ({ source, destination: `${source.replace(/\(.*\)/, '')}?signed_in=1`, has: [SESSION] }));
 
 const config: NextConfig = {
 	// Disable streaming metadata so AI crawlers, citation extractors, and HTTP agents always receive complete <head> tags on first byte.
@@ -18,11 +43,7 @@ const config: NextConfig = {
 		const reports = [{ key: 'outcome' }, { key: 'verification' }, { key: 'library' }, { key: 'kind', value: 'reproduction' }].map((query) => ({
 			source: '/missions', has: [{ type: 'query' as const, ...query }], destination: '/missions/reproductions', permanent: true,
 		}));
-		const canonical = OTHER_HOSTS.map((value) => ({
-			source: `/:path((?!(?:${ANSWERED_THERE.join('|')})(?:/|$)).*)`, has: [{ type: 'host' as const, value }],
-			destination: 'https://delphi.science/:path', permanent: true,
-		}));
-		return [...canonical, { source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, { source: '/reproduce', destination: '/missions/reproductions', permanent: true }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
+		return [...otherHosts, { source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, { source: '/reproduce', destination: '/missions/reproductions', permanent: true }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
 			source: `${base}/arxiv/:archive([A-Za-z.-]+)/:number(\\d{7})`,
 			destination: `${base}/arxiv/:archive%2F:number`,
 			permanent: true,
@@ -32,6 +53,12 @@ const config: NextConfig = {
 	async rewrites() {
 		return {
 			beforeFiles: [
+				...signedIn,
+				// Browsers and feed readers ask for these names without reading the page's links.
+				// Services that show the site beside others, such as a list of connectors, ask for /favicon.ico and may put it on
+				// a dark ground, so they get the logo, which has its own. A browser takes icon.svg, which follows its theme.
+				...['/favicon.ico', '/logo.png'].map((source) => ({ source, destination: '/icon1.png' })),
+				{ source: '/apple-touch-icon:rest(-precomposed)?.png', destination: '/apple-icon' },
 				{ source: '/r/:path(.+)\\.txt', destination: '/txt/:path' },
 				{ source: '/forum/:path(.+)\\.txt', destination: '/txt/forum/:path' },
 				{ source: '/missions/:slug([a-z0-9-]+)\\.txt', destination: '/txt/missions/:slug' },
@@ -50,6 +77,8 @@ const config: NextConfig = {
 			{ source: '/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin' }] },
 			{ source: '/oauth/authorize', headers: unframed },
 			{ source: '/keys/approve', headers: unframed },
+			...DISCOVERY_LINKS,
+			...shared,
 		];
 	},
 };

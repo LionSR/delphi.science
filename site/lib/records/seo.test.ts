@@ -29,6 +29,15 @@ test('paper metadata links canonical HTML, JSON, text, Atom, Highwire, and Dubli
 	assert.equal(arxivMeta.other?.citation_arxiv_id, '2610.20058');
 	assert.match(String(arxivMeta.description), /^\[Withdrawn\] /);
 
+	const secondaryMeta = recordMetadata(
+		{ ...paper, id: 'arxiv/2611.11049', source: 'arxiv' },
+		'arxiv/2611.11049',
+		{ canonicalId: 'app/APP-261217-0000' },
+	);
+	assert.equal(secondaryMeta.alternates?.canonical, '/r/app/APP-261217-0000');
+	assert.equal(secondaryMeta.alternates?.types?.['text/plain'], '/r/arxiv/2611.11049.txt');
+	assert.equal(secondaryMeta.openGraph?.url, '/r/arxiv/2611.11049');
+
 	const softwareMeta = recordMetadata({ ...paper, source: 'github', category: 'library' }, 'github/example__project');
 	assert.equal(softwareMeta.other?.citation_title, undefined);
 	assert.equal(softwareMeta.other?.['DC.title'], 'Human–AI research');

@@ -7,12 +7,12 @@ import { NotFoundError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { refuseKeys, type Voter } from '#lib/accounts/keys.ts';
 import { MAX_BODY, MAX_BODY_SHOWN } from './limits.ts';
+import { extractMentionTargets } from './mentions.ts';
 import { checkReview, reportOf, type ReviewReport } from './review.ts';
 import { allowPrivatePost, MODERATE_PRIVATE_SPACES, noSpace } from './spaces.ts';
 import { FORUM, READABLE } from './visibility.ts';
 
-const ID = /\b[a-z][a-z0-9-]*\/[^\s<>"'()[\]{},;/]+/g;
-const URL_ = /https?:\/\/[^\s<>"'()[\]{}]+/g;
+export { extractMentionTargets };
 
 /** Where a post goes: the thread on a record, or a topic. With `space`, the topic must be in that space. */
 type Place = { record: string } | { topic: number; space?: string };
@@ -121,10 +121,7 @@ async function storePost(db: Db, place: Place, voter: Voter, c: NewPost & { ment
 /** Links the records a body names, for new public posts and accepted edits of them. Never call it for a post in a
  * private space: a mention is public, and raises the record's public count. */
 export async function linkMentions(db: Db, id: number, body: string, recordId: string | null) {
-	// Trailing punctuation is not part of an id or URL ("see app/APP-260923-0000.").
-	const strip = (s: string) => s.replace(/[.:!?]+$/, '');
-	const ids = [...new Set((body.match(ID) ?? []).map(strip))];
-	const urls = [...new Set((body.match(URL_) ?? []).map(strip))];
+	const { ids, urls } = extractMentionTargets(body);
 	if (!ids.length && !urls.length) return [];
 	const params: unknown[] = [id, recordId];
 	const match: string[] = [];
@@ -136,6 +133,34 @@ export async function linkMentions(db: Db, id: number, body: string, recordId: s
 		 ON CONFLICT DO NOTHING RETURNING record_id AS id`,
 		params,
 	)).rows.map((r) => r.id);
+}
+
+export type RecordBacklink = {
+	id: number;
+	record_id: string;
+	record_title: string;
+	voter: string;
+	agent: string;
+	body: string;
+	review: boolean;
+	at: string;
+};
+
+/** Public comments and reviews on other records that mention this record, newest first. */
+export async function mentionedInRecordNotes(db: Db, recordId: string, limit = 20): Promise<RecordBacklink[]> {
+	return (await db.query<RecordBacklink>(
+		`SELECT c.id::int, c.record_id, src.title AS record_title, c.voter, c.agent, c.body, c.review, c.at
+		 FROM open_index.mentions m
+		 JOIN open_index.comments c ON c.id = m.comment_id
+		 JOIN open_index.records src ON src.id = c.record_id
+		 WHERE m.record_id = $1
+		   AND c.record_id IS NOT NULL
+		   AND c.record_id <> $1
+		   AND NOT src.gone
+		 ORDER BY c.at DESC, c.id DESC
+		 LIMIT $2`,
+		[recordId, limit],
+	)).rows;
 }
 
 export type Post = { id: number; parent: number | null; voter: string; agent: string; body: string; review: boolean; at: string; score: number; mentions: string[]; revision: string; report?: ReviewReport };

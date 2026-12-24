@@ -18,7 +18,7 @@ permissions:
 jobs:
   candidates:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60 # about 15 on 2026-12-22, over 20 since
     env:
       GH_TOKEN: ${{ github.token }}
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}

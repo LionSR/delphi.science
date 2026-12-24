@@ -266,6 +266,14 @@ test('response collections, objective quality ranking, and collection MCP paths 
 	const byDeep = await responseStream(pg, { sort: 'deep' });
 	assert.equal(byDeep.items[0].youtubeId, 'f2EMyFdd5Qs');
 
+	// A span counts back from today by the response's date.
+	const newest = (await responseStream(pg, { sort: 'newest' })).items[0].date;
+	const lastDay = await responseStream(pg, { span: '1d', now: new Date(newest.slice(0, 10) + 'T12:00:00Z') });
+	assert.ok(lastDay.total > 0 && lastDay.total < byTop.total);
+	assert.ok(lastDay.items.every((item) => item.date.slice(0, 10) >= newest.slice(0, 8)));
+	assert.equal(lastDay.counts.total, lastDay.total);
+	assert.equal((await responseStream(pg, { span: '7d', now: new Date('2000-01-01') })).total, byTop.total);
+
 	const byViewed = await responseStream(pg, { sort: 'viewed' });
 	assert.equal(byViewed.items[0].youtubeId, 'uMrZxpr8gWE');
 

@@ -1,5 +1,6 @@
 // Canonical external response formats (talks, workshops, blogs, papers, forum threads, social posts)
 // shared across query filtering (`response:talk`), MCP/CLI paths (`responses/talks`), and record pages.
+import { spanCutoffDate, type TimeSpan } from './query-compiler.ts';
 import type { Db } from '#lib/db.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug, responseCollectionsFor } from './response-collections.ts';
 
@@ -466,7 +467,7 @@ const VALID_STANCE_FILTERS = new Set(['disputed', 'refutes', 'questions', 'confi
 /** Chronological/ranked stream of external responses deduplicated by URL (grouping sibling target papers on one card). */
 export async function responseStream(
 	db: Db,
-	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
+	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; now?: Date; page?: number; limit?: number } = {},
 ): Promise<ResponseStreamPayload> {
 	const limit = Math.max(1, Math.min(60, opts.limit ?? 30));
 	const page = Math.max(1, opts.page ?? 1);
@@ -580,7 +581,9 @@ export async function responseStream(
 		}
 	}
 
-	const allEntries = [...grouped.values()].map((entry) => {
+	// The response's own date, so that a new talk on an old paper counts as new. An undated one is in no span.
+	const since = spanCutoffDate(opts.span ?? '', opts.now);
+	const allEntries = [...grouped.values()].filter((entry) => !since || entry.date >= since).map((entry) => {
 		entry.targets.sort((a, b) => a.id.localeCompare(b.id));
 		const stances = new Set(entry.targets.map((t) => t.stance).filter(Boolean));
 		const stanceVal = stances.size === 1 ? [...stances][0] : '';

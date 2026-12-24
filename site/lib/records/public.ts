@@ -1,3 +1,4 @@
+import type { TimeSpan } from './query-compiler.ts';
 import { cache } from 'react';
 import { after } from 'next/server';
 import { unstable_cache } from 'next/cache';
@@ -64,10 +65,10 @@ const cachedResponseStream = cachedPublic(
 );
 
 export async function publicResponseStream(
-	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
+	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; page?: number; limit?: number } = {},
 ) {
 	const { sort = 'newest', limit = 30, page = 1 } = opts;
-	const front = page <= 1 && !opts.type && !opts.stance && !opts.collection && !opts.aiOnly;
+	const front = page <= 1 && !opts.type && !opts.stance && !opts.collection && !opts.aiOnly && !opts.span;
 	return front ? cachedResponseStream(sort, limit) : responseStream(await db(), { ...opts, sort, limit, page });
 }
 

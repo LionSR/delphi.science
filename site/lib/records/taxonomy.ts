@@ -22,6 +22,22 @@ export const subjectLabel = (c: string) => {
 /** Whether a string looks like a subject code and is one the taxonomy knows, by name or by division. */
 export const isSubjectCode = (c: string) => /^[a-z]+(?:-[a-z]+)?(?:\.[A-Za-z-]+)?$/.test(c) && (isNamedSubject(c) || divisionOf(c) !== 'other');
 
+const DIVISION_KEY_SET = new Set(taxonomy.divisions.map((d) => d.key));
+const CANONICAL_BY_LOWER = new Map<string, string>([
+	...taxonomy.divisions.map((d) => [d.key.toLowerCase(), d.key] as const),
+	...Object.keys(taxonomy.names).map((k) => [k.toLowerCase(), k] as const),
+]);
+
+/** Canonical casing for a known division, archive prefix, or arXiv category (e.g. "cs.cr" -> "cs.CR"). */
+export const canonicalSubjectCode = (c: string): string | undefined => {
+	const low = c.trim().toLowerCase();
+	if (!low) return undefined;
+	if (DIVISION_KEY_SET.has(low)) return low;
+	const named = CANONICAL_BY_LOWER.get(low);
+	if (named) return named;
+	return isSubjectCode(low) ? low : undefined;
+};
+
 /** The code for a subject's name, case-insensitively, if the taxonomy has it. */
 export const subjectNamed = (name: string): string | undefined => {
 	const map = taxonomy.from_name as Record<string, string>;

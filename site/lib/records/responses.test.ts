@@ -9,10 +9,12 @@ import {
 	formatDuration,
 	inferResponseType,
 	listResponses,
+	normalizeResponseCategory,
 	priorityClaims,
 	resolveResponseTypeQuery,
 	responseQualityScore,
 	responseStream,
+	targetMatchesCategory,
 	youtubeEmbedUrl,
 	youtubeStartSeconds,
 	youtubeVideoId,
@@ -444,6 +446,219 @@ test('priority stance, is:priority-disputed filter, priorityClaims loader, and r
 		assert.equal(pathRes.id, 'responses/priority');
 		assert.match(pathRes.body, /openai-math\/Priority-Only\topenai-math\t2026-10-12\tJane Researcher/);
 		assert.match(pathRes.body, /anthropic-crypto\/Priority-And-Disputed\tanthropic-crypto\t2026-11-10\tCarol Crypt/);
+	} finally {
+		await pg.close();
+	}
+});
+
+test('response categories: target subject/division, cat filtering, divisionCounts/subjectCounts, and responses/cat/*', async () => {
+	assert.equal(normalizeResponseCategory('cs.cr'), 'cs.CR');
+	assert.equal(normalizeResponseCategory('MATH.NT'), 'math.NT');
+	assert.equal(normalizeResponseCategory('physics'), 'physics');
+	assert.equal(normalizeResponseCategory('cond-mat'), 'cond-mat');
+	assert.equal(normalizeResponseCategory('q-fin'), 'q-fin');
+	assert.equal(normalizeResponseCategory('bogus-cat'), '');
+
+	assert.equal(targetMatchesCategory({ subject: 'quant-ph', division: 'physics' }, 'physics'), true);
+	assert.equal(targetMatchesCategory({ subject: 'hep-th', division: 'physics' }, 'hep'), true);
+	assert.equal(targetMatchesCategory({ subject: 'cond-mat.str-el', division: 'physics' }, 'cond-mat'), true);
+	assert.equal(targetMatchesCategory({ subject: 'cond-mat.str-el', division: 'physics' }, 'cond-mat.str-el'), true);
+	assert.equal(targetMatchesCategory({ subject: 'cs.CR', division: 'cs' }, 'cs.CR'), true);
+	assert.equal(targetMatchesCategory({ subject: 'cs.CR', division: 'cs' }, 'cs.CC'), false);
+	assert.equal(targetMatchesCategory({ subject: 'q-fin.PR', division: 'econ' }, 'q-fin'), true);
+	assert.equal(targetMatchesCategory({ subject: 'q-fin.PR', division: 'econ' }, 'econ'), true);
+	assert.equal(targetMatchesCategory({ subject: 'econ.EM', division: 'econ' }, 'q-fin'), false);
+	assert.equal(targetMatchesCategory({ subject: '', division: '' }, 'other'), true);
+
+	const pg = await migratedDb();
+	try {
+		await load(pg, [
+			{
+				id: 'anthropic-crypto-notes/Note-1',
+				source: 'anthropic-crypto-notes',
+				origin: 'ai-generated',
+				title: 'Crypto Note 1',
+				url: 'https://github.com/anthropics/crypto/1',
+				published: '2026-12-20',
+				subject: 'cs.CR',
+				division: 'cs',
+				category: 'research',
+				discussion: [
+					{
+						kind: 'web',
+						type: 'blog',
+						url: 'https://symbolic.example/crypto-digest',
+						title: 'Crypto Digest',
+						author: 'Symbolic Software',
+						date: '2026-12-24',
+						stance: 'reacts',
+					},
+				],
+			},
+			{
+				id: 'anthropic-crypto-notes/Note-2',
+				source: 'anthropic-crypto-notes',
+				origin: 'ai-generated',
+				title: 'Crypto Note 2',
+				url: 'https://github.com/anthropics/crypto/2',
+				published: '2026-12-21',
+				subject: 'cs.CR',
+				division: 'cs',
+				category: 'research',
+				discussion: [
+					// Same URL targeting two cs.CR papers must count once in subjectCounts['cs.CR'] and divisionCounts.cs.
+					{
+						kind: 'web',
+						type: 'blog',
+						url: 'https://symbolic.example/crypto-digest',
+						title: 'Crypto Digest',
+						author: 'Symbolic Software',
+						date: '2026-12-24',
+						stance: 'reacts',
+					},
+				],
+			},
+			{
+				id: 'arxiv/2612.11111',
+				source: 'arxiv',
+				title: 'Prime Gaps Paper',
+				url: 'https://arxiv.org/abs/2612.11111',
+				published: '2026-12-18',
+				subject: 'math.NT',
+				division: 'math',
+				category: 'research',
+				discussion: [
+					{
+						kind: 'web',
+						type: 'talk',
+						url: 'https://www.youtube.com/watch?v=f2EMyFdd5Qs',
+						title: 'Number Theory Talk',
+						author: 'Lecturer',
+						date: '2026-12-24',
+						stance: 'confirms',
+					},
+					{
+						kind: 'web',
+						type: 'blog',
+						url: 'https://survey.example/nt-and-cm',
+						title: 'Cross-field Survey',
+						author: 'Surveyor',
+						date: '2026-12-24',
+						stance: 'priority',
+					},
+				],
+			},
+			{
+				id: 'arxiv/2612.22222',
+				source: 'arxiv',
+				title: 'Correlated Electrons Note',
+				url: 'https://arxiv.org/abs/2612.22222',
+				published: '2026-12-19',
+				subject: 'cond-mat.str-el',
+				division: 'physics',
+				category: 'research',
+				discussion: [
+					// Same URL targeting math.NT + cond-mat.str-el counts in both divisions & subjects.
+					{
+						kind: 'web',
+						type: 'blog',
+						url: 'https://survey.example/nt-and-cm',
+						title: 'Cross-field Survey',
+						author: 'Surveyor',
+						date: '2026-12-24',
+						stance: 'priority',
+					},
+				],
+			},
+			{
+				id: 'arxiv/2612.33333',
+				source: 'arxiv',
+				title: 'Quantum Error Correction',
+				url: 'https://arxiv.org/abs/2612.33333',
+				published: '2026-12-20',
+				subject: 'quant-ph',
+				category: 'research',
+				discussion: [
+					{
+						kind: 'web',
+						type: 'blog',
+						url: 'https://phys.example/qec-post',
+						title: 'QEC Review',
+						author: 'Physicist',
+						date: '2026-12-23',
+						stance: 'extends',
+					},
+				],
+			},
+		]);
+
+		// Unfiltered counts deduplicate per response entry across multiple targets.
+		const all = await responseStream(pg, { sort: 'newest' });
+		assert.equal(all.total, 4);
+		assert.equal(all.categoryTotal, 4);
+		assert.deepEqual(all.divisionCounts, { cs: 1, math: 2, physics: 2 });
+		assert.deepEqual(all.subjectCounts, { 'cs.CR': 1, 'math.NT': 2, 'cond-mat.str-el': 1, 'quant-ph': 1 });
+
+		// Targets expose subject and inferred division (even when division column was omitted on load).
+		const qec = all.items.find((i) => i.url === 'https://phys.example/qec-post')!;
+		assert.equal(qec.targets[0].subject, 'quant-ph');
+		assert.equal(qec.targets[0].division, 'physics');
+
+		// Filter by exact arXiv category (case-insensitive).
+		const cr = await responseStream(pg, { cat: 'cs.cr' });
+		assert.equal(cr.total, 1);
+		assert.equal(cr.items[0].url, 'https://symbolic.example/crypto-digest');
+		assert.equal(cr.items[0].targets.length, 2);
+		assert.ok(cr.items[0].targets.every((t) => t.subject === 'cs.CR' && t.division === 'cs'));
+		// divisionCounts & subjectCounts exclude cat itself so the sidebar still shows all available fields.
+		assert.equal(cr.categoryTotal, 4);
+		assert.deepEqual(cr.divisionCounts, { cs: 1, math: 2, physics: 2 });
+		assert.equal(cr.counts.blog, 1);
+		assert.equal(cr.counts.talk, 0);
+
+		// Filter by division includes subjects with inferred division.
+		const physics = await responseStream(pg, { cat: 'physics' });
+		assert.equal(physics.total, 2);
+		assert.deepEqual(physics.items.map((i) => i.url).sort(), [
+			'https://phys.example/qec-post',
+			'https://survey.example/nt-and-cm',
+		]);
+
+		// Filter by arXiv group prefix (cond-mat matches cond-mat.str-el, not quant-ph).
+		const condMat = await responseStream(pg, { cat: 'cond-mat' });
+		assert.equal(condMat.total, 1);
+		assert.equal(condMat.items[0].url, 'https://survey.example/nt-and-cm');
+
+		// Other active filters (e.g. type='blog') narrow divisionCounts & subjectCounts.
+		const blogsInMath = await responseStream(pg, { type: 'blog', cat: 'math.NT' });
+		assert.equal(blogsInMath.total, 1);
+		assert.equal(blogsInMath.categoryTotal, 3);
+		assert.deepEqual(blogsInMath.divisionCounts, { cs: 1, math: 1, physics: 2 });
+		assert.deepEqual(blogsInMath.subjectCounts, { 'cs.CR': 1, 'math.NT': 1, 'cond-mat.str-el': 1, 'quant-ph': 1 });
+
+		// priorityClaims returns subject and division.
+		const prio = await priorityClaims(pg);
+		assert.equal(prio.total, 2);
+		assert.deepEqual(prio.items.map((i) => [i.id, i.subject, i.division]).sort(), [
+			['arxiv/2612.11111', 'math.NT', 'math'],
+			['arxiv/2612.22222', 'cond-mat.str-el', 'physics'],
+		]);
+
+		// listResponses and MCP/CLI responses/cat/* path filter cleanly.
+		const listedCr = await listResponses(pg, { cat: 'cs.cr' });
+		assert.equal(listedCr.items.length, 2);
+		assert.ok(listedCr.items.every((i) => i.subject === 'cs.CR' && i.division === 'cs'));
+
+		const listedPhys = await listResponses(pg, { cat: 'physics' });
+		assert.equal(listedPhys.items.length, 2);
+		assert.deepEqual(listedPhys.items.map((i) => i.subject).sort(), ['cond-mat.str-el', 'quant-ph']);
+
+		const catPath = await getTool(pg, { id: 'responses/cat/cs.cr' }, null, 'mcp') as unknown as { id: string; body: string; page: string };
+		assert.equal(catPath.id, 'responses/cat/cs.CR');
+		assert.match(catPath.page, /\/responses\?cat=cs\.CR$/);
+		assert.match(catPath.body, /anthropic-crypto-notes\/Note-1\tblog\t2026-12-24\treacts\tSymbolic Software.*\tcs\.CR/);
+
+		await assert.rejects(() => getTool(pg, { id: 'responses/cat/not-a-category' }, null, 'mcp'), /no responses\/cat\/not-a-category/);
 	} finally {
 		await pg.close();
 	}

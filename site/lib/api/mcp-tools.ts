@@ -444,7 +444,7 @@ export function parseCitationBody(raw: string): ProposalInput {
 	return out as ProposalInput;
 }
 
-async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; collections?: boolean; collection?: string; priority?: boolean }) {
+async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; collections?: boolean; collection?: string; cat?: string; priority?: boolean }) {
 	if (opts.priority) {
 		const data = await priorityClaims(db, { limit: 150 });
 		const rows = data.items.flatMap((rec) =>
@@ -511,6 +511,31 @@ async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; col
 				: `${col.description}\n\nNo linked responses in this collection yet.`,
 		};
 	}
+	if (opts.cat) {
+		const data = await listResponses(db, { cat: opts.cat, limit: 150 });
+		const rows = data.items.map((r) => tabbed(
+			r.record_id,
+			r.type,
+			r.date || '-',
+			r.stance || '-',
+			r.author || '-',
+			r.title || r.url,
+			r.site || '-',
+			r.url,
+			r.subject || '-',
+		));
+		const header = `Linked responses in ${opts.cat} (${rows.length}): record_id\ttype\tdate\tstance\tauthor\ttitle\tsite\turl\tsubject`;
+		const next = 'Next: get responses, get responses/cat/<category>, search "cat:' + opts.cat + ' is:discussed", or get <record_id> for full excerpts.';
+		return {
+			id: `responses/cat/${opts.cat}`,
+			kind: 'responses',
+			title: `Linked responses in ${opts.cat}`,
+			page: `${SITE}/responses?cat=${encodeURIComponent(opts.cat)}`,
+			body: rows.length
+				? `${header}\n${rows.join('\n')}\n\n${next}`
+				: `No linked responses in ${opts.cat} yet.\n\n${next}`,
+		};
+	}
 	const data = await listResponses(db, { type: opts.responseType, limit: 150 });
 	const meta = responseTypeInfo(opts.responseType);
 	const rows = data.items.map((r) => tabbed(
@@ -565,7 +590,7 @@ export async function getResolved(db: Db, t: Target, id: string, who: Caller, do
 	if (t.kind === 'record') return getRecord(db, t.record, t.loaded);
 	if (t.kind === 'citations') return getCitationsPath(db, t.record);
 	if (t.kind === 'missions') return t.slug ? getMission(db, t.slug) : getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
-	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType, collections: t.collections, collection: t.collection, priority: t.priority });
+	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType, collections: t.collections, collection: t.collection, cat: t.cat, priority: t.priority });
 	if (t.kind === 'forum_entries') return getForumEntriesPath(db);
 	if (t.kind === 'topic') return getTopic(db, t.topic, t.space, who);
 	if (t.kind === 'me') return account(signedIn(who));

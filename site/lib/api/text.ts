@@ -55,6 +55,21 @@ export function showText(o: Thing): string {
 	const name = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', '-');
 	for (const [k, v] of Object.entries(o)) {
 		if (k === skipKey || v === null || v === undefined || v === '') continue;
+		if (k === 'work' && typeof v === 'object' && !Array.isArray(v)) {
+			if (!v.is_master && v.master_entry) {
+				const role = v.relation ? ` (${oneLine(v.relation)})` : '';
+				lines.push(`Master-entry: ${oneLine(v.master_entry)}${v.title ? ` — ${oneLine(v.title)}` : ''}${role}`);
+			}
+			for (const m of Array.isArray(v.members) ? v.members : []) {
+				if (!m || typeof m !== 'object' || m.id === o.id) continue;
+				if (m.relation === 'talk') {
+					lines.push(`Talk: ${oneLine(m.id)}${m.published ? ` (${oneLine(m.published)})` : ''} — ${oneLine(m.title)}${m.url ? ` ${oneLine(m.url)}` : ''}`);
+				} else {
+					lines.push(`Also-as: ${oneLine(m.id)} [${oneLine(m.relation)}] — ${oneLine(m.title)}${m.url ? ` ${oneLine(m.url)}` : ''}`);
+				}
+			}
+			continue;
+		}
 		if (Array.isArray(v)) {
 			if (!v.length) continue;
 			if (v.every((x) => x === null || typeof x !== 'object')) lines.push(`${name(k)}: ${v.map(oneLine).join(', ')}`);

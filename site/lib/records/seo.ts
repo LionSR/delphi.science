@@ -314,8 +314,9 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	});
 }
 
-export function recordMetadata(record: Item, id: string): Metadata {
+export function recordMetadata(record: Item, id: string, opts?: { canonicalId?: string }): Metadata {
 	const path = recordPath(id);
+	const canonicalPath = opts?.canonicalId && opts.canonicalId !== id ? recordPath(opts.canonicalId) : path;
 	const title = plainText(record.title) || String(record.title);
 	const authors = Array.isArray(record.authors) ? record.authors.map(String).filter(Boolean) : [];
 	// Citation managers read the title as published; a browser tab, a search result and a link preview cannot typeset TeX.
@@ -362,20 +363,25 @@ export function recordMetadata(record: Item, id: string): Metadata {
 	other['DC.description'] = summary;
 	other['DC.language'] = 'en';
 
+	const baseMeta = pageMetadata({
+		title: heading,
+		description: summary,
+		path,
+		type: scholarly ? 'article' : 'website',
+		ownImage: true,
+		keywords,
+		alternates: {
+			'application/json': `/api/v1/records/${idPath(id)}`,
+			'text/plain': `${path}.txt`,
+			'application/atom+xml': `/log.atom?path=${encodeURIComponent(id)}`,
+		},
+	});
 	return {
-		...pageMetadata({
-			title: heading,
-			description: summary,
-			path,
-			type: scholarly ? 'article' : 'website',
-			ownImage: true,
-			keywords,
-			alternates: {
-				'application/json': `/api/v1/records/${idPath(id)}`,
-				'text/plain': `${path}.txt`,
-				'application/atom+xml': `/log.atom?path=${encodeURIComponent(id)}`,
-			},
-		}),
+		...baseMeta,
+		alternates: {
+			...baseMeta.alternates,
+			canonical: canonicalPath,
+		},
 		openGraph: {
 			type: scholarly ? 'article' : 'website',
 			siteName: NAME,

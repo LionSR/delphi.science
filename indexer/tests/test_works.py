@@ -26,7 +26,7 @@ class WorkGroupingTests(unittest.TestCase):
         )
 
     def test_full_work_inputs_remain_usable_by_library_callers(self) -> None:
-        row = ("web/paper", "web", "A result", None, None, None, [], [], [], "https://example.org/paper", "A short abstract.")
+        row = ("web/paper", "web", "A result", None, None, None, [], [], [], "research", None, None, "https://example.org/paper", "A short abstract.")
         conn = Mock()
         conn.execute.return_value.fetchall.side_effect = [[row], []]
         records, citations = graph_mod.fetch_inputs(conn)
@@ -36,9 +36,9 @@ class WorkGroupingTests(unittest.TestCase):
 
     def test_summary_matching_after_batched_fetch(self) -> None:
         rows = [
-            ("arxiv/2601.12345", "arxiv", "A long formula for π", "Alex Howard", None, None, None, None, None),
-            ("hexagon/2612.77771", "hexagon", r"A long formula for $\pi$", "Sam Wilson", None, None, None, None, None),
-            ("arxiv/2601.12346", "arxiv", "A different calculation", "Sam Wilson", None, None, None, None, None),
+            ("arxiv/2601.12345", "arxiv", "A long formula for π", "Alex Howard", None, None, None, None, None, "research", None, None),
+            ("hexagon/2612.77771", "hexagon", r"A long formula for $\pi$", "Sam Wilson", None, None, None, None, None, "research", None, None),
+            ("arxiv/2601.12346", "arxiv", "A different calculation", "Sam Wilson", None, None, None, None, None, "research", None, None),
         ]
         summary = "An explicit new estimate for the remainder of the series is obtained by integration by parts."
         conn = Mock()
@@ -355,6 +355,84 @@ class WorkGroupingTests(unittest.TestCase):
             "arxiv/2601.00001": "primary",
             "github/alice__first-code": "code",
         })
+
+    def test_talks_iacr_and_curated_work_links(self) -> None:
+        records = [
+            # IACR + arXiv exact-title pair -> arxiv is master, iacr is version
+            {"id": "arxiv/2603.11111", "source": "arxiv", "title": "Succinct Arguments from Lattices",
+             "authors": "Alice Example", "published": "2026-03-01", "category": "research"},
+            {"id": "iacr/2026__222", "source": "iacr", "title": "Succinct Arguments from Lattices",
+             "authors": "Alice Example", "published": "2026-02-15", "category": "research"},
+            # APP master + differently titled talk linked via curated work_of
+            {"id": "app/APP-261217-0000", "source": "app", "title": "Bridging Gaps with Tensor Networks",
+             "authors": "Sirui Lu", "published": "2026-12-17", "category": "research"},
+            {"id": "web/kitp__tensor-networks-talk", "source": "web", "title": "KITP Colloquium: Tensor Network Gaps",
+             "authors": "Sirui Lu", "published": "2026-12-10", "category": "talk",
+             "work_of": "app/APP-261217-0000", "work_relation": "talk"},
+            # Even if someone points a paper at a talk, the talk must never become master
+            {"id": "arxiv/2612.88888", "source": "arxiv", "title": "A Different Paper With Talk",
+             "authors": "Bob Example", "published": "2026-12-01", "category": "research",
+             "work_of": "web/bob__talk"},
+            {"id": "web/bob__talk", "source": "web", "title": "Overview Talk",
+             "authors": "Bob Example", "published": "2026-11-01", "category": "talk"},
+            # Curated work_of target makes GitHub the preferred master over Palomar
+            {"id": "github/teorth__pfr", "source": "github", "title": "PFR",
+             "authors": "Terence Tao", "published": "2026-09-01", "category": "library"},
+            {"id": "palomar/PALOMAR-2026-09-06-000006", "source": "palomar", "title": "Polynomial Freiman-Ruzsa",
+             "authors": "Terence Tao", "published": "2026-09-06", "category": "research",
+             "work_of": "github/teorth__pfr", "work_relation": "formalization"},
+        ]
+        groups, _ = graph_mod.build_work_groups(records, [])
+        by_wid = {g.work_id: dict(g.members) for g in groups}
+        self.assertEqual(by_wid.get("arxiv/2603.11111"), {
+            "arxiv/2603.11111": "primary",
+            "iacr/2026__222": "version",
+        })
+        self.assertEqual(by_wid.get("app/APP-261217-0000"), {
+            "app/APP-261217-0000": "primary",
+            "web/kitp__tensor-networks-talk": "talk",
+        })
+        self.assertEqual(by_wid.get("arxiv/2612.88888"), {
+            "arxiv/2612.88888": "primary",
+            "web/bob__talk": "talk",
+        })
+        self.assertEqual(by_wid.get("github/teorth__pfr"), {
+            "github/teorth__pfr": "primary",
+            "palomar/PALOMAR-2026-09-06-000006": "formalization",
+        })
+        self.assertEqual(graph_mod.WORK_PRIMARY_PRIORITY["anthropic-crypto-notes"], 2)
+
+    def test_promote_cross_source_merged_skips_same_source_and_problems(self) -> None:
+        merged_rows = [
+            ("arxiv/2611.11049", {"key": "2611.11049", "source": "arxiv", "url": "https://arxiv.org/abs/2611.11049", "title": "Paper", "merged_into": "app/APP-261217-0000"}),
+            ("palomar/PALOMAR-1", {"key": "PALOMAR-1", "source": "palomar", "url": "https://palomar-registry.org/entry.html?id=PALOMAR-1", "title": "Formal", "merged_into": "github/org__repo"}),
+            ("palomar/PALOMAR-DUP", {"key": "PALOMAR-DUP", "source": "palomar", "url": "https://palomar-registry.org/entry.html?id=PALOMAR-DUP", "title": "Dup", "merged_into": "palomar/PALOMAR-1"}),
+            ("tnlean/peps-01", {"key": "peps-01", "source": "tnlean", "url": "https://example.org/peps-01", "title": "PEPS", "merged_into": "physics-open-problems/001"}),
+        ]
+        live_masters = [
+            ("app/APP-261217-0000", "Master Paper"),
+            ("github/org__repo", "Master Repo"),
+        ]
+        conn = Mock()
+        conn.execute.return_value.fetchall.side_effect = [merged_rows, live_masters]
+        res = graph_mod.promote_cross_source_merged(conn, dry_run=True)
+        self.assertEqual(res["candidates"], 2)
+        self.assertEqual(res["promoted"], 0)
+        self.assertEqual(res["pairs"], [
+            ("arxiv/2611.11049", "app/APP-261217-0000", "version"),
+            ("palomar/PALOMAR-1", "github/org__repo", "formalization"),
+        ])
+
+    def test_link_work_member_validation(self) -> None:
+        conn = Mock()
+        with self.assertRaises(ValueError):
+            graph_mod.link_work_member(conn, "app/1", "app/1", relation="talk")
+        conn.execute.return_value.fetchone.side_effect = [
+            ("app/1", "Paper", "app", "research", False),
+            ("web/t1", "Talk", "web", "talk", False),
+        ]
+        with self.assertRaises(ValueError):
+            graph_mod.link_work_member(conn, "app/1", "web/t1", relation="bogus")
 
 
 if __name__ == "__main__":

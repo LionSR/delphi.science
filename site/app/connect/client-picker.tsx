@@ -4,12 +4,19 @@ import { useEffect, useState, type ReactNode } from 'react';
 
 export type Client = { id: string; name: string; way: string; mark: ReactNode; panel: ReactNode };
 
+/** Addresses that pages and agent guides already publish for parts of the old page. */
+const ALIASES: Record<string, string> = { plugins: 'claude-code', 'gemini-cli': 'gemini', 'cursor-config': 'cursor', 'vscode-config': 'vscode', 'workbuddy-config': 'workbuddy' };
+
 export function ClientPicker({ clients }: { clients: Client[] }) {
 	const [chosen, setChosen] = useState(clients[0].id);
 	useEffect(() => {
 		const follow = () => {
-			const id = location.hash.slice(1);
-			if (clients.some((c) => c.id === id)) setChosen(id);
+			const hash = location.hash.slice(1);
+			const id = ALIASES[hash] ?? hash;
+			if (!clients.some((c) => c.id === id)) return;
+			setChosen(id);
+			// An alias names no element, so the browser has not scrolled to it.
+			if (id !== hash) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
 		};
 		follow();
 		addEventListener('hashchange', follow);

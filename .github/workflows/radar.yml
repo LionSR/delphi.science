@@ -1,0 +1,34 @@
+# Daily: unexpected finds from anywhere (indexer/delphi/radar.py), at most five news events and five new papers that bear
+# on an open problem, in the run's summary for a person to read. Nothing is written to a record. It runs after the day's
+# import and review, outside DeepSeek's peak hours. X is searched only if the secret X_BEARER_TOKEN is set; the X API
+# charges for each post it returns, and indexer/delphi/data/radar.json limits them.
+name: Radar
+
+on:
+  schedule:
+    - cron: '41 11 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    if: ${{ (vars.ORI_DEEPSEEK_ENABLED || 'true') == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }} # optional; otherwise the key in Supabase Vault
+      ORI_DEEPSEEK_ENABLED: 'true'
+      ORI_DEEPSEEK_MAX_RUN_USD: ${{ vars.ORI_DEEPSEEK_MAX_RUN_USD || '0.50' }}
+      X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }} # optional
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-indexer
+      - name: Look for unexpected finds
+        run: python3 indexer/radar.py --days 2

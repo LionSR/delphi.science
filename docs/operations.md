@@ -52,6 +52,15 @@ For pages without embedded metadata (such as standalone PDFs) or guest posts nee
 
 Direct links and citations match deterministically; lab-only mentions match against that lab's record titles and appear last. Each report omits candidates already listed in earlier reports in the same folder, and a candidate in it is reviewed by a person before it is attached. With `--attach`, as the daily workflow runs it, DeepSeek first decides on the candidates from arXiv, IACR ePrint and the listed blogs, hubs and accounts (`indexer/delphi/responses/attach.py`): it must quote the words that respond to the record. Candidates from open sites (Stack Exchange, Bluesky, GitHub, Zenodo), and those by the record's own authors, always stay in the report.
 
+### Radar: unexpected finds
+
+`indexer/radar.py` looks beyond the listed researchers, every day at 11:41 UTC (`.github/workflows/radar.yml`), and prints at most five finds of each kind into the run's summary. Nothing is written to a record.
+
+- **News from anywhere:** the feeds of labs, magazines and forums, Google News, Hacker News, and X, as listed in `indexer/delphi/data/radar.json`. DeepSeek rates each new item, groups reports of one event, and leaves out the routine. An event that only one outlet reports is marked as not confirmed.
+- **New papers that meet an open problem:** rules pair the new papers with every open problem by the rare words they share, leaving out pairs that cite each other or share an author. DeepSeek says how the paper bears on the problem and must quote both; a second question tries to refute it, and its objection is printed with the find.
+
+X is searched only when the secret `X_BEARER_TOKEN` is set. The X API charges for each post it returns ($0.005 on 2026-12-24, and author profiles may cost extra), and `x_posts` in `radar.json` limits them to 60 a day. The text of a post goes to the model and is not kept or printed.
+
 ### Stances and reception summaries
 
 The daily review gives each new response a stance; `refutes`, `questions` and `solves` are stored only when a person approves them. Editors can set any stance with `discuss --stance`:
@@ -133,8 +142,8 @@ XAI_API_KEY=... python3 indexer/x_candidates.py [--days 7] [--record id] # query
 
 DeepSeek Flash runs every day, after the rules and within a spending cap. What it is asked, how answers are checked and what waits for a person is in [batch-curation.md](batch-curation.md#the-daily-review).
 
-- **When:** `responses.yml` (04:17 UTC) and `deepseek.yml` (10:23 UTC), both outside DeepSeek's peak hours (01:00–04:00 and 06:00–10:00 UTC, Monday to Friday), when a token costs twice as much.
-- **Cap:** Three steps ask (linking responses, labels, the daily review), and each stops at $0.50, so a day costs at most $1.50. Worst-case cost is reserved before each request at the rate of the hour; if token usage is missing from the reply, the full reservation is deducted. What did not fit is asked the next day.
+- **When:** `responses.yml` (04:17 UTC), `deepseek.yml` (10:23 UTC) and `radar.yml` (11:41 UTC), all outside DeepSeek's peak hours (01:00–04:00 and 06:00–10:00 UTC, Monday to Friday), when a token costs twice as much.
+- **Cap:** Four steps ask (linking responses, labels, the daily review, the radar), and each stops at $0.50, so a day costs at most $2.00. Worst-case cost is reserved before each request at the rate of the hour; if token usage is missing from the reply, the full reservation is deducted. What did not fit is asked the next day.
 - **Switches:** The repository variables `ORI_DEEPSEEK_ENABLED` (`false` turns it off) and `ORI_DEEPSEEK_MAX_RUN_USD` (the cap of each step) override the defaults in the workflows. The key is the GitHub secret `DEEPSEEK_API_KEY`, or else the Supabase Vault secret `deepseek_api_key`.
 - **Failures:** Reaching the cap is a normal end. An empty balance or a refused key fails the run, so that GitHub notifies the owner.
 - **On your own machine** it is off unless you pass `--allow-paid-deepseek --max-cost-usd <USD>`. For labels, `--labeler none` or `--labeler canned:<file.json>` asks nothing (other provider names are rejected).
@@ -156,6 +165,7 @@ Public submissions, forum posts, record reviews, and public vote notes pass thro
 | --- | --- |
 | `.github/workflows/daily.yml` | Daily harvest, build and Postgres load, with refresh and link recheck beside it, then citation/formalization sync and rollups (05:30 UTC). The jobs after the load run even when it fails, and a step that fails turns its job red without stopping the steps after it. Run one slice with `gh workflow run daily.yml -f task=<slice>` |
 | `.github/workflows/deepseek.yml` | Daily labels, load and review by DeepSeek Flash (10:23 UTC). Started by hand with names under `approve` or `dismiss`, it settles answers that wait for a person |
+| `.github/workflows/radar.yml` | Daily radar (11:41 UTC): research news from anywhere, and new papers that bear on an open problem, in the run's summary |
 | `.github/workflows/metadata-tasks.yml` | Hourly bounded worker for durable arXiv metadata tasks, with lease recovery and exponential retry backoff |
 | `.github/workflows/ai-disclosures.yml` | Daily (08:15 UTC) and manual key-free AI disclosure crawl: non-arXiv registries, bisected INSPIRE-HEP, arXiv comments (`cat:math.*` and TCS `cs.*`), PDF fallback, and math/CS cohorts |
 | `.github/workflows/responses.yml` | Daily `indexer/candidates.py` run (04:17 UTC, 4-day window) that links the clear responses with DeepSeek and writes a deduplicated report of the others to the run's summary. Earlier reports are kept in the Actions cache for deduplication, and nothing is committed |

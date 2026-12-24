@@ -39,6 +39,7 @@ import { RecordTimeline } from '#app/record-timeline.tsx';
 import { disputes, RecordComments, RecordMentionedIn, RecordResponses, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
 import { RecordImplementedSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
+import { RecordMasterBanner, RecordWorkAside, RecordWorkEditions, RecordWorkTalks } from '#app/record-work.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
@@ -51,14 +52,14 @@ const record = cache(async (id: string) => getRecordPage(await db(), id, rebuild
 export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 	const id = await recordId(ctx);
 	const page = await record(id);
-	return page ? recordMetadata(page.record, page.record.id) : {};
+	return page ? recordMetadata(page.record, page.record.id, page.work && !page.work.is_master ? { canonicalId: page.work.id } : undefined) : {};
 }
 
 export default async function Record(ctx: IdParams & { searchParams: Promise<{ notice?: string; new?: string; csort?: string }> }) {
 	const id = await recordId(ctx);
 	const page = await record(id);
 	if (!page) notFound();
-	const { record: r, byline } = page;
+	const { record: r, byline, work } = page;
 	if (r.id !== id) permanentRedirect(recordPath(r.id));
 	const d = await db();
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
@@ -168,8 +169,10 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const citingEvents = (code: boolean) => citing.filter((c) => isRepository(sourceOf(c)) === code)
 		.map((c) => ({ date: c.cited_at ? String(c.cited_at) : null, title: c.title || c.citing_key, anchor: citingAnchor(c) }));
 	const silentVoters = voters.filter((v) => !v.note);
+	const workTalks = work?.is_master ? work.members.filter((m) => m.relation === 'talk') : [];
 	const contents = ([
 		['#reproductions', 'check', 'Verification', reproductions.length],
+		['#talks', 'video', 'Talks', workTalks.length],
 		['#discussed', 'response', 'Responses', links.length],
 		['#citations', 'cite', 'Cited by', citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0)],
 		['#references', 'list', 'References', Math.max(citData.totalExtractedRefs, citData.totalCites)],
@@ -188,6 +191,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={byline} record={r} />
 					{r.published || r.journal_ref ? <p className="dateline">{r.published ? <time dateTime={String(r.published_at ?? r.published)}>{r.source === 'arxiv' ? 'Submitted' : 'Published'} {publishedWhen(r)}</time> : null}{r.published && r.journal_ref ? ', ' : ''}{r.journal_ref ? tex(r.journal_ref) : null}</p> : null}
 				</header>
+				<RecordMasterBanner work={work} currentId={id} />
 				{summary ? (() => {
 					const paragraphs = summary
 						.replace(/```math[ \t]*\n([\s\S]*?)\n```/g, (_, m: string) => `\n\n$$${m.trim()}$$\n\n`)
@@ -209,6 +213,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					{r.pdf && r.pdf !== from?.href ? <a className="btn" href={String(r.pdf)}><Icon name="paper" />PDF</a> : null}
 					{r.repo && r.repo !== from?.href ? <a className="btn" href={String(r.repo)}><Icon name="code" />Repository</a> : null}
 				</p>
+				<RecordWorkEditions work={work} currentId={id} repoUrl={typeof r.repo === 'string' ? r.repo : null} fromHref={from?.href ?? null} />
 				{stands && (
 					<section className="reception" aria-label="Reception summary">
 						<h2>Reception</h2>
@@ -262,6 +267,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						</div>
 					)}
 					<div><dt>Index ID</dt><dd>{id}</dd></div>
+					<RecordWorkAside work={work} currentId={id} />
 					{stars > 0 ? <div><dt>GitHub stars</dt><dd><a href={String(r.repo || r.url)} rel="external">{stars.toLocaleString('en')}</a></dd></div> : null}
 				</dl>
 				{contents.length > 0 && (
@@ -309,6 +315,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				<RecordMissionSection id={id} slug={missionSlug} record={r} libRepros={missionLibRepros} />
 				<RecordImplementedSection implementations={implementedTargets} />
 				<RecordReproductionsSection reproductions={reproductions} tasks={paperTasks} />
+				<RecordWorkTalks work={work} />
 				{/* In order of what a reader needs: outside responses, then works that build on it, then the thread here. */}
 				<RecordResponses links={links} />
 

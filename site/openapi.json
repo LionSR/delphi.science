@@ -4573,6 +4573,81 @@
 					}
 				}
 			},
+			"WorkMember": {
+				"type": "object",
+				"required": [
+					"id",
+					"title",
+					"source",
+					"relation"
+				],
+				"properties": {
+					"id": {
+						"type": "string"
+					},
+					"title": {
+						"type": "string"
+					},
+					"source": {
+						"type": "string"
+					},
+					"relation": {
+						"type": "string",
+						"description": "Role within the work: primary, version, code, formalization, announcement, or talk."
+					},
+					"url": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"published": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date"
+					},
+					"category": {
+						"type": [
+							"string",
+							"null"
+						]
+					}
+				}
+			},
+			"RecordWork": {
+				"type": "object",
+				"required": [
+					"master_entry",
+					"title",
+					"is_master",
+					"relation",
+					"members"
+				],
+				"properties": {
+					"master_entry": {
+						"type": "string",
+						"description": "Canonical master entry record ID (= work_id)."
+					},
+					"title": {
+						"type": "string"
+					},
+					"is_master": {
+						"type": "boolean"
+					},
+					"relation": {
+						"type": "string",
+						"description": "This record's relation within the work."
+					},
+					"members": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/WorkMember"
+						}
+					}
+				}
+			},
 			"RecordCitations": {
 				"type": "object",
 				"required": [
@@ -4880,6 +4955,21 @@
 						"type": "string",
 						"description": "The record that shows this work instead. The entry stays stored so a harvest does not add it again, and is not served."
 					},
+					"work_of": {
+						"type": "string",
+						"description": "Explicit curated master entry record ID that this entry belongs to as a co-existing member."
+					},
+					"work_relation": {
+						"type": "string",
+						"enum": [
+							"version",
+							"code",
+							"formalization",
+							"announcement",
+							"talk"
+						],
+						"description": "Explicit relation to work_of when curated manually."
+					},
 					"same_as": {
 						"type": "array",
 						"items": {
@@ -5021,6 +5111,7 @@
 									"research",
 									"library",
 									"dataset",
+									"talk",
 									"non-research",
 									"fiction",
 									"low-info",
@@ -5250,11 +5341,12 @@
 							"research",
 							"library",
 							"dataset",
+							"talk",
 							"non-research",
 							"fiction",
 							"low-info"
 						],
-						"description": "Research output type: paper/work, library/code, or dataset."
+						"description": "Research output type: paper/work, library/code, dataset, or talk."
 					},
 					"origin": {
 						"type": "string",
@@ -5416,6 +5508,10 @@
 							"type": "string"
 						},
 						"description": "Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record)."
+					},
+					"work": {
+						"$ref": "#/components/schemas/RecordWork",
+						"description": "Canonical master entry and co-existing records when this record belongs to a multi-record work."
 					},
 					"score": {
 						"type": "integer"
@@ -6974,11 +7070,12 @@
 										"research",
 										"library",
 										"dataset",
+										"talk",
 										"non-research",
 										"fiction",
 										"low-info"
 									],
-									"description": "Research output type: paper/work, library/code, or dataset."
+									"description": "Research output type: paper/work, library/code, dataset, or talk."
 								},
 								"origin": {
 									"type": "string",
@@ -7140,6 +7237,10 @@
 										"type": "string"
 									},
 									"description": "Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record)."
+								},
+								"work": {
+									"$ref": "#/components/schemas/RecordWork",
+									"description": "Canonical master entry and co-existing records when this record belongs to a multi-record work."
 								},
 								"reactions": {
 									"type": "object"
@@ -7573,11 +7674,12 @@
 							"research",
 							"library",
 							"dataset",
+							"talk",
 							"non-research",
 							"fiction",
 							"low-info"
 						],
-						"description": "Research output type: paper/work, library/code, or dataset."
+						"description": "Research output type: paper/work, library/code, dataset, or talk."
 					},
 					"origin": {
 						"type": "string",
@@ -7739,6 +7841,10 @@
 							"type": "string"
 						},
 						"description": "Consolidated upstream record IDs (e.g. Palomar entries merged into this repository record)."
+					},
+					"work": {
+						"$ref": "#/components/schemas/RecordWork",
+						"description": "Canonical master entry and co-existing records when this record belongs to a multi-record work."
 					},
 					"reactions": {
 						"type": "object"

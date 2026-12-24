@@ -8,6 +8,7 @@ import { pageInfo, pageSize, pageStart, type PageRequest } from '#lib/paging.ts'
 import { idPath, truncate } from '#lib/view.ts';
 import { CARD_AUTHOR_LIMIT } from './authors.ts';
 import { recordCitationFields } from './citations.ts';
+import { recordWorkOf, toApiWork, type ApiRecordWork } from './work-group.ts';
 import { FILTER_COUNTS, groupedCount } from './filter-counts.ts';
 import {
 	compile,
@@ -343,9 +344,17 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	};
 }
 
-/** SQL for the id of the record that $1 names: the record its entry was merged into (entry.merged_into), else $1. */
-export const NAMED = `coalesce((SELECT e.entry->>'merged_into' FROM open_index.entries e
-	WHERE e.id = $1 AND e.entry->>'merged_into' IS NOT NULL), $1)`;
+/** SQL for the id of the record that $1 names. A live co-existing work member stays at its own id even if its
+ * entry carries a legacy merged_into pointer; otherwise follow entry.merged_into, else $1. */
+export const NAMED = `CASE
+	WHEN EXISTS (
+		SELECT 1 FROM open_index.records live
+		JOIN open_index.work_records wr ON wr.record_id = live.id
+		WHERE live.id = $1 AND NOT live.gone
+	) THEN $1
+	ELSE coalesce((SELECT e.entry->>'merged_into' FROM open_index.entries e
+		WHERE e.id = $1 AND e.entry->>'merged_into' IS NOT NULL), $1)
+END`;
 
 /** One record, by its id or by the id of an entry merged into it. */
 export async function get(db: Db, id: string) {
@@ -354,24 +363,33 @@ export async function get(db: Db, id: string) {
 	return rows[0]?.record ?? null;
 }
 
+export const HAS_WORK = `EXISTS (SELECT 1 FROM open_index.work_records WHERE record_id = r.id OR work_id = r.id)`;
+
 export const HAS_CITATIONS = `(EXISTS (SELECT 1 FROM open_index.citations WHERE cited_id = r.id)
 		         OR EXISTS (SELECT 1 FROM open_index.citations WHERE citing_id = r.id)
 		         OR EXISTS (SELECT 1 FROM open_index.reproductions WHERE target_id = r.id)
-		         OR EXISTS (SELECT 1 FROM open_index.work_records WHERE record_id = r.id OR work_id = r.id))`;
+		         OR ${HAS_WORK})`;
 
 /** REST, text and MCP show the same short lists. Most records have none. Check the indexed
  * endpoints while reading the record, including non-counting edges and companion works. */
 export async function getWithCitations(db: Db, id: string) {
 	const {
 		rows: [row],
-	} = await db.query<{ record: Record<string, unknown>; linked: boolean }>(
+	} = await db.query<{ record: Record<string, unknown>; linked: boolean; in_work: boolean }>(
 		`SELECT ${SERVED} AS record,
-		        ${HAS_CITATIONS} AS linked
+		        ${HAS_CITATIONS} AS linked,
+		        ${HAS_WORK} AS in_work
 		 FROM open_index.records r WHERE r.id = ${NAMED}`,
 		[id],
 	);
 	if (!row) return null;
-	const extra = row.linked ? await recordCitationFields(db, String(row.record.id)) : {};
+	const recId = String(row.record.id);
+	type CitationExtra = Awaited<ReturnType<typeof recordCitationFields>>;
+	const [citations, work] = await Promise.all([
+		row.linked ? recordCitationFields(db, recId) : Promise.resolve({} as CitationExtra),
+		row.in_work ? recordWorkOf(db, recId) : Promise.resolve(null),
+	]);
+	const extra: CitationExtra & { work?: ApiRecordWork } = work ? { ...citations, work: toApiWork(work) } : citations;
 	return { record: row.record, extra };
 }
 

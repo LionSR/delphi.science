@@ -4,7 +4,8 @@ import { rebuildDue } from './author-refresh.ts';
 import { AI_CITATIONS_SOURCES, CURRENT_BYLINE, recordAuthorLinks, type RecordAuthorLink } from './authors.ts';
 import type { ExternalCitations, RecordCitationHistory } from './citations.ts';
 import { paperMissionSql } from './missions.ts';
-import { HAS_CITATIONS, NAMED, SERVED } from './query.ts';
+import { HAS_CITATIONS, HAS_WORK, NAMED, SERVED } from './query.ts';
+import { recordWorkOf } from './work-group.ts';
 
 type PageRow = {
 	record: Item;
@@ -15,6 +16,7 @@ type PageRow = {
 	has_history: boolean;
 	has_tasks: boolean;
 	has_implementations: boolean;
+	has_work: boolean;
 };
 
 /** Read the page header and check for optional sections in the same snapshot. A paper
@@ -33,14 +35,18 @@ export async function getRecordPage(db: Db, id: string, onStale?: () => void) {
 		          OR EXISTS (SELECT FROM open_index.record_references WHERE citing_id = r.id)
 		          OR EXISTS (SELECT FROM open_index.citation_proposals WHERE cited_id = r.id AND status = 'pending')) AS has_history,
 		        EXISTS (SELECT 1 ${paperMissionSql('$3')}) AS has_tasks,
-		        EXISTS (SELECT 1 FROM open_index.reproductions WHERE source_record_id = r.id) AS has_implementations
+		        EXISTS (SELECT 1 FROM open_index.reproductions WHERE source_record_id = r.id) AS has_implementations,
+		        ${HAS_WORK} AS has_work
 		 FROM open_index.records r WHERE r.id = ${NAMED}`,
 		[id, AI_CITATIONS_SOURCES, id.trim().toLowerCase()],
 	);
 	if (!page) return null;
 	if (page.byline === null && page.can_refresh) onStale?.();
-	const links = page.byline ?? (await recordAuthorLinks(db, [id])).get(id);
-	return { ...page, byline: links?.length ? links : undefined };
+	const [links, work] = await Promise.all([
+		page.byline !== null ? Promise.resolve(page.byline) : recordAuthorLinks(db, [id]).then((m) => m.get(id)),
+		page.has_work ? recordWorkOf(db, page.record.id) : Promise.resolve(null),
+	]);
+	return { ...page, byline: links?.length ? links : undefined, work };
 }
 
 export function emptyCitationHistory(externalCitations: ExternalCitations | null): RecordCitationHistory {

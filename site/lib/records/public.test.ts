@@ -1,4 +1,4 @@
-// How long the shared cache of lib/records/public.ts keeps a result, with a stand-in for Next's cache that goes by key and age.
+// What the shared cache of lib/records/public.ts keeps, and for how long, with a stand-in for Next's cache that goes by key and age.
 import { strict as assert } from 'node:assert';
 import { registerHooks } from 'node:module';
 import { after, before, mock, test } from 'node:test';
@@ -26,10 +26,8 @@ registerHooks({
 		? { url: 'data:text/javascript,export const unstable_cache = globalThis.unstableCacheForTest;', shortCircuit: true }
 		: next(name, ctx),
 });
-const { publicAuthorProfileWithSources } = await import('./public.ts');
+const { publicAuthorProfileWithSources, publicAuthorSources } = await import('./public.ts');
 
-const PROFILE = 'public-author-profile-sources-v17';
-const profileReads = () => reads.filter((name) => name === PROFILE).length;
 const citations = async () => (await publicAuthorProfileWithSources('ada-lovelace'))!.profile.citations;
 const wait = (seconds: number) => mock.timers.tick(seconds * 1000);
 let pg: PGlite;
@@ -60,24 +58,21 @@ after(async () => {
 	await pg.close();
 });
 
-test('an author profile is counted once until the directory is rebuilt, and then again', async () => {
+test('an author profile is read for each request and never written to the shared cache', async () => {
 	assert.equal(await citations(), 1);
-	wait(3 * 3600);
-	assert.equal(await citations(), 1);
-	assert.equal(profileReads(), 1, 'nothing changed, so three hours later the count is reused');
-
 	await cite('openai-math/Second-Result');
-	assert.equal(await refreshAuthorDirectory(pg), true);
-	wait(61);
-	assert.equal(await citations(), 2, 'a new citation shows within a minute of the rebuild');
-	assert.equal(profileReads(), 2);
+	assert.equal(await citations(), 2, 'a new citation shows at once');
+	await pg.query("UPDATE open_index.records SET title = 'A renamed paper' WHERE id = 'arxiv/2001.00001'");
+	assert.equal((await publicAuthorProfileWithSources('ada-lovelace'))!.profile.works[0].title, 'A renamed paper');
+	assert.deepEqual(reads, []);
 });
 
-test('a change that does not rebuild the directory shows after six hours', async () => {
-	const title = async () => (await publicAuthorProfileWithSources('ada-lovelace'))!.profile.works[0].title;
-	assert.equal(await title(), 'A cited paper');
-	await pg.query("UPDATE open_index.records SET title = 'A renamed paper' WHERE id = 'arxiv/2001.00001'");
-	assert.equal(await refreshAuthorDirectory(pg), false);
-	wait(6 * 3600 + 1);
-	assert.equal(await title(), 'A renamed paper');
+test('the front of the author statistics is counted once in five minutes', async () => {
+	await publicAuthorSources();
+	wait(299);
+	await publicAuthorSources();
+	assert.equal(reads.length, 1);
+	wait(2);
+	await publicAuthorSources();
+	assert.equal(reads.length, 2);
 });

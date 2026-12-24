@@ -7,6 +7,7 @@ fork-divergence gating, Lean dependency helper, and `sync_reproductions`.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 import urllib.parse
 from typing import Any
@@ -199,6 +200,20 @@ def sync_reproductions(
                 patch = {"mission": mission, **({"reproduction_manifest": manifest_file} if manifest_file else {})}
                 with c.cursor() as cur:
                     store.patch_record_json(cur, rid, patch)
+
+        # The tasks it answers are kept on its own record, so a report is seen at its task also if its paper is not indexed.
+        if "reproduction.yaml" in root_files and (text := fetch_blob("reproduction.yaml")):
+            agents = (fetch_blob("AGENTS.md") or "") if "AGENTS.md" in root_files else ""
+            report = RP.parse_report(text, agents, f"https://github.com/{owner_repo}/blob/{branch}/reproduction.yaml")
+            old = (rec or {}).get("task_report") or {}
+            if report and (report["items"] or old):
+                same = old.get("since") and old.get("version") == report.get("version")
+                report["since"] = old["since"] if same else dt.date.today().isoformat()
+                if dry_run:
+                    print(f"  [dry-run] {rid} answers {', '.join(i['task'] for i in report['items']) or 'no task'}")
+                elif report != old:
+                    with c.cursor() as cur:
+                        store.patch_record_json(cur, rid, {"task_report": report})
 
         valid_reports = [rep for rep in reports if rep["target_id"] in resolver.by_id]
         synced_reps += len(valid_reports)

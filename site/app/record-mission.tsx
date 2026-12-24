@@ -1,14 +1,16 @@
 // Agent reproduction mission runner, open task queue, and structured reproduction lists on mission and record pages.
 import type { ReactNode } from 'react';
 import { CopyBlock } from '#app/copy-block.tsx';
+import { CopyButton } from '#app/copy-button.tsx';
 import { Icon } from '#app/glyph.tsx';
 import { externalCitingUrl, type ReproductionReport } from '#lib/records/citations.ts';
 import {
 	CONFIDENCE_MEANING, defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, isFormalDisproof,
 	hasSection, isAddress, missionPath, openTasks, reportedDetails, reproductionPaperStatus, REPRODUCTIONS_PATH, reproductionScores, SEVERITY_MEANING, shortLibraryLabel, taskAnchor, taskPaperLink, taskTopicHref,
-	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask, type TaskSection,
+	type ForumClaim, type MissionData, type MissionTask, type PaperMissionTask, type ReportedTask, type TaskSection,
 } from '#lib/records/missions.ts';
-import { recordPath, SITE, tex } from '#lib/view.ts';
+import { checkPrompt, nextStep, sizeText, taskPrompt, taskStates, type HandedIn, type TaskState } from '#lib/records/reports.ts';
+import { date, recordPath, SITE, tex } from '#lib/view.ts';
 
 export type ReportFilter = { outcome?: string; verification?: string; library?: string };
 
@@ -104,6 +106,115 @@ export function paperLinkOf(paper: string, indexed?: ReadonlySet<string>): { hre
 	return !indexed || link.external || indexed.has(paper) ? link : { href: externalCitingUrl(paper), external: true };
 }
 
+/** The link to a paper in a prompt: the paper itself, not its page here. */
+function paperUrl(paper?: string): string | undefined {
+	if (!paper) return undefined;
+	const link = taskPaperLink(paper);
+	return link.external ? link.href : externalCitingUrl(paper);
+}
+
+/** Copies a prompt that is not shown. */
+function CopyPrompt({ prompt, about, text = 'Copy prompt' }: { prompt: string; about: string; text?: string }) {
+	return (
+		<span className="mission-copy">
+			<span hidden>{prompt}</span>
+			<CopyButton text={text} label={`${text}: ${about}`} />
+		</span>
+	);
+}
+
+/** `slug` is that of the mission. */
+export const copyTaskPrompt = (task: MissionTask, repo: string, slug: string) =>
+	<CopyPrompt prompt={taskPrompt(task, { repo, page: `${SITE}${missionPath(slug)}` }, paperUrl(task.paper))} about={task.title || task.id} />;
+
+export const copyCheckPrompt = (report: HandedIn, task?: MissionTask) =>
+	<CopyPrompt prompt={checkPrompt(report, task, paperUrl(task?.paper))} about={report.repo} text="Copy prompt to check" />;
+
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+/** Where a report on a task is: its state, whose turn it is, since when, and the reviews that count. */
+export function ReportStatus({ report: r, children }: { report: HandedIn; children?: ReactNode }) {
+	return (
+		<p className="mission-task-summary">
+			<strong>{capital(r.state)}.</strong>{' '}
+			{tex(nextStep(r))}
+			{r.since ? ` Since ${date(r.since)}.` : ''}
+			{r.reviews.length > 0 ? <> Reviews: {r.reviews.map((x, i) => <span key={x.id}>{i > 0 ? ', ' : ''}<a href={`${recordPath(r.id)}#p${x.id}`}>{x.voter}</a> ({x.verdict})</span>)}.</> : null}
+			{r.answer?.library ? <> <a className="external" href={r.answer.library} rel="external">In the library</a></> : null}
+			{children}
+		</p>
+	);
+}
+
+/** Reports on tasks of a mission that wait for a check, a change or an answer. */
+export function HandedInList({ reports, tasks }: { reports: HandedIn[]; tasks: MissionTask[] }) {
+	return (
+		<ol className="mission-task-list">
+			{reports.map((r) => {
+				const task = tasks.find((t) => t.id === r.task);
+				return (
+					<li key={`${r.id}#${r.task}`} className="mission-task">
+						<div className="mission-task-head">
+							<div className="mission-task-id">
+								<a className="mission-task-title" href={recordPath(r.id)}>{tex(r.title)}</a>
+								<span className="mission-task-meta">by {r.author}{r.outcome ? ` · ${r.outcome}` : ''}</span>
+							</div>
+							{r.state === 'to check' ? <div className="mission-task-actions">{copyCheckPrompt(r, task)}</div> : null}
+						</div>
+						<p className="mission-task-summary">
+							{task ? <>Task: <a href={`#${taskAnchor(task.id)}`}>{tex(task.title || task.id)}</a></> : <>This mission has no task <code>{r.task || '(none)'}</code>.</>}
+							{r.coverage ? <>. {tex(r.coverage)}</> : null}
+						</p>
+						<ReportStatus report={r} />
+					</li>
+				);
+			})}
+		</ol>
+	);
+}
+
+/** On the page of a report: the tasks it answers, and where it is with each. */
+export function RecordReportSection({ reports }: { reports: ReportedTask[] }) {
+	if (!reports.length) return null;
+	return (
+		<section id="report" className="record-section" aria-labelledby="report-heading">
+			<h2 id="report-heading">Report on a mission task</h2>
+			<ol className="mission-task-list">
+				{reports.map(({ address, mission, report }) => {
+					const task = mission?.tasks.find((t) => t.id === report?.task);
+					return (
+						<li key={address} className="mission-task">
+							<div className="mission-task-head">
+								<div className="mission-task-id">
+									{mission ? <a className="mission-task-title" href={`${missionPath(mission.slug)}${task ? `#${taskAnchor(task.id)}` : ''}`}>{tex(task?.title || address)}</a> : <span className="mission-task-title">{address}</span>}
+									{mission ? <span className="mission-task-meta">{tex(mission.title)}</span> : null}
+								</div>
+								{report?.state === 'to check' ? <div className="mission-task-actions">{copyCheckPrompt(report, task)}</div> : null}
+							</div>
+							{mission && !task ? <p className="mission-task-summary">The mission has no task with this id. Correct <code>task</code> in reproduction.yaml.</p> : null}
+							{report ? <ReportStatus report={report} /> : <p className="mission-task-summary">No mission on Delphi has this address. Check <code>task</code> in reproduction.yaml.</p>}
+						</li>
+					);
+				})}
+			</ol>
+		</section>
+	);
+}
+
+/** The answers of the maintainer to the reports on a task. A report from another repository leads to it. */
+function TaskAnswers({ answers }: { answers: NonNullable<MissionTask['answers']> }) {
+	return answers.map((a) => (
+		<p key={`${a.report} ${a.version ?? ''}`} className="mission-task-summary">
+			<strong>{capital(a.answer)}:</strong>{' '}
+			<a className="external" href={isAddress(a.report) ? `https://github.com/${a.report}` : a.report} rel="external">{isAddress(a.report) ? a.report : 'Work in the library'}</a>
+			{a.version ? ` ${a.version}` : ''}
+			{a.library ? <> · <a className="external" href={a.library} rel="external">In the library</a></> : null}
+			{a.note ? <>. {tex(a.note)}</> : null}
+			{a.left ? <> <strong>Still open:</strong> {tex(a.left)}</> : null}
+		</p>
+	));
+}
+
 export function MissionTaskList({
 	missionId,
 	missionHref = '',
@@ -111,6 +222,8 @@ export function MissionTaskList({
 	claimsFor,
 	allTasks = tasks,
 	indexed,
+	repo,
+	slug: missionSlug = '',
 }: {
 	missionId: string;
 	/** The page of the mission, when the list is on another page. */
@@ -121,15 +234,24 @@ export function MissionTaskList({
 	claimsFor: (taskId: string) => ForumClaim[];
 	/** The papers that have a page here, if known. */
 	indexed?: ReadonlySet<string>;
+	/** The repository and the slug of the mission, for the prompt of each task. */
+	repo?: string;
+	slug?: string;
 }) {
 	const titles = new Map(allTasks.map((t) => [t.id, t.title || t.id]));
+	const states: Map<string, TaskState> = taskStates({ tasks: allTasks });
+	const usedTask = (id: string, i: number) => (
+		<span key={id}>{i > 0 ? ', ' : ''}<a href={isAddress(id) && !titles.has(id) ? missionPath(id) : `${missionHref}#${taskAnchor(id)}`}>{tex(titles.get(id) ?? id)}</a></span>
+	);
 	return (
 		<ol className="mission-task-list">
 			{tasks.map((t) => {
 				const claims = claimsFor(t.id);
 				const paperLink = t.paper ? paperLinkOf(t.paper, indexed) : null;
 				const { label, slug } = taskDisplayTitle(t);
-				const tagParts = [t.kind === 'open problem' ? '' : t.kind, t.group].filter(Boolean);
+				const state = states.get(t.id);
+				const tagParts = [t.kind === 'open problem' ? '' : t.kind, t.group, state === 'done' ? '' : sizeText(t.size)].filter(Boolean);
+				const missingFirst = (t.uses ?? []).filter((id) => states.has(id) && states.get(id) !== 'done');
 				return (
 					<li key={t.id} id={missionHref ? undefined : taskAnchor(t.id)} className="mission-task">
 						<div className="mission-task-head">
@@ -158,17 +280,21 @@ export function MissionTaskList({
 									</a>
 								))}
 								<a className="mission-claim" href={taskTopicHref(missionId, t)}>Discuss</a>
+								{repo && missionSlug && state !== 'done' ? copyTaskPrompt(t, repo, missionSlug) : null}
 							</div>
 						</div>
 						{t.why ? <p className="mission-task-summary">{tex(t.why)}</p> : null}
 						{t.summary ? <p className="mission-task-summary">{tex(t.summary)}</p> : null}
+						{state !== 'done' && t.done_when ? <p className="mission-task-summary"><strong>Done when:</strong> {tex(t.done_when)}</p> : null}
+						{state !== 'done' && t.missing ? <p className="mission-task-summary"><strong>Not in the paper:</strong> {tex(t.missing)}</p> : null}
 						{t.uses?.length ? (
 							<p className="mission-task-summary">
-								<strong>Uses:</strong>{' '}
-								{t.uses.map((id, i) => <span key={id}>{i > 0 ? ', ' : ''}<a href={isAddress(id) && !titles.has(id) ? missionPath(id) : `${missionHref}#${taskAnchor(id)}`}>{tex(titles.get(id) ?? id)}</a></span>)}
+								<strong>Uses:</strong> {t.uses.map(usedTask)}
+								{state === 'waiting' ? <>. {missingFirst.length === t.uses.length ? 'Not in the library yet.' : <>Not in the library yet: {missingFirst.map(usedTask)}.</>}</> : null}
 							</p>
 						) : null}
 						{t.adds ? <p className="mission-task-summary"><strong>Adds to the library:</strong> {tex(t.adds)}</p> : null}
+						{t.answers?.length ? <TaskAnswers answers={t.answers} /> : null}
 					</li>
 				);
 			})}

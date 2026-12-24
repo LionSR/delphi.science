@@ -454,7 +454,7 @@ def merge_paper_duplicates(keep: dict[str, Any], dups: list[dict[str, Any]]) -> 
     if not out.get("origin") and any(d.get("origin") == "ai-generated" for d in ai_dups):
         out["origin"] = "ai-generated"
     for field in ("subject", "division", "domain", "pdf", "doi", "journal_ref", "repo", "trust",
-                  "authorship", "human_understanding", "mission"):
+                  "authorship", "human_understanding", "mission", "task_report"):
         if not out.get(field):
             val = next((d.get(field) for d in ordered if d.get(field)), None)
             if val:

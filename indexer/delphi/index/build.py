@@ -35,7 +35,7 @@ from delphi.index.discuss import disputed, published_reception, reception_state
 # Entry fields served as they are; to_item adds id, tags, published, category, subject and problem status.
 PASSTHROUGH = (
     "source", "url", "title", "authors", "summary", "domain", "origin", "agent_ready", "citation_cff", "doi", "journal_ref", "published_at",
-    "fork_of", "repo_owner", "reproduction_manifest", "mission", "gone", "stars", "same_as", "pdf",
+    "fork_of", "repo_owner", "reproduction_manifest", "mission", "task_report", "gone", "stars", "same_as", "pdf",
     "family", "family_title", "formalized", "withdrawn", "withdrawn_on", "verified", "trust", "ai_models",
     "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "languages", "code_tools", "languages_by", "repositories",
     "formalizes", "formalizations", "authorship", "human_understanding", "repo", "json",

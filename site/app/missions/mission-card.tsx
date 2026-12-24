@@ -21,9 +21,9 @@ export function MissionCard({ mission: m }: { mission: MissionListing }) {
 				<>
 					<div className="author-section-heading">
 						<h3>{group.title}</h3>
-						{group.count > SHOWN ? <a href={`${href}#${group.id}`}>All {group.count}</a> : null}
+						{group.count > SHOWN ? <a href={`${href}#section_${group.id}`}>All {group.count}</a> : null}
 					</div>
-					<MissionTaskList missionId={m.id} missionHref={href} tasks={group.tasks.slice(0, SHOWN)} allTasks={m.mission.tasks} claimsFor={(taskId) => m.task_claims[taskId] ?? []} />
+					<MissionTaskList missionId={m.id} missionHref={href} tasks={group.tasks.slice(0, SHOWN)} allTasks={m.mission.tasks} repo={m.repo} slug={m.slug} claimsFor={(taskId) => m.task_claims[taskId] ?? []} />
 				</>
 			) : null}
 		</article>

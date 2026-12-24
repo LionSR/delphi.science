@@ -3,8 +3,14 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import unittest
+from unittest import mock
+
+import delphi.citations.resolver as resolver_mod
+import delphi.citations.software as SW
 import delphi.core.schema as schema
+import delphi.manifests as RP
 import delphi.missions as M
 
 
@@ -56,6 +62,83 @@ class TestMissions(unittest.TestCase):
         self.assertEqual(m["id"], "hubbard")
         self.assertEqual(m["reading"], [{"paper": "arxiv/1008.3477", "title": "DMRG in the age of matrix product states", "covers": "Matrix product states."}])
         self.assertEqual(m["stats"]["discrepancies"], 2)
+
+    def test_task_says_when_it_is_done_and_keeps_the_answers(self) -> None:
+        raw = """
+        title: SYK
+        tasks:
+          - id: basics
+            summary: "Solve the equations."
+            done_when: "Every formula has a test."
+            missing: "The grid."
+            size: Small
+            answers:
+              - {report: "https://github.com/octocat/syk", version: 1.0, answer: added, library: "https://github.com/LionSR/sykx/pull/1", left: "Fig. 2."}
+              - {report: hubot/syk, version: 1.0.0, answer: Not accepted, note: "Fig. 1 differs.", left: "All."}
+              - {report: hubot/other, answer: maybe}
+              - {report: "https://github.com/LionSR/sykx/pull/2", answer: this paper only, note: "Fine."}
+          - id: old
+            summary: "%s Done when: every figure is compared."
+            size: huge
+        """ % ("word " * 80).strip()
+        m = M.parse_mission_manifest(raw)
+        self.assertEqual(schema.problems(m, {"$ref": "#/components/schemas/Mission"}, "mission"), [])
+        basics, old = m["tasks"]
+        self.assertEqual((basics["done_when"], basics["missing"], basics["size"]), ("Every formula has a test.", "The grid.", "small"))
+        self.assertEqual(basics["answers"], [
+            {"report": "octocat/syk", "version": "1.0", "answer": "added", "library": "https://github.com/LionSR/sykx/pull/1", "left": "Fig. 2."},
+            {"report": "hubot/syk", "version": "1.0.0", "answer": "not accepted", "note": "Fig. 1 differs."},
+            {"report": "https://github.com/LionSR/sykx/pull/2", "answer": "this paper only", "note": "Fine."},
+        ])
+        # The end of a long summary is not cut off, and an unknown size is left out.
+        self.assertEqual(old["done_when"], "every figure is compared.")
+        self.assertTrue(old["summary"].endswith("…"))
+        self.assertNotIn("size", old)
+
+    def test_report_names_its_tasks_and_its_version(self) -> None:
+        manifest = """
+        reproductions:
+          - {paper: arxiv/1604.07818, task: "LionSR/sykx#syk-large-n", outcome: Partial, coverage: Fig. 1}
+          - {paper: arxiv/1604.07818, outcome: reproduced}
+          - {paper: arxiv/1604.07818, task: "not an address", outcome: reproduced}
+        solutions:
+          - {task: "LionSR/sykx#syk-exponent", outcome: solved, answer: "Equation (3)."}
+        """
+        report = RP.parse_report(manifest, "---\nprotocol: x\nversion: \"1.2.0\"\n---\n\n# I am\n", "https://example.org/r.yaml")
+        self.assertEqual(report, {"version": "1.2.0", "url": "https://example.org/r.yaml", "items": [
+            {"task": "LionSR/sykx#syk-large-n", "outcome": "partial", "coverage": "Fig. 1"},
+            {"task": "not an address", "outcome": "reproduced"},
+            {"task": "LionSR/sykx#syk-exponent", "outcome": "solved", "coverage": "Equation (3)."},
+        ]})
+        self.assertEqual(schema.problems({**report, "since": "2026-12-24"}, {"$ref": "#/components/schemas/TaskReport"}, "report"), [])
+        self.assertEqual(RP.parse_report("reproductions: []", ""), {"items": []})
+        self.assertIsNone(RP.parse_report("bad: [yaml", ""))
+
+    def test_sync_keeps_the_day_a_version_of_a_report_was_first_read(self) -> None:
+        rid = "github/octocat__syk"
+        files = {"reproduction.yaml": "reproductions:\n  - {paper: doi:10.1103/x, task: 'LionSR/sykx#a', outcome: partial}\n", "AGENTS.md": "---\nversion: 1.0.0\n---\n"}
+
+        def sync(old: dict[str, object]) -> list[dict[str, object]]:
+            conn = mock.MagicMock()
+            conn.execute.return_value.fetchall.return_value = [(rid, "github", "https://github.com/octocat/syk", old)]
+            listing = [{"name": n, "type": "file"} for n in files]
+            with mock.patch.object(SW.store, "conn", return_value=conn), \
+                 mock.patch.object(SW.CC, "cached_json", side_effect=lambda url, *_a, **_k: listing if url.endswith("/contents") else {"default_branch": "main"}), \
+                 mock.patch.object(SW.CC, "cached_text", side_effect=lambda url, *_a, **_k: files[url.rsplit("/", 1)[-1]]), \
+                 mock.patch.object(resolver_mod, "load_resolver", return_value=mock.Mock(by_id={}, resolve_one=lambda _r: ("", "", 0.0))), \
+                 mock.patch.object(SW.citation_db, "upsert_citations", return_value=0), \
+                 mock.patch.object(SW.store, "patch_record_json") as patch:
+                SW.sync_reproductions(ids=rid)
+            return [c.args[2]["task_report"] for c in patch.call_args_list]
+
+        # The paper is not in the index, and the report is kept all the same.
+        [first] = sync({})
+        self.assertEqual((first["items"], first["version"], first["since"]), ([{"task": "LionSR/sykx#a", "outcome": "partial"}], "1.0.0", dt.date.today().isoformat()))
+        self.assertEqual(sync({"task_report": {**first, "since": "2026-12-01"}}), [])
+        files["AGENTS.md"] = "---\nversion: 1.1.0\n---\n"
+        self.assertEqual(sync({"task_report": {**first, "since": "2026-12-01"}})[0]["since"], dt.date.today().isoformat())
+        files["reproduction.yaml"] = "bad: [yaml"
+        self.assertEqual(sync({"task_report": first}), [])
 
     def test_gaussianx_paper_and_queue_adapters(self) -> None:
         paper_yml = """
@@ -467,6 +550,11 @@ class TestMissions(unittest.TestCase):
         self.assertEqual(mission["title"], "Custom Override Title")
         self.assertEqual(mission["tasks"][0]["id"], "task-a")
         self.assertEqual(mission["stats"], {"open_tasks": 1, "completed": 99})
+
+        # A manifest that lists its own tasks does not take over the count of the queue.
+        files["own.yaml"] = files["mission.yaml"] + "tasks: [{id: a}, {id: b}]\n"
+        _, own = M.discover_repo_mission("org/repo", "main", {"mission.yaml"}, lambda p: files.get("own.yaml" if p == "mission.yaml" else p), completed_count=5)
+        self.assertEqual(([t["id"] for t in own["tasks"]], own["stats"]), (["a", "b"], {"completed": 99}))
 
         # CertifiedGaps auto-detection when home_page is present without mission.yaml.
         mfile_cg, mission_cg = M.discover_repo_mission(

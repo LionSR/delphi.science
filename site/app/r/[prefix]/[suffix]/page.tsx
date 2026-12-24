@@ -13,7 +13,8 @@ import { db } from '#lib/db.ts';
 import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { aiCollaboratorsOf } from '#lib/records/collaborations.ts';
-import { experimentalRealizationInfo, missionSlugs, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
+import { experimentalRealizationInfo, missionSlugs, missionTasksForRecord, reportedTasks, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
+import type { ReportData } from '#lib/records/reports.ts';
 import { me } from '#lib/accounts/session.ts';
 import { abstractParagraph, date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
@@ -36,7 +37,7 @@ import { RecordAuthors } from '#app/record-authors.tsx';
 import { citingAnchor, isRepository, RecordCitationsSection, RecordProposals, sourceOf } from '#app/record-citations.tsx';
 import { RecordTimeline } from '#app/record-timeline.tsx';
 import { disputes, RecordComments, RecordResponses, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
-import { RecordImplementedSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
+import { RecordImplementedSection, RecordMissionSection, RecordReportSection, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
@@ -63,7 +64,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
 	const external = (r.external_citations as ExternalCitations | undefined) ?? null;
-	const [thread, voters, who, shared, asked, citData, libRepros, paperTasks, collaborations] = await Promise.all([
+	const [thread, voters, who, shared, asked, citData, libRepros, paperTasks, collaborations, reported] = await Promise.all([
 		r.comments === 0 ? [] : comments(d, id),
 		page.has_votes ? votes(d, id) : [],
 		me(),
@@ -73,6 +74,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		r.source === 'github' || r.source === 'app' || page.has_implementations ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		page.has_tasks ? missionTasksForRecord(d, id) : [],
 		aiCollaboratorsOf(d, id),
+		reportedTasks(d, String(r.repo || r.url), r.task_report as ReportData | undefined),
 	]);
 	const { cites, externalCitations, reproductions } = citData;
 	const implementedTargets = libRepros.filter((x) => Boolean(experimentalRealizationInfo(x)));
@@ -268,6 +270,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						{asked.map((t) => <a key={t.id} href={`/forum/${t.id}`}>{tex(t.title)} ({t.open ? 'open' : 'answered'})</a>)}
 					</p>
 				)}
+				<RecordReportSection reports={reported} />
 				<RecordMissionSection id={id} slug={missionSlug} record={r} libRepros={missionLibRepros} />
 				<RecordImplementedSection implementations={implementedTargets} />
 				<RecordReproductionsSection reproductions={reproductions} tasks={paperTasks} />

@@ -7,9 +7,10 @@ import { CopyBlock } from '#app/copy-block.tsx';
 import type { IconName } from '#app/glyph.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
-import { MissionTaskList, paperLinkOf, ReproductionList, reportsHref } from '#app/record-mission.tsx';
+import { copyCheckPrompt, copyTaskPrompt, HandedInList, MissionTaskList, paperLinkOf, ReproductionList, reportsHref } from '#app/record-mission.tsx';
 import { db } from '#lib/db.ts';
-import { defaultMissionPrompt, missionBySlug, missionPath, missionTaskGroups, type TaskGroup } from '#lib/records/missions.ts';
+import { defaultMissionPrompt, missionBySlug, missionPath, missionTaskGroups, taskAnchor, type TaskGroup } from '#lib/records/missions.ts';
+import { firstTasks, isDone, sizeText } from '#lib/records/reports.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { NAME, recordPath, SITE, tex } from '#lib/view.ts';
 
@@ -49,6 +50,10 @@ export default async function MissionPage({ params }: Ctx) {
 	const groups = missionTaskGroups(ms);
 	const topics = m.forum_topics.filter((t) => t.id !== ms.forum_topic);
 	const { total, discrepancy } = m.reproductions;
+	const open = m.handed_in.filter((r) => r.state !== 'answered');
+	const toCheck = open.filter((r) => r.state === 'to check').slice(0, 2);
+	const first = firstTasks(ms, m.handed_in);
+	const done = (ms.tasks ?? []).filter(isDone);
 
 	return (
 		<article className="missions-page page-grid">
@@ -73,16 +78,43 @@ export default async function MissionPage({ params }: Ctx) {
 			<PageSide label="Contents of the mission" summary="On this page">
 				<SideList title="On this page" links={[
 					...(ms.reading?.length ? [{ href: `#${sectionId('reading')}`, label: 'Read first', icon: 'book' as const, n: ms.reading.length }] : []),
+					...(open.length > 0 ? [{ href: `#${sectionId('handed-in')}`, label: 'Reports to check or answer', icon: 'pen' as const, n: open.length }] : []),
 					...groups.map((g) => ({ href: `#${sectionId(g.id)}`, label: g.title, icon: GROUP_ICONS[g.id], n: g.count })),
+					...(done.length > 0 ? [{ href: `#${sectionId('done')}`, label: 'Done', icon: 'check' as const, n: done.length }] : []),
 					...(total > 0 ? [{ href: `#${sectionId('reports')}`, label: 'Reports', icon: 'check' as const, n: total }] : []),
 				]} />
 				<SideList title="Take part" links={[
-					{ href: '/submit?tab=report', label: 'Submit a reproduction', icon: 'paper' },
-					{ href: '/submit', label: 'Submit a solution', icon: 'paper' },
+					{ href: '/submit', label: 'Submit a report', icon: 'paper' },
 				]} />
 				<SideList title="Data" links={[{ href: `${path}.txt`, label: 'Plain text', icon: 'paper' }, { href: `${path}.json`, label: 'JSON', icon: 'paper' }]} />
 			</PageSide>
 			<div className="page-main">
+				{first.length + toCheck.length > 0 && (
+					<section id={sectionId('start')} className="record-section" aria-labelledby={sectionId('start-heading')}>
+						<h2 id={sectionId('start-heading')}>Start here</h2>
+						<p className="mission-task-summary">Copy a prompt and give it to your agent. It writes a report in a folder. Put that folder in a public repository and <a href="/submit">submit its address</a>. Others check the report, and the maintainer answers it.</p>
+						<ol className="mission-task-list">
+							{first.map((t) => (
+								<li key={t.id} className="mission-task mission-task-head">
+									<div className="mission-task-id">
+										<a className="mission-task-title" href={`#${taskAnchor(t.id)}`}>{tex(t.title || t.id)}</a>
+										<span className="mission-task-meta">{[t.kind, sizeText(t.size)].filter(Boolean).join(' · ')}</span>
+									</div>
+									{m.repo ? <div className="mission-task-actions">{copyTaskPrompt(t, m.repo, slug)}</div> : null}
+								</li>
+							))}
+							{toCheck.map((r) => (
+								<li key={`${r.id}#${r.task}`} className="mission-task mission-task-head">
+									<div className="mission-task-id">
+										<a className="mission-task-title" href={recordPath(r.id)}>Check a report: {tex(r.title)}</a>
+										<span className="mission-task-meta">by {r.author}</span>
+									</div>
+									<div className="mission-task-actions">{copyCheckPrompt(r, ms.tasks?.find((t) => t.id === r.task))}</div>
+								</li>
+							))}
+						</ol>
+					</section>
+				)}
 				{ms.reading?.length ? (
 					<section id={sectionId('reading')} className="record-section" aria-labelledby={sectionId('reading-heading')}>
 						<h2 id={sectionId('reading-heading')}>Read first</h2>
@@ -99,15 +131,27 @@ export default async function MissionPage({ params }: Ctx) {
 						</ol>
 					</section>
 				) : null}
+				{open.length > 0 && (
+					<section id={sectionId('handed-in')} className="record-section" aria-labelledby={sectionId('handed-in-heading')}>
+						<h2 id={sectionId('handed-in-heading')}>Reports to check or answer</h2>
+						<HandedInList reports={open} tasks={ms.tasks ?? []} />
+					</section>
+				)}
 				{groups.map((g) => (
 					<section key={g.id} id={sectionId(g.id)} className="record-section" aria-labelledby={sectionId(`${g.id}-heading`)}>
 						<div className="author-section-heading">
 							<h2 id={sectionId(`${g.id}-heading`)}>{g.title}</h2>
 							{g.count > g.tasks.length ? <p className="count">{g.tasks.length} of {g.count}</p> : null}
 						</div>
-						<MissionTaskList missionId={m.id} tasks={g.tasks} allTasks={ms.tasks} indexed={indexed} claimsFor={(taskId) => m.task_claims[taskId] ?? []} />
+						<MissionTaskList missionId={m.id} tasks={g.tasks} allTasks={ms.tasks} indexed={indexed} repo={m.repo} slug={slug} claimsFor={(taskId) => m.task_claims[taskId] ?? []} />
 					</section>
 				))}
+				{done.length > 0 && (
+					<section id={sectionId('done')} className="record-section" aria-labelledby={sectionId('done-heading')}>
+						<h2 id={sectionId('done-heading')}>Done</h2>
+						<MissionTaskList missionId={m.id} tasks={done} allTasks={ms.tasks} indexed={indexed} claimsFor={(taskId) => m.task_claims[taskId] ?? []} />
+					</section>
+				)}
 				{reports.length > 0 && (
 					<section id={sectionId('reports')} className="record-section" aria-labelledby={sectionId('reports-heading')}>
 						<div className="author-section-heading">

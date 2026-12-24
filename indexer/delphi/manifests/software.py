@@ -298,6 +298,30 @@ def _report_metrics(item: dict[str, Any], manifest_url: str) -> dict[str, Any]:
     }
 
 
+def parse_report(manifest: str, agents: str, manifest_url: str = "") -> dict[str, Any] | None:
+    """The tasks of missions that a repository answers, from its `reproduction.yaml`, and the version of the report from
+    the frontmatter of its `AGENTS.md`. None if the file cannot be read, and no `items` if it names no task. An address that is
+    wrong is kept, so that the page of the report can say so."""
+    doc = safe_yaml_dict(manifest)
+    if not doc:
+        return None
+    items: list[dict[str, str]] = []
+    for key in ("reproductions", "solutions"):
+        for raw in doc[key] if isinstance(doc.get(key), list) else []:
+            task = CC.clean_text(raw.get("task"), 260) if isinstance(raw, dict) else ""
+            if not task or any(task == i["task"] for i in items):
+                continue
+            item = {
+                "task": task,
+                "outcome": CC.clean_text(raw.get("outcome"), 20).lower(),
+                "coverage": CC.clean_text(raw.get("answer") if key == "solutions" else raw.get("coverage"), 360),
+            }
+            items.append({k: v for k, v in item.items() if v})
+    front = re.match(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", agents or "", re.S)
+    version = CC.clean_text(safe_yaml_dict(front[1]).get("version"), 40) if front else ""
+    return {"items": items[:20], **({"version": version} if version else {}), **({"url": manifest_url} if manifest_url else {})}
+
+
 def parse_reproduction_manifest(
     text: str,
     citing_id: str,

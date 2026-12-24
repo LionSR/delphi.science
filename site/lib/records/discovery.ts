@@ -92,8 +92,7 @@ export function missionsMarkdown(data: MissionsPayload): string {
 	const { missions, reproductions, counts } = data;
 	const missionLines = missions.map((m) => {
 		const ms = m.mission;
-		const tasks = ms.tasks ?? [];
-		const { count: openCount } = openTasks(ms);
+		const { count: openCount, tasks } = openTasks(ms);
 		const lines = [
 			`### ${oneLine(ms.title || m.title)} (${m.id})`,
 			`- Mission: ${SITE}${missionPath(m.slug)} ([plain text](${SITE}${missionPath(m.slug)}.txt))`,

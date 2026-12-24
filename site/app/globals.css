@@ -658,6 +658,8 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .mission-task-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; flex: none; }
 .mission-claim { font-size: var(--small); font-weight: 500; color: var(--accent); text-decoration: none; }
 .mission-claim:hover { text-decoration: underline; }
+.mission-task-summary + .mission-task-list { margin-top: 0.75rem; }
+.mission-copy button { min-height: 1.75rem; padding: 0 0.625rem; font-size: var(--small); font-weight: 500; }
 .mission-task-summary { margin: 0.25rem 0 0; max-width: var(--measure); font-size: var(--small); color: var(--muted); }
 .mission-record-repros { margin-top: 1.5rem; }
 .mission-record-repros h3 { margin: 0; }

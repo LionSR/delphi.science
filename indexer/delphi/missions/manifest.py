@@ -71,6 +71,40 @@ def _clean_reading(raw: Any) -> list[dict[str, str]]:
     return out[:20]
 
 
+TASK_SIZES = ("small", "medium", "large")
+ANSWERS = ("added", "already there", "this paper only", "not accepted")
+_DONE_WHEN_RE = re.compile(r"\s*\bDone when:\s*", re.I)
+_ADDRESS_RE = re.compile(r"^(?:https?://github\.com/)?([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?$")
+
+
+def repo_address(raw: Any) -> str:
+    """`owner/repo` from an address or a link to a repository; empty for anything else."""
+    m = _ADDRESS_RE.match(clean_text(raw, 200))
+    return m[1] if m else ""
+
+
+def _clean_answers(raw: Any) -> list[dict[str, str]]:
+    """What the maintainer answered to each report on a task."""
+    out: list[dict[str, str]] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        report = repo_address(item.get("report")) or CC.clean_url(str(item.get("report") or "").strip())
+        answer = clean_text(item.get("answer"), 40).lower()
+        if not report or answer not in ANSWERS:
+            continue
+        entry = {
+            "report": report,
+            "version": clean_text(item.get("version"), 40),
+            "answer": answer,
+            "library": CC.clean_url(str(item.get("library") or "").strip()),
+            "note": clean_text(item.get("note"), 240),
+            "left": clean_text(item.get("left"), 240) if answer != "not accepted" else "",
+        }
+        out.append({k: v for k, v in entry.items() if v})
+    return out[:40]
+
+
 def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
     tid = clean_text(raw.get("id") or raw.get("slug") or raw.get("paper") or raw.get("target"), 120)
     if not tid:
@@ -93,6 +127,20 @@ def _clean_task(raw: dict[str, Any]) -> dict[str, Any] | None:
                 break
         if val:
             out[k] = _paper_id(val) if k == "paper" else val
+    # Before 0.3 the protocol had no `done_when`, and a summary ended with "Done when: ...".
+    text = next((str(raw[k]) for k in ("summary", "compare", "need", "description", "notes") if raw.get(k)), "")
+    what, *done = _DONE_WHEN_RE.split(text, maxsplit=1)
+    if done and not raw.get("done_when"):
+        out["summary"], out["done_when"] = clean_text(what, 360), clean_text(done[0], 360)
+        if not out["summary"]:
+            del out["summary"]
+    for k in ("done_when", "missing"):
+        if val := clean_text(raw.get(k), 360):
+            out[k] = val
+    if (size := clean_text(raw.get("size"), 20).lower()) in TASK_SIZES:
+        out["size"] = size
+    if answers := _clean_answers(raw.get("answers")):
+        out["answers"] = answers
     raw_uses = raw.get("uses")
     if isinstance(raw_uses, list) and (uses := [u for u in (clean_text(x, 260) for x in raw_uses) if u and u != tid]):
         out["uses"] = list(dict.fromkeys(uses))[:20]

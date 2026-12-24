@@ -80,7 +80,7 @@ test('plain-text collection and mission mirrors include rich metadata for agents
 			url: 'https://github.com/org/repo', repo: 'https://github.com/org/repo', published: '2026-12-01', citations: 3,
 			mission: { kind: 'certification', title: 'Spectral Gap Mission', summary: 'Certify finite-volume gaps.', tasks: [{ id: 'task-1', title: 'Model A', paper: 'arxiv/2501.00001' }] },
 			reproductions: { total: 1, reproduced: 0, partial: 0, discrepancy: 1, failed: 0, verified: 1 },
-			forum_topics: [], task_claims: { 'task-1': [{ id: 9, title: 'Claim task-1', open: true, record_id: 'github/org__repo' }] },
+			forum_topics: [], task_claims: { 'task-1': [{ id: 9, title: 'Claim task-1', open: true, record_id: 'github/org__repo' }] }, handed_in: [],
 		}],
 		reproductions: [{
 			id: 1, target_id: 'arxiv/2501.00001', target_title: 'Target Paper', library_id: 'github/org__repo', library_title: 'Repo',

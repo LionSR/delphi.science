@@ -41,6 +41,7 @@ from delphi.manifests.software import (
     parse_git_manifest_urls,
     parse_notice_attributions,
     parse_pyproject_deps,
+    parse_report,
     parse_reproduction_manifest,
 )
 from delphi.manifests.yaml_util import safe_yaml_dict, safe_yaml_load
@@ -74,6 +75,7 @@ __all__ = [
     "parse_lakefile_toml",
     "parse_notice_attributions",
     "parse_pyproject_deps",
+    "parse_report",
     "parse_reproduction_manifest",
     "safe_yaml_dict",
     "safe_yaml_load",

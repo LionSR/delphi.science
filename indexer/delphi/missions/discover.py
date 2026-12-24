@@ -66,8 +66,11 @@ def discover_repo_mission(
         return manifest_file, {}
     # Explicit mission.yaml fields override auto-derived defaults while keeping derived tasks/stats if omitted.
     merged = {**derived, **explicit}
-    if derived.get("stats") and explicit.get("stats"):
-        merged["stats"] = {**derived["stats"], **explicit["stats"]}
+    if derived.get("stats"):
+        stats = dict(derived["stats"])
+        if explicit.get("tasks"):  # the count is of the queue's tasks, and the manifest lists its own
+            stats.pop("open_tasks", None)
+        merged["stats"] = {**stats, **(explicit.get("stats") or {})}
     return manifest_file, _finalize_mission(merged)
 
 

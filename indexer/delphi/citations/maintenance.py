@@ -380,7 +380,7 @@ def _consolidate_paper_records(c: Any, dry_run: bool) -> int:
                 k: rec_clean[k]
                 for k in ("domain", "pdf", "doi", "journal_ref", "repo", "origin",
                           "formalized", "verified", "agent_ready", "trust", "authorship", "human_understanding",
-                          "mission", "tags", "ai_models", "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories", "formalizes", "formalizations", "same_as", "summary")
+                          "mission", "task_report", "tags", "ai_models", "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories", "formalizes", "formalizations", "same_as", "summary")
                 if k in rec_clean and rec_clean[k]
             }
             if rec_clean.get("discussion"):

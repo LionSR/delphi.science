@@ -4056,7 +4056,24 @@
 					},
 					"summary": {
 						"type": "string",
-						"description": "Concise description of what is needed and how to verify it."
+						"description": "What to do."
+					},
+					"done_when": {
+						"type": "string",
+						"description": "What a complete report contains."
+					},
+					"missing": {
+						"type": "string",
+						"description": "What the paper leaves out and the contributor has to decide."
+					},
+					"size": {
+						"type": "string",
+						"enum": [
+							"small",
+							"medium",
+							"large"
+						],
+						"description": "small: a few hours on a laptop. medium: a few days, or one workstation or GPU. large: weeks, or a cluster."
 					},
 					"uses": {
 						"type": "array",
@@ -4072,6 +4089,91 @@
 					"why": {
 						"type": "string",
 						"description": "Why the paper or problem is worth the work."
+					},
+					"answers": {
+						"type": "array",
+						"description": "What the maintainer answered to each report on the task.",
+						"items": {
+							"type": "object",
+							"required": [
+								"report",
+								"answer"
+							],
+							"properties": {
+								"report": {
+									"type": "string",
+									"description": "The repository of the report, or a link to work in the library itself."
+								},
+								"version": {
+									"type": "string",
+									"description": "The version of the report that was checked."
+								},
+								"answer": {
+									"type": "string",
+									"enum": [
+										"added",
+										"already there",
+										"this paper only",
+										"not accepted"
+									]
+								},
+								"library": {
+									"type": "string",
+									"description": "The change to the library, or the part that was already there."
+								},
+								"note": {
+									"type": "string"
+								},
+								"left": {
+									"type": "string",
+									"description": "What the task still needs. It stays open."
+								}
+							}
+						}
+					}
+				}
+			},
+			"TaskReport": {
+				"type": "object",
+				"required": [
+					"items"
+				],
+				"description": "The mission tasks that a repository answers, read from its reproduction.yaml.",
+				"properties": {
+					"version": {
+						"type": "string",
+						"description": "The version in its AGENTS.md. Reviews of an earlier version no longer count."
+					},
+					"since": {
+						"type": "string",
+						"format": "date",
+						"description": "When this version was first read."
+					},
+					"url": {
+						"type": "string"
+					},
+					"items": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"required": [
+								"task"
+							],
+							"properties": {
+								"task": {
+									"type": "string",
+									"description": "The address of the task, such as LionSR/sykx#syk-large-n."
+								},
+								"outcome": {
+									"type": "string",
+									"description": "reproduced, partial, discrepancy, failed or solved."
+								},
+								"coverage": {
+									"type": "string",
+									"description": "What was tried, or the answer to an open problem."
+								}
+							}
+						}
 					}
 				}
 			},
@@ -4292,11 +4394,116 @@
 						"type": "object",
 						"description": "Forum topics about its tasks, by task ID."
 					},
+					"handed_in": {
+						"type": "array",
+						"description": "The reports on its tasks, the one that has waited longest first.",
+						"items": {
+							"$ref": "#/components/schemas/HandedIn"
+						}
+					},
 					"reports": {
 						"type": "array",
 						"items": {
 							"type": "object"
 						}
+					}
+				}
+			},
+			"HandedIn": {
+				"type": "object",
+				"required": [
+					"id",
+					"title",
+					"repo",
+					"author",
+					"task",
+					"state",
+					"reviews"
+				],
+				"description": "A report on a task of a mission. The rules are in the mission protocol, under \"How a report moves\".",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "Record ID of the report. Reviews are posted on it."
+					},
+					"title": {
+						"type": "string"
+					},
+					"repo": {
+						"type": "string",
+						"description": "Its repository on GitHub, owner/repo."
+					},
+					"author": {
+						"type": "string",
+						"description": "Owner of the repository."
+					},
+					"version": {
+						"type": "string"
+					},
+					"task": {
+						"type": "string",
+						"description": "ID of the task."
+					},
+					"outcome": {
+						"type": "string"
+					},
+					"coverage": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"enum": [
+							"to check",
+							"needs changes",
+							"checked",
+							"answered"
+						]
+					},
+					"turn": {
+						"type": "string",
+						"enum": [
+							"anyone",
+							"author",
+							"maintainer"
+						],
+						"description": "Who does the next step. \"anyone\" is anyone except the author. Absent once the report is answered."
+					},
+					"since": {
+						"type": "string",
+						"format": "date",
+						"description": "When it came into this state."
+					},
+					"reviews": {
+						"type": "array",
+						"description": "The latest review of this version by each reviewer.",
+						"items": {
+							"type": "object",
+							"required": [
+								"id",
+								"voter",
+								"verdict"
+							],
+							"properties": {
+								"id": {
+									"type": "integer"
+								},
+								"voter": {
+									"type": "string"
+								},
+								"verdict": {
+									"type": "string",
+									"enum": [
+										"holds",
+										"fails",
+										"unclear"
+									]
+								}
+							}
+						}
+					},
+					"answer": {
+						"type": "object",
+						"description": "What the maintainer answered, as in the task."
 					}
 				}
 			},
@@ -4902,6 +5109,9 @@
 					"mission": {
 						"$ref": "#/components/schemas/Mission"
 					},
+					"task_report": {
+						"$ref": "#/components/schemas/TaskReport"
+					},
 					"version": {
 						"type": "integer"
 					},
@@ -5367,6 +5577,9 @@
 					},
 					"mission": {
 						"$ref": "#/components/schemas/Mission"
+					},
+					"task_report": {
+						"$ref": "#/components/schemas/TaskReport"
 					},
 					"problem": {
 						"$ref": "#/components/schemas/Problem"
@@ -7092,6 +7305,9 @@
 								"mission": {
 									"$ref": "#/components/schemas/Mission"
 								},
+								"task_report": {
+									"$ref": "#/components/schemas/TaskReport"
+								},
 								"problem": {
 									"$ref": "#/components/schemas/Problem"
 								},
@@ -7690,6 +7906,9 @@
 					},
 					"mission": {
 						"$ref": "#/components/schemas/Mission"
+					},
+					"task_report": {
+						"$ref": "#/components/schemas/TaskReport"
 					},
 					"problem": {
 						"$ref": "#/components/schemas/Problem"

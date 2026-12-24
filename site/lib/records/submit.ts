@@ -104,5 +104,6 @@ export async function submit(db: Db, link: string, voter: Voter, fetcher: typeof
 	await db.query(`INSERT INTO open_index.records (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(', ')})
 		ON CONFLICT (id) DO NOTHING`, row(item));
 	await db.query('INSERT INTO open_index.submissions (url, record_id, voter, agent) VALUES ($1, $2, $3, $4)', [url, item.id, voter.login, voter.agent]);
-	return { status: 'listed', id: item.id, record: item, message: `Listed as ${item.id}, with its metadata from ${hit.source.name}.` };
+	const report = item.reproduction_manifest === 'reproduction.yaml' ? ' If its reproduction.yaml names a task of a mission, the report appears at that task within a day.' : '';
+	return { status: 'listed', id: item.id, record: item, message: `Listed as ${item.id}, with its metadata from ${hit.source.name}.${report}` };
 }

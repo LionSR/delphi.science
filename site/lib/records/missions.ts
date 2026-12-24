@@ -4,6 +4,7 @@ import { FORUM } from '#lib/posts/visibility.ts';
 import { identifierUrl, recordPath } from '#lib/view.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 import type { ReproductionReport } from './citations.ts';
+import { isDone, missionPrompt, repoOf, reportsByMission, taskStates, type HandedIn, type ReportData, type TaskAnswer } from './reports.ts';
 import {
 	mergeScorePair,
 	reproductionSummary,
@@ -72,6 +73,13 @@ export type MissionTask = {
 	adds?: string;
 	/** Why the paper or problem is worth the work. */
 	why?: string;
+	/** What a complete report contains. */
+	done_when?: string;
+	/** What the paper leaves out. */
+	missing?: string;
+	size?: 'small' | 'medium' | 'large';
+	/** What the maintainer answered to each report. */
+	answers?: TaskAnswer[];
 };
 
 /** Lecture notes or a review to read before the tasks. */
@@ -114,7 +122,7 @@ export function taskSection(task: MissionTask, missionKind?: MissionKind): TaskS
 
 /** A mission's open tasks, all or in one section. The count can be higher than the tasks listed: a mission states its own. */
 export function openTasks(mission: MissionData | undefined, section?: TaskSection): { tasks: MissionTask[]; count: number } {
-	const all = mission?.tasks ?? [];
+	const all = (mission?.tasks ?? []).filter((t) => !isDone(t));
 	const tasks = section ? all.filter((t) => taskSection(t, mission?.kind) === section) : all;
 	if (tasks.length < all.length || (section && !all.length && missionSection(mission?.kind) !== section)) return { tasks, count: tasks.length };
 	return { tasks, count: mission?.stats?.open_tasks ?? (tasks.length || (mission?.queue?.length ?? 0)) };
@@ -126,8 +134,10 @@ export const hasSection = (mission: MissionData, section: TaskSection) =>
 
 export type TaskGroup = { id: 'reproduce' | 'experiments' | 'problems'; title: string; tasks: MissionTask[]; count: number };
 
-/** The tasks of a mission as its page shows them: papers, then experiments to compare with, then open problems. */
+/** The open tasks of a mission as its page shows them: papers, then experiments to compare with, then open problems. In
+ * each group the tasks that wait for another one come last. */
 export function missionTaskGroups(mission: MissionData): TaskGroup[] {
+	const states = taskStates(mission);
 	const papers = openTasks(mission, 'reproduction');
 	const problems = openTasks(mission, 'problem');
 	const isExperiment = (t: MissionTask) => (t.kind ?? '').trim().toLowerCase() === 'experimental';
@@ -137,7 +147,8 @@ export function missionTaskGroups(mission: MissionData): TaskGroup[] {
 		{ id: 'experiments', title: 'Experiments to match', tasks: experiments, count: experiments.length },
 		{ id: 'problems', title: 'Open problems', ...problems },
 	];
-	return groups.filter((g) => g.tasks.length > 0);
+	return groups.filter((g) => g.tasks.length > 0)
+		.map((g) => ({ ...g, tasks: g.tasks.toSorted((a, b) => Number(states.get(a.id) === 'waiting') - Number(states.get(b.id) === 'waiting')) }));
 }
 
 export type PaperMissionTask = {
@@ -175,6 +186,8 @@ export type MissionListing = {
 	reproductions: ReproductionSummary;
 	forum_topics: ForumClaim[];
 	task_claims: Record<string, ForumClaim[]>;
+	/** The reports on its tasks, the one that has waited longest first. */
+	handed_in: HandedIn[];
 };
 
 const EMPTY_SUMMARY: ReproductionSummary = { total: 0, reproduced: 0, partial: 0, discrepancy: 0, failed: 0, verified: 0 };
@@ -213,7 +226,6 @@ export const taskAnchor = (taskId: string) => taskId.trim().replace(/\s+/g, '-')
  * (https://github.com/LionSR/physics-missions/blob/main/PROTOCOL.md#addresses). Unlike a slug, it never changes hands. */
 const ADDRESS = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+(?:#\S+)?$/;
 export const isAddress = (text: string) => ADDRESS.test(text);
-const addressOf = (repo: string) => /^https?:\/\/(?:www\.)?github\.com\/([^/\s]+\/[^/\s]+?)(?:\.git)?\/*$/i.exec(repo.trim())?.[1] ?? '';
 
 const slugOf = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 const TAKEN = [...MISSION_VIEWS, ...MISSION_KINDS] as readonly string[];
@@ -249,7 +261,7 @@ export async function missionNamed(db: Db, name: string): Promise<{ id: string; 
 		`SELECT id, coalesce(record->>'repo', '') AS repo FROM open_index.records WHERE id = ANY($1)`, [[...slugs.keys()]],
 	);
 	// In the order of the slugs, so that the first of two records of one repository has the address as well.
-	const repos = new Map(rows.map((r) => [r.id, addressOf(r.repo).toLowerCase()]));
+	const repos = new Map(rows.map((r) => [r.id, repoOf(r.repo).toLowerCase()]));
 	const id = [...slugs.keys()].find((key) => repos.get(key) === name.toLowerCase());
 	return id ? { id, slug: slugs.get(id)! } : null;
 }
@@ -566,7 +578,7 @@ export async function listMissions(
 	}
 
 	const missionRecordIds = missionRows.map((m) => m.id);
-	const claims = await forumClaimsByRecordIds(db, missionRecordIds);
+	const [claims, handedIn] = await Promise.all([forumClaimsByRecordIds(db, missionRecordIds), reportsByMission(db, missionRows)]);
 
 	const missions: MissionListing[] = missionRows.map((row) => {
 		const missionTopics = claims.get(row.id) ?? [];
@@ -591,6 +603,7 @@ export async function listMissions(
 			task_claims: Object.fromEntries(
 				Object.entries(taskClaims).map(([k, list]) => [k, list.map(({ body: _body, ...rest }) => rest)]),
 			),
+			handed_in: handedIn.get(repoOf(row.repo).toLowerCase()) ?? [],
 		};
 	});
 
@@ -622,7 +635,28 @@ export async function missionBySlug(db: Db, slug: string, reports = 20) {
 	return { mission, reports: data.reproductions, indexed: new Set(rows.map((r) => r.id)) };
 }
 
-/** The prompt for an agent to work on a mission, unless the mission has its own. */
+/** A task that a report names, with its mission if that is on Delphi, and where the report is. */
+export type ReportedTask = { address: string; mission?: { slug: string; title: string; tasks: MissionTask[] }; report?: HandedIn };
+
+/** The tasks that the repository of a record answers, for the page of the record. */
+export async function reportedTasks(db: Db, repo: string, report?: ReportData): Promise<ReportedTask[]> {
+	return Promise.all((report?.items ?? []).map(async ({ task: address }) => {
+		const [place, task = ''] = address.split('#');
+		const named = await missionNamed(db, place);
+		if (!named) return { address };
+		const { rows: [row] } = await db.query<{ title: string; repo: string; mission: MissionData }>(
+			`SELECT title, coalesce(record->>'repo', '') AS repo, record->'mission' AS mission FROM open_index.records WHERE id = $1`, [named.id],
+		);
+		const reports = (await reportsByMission(db, [row])).get(place.toLowerCase()) ?? [];
+		return {
+			address,
+			mission: { slug: named.slug, title: row.mission.title || row.title, tasks: row.mission.tasks ?? [] },
+			report: reports.find((r) => r.task === task && r.repo.toLowerCase() === repoOf(repo).toLowerCase()),
+		};
+	}));
+}
+
+/** The prompt for an agent to work on a mission: the same steps for every mission that lists tasks. Without tasks, its own prompt. */
 export function defaultMissionPrompt(opts: {
 	id: string;
 	repo?: string | null;
@@ -633,6 +667,7 @@ export function defaultMissionPrompt(opts: {
 	site: string;
 }): string {
 	const ms = opts.mission;
+	if (ms?.tasks?.length && opts.slug) return missionPrompt(ms.title ?? opts.id, { repo: opts.repo || opts.url, page: `${opts.site}${missionPath(opts.slug)}` });
 	if (ms?.prompt) return ms.prompt;
 	return [
 		`Use ${opts.repo || opts.url} (${opts.id}) to work on an open task on my machine.`,

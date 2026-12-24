@@ -8,9 +8,10 @@
 import { compact, get, getWithCitations, search, SORTS, type RecordWithCitations, type SearchOptions } from '#lib/records/query.ts';
 import { citationsOf, externalCitingLabel, type ReproductionReport } from '#lib/records/citations.ts';
 import {
-	discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, listMissions, missionBySlug, missionPath, missionSection, missionTaskGroups, openTasks, scoreCode,
+	defaultMissionPrompt, discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, listMissions, missionBySlug, missionPath, missionSection, missionTaskGroups, openTasks, scoreCode,
 	type MissionKind, type MissionView,
 } from '#lib/records/missions.ts';
+import { firstTasks, isDone, nextStep, PROTOCOL_REPO, sizeText, taskStates, type TaskAnswer } from '#lib/records/reports.ts';
 import { formatDuration, inferResponseType, listResponses, responseStream, responseTypeInfo, type ResponseType } from '#lib/records/responses.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
@@ -233,6 +234,9 @@ async function getMission(db: Db, slug: string) {
 	if (!page) throw new NotFoundError(`no missions/${slug}`, 'Get missions for the list.');
 	const { mission: m, reports } = page;
 	const ms = m.mission;
+	const first = firstTasks(ms, m.handed_in), states = taskStates(ms), done = (ms.tasks ?? []).filter(isDone);
+	const open = m.handed_in.filter((r) => r.state !== 'answered');
+	const answerLine = (a: TaskAnswer) => [`Answer to ${a.report}${a.version ? ` ${a.version}` : ''}: ${a.answer}`, a.library, a.note, a.left && `Still open: ${a.left}`].filter(Boolean).join('. ');
 	const field = (name: string, value?: string | null) => (value ? `${name}: ${value}` : '');
 	const lines = (...parts: string[]) => parts.filter(Boolean).join('\n');
 	return {
@@ -246,6 +250,11 @@ async function getMission(db: Db, slug: string) {
 				field('Record', m.id), field('Repository', m.repo || m.url), field('Read first in the repository', ms.skill), field('How to contribute', ms.contribute_url),
 				field('Protocol', ms.protocol_url), field('Full task list', ms.queue_url), field('Forum', ms.forum_topic ? `forum/${ms.forum_topic}` : ''),
 			),
+			defaultMissionPrompt({ id: m.id, repo: m.repo, url: m.url, mission: ms, slug, site: SITE }),
+			first.length ? lines('Start with one of these tasks', ...first.map((t) => tabbed(t.id, t.kind ?? 'task', sizeText(t.size) || '-', t.title ?? t.id))) : '',
+			open.length ? lines(`Reports to check or answer (${open.length}): report\ttask\tstate\tturn\tsince\tversion\trepository`, `To check one, run it again and fill in ${PROTOCOL_REPO}/blob/main/review.md.`, ...open.map((r) => lines(
+				tabbed(r.id, r.task || '-', r.state, r.turn ?? '-', r.since ?? '-', r.version ?? '-', `https://github.com/${r.repo}`), `  ${nextStep(r)}`,
+			))) : '',
 			ms.reading?.length ? lines(`Read first (${ms.reading.length})`, ...ms.reading.map((r) => tabbed(r.paper, r.title ?? '', r.covers ?? ''))) : '',
 			...missionTaskGroups(ms).map((g) => lines(
 				`${g.title} (${g.tasks.length}${g.count > g.tasks.length ? ` of ${g.count}` : ''})`,
@@ -253,10 +262,15 @@ async function getMission(db: Db, slug: string) {
 					const topics = (m.task_claims[t.id] ?? []).map((c) => `forum/${c.id}`).join(', ');
 					return lines(
 						tabbed(t.id, t.kind ?? 'task', t.paper ?? '-', t.title ?? t.id),
-						...[field('Why', t.why), t.summary ?? '', field('Uses', t.uses?.join(', ')), field('Adds to the library', t.adds), field('Discussed in', topics)].filter(Boolean).map((x) => `  ${x}`),
+						...[
+							field('Why', t.why), t.summary ?? '', field('Done when', t.done_when), field('Not in the paper', t.missing), field('Size', sizeText(t.size)),
+							field('Uses', t.uses && `${t.uses.join(', ')}${states.get(t.id) === 'waiting' ? ' (not all in the library yet)' : ''}`), field('Adds to the library', t.adds),
+							...(t.answers ?? []).map(answerLine), field('Discussed in', topics),
+						].filter(Boolean).map((x) => `  ${x}`),
 					);
 				}),
 			)),
+			done.length ? lines(`Done (${done.length})`, ...done.map((t) => lines(tabbed(t.id, t.kind ?? 'task', t.paper ?? '-', t.title ?? t.id), ...(t.answers ?? []).map((a) => `  ${answerLine(a)}`)))) : '',
 			reports.length ? lines(`Reports (${reports.length} of ${m.reproductions.total}): target\toutcome\tstatus\tsource\tcoverage\tcompute\tdiscrepancy\tartifact`, ...reports.map((r) => formatReproductionRow(r, true))) : '',
 		].filter(Boolean).join('\n\n'),
 	};
@@ -311,7 +325,7 @@ async function getMissionsPath(db: Db, opts: { view?: MissionView; missionKind?:
 	];
 	const sections: string[] = [summaryParts.join(' | ')];
 	for (const m of data.missions) {
-		const { count: openCount } = openTasks(m.mission);
+		const { count: openCount, tasks } = openTasks(m.mission);
 		const lines = [
 			tabbed(`missions/${m.slug}`, m.id, m.mission.kind ?? 'reproduction', `${openCount} open`, `${m.reproductions.total} repros (${m.reproductions.verified} verified, ${m.reproductions.discrepancy} discrepancies)`, m.mission.forum_topic ? `forum/${m.mission.forum_topic}` : '-', m.mission.title ?? m.title),
 		];
@@ -321,7 +335,7 @@ async function getMissionsPath(db: Db, opts: { view?: MissionView; missionKind?:
 			m.mission.forum_topic ? `Forum: forum/${m.mission.forum_topic}` : '',
 		].filter(Boolean);
 		if (links.length) lines.push(links.join(' | '));
-		for (const t of m.mission.tasks ?? []) {
+		for (const t of tasks) {
 			const claims = m.task_claims[t.id] ?? [];
 			const status = claims.length ? `discussed:${claims.map((c) => `forum/${c.id}`).join(',')}` : 'open';
 			lines.push(tabbed(`  ${t.id}`, t.kind ?? 'task', status, t.paper ?? '-', t.title ?? t.id, t.summary ?? '', t.uses?.length ? `uses: ${t.uses.join(', ')}` : '', t.adds ? `adds: ${t.adds}` : ''));

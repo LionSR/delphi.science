@@ -7,7 +7,7 @@ import importlib
 import inspect
 import unittest
 
-SCRIPTS = ("ai_acknowledgements", "arxiv_citations", "citations", "data_links", "experiment_links", "lean_links", "repo_citations", "tasks")
+SCRIPTS = ("ai_acknowledgements", "arxiv_citations", "citations", "code_languages", "data_links", "experiment_links", "lean_links", "repo_citations", "tasks")
 
 
 class Commands(unittest.TestCase):

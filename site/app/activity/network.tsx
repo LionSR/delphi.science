@@ -185,9 +185,6 @@ export function Network({ network }: { network: CitationNetwork }) {
 				</figcaption>
 			</figure>
 			<Connections pairs={pairs} />
-			<p className={styles.note}>
-				Includes {count(network.external, 'citation')} from works outside the index and {count(network.sameGroup, 'citation')} that {network.sameGroup === 1 ? 'is' : 'are'} not <Define term="independent-citation">independent</Define>.
-			</p>
 		</>
 	);
 }

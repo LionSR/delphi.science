@@ -142,8 +142,8 @@ XAI_API_KEY=... python3 indexer/x_candidates.py [--days 7] [--record id] # query
 
 DeepSeek Flash runs every day, after the rules and within a spending cap. What it is asked, how answers are checked and what waits for a person is in [batch-curation.md](batch-curation.md#the-daily-review).
 
-- **When:** `responses.yml` (04:17 UTC), `deepseek.yml` (10:23 UTC) and `radar.yml` (11:41 UTC), all outside DeepSeek's peak hours (01:00–04:00 and 06:00–10:00 UTC, Monday to Friday), when a token costs twice as much.
-- **Cap:** Four steps ask (linking responses, labels, the daily review, the radar), and each stops at $0.50, so a day costs at most $2.00. Worst-case cost is reserved before each request at the rate of the hour; if token usage is missing from the reply, the full reservation is deducted. What did not fit is asked the next day.
+- **When:** `responses.yml` (04:17 UTC), the labels in `daily.yml` (about 05:50 UTC, right after the harvest), `deepseek.yml` (10:23 UTC) and `radar.yml` (11:41 UTC), all outside DeepSeek's peak hours (01:00–04:00 and 06:00–10:00 UTC, Monday to Friday), when a token costs twice as much.
+- **Cap:** Five steps ask (linking responses, labels at import, labels before the review, the review itself, the radar), and each stops at $0.50, so a day costs at most $2.50. Worst-case cost is reserved before each request at the rate of the hour; if token usage is missing from the reply, the full reservation is deducted. What did not fit is asked the next day.
 - **Switches:** The repository variables `ORI_DEEPSEEK_ENABLED` (`false` turns it off) and `ORI_DEEPSEEK_MAX_RUN_USD` (the cap of each step) override the defaults in the workflows. The key is the GitHub secret `DEEPSEEK_API_KEY`, or else the Supabase Vault secret `deepseek_api_key`.
 - **Failures:** Reaching the cap is a normal end. An empty balance or a refused key fails the run, so that GitHub notifies the owner.
 - **On your own machine** it is off unless you pass `--allow-paid-deepseek --max-cost-usd <USD>`. For labels, `--labeler none` or `--labeler canned:<file.json>` asks nothing (other provider names are rejected).
@@ -163,7 +163,7 @@ Public submissions, forum posts, record reviews, and public vote notes pass thro
 
 | Workflow / config | Purpose |
 | --- | --- |
-| `.github/workflows/daily.yml` | Daily harvest, build and Postgres load, with refresh and link recheck beside it, then citation/formalization sync and rollups (05:30 UTC). The jobs after the load run even when it fails, and a step that fails turns its job red without stopping the steps after it. Run one slice with `gh workflow run daily.yml -f task=<slice>` |
+| `.github/workflows/daily.yml` | Daily harvest, labels, build and Postgres load, with refresh and link recheck beside it, then citation/formalization sync and rollups (05:30 UTC). The jobs after the load run even when it fails, and a step that fails turns its job red without stopping the steps after it. Run one slice with `gh workflow run daily.yml -f task=<slice>` |
 | `.github/workflows/deepseek.yml` | Daily labels, load and review by DeepSeek Flash (10:23 UTC). Started by hand with names under `approve` or `dismiss`, it settles answers that wait for a person |
 | `.github/workflows/radar.yml` | Daily radar (11:41 UTC): research news from anywhere, and new papers that bear on an open problem, in the run's summary |
 | `.github/workflows/metadata-tasks.yml` | Hourly bounded worker for durable arXiv metadata tasks, with lease recovery and exponential retry backoff |

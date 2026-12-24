@@ -2,7 +2,6 @@
 // and external discussion.
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { after } from 'next/server';
 import { cache } from 'react';
 import { comments } from '#lib/posts/comments.ts';
 import { topicsNaming } from '#lib/posts/forum.ts';
@@ -10,6 +9,7 @@ import { newInThread } from '#lib/accounts/queries.ts';
 import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
+import { rebuildAuthorsLater } from '#lib/records/public.ts';
 import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { aiCollaboratorsOf } from '#lib/records/collaborations.ts';
@@ -45,7 +45,7 @@ import { recordBreadcrumbsJsonLd, recordJsonLd, recordMetadata } from '#lib/reco
 
 export const dynamic = 'force-dynamic';
 
-const record = cache(async (id: string) => getRecordPage(await db(), id, after));
+const record = cache(async (id: string) => getRecordPage(await db(), id, rebuildAuthorsLater));
 
 export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 	const id = await recordId(ctx);

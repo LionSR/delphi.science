@@ -29,7 +29,7 @@ import { Icon } from './glyph.tsx';
 import { Vote } from './vote.tsx';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
-import { homePagerParams, resolveHomeParams } from '#lib/records/home-sort.ts';
+import { homePagerParams, isFrontView, resolveHomeParams } from '#lib/records/home-sort.ts';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
 import { openFeed, QUERIES_PATH, queryLines, savedQueries } from '#lib/accounts/queries.ts';
@@ -122,7 +122,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const showResponseStream = sort === 'responded' || Boolean(preferredResponseType);
 	const [mine, cards, responsePreviews] = await Promise.all([
 		person && recordIds.length ? myVotes(d, person.login, recordIds) : Promise.resolve(new Map()),
-		publicFeedCards(recordIds),
+		publicFeedCards(recordIds, isFrontView(q, page)),
 		showResponseStream && recordIds.length ? publicFeedResponses(recordIds, preferredResponseType) : Promise.resolve(new Map()),
 	]);
 	const months = recentMonths();

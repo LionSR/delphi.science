@@ -149,12 +149,12 @@ const UPVOTE = `(${stances.unlabelled_upvotes ? "d->>'stance' IS NULL OR " : ''}
 
 // Rank only the keys needed for this page. Fetch the record JSON after pagination.
 const RANK_ORDER = 'points DESC, published DESC NULLS LAST, id';
-type Ranked = (where: string, limit: string, offset: string) => string;
+type Ranked = (where: string, limit: string, offset: string, from: string) => string;
 
 // Votes can be negative, so merge the zero-point records between positive and negative scores.
 const recent =
 	(days: number): Ranked =>
-	(where, limit, offset) => `
+	(where, limit, offset, from) => `
 		WITH hot AS (
 			SELECT id, sum(points)::int AS points FROM (
 				SELECT v.record_id AS id, v.value AS points FROM open_index.votes v WHERE v.at > now() - interval '${days} days'
@@ -165,10 +165,10 @@ const recent =
 				FROM open_index.records r WHERE r.discussed > 0
 			) x GROUP BY id HAVING sum(points) <> 0),
 		cand AS (
-			(SELECT r.id, r.published, h.points FROM open_index.records r JOIN hot h ON h.id = r.id WHERE ${where}
+			(SELECT r.id, r.published, h.points FROM ${from} r JOIN hot h ON h.id = r.id WHERE ${where}
 			 ORDER BY ${RANK_ORDER} LIMIT ${limit} + ${offset})
 			UNION ALL
-			(SELECT r.id, r.published, 0 FROM open_index.records r WHERE ${where} AND NOT EXISTS (SELECT 1 FROM hot WHERE hot.id = r.id)
+			(SELECT r.id, r.published, 0 FROM ${from} r WHERE ${where} AND NOT EXISTS (SELECT 1 FROM hot WHERE hot.id = r.id)
 			 ORDER BY r.published DESC NULLS LAST, r.id LIMIT ${limit} + ${offset}))
 		SELECT * FROM cand ORDER BY ${RANK_ORDER} LIMIT ${limit} OFFSET ${offset}`;
 
@@ -177,17 +177,23 @@ const recent =
 // The outer LIMIT tells the planner how few keys will reach the join despite the computed limits.
 const byColumn =
 	(col: string): Ranked =>
-	(where, limit, offset) => `
+	(where, limit, offset, from) => `
 		WITH positive AS (
-			SELECT r.id, r.published, r.${col} AS points FROM open_index.records r WHERE r.${col} > 0 AND ${where}
+			SELECT r.id, r.published, r.${col} AS points FROM ${from} r WHERE r.${col} > 0 AND ${where}
 			ORDER BY ${RANK_ORDER} LIMIT ${limit} + ${offset})
 		(SELECT * FROM positive ORDER BY ${RANK_ORDER} LIMIT ${limit} OFFSET ${offset})
 		UNION ALL
-		(SELECT r.id, r.published, 0 FROM open_index.records r WHERE ${where} AND r.id NOT IN (SELECT id FROM positive)
+		(SELECT r.id, r.published, 0 FROM ${from} r WHERE ${where} AND r.id NOT IN (SELECT id FROM positive)
 		 ORDER BY r.published DESC NULLS LAST, r.id
 		 LIMIT (SELECT least(${limit}, ${limit} + ${offset} - count(*)) FROM positive)
 		 OFFSET (SELECT greatest(0, ${offset} - count(*)) FROM positive))
 		LIMIT ${limit}`;
+
+// The problems with the record columns that these orders need. OFFSET 0 makes the planner join the problems first.
+// Without it, it walks an index of all records in order and looks for problems, past 160,000 records for some pages.
+const PROBLEM_RECORDS = `(SELECT p.*, r.title, r.score, r.upvoting, r.stars, r.mentions_count, r.responded
+	FROM ${PROBLEMS} p JOIN open_index.records r ON r.id = p.id OFFSET 0)`;
+const PROBLEM_ORDERS = ['newest', 'oldest', 'relevance', 'day', 'week', 'month']; // These need no other column.
 
 const RANKED: Record<string, Ranked> = {
 	day: recent(1), week: recent(7), month: recent(30),
@@ -253,9 +259,8 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	const start = pageStart(opts, SEARCH_PAGE);
 	// An empty query lists everything. When ranking by citations without an explicit source/category/id filter,
 	// collapse secondary work representations so the same underlying work never appears twice in the feed.
-	const allowProblems = !opts.embedding && ['newest', 'oldest', 'relevance', 'cited'].includes(sort);
 	const compiled = q.trim()
-		? compile(q, allowProblems)
+		? compile(q, !opts.embedding)
 		: { where: 'true', params: [] as unknown[], ranks: [] as string[], grouped: true, documents: false, problems: false };
 	const dedupCited = sort === 'cited' && !/(?:^|[\s(])(?:source|src|category|id):/i.test(q);
 	let where = dedupCited
@@ -271,6 +276,7 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	let sql: string;
 	let all = [...params];
 	let knownTotal = start.total;
+	const from = !compiled.problems ? 'open_index.records' : PROBLEM_ORDERS.includes(sort) ? PROBLEMS : PROBLEM_RECORDS;
 	const documents = sort === 'relevance' && !opts.embedding && compiled.documents;
 	if (sort === 'relevance' && (ranks.length || opts.embedding)) {
 		const rank = ranks.length ? keywordRank(ranks) : '0';
@@ -312,13 +318,13 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 			WHERE ${where} ORDER BY points DESC, r.published DESC NULLS LAST, r.id LIMIT $${n + 1} OFFSET $${n + 2}
 		) p JOIN open_index.records r ON r.id = p.id ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 	} else if (RANKED[sort]) {
-		const page = RANKED[sort](where, `$${n + 1}::bigint`, `$${n + 2}::bigint`);
+		const page = RANKED[sort](where, `$${n + 1}::bigint`, `$${n + 2}::bigint`, from);
 		sql = `SELECT ${served} AS record FROM (${page}) p JOIN open_index.records r ON r.id = p.id
 			ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 	} else {
 		const order = ORDER[sort] ?? ORDER.newest;
 		sql = `SELECT ${served} AS record FROM (
-			SELECT r.id FROM ${compiled.problems ? PROBLEMS : 'open_index.records'} r WHERE ${where}
+			SELECT r.id FROM ${from} r WHERE ${where}
 			ORDER BY ${order} LIMIT $${n + 1} OFFSET $${n + 2}
 		) p JOIN open_index.records r ON r.id = p.id ORDER BY ${order}`;
 	}

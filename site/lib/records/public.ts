@@ -1,8 +1,8 @@
-import type { TimeSpan } from './time-spans.ts';
 import { cache } from 'react';
 import { after } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { backgroundDb, db } from '#lib/db.ts';
+import { sharedCopy } from '#lib/shared-copy.ts';
 import { rebuildAuthorDirectory } from './author-refresh.ts';
 import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
@@ -18,7 +18,7 @@ import { feedCards } from './cards.ts';
 import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
 import { citedLabs, labRanking } from './lab-ranking.ts';
 import { listMissions } from './missions.ts';
-import { feedResponses, priorityClaims, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
+import { feedResponses, priorityClaims, responseEntries, responsePage, type ResponseStreamOptions, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
 import { isFrontView } from './home-sort.ts';
@@ -35,7 +35,7 @@ function cachedPublic<Args extends unknown[], T>(key: string, revalidate: number
 
 // A stored result helps only when another reader opens the same view before it expires. Crawlers open every filter and
 // page about once: on 23 December 2026, 21,057 lookups on /responses led to 20,560 writes. An expired result is also
-// served once more, however old it is. So only the front views are stored, and the others are read from the database.
+// served once more, however old it is. So only the front views are stored, and the others are computed for each request.
 const cachedSearch = cachedPublic('public-search-v1', 60, RECORDS, async (q: string, options: SearchOptions) => search(await db(), q, options));
 const cachedMatches = cachedPublic('keyword-ranking-v2', 60, RECORDS, async (query: Parameters<typeof topMatches>[1]) =>
 	topMatches(await db(), query),
@@ -59,17 +59,11 @@ export async function publicFeedResponses(ids: string[], preferredType?: Respons
 	return new Map(ids.length ? await feedResponses(await db(), ids, preferredType) : []);
 }
 
-const cachedResponseStream = cachedPublic(
-	'response-stream-v5', 60, RECORDS, async (sort: ResponseSort, limit: number) => responseStream(await db(), { sort, limit }),
-);
+// Every filter and page of /responses is computed from the same few thousand rows. On 24 December 2026 a crawler opened
+// 14,000 of them in 25 minutes, each read all the rows, and the database had no time left for the rest of the site.
+const sharedResponses = sharedCopy(async () => responseEntries(await db()), 60);
 
-export async function publicResponseStream(
-	opts: { type?: ResponseType; stance?: string; collection?: string; cat?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; page?: number; limit?: number } = {},
-) {
-	const { sort = 'newest', limit = 30, page = 1 } = opts;
-	const front = page <= 1 && !opts.type && !opts.stance && !opts.collection && !opts.cat && !opts.aiOnly && !opts.span;
-	return front ? cachedResponseStream(sort, limit) : responseStream(await db(), { ...opts, sort, limit, page });
-}
+export const publicResponseStream = async (opts: ResponseStreamOptions = {}) => responsePage(await sharedResponses(), opts);
 
 const cachedPriorityClaims = cachedPublic('priority-claims-v2', 60, RECORDS, async (limit: number) => priorityClaims(await db(), { limit }));
 

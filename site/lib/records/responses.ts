@@ -524,49 +524,38 @@ export type ResponseStreamPayload = {
 
 const VALID_STANCE_FILTERS = new Set(['disputed', 'refutes', 'questions', 'priority', 'confirms', 'simplifies', 'extends', 'solves', 'reacts']);
 
-/** Chronological/ranked stream of external responses deduplicated by URL (grouping sibling target papers on one card). */
-export async function responseStream(
-	db: Db,
-	opts: { type?: ResponseType; stance?: string; collection?: string; cat?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; now?: Date; page?: number; limit?: number } = {},
-): Promise<ResponseStreamPayload> {
-	const limit = Math.max(1, Math.min(60, opts.limit ?? 30));
-	const page = Math.max(1, opts.page ?? 1);
-	const stance = opts.stance && VALID_STANCE_FILTERS.has(opts.stance) ? opts.stance : undefined;
-	const collectionDef = opts.collection ? responseCollectionBySlug(opts.collection) : undefined;
-	const cat = normalizeResponseCategory(opts.cat);
-	const sort: ResponseSort = opts.sort && RESPONSE_SORTS.includes(opts.sort) ? opts.sort : 'newest';
-	const aiOnly = Boolean(opts.aiOnly);
+type ResponseRow = {
+	url: string;
+	type: ResponseType;
+	title: string;
+	author: string;
+	handle: string;
+	site: string;
+	date: string;
+	stance: string;
+	quote: string;
+	linked_record: string;
+	duration: number | null;
+	views: number | null;
+	likes: number | null;
+	series: string;
+	record_id: string;
+	record_title: string;
+	origin: string;
+	source: string;
+	subject: string;
+	division: string;
+	formalized: boolean;
+	verified: boolean;
+	disputed: boolean;
+	discussed: number;
+};
 
-	const baseConds = ['NOT r.gone', 'r.discussed > 0', `coalesce(d->>'url', '') <> ''`];
-	if (aiOnly) baseConds.push(`r.origin = 'ai-generated'`);
-	const baseWhere = baseConds.join(' AND ');
+/** Every response with a link, one entry per address: on all records, and on AI-generated records alone. */
+export type ResponseEntries = { all: StreamEntry[]; ai: StreamEntry[] };
 
-	const { rows: rawRows } = await db.query<{
-		url: string;
-		type: ResponseType;
-		title: string;
-		author: string;
-		handle: string;
-		site: string;
-		date: string;
-		stance: string;
-		quote: string;
-		linked_record: string;
-		duration: number | null;
-		views: number | null;
-		likes: number | null;
-		series: string;
-		record_id: string;
-		record_title: string;
-		origin: string;
-		source: string;
-		subject: string;
-		division: string;
-		formalized: boolean;
-		verified: boolean;
-		disputed: boolean;
-		discussed: number;
-	}>(
+export async function responseEntries(db: Db): Promise<ResponseEntries> {
+	const { rows } = await db.query<ResponseRow>(
 		`SELECT coalesce(d->>'url', '') AS url,
 		        (${RESPONSE_TYPE_SQL}) AS type,
 		        coalesce(d->>'title', '') AS title,
@@ -593,11 +582,14 @@ export async function responseStream(
 		        r.discussed AS discussed
 		 FROM open_index.records r,
 		      jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d
-		 WHERE ${baseWhere}`,
+		 WHERE NOT r.gone AND r.discussed > 0 AND coalesce(d->>'url', '') <> ''`,
 	);
+	return { all: groupByAddress(rows), ai: groupByAddress(rows.filter((row) => row.origin === 'ai-generated')) };
+}
 
+function groupByAddress(rows: ResponseRow[]): StreamEntry[] {
 	const grouped = new Map<string, StreamEntry>();
-	for (const row of rawRows) {
+	for (const row of rows) {
 		const yt = youtubeVideoId(row.url) ?? undefined;
 		const key = canonicalResponseKey(row.url);
 		const target: StreamTarget = {
@@ -648,9 +640,7 @@ export async function responseStream(
 		}
 	}
 
-	// The response's own date, so that a new talk on an old paper counts as new. An undated one is in no span.
-	const since = spanCutoffDate(opts.span ?? '', opts.now);
-	const allEntries = [...grouped.values()].filter((entry) => !since || entry.date >= since).map((entry) => {
+	return [...grouped.values()].map((entry) => {
 		entry.targets.sort((a, b) => a.id.localeCompare(b.id));
 		const stances = new Set(entry.targets.map((t) => t.stance).filter(Boolean));
 		const stanceVal = stances.size === 1 ? [...stances][0] : '';
@@ -658,6 +648,27 @@ export async function responseStream(
 		const finalized = { ...entry, stance: stanceVal, collections };
 		return { ...finalized, qualityScore: responseQualityScore(finalized) };
 	});
+}
+
+export type ResponseStreamOptions = {
+	type?: ResponseType; stance?: string; collection?: string; cat?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; now?: Date; page?: number; limit?: number;
+};
+
+/** Chronological/ranked stream of external responses deduplicated by URL (grouping sibling target papers on one card). */
+export const responseStream = async (db: Db, opts: ResponseStreamOptions = {}) => responsePage(await responseEntries(db), opts);
+
+/** One page of the stream and the counts beside it. The entries are shared between requests, so nothing here changes them. */
+export function responsePage(entries: ResponseEntries, opts: ResponseStreamOptions = {}): ResponseStreamPayload {
+	const limit = Math.max(1, Math.min(60, opts.limit ?? 30));
+	const page = Math.max(1, opts.page ?? 1);
+	const stance = opts.stance && VALID_STANCE_FILTERS.has(opts.stance) ? opts.stance : undefined;
+	const collectionDef = opts.collection ? responseCollectionBySlug(opts.collection) : undefined;
+	const cat = normalizeResponseCategory(opts.cat);
+	const sort: ResponseSort = opts.sort && RESPONSE_SORTS.includes(opts.sort) ? opts.sort : 'newest';
+
+	// The response's own date, so that a new talk on an old paper counts as new. An undated one is in no span.
+	const since = spanCutoffDate(opts.span ?? '', opts.now);
+	const allEntries = (opts.aiOnly ? entries.ai : entries.all).filter((entry) => !since || entry.date >= since);
 
 	const matchesStance = (entry: StreamEntry, s: string) =>
 		s === 'disputed'
@@ -721,7 +732,7 @@ export async function responseStream(
 		counts.total += 1;
 	}
 
-	const filtered = opts.type ? inStance.filter((e) => e.type === opts.type) : inStance;
+	const filtered = inStance.filter((e) => !opts.type || e.type === opts.type);
 
 	filtered.sort((a, b) => {
 		if (sort === 'top') {

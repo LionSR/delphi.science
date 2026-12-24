@@ -1,6 +1,6 @@
-// Writes the copies of the mark that are files (`npm run mark`): the browser-tab icon, the README's pictures and the
-// plugin's icon. It also writes the scenes. The drawings are in lib/mark.ts and lib/scenes.ts, and lib/mark.test.ts fails while an SVG file is stale.
-import { readFileSync, writeFileSync } from 'node:fs';
+// Writes the copies of the mark that are files (`npm run mark`): the browser-tab icon, the README's pictures, the
+// plugin's icon and the same picture as the site's logo (/logo.png). It also writes the scenes. The drawings are in lib/mark.ts and lib/scenes.ts, and lib/mark.test.ts fails while an SVG file is stale.
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MARK, MARK_ATTRIBUTES, TAB_MARK } from '#lib/mark.ts';
 import { SCENE_FILES } from '#lib/scenes.ts';
@@ -32,6 +32,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	for (const [rel, svg] of Object.entries(svgFiles())) writeFileSync(at(rel), svg);
 	const tile = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><rect width="512" height="512" rx="112" fill="${NAVY}"/><path transform="translate(80 80) scale(11)" stroke="#fff" ${MARK_ATTRIBUTES} d="${MARK}"/></svg>`;
 	await sharp(Buffer.from(tile)).png({ compressionLevel: 9 }).toFile(at('site/plugin/assets/icon.png'));
+	copyFileSync(at('site/plugin/assets/icon.png'), at('site/app/icon1.png'));
 	await (await import('./readme-pictures.ts')).writeReadmePictures(at);
 	console.log('wrote the icon, the README pictures and the plugin icon');
 }

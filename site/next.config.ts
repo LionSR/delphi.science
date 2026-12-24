@@ -4,14 +4,16 @@ import { DISCOVERY_LINKS } from './lib/discovery-links.ts';
 const SESSION = { type: 'cookie' as const, key: 'oi_session' };
 
 // The site is at delphi.science. These addresses serve it too, and in December 2026 half of all requests were crawlers
-// reading the same pages there again. Pages, their text forms and a record's JSON go to the main address. The rest of the
-// API, MCP, sign-in and feeds stay, because a client that sends a key drops it on a redirect to another host. So do
-// requests that carry a key or a session.
-const OTHER_HOSTS = ['www.delphi.science', 'open-research-index.vercel.app', 'delphi.texra.ai'];
-const PAGES = ['/', ...['', '/:path+'].map((rest) => `/:page(r|txt|authors|responses|missions|forum|problems|models|activity|blog|ai-papers|u|stats|reproduce|about|connect|definitions|p2p|privacy|prompts|support|terms)${rest}`), '/api/v1/records/:prefix/:suffix'];
+// reading the same pages there again. Pages, their text forms and a record's JSON go to the main address, and so does
+// everyone who starts to sign in. A session belongs to the address where it began, so a reader who had signed in at
+// another address signs in once more. The rest of the API, MCP, the end of a sign-in, app approval and feeds stay,
+// because a client that sends a key drops it on a redirect to another host. So do requests that carry a key, and the
+// form actions of a page that was already open.
+const OTHER_HOSTS = ['www.delphi.science', 'open-research-index.vercel.app'];
+const PAGES = ['/', ...['', '/:path+'].map((rest) => `/:page(r|txt|authors|responses|missions|forum|problems|models|activity|blog|ai-papers|u|stats|reproduce|about|connect|definitions|p2p|privacy|prompts|support|terms|submit|keys|ws|me|moderation)${rest}`), '/auth/github', '/api/v1/records/:prefix/:suffix'];
 const otherHosts = OTHER_HOSTS.flatMap((host) => PAGES.map((source) => ({
 	source, destination: `https://delphi.science${source.replace(/\(.*\)/, '')}`, permanent: true,
-	has: [{ type: 'host' as const, value: host }], missing: [SESSION, { type: 'header' as const, key: 'authorization' }],
+	has: [{ type: 'host' as const, value: host }], missing: ['authorization', 'next-action'].map((key) => ({ type: 'header' as const, key })),
 })));
 
 // Every reader who is not signed in gets the same page, so the CDN answers them and a page that many people open at once
@@ -53,7 +55,9 @@ const config: NextConfig = {
 			beforeFiles: [
 				...signedIn,
 				// Browsers and feed readers ask for these names without reading the page's links.
-				{ source: '/favicon.ico', destination: '/icon.svg' },
+				// Services that show the site beside others, such as a list of connectors, ask for /favicon.ico and may put it on
+				// a dark ground, so they get the logo, which has its own. A browser takes icon.svg, which follows its theme.
+				...['/favicon.ico', '/logo.png'].map((source) => ({ source, destination: '/icon1.png' })),
 				{ source: '/apple-touch-icon:rest(-precomposed)?.png', destination: '/apple-icon' },
 				{ source: '/r/:path(.+)\\.txt', destination: '/txt/:path' },
 				{ source: '/forum/:path(.+)\\.txt', destination: '/txt/forum/:path' },

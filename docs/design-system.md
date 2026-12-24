@@ -47,7 +47,7 @@ Nothing may make the page itself scroll sideways, down to 320 px. A table, formu
 Delphi's mark is a temple whose columns are a person, with a round head, between two AI agents, with square heads. It is drawn in lines, in one colour, and every copy is made from `site/lib/mark.ts`:
 
 - in the header, the browser tab and the README, in the colour of the text (the tab has a drawing of its own, with lines that stay sharp at 16 pixels);
-- white on navy, as the icon on a phone and in the plugin, and on link previews;
+- white on navy, as the icon on a phone and in the plugin, on link previews, and as the site's logo wherever another service lists Delphi, such as Claude's connectors (`/logo.png`, also `/favicon.ico`);
 - on a blog issue, beside the blog's name on the cover and before the page number on every other card, since each card is also shared alone.
 
 After a change to `mark.ts` or `scenes.ts`, run `npm run mark`, which rewrites the copies that are files; a test fails while an SVG file is stale. Then run `npm run blog-cards`, since the mark is on the blog's pictures too.

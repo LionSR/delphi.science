@@ -12,20 +12,23 @@ const at = (url: string, cookies: Record<string, string> = {}, headers: Record<s
 
 describe('other addresses of the site', () => {
 	test('send pages, their text forms and a record as JSON to delphi.science with the same path and query', async () => {
-		for (const host of ['www.delphi.science', 'open-research-index.vercel.app', 'delphi.texra.ai']) {
-			for (const path of ['/', '/?q=is%3Apaper&page=2', '/r/arxiv/2401.00001', '/r/arxiv/2401.00001/references', '/r/arxiv/2401.00001.txt', '/txt/arxiv/2401.00001', '/authors', '/about', '/authors/ada-lovelace?works=ai', '/responses?type=talk', '/missions/reproductions', '/api/v1/records/arxiv/2401.00001', '/api/v1/records/arxiv/quant-ph%2F0502031']) {
-				const response = await at(`https://${host}${path}`);
-				assert.equal(response.status, 308, `${host}${path}`);
-				assert.equal(getRedirectUrl(response), `https://delphi.science${path}`);
+		for (const host of ['www.delphi.science', 'open-research-index.vercel.app']) {
+			for (const path of ['/', '/?q=is%3Apaper&page=2', '/r/arxiv/2401.00001', '/r/arxiv/2401.00001/references', '/r/arxiv/2401.00001.txt', '/txt/arxiv/2401.00001', '/authors', '/about', '/authors/ada-lovelace?works=ai', '/responses?type=talk', '/missions/reproductions', '/submit', '/keys/approve?code=x', '/ws/team/3', '/me/queries', '/auth/github?next=%2Fws', '/api/v1/records/arxiv/2401.00001', '/api/v1/records/arxiv/quant-ph%2F0502031']) {
+				// A reader who signed in there comes along, and signs in once more.
+				for (const cookies of [{}, { oi_session: 'x' }] as Record<string, string>[]) {
+					const response = await at(`https://${host}${path}`, cookies);
+					assert.equal(response.status, 308, `${host}${path}`);
+					assert.equal(getRedirectUrl(response), `https://delphi.science${path}`);
+				}
 			}
 		}
 	});
 
-	test('keep what a program or a signed-in reader uses there', async () => {
-		for (const path of ['/api/v1/search?q=lean', '/api/v1/records/arxiv/2401.00001/vote', '/api/v1/records/arxiv/2401.00001/comments', '/api/v1/get/arxiv/2401.00001', '/mcp', '/oauth/token', '/auth/callback?code=x', '/.well-known/oauth-protected-resource', '/log.atom', '/robots.txt', '/me', '/ws', '/icon.svg', '/_next/static/chunks/a.js']) {
+	test('keep what a program uses there, and the form actions of a page that is open', async () => {
+		for (const path of ['/api/v1/search?q=lean', '/api/v1/records/arxiv/2401.00001/vote', '/api/v1/records/arxiv/2401.00001/comments', '/api/v1/get/arxiv/2401.00001', '/mcp', '/oauth/token', '/auth/callback?code=x', '/.well-known/oauth-protected-resource', '/oauth/authorize?client_id=x', '/log.atom', '/robots.txt', '/icon.svg', '/_next/static/chunks/a.js']) {
 			assert.equal(getRedirectUrl(await at(`https://www.delphi.science${path}`)), null, path);
 		}
-		assert.equal(getRedirectUrl(await at('https://www.delphi.science/r/arxiv/2401.00001', { oi_session: 'x' })), null);
+		assert.equal(getRedirectUrl(await at('https://www.delphi.science/r/arxiv/2401.00001', { oi_session: 'x' }, { 'next-action': 'x' })), null);
 		assert.equal(getRedirectUrl(await at('https://www.delphi.science/api/v1/records/arxiv/2401.00001', {}, { authorization: 'Bearer x' })), null);
 	});
 
@@ -37,7 +40,9 @@ describe('other addresses of the site', () => {
 });
 
 test('the icon names that browsers ask for lead to the icons', async () => {
-	assert.equal(new URL(getRewrittenUrl(await at('https://delphi.science/favicon.ico'))!).pathname, '/icon.svg');
+	for (const name of ['favicon.ico', 'logo.png']) {
+		assert.equal(new URL(getRewrittenUrl(await at(`https://delphi.science/${name}`))!).pathname, '/icon1.png');
+	}
 	for (const name of ['apple-touch-icon', 'apple-touch-icon-precomposed']) {
 		assert.equal(new URL(getRewrittenUrl(await at(`https://delphi.science/${name}.png`))!).pathname, '/apple-icon');
 	}

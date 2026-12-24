@@ -26,14 +26,21 @@ const EXACT: Record<string, string> = { source: 'source', src: 'source', categor
 // A public question that names a problem and has an accepted answer settles its served status, not its stored source metadata.
 export const SOLVED_IN_FORUM = `EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
 	WHERE t.accepted_id IS NOT NULL AND ${READABLE('t.space_id', 'NULL')} AND m.record_id = r.id)`;
-const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.record->'problem'->>'status' END)`;
 export const PROBLEMS = `(SELECT r.*, ${SOLVED_IN_FORUM} AS accepted FROM open_index.record_problems r)`;
 // Keep the stored status visible to the planner so it can estimate the number of matches before a citation join.
 export const PROBLEM_FILTER = {
 	open: "(r.status = 'open' AND NOT r.accepted)",
 	partial: "(r.status = 'partial' AND NOT r.accepted)",
 	solved: "(r.status = 'solved' OR r.accepted)",
+	'claimed-solved': 'r.claimed_solved',
+	checker: "r.verification = 'checker'",
+	prize: 'r.has_prize',
 };
+const isProblemFilter = (kind: string): kind is keyof typeof PROBLEM_FILTER => Object.hasOwn(PROBLEM_FILTER, kind);
+const inCollection = (value: string) => `r.collection = ${value}`;
+// Reads the problem table, one narrow row per problem. The same test on r.record unpacks the JSON of every record: a
+// search that finds no page full of matches early took 20 to 50 seconds that way.
+const isProblem = (where = 'true', from = 'open_index.record_problems') => `r.id IN (SELECT r.id FROM ${from} r WHERE ${where})`;
 
 // These predicates depend only on the columns in open_index.record_filter.
 export const FILTER_FLAGS: Record<string, [sql: string, meaning: string]> = {
@@ -56,14 +63,13 @@ export const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	...FILTER_FLAGS,
 	paper: ["(r.category = 'research' AND NOT EXISTS (SELECT 1 FROM open_index.record_problems p WHERE p.id = r.id))", 'a paper: not a repository, dataset or problem'],
 	library: ["r.category = 'library'", 'a software library or repository'],
-	problem: ["r.record ? 'problem'", 'research problem or conjecture'],
-	// Keep the problem test first so other records can be excluded before checking their forum links.
-	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'open problem with no linked solution or accepted forum answer'],
-	partial: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'partial')`, 'partially solved research problem'],
-	solved: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'solved')`, 'solved problem or one with an accepted forum answer'],
-	'claimed-solved': ["(r.record ? 'problem' AND (r.record->'problem'->>'claimed_solved')::boolean IS TRUE)", 'problem with a claimed solution pending review'],
-	checker: ["(r.record->'problem'->>'verification' = 'checker')", 'problem with an automated checker'],
-	prize: ["(coalesce(r.record->'problem'->>'prize', '') <> '')", 'problem with a listed prize'],
+	problem: [isProblem(), 'research problem or conjecture'],
+	open: [isProblem(PROBLEM_FILTER.open, PROBLEMS), 'open problem with no linked solution or accepted forum answer'],
+	partial: [isProblem(PROBLEM_FILTER.partial, PROBLEMS), 'partially solved research problem'],
+	solved: [isProblem(PROBLEM_FILTER.solved, PROBLEMS), 'solved problem or one with an accepted forum answer'],
+	'claimed-solved': [isProblem(PROBLEM_FILTER['claimed-solved']), 'problem with a claimed solution pending review'],
+	checker: [isProblem(PROBLEM_FILTER.checker), 'problem with an automated checker'],
+	prize: [isProblem(PROBLEM_FILTER.prize), 'problem with a listed prize'],
 	discussed: ['r.discussed > 0', 'has linked technical responses'],
 	disputed: ["(r.disputed OR (r.record->'problem'->>'disputed')::boolean IS TRUE)", 'debated (a response refutes or questions it, or problem status is disputed; alias is:debated)'],
 	'priority-disputed': ["(r.discussed > 0 AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d WHERE d->>'stance' = 'priority'))", 'has a response claiming prior work, an earlier proof, or a scooping dispute (alias is:priority)'],
@@ -273,7 +279,7 @@ export class Compiler {
 			return `lower(r.domain) LIKE ${this.p('%' + v.toLowerCase() + '%')}`;
 		}
 		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
-		if (f === 'collection') return `lower(coalesce(r.record->'problem'->>'collection', '')) = ${this.p(v.toLowerCase())}`;
+		if (f === 'collection') return isProblem(inCollection(this.p(v.toLowerCase())));
 		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
 		if (f === 'model' || f === 'ai') {
 			const resolved = resolveModelQuery(v);
@@ -362,17 +368,18 @@ function supportsSearchDocuments(t: Tree): boolean {
 
 // The problem table omits other papers. A positive problem constraint must
 // hold on every alternative, and every filter must be available on that table.
+const namesProblems = (kind: string) => kind === 'problem' || isProblemFilter(kind);
 function requiresProblem(t: Tree): boolean {
-	if (!('op' in t)) return t.field === 'is' && ['problem', 'open', 'partial', 'solved'].includes(t.value.toLowerCase());
+	if (!('op' in t)) return t.field === 'collection' || (t.field === 'is' && namesProblems(t.value.toLowerCase()));
 	if (t.op === 'NOT') return false;
 	return t.op === 'AND' ? t.kids.some(requiresProblem) : t.kids.every(requiresProblem);
 }
 
 function supportsProblems(t: Tree): boolean {
 	if ('op' in t) return t.kids.every(supportsProblems);
-	if (t.field === 'is') return ['problem', 'open', 'partial', 'solved', 'formalized', 'verified', 'gone', 'app'].includes(t.value.toLowerCase());
+	if (t.field === 'is') return namesProblems(t.value.toLowerCase()) || ['formalized', 'verified', 'gone', 'app'].includes(t.value.toLowerCase());
 	if (t.field === 'cat' || t.field === 'domain') return isSubjectCode(subjectNamed(t.value) ?? t.value);
-	return ['source', 'src', 'category', 'published', 'date', 'id'].includes(t.field);
+	return ['source', 'src', 'category', 'collection', 'published', 'date', 'id'].includes(t.field);
 }
 
 export class ProblemCompiler extends Compiler {
@@ -380,8 +387,9 @@ export class ProblemCompiler extends Compiler {
 		if (t.field === 'is') {
 			const kind = t.value.toLowerCase();
 			if (kind === 'problem') return 'true';
-			if (kind === 'open' || kind === 'partial' || kind === 'solved') return PROBLEM_FILTER[kind];
+			if (isProblemFilter(kind)) return PROBLEM_FILTER[kind];
 		}
+		if (t.field === 'collection') return inCollection(this.p(t.value.toLowerCase()));
 		return super.leaf(t, positive);
 	}
 }

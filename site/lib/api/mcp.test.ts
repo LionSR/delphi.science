@@ -1,13 +1,14 @@
 // The MCP tools' real results fit their output schemas (objects closed).
 // Needs a build: python3 indexer/index.py build.
 import { strict as assert } from 'node:assert';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { load } from '#lib/records/load.ts';
 import { handle } from './mcp.ts';
+import { mcpServerCard } from './mcp-card.ts';
 import { closed } from './schema.ts';
 import type { Db } from '#lib/db.ts';
 import { BUILD, migratedDb, sampleItems } from '#lib/testing.ts';
@@ -44,6 +45,13 @@ test('batched discovery keeps both security declarations and does not change oth
 	assert.deepEqual(schemes('search'), ['noauth']);
 	assert.deepEqual(schemes('get'), ['noauth', 'oauth2']);
 	assert.deepEqual(schemes('post'), ['oauth2']);
+});
+
+test('the server names its logo, and the registry file and the server card name the same one', async () => {
+	const { serverInfo } = await rpc(noDb, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+	assert.deepEqual(serverInfo.icons, [{ src: 'https://delphi.science/logo.png', mimeType: 'image/png', sizes: ['512x512'] }]);
+	assert.deepEqual(serverInfo.icons, JSON.parse(readFileSync('../server.json', 'utf8')).icons);
+	assert.deepEqual(serverInfo.icons, mcpServerCard().serverInfo.icons);
 });
 
 const ajv = addFormats(new Ajv2020({ strict: false, allErrors: true }));

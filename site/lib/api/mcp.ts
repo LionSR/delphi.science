@@ -10,7 +10,7 @@ import { inputSchema, operationById, spec, VERBS, type Auth } from './openapi.ts
 import { CodedError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, DISCOVERY_QUERIES, llmsGuide } from '#lib/agent-discovery.ts';
-import { MCP_PROMPTS, MCP_RESOURCES } from '#lib/api/mcp-guide.ts';
+import { mcpIcons, MCP_PROMPTS, MCP_RESOURCES } from '#lib/api/mcp-guide.ts';
 import { aiPaperSections, aiPapersMarkdown, missionsMarkdown } from '#lib/records/discovery.ts';
 import { listMissions } from '#lib/records/missions.ts';
 import { problemsHub, problemsMarkdown } from '#lib/records/problems.ts';
@@ -224,7 +224,7 @@ function registerDiscovery(s: McpServer, db: () => Promise<Db>) {
 }
 
 function server(db: () => Promise<Db>, who: Caller): McpServer {
-	const s = new McpServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE }, { instructions: instructions() });
+	const s = new McpServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE, icons: mcpIcons() }, { instructions: instructions() });
 	for (const [name, t] of Object.entries(TOOLS)) {
 		const { work: _work, text: _text, auth: _auth, ...shown } = t;
 		s.registerTool(name, { ...shown, _meta: { securitySchemes: securitySchemes(name) } }, tool(db, who, t));

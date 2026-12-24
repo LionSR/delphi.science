@@ -11,7 +11,6 @@ import {
 	authorProfileWithSources,
 	cacheAuthorProfileByScope,
 	type AuthorDirectoryOptions,
-	type AuthorProfileScopeArgs,
 } from './authors.ts';
 import { aiPaperSections } from './discovery.ts';
 import { languageCounts, modelAnalytics, providerCounts, topModelCounts, useCounts, type ModelAnalyticsOptions } from './ai-models.ts';
@@ -160,26 +159,14 @@ export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
 	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? rebuildAuthorsLater : undefined);
 }
 
-// Crawlers read the same author pages several times a day. The database notes every change to authors, bylines, works
-// and citations, and the author directory is then rebuilt, so a profile counted since the last rebuild is still right.
-// Six hours is the limit for a change that is not noted, such as a new title.
-const authorGeneration = cachedPublic('author-directory-generation-v1', 60, AUTHORS, async () => {
-	const { rows } = await (await db()).query<{ at: string }>('SELECT extract(epoch FROM refreshed_at)::text AS at FROM open_index.author_directory_state');
-	return rows[0]?.at ?? '';
-});
-
-function untilDirectoryRebuild<T>(fn: (...args: AuthorProfileScopeArgs) => Promise<T>) {
-	const cached = cachedPublic('public-author-profile-sources-v17', 6 * 3600, AUTHORS, (_generation: string, ...args: AuthorProfileScopeArgs) => fn(...args));
-	return async (...args: AuthorProfileScopeArgs) => cached(await authorGeneration(), ...args);
-}
-
-// The page and generateMetadata need the same graph. Share the in-flight read
-// as well as the persistent result used by subsequent visits and share images.
-// Unpack scope fields into primitive arguments so React.cache deduplicates
-// distinct scope objects with identical values.
+// Not stored between requests. Crawlers open tens of thousands of author pages a day, about once each, and the directory
+// behind them is rebuilt every few minutes: on 24 December 2026 only about 1 in 20 found a stored profile, and all others
+// wrote one. The queries take about 12 ms, and the CDN answers when many people open one author. The page and
+// generateMetadata need the same profile, so one render reads it once.
+// Unpack scope fields into primitive arguments so React.cache deduplicates distinct scope objects with identical values.
 export const publicAuthorProfileWithSources = cacheAuthorProfileByScope(
 	async (key, scope) => authorProfileWithSources(await db(), key, scope),
-	(fn) => cache(untilDirectoryRebuild(fn)),
+	cache,
 );
 
 export const publicAuthorProfile = async (...args: Parameters<typeof publicAuthorProfileWithSources>) =>

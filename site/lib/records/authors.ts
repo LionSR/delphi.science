@@ -3,6 +3,7 @@
 // every distinct eligible (cited_id, citing_key) edge from an AI work (isAiWorkSql) counts once, including self-citations.
 import type { Db } from '#lib/db.ts';
 import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, isAiWorkSql } from './citations.ts';
+import { rebuildDue, refreshAuthorDirectory } from './author-refresh.ts';
 import { versionIds, versionUsage } from './model-usage.ts';
 
 export const AI_CITATIONS_SOURCES = [...AI_RESEARCH_SOURCE_LIST];
@@ -217,19 +218,12 @@ const DIRECTORY_SORT: Record<string, string> = {
 	name: 'name',
 };
 
-/** Refresh once for the whole directory. A failed refresh leaves the previous complete generation in place. */
-export async function refreshAuthorDirectory(d: Db) {
-	const { rows } = await d.query<{ refreshed: boolean }>('SELECT open_index.refresh_author_directory($1::text[]) AS refreshed', [
-		AI_CITATIONS_SOURCES,
-	]);
-	return rows[0].refreshed;
-}
-
-/** The site can serve the last generation while refreshing it after the response. */
+/** One page of the directory. With `onStale` the last complete directory is served and the caller is told when a rebuild
+ * is due; without it, a directory with pending changes is rebuilt first. */
 export async function authorDirectory(
 	d: Db,
 	options: AuthorDirectoryOptions = {},
-	defer?: (work: () => Promise<void>) => void,
+	onStale?: () => void,
 ): Promise<AuthorDirectory> {
 	const q = authorKey(options.q?.trim() ?? '');
 	const source = options.source ?? '';
@@ -254,25 +248,20 @@ export async function authorDirectory(
 			 ), page AS (SELECT * FROM matching ORDER BY ${order}, key LIMIT $4 OFFSET $5)
 			 SELECT (SELECT count(*)::int FROM matching) AS total,
 			        coalesce((SELECT jsonb_agg(p ORDER BY ${order}, key) FROM page p), '[]'::jsonb) AS profiles,
-			        (SELECT sources <> $8 OR (
-			           (NOT $9 OR refreshed_at < now() - interval '1 minute')
-			           AND EXISTS (SELECT FROM open_index.author_directory_changes)
-			         ) FROM open_index.author_directory_state) AS stale`,
-			[works, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST, AI_CITATIONS_SOURCES, Boolean(defer)],
+			        (SELECT (sources <> $8 OR EXISTS (SELECT FROM open_index.author_directory_changes))
+			                AND (NOT $9 OR ${rebuildDue('$8')})
+			         FROM open_index.author_directory_state) AS stale`,
+			[works, source, q, limit, (page - 1) * limit, kind, AI_AUTHOR_KEY_LIST, AI_CITATIONS_SOURCES, Boolean(onStale)],
 		);
 		return rows[0];
 	}
 	const requested = Math.max(1, Math.floor(options.page ?? 1));
 	let result = await read(requested);
-	if (result.stale === null || (result.stale && !defer)) {
+	if (result.stale === null || (result.stale && !onStale)) {
 		// With no generation yet there is nothing to serve, including on an empty local database.
 		await refreshAuthorDirectory(d);
 		result = await read(requested);
-	} else if (result.stale && defer) {
-		defer(async () => {
-			await refreshAuthorDirectory(d);
-		});
-	}
+	} else if (result.stale) onStale?.();
 	const pages = Math.max(1, Math.ceil(Number(result.total) / limit));
 	const page = Math.min(requested, pages);
 	if (page !== requested) result = await read(page);

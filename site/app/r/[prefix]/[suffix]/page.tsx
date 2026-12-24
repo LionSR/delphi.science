@@ -2,9 +2,10 @@
 // and external discussion.
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { cache } from 'react';
-import { comments } from '#lib/posts/comments.ts';
+import { cache, type ReactNode } from 'react';
+import { comments, mentionedInRecordNotes } from '#lib/posts/comments.ts';
 import { topicsNaming } from '#lib/posts/forum.ts';
+import { extractMentionTargets, mentionSpans } from '#lib/posts/mentions.ts';
 import { newInThread } from '#lib/accounts/queries.ts';
 import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
@@ -35,7 +36,7 @@ import { CodeLanguageBadges } from '#app/code-language-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
 import { citingAnchor, isRepository, RecordCitationsSection, RecordProposals, sourceOf } from '#app/record-citations.tsx';
 import { RecordTimeline } from '#app/record-timeline.tsx';
-import { disputes, RecordComments, RecordResponses, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
+import { disputes, RecordComments, RecordMentionedIn, RecordResponses, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
 import { RecordImplementedSection, RecordMissionSection, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
 import type { Item } from '#lib/api/schema.ts';
@@ -63,12 +64,13 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
 	const external = (r.external_citations as ExternalCitations | undefined) ?? null;
-	const [thread, voters, who, shared, asked, citData, libRepros, paperTasks, collaborations] = await Promise.all([
+	const [thread, voters, who, shared, asked, mentionedIn, citData, libRepros, paperTasks, collaborations] = await Promise.all([
 		r.comments === 0 ? [] : comments(d, id),
 		page.has_votes ? votes(d, id) : [],
 		me(),
 		page.has_files ? artifacts(d, id) : [],
 		r.mentions === 0 ? [] : topicsNaming(d, id),
+		r.mentions === 0 ? [] : mentionedInRecordNotes(d, id),
 		page.has_history ? citationsWithHistory(d, id, csort, external) : emptyCitationHistory(external),
 		r.source === 'github' || r.source === 'app' || page.has_implementations ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		page.has_tasks ? missionTasksForRecord(d, id) : [],
@@ -87,12 +89,47 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const mine = who ? voters.find((v) => v.voter === who.login) : undefined;
 	// External posts and articles about the record (index.py discuss).
 	const links = (Array.isArray(r.discussion) ? r.discussion : []) as DiscussionLink[];
-	const [fresh, names, receptionProfiles] = await Promise.all([
+	const voteNotes = voters.flatMap((v) => (v.note ? [v.note] : []));
+	const voteNoteTargets = voteNotes.length ? (() => {
+		const ids = new Set<string>();
+		const urls = new Set<string>();
+		for (const note of voteNotes) {
+			const t = extractMentionTargets(note);
+			for (const x of t.ids) ids.add(x);
+			for (const x of t.urls) urls.add(x);
+		}
+		return { ids: [...ids], urls: [...urls] };
+	})() : null;
+	const [fresh, names, receptionProfiles, voteNoteRecords] = await Promise.all([
 		// The posts that came after the reader last opened My feed (docs/my-feed.md).
 		newInThread(d, who, { record: id }, seqParam(carried)),
-		publicNames(d, [...voters.map((v) => v.voter), ...thread.map((c) => c.voter), ...(stands?.reviewed_by ? [String(stands.reviewed_by)] : [])]),
+		publicNames(d, [...voters.map((v) => v.voter), ...thread.map((c) => c.voter), ...mentionedIn.map((m) => m.voter), ...(stands?.reviewed_by ? [String(stands.reviewed_by)] : [])]),
 		stands ? resolveAuthorProfiles(d, discussionAuthorNames(links)) : Promise.resolve(new Map()),
+		voteNoteTargets && (voteNoteTargets.ids.length || voteNoteTargets.urls.length)
+			? d.query<{ id: string; url: string | null }>(
+				'SELECT id, url FROM open_index.records WHERE (id = ANY($1) OR url = ANY($2)) AND id <> $3',
+				[voteNoteTargets.ids, voteNoteTargets.urls, id],
+			).then((res) => res.rows)
+			: Promise.resolve([]),
 	]);
+	const voteIds = new Set(voteNoteRecords.map((row) => row.id));
+	const voteUrls = new Map(voteNoteRecords.filter((row) => row.url).map((row) => [row.url!, row.id]));
+	const renderVoteNote = (note: string) => {
+		const spans = mentionSpans(note);
+		if (!spans.length) return note;
+		const out: ReactNode[] = [];
+		let at = 0;
+		for (const span of spans) {
+			const target = span.ids.find((x) => voteIds.has(x)) ?? span.urls.map((u) => voteUrls.get(u)).find(Boolean);
+			if (!target) continue;
+			if (span.start > at) out.push(note.slice(at, span.start));
+			out.push(<a key={span.start} href={recordPath(target)}>{span.raw}</a>);
+			at = span.end;
+		}
+		if (!out.length) return note;
+		if (at < note.length) out.push(note.slice(at));
+		return out;
+	};
 	const back = recordPath(id), slug = idPath(id);
 	const reactions = Object.entries((r.reactions ?? {}) as Record<string, number>).filter(([k]) => k !== 'up' && k !== 'down');
 	// Records whose discussion links this one, set at build time.
@@ -137,6 +174,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		['#citations', 'cite', 'Cited by', citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0)],
 		['#references', 'list', 'References', Math.max(citData.totalExtractedRefs, citData.totalCites)],
 		['#comments', 'pen', 'Comments and reviews', thread.length],
+		['#mentioned-in', 'pen', 'Mentioned in notes', mentionedIn.length],
 	] as [string, IconName, string, number][]).filter(([, , , n]) => n > 0);
 	return (
 		<article className="record-page">
@@ -284,12 +322,13 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 										<span><PublicAuthor voter={v.voter} agent={v.agent} who={names.get(v.voter)} /></span>
 										<span>{v.value === 1 ? 'voted up' : v.value === -1 ? 'voted down' : 'reacted'}{v.emoji ? ` ${v.emoji}` : ''}, {date(v.at)}</span>
 									</p>
-									<p>{v.note}</p>
+									<p>{renderVoteNote(v.note!)}</p>
 								</li>
 							))}
 						</ul>
 					)}
 				</RecordComments>
+				<RecordMentionedIn items={mentionedIn} names={names} />
 				<RecordAiModels record={r} />
 				<RecordAiCollaborations events={collaborations} />
 				<RecordRepositories repositories={repositories} />

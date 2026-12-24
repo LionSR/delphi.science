@@ -7,7 +7,9 @@
 // space has no text form and its paths are not found (lib/posts/visibility.ts).
 import type { Db } from '#lib/db.ts';
 import { NotFoundError } from '#lib/errors.ts';
+import { mentionedInRecordNotes } from '#lib/posts/comments.ts';
 import { log, type LogEntry, type Scope } from '#lib/posts/log.ts';
+import { readReview } from '#lib/posts/review.ts';
 import { truncate } from '#lib/view.ts';
 import { getResolved, logLine, logText, topicScope } from './mcp-tools.ts';
 import { resolve } from './paths.ts';
@@ -81,6 +83,8 @@ async function posts(db: Db, scope: Scope): Promise<LogEntry[]> {
 	return all;
 }
 
+const isoDay = (when: unknown) => (when instanceof Date ? when.toISOString() : String(when)).slice(0, 10);
+
 /** The text form of what a path names: a record or a topic with its thread, one post, or one mission. Read as nobody. */
 export async function pathText(db: Db, id: string): Promise<string> {
 	const t = await resolve(db, id, null, { loadRecord: true });
@@ -88,10 +92,22 @@ export async function pathText(db: Db, id: string): Promise<string> {
 		throw new NotFoundError(`no text form of ${JSON.stringify(id)}`, 'A record, a mission, a forum topic and a post have one.');
 	// Through JSON, as the API replies: times become strings.
 	const thing = JSON.parse(JSON.stringify(await getResolved(db, t, id, null, 'rest')));
-	if (t.kind === 'post' || t.kind === 'missions' || (t.kind === 'record' && thing.comments === 0)) return showText(thing);
+	const backlinks = t.kind === 'record' && Number(thing.mentions) > 0
+		? await mentionedInRecordNotes(db, t.record)
+		: [];
+	const backlinksText = backlinks.length
+		? `\nMentioned in notes:\n${backlinks.map((b) => {
+			const who = b.agent ? `${b.agent} · @${b.voter}` : `@${b.voter}`;
+			const body = oneLine(b.review ? readReview(b.body).text : b.body);
+			return `- ${b.record_id}#p${b.id} (${oneLine(b.record_title)}, ${who}, ${isoDay(b.at)}${b.review ? ', review' : ''}): ${truncate(body, 180)}`;
+		}).join('\n')}\n`
+		: '';
+	if (t.kind === 'post' || t.kind === 'missions' || (t.kind === 'record' && thing.comments === 0)) {
+		return showText(thing) + backlinksText;
+	}
 	const thread = JSON.parse(
 		JSON.stringify(await posts(db, t.kind === 'record' ? { record: t.record } : topicScope(t.topic, t.space))),
 	) as LogEntry[];
-	if (!thread.length) return showText(thing);
-	return [showText(thing), `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
+	if (!thread.length) return showText(thing) + backlinksText;
+	return [showText(thing) + backlinksText, `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
 }

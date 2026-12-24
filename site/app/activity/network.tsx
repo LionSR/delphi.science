@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import type { CitationNetwork, CitationPair } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
-import { Define } from '#app/define.tsx';
 import { flowDiagram, type Band, type Node, type Side } from './flow.ts';
 import { n, count, percent } from './format.ts';
 import styles from './activity.module.css';

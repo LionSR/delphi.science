@@ -281,6 +281,11 @@ class Review(test_index.Stored):
             daily.curate.apply_stances(store.conn(), [{"rec_id": "web/p", "url": "https://e.org/gap", "stance": "reacts"}])
         self.assertEqual(daily.waiting(store.conn()), [])
 
+    def test_one_question_given_twice_is_remembered_once(self) -> None:
+        memory.remember(store.conn(), "k", ["a#1", "a#1"], ["b#1"], [("a#1", {"value": 1})])
+        self.assertEqual(memory.settled(store.conn(), "k"), {"a#1"})
+        self.assertEqual(len(memory.waiting(store.conn())), 1)
+
     def test_only_a_problem_can_be_solved(self) -> None:
         self.links()
         self.answers["stance"] = lambda i: {"stance": "solves", "reason": "says so"}
@@ -440,7 +445,9 @@ class Review(test_index.Stored):
         def found(url: str, text: str, via: str, author: str = "Bo Wu") -> RS.Candidate:
             return {**RS.candidate(url, "On P", [author], "2026-12-20", text, "a blog", records=["web/p"], author=author), "via": via}  # type: ignore[typeddict-item]
 
-        cands = [found("https://blog.org/yes", "We simplify the bound for P.", "blog"), found("https://blog.org/no", "A list of many papers.", "blog"),
+        cands = [found("https://blog.org/yes", "We simplify the bound for P.", "blog"),
+                 found("https://blog.org/yes", "We simplify the bound for P.", "hub"),  # found twice
+                 found("https://blog.org/no", "A list of many papers.", "hub"), found("https://blog.org/no", "A list of many papers.", "blog"),
                  found("https://bsky.app/profile/x/post/1", "We simplify the bound for P.", "social"),
                  found("https://blog.org/own", "We simplify the bound for P.", "blog", "Ada Quill")]
         self.answers["response_links"] = lambda i: {"responds": "simplify" in i["item"]["text"], "quote": "simplify the bound for P"}

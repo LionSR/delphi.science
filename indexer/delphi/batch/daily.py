@@ -311,7 +311,7 @@ def answer(q: Question, *, limit: int | None = None) -> Result:
     """Asks the question about the items not asked about before, and stores each batch with the memory of it."""
     result = Result(q.name)
     known = memory.settled(store.conn(), q.name)
-    items = [item for item in q.items(store.conn()) if _subject(item) not in known]
+    items = list({s: item for item in q.items(store.conn()) if (s := _subject(item)) not in known}.values())
     print(f"{q.name}: {len(items)} to ask about", flush=True)
 
     def use(answers: Answers, failed: list[Item]) -> None:

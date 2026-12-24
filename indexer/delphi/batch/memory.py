@@ -38,6 +38,7 @@ def remember(conn: Any, kind: str, done: Iterable[str], failed: Iterable[str] = 
     rows = [{"subject": s, "status": "done"} for s in done]
     rows += [{"subject": s, "status": "failed"} for s in failed]
     rows += [{"subject": s, "status": "queued", "note": json.dumps(answer, ensure_ascii=False)} for s, answer in waiting]
+    rows = list({r["subject"]: r for r in rows}.values())  # one statement cannot write a row twice
     if rows:
         conn.execute(
             """

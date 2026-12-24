@@ -35,7 +35,7 @@ from delphi.index.labeling import UNLABELLED
 
 BY = "deepseek"
 Answers = list[tuple[Item, Any]]
-HELD_STANCES = ("refutes", "questions", "solves")  # the first two mark a record disputed, the last a problem solved
+HELD_STANCES = ("refutes", "questions", "priority", "solves")  # refutes/questions mark a record disputed, priority marks a priority claim, solves marks a problem solved
 
 
 @dataclass

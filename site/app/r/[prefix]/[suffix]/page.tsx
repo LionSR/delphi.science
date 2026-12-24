@@ -162,6 +162,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		? linkReceptionPeople(stands.text, buildReceptionMentionMap(links, stands.links ?? [], receptionProfiles, anchors))
 		: null;
 	const questioned = links.filter(disputes);
+	const priorityClaimed = links.filter((l) => l.stance === 'priority');
 	// A response that is also a citing work shows once, as a response. A work can cite in several ways; it is one event.
 	const answered = new Set(links.flatMap((l) => (l.record ? [l.record] : [])));
 	const citing = [...new Map(citData.citedBy.filter((c) => c.eligible && !(c.citing_id && answered.has(c.citing_id))).map((c) => [c.citing_key, c])).values()];
@@ -244,6 +245,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						/></dd>
 					</div>
 					{questioned.length > 0 && <div><dt>Questioned by</dt><dd className="names">{questioned.slice(0, 3).map((l) => <a key={l.url} href={`#${anchors.get(l)}`}>{l.author || l.site || 'a response'}</a>)}{questioned.length > 3 && <a href="#discussed">{questioned.length - 3} more</a>}</dd></div>}
+					{priorityClaimed.length > 0 && <div><dt>Priority claimed by</dt><dd className="names">{priorityClaimed.slice(0, 3).map((l) => <a key={l.url} href={`#${anchors.get(l)}`}>{l.author || l.site || 'a response'}</a>)}{priorityClaimed.length > 3 && <a href="#discussed">{priorityClaimed.length - 3} more</a>}</dd></div>}
 					{r.subject ? <div><dt>Subject</dt><dd><a href={`/?q=${encodeURIComponent(`cat:${String(r.subject)}`)}`}>{isIcon(division) && <Icon name={division} />}{subjectLabel(String(r.subject))}</a></dd></div> : null}
 					{/* The source filters the index; it is not a link to the paper. */}
 					<div><dt>Source</dt><dd><a href={tag.href} title={tag.title}>{tag.name}</a></dd></div>

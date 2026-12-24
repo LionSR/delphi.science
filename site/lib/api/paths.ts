@@ -24,7 +24,7 @@ import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
 export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'forum_entries' } | { kind: 'source'; source: string }
 	| { kind: 'missions'; view?: MissionView; missionKind?: MissionKind; slug?: string }
-	| { kind: 'responses'; responseType?: ResponseType; collections?: boolean; collection?: string }
+	| { kind: 'responses'; responseType?: ResponseType; collections?: boolean; collection?: string; priority?: boolean }
 	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
 	| { kind: 'spaces' } | { kind: 'space'; space: string } | { kind: 'members'; space: string } | { kind: 'member'; space: string; login: string };
@@ -78,6 +78,7 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 	}
 	if (parts[0] === 'responses') {
 		if (parts.length === 1) return { kind: 'responses' };
+		if (parts.length === 2 && parts[1] === 'priority') return { kind: 'responses', priority: true };
 		if (parts.length === 2 && parts[1] === 'collections') return { kind: 'responses', collections: true };
 		if (parts.length === 3 && (parts[1] === 'collection' || parts[1] === 'collections')) {
 			const col = responseCollectionBySlug(parts[2]);
@@ -86,7 +87,7 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 		}
 		const respType = parts.length === 2 ? resolveResponseTypeQuery(parts[1]) : null;
 		if (respType) return { kind: 'responses', responseType: respType };
-		throw new NotFoundError(`no ${path}`, `Use responses, responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
+		throw new NotFoundError(`no ${path}`, `Use responses, responses/priority, responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
 	}
 	if (parts[0] === 'forum') {
 		if (parts.length === 2 && (parts[1] === 'entries' || parts[1] === 'papers')) return { kind: 'forum_entries' };

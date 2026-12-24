@@ -11,7 +11,7 @@ import {
 	discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, listMissions, missionBySlug, missionPath, missionSection, missionTaskGroups, openTasks, scoreCode,
 	type MissionKind, type MissionView,
 } from '#lib/records/missions.ts';
-import { formatDuration, inferResponseType, listResponses, responseStream, responseTypeInfo, type ResponseType } from '#lib/records/responses.ts';
+import { formatDuration, inferResponseType, listResponses, priorityClaims, responseStream, responseTypeInfo, type ResponseType } from '#lib/records/responses.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
@@ -444,7 +444,32 @@ export function parseCitationBody(raw: string): ProposalInput {
 	return out as ProposalInput;
 }
 
-async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; collections?: boolean; collection?: string }) {
+async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; collections?: boolean; collection?: string; priority?: boolean }) {
+	if (opts.priority) {
+		const data = await priorityClaims(db, { limit: 150 });
+		const rows = data.items.flatMap((rec) =>
+			rec.claims.map((c) => tabbed(
+				rec.id,
+				rec.source,
+				c.date || c.added || '-',
+				c.author || c.site || '-',
+				rec.title,
+				c.title || c.url,
+				c.url,
+			)),
+		);
+		const intro = 'Records where researchers have reported prior work, concurrent discovery, or scooping claims. Listings document primary claims, prior-work dates, and lab responses without adjudicating intent.';
+		const header = `Priority claims (${rows.length} across ${data.total} ${data.total === 1 ? 'record' : 'records'}): record_id\tsource\tdate\tclaimed_by\trecord_title\tclaim_title\turl`;
+		return {
+			id: 'responses/priority',
+			kind: 'responses',
+			title: 'Priority and scooping claims across indexed records',
+			page: `${SITE}/responses/priority`,
+			body: rows.length
+				? `${intro}\n\n${header}\n${rows.join('\n')}\n\nNext: get <record_id> for full excerpts and reception summaries, or search "is:priority-disputed".`
+				: `${intro}\n\nNo records currently carry a priority-claim stance.\n\nNext: search "is:priority-disputed" or get responses.`,
+		};
+	}
 	if (opts.collections) {
 		const stream = await responseStream(db, { limit: 1 });
 		const rows = RESPONSE_COLLECTIONS.map((c) => tabbed(
@@ -540,7 +565,7 @@ export async function getResolved(db: Db, t: Target, id: string, who: Caller, do
 	if (t.kind === 'record') return getRecord(db, t.record, t.loaded);
 	if (t.kind === 'citations') return getCitationsPath(db, t.record);
 	if (t.kind === 'missions') return t.slug ? getMission(db, t.slug) : getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
-	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType, collections: t.collections, collection: t.collection });
+	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType, collections: t.collections, collection: t.collection, priority: t.priority });
 	if (t.kind === 'forum_entries') return getForumEntriesPath(db);
 	if (t.kind === 'topic') return getTopic(db, t.topic, t.space, who);
 	if (t.kind === 'me') return account(signedIn(who));

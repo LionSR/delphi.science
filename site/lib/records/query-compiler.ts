@@ -66,6 +66,7 @@ export const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	prize: ["(coalesce(r.record->'problem'->>'prize', '') <> '')", 'problem with a listed prize'],
 	discussed: ['r.discussed > 0', 'has linked technical responses'],
 	disputed: ["(r.disputed OR (r.record->'problem'->>'disputed')::boolean IS TRUE)", 'debated (a response refutes or questions it, or problem status is disputed; alias is:debated)'],
+	'priority-disputed': ["(r.discussed > 0 AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d WHERE d->>'stance' = 'priority'))", 'has a response claiming prior work, an earlier proof, or a scooping dispute (alias is:priority)'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
 	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],
 	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a numerical reproduction or formal proof report'],
@@ -94,7 +95,7 @@ export const QUERY_FIELDS: Record<string, string> = {
 };
 export const OPERATORS = 'AND, OR, ANDNOT, NOT, (), "phrases", word*; adjacent terms AND';
 const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(' ');
-const HELP_IS = Object.keys(IS).filter((k) => k !== 'ai-acknowledged').join(', ');
+const HELP_IS = Object.keys(IS).filter((k) => k !== 'ai-acknowledged').join(',');
 /** One paragraph, under the 700 characters tool importers allow a parameter. */
 export const QUERY_HELP = `arXiv-style query. ti: au: abs: all: text; cat: subject; source: category: origin: family: collection: id: exact; model: AI; use: ${AI_USE_IDS.join(',')}; lang: code lang; tool: framework; response: ${RESPONSE_TYPES.join(',')}; cites: cited_by: refs; is: ${HELP_IS}; published:[2026-10-01 TO *]. ${OPERATORS}.`;
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
@@ -314,7 +315,8 @@ export class Compiler {
 		}
 		if (f === 'is') {
 			const low = v.toLowerCase();
-			const flag = IS_FLAGS[low === 'debated' || low === 'challenged' ? 'disputed' : low];
+			const canonical = low === 'debated' || low === 'challenged' ? 'disputed' : low === 'priority' ? 'priority-disputed' : low;
+			const flag = IS_FLAGS[canonical];
 			if (!flag) throw new QueryError(`unknown flag is:${v}`, `Use ${Object.keys(IS_FLAGS).map((k) => 'is:' + k).join(', ')}.`);
 			return flag[0];
 		}

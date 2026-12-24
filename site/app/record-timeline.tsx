@@ -10,7 +10,7 @@ export type TimelineEvent = { date?: string | null; stance?: string; title?: str
 const COLUMNS = 60;
 const TALLEST = 8; // dots in a stack before the lane packs them closer
 const DISPUTES = new Set(['refutes', 'questions']);
-const tone = (stance?: string) => (!claims(stance) ? undefined : DISPUTES.has(stance) ? 'disputes' : 'supports');
+const tone = (stance?: string) => (!claims(stance) ? undefined : DISPUTES.has(stance) ? 'disputes' : stance === 'priority' ? 'priority' : 'supports');
 
 export function RecordTimeline({ responses, papers, code, published, until, note }: {
 	responses: TimelineEvent[];

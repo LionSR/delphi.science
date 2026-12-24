@@ -15,10 +15,13 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any, Iterable
 
 import delphi.core as CC
 import delphi.db.store as store
+from delphi.cli import run
 from delphi.code_languages import (
+    coverage,
     export_helium_candidates,
     import_helium_results,
     sync_code_languages_rules,
@@ -26,115 +29,86 @@ from delphi.code_languages import (
 )
 
 
-def cmd_sync_github(args: argparse.Namespace) -> int:
+def _report(cmd: str, result: dict[str, Any], dry_run: bool) -> int:
+    print(f"{'[dry-run] ' if dry_run else ''}{cmd}: {json.dumps(result)}", flush=True)
+    return 0
+
+
+def sync_github(*, limit: int, dry_run: bool) -> int:
     token = CC.github_token()
     if not token:
         print("Error: GITHUB_TOKEN / GH_TOKEN / gh auth required for GraphQL language sync.", file=sys.stderr)
         return 1
-    res = sync_github_languages(store.conn(), token, dry_run=args.dry_run, limit=args.limit)
-    mode = "[dry-run] " if args.dry_run else ""
-    print(f"{mode}sync-github: {json.dumps(res)}", flush=True)
+    return _report("sync-github", sync_github_languages(store.conn(), token, dry_run=dry_run, limit=limit), dry_run)
+
+
+def sync_rules(*, dry_run: bool) -> int:
+    return _report("sync-rules", sync_code_languages_rules(store.conn(), dry_run=dry_run), dry_run)
+
+
+def export_helium(*, out: Path | None, limit: int, only_unclassified: bool) -> int:
+    rows = export_helium_candidates(store.conn(), limit=limit, only_unclassified=only_unclassified)
+    text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    if out is None:
+        sys.stdout.write(text)
+        return 0
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(f"Exported {len(rows):,} Helium candidates to {out}", flush=True)
     return 0
 
 
-def cmd_sync_rules(args: argparse.Namespace) -> int:
-    res = sync_code_languages_rules(store.conn(), dry_run=args.dry_run)
-    mode = "[dry-run] " if args.dry_run else ""
-    print(f"{mode}sync-rules: {json.dumps(res)}", flush=True)
-    return 0
-
-
-def cmd_export_helium(args: argparse.Namespace) -> int:
-    rows = export_helium_candidates(
-        store.conn(),
-        limit=args.limit,
-        only_unclassified=not args.all,
-    )
-    out = Path(args.out) if args.out else None
-    lines = [json.dumps(r, ensure_ascii=False) for r in rows]
-    if out:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-        print(f"Exported {len(rows):,} Helium candidates to {out}", flush=True)
-    else:
-        for line in lines:
-            print(line)
-    return 0
-
-
-def cmd_import_helium(args: argparse.Namespace) -> int:
-    path = Path(args.file)
-    if not path.exists():
-        print(f"Error: file not found: {path}", file=sys.stderr)
+def import_helium(*, file: Path, dry_run: bool) -> int:
+    if not file.exists():
+        print(f"Error: file not found: {file}", file=sys.stderr)
         return 1
-    items = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    res = import_helium_results(store.conn(), items, dry_run=args.dry_run)
-    mode = "[dry-run] " if args.dry_run else ""
-    print(f"{mode}import-helium: {json.dumps(res)}", flush=True)
+    items = [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return _report("import-helium", import_helium_results(store.conn(), items, dry_run=dry_run), dry_run)
+
+
+def stats() -> int:
+    found = coverage(store.conn())
+    print("Provenance (languages_by):", found["languages_by"])
+    print("Top languages:", found["languages"])
+    print("Top frameworks/tools:", found["code_tools"])
     return 0
 
 
-def cmd_stats(_args: argparse.Namespace) -> int:
-    c = store.conn()
-    by_prov = c.execute(
-        """
-        SELECT coalesce(record->>'languages_by', ''), count(*)
-        FROM open_index.records
-        WHERE NOT gone AND (record ? 'languages' OR record ? 'code_tools' OR record ? 'languages_by')
-        GROUP BY 1 ORDER BY 2 DESC
-        """
-    ).fetchall()
-    top_langs = c.execute(
-        """
-        SELECT l, count(*)
-        FROM open_index.records, unnest(languages) AS l
-        WHERE NOT gone AND cardinality(languages) > 0
-        GROUP BY 1 ORDER BY 2 DESC LIMIT 20
-        """
-    ).fetchall()
-    top_tools = c.execute(
-        """
-        SELECT t, count(*)
-        FROM open_index.records, unnest(code_tools) AS t
-        WHERE NOT gone AND cardinality(code_tools) > 0
-        GROUP BY 1 ORDER BY 2 DESC LIMIT 20
-        """
-    ).fetchall()
-    print("Provenance (languages_by):", by_prov)
-    print("Top languages:", top_langs)
-    print("Top frameworks/tools:", top_tools)
-    return 0
+COMMANDS = {
+    "sync-github": sync_github,
+    "sync-rules": sync_rules,
+    "export-helium": export_helium,
+    "import-helium": import_helium,
+    "stats": stats,
+}
 
 
-def main(argv: list[str] | None = None) -> int:
+def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Sync programming languages, proof assistants, and scientific tools.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sg = sub.add_parser("sync-github", help="batch-sync GitHub Linguist languages & topics via GraphQL")
     sg.add_argument("--limit", type=int, default=0)
     sg.add_argument("--dry-run", action="store_true")
-    sg.set_defaults(fn=cmd_sync_github)
 
     sr = sub.add_parser("sync-rules", help="deterministic extraction from AI declaration quotes & formalizations")
     sr.add_argument("--dry-run", action="store_true")
-    sr.set_defaults(fn=cmd_sync_rules)
 
     eh = sub.add_parser("export-helium", help="export JSONL candidates for Helium classification")
-    eh.add_argument("--out", default="", help="output JSONL path (defaults to stdout)")
+    eh.add_argument("--out", type=Path, help="output JSONL path (defaults to stdout)")
     eh.add_argument("--limit", type=int, default=2000)
-    eh.add_argument("--all", action="store_true", help="include rows already classified by helium")
-    eh.set_defaults(fn=cmd_export_helium)
+    eh.add_argument("--all", dest="only_unclassified", action="store_false", help="include rows already classified by helium")
 
     ih = sub.add_parser("import-helium", help="validate and import Helium JSONL classifications")
-    ih.add_argument("file", help="input JSONL path")
+    ih.add_argument("file", type=Path, help="input JSONL path")
     ih.add_argument("--dry-run", action="store_true")
-    ih.set_defaults(fn=cmd_import_helium)
 
-    st = sub.add_parser("stats", help="show language and framework coverage")
-    st.set_defaults(fn=cmd_stats)
+    sub.add_parser("stats", help="show language and framework coverage")
+    return p
 
-    args = p.parse_args(argv)
-    return args.fn(args)
+
+def main(argv: Iterable[str] | None = None) -> int:
+    return run(parser(), COMMANDS, argv)
 
 
 if __name__ == "__main__":

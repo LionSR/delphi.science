@@ -164,7 +164,7 @@ class Client(unittest.TestCase):
         self.assertEqual((chat.call_count, tally.unreached, tally.left), (3, 3, 47))
 
 
-class Review(test_index.Stored):
+class Modelled(test_index.Stored):
     """Records in the test database, and self.answers: for a question's prompt, what the model says about one item."""
 
     PROBLEM = {"statement": "Is every such graph 5-colourable? The planar case was proved by Smith in 2020. A prize of $500 is offered by Doe.",
@@ -195,6 +195,8 @@ class Review(test_index.Stored):
     def record(self, rid: str) -> dict[str, Any]:
         return store.conn().execute("SELECT record FROM open_index.records WHERE id = %s", [rid]).fetchone()[0]
 
+
+class Review(Modelled):
     def run_only(self, *names: str) -> dict[str, daily.Result]:
         with quiet():
             results, failed = daily.run(names)

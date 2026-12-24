@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import email.utils
+import gzip
 import json
 import re
 import urllib.parse
@@ -140,11 +141,12 @@ def youtube_feed_metrics(feed: bytes) -> dict[str, dict[str, int]]:
 def fetch_feed(url: str) -> bytes:
     """Fetches an RSS/Atom feed; retries once with browser headers when a host (e.g. Substack) returns HTTP 403."""
     try:
-        return SB.get(url, cache=False)
+        body = SB.get(url, cache=False)
     except SB.SourceError as err:
         if "HTTP 403" not in str(err):
             raise
-        return SB.get(url, cache=False, headers=FEED_HEADERS)
+        body = SB.get(url, cache=False, headers=FEED_HEADERS)
+    return gzip.decompress(body) if body.startswith(b"\x1f\x8b") else body  # some hosts compress without being asked
 
 
 class FeedStrategy(DiscoveryStrategy):

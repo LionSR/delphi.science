@@ -1,6 +1,8 @@
 """Tests for candidates.py, offline: no source is fetched."""
 
+import contextlib
 import datetime as dt
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,6 +26,24 @@ ENTRIES = [
 ]
 CRAIG = rec("arxiv", "2610.09093", "A gauge-invariant measure for lattice chiral fermions")
 WEEK = dt.date(2026, 11, 1), dt.date(2026, 11, 6)
+
+
+class SlowStrategies(unittest.TestCase):
+    def test_a_slow_or_failing_strategy_is_named_in_the_log_and_the_others_run(self):
+        class Named(RS.DiscoveryStrategy):
+            def __init__(self, name, found):
+                self.name, self.found = name, found
+
+            def find(self, ctx):
+                if self.found is None:
+                    raise SB.SourceError("down")
+                return self.found
+
+        log = io.StringIO()
+        with patch.object(RS.base.time, "monotonic", side_effect=[0, 1, 1, 30, 30, 90]), contextlib.redirect_stderr(log):
+            result = RS.StrategyRegistry([Named("quick", []), Named("slow", []), Named("broken", None)]).run(RS.SearchContext(*WEEK))
+        self.assertEqual(log.getvalue(), "slow: 29 s\nbroken: 60 s\n")
+        self.assertEqual((result.counts, len(result.errors)), ({"quick": 0, "slow": 0}, 1))
 
 
 class Matching(unittest.TestCase):

@@ -634,8 +634,6 @@ ol.feed .unread-line { padding: 0.25rem 0; text-align: center; font-size: var(--
 .repro-compute { margin: 0.25rem 0 0; font-size: var(--tiny); color: var(--subtle); max-width: var(--measure); }
 
 /* Missions */
-.missions-dev-notice { border-left-color: var(--star); margin-bottom: 0; font-size: var(--small); color: var(--muted); }
-.missions-dev-notice strong { color: var(--ink); }
 .missions-list { margin-top: 0.75rem; }
 .mission-card { padding: 1.5rem 0; border-top: 1px solid var(--rule); overflow-wrap: break-word; }
 .mission-emblem { float: right; width: 7rem; margin: 0 0 0.5rem 1.5rem; }

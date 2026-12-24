@@ -204,16 +204,6 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 						{ href: hrefFor({ scope: 'ai' }), label: 'AI-generated papers', icon: 'chip', current: aiOnly },
 					]}
 				/>
-				<SideList
-					title="CLI and API"
-					links={[
-						{ href: '/api/v1/get/responses/talks', label: 'Talks JSON', icon: 'video' },
-						{ href: '/api/v1/get/responses/workshops', label: 'Workshops JSON', icon: 'people' },
-						{ href: '/api/v1/get/responses/collections', label: 'Collections JSON', icon: 'list' },
-						{ href: '/api/v1/get/responses/blogs', label: 'Blogs JSON', icon: 'pen' },
-						{ href: '/?q=is%3Apaper&sort=responded', label: 'Grouped by paper', icon: 'paper' },
-					]}
-				/>
 			</PageSide>
 
 			<div className="page-main">

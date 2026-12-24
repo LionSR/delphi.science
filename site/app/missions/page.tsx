@@ -36,9 +36,6 @@ export default async function MissionsPage() {
 					</div>
 					<Place page="/missions" />
 				</div>
-				<div className="callout missions-dev-notice" role="note">
-					<p><strong>Under active development.</strong> Missions, task formats, and verification workflows are evolving and may change.</p>
-				</div>
 			</header>
 			<PageSide label="Missions and data" summary="Missions">
 				<SideList title="Missions" links={missions.map((m) => ({

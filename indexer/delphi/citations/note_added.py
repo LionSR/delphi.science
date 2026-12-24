@@ -34,7 +34,9 @@ INSPIRE_NOTE_ADDED_QUERIES: tuple[str, ...] = (
 
 # Fast byte/string prefilter so scanning thousands of cached HTML files skips ~97% immediately.
 _HTML_PREFILTER_RE = re.compile(
-    rb"note\s+added|added\s+in\s+proof|note\s+on\s+related\s+work|author(?:'s|s')?\s+comments?",
+    rb"note\s+added|added\s+in\s+proof|"
+    rb"note\s+on\s+(?:related|concurrent|independent|subsequent)\s+work|"
+    rb"author(?:'s|s'|\xe2\x80\x99s|s\xe2\x80\x99)?\s+comments?",
     re.I,
 )
 
@@ -139,11 +141,11 @@ _CONFIRM_RE = re.compile(
     r"same\s+(?:result|bound|theorem|conclusion|answer|scaling|exponent|rate)s?)\b",
     re.I,
 )
+# Directional extends: only when the citing work explicitly states it extends/generalizes/improves on the cited work.
 _EXTEND_RE = re.compile(
-    r"\b(?:extends?|extended|generaliz(?:e|es|ed)|improves?\s+(?:upon|on)|improved\s+(?:upon|on)|"
-    r"sharpens?|subsumes?|builds?\s+(?:upon|on)|refines?\s+(?:our|the|their)|"
-    r"implies?\s+(?:our|the|their)|stronger\s+(?:bound|result|theorem|version|statement)s?|"
-    r"further\s+(?:develops?|generalizes?|extends?))\b",
+    r"\b(?:we\s+(?:also\s+|further\s+|here\s+)?(?:extend|generalize|improve\s+(?:upon|on)|sharpen|refine|build\s+(?:upon|on)|subsume)"
+    r"|(?:our|this)\s+(?:work|paper|note|manuscript|result|results|theorem|theorems|method|proof|approach|construction|bound|bounds|analysis)\s+"
+    r"(?:also\s+|further\s+)?(?:extends?|generalizes?|improves?\s+(?:upon|on)|sharpens?|refines?|builds?\s+(?:upon|on)|subsumes?))\b",
     re.I,
 )
 
@@ -345,11 +347,12 @@ def _build_note_record(
     bib_map: dict[str, dict[str, Any]],
     kind: str,
 ) -> dict[str, Any] | None:
-    text_clean = _truncate_note(body_text.strip(" —–-:"), MAX_NOTE_CHARS)
+    raw_body = body_text.strip(" —–-:")
+    text_clean = _truncate_note(raw_body, MAX_NOTE_CHARS)
     if len(text_clean) < 25:
         return None
     bib_ids, bib_items = _extract_bib_refs(body_html, bib_map)
-    inline_urls, inline_ids = _extract_inline_urls_and_ids(body_html, text_clean)
+    inline_urls, inline_ids = _extract_inline_urls_and_ids(body_html, raw_body)
     return {
         "heading": heading.strip(" .:;,—–-"),
         "text": text_clean,
@@ -491,11 +494,12 @@ def extract_note_added_from_abstract(abstract: str) -> list[dict[str, Any]]:
                 if depth == 0:
                     end = pos
                     break
-        body = _truncate_note(text[m.end() : end].strip(" .:;,—–-"), MAX_NOTE_CHARS)
+        raw_body = text[m.end() : end].strip(" .:;,—–-")
+        body = _truncate_note(raw_body, MAX_NOTE_CHARS)
         span_end = min(len(text), end + 1)
         if len(body) < 20:
             continue
-        urls, ids = _extract_inline_urls_and_ids("", body)
+        urls, ids = _extract_inline_urls_and_ids("", raw_body)
         sig = body[:140].lower()
         if sig not in seen:
             seen.add(sig)
@@ -514,10 +518,11 @@ def extract_note_added_from_abstract(abstract: str) -> list[dict[str, Any]]:
         if any(m.start() < ce and m.end() > cs for cs, ce in covered):
             continue
         heading = m.group(1).strip(" .:;,—–-")
-        body = _truncate_note(m.group(2).strip(" .:;,—–-"), MAX_NOTE_CHARS)
+        raw_body = m.group(2).strip(" .:;,—–-")
+        body = _truncate_note(raw_body, MAX_NOTE_CHARS)
         if len(body) < 20:
             continue
-        urls, ids = _extract_inline_urls_and_ids("", body)
+        urls, ids = _extract_inline_urls_and_ids("", raw_body)
         sig = body[:140].lower()
         if sig not in seen:
             seen.add(sig)
@@ -1298,19 +1303,19 @@ def scan(
         arxiv_meta = _load_arxiv_candidates(since=since, until=until, division=division, explicit_ids=explicit or None)
         print(f"Loaded {len(arxiv_meta):,} indexed arXiv candidate metadata rows.", flush=True)
 
-        work_items: list[tuple[str, Path | None]] = []
+        work_items: list[tuple[str, list[Path]]] = []
         if ids:
             for aid in explicit:
                 if aid in arxiv_meta:
-                    work_items.append((aid, None))
+                    work_items.append((aid, []))
         elif cached_only:
             ai_dir, cit_dir = _cache_html_dirs(root_cache)
-            avail: dict[str, Path] = {}
-            for d in (cit_dir, ai_dir):
+            avail: dict[str, list[Path]] = {}
+            for d in (ai_dir, cit_dir):
                 if d.is_dir():
                     for p in d.iterdir():
                         if p.is_file() and len(p.name) == 24:
-                            avail[p.name] = p
+                            avail.setdefault(p.name, []).append(p)
             print(f"Indexed {len(avail):,} cached arXiv HTML files in {ai_dir} and {cit_dir}.", flush=True)
             for aid in sorted(arxiv_meta):
                 hk = arxiv_html_hash(aid)
@@ -1325,16 +1330,20 @@ def scan(
             )
             print(f"INSPIRE full-text discovered {len(cand_map):,} indexed arXiv candidates.", flush=True)
             for aid in sorted(cand_map):
-                work_items.append((aid, None))
+                work_items.append((aid, []))
 
         if limit is not None:
             work_items = work_items[:limit]
         print(f"Scanning {len(work_items):,} arXiv HTML documents (workers={workers})...", flush=True)
 
-        def _process_one(item: tuple[str, Path | None]) -> tuple[str, list[dict[str, Any]]]:
-            aid, local_path = item
-            if local_path is not None:
-                page_html = _read_cached_html_file(local_path)
+        def _process_one(item: tuple[str, list[Path]]) -> tuple[str, list[dict[str, Any]]]:
+            aid, local_paths = item
+            page_html: str | None = None
+            if local_paths:
+                for p in local_paths:
+                    page_html = _read_cached_html_file(p)
+                    if page_html:
+                        break
             else:
                 page_html, _ = fetch_arxiv_html(aid, offline=cached_only)
             if not page_html:

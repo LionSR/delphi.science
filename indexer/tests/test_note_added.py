@@ -158,6 +158,23 @@ class TestNoteAddedExtraction(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertIn("arxiv/2612.12345", notes[0]["inline_ids"])
 
+    def test_prefilter_supports_all_heading_variants_and_late_inline_refs(self) -> None:
+        for heading in (
+            "Note on concurrent work",
+            "Note on independent work",
+            "Note on subsequent work",
+            "Author\u2019s comments",
+        ):
+            filler = " Detailed comparison of techniques and parameter regimes." * 20
+            html = (
+                f"<section><h3>{heading}</h3>"
+                f"<p>While preparing this manuscript, another preprint appeared.{filler} "
+                f"See arXiv:2612.99999 for details.</p></section>"
+            )
+            notes = extract_note_added_from_html(html)
+            self.assertEqual(len(notes), 1, heading)
+            self.assertIn("arxiv/2612.99999", notes[0]["inline_ids"], heading)
+
 
 class TestNoteAddedStanceAndResolution(unittest.TestCase):
     def test_infer_note_stance_conservative(self) -> None:
@@ -175,6 +192,14 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
         )
         self.assertEqual(
             infer_note_stance("Their theorem generalizes our main result to arbitrary dimensions and sharpens the constant."),
+            "reacts",
+        )
+        self.assertEqual(
+            infer_note_stance("Our theorem generalizes their main result to arbitrary dimensions and sharpens the constant."),
+            "extends",
+        )
+        self.assertEqual(
+            infer_note_stance("We extend their spectral-gap bound to all local Hamiltonians."),
             "extends",
         )
         self.assertEqual(

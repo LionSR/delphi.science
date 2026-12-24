@@ -6,7 +6,7 @@ import { PAGES } from './records/sitemap.ts';
 
 test('the feed carries every post in full, newest first', () => {
 	const feed = blogAtom(POSTS);
-	const order = POSTS.map((p) => [p.published, p.volume, p.issue].join());
+	const order = POSTS.map((p) => [p.published, p.volume, String(p.issue).padStart(3, '0')].join());
 	assert.deepEqual(order, [...new Set(order)].sort().reverse());
 	for (const post of POSTS) {
 		assert.ok(feed.includes(`${postPath(post)}</id>`));

@@ -18,13 +18,13 @@ import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
 import { pathOf } from '#lib/records/named.ts';
 import { getWithCitations, NAMED, type RecordWithCitations } from '#lib/records/query.ts';
 import { MISSION_KINDS, MISSION_VIEWS, missionNamed, type MissionKind, type MissionView } from '#lib/records/missions.ts';
-import { resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#lib/records/responses.ts';
+import { normalizeResponseCategory, resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#lib/records/responses.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { isSection, SECTION_IDS, type Section } from '#lib/posts/sections.ts';
 
 export type Target = { kind: 'all' } | { kind: 'me' } | { kind: 'queries' } | { kind: 'records' } | { kind: 'forum'; section?: Section } | { kind: 'forum_entries' } | { kind: 'source'; source: string }
 	| { kind: 'missions'; view?: MissionView; missionKind?: MissionKind; slug?: string }
-	| { kind: 'responses'; responseType?: ResponseType; collections?: boolean; collection?: string; priority?: boolean }
+	| { kind: 'responses'; responseType?: ResponseType; collections?: boolean; collection?: string; cat?: string; priority?: boolean }
 	| { kind: 'record'; record: string; loaded?: RecordWithCitations } | { kind: 'citations'; record: string } | { kind: 'topic'; topic: number; space: string }
 	| { kind: 'post'; post: number; thread: string; record?: string; topic?: number; space?: string }
 	| { kind: 'spaces' } | { kind: 'space'; space: string } | { kind: 'members'; space: string } | { kind: 'member'; space: string; login: string };
@@ -85,9 +85,14 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 			if (col) return { kind: 'responses', collection: col.slug };
 			throw new NotFoundError(`no ${path}`, `Available response collections: ${RESPONSE_COLLECTIONS.map((c) => c.slug).join(', ')}.`);
 		}
+		if (parts.length === 3 && (parts[1] === 'cat' || parts[1] === 'category')) {
+			const cat = normalizeResponseCategory(parts[2]);
+			if (cat) return { kind: 'responses', cat };
+			throw new NotFoundError(`no ${path}`, 'Use a division (physics, math, cs, q-bio, stat, eess, econ, other) or an arXiv category (e.g. cs.CR, math.NT, quant-ph, hep-th).');
+		}
 		const respType = parts.length === 2 ? resolveResponseTypeQuery(parts[1]) : null;
 		if (respType) return { kind: 'responses', responseType: respType };
-		throw new NotFoundError(`no ${path}`, `Use responses, responses/priority, responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
+		throw new NotFoundError(`no ${path}`, `Use responses, responses/priority, responses/talks, responses/workshops, responses/blogs, responses/collections, responses/collection/<slug>, responses/cat/<category>, responses/papers, responses/forum, or responses/posts (${RESPONSE_TYPES.join(', ')}).`);
 	}
 	if (parts[0] === 'forum') {
 		if (parts.length === 2 && (parts[1] === 'entries' || parts[1] === 'papers')) return { kind: 'forum_entries' };

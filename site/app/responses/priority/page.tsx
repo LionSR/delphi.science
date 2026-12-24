@@ -6,6 +6,7 @@ import { Place } from '#app/logo.tsx';
 import { PageSide, SideList } from '#app/page-side.tsx';
 import { publicPriorityClaims } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
+import { subjectLabel } from '#lib/records/taxonomy.ts';
 import { date, excerpt, NAME, recordPath, source, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
@@ -101,6 +102,9 @@ export default async function PriorityClaimsPage({ searchParams }: { searchParam
 									<div className="response-card-head">
 										<a className="pill" href={tag.href} title={tag.title}>{tag.name}</a>
 										<span className="pill priority"><Icon name="flag" />Priority claim</span>
+										{item.subject && item.subject !== 'other' && (
+											<a className="pill muted" href={`/?q=${encodeURIComponent(`cat:${item.subject}`)}`} title={subjectLabel(item.subject)}>{item.subject}</a>
+										)}
 										{item.origin === 'ai-generated' && <span className="pill muted"><Icon name="chip" />AI-generated</span>}
 										{item.disputed && <span className="pill warn"><Icon name="question" />debated</span>}
 										{item.withdrawn && <span className="pill warn"><Icon name="cross" />withdrawn</span>}

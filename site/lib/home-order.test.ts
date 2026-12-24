@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'node:test';
 import { HomeOrder, HomeTimeSpan, HomeTopWindow } from '#app/home-order.ts';
-import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN, homePagerParams, resolveHomeParams } from '#lib/records/home-sort.ts';
+import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN, homePagerParams, isFrontView, resolveHomeParams } from '#lib/records/home-sort.ts';
 import { pageHref } from '#lib/pager.ts';
 
 test('default homepage resolves bare / to papers sorted by citations over the last 30 days', () => {
@@ -111,4 +111,10 @@ test('homepage time span picker renders for stars and cited views and omits redu
 	// Empty sortParam still preserves effective sort so "All time" does not bounce back to bare /.
 	const spanOnly = renderToStaticMarkup(createElement(HomeTimeSpan, { q: '', sort: 'cited', sortParam: '', span: '30d' }));
 	assert.match(spanOnly, /href="\/\?sort=cited">All time/);
+});
+
+test('only the first page of the landing view and of the unfiltered list is a front view', () => {
+	for (const q of ['', ' ', DEFAULT_HOME_QUERY]) assert.equal(isFrontView(q), true, q);
+	assert.equal(isFrontView('', 2), false);
+	for (const q of ['cat:math.CO', 'is:paper is:lean', 'hodge']) assert.equal(isFrontView(q), false, q);
 });

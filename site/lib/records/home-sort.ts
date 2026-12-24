@@ -49,3 +49,6 @@ export function homePagerParams(resolved: ResolvedHomeParams): Record<string, st
 	const sort = resolved.sortParam || (!resolved.q && !resolved.span ? resolved.sort : '');
 	return { q: resolved.q, sort, span: resolved.span };
 }
+
+/** The first page of the landing view or of the unfiltered list, which many readers open in the same minute. */
+export const isFrontView = (q: string, page = 1) => page <= 1 && ['', DEFAULT_HOME_QUERY].includes(q.trim());

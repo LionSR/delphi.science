@@ -56,6 +56,7 @@ def attach(c: Candidate, e: dict[str, Any]) -> bool:
 def decide(matched: Matched) -> tuple[Matched, list[str]]:
     """Settles what it can. Returns the matches left for a person, and the report's lines about the others."""
     known = memory.settled(store.conn(), KIND)
+    asked: set[str] = set()  # two strategies can find the same item
     items: list[dict[str, Any]] = []
     settled: set[tuple[str, str]] = set()  # (record id, URL)
     for c, matches in matched:
@@ -65,12 +66,13 @@ def decide(matched: Matched) -> tuple[Matched, list[str]]:
                 continue  # by the record's own authors: a person decides
             subject = memory.subject(f"{common.rid(e)} {S.identity(c['url'])}", c["title"])
             if subject in known:
-                settled.add((common.rid(e), c["url"]))
-            else:
+                settled.add((common.rid(e), S.identity(c["url"])))
+            elif subject not in asked:
+                asked.add(subject)
                 items.append({
                     "record": {"title": e.get("title", ""), "authors": (e.get("authors") or [])[:6], "summary": str(e.get("summary") or "")[:500]},
                     "item": {"title": c["title"], "authors": c["authors"][:6], "where": c["where"], "text": c["text"][:2000]},
-                    "how": match[1], "_c": c, "_e": e, "_subject": subject, "_ident": (common.rid(e), c["url"]),
+                    "how": match[1], "_c": c, "_e": e, "_subject": subject, "_ident": (common.rid(e), S.identity(c["url"])),
                 })
     linked: list[str] = []
     refused: list[str] = []
@@ -92,7 +94,7 @@ def decide(matched: Matched) -> tuple[Matched, list[str]]:
         print(f"responses: {tally}; {deepseek.GENERATION_BUDGET}", file=sys.stderr)
     except deepseek.Refused as err:
         print(f"::error::DeepSeek: {err}. The candidates are left for a person.", file=sys.stderr)
-    left = [(c, kept) for c, ms in matched if (kept := [m for m in ms if (common.rid(m[2]), c["url"]) not in settled])]
+    left = [(c, kept) for c, ms in matched if (kept := [m for m in ms if (common.rid(m[2]), S.identity(c["url"])) not in settled])]
     lines = []
     if linked:
         lines += ["", "---", "", f"## Linked automatically: {len(linked)}", "", *linked]

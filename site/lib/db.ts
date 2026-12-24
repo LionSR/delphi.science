@@ -28,7 +28,8 @@ export const postgresOptions = (env = process.env, use: 'pages' | 'background' =
 	query_timeout: use === 'background' ? 0 : 30,
 	max_pipeline: 1, // In postgres.js 4 this includes the active query. Supavisor needs one at a time.
 	connect_timeout: 10,
-	idle_timeout: env.VERCEL ? 5 : 20,
+	// Vercel keeps an instance running, and counts its memory, until its connections have been idle this long (connect, below).
+	idle_timeout: env.VERCEL ? 1 : 20,
 	max_lifetime: 60 * 10,
 });
 

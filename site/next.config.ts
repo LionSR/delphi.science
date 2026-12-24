@@ -4,13 +4,14 @@ import { DISCOVERY_LINKS } from './lib/discovery-links.ts';
 const SESSION = { type: 'cookie' as const, key: 'oi_session' };
 
 // The site is at delphi.science. These addresses serve it too, and in December 2026 half of all requests were crawlers
-// reading the same pages there again. Pages and their text forms go to the main address. The API, MCP, sign-in and feeds
-// stay, because a client that sends a key drops it on a redirect to another host; so do readers who are signed in there.
+// reading the same pages there again. Pages, their text forms and a record's JSON go to the main address. The rest of the
+// API, MCP, sign-in and feeds stay, because a client that sends a key drops it on a redirect to another host. So do
+// requests that carry a key or a session.
 const OTHER_HOSTS = ['www.delphi.science', 'open-research-index.vercel.app', 'delphi.texra.ai'];
-const PAGES = ['/', ...['', '/:path+'].map((rest) => `/:page(r|txt|authors|responses|missions|forum|problems|models|activity|blog|ai-papers|u|stats|reproduce|about|connect|definitions|p2p|privacy|prompts|support|terms)${rest}`)];
+const PAGES = ['/', ...['', '/:path+'].map((rest) => `/:page(r|txt|authors|responses|missions|forum|problems|models|activity|blog|ai-papers|u|stats|reproduce|about|connect|definitions|p2p|privacy|prompts|support|terms)${rest}`), '/api/v1/records/:prefix/:suffix'];
 const otherHosts = OTHER_HOSTS.flatMap((host) => PAGES.map((source) => ({
 	source, destination: `https://delphi.science${source.replace(/\(.*\)/, '')}`, permanent: true,
-	has: [{ type: 'host' as const, value: host }], missing: [SESSION],
+	has: [{ type: 'host' as const, value: host }], missing: [SESSION, { type: 'header' as const, key: 'authorization' }],
 })));
 
 // Every reader who is not signed in gets the same page, so the CDN answers them and a page that many people open at once
@@ -21,11 +22,12 @@ const SHARED_PAGES = [
 	'/forum', '/forum/:id', '/problems', '/models', '/models/:section', '/activity', '/ai-papers', '/u/:login', '/stats/:view(authors|models|leaderboard)',
 ];
 const shared = SHARED_PAGES.map((source) => ({
-	source, missing: [SESSION],
+	source, missing: [SESSION, { type: 'query' as const, key: 'signed_in' }],
 	headers: [{ key: 'Vercel-CDN-Cache-Control', value: 'max-age=60, stale-while-revalidate=300' }],
 }));
 // The CDN stores a page by its address and refuses `Vary: Cookie`. A signed-in reader's request therefore gets an address
-// of its own inside Vercel, where nothing is ever stored. The pages do not read the parameter.
+// of its own inside Vercel, where nothing is ever stored, also when someone without a session asks for that address. The
+// pages do not read the parameter.
 const signedIn = SHARED_PAGES.map((source) => ({ source, destination: `${source.replace(/\(.*\)/, '')}?signed_in=1`, has: [SESSION] }));
 
 const config: NextConfig = {

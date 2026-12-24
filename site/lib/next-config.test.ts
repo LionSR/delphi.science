@@ -8,12 +8,12 @@ import { getRedirectUrl, getRewrittenUrl, unstable_getResponseFromNextConfig as 
 import nextConfig from '../next.config.ts';
 import vercel from '../vercel.json' with { type: 'json' };
 
-const at = (url: string, cookies: Record<string, string> = {}) => respond({ url, nextConfig, headers: { host: new URL(url).host }, cookies });
+const at = (url: string, cookies: Record<string, string> = {}, headers: Record<string, string> = {}) => respond({ url, nextConfig, headers: { host: new URL(url).host, ...headers }, cookies });
 
 describe('other addresses of the site', () => {
-	test('send pages and their text forms to delphi.science with the same path and query', async () => {
+	test('send pages, their text forms and a record as JSON to delphi.science with the same path and query', async () => {
 		for (const host of ['www.delphi.science', 'open-research-index.vercel.app', 'delphi.texra.ai']) {
-			for (const path of ['/', '/?q=is%3Apaper&page=2', '/r/arxiv/2401.00001', '/r/arxiv/2401.00001/references', '/r/arxiv/2401.00001.txt', '/txt/arxiv/2401.00001', '/authors', '/about', '/authors/ada-lovelace?works=ai', '/responses?type=talk', '/missions/reproductions']) {
+			for (const path of ['/', '/?q=is%3Apaper&page=2', '/r/arxiv/2401.00001', '/r/arxiv/2401.00001/references', '/r/arxiv/2401.00001.txt', '/txt/arxiv/2401.00001', '/authors', '/about', '/authors/ada-lovelace?works=ai', '/responses?type=talk', '/missions/reproductions', '/api/v1/records/arxiv/2401.00001', '/api/v1/records/arxiv/quant-ph%2F0502031']) {
 				const response = await at(`https://${host}${path}`);
 				assert.equal(response.status, 308, `${host}${path}`);
 				assert.equal(getRedirectUrl(response), `https://delphi.science${path}`);
@@ -22,10 +22,11 @@ describe('other addresses of the site', () => {
 	});
 
 	test('keep what a program or a signed-in reader uses there', async () => {
-		for (const path of ['/api/v1/search?q=lean', '/api/v1/records/arxiv/2401.00001', '/mcp', '/oauth/token', '/auth/callback?code=x', '/.well-known/oauth-protected-resource', '/log.atom', '/robots.txt', '/me', '/ws', '/icon.svg', '/_next/static/chunks/a.js']) {
+		for (const path of ['/api/v1/search?q=lean', '/api/v1/records/arxiv/2401.00001/vote', '/api/v1/records/arxiv/2401.00001/comments', '/api/v1/get/arxiv/2401.00001', '/mcp', '/oauth/token', '/auth/callback?code=x', '/.well-known/oauth-protected-resource', '/log.atom', '/robots.txt', '/me', '/ws', '/icon.svg', '/_next/static/chunks/a.js']) {
 			assert.equal(getRedirectUrl(await at(`https://www.delphi.science${path}`)), null, path);
 		}
 		assert.equal(getRedirectUrl(await at('https://www.delphi.science/r/arxiv/2401.00001', { oi_session: 'x' })), null);
+		assert.equal(getRedirectUrl(await at('https://www.delphi.science/api/v1/records/arxiv/2401.00001', {}, { authorization: 'Bearer x' })), null);
 	});
 
 	test('leave delphi.science, previews and local servers alone', async () => {
@@ -62,6 +63,8 @@ describe('a page at the CDN', () => {
 			assert.equal(rewritten.pathname, asked.pathname);
 			assert.equal(rewritten.searchParams.get('signed_in'), '1');
 			for (const [key, value] of asked.searchParams) assert.equal(rewritten.searchParams.get(key), value, path);
+			// Someone without a session who asks for that address must not leave their page there.
+			assert.equal(policy(await at(rewritten.href)), null, rewritten.href);
 		}
 	});
 

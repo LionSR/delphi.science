@@ -1,5 +1,12 @@
 import type { NextConfig } from 'next';
 
+// The site's other addresses. Search engines indexed the same pages under each, so their pages go to the canonical one.
+// Preview deployments have their own *.vercel.app names and are left alone.
+const OTHER_HOSTS = ['open-research-index\\.vercel\\.app', 'www\\.delphi\\.science', 'delphi\\.texra\\.ai'];
+// Still answered there: what installed agents and scripts call without following a redirect, sign-in for them, and
+// the scripts and styles of pages already open.
+const ANSWERED_THERE = ['mcp', 'api', 'oauth', '\\.well-known', '_next', '_vercel'];
+
 const config: NextConfig = {
 	// Disable streaming metadata so AI crawlers, citation extractors, and HTTP agents always receive complete <head> tags on first byte.
 	htmlLimitedBots: /.*/,
@@ -11,7 +18,11 @@ const config: NextConfig = {
 		const reports = [{ key: 'outcome' }, { key: 'verification' }, { key: 'library' }, { key: 'kind', value: 'reproduction' }].map((query) => ({
 			source: '/missions', has: [{ type: 'query' as const, ...query }], destination: '/missions/reproductions', permanent: true,
 		}));
-		return [{ source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, { source: '/reproduce', destination: '/missions/reproductions', permanent: true }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
+		const canonical = OTHER_HOSTS.map((value) => ({
+			source: `/:path((?!(?:${ANSWERED_THERE.join('|')})(?:/|$)).*)`, has: [{ type: 'host' as const, value }],
+			destination: 'https://delphi.science/:path', permanent: true,
+		}));
+		return [...canonical, { source: '/papers', destination: '/?q=is%3Apaper', permanent: false }, { source: '/reproduce', destination: '/missions/reproductions', permanent: true }, ...reports, ...['/r', '/api/v1/records'].map((base) => ({
 			source: `${base}/arxiv/:archive([A-Za-z.-]+)/:number(\\d{7})`,
 			destination: `${base}/arxiv/:archive%2F:number`,
 			permanent: true,

@@ -1,4 +1,4 @@
-import type { TimeSpan } from './query-compiler.ts';
+import type { TimeSpan } from './time-spans.ts';
 import { cache } from 'react';
 import { after } from 'next/server';
 import { unstable_cache } from 'next/cache';

@@ -1,6 +1,6 @@
 // Canonical external response formats (talks, workshops, blogs, papers, forum threads, social posts)
 // shared across query filtering (`response:talk`), MCP/CLI paths (`responses/talks`), and record pages.
-import { spanCutoffDate, type TimeSpan } from './query-compiler.ts';
+import { spanCutoffDate, type TimeSpan } from './time-spans.ts';
 import type { Db } from '#lib/db.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug, responseCollectionsFor } from './response-collections.ts';
 

@@ -177,3 +177,5 @@ Public submissions, forum posts, record reviews, and public vote notes pass thro
 
 - **Plugin packaging:** Run `cd site && npm run plugin` to build `dist/delphi-plugin.zip` and `dist/chatgpt-app-submission.json` (see [site/plugin/TESTING.md](../site/plugin/TESTING.md)).
 - **Usage analytics:** Off by default; see [usage-analytics.md](usage-analytics.md) for environment flags, privacy bounds, and Vercel cost considerations.
+- **Page cache:** The CDN stores the public pages listed as `SHARED_PAGES` in `site/next.config.ts` for 60 seconds, for readers without a session cookie. After that it may answer with the old page once more, for up to five minutes, while it fetches the new one. A page belongs in that list only if everyone who is signed out gets the same content. Signed-in readers always get a fresh page. `x-vercel-cache` in the response says which happened.
+- **Builds:** Vercel skips the build when `site/` is the same as in the branch's last deployment (`ignoreCommand` in `site/vercel.json`). To build anyway, redeploy from the dashboard without the ignored build step.

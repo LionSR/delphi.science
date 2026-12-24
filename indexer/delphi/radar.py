@@ -2,7 +2,8 @@
 filed in another field.
 
 Rules cast the net and cut it down, DeepSeek picks, and a second question tries to refute each pick. News is grouped by
-event, and an event that only one outlet reports says so. The report is for a person; nothing is written to a record.
+event, and an event that only one outlet reports says so. For a week after, the radar looks for what people say about it.
+The report is for a person; nothing is written to a record.
 Each item is asked about once (delphi.batch.memory)."""
 
 from __future__ import annotations
@@ -25,12 +26,16 @@ from delphi.batch import memory
 from delphi.core.constants import DATA
 from delphi.core.identity import authors_overlap
 from delphi.index.deepseek import Item, quoted
+from delphi.responses.community import BOT, BSKY
 from delphi.responses.feeds import fetch_feed, posts
 from delphi.responses.x_strategies import x_api_search
 
 CONFIG: dict[str, Any] = json.loads((DATA / "radar.json").read_text(encoding="utf-8"))
 MOST = 5  # finds of each kind in a report
 PAIRS = 150  # pairs put to the model in a run
+FOLLOWED = 7  # days in which reactions to an event are looked for
+REACTIONS = 3  # reactions to an event in a report
+POSTS = 20  # posts about an event taken from each source in a run
 RELATIONS = ("settles", "progress", "tool")
 
 
@@ -40,6 +45,7 @@ class Radar:
 
     news: list[dict[str, Any]] = field(default_factory=list)
     pairs: list[dict[str, Any]] = field(default_factory=list)
+    earlier: list[dict[str, Any]] = field(default_factory=list)  # events of the last days with new reactions
     read: Counter[str] = field(default_factory=Counter)
     errors: list[str] = field(default_factory=list)
 
@@ -136,10 +142,11 @@ def check_digest(item: Item, r: dict[str, Any]) -> list[dict[str, Any]]:
     keep, used = [], set()
     for k in r["keep"][:MOST]:
         indexes = [i for i in dict.fromkeys(k["reports"]) if i not in used]
-        if not indexes or not all(type(i) is int and 0 <= i < len(item["reports"]) for i in indexes) or not deepseek.is_text(k["headline"], 300):
+        if not indexes or not all(type(i) is int and 0 <= i < len(item["reports"]) for i in indexes) or not deepseek.is_text(k["headline"], 300) \
+                or not deepseek.is_text(k["search"], 80):
             raise ValueError("not reports of the list")
         used |= set(indexes)
-        keep.append({"reports": indexes, "headline": k["headline"]})
+        keep.append({"reports": indexes, "headline": k["headline"], "search": k["search"]})
     return keep
 
 
@@ -167,13 +174,106 @@ def find_news(conn: Any, start: dt.date, radar: Radar, x_token: str = "") -> Non
     if not picked:
         return
     reports = [{"i": n, "event": r["event"], "where": i["where"], "title": i["title"], "date": i["date"]} for n, (i, r) in enumerate(picked)]
+    earlier = [e["headline"] for e in memory.notes(conn, "radar-event", FOLLOWED)]
     digest: list[dict[str, Any]] = []
-    deepseek.ask_all(deepseek.prompt("radar_digest"), [{"reports": reports}], check_digest, lambda answers, _: digest.extend(k for _, keep in answers for k in keep))
+    deepseek.ask_all(deepseek.prompt("radar_digest"), [{"reports": reports, "earlier": earlier}], check_digest, lambda answers, _: digest.extend(k for _, keep in answers for k in keep))
     for k in digest:
         sources = [picked[i][0]["_item"] for i in k["reports"]]
         outlets = {s["where"] for s in sources}
         papers = any(S.identity(s["url"]).split("/")[0] in ("arxiv", "iacr", "doi") for s in sources)
-        radar.news.append({"headline": k["headline"], "sources": sources, "confirmed": papers or len(outlets) > 1 or any(s["official"] for s in sources)})
+        radar.news.append({"headline": k["headline"], "search": k["search"], "reactions": [], "sources": sources, "confirmed": papers or len(outlets) > 1 or any(s["official"] for s in sources)})
+
+
+# ---- Reactions ---------------------------------------------------------------------------------------------------------
+
+
+def read_bluesky(query: str, start: dt.date) -> list[dict[str, Any]]:
+    """Posts about an event, the most liked and the newest, with what their authors say of themselves."""
+    found: dict[str, dict[str, Any]] = {}
+    for sort in ("top", "latest"):
+        params = urllib.parse.urlencode({"q": query, "sort": sort, "since": f"{start}T00:00:00Z", "limit": 25})
+        for p in SB.get_json(f"{BSKY}/app.bsky.feed.searchPosts?{params}", cache=False).get("posts", []):
+            if not BOT.search(f"{p['author']['handle']} {p['author'].get('displayName') or ''}"):
+                found.setdefault(p["uri"], p)
+    dids = sorted({p["author"]["did"] for p in found.values()})
+    bios: dict[str, str] = {}
+    for i in range(0, len(dids), 25):
+        params = urllib.parse.urlencode([("actors", d) for d in dids[i:i + 25]])
+        bios |= {a["did"]: a.get("description") or "" for a in SB.get_json(f"{BSKY}/app.bsky.actor.getProfiles?{params}", cache=False).get("profiles", [])}
+    return [_news(f"Bluesky, @{a['handle']} ({SB.trim(SB.clean(bios.get(a['did'])), 100) or 'no profile text'})",
+                  f"https://bsky.app/profile/{a['handle']}/post/{uri.rsplit('/', 1)[-1]}", SB.trim(SB.clean(p["record"].get("text")), 100),
+                  p["record"].get("createdAt") or "", p["record"].get("text") or "")
+            for uri, p in found.items() for a in [p["author"]]]
+
+
+def read_comments(query: str, start: dt.date) -> list[dict[str, Any]]:
+    since = int(dt.datetime.combine(start, dt.time(), dt.timezone.utc).timestamp())
+    params = urllib.parse.urlencode({"tags": "comment", "query": query, "numericFilters": f"created_at_i>{since}", "hitsPerPage": 20})
+    hits = SB.get_json(f"https://hn.algolia.com/api/v1/search_by_date?{params}", cache=False)["hits"]
+    return [_news(f"Hacker News, {h['author']}", f"https://news.ycombinator.com/item?id={h['objectID']}", f"On {h.get('story_title')}",
+                  h["created_at"], h.get("comment_text") or "") for h in hits]
+
+
+def check_reactions(item: Item, r: dict[str, Any]) -> list[dict[str, Any]]:
+    keep = []
+    for k in r["keep"][:REACTIONS]:
+        if type(k["i"]) is not int or not 0 <= k["i"] < len(item["posts"]):
+            raise ValueError("not a post of the list")
+        post = item["posts"][k["i"]]
+        if not any(quoted(k["quote"], post[f]) for f in ("title", "text")):
+            raise ValueError("the quote is not in the post")
+        keep.append({"i": k["i"], "quote": SB.trim(k["quote"], 280)})
+    return keep
+
+
+def find_reactions(conn: Any, start: dt.date, radar: Radar, x_token: str = "", follow: str = "") -> None:
+    """What people say about today's news, about that of the last week, and about `follow`, an event named by hand.
+    Each post is considered once for an event."""
+    new = [{"headline": n["headline"], "search": n["search"], "urls": [s["url"] for s in n["sources"]]} for n in radar.news]
+    if follow:
+        new.append({"headline": follow, "search": follow, "urls": []})
+    events = {e["headline"]: e for e in [*new, *memory.notes(conn, "radar-event", FOLLOWED)]}
+    memory.remember(conn, "radar-event", [], noted=[(memory.subject(e["headline"], ""), e) for e in new])
+    days = max(1, (dt.date.today() - start).days)
+    paid = {n["headline"] for n in radar.news[:CONFIG["x_reactions"] // 10]} if x_token else set()  # X returns ten posts at least
+    known = memory.settled(conn, "radar-reactions")
+    items = []
+    for headline, event in events.items():
+        q = event["search"]
+        sources: list[tuple[str, Callable[[], list[dict[str, Any]]]]] = [
+            ("Bluesky", lambda: read_bluesky(q, start)), ("Hacker News comments", lambda: read_comments(q, start)), ("Google News", lambda: read_google_news(q, days))]
+        if headline in paid:
+            sources.append(("X", lambda: read_x(q, start, 10, x_token)))
+        posts_: dict[str, dict[str, Any]] = {}
+        for name, read in sources:
+            try:
+                found = read()
+            except Exception as err:  # noqa: BLE001 - one source must not stop the others
+                radar.errors.append(f"{name} on {q} ({type(err).__name__}: {str(err)[:120]})")
+                continue
+            radar.read[f"reactions on {name}"] += len(found)
+            for p in found[:POSTS]:
+                subject = memory.subject(S.identity(p["url"]), headline)
+                if p["url"] not in event["urls"] and p["date"] >= start.isoformat() and subject not in known:
+                    posts_.setdefault(subject, p)
+        if posts_:
+            chosen = list(posts_.items())
+            items.append({"event": headline, "posts": [{"i": i, **{k: p[k] for k in ("where", "date", "title", "text")}} for i, (_, p) in enumerate(chosen)],
+                          "_posts": chosen})
+
+    today = {n["headline"]: n for n in radar.news}
+
+    def use(answers: list[tuple[Item, Any]], _failed: list[Item]) -> None:
+        for item, keep in answers:
+            reactions = [{**item["_posts"][k["i"]][1], "quote": k["quote"]} for k in keep]
+            if item["event"] in today:
+                today[item["event"]]["reactions"] = reactions
+            elif reactions:
+                radar.earlier.append({"headline": item["event"], "reactions": reactions})
+            store.retrying(lambda c, item=item: memory.remember(c, "radar-reactions", [s for s, _ in item["_posts"]]))
+
+    tally = deepseek.ask_all(deepseek.prompt("radar_reactions"), items, check_reactions, use, size=1)
+    print(f"radar-reactions: {len(events)} events, {tally}", file=sys.stderr, flush=True)
 
 
 # ---- New papers and open problems ---------------------------------------------------------------------------------------
@@ -257,16 +357,18 @@ def find_pairs(conn: Any, start: dt.date, radar: Radar) -> None:
 # ---- The run -----------------------------------------------------------------------------------------------------------
 
 
-def run(days: int, *, x_token: str = "") -> Radar:
+def run(days: int, *, x_token: str = "", follow: str = "") -> Radar:
     radar = Radar()
     start = dt.date.today() - dt.timedelta(days=days)
     conn = store.conn()
-    for name, find in (("news", lambda: find_news(conn, start, radar, x_token)), ("pairs", lambda: find_pairs(store.conn(), start, radar))):
+    for name, find in (("news", lambda: find_news(conn, start, radar, x_token)),
+                       ("reactions", lambda: find_reactions(store.conn(), start, radar, x_token, follow)),
+                       ("pairs", lambda: find_pairs(store.conn(), start, radar))):
         try:
             find()
         except deepseek.Refused:
             raise
-        except Exception as err:  # noqa: BLE001 - the other half is still worth reading
+        except Exception as err:  # noqa: BLE001 - the other parts are still worth reading
             radar.errors.append(f"{name} ({type(err).__name__}: {str(err)[:200]})")
             print(f"{name}: {err!r}", file=sys.stderr)
     return radar
@@ -279,11 +381,21 @@ def report(radar: Radar) -> str:
     def link(r: dict[str, Any]) -> str:
         return f"[{text(r['title'])}](https://delphi.science/r/{r['id']})"
 
+    def said(r: dict[str, Any]) -> str:
+        who = text(r["where"].split(" (")[0])
+        quote = "" if r["where"].startswith("X, ") else f": “{text(r['quote'])}”"  # the text of X is not passed on
+        return f"{who}, {r['date']}{quote} <{r['url']}>"
+
     lines = [f"# Radar, {dt.date.today()}", "", "Found by rules and DeepSeek and checked by no person. Read the sources before passing anything on.", "", "## News", ""]
     for n in radar.news:
         lines.append(f"- **{text(n['headline'])}**" + ("" if n["confirmed"] else " (one source only, not confirmed)"))
         lines += [f"  - {text(s['where'].split(' (')[0])}, {s['date']}: <{s['url']}>" for s in n["sources"][:4]]
+        lines += [f"  - Reaction: {said(r)}" for r in n["reactions"]]
     lines += [] if radar.news else ["Nothing worth your time today."]
+    if radar.earlier:
+        lines += ["", "## New reactions to earlier news", ""]
+        for e in radar.earlier:
+            lines += [f"- **{text(e['headline'])}**", *(f"  - {said(r)}" for r in e["reactions"])]
     lines += ["", "## New papers that meet an open problem", ""]
     for p in radar.pairs:
         lines += [f"- **{p['relation']}**: {link(p['paper'])} ({text(p['paper']['subject'])}) and {link(p['problem'])} ({text(p['problem']['subject'])})",

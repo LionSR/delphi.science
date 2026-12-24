@@ -57,9 +57,10 @@ Direct links and citations match deterministically; lab-only mentions match agai
 `indexer/radar.py` looks beyond the listed researchers, every day at 11:41 UTC (`.github/workflows/radar.yml`), and prints at most five finds of each kind into the run's summary. Nothing is written to a record.
 
 - **News from anywhere:** the feeds of labs, magazines and forums, Google News, Hacker News, and X, as listed in `indexer/delphi/data/radar.json`. DeepSeek rates each new item, groups reports of one event, and leaves out the routine. An event that only one outlet reports is marked as not confirmed.
+- **Reactions:** for a week after an event was reported, Bluesky, Hacker News comments and Google News (and X for the day's first two events) are searched for it. DeepSeek keeps at most three posts that add something, such as an assessment or an error found, each with a quote that is checked against the post. `gh workflow run radar.yml -f follow="<search words>"` adds an event by hand.
 - **New papers that meet an open problem:** rules pair the new papers with every open problem by the rare words they share, leaving out pairs that cite each other or share an author. DeepSeek says how the paper bears on the problem and must quote both; a second question tries to refute it, and its objection is printed with the find.
 
-X is searched only when the secret `X_BEARER_TOKEN` is set. The X API charges for each post it returns ($0.005 on 2026-12-24, and author profiles may cost extra), and `x_posts` in `radar.json` limits them to 60 a day. The text of a post goes to the model and is not kept or printed.
+X is searched only when the secret `X_BEARER_TOKEN` is set. The X API charges for each post it returns ($0.005 on 2026-12-24, and author profiles may cost extra), and `x_posts` and `x_reactions` in `radar.json` limit them to 60 a day together. The text of a post goes to the model and is not kept or printed.
 
 ### Stances and reception summaries
 
@@ -165,7 +166,7 @@ Public submissions, forum posts, record reviews, and public vote notes pass thro
 | --- | --- |
 | `.github/workflows/daily.yml` | Daily harvest, labels, build and Postgres load, with refresh and link recheck beside it, then citation/formalization sync and rollups (05:30 UTC). The jobs after the load run even when it fails, and a step that fails turns its job red without stopping the steps after it. Run one slice with `gh workflow run daily.yml -f task=<slice>` |
 | `.github/workflows/deepseek.yml` | Daily labels, load and review by DeepSeek Flash (10:23 UTC). Started by hand with names under `approve` or `dismiss`, it settles answers that wait for a person |
-| `.github/workflows/radar.yml` | Daily radar (11:41 UTC): research news from anywhere, and new papers that bear on an open problem, in the run's summary |
+| `.github/workflows/radar.yml` | Daily radar (11:41 UTC): research news from anywhere with the latest reactions, and new papers that bear on an open problem, in the run's summary |
 | `.github/workflows/metadata-tasks.yml` | Hourly bounded worker for durable arXiv metadata tasks, with lease recovery and exponential retry backoff |
 | `.github/workflows/ai-disclosures.yml` | Daily (08:15 UTC) and manual key-free AI disclosure crawl: non-arXiv registries, bisected INSPIRE-HEP, arXiv comments (`cat:math.*` and TCS `cs.*`), PDF fallback, and math/CS cohorts |
 | `.github/workflows/responses.yml` | Daily `indexer/candidates.py` run (04:17 UTC, 4-day window) that links the clear responses with DeepSeek and writes a deduplicated report of the others to the run's summary. Earlier reports are kept in the Actions cache for deduplication, and nothing is committed |

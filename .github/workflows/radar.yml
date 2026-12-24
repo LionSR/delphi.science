@@ -1,4 +1,5 @@
-# Daily: unexpected finds from anywhere (indexer/delphi/radar.py), at most five news events and five new papers that bear
+# Daily: unexpected finds from anywhere (indexer/delphi/radar.py), at most five news events with
+# the reactions to them, and five new papers that bear
 # on an open problem, in the run's summary for a person to read. Nothing is written to a record. It runs after the day's
 # import and review, outside DeepSeek's peak hours. X is searched only if the secret X_BEARER_TOKEN is set; the X API
 # charges for each post it returns, and indexer/delphi/data/radar.json limits them.
@@ -8,6 +9,11 @@ on:
   schedule:
     - cron: '41 11 * * *'
   workflow_dispatch:
+    inputs:
+      follow:
+        description: Search words of an event whose reactions are looked for as well, for a week
+        required: false
+        default: ''
 
 concurrency:
   group: radar
@@ -31,4 +37,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-indexer
       - name: Look for unexpected finds
-        run: python3 indexer/radar.py --days 2
+        env:
+          FOLLOW: ${{ inputs.follow }}
+        run: python3 indexer/radar.py --days 2 --follow "$FOLLOW"

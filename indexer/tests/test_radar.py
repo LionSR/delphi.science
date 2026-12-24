@@ -26,7 +26,7 @@ def feed(*items: tuple[str, str, str]) -> bytes:
 
 class Radar(Modelled):
     CONFIG = {"feeds": [{"name": "OpenAI", "url": "https://lab.org/rss", "official": True}, {"name": "Broken", "url": "https://broken.org/rss"}],
-              "news": ["maths"], "hacker_news": [], "x": ["maths"], "x_posts": 20}
+              "news": ["maths"], "hacker_news": [], "x": ["maths"], "x_posts": 20, "x_reactions": 10}
 
     def setUp(self) -> None:
         super().setUp()
@@ -50,13 +50,23 @@ class Radar(Modelled):
             return {"data": [{"id": "7", "author_id": "1", "created_at": f"{TODAY}T01:00:00Z", "text": "Our conjecture is refuted"}],
                     "includes": {"users": [{"id": "1", "username": "ann", "description": "Professor"}]}}
 
-        for p in (patch.object(radar, "CONFIG", self.CONFIG), patch.object(radar, "fetch_feed", fetch), patch.object(radar, "x_api_search", x_search)):
+        for p in (patch.object(radar, "CONFIG", self.CONFIG), patch.object(radar, "fetch_feed", fetch), patch.object(radar, "x_api_search", x_search),
+                  patch.object(SB, "get_json", self.get_json)):
             p.start()
             self.addCleanup(p.stop)
         self.answers["radar_news"] = lambda i: {"importance": 0 if "office" in i["title"] else 3, "event": i["title"], "quote": i["title"]}
         self.answers["radar_digest"] = lambda i: {"keep": [
-            {"reports": [r["i"] for r in i["reports"] if r["where"] in ("OpenAI", "The Times")], "headline": "OpenAI hosts a workshop."},
-            {"reports": [r["i"] for r in i["reports"] if r["where"] == "Rumour Daily"], "headline": "A conjecture is claimed to fall."}]}
+            {"reports": [r["i"] for r in i["reports"] if r["where"] in ("OpenAI", "The Times")], "headline": "OpenAI hosts a workshop.", "search": "OpenAI workshop"},
+            {"reports": [r["i"] for r in i["reports"] if r["where"] == "Rumour Daily"], "headline": "A conjecture is claimed to fall.", "search": "conjecture falls"}]}
+        self.answers["radar_reactions"] = lambda i: {"keep": [{"i": p["i"], "quote": p["text"]} for p in i["posts"] if "gap" in p["text"]]}
+        self.bluesky: list[tuple[str, str]] = []
+
+    def get_json(self, url: str, **_: Any) -> dict[str, Any]:
+        """Bluesky finds self.bluesky, (id, text), for the event of the conjecture; Hacker News finds nothing."""
+        if "searchPosts" in url:
+            return {"posts": [{"uri": f"at://did:1/app.bsky.feed.post/{key}", "author": {"did": "did:1", "handle": "eve.org"},
+                               "record": {"text": said, "createdAt": f"{TODAY}T05:00:00Z"}} for key, said in self.bluesky if "conjecture" in url]}
+        return {"profiles": [{"did": "did:1", "description": "Number theorist"}]} if "getProfiles" in url else {"hits": []}
 
     def look(self, x_token: str = "") -> radar.Radar:
         with quiet():
@@ -82,12 +92,38 @@ class Radar(Modelled):
         self.look()
         self.assertEqual(self.x_reads, [])
         store.conn().execute("TRUNCATE open_index.tasks")
-        self.answers["radar_digest"] = lambda i: {"keep": [{"reports": [r["i"] for r in i["reports"] if r["where"].startswith("X, @ann")], "headline": "Ann reports."}]}
+        self.answers["radar_digest"] = lambda i: {"keep": [{"reports": [r["i"] for r in i["reports"] if r["where"].startswith("X, @ann")], "headline": "Ann reports.", "search": "Ann"}]}
         found = self.look("token")
-        self.assertEqual(self.x_reads, [20])
+        self.assertEqual(self.x_reads, [20, 10])  # the news, then the reactions to its first event
         text = radar.report(found)
         self.assertIn("https://x.com/ann/status/7", text)
         self.assertNotIn("refuted", text)
+
+    def test_reactions_are_quoted_and_followed_after_the_day_of_the_news(self) -> None:
+        self.bluesky = [("1", "There is a gap in section 3."), ("2", "Wow!")]
+        found = self.look()
+        self.assertEqual([[r["quote"] for r in n["reactions"]] for n in found.news], [[], ["There is a gap in section 3."]])
+        self.assertIn("  - Reaction: Bluesky, @eve.org, " + f"{TODAY}: “There is a gap in section 3.” <https://bsky.app/profile/eve.org/post/1>", radar.report(found))
+        self.bluesky.append(("3", "The gap is closed."))
+        found = self.look()
+        self.assertEqual([(e["headline"], [r["quote"] for r in e["reactions"]]) for e in found.earlier], [("A conjecture is claimed to fall.", ["The gap is closed."])])
+        self.assertIn("## New reactions to earlier news", radar.report(found))
+        asked = len(self.asked)
+        self.assertEqual((self.look().earlier, len(self.asked)), ([], asked))
+        store.conn().execute("UPDATE open_index.tasks SET created_at = now() - interval '8 days' WHERE kind = 'llm:radar-event'")
+        self.bluesky.append(("4", "Another gap."))
+        self.assertEqual(self.look().earlier, [])
+
+    def test_a_reaction_with_an_invented_quote_is_not_reported(self) -> None:
+        self.bluesky = [("1", "There is a gap in section 3.")]
+        self.answers["radar_reactions"] = lambda i: {"keep": [{"i": 0, "quote": "The proof is wrong."}]}
+        self.assertEqual([n["reactions"] for n in self.look().news], [[], []])
+
+    def test_an_event_can_be_followed_by_hand(self) -> None:
+        self.bluesky = [("1", "There is a gap in section 3.")]
+        with quiet():
+            found = radar.run(2, follow="conjecture of Doe")
+        self.assertEqual([e["headline"] for e in found.earlier], ["conjecture of Doe"])
 
     def papers(self) -> None:
         self.add("physics-commons/PC-1", title="The crumpling law of confined elastic sheets", domain="cond-mat.soft",

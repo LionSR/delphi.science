@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Looks for unexpected finds from anywhere: research news, and new papers that bear on an open problem (delphi.radar).
+"""Looks for unexpected finds from anywhere: research news with the reactions to it, and new papers that bear on an open problem (delphi.radar).
 
 Prints a short report, also into the summary of a workflow run. Nothing is written to a record.
 
@@ -22,6 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--days", type=int, default=2, help="how far back to look, 1 to 6")
     ap.add_argument("--allow-paid-deepseek", action="store_true", help="authorize DeepSeek for this run; needs a positive cap")
     ap.add_argument("--max-cost-usd", help="spending cap of the run (default: ORI_DEEPSEEK_MAX_RUN_USD)")
+    ap.add_argument("--follow", default="", help="search words of an event whose reactions are looked for as well, for a week")
     args = ap.parse_args(argv)
     enabled, cap = deepseek.generation_settings()
     if args.max_cost_usd is not None:
@@ -29,7 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     deepseek.GENERATION_BUDGET = deepseek.GenerationBudget(enabled or args.allow_paid_deepseek, cap)
     deepseek.GENERATION_BUDGET.require_enabled()
     try:
-        found = radar.run(min(6, max(1, args.days)), x_token=os.environ.get("X_BEARER_TOKEN", "").strip())
+        found = radar.run(min(6, max(1, args.days)), x_token=os.environ.get("X_BEARER_TOKEN", "").strip(), follow=" ".join(args.follow.split())[:80])
     except deepseek.Refused as err:
         print(f"::error::Radar: {err}")
         return 1

@@ -3,7 +3,7 @@
 A row of open_index.tasks for each question: kind `llm:<question>`, subject `<item>#<hash of what was asked>`. A record
 that changes gives a new hash and is asked about again. Status `done` is settled and `failed` had no usable answer
 (`attempts` counts the tries). `queued` waits for a person: its proposed answer is JSON in `last_error`, the table's only
-free text. Workers of the table select their own kind, so they never take these rows."""
+free text; a `done` row may keep a note there too. Workers of the table select their own kind, so they never take these rows."""
 
 from __future__ import annotations
 
@@ -34,8 +34,11 @@ def settled(conn: Any, kind: str) -> set[str]:
         "SELECT subject FROM open_index.tasks WHERE kind = %s AND (status <> 'failed' OR attempts >= %s)", [PREFIX + kind, MAX_TRIES])}
 
 
-def remember(conn: Any, kind: str, done: Iterable[str], failed: Iterable[str] = (), waiting: Iterable[tuple[str, dict[str, Any]]] = ()) -> None:
+def remember(conn: Any, kind: str, done: Iterable[str], failed: Iterable[str] = (), waiting: Iterable[tuple[str, dict[str, Any]]] = (),
+             noted: Iterable[tuple[str, dict[str, Any]]] = ()) -> None:
+    """`noted` is done as well, and keeps a note for `notes`."""
     rows = [{"subject": s, "status": "done"} for s in done]
+    rows += [{"subject": s, "status": "done", "note": json.dumps(note, ensure_ascii=False)} for s, note in noted]
     rows += [{"subject": s, "status": "failed"} for s in failed]
     rows += [{"subject": s, "status": "queued", "note": json.dumps(answer, ensure_ascii=False)} for s, answer in waiting]
     rows = list({r["subject"]: r for r in rows}.values())  # one statement cannot write a row twice
@@ -50,6 +53,16 @@ def remember(conn: Any, kind: str, done: Iterable[str], failed: Iterable[str] = 
             """,
             [PREFIX + kind, json.dumps(rows, ensure_ascii=False)],
         )
+
+
+def notes(conn: Any, kind: str, days: int) -> list[dict[str, Any]]:
+    """The notes of a kind first made in the last `days` days, the newest first."""
+    rows = conn.execute(
+        """
+        SELECT last_error FROM open_index.tasks WHERE kind = %s AND status = 'done' AND last_error IS NOT NULL
+          AND created_at > now() - make_interval(days => %s) ORDER BY created_at DESC, subject
+        """, [PREFIX + kind, days])
+    return [json.loads(note) for (note,) in rows]
 
 
 def waiting(conn: Any) -> list[tuple[str, str, dict[str, Any]]]:

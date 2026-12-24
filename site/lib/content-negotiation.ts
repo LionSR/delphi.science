@@ -1,21 +1,13 @@
-// Content negotiation and RFC 8288 Link discovery headers for public HTML pages.
+// Content negotiation for public HTML pages.
 // Lets AI agents requesting Accept: text/markdown, text/plain, or application/json receive clean machine-readable
 // alternates directly from canonical page URLs without affecting browsers or Next.js RSC requests.
-import { apiSearchPath, DISCOVERY_QUERIES, feedPath } from './agent-discovery.ts';
+// The Link headers that announce the same alternates are in lib/discovery-links.ts.
+import { apiSearchPath, DISCOVERY_QUERIES } from './agent-discovery.ts';
 import { PAGE_SIZE, pageParam } from './pager.ts';
 import { resolveHomeParams } from './records/home-sort.ts';
 import { decodeSegment, joinId } from './view.ts';
 
 export type Format = 'html' | 'text' | 'json';
-
-const SITEWIDE_LINKS = [
-	'</llms.txt>; rel="describedby"; type="text/plain"; title="Agent guide"',
-	'</llms-full.txt>; rel="describedby"; type="text/plain"; title="Full agent guide"',
-	'</api/v1/openapi.json>; rel="service-desc"; type="application/openapi+json"',
-	'</api/v1>; rel="service-doc"; type="application/json"',
-	'</.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json"',
-	'</.well-known/mcp/server-card.json>; rel="mcp-server-card"; type="application/json"',
-];
 
 type Range = { type: string; q: number; order: number };
 
@@ -73,7 +65,6 @@ export function negotiateFormat(accept: string | null | undefined): Format {
 export type NegotiatedRoute = {
 	text?: string;
 	json?: string;
-	links: string[];
 };
 
 const RECORD_RE = /^\/r\/([^/]+)\/([^/]+)$/;
@@ -84,13 +75,13 @@ const FORUM_TOPIC_RE = /^\/forum\/(\d+)$/;
 function listViews(params: URLSearchParams, fields: string[], view: Record<string, string>): NegotiatedRoute {
 	const query = new URLSearchParams(view);
 	for (const key of params.keys()) {
-		if (!fields.includes(key)) return { links: SITEWIDE_LINKS };
+		if (!fields.includes(key)) return {};
 		if (params.getAll(key).length === 1) query.set(key, params.get(key)!);
 	}
-	return { json: '/read?' + query + '&format=json', text: '/read?' + query + '&format=text', links: SITEWIDE_LINKS };
+	return { json: '/read?' + query + '&format=json', text: '/read?' + query + '&format=text' };
 }
 
-/** Resolves machine-readable alternates and RFC 8288 Link headers for a public page URL. */
+/** Resolves the machine-readable alternates of a public page URL. */
 export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRoute {
 	const params = new URLSearchParams(search);
 	if (pathname === '/authors') {
@@ -109,7 +100,7 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 	}
 	if (pathname === '/') {
 		// Personal feeds, saved-query cursors and Next.js navigations have no public alternate.
-		if (['feed', 'before', 'line', 'notice', '_rsc'].some((key) => params.has(key))) return { links: SITEWIDE_LINKS };
+		if (['feed', 'before', 'line', 'notice', '_rsc'].some((key) => params.has(key))) return {};
 		if (['q', 'sort', 'span', 'page'].some((key) => params.has(key))) {
 			const resolved = resolveHomeParams({
 				q: params.get('q') ?? undefined,
@@ -125,24 +116,15 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 			});
 			if (resolved.span) query.set('span', resolved.span);
 			const json = `/api/v1/search?${query}`;
-			return { json, text: `${json}&format=md`, links: SITEWIDE_LINKS };
+			return { json, text: `${json}&format=md` };
 		}
-		return {
-			text: '/llms.txt',
-			json: '/api/v1',
-			links: [...SITEWIDE_LINKS, '</log.atom>; rel="alternate"; type="application/atom+xml"; title="Delphi.science event log"'],
-		};
+		return { text: '/llms.txt', json: '/api/v1' };
 	}
 
 	if (pathname === '/ai-papers') {
 		return {
 			text: '/ai-papers.txt',
 			json: apiSearchPath(DISCOVERY_QUERIES.aiGenerated),
-			links: [
-				...SITEWIDE_LINKS,
-				'</ai-papers.txt>; rel="alternate"; type="text/plain"; title="AI and human-AI papers (plain text)"',
-				`<${feedPath(DISCOVERY_QUERIES.aiGenerated)}>; rel="alternate"; type="application/atom+xml"`,
-			],
 		};
 	}
 
@@ -150,11 +132,6 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		return {
 			text: '/problems.txt',
 			json: apiSearchPath(DISCOVERY_QUERIES.openProblems),
-			links: [
-				...SITEWIDE_LINKS,
-				'</problems.txt>; rel="alternate"; type="text/plain"; title="Open math and physics problems (plain text)"',
-				'</log.atom?q=is%3Aproblem>; rel="alternate"; type="application/atom+xml"',
-			],
 		};
 	}
 
@@ -162,11 +139,6 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		return {
 			text: '/missions.txt',
 			json: `/api/v1/missions${search}`,
-			links: [
-				...SITEWIDE_LINKS,
-				'</missions.txt>; rel="alternate"; type="text/plain"; title="Missions & reproductions (plain text)"',
-				'</api/v1/missions>; rel="alternate"; type="application/json"; title="Missions JSON API"',
-			],
 		};
 	}
 
@@ -176,41 +148,19 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		return {
 			text: `/txt/missions/${mission[1]}`,
 			json: `/api/v1/missions/${mission[1]}`,
-			links: [
-				...SITEWIDE_LINKS,
-				`</missions/${mission[1]}.txt>; rel="alternate"; type="text/plain"`,
-				`</missions/${mission[1]}.json>; rel="alternate"; type="application/json"`,
-			],
 		};
 	}
 
 	if (pathname === '/prompts') {
-		return {
-			text: '/prompts.txt',
-			links: [
-				...SITEWIDE_LINKS,
-				'</prompts.txt>; rel="alternate"; type="text/plain"; title="Agent prompts (plain text)"',
-			],
-		};
+		return { text: '/prompts.txt' };
 	}
 
 	const rec = pathname.match(RECORD_RE);
 	if (rec && !rec[2].endsWith('.txt')) {
-		const [, rawPrefix, rawSuffix] = rec;
-		const decPrefix = decodeSegment(rawPrefix);
-		const decSuffix = decodeSegment(rawSuffix);
-		const prefix = encodeURIComponent(decPrefix);
-		const suffix = encodeURIComponent(decSuffix);
-		const id = `${decPrefix}/${decSuffix}`;
+		const [prefix, suffix] = rec.slice(1).map((segment) => encodeURIComponent(decodeSegment(segment)));
 		return {
 			text: `/txt/${prefix}/${suffix}`,
 			json: `/api/v1/records/${prefix}/${suffix}`,
-			links: [
-				...SITEWIDE_LINKS,
-				`</r/${prefix}/${suffix}.txt>; rel="alternate"; type="text/plain"`,
-				`</api/v1/records/${prefix}/${suffix}>; rel="alternate"; type="application/json"`,
-				`</log.atom?path=${encodeURIComponent(id)}>; rel="alternate"; type="application/atom+xml"`,
-			],
 		};
 	}
 
@@ -220,14 +170,8 @@ export function resolvePublicRoute(pathname: string, search = ''): NegotiatedRou
 		return {
 			text: `/txt/forum/${id}`,
 			json: `/api/v1/forum/${id}`,
-			links: [
-				...SITEWIDE_LINKS,
-				`</forum/${id}.txt>; rel="alternate"; type="text/plain"`,
-				`</api/v1/forum/${id}>; rel="alternate"; type="application/json"`,
-				`</log.atom?path=${encodeURIComponent(`forum/${id}`)}>; rel="alternate"; type="application/atom+xml"`,
-			],
 		};
 	}
 
-	return { links: SITEWIDE_LINKS };
+	return {};
 }

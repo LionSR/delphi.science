@@ -1,11 +1,14 @@
 /* Blog issues are stacks of coloured cards: one finding, one picture and few words on each. Every card has the same shape:
    1:2 on a phone and 4:5 on a tablet, with the words above the picture, and 16:9 on a wide screen, with the words beside it.
-   They keep their own colours in light and dark mode. Every issue has a look (covers.tsx): .book, .game, .night, .poster, .form, .comic, .library or .wanted. */
+   They keep their own colours in light and dark mode. Every issue has a look (covers.tsx): .book, .game, .night, .poster, .form, .comic, .library, .wanted, .metro or .notebook. */
 @import '@fontsource-variable/archivo/wght.css';
 @import '@fontsource/jersey-10/400.css';
 @import '@fontsource/bangers/400.css';
 @import '@fontsource/special-elite/400.css';
 @import '@fontsource/rye/400.css';
+@import '@fontsource/barlow-condensed/600.css';
+@import '@fontsource/barlow-condensed/700.css';
+@import '@fontsource/patrick-hand/400.css';
 @import '@fontsource-variable/stix-two-text/wght.css';
 .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 1rem; }
 .card { --navy: #170f3d; --face: 'Archivo Variable', var(--sans); --title: var(--face); --edge: 1.25rem; position: relative; box-sizing: border-box; display: flex; flex-direction: column; width: 100%; max-width: 36rem; aspect-ratio: 1 / 2; margin-inline: auto; padding: 1.5rem var(--edge) 3.5rem; color: var(--navy); text-decoration: none; font: 500 1.0625rem/1.5rem var(--face); }
@@ -70,6 +73,18 @@
 .times { display: grid; gap: clamp(1rem, 8cqh, 3rem); }
 .times p { margin: 0; font-size: clamp(1.75rem, 11cqh, 3.5rem); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .card .times h3 { font-family: var(--face); }
+/* The map of an underground railway. */
+.metro { --face: 'Barlow Condensed', var(--sans); color: #fff; background: #22262c; font-size: 1.25rem; font-weight: 600; border-top: 8px solid #ff5a4a; }
+.metro.green { background: #15181d; border-top-color: #ffd23f; }
+.metro .plot div { background: #58b7ff; }
+.metro .plot i { background: #ff5a4a; }
+.card.metro :is(h1, h2) { letter-spacing: 0; }
+/* A school notebook with squared paper. */
+.notebook { --face: 'Patrick Hand', cursive; --on: #c9302c; --off: #93a7d6; color: #1f3f94; background: #fff linear-gradient(#dfe8f8 1px, transparent 1px) 0 0 / 1.5rem 1.5rem; background-image: linear-gradient(#dfe8f8 1px, transparent 1px), linear-gradient(90deg, #dfe8f8 1px, transparent 1px); font-size: 1.25rem; font-weight: 400; }
+.notebook.sky { background-color: #fffdf2; }
+.card.notebook :is(h1, h2) { font-weight: 400; letter-spacing: 0; color: #c9302c; }
+.card.notebook .finding { font-weight: 400; }
+:is(.metro, .notebook) .columns { font-size: 0.875rem; }
 /* Pictures move for readers who have not turned motion off. A picture is drawn while it scrolls into view and is complete once all of it is visible. */
 @media (prefers-reduced-motion: no-preference) {
 	.blink { animation: blink 4s infinite; transform-box: fill-box; transform-origin: center; }
@@ -146,6 +161,7 @@
 	.brand :global(.logo) { width: 2rem; height: 2rem; }
 	.months, .columns { font-size: 1rem; line-height: 1.5rem; }
 	.months { gap: 0.5rem; }
+	:is(.metro, .notebook) .columns { font-size: 1.25rem; }
 	.bar { padding: 0 1rem; font-size: 1.5rem; }
 	.shares { font-size: 1.25rem; }
 	.card.game :is(h1, h2) { font-size: 3.75rem; }

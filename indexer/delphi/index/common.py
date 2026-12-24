@@ -19,6 +19,7 @@ CATEGORIES = {
     "research": "Research",
     "library": "Library / code",
     "dataset": "Dataset",
+    "talk": "Talk",
     "non-research": "Not research",
     "fiction": "Fiction / creative work",
     "low-info": "Little information",

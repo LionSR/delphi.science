@@ -89,10 +89,20 @@ describe('reports on mission tasks', () => {
 		await load(db, [
 			repo('github/LionSR__sykx', { mission: { ...mission(), id: 'syk' } }),
 			repo('github/octocat__syk', { task_report: report('1.0.0', '2026-12-20', 'LionSR/sykx#basics') }),
-			{ ...repo('github/octocat__syk', { task_report: report('1.0.0', '2026-12-20', 'LionSR/sykx#basics') }), id: 'app/APP-1', source: 'app' },
+			{ ...repo('github/octocat__syk', { task_report: report('1.0.0', '2026-12-23', 'LionSR/sykx#basics') }), id: 'app/APP-1', source: 'app' },
 		]);
 		const found = (await show()).filter((r) => r.repo === 'octocat/syk');
 		assert.deepEqual(found.map((r) => [r.id, r.state]), [['app/APP-1', 'needs changes']]);
+		// Without reviews it has waited since the first day, and a version that only one record has yet is the current one.
+		const alone = async (first: ReportData, second: ReportData) => {
+			const other = await migratedDb();
+			await load(other, [repo('github/a__r', { task_report: first }), { ...repo('github/a__r', { task_report: second }), id: 'app/APP-2', source: 'app' }]);
+			const [r] = (await reportsByMission(other, [{ repo: REPO, mission: mission() }], '2026-12-24')).get('lionsr/sykx') ?? [];
+			return [r.version, r.since];
+		};
+		const at = (version: string, since: string) => report(version, since, 'LionSR/sykx#basics');
+		assert.deepEqual(await alone(at('1.0.0', '2026-12-20'), at('1.0.0', '2026-12-23')), ['1.0.0', '2026-12-20']);
+		assert.deepEqual(await alone(at('1.1.0', '2026-12-23'), at('1.0.0', '2026-12-20')), ['1.1.0', '2026-12-23']);
 	});
 
 	test('nobody checks a report that they submitted, also when an organization owns its repository', () => {

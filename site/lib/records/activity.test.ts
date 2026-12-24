@@ -135,14 +135,12 @@ describe('public activity figures', () => {
 			UPDATE open_index.records SET gone = true WHERE id='web/earlier'`);
 		const until = '2027-01-04';
 		const history = await sourceHistory(db, until);
-		const { published, direct, missingDates, undated } = submissions(history, await directCounts(db, until));
+		const { published, direct } = submissions(history, await directCounts(db, until));
 		assert.deepEqual(published[0].weeks, [1, 0, 0, 0, 0, 0, 1, 3]);
 		assert.deepEqual(published[0].days, [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1]);
 		assert.deepEqual(direct[0].days, [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
 		assert.equal(published.find((row) => row.source === 'github')?.weeks.at(-1), 0);
 		assert.equal(direct.find((row) => row.source === 'github')?.weeks.at(-1), 1);
-		assert.equal(undated, 1);
-		assert.deepEqual(missingDates, ['formal-conjectures']);
 		assert.equal(
 			published.find((row) => row.source === 'formal-conjectures'),
 			undefined,

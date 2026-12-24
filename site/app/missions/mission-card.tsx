@@ -1,5 +1,7 @@
+import { missionIcon } from '#app/sidebar-icons.ts';
 import { MissionCounts, MissionTaskList, reportsHref } from '#app/record-mission.tsx';
 import { missionPath, missionTaskGroups, type MissionListing } from '#lib/records/missions.ts';
+import { gate, INKS } from '#lib/scenes.ts';
 import { tex } from '#lib/view.ts';
 
 /** The tasks shown for each mission. The rest are on its page. */
@@ -12,6 +14,8 @@ export function MissionCard({ mission: m }: { mission: MissionListing }) {
 	const [group] = missionTaskGroups(m.mission);
 	return (
 		<article className="mission-card">
+			{/* Decorative: the temple of Delphi with the icon of the mission's kind. */}
+			<div className="place mission-emblem" aria-hidden="true" dangerouslySetInnerHTML={{ __html: gate(missionIcon(m.mission.kind), INKS.page) }} />
 			<h2><a href={href}>{tex(m.mission.title || m.title)}</a></h2>
 			{m.mission.summary ? <p className="mission-summary">{tex(m.mission.summary)}</p> : null}
 			<MissionCounts mission={m.mission}>

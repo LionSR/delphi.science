@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { authorDirectory, authorProfile, refreshAuthorDirectory, type AuthorWorkScope } from './authors.ts';
+import { authorDirectory, authorProfile, type AuthorWorkScope } from './authors.ts';
+import { refreshAuthorDirectory } from './author-refresh.ts';
 import { recordCitationFields } from './citations.ts';
 import { load, type Item } from './load.ts';
 import { search } from './query.ts';

@@ -294,29 +294,14 @@ def _consolidate_repo_records(c: Any, dry_run: bool) -> tuple[int, int, int]:
         gh_rec = all_items[gh_i]
         gh_id = gh_rec["id"]
         pal_recs = [all_items[i] for i in pal_is]
-        merged_rec = IDX.merge_palomar_into_github(gh_rec, pal_recs)
-        rec_clean = {k: v for k, v in merged_rec.items() if k not in _DERIVED_RECORD_FIELDS}
-        if schema.problems(rec_clean, {"$ref": "#/components/schemas/Record"}, gh_id):
-            continue
         merged_gh_pal += len(pal_is)
         if not dry_run:
-            patch = {
-                k: rec_clean[k]
-                for k in ("title", "authors", "summary", "tags", "formalized", "verified", "trust",
-                          "ai_models", "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "formalizes", "formalizations", "authorship", "human_understanding", "same_as")
-                if k in rec_clean and rec_clean[k]
-            }
-            if rec_clean.get("discussion"):
-                disc = [{k: v for k, v in d.items() if k != "record"} for d in rec_clean["discussion"] if isinstance(d, dict) and d.get("kind")]
-                if disc:
-                    patch["discussion"] = disc
-            _patch_entry(c, gh_id, patch)
+            from delphi.works.graph import upsert_work_link
+
             for prec in pal_recs:
                 pid = prec["id"]
-                _patch_entry(c, pid, {"merged_into": gh_id})
-                _migrate_record_edges(c, pid, gh_id, "github")
-            store.upsert_record(c, rec_clean, update=True)
-            c.execute("SELECT open_index.refresh_citation_counts(%s)", [gh_id])
+                _patch_entry(c, pid, {"work_of": gh_id, "work_relation": "formalization"})
+                upsert_work_link(c, gh_id, str(gh_rec.get("title") or gh_id), pid, "formalization")
 
     for keep_i, dup_is in plan["pal_dedups"]:
         keep_rec = all_items[keep_i]
@@ -338,9 +323,9 @@ def _consolidate_repo_records(c: Any, dry_run: bool) -> tuple[int, int, int]:
 
 
 def _consolidate_paper_records(c: Any, dry_run: bool) -> int:
-    """Cross-source exact-same-paper consolidation (app > arxiv > hexagon > palomar > zenodo)."""
-    import delphi.core.schema as schema
+    """Cross-source exact-same-paper work linking (app > arxiv > iacr/hexagon > aixiv-online > palomar > zenodo)."""
     import delphi.index.consolidate as IDX
+    from delphi.works.graph import default_work_relation, upsert_work_link
 
     # Pre-filter candidate duplicate titles in Postgres so we only fetch full JSONB records for ~1k candidates instead of 100k+ arXiv rows.
     paper_rows = c.execute(
@@ -349,7 +334,7 @@ def _consolidate_paper_records(c: Any, dry_run: bool) -> int:
           SELECT id, source, lower(regexp_replace(trim(title), '[^[:alnum:]]+', ' ', 'g')) AS nt
           FROM open_index.records
           WHERE NOT gone AND NOT (record ? 'problem')
-            AND source IN ('app', 'arxiv', 'hexagon', 'aixiv-online', 'palomar', 'zenodo')
+            AND source IN ('app', 'arxiv', 'iacr', 'hexagon', 'aixiv-online', 'palomar', 'zenodo')
             AND char_length(trim(title)) >= 15
         ),
         dup_titles AS (
@@ -364,37 +349,19 @@ def _consolidate_paper_records(c: Any, dry_run: bool) -> int:
     ).fetchall()
     paper_items = [{**rec, "id": rid, "source": src} for rid, src, rec in paper_rows if isinstance(rec, dict)]
     paper_plan = IDX.plan_paper_consolidation(paper_items)
-    merged_papers = 0
+    linked_papers = 0
     for keep_i, dup_is in paper_plan:
         keep_rec = paper_items[keep_i]
         keep_id = keep_rec["id"]
-        keep_src = keep_rec["source"]
         dup_recs = [paper_items[i] for i in dup_is]
-        merged_rec = IDX.merge_paper_duplicates(keep_rec, dup_recs)
-        rec_clean = {k: v for k, v in merged_rec.items() if k not in _DERIVED_RECORD_FIELDS}
-        if schema.problems(rec_clean, {"$ref": "#/components/schemas/Record"}, keep_id):
-            continue
-        merged_papers += len(dup_is)
+        linked_papers += len(dup_is)
         if not dry_run:
-            patch = {
-                k: rec_clean[k]
-                for k in ("domain", "pdf", "doi", "journal_ref", "repo", "origin",
-                          "formalized", "verified", "agent_ready", "trust", "authorship", "human_understanding",
-                          "mission", "task_report", "tags", "ai_models", "ai_providers", "ai_model_ids", "ai_disclosure", "ai_acknowledgement", "repositories", "formalizes", "formalizations", "same_as", "summary")
-                if k in rec_clean and rec_clean[k]
-            }
-            if rec_clean.get("discussion"):
-                disc = [{k: v for k, v in d.items() if k != "record"} for d in rec_clean["discussion"] if isinstance(d, dict) and d.get("kind")]
-                if disc:
-                    patch["discussion"] = disc
-            _patch_entry(c, keep_id, patch)
             for drec in dup_recs:
                 did = drec["id"]
-                _patch_entry(c, did, {"merged_into": keep_id})
-                _migrate_record_edges(c, did, keep_id, keep_src)
-            store.upsert_record(c, rec_clean, update=True)
-            c.execute("SELECT open_index.refresh_citation_counts(%s)", [keep_id])
-    return merged_papers
+                rel = default_work_relation(str(drec.get("source") or ""), category=str(drec.get("category") or ""))
+                _patch_entry(c, did, {"work_of": keep_id, "work_relation": rel})
+                upsert_work_link(c, keep_id, str(keep_rec.get("title") or keep_id), did, rel)
+    return linked_papers
 
 
 def _link_companion_repos_and_papers(c: Any, dry_run: bool) -> int:
@@ -629,8 +596,8 @@ def consolidate_indexed(*, dry_run: bool = False) -> int:
 
     mode = "[dry-run] " if dry_run else ""
     print(
-        f"{mode}Consolidated {merged_gh_pal} GitHub+Palomar duplicates, {merged_pal_dups} Palomar revisions, "
-        f"{merged_papers} cross-source paper duplicates, cross-linked {crosslinked} host repos + {linked_companions} companion records, "
+        f"{mode}Linked {merged_gh_pal} GitHub+Palomar pairs and {merged_papers} cross-source papers as co-existing works, "
+        f"merged {merged_pal_dups} Palomar revisions, cross-linked {crosslinked} host repos + {linked_companions} companion records, "
         f"pruned {pruned_edges} noisy provenance edges, {pruned_dev_repos} non-research dev-tool repos, and {pruned_zenodo} suspicious Zenodo records.",
         flush=True,
     )

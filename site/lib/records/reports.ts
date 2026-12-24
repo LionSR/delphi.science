@@ -143,15 +143,18 @@ export async function reportsByMission(db: Db, missions: { repo: string; mission
 		if (repo) repos.set(repo, [...repos.get(repo) ?? [], r]);
 	}
 	const reviews = await reviewsOf(db, rows.map((r) => r.id));
-	for (const same of repos.values()) {
-		const [{ id, title, url, report }] = same;
+	for (const rows of repos.values()) {
+		// The records are read on different days: the one read last has the version, and the first day it was seen counts.
+		const newest = rows.reduce((a, b) => ((b.report.since ?? '') > (a.report.since ?? '') && b.report.version !== a.report.version ? b : a));
+		const { id, title, url, report } = newest;
+		const since = rows.filter((r) => r.report.version === report.version).map((r) => r.report.since).filter(Boolean).sort()[0];
 		const repo = repoOf(url);
 		for (const item of report.items) {
 			const [address, task = ''] = item.task.split('#');
 			const mission = byAddress.get(address.toLowerCase());
 			if (!mission) continue;
 			const answers = mission.tasks?.find((t) => t.id === task)?.answers ?? [];
-			const state = reportState({ repo, version: report.version, since: report.since, by: same.flatMap((r) => r.added_by ?? []) }, same.flatMap((r) => reviews.get(r.id) ?? []), answers, today);
+			const state = reportState({ repo, version: report.version, since, by: rows.flatMap((r) => r.added_by ?? []) }, rows.flatMap((r) => reviews.get(r.id) ?? []), answers, today);
 			const list = out.get(address.toLowerCase()) ?? [];
 			list.push({ id, title, repo, author: repo.split('/')[0], version: report.version, task, outcome: item.outcome, coverage: item.coverage, ...state });
 			out.set(address.toLowerCase(), list);

@@ -231,3 +231,22 @@
 	.months,
 	.daily { print-color-adjust: exact; }
 }
+
+/* Two bar charts back to back, with the lab between them. */
+.activity .labs { table-layout: fixed; }
+.activity .labs th:nth-child(2), .activity .labs tbody th { width: 9rem; text-align: center; }
+.activity .labs th:first-child, .activity .labs td:first-child { text-align: right; }
+.activity .labs th:last-child, .activity .labs td:last-child { text-align: left; }
+.activity .labs thead th:nth-child(2) { vertical-align: top; }
+.labs small { display: block; font-size: var(--tiny); font-weight: 400; }
+.labs tbody th { font-weight: 600; }
+.labs tbody th > span { display: flex; justify-content: center; }
+.labs td div { display: flex; align-items: center; gap: 0.5rem; }
+.labs td:first-child div { flex-direction: row-reverse; justify-content: flex-start; }
+.labs td div > span { flex: 1; display: flex; min-width: 0; }
+.labs td:first-child div > span { justify-content: flex-end; }
+.labs td i { height: 1.25rem; min-width: 2px; }
+.labs td b { flex: none; width: 2.5rem; font-weight: 500; }
+@media (width < 40rem) {
+	.activity .labs th:nth-child(2), .activity .labs tbody th { width: 5.5rem; }
+}

@@ -45,7 +45,6 @@ export function UsesByField({ fields }: { fields: (ModelAnalytics['useFields'][n
 					</tbody>
 				</table>
 			</div>
-			<p className={styles.note}>Fields with at least 30 declarations. A low share means that few authors report the use. It does not show that AI is bad at it.</p>
 		</section>
 	);
 }

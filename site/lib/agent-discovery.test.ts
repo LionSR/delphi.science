@@ -163,9 +163,15 @@ test('problemsHub aggregates problem catalogs and renders JSON-LD and Markdown',
 			`UPDATE open_index.records SET record = jsonb_set(record, '{problem,status}', '"solved"') WHERE id = 'formal-conjectures/Demo'`,
 		);
 		await db.query("UPDATE open_index.records SET record = record - 'problem' WHERE id = 'iqoqi-oqp/demo-open'");
-		assert.deepEqual((await problemsHub(db)).counts, {
+		// A response that questions a problem, and a citation of it, count without another write to the problem itself.
+		await db.query(
+			`UPDATE open_index.records SET citations_count = 2, record = record || '{"discussion": [{"url": "https://example.org/reply", "stance": "questions"}]}' WHERE id = 'unsolvedmath/P-1'`,
+		);
+		const answered = await problemsHub(db);
+		assert.deepEqual(answered.sections.find((s) => s.id === 'cited')?.records.map((r) => r.id), ['unsolvedmath/P-1']);
+		assert.deepEqual(answered.counts, {
 			total: 2, open: 0, partial: 1, solved: 1, formalized: 1,
-			checker: 1, claimed_solved: 1, disputed: 0, prize: 1, cited: 0, discussed: 0,
+			checker: 1, claimed_solved: 1, disputed: 1, prize: 1, cited: 1, discussed: 1,
 		});
 		assert.equal((await search(db, 'is:open OR source:iqoqi-oqp')).total, 1);
 		assert.equal((await search(db, 'NOT is:problem')).total, 1);

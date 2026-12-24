@@ -2,14 +2,15 @@
 // and external discussion.
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { after } from 'next/server';
-import { cache } from 'react';
-import { comments } from '#lib/posts/comments.ts';
+import { cache, type ReactNode } from 'react';
+import { comments, mentionedInRecordNotes } from '#lib/posts/comments.ts';
 import { topicsNaming } from '#lib/posts/forum.ts';
+import { extractMentionTargets, mentionSpans } from '#lib/posts/mentions.ts';
 import { newInThread } from '#lib/accounts/queries.ts';
 import { seqParam } from '#lib/feed-view.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { db } from '#lib/db.ts';
+import { rebuildAuthorsLater } from '#lib/records/public.ts';
 import { getRecordPage, emptyCitationHistory } from '#lib/records/detail.ts';
 import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type ExternalCitations } from '#lib/records/citations.ts';
 import { aiCollaboratorsOf } from '#lib/records/collaborations.ts';
@@ -36,9 +37,10 @@ import { CodeLanguageBadges } from '#app/code-language-badges.tsx';
 import { RecordAuthors } from '#app/record-authors.tsx';
 import { citingAnchor, isRepository, RecordCitationsSection, RecordProposals, sourceOf } from '#app/record-citations.tsx';
 import { RecordTimeline } from '#app/record-timeline.tsx';
-import { disputes, RecordComments, RecordResponses, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
+import { disputes, RecordComments, RecordMentionedIn, RecordResponses, responseAnchors, type DiscussionLink } from '#app/record-discussion.tsx';
 import { RecordImplementedSection, RecordMissionSection, RecordReportSection, RecordReproductionsSection } from '#app/record-mission.tsx';
 import { RecordProblem } from '#app/record-problem.tsx';
+import { RecordMasterBanner, RecordWorkAside, RecordWorkEditions, RecordWorkTalks } from '#app/record-work.tsx';
 import type { Item } from '#lib/api/schema.ts';
 import { Vote } from '#app/vote.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
@@ -46,30 +48,31 @@ import { recordBreadcrumbsJsonLd, recordJsonLd, recordMetadata } from '#lib/reco
 
 export const dynamic = 'force-dynamic';
 
-const record = cache(async (id: string) => getRecordPage(await db(), id, after));
+const record = cache(async (id: string) => getRecordPage(await db(), id, rebuildAuthorsLater));
 
 export async function generateMetadata(ctx: IdParams): Promise<Metadata> {
 	const id = await recordId(ctx);
 	const page = await record(id);
-	return page ? recordMetadata(page.record, page.record.id) : {};
+	return page ? recordMetadata(page.record, page.record.id, page.work && !page.work.is_master ? { canonicalId: page.work.id } : undefined) : {};
 }
 
 export default async function Record(ctx: IdParams & { searchParams: Promise<{ notice?: string; new?: string; csort?: string }> }) {
 	const id = await recordId(ctx);
 	const page = await record(id);
 	if (!page) notFound();
-	const { record: r, byline } = page;
+	const { record: r, byline, work } = page;
 	if (r.id !== id) permanentRedirect(recordPath(r.id));
 	const d = await db();
 	const { notice, new: carried, csort: rawCsort } = await ctx.searchParams;
 	const csort: CitationSort = rawCsort === 'newest' ? 'newest' : 'important';
 	const external = (r.external_citations as ExternalCitations | undefined) ?? null;
-	const [thread, voters, who, shared, asked, citData, libRepros, paperTasks, collaborations, reported] = await Promise.all([
+	const [thread, voters, who, shared, asked, mentionedIn, citData, libRepros, paperTasks, collaborations, reported] = await Promise.all([
 		r.comments === 0 ? [] : comments(d, id),
 		page.has_votes ? votes(d, id) : [],
 		me(),
 		page.has_files ? artifacts(d, id) : [],
 		r.mentions === 0 ? [] : topicsNaming(d, id),
+		r.mentions === 0 ? [] : mentionedInRecordNotes(d, id),
 		page.has_history ? citationsWithHistory(d, id, csort, external) : emptyCitationHistory(external),
 		r.source === 'github' || r.source === 'app' || page.has_implementations ? libraryReproductionsOf(d, id) : Promise.resolve([]),
 		page.has_tasks ? missionTasksForRecord(d, id) : [],
@@ -89,12 +92,47 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 	const mine = who ? voters.find((v) => v.voter === who.login) : undefined;
 	// External posts and articles about the record (index.py discuss).
 	const links = (Array.isArray(r.discussion) ? r.discussion : []) as DiscussionLink[];
-	const [fresh, names, receptionProfiles] = await Promise.all([
+	const voteNotes = voters.flatMap((v) => (v.note ? [v.note] : []));
+	const voteNoteTargets = voteNotes.length ? (() => {
+		const ids = new Set<string>();
+		const urls = new Set<string>();
+		for (const note of voteNotes) {
+			const t = extractMentionTargets(note);
+			for (const x of t.ids) ids.add(x);
+			for (const x of t.urls) urls.add(x);
+		}
+		return { ids: [...ids], urls: [...urls] };
+	})() : null;
+	const [fresh, names, receptionProfiles, voteNoteRecords] = await Promise.all([
 		// The posts that came after the reader last opened My feed (docs/my-feed.md).
 		newInThread(d, who, { record: id }, seqParam(carried)),
-		publicNames(d, [...voters.map((v) => v.voter), ...thread.map((c) => c.voter), ...(stands?.reviewed_by ? [String(stands.reviewed_by)] : [])]),
+		publicNames(d, [...voters.map((v) => v.voter), ...thread.map((c) => c.voter), ...mentionedIn.map((m) => m.voter), ...(stands?.reviewed_by ? [String(stands.reviewed_by)] : [])]),
 		stands ? resolveAuthorProfiles(d, discussionAuthorNames(links)) : Promise.resolve(new Map()),
+		voteNoteTargets && (voteNoteTargets.ids.length || voteNoteTargets.urls.length)
+			? d.query<{ id: string; url: string | null }>(
+				'SELECT id, url FROM open_index.records WHERE (id = ANY($1) OR url = ANY($2)) AND id <> $3',
+				[voteNoteTargets.ids, voteNoteTargets.urls, id],
+			).then((res) => res.rows)
+			: Promise.resolve([]),
 	]);
+	const voteIds = new Set(voteNoteRecords.map((row) => row.id));
+	const voteUrls = new Map(voteNoteRecords.filter((row) => row.url).map((row) => [row.url!, row.id]));
+	const renderVoteNote = (note: string) => {
+		const spans = mentionSpans(note);
+		if (!spans.length) return note;
+		const out: ReactNode[] = [];
+		let at = 0;
+		for (const span of spans) {
+			const target = span.ids.find((x) => voteIds.has(x)) ?? span.urls.map((u) => voteUrls.get(u)).find(Boolean);
+			if (!target) continue;
+			if (span.start > at) out.push(note.slice(at, span.start));
+			out.push(<a key={span.start} href={recordPath(target)}>{span.raw}</a>);
+			at = span.end;
+		}
+		if (!out.length) return note;
+		if (at < note.length) out.push(note.slice(at));
+		return out;
+	};
 	const back = recordPath(id), slug = idPath(id);
 	const reactions = Object.entries((r.reactions ?? {}) as Record<string, number>).filter(([k]) => k !== 'up' && k !== 'down');
 	// Records whose discussion links this one, set at build time.
@@ -127,18 +165,22 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		? linkReceptionPeople(stands.text, buildReceptionMentionMap(links, stands.links ?? [], receptionProfiles, anchors))
 		: null;
 	const questioned = links.filter(disputes);
+	const priorityClaimed = links.filter((l) => l.stance === 'priority');
 	// A response that is also a citing work shows once, as a response. A work can cite in several ways; it is one event.
 	const answered = new Set(links.flatMap((l) => (l.record ? [l.record] : [])));
 	const citing = [...new Map(citData.citedBy.filter((c) => c.eligible && !(c.citing_id && answered.has(c.citing_id))).map((c) => [c.citing_key, c])).values()];
 	const citingEvents = (code: boolean) => citing.filter((c) => isRepository(sourceOf(c)) === code)
 		.map((c) => ({ date: c.cited_at ? String(c.cited_at) : null, title: c.title || c.citing_key, anchor: citingAnchor(c) }));
 	const silentVoters = voters.filter((v) => !v.note);
+	const workTalks = work?.is_master ? work.members.filter((m) => m.relation === 'talk') : [];
 	const contents = ([
 		['#reproductions', 'check', 'Verification', reproductions.length],
+		['#talks', 'video', 'Talks', workTalks.length],
 		['#discussed', 'response', 'Responses', links.length],
 		['#citations', 'cite', 'Cited by', citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0)],
 		['#references', 'list', 'References', Math.max(citData.totalExtractedRefs, citData.totalCites)],
 		['#comments', 'pen', 'Comments and reviews', thread.length],
+		['#mentioned-in', 'pen', 'Mentioned in notes', mentionedIn.length],
 	] as [string, IconName, string, number][]).filter(([, , , n]) => n > 0);
 	return (
 		<article className="record-page">
@@ -152,6 +194,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<RecordAuthors authors={Array.isArray(r.authors) ? r.authors : []} links={byline} record={r} />
 					{r.published || r.journal_ref ? <p className="dateline">{r.published ? <time dateTime={String(r.published_at ?? r.published)}>{r.source === 'arxiv' ? 'Submitted' : 'Published'} {publishedWhen(r)}</time> : null}{r.published && r.journal_ref ? ', ' : ''}{r.journal_ref ? tex(r.journal_ref) : null}</p> : null}
 				</header>
+				<RecordMasterBanner work={work} currentId={id} />
 				{summary ? (() => {
 					const paragraphs = summary
 						.replace(/```math[ \t]*\n([\s\S]*?)\n```/g, (_, m: string) => `\n\n$$${m.trim()}$$\n\n`)
@@ -173,6 +216,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					{r.pdf && r.pdf !== from?.href ? <a className="btn" href={String(r.pdf)}><Icon name="paper" />PDF</a> : null}
 					{r.repo && r.repo !== from?.href ? <a className="btn" href={String(r.repo)}><Icon name="code" />Repository</a> : null}
 				</p>
+				<RecordWorkEditions work={work} currentId={id} repoUrl={typeof r.repo === 'string' ? r.repo : null} fromHref={from?.href ?? null} />
 				{stands && (
 					<section className="reception" aria-label="Reception summary">
 						<h2>Reception</h2>
@@ -208,6 +252,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						/></dd>
 					</div>
 					{questioned.length > 0 && <div><dt>Questioned by</dt><dd className="names">{questioned.slice(0, 3).map((l) => <a key={l.url} href={`#${anchors.get(l)}`}>{l.author || l.site || 'a response'}</a>)}{questioned.length > 3 && <a href="#discussed">{questioned.length - 3} more</a>}</dd></div>}
+					{priorityClaimed.length > 0 && <div><dt>Priority claimed by</dt><dd className="names">{priorityClaimed.slice(0, 3).map((l) => <a key={l.url} href={`#${anchors.get(l)}`}>{l.author || l.site || 'a response'}</a>)}{priorityClaimed.length > 3 && <a href="#discussed">{priorityClaimed.length - 3} more</a>}</dd></div>}
 					{r.subject ? <div><dt>Subject</dt><dd><a href={`/?q=${encodeURIComponent(`cat:${String(r.subject)}`)}`}>{isIcon(division) && <Icon name={division} />}{subjectLabel(String(r.subject))}</a></dd></div> : null}
 					{/* The source filters the index; it is not a link to the paper. */}
 					<div><dt>Source</dt><dd><a href={tag.href} title={tag.title}>{tag.name}</a></dd></div>
@@ -226,6 +271,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 						</div>
 					)}
 					<div><dt>Index ID</dt><dd>{id}</dd></div>
+					<RecordWorkAside work={work} currentId={id} />
 					{stars > 0 ? <div><dt>GitHub stars</dt><dd><a href={String(r.repo || r.url)} rel="external">{stars.toLocaleString('en')}</a></dd></div> : null}
 				</dl>
 				{contents.length > 0 && (
@@ -274,6 +320,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 				<RecordMissionSection id={id} slug={missionSlug} record={r} libRepros={missionLibRepros} />
 				<RecordImplementedSection implementations={implementedTargets} />
 				<RecordReproductionsSection reproductions={reproductions} tasks={paperTasks} />
+				<RecordWorkTalks work={work} />
 				{/* In order of what a reader needs: outside responses, then works that build on it, then the thread here. */}
 				<RecordResponses links={links} />
 
@@ -287,12 +334,13 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 										<span><PublicAuthor voter={v.voter} agent={v.agent} who={names.get(v.voter)} /></span>
 										<span>{v.value === 1 ? 'voted up' : v.value === -1 ? 'voted down' : 'reacted'}{v.emoji ? ` ${v.emoji}` : ''}, {date(v.at)}</span>
 									</p>
-									<p>{v.note}</p>
+									<p>{renderVoteNote(v.note!)}</p>
 								</li>
 							))}
 						</ul>
 					)}
 				</RecordComments>
+				<RecordMentionedIn items={mentionedIn} names={names} />
 				<RecordAiModels record={r} />
 				<RecordAiCollaborations events={collaborations} />
 				<RecordRepositories repositories={repositories} />

@@ -1,7 +1,7 @@
 // Status pills shared by record cards on / and the header on /r/<prefix>/<suffix>.
 import type { Item } from '#lib/api/schema.ts';
 import { reproBadges, type ReproductionSummary } from '#lib/records/missions.ts';
-import { recordPath } from '#lib/view.ts';
+import { hasPriorityClaim, recordPath } from '#lib/view.ts';
 import { ModelLogoBadges } from './ai-model-logos.tsx';
 import { CodeLanguageBadges } from './code-language-badges.tsx';
 import { Icon, type IconName } from './glyph.tsx';
@@ -56,6 +56,13 @@ export function RecordBadges({
 					<a className="pill warn" href={challengedHref} title="Linked technical responses question or debate this work"><Icon name="question" />debated</a>
 				) : (
 					<span className="pill warn" title="Linked technical responses question or debate this work"><Icon name="question" />debated</span>
+				)
+			) : null}
+			{hasPriorityClaim(r) ? (
+				challengedHref ? (
+					<a className="pill priority" href={challengedHref} title="Linked responses assert prior work, an earlier proof, or a scooping claim"><Icon name="flag" />Priority claim</a>
+				) : (
+					<span className="pill priority" title="Linked responses assert prior work, an earlier proof, or a scooping claim"><Icon name="flag" />Priority claim</span>
 				)
 			) : null}
 			{r.withdrawn ? <span className="pill warn"><Icon name="cross" />withdrawn</span> : null}

@@ -8,6 +8,7 @@ import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
 import { publicFeedCards, publicFeedResponses, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { resolveResponseTypeQuery } from '#lib/records/responses.ts';
 import { } from '#lib/records/taxonomy.ts';
+import { connectedAgentCount } from '#lib/accounts/keys.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, NAME, recordPath, tally, TAGLINE, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
@@ -101,6 +102,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const { isDefault, q, sort, sortParam, span } = resolved;
 	const isLanding = isDefault && page === 1 && !params.feed;
 	const showWelcome = isLanding && !person;
+	const noAgent = isLanding && person !== null && (await connectedAgentCount(d, person.login)) === 0;
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
 	const [found, filters, saved] = await Promise.all([
@@ -143,13 +145,18 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<div>
 						<h1 className="hero-title">{TAGLINE}</h1>
 						<p className="intro">Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them.</p>
-						<a className="btn" href="/connect#quick-connect">Connect your AI</a>
+						<p className="connect-actions">
+							<a className="btn-primary" href="/connect#quick-connect">Connect your AI</a>
+							<a className="btn" href="/auth/github?next=%2Fconnect">Sign in with GitHub</a>
+						</p>
 					</div>
 					<Place page="/" />
 				</section>
 			) : (
 				<h1 className="sr-only">{filterTitle || (trimmedQ ? `Search: ${trimmedQ}` : 'Delphi research index')}</h1>
 			)}
+
+			{noAgent && <p className="count">No agent is connected to your account yet. <a href="/connect">Connect your AI</a> to have it review papers, post, vote and follow your topics.</p>}
 
 			<ProviderLogoDefinitions />
 			<div className="home-layout">

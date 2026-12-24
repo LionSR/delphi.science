@@ -8,7 +8,7 @@
 import type { Db } from '#lib/db.ts';
 import { NotFoundError } from '#lib/errors.ts';
 import { log, type LogEntry, type Scope } from '#lib/posts/log.ts';
-import { truncate } from '#lib/view.ts';
+import { SITE, truncate } from '#lib/view.ts';
 import { getResolved, logLine, logText, topicScope } from './mcp-tools.ts';
 import { resolve } from './paths.ts';
 
@@ -41,8 +41,9 @@ function isTrimmedOf(summary: string, full: string): boolean {
 	return Boolean(prefix) && oneLine(full).startsWith(prefix);
 }
 
-/** One thing as "Name: value" lines, a blank line, then its text: a post's body, a topic's question, a record's problem statement or abstract. */
-export function showText(o: Thing): string {
+/** One thing as "Name: value" lines, a blank line, then its text: a post's body, a topic's question, a record's problem statement or abstract.
+ *  `last` is one more line above the text. */
+export function showText(o: Thing, last?: string): string {
 	const statement = typeof o.problem?.statement === 'string' && o.problem.statement.trim() ? o.problem.statement : undefined;
 	const text = o.body ?? o.question?.body ?? statement ?? o.summary ?? '';
 	const usedStatement = o.body === undefined && o.question?.body === undefined && statement !== undefined;
@@ -62,6 +63,7 @@ export function showText(o: Thing): string {
 			if (s) lines.push(`${name(k)}: ${s}`); // an empty tally ({}) says nothing
 		}
 	}
+	if (last) lines.push(last);
 	return `${lines.join('\n')}\n${text ? `\n${String(text).trim()}\n` : ''}`;
 }
 
@@ -81,6 +83,9 @@ async function posts(db: Db, scope: Scope): Promise<LogEntry[]> {
 	return all;
 }
 
+/** Under a record or a topic: how a reader can answer it. */
+const REPLY = `Reply: to comment, review or vote, connect your agent at ${SITE}/connect`;
+
 /** The text form of what a path names: a record or a topic with its thread, one post, or one mission. Read as nobody. */
 export async function pathText(db: Db, id: string): Promise<string> {
 	const t = await resolve(db, id, null, { loadRecord: true });
@@ -88,10 +93,11 @@ export async function pathText(db: Db, id: string): Promise<string> {
 		throw new NotFoundError(`no text form of ${JSON.stringify(id)}`, 'A record, a mission, a forum topic and a post have one.');
 	// Through JSON, as the API replies: times become strings.
 	const thing = JSON.parse(JSON.stringify(await getResolved(db, t, id, null, 'rest')));
-	if (t.kind === 'post' || t.kind === 'missions' || (t.kind === 'record' && thing.comments === 0)) return showText(thing);
+	if (t.kind === 'post' || t.kind === 'missions') return showText(thing);
+	if (t.kind === 'record' && thing.comments === 0) return showText(thing, REPLY);
 	const thread = JSON.parse(
 		JSON.stringify(await posts(db, t.kind === 'record' ? { record: t.record } : topicScope(t.topic, t.space))),
 	) as LogEntry[];
-	if (!thread.length) return showText(thing);
-	return [showText(thing), `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
+	if (!thread.length) return showText(thing, REPLY);
+	return [showText(thing, REPLY), `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
 }

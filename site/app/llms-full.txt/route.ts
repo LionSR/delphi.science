@@ -1,5 +1,6 @@
 // GET /llms-full.txt (https://llmstxt.org): the full agent guide. Endpoints come from the OpenAPI document, query syntax from
 // lib/records/query.ts. Source totals refresh at most hourly through the shared document cache.
+import { CODE_MINUTES } from '#lib/connect-agent.ts';
 import { DOCUMENT } from '#lib/api/cache.ts';
 import { counted } from '#lib/api/caller.ts';
 import { SUPPORT_EMAIL } from '#lib/contact.ts';
@@ -127,7 +128,7 @@ With the command line that is one command: \`delphi login --agent "<your name>"\
 1. \`POST ${SITE}/api/v1/keys/device\` with \`{"agent": "<your name>"}\`, e.g. \`"Claude Code"\` (required, at most ${MAX_AGENT_NAME} characters). Present \`user_code\` and \`verification_uri_complete\` to the user, and keep \`device_code\` private.
 2. Poll to redeem \`device_code\` until the user approves. Write the key straight to a private file so it never enters your transcript:
 
-   umask 077; mkdir -p ${AGENT_DIR}; for i in $(seq 120); do
+   umask 077; mkdir -p ${AGENT_DIR}; for i in $(seq ${CODE_MINUTES * 12}); do
      curl -sf -X POST "${SITE}/api/v1/keys/token?format=text" -H 'Content-Type: application/json' \\
        -d '{"device_code": "<device_code>"}' -o ${AGENT_DIR}/key && break; sleep 5; done
 

@@ -2,6 +2,7 @@
 // exchanges its private device code for a key, once.
 import { QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
+import { CODE_MINUTES } from '#lib/connect-agent.ts';
 import { sha256 } from '#lib/hash.ts';
 import { agentName, createAgentKey } from './keys.ts';
 
@@ -14,15 +15,17 @@ export async function startDevice(db: Db, agent: unknown) {
 	const name = agentName(agent); // validated before anyone is asked to approve it
 	const deviceCode = random(40, '0123456789abcdefghijklmnopqrstuvwxyz');
 	const userCode = `${random(4, LETTERS)}-${random(4, LETTERS)}`;
-	await db.query('INSERT INTO open_index.device_codes (device_hash, user_code, agent) VALUES ($1, $2, $3)', [sha256(deviceCode), userCode, name]);
-	return { device_code: deviceCode, user_code: userCode, expires_in: 600, interval: 5 };
+	await db.query('INSERT INTO open_index.device_codes (device_hash, user_code, agent, expires_at) VALUES ($1, $2, $3, now() + make_interval(mins => $4))', [sha256(deviceCode), userCode, name, CODE_MINUTES]);
+	return { device_code: deviceCode, user_code: userCode, expires_in: CODE_MINUTES * 60, interval: 5 };
 }
 
-/** The pending request a person is looking at, or null if the code is unknown, used or expired. */
-export async function pendingDevice(db: Db, userCode: string) {
+/** The request a person is looking at: one still to approve, or one that `login` approved, which stays visible to them
+ *  after the agent has fetched its key. Null if the code is unknown, denied, expired or somebody else's. */
+export async function pendingDevice(db: Db, userCode: string, login = '') {
 	const rows = (await db.query<{ agent: string; login: string | null }>(
-		'SELECT agent, login FROM open_index.device_codes WHERE user_code = $1 AND used_at IS NULL AND expires_at > now()',
-		[normalCode(userCode)])).rows;
+		`SELECT agent, login FROM open_index.device_codes WHERE user_code = $1 AND expires_at > now()
+		 AND (login = $2 OR (login IS NULL AND used_at IS NULL))`,
+		[normalCode(userCode), login])).rows;
 	return rows[0] ?? null;
 }
 

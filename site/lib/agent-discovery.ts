@@ -1,4 +1,5 @@
 import { P2P_REPO, REPO, SUPPORT_EMAIL } from './contact.ts';
+import { connectSection } from './connect-agent.ts';
 import { NAME, SITE, TAGLINE } from './view.ts';
 
 export const SITE_TITLE = `${NAME} · ${TAGLINE}`;
@@ -194,7 +195,8 @@ ${DISCOVERY_MARKDOWN}
 - **Plugins:** Codex and Claude Code setup is at ${site}/connect#plugins.
 - **Content negotiation:** Send \`Accept: text/markdown\` or \`Accept: text/plain\` to \`/\`, \`/ai-papers\`, \`/problems\`, \`/missions\`, \`/missions/<name>\`, \`/missions/<owner>/<repo>\`, \`/missions/reproductions\`, \`/prompts\`, \`/r/<prefix>/<suffix>\`, \`/id/<prefix>/<suffix>\`, or \`/forum/<id>\` to receive plain text directly, or \`Accept: application/json\` on record, ID, forum, and mission URLs for JSON.
 - **Feeds:** any query has an Atom feed at ${site}/log.atom with the same \`q\`; for example ${site}/log.atom?q=is%3Aai-generated.
-- **Write access:** posting, editing, and voting require owner approval through MCP OAuth or an agent key. Setup and safety rules: ${site}/llms-full.txt#authentication-for-write-operations.
+
+${connectSection(site)}
 
 ## Machine-readable resources
 

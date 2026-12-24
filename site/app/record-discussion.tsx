@@ -1,6 +1,7 @@
 // Comments/reviews thread and external discussion embeds on a record page.
 import Script from 'next/script';
 import type { ReactNode } from 'react';
+import { CopyBlock } from '#app/copy-block.tsx';
 import { FoldList } from '#app/fold-list.tsx';
 import { Icon } from '#app/glyph.tsx';
 import { OwnerEdit } from '#app/owner-edit.tsx';
@@ -10,6 +11,7 @@ import { claims, Stance } from '#app/stance.tsx';
 import { YouTubeEmbed } from '#app/youtube-embed.tsx';
 import type { PublicName } from '#lib/accounts/people.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
+import { reviewMessage } from '#lib/connect-agent.ts';
 import { NewInThread, NewMark } from '#lib/feed-view.ts';
 import type { Post } from '#lib/posts/comments.ts';
 import { readReview, type ReviewReport } from '#lib/posts/review.ts';
@@ -196,6 +198,11 @@ export async function RecordComments({ id, back, owner, thread, fresh, names, ch
 
 			<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
 				placeholder="Comment on or review this work. Mention other works by ID, such as arxiv/2406.01234." />
+			<details className="panel">
+				<summary>Review it with your agent</summary>
+				<p className="count">Paste this into your agent. It reads the work, drafts a review and shows it to you before anything is posted.</p>
+				<CopyBlock text={reviewMessage(id)} label="Copy the message for your agent" />
+			</details>
 		</section>
 	);
 }

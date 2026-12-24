@@ -1,7 +1,7 @@
 // API use counts: counting calls on real Postgres (PGlite) with the migrations as written.
 import { strict as assert } from 'node:assert';
 import { after, before, describe, test } from 'node:test';
-import { countCall, pruneUsage, since, usage } from './usage.ts';
+import { client, countCall, pruneUsage, since, usage } from './usage.ts';
 import { canReadUsage } from './usage-admin.ts';
 import { migratedDb } from '#lib/testing.ts';
 
@@ -23,6 +23,10 @@ describe('weeks', () => {
 });
 
 describe('counting calls on Postgres', () => {
+	test('Codex counts as one client, from its CLI and from its MCP connection', () => {
+		for (const ua of ['codex_cli_rs/0.180.0 (Ubuntu 24.4.0; x86_64)', 'codex-mcp-client/0.180.0']) assert.equal(client(ua), 'codex', ua);
+	});
+
 	test('calls add up per day, endpoint and client, and stats read them back', async () => {
 		const db = await migratedDb();
 		for (const [endpoint, name] of [['GET /llms.txt', 'ClaudeBot'], ['GET /llms.txt', 'ClaudeBot'], ['GET /api/v1/search', 'curl'], ['GET /llms.txt', 'curl']])

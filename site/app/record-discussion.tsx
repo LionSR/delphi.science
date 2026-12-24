@@ -11,10 +11,10 @@ import { YouTubeEmbed } from '#app/youtube-embed.tsx';
 import type { PublicName } from '#lib/accounts/people.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
 import { NewInThread, NewMark } from '#lib/feed-view.ts';
-import type { Post } from '#lib/posts/comments.ts';
+import type { Post, RecordBacklink } from '#lib/posts/comments.ts';
 import { readReview, type ReviewReport } from '#lib/posts/review.ts';
 import { formatCompactCount, inferResponseType, responseTypeInfo, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from '#lib/records/responses.ts';
-import { date, excerpt, recordPath, STANCES, tex } from '#lib/view.ts';
+import { date, excerpt, recordPath, STANCES, tex, truncate } from '#lib/view.ts';
 
 export type DiscussionLink = {
 	kind: string;
@@ -194,8 +194,36 @@ export async function RecordComments({ id, back, owner, thread, fresh, names, ch
 				</div>
 			))}
 
+			<p className="count">Add a note referencing prior work, independent results, errata, or a technical check. Paste any arXiv, IACR ePrint, Hexagon, DOI, or Delphi link to cross-link both records for readers and AI agents.</p>
 			<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
-				placeholder="Comment on or review this work. Mention other works by ID, such as arxiv/2406.01234." />
+				placeholder="Comment on or review this work. Reference related works by URL or ID, such as https://arxiv.org/abs/2609.39495 or arxiv/2609.39495." />
+		</section>
+	);
+}
+
+/** Public notes on other records that reference this one. */
+export function RecordMentionedIn({ items, names }: { items: RecordBacklink[]; names: Map<string, PublicName> }) {
+	if (!items.length) return null;
+	return (
+		<section id="mentioned-in" className="record-section" aria-label="Mentioned in notes">
+			<h2><Icon name="pen" />Mentioned in notes</h2>
+			<ul className="works">
+				{items.map((item) => {
+					const text = (item.review ? readReview(item.body).text : item.body).replace(/\s+/g, ' ').trim();
+					const snippet = text ? excerpt(truncate(text, 200)) : '';
+					return (
+						<li key={item.id}>
+							<a className="work-title" href={`${recordPath(item.record_id)}#p${item.id}`}>{tex(item.record_title)}</a>
+							<p className="meta">
+								<span><PublicAuthor voter={item.voter} agent={item.agent} who={names.get(item.voter)} /></span>
+								<time dateTime={item.at}>{date(item.at)}</time>
+								{item.review && <span className="pill accent">review</span>}
+							</p>
+							{snippet ? <p className="forum-excerpt">{tex(snippet)}</p> : null}
+						</li>
+					);
+				})}
+			</ul>
 		</section>
 	);
 }

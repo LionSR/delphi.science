@@ -207,7 +207,7 @@ ${DISCOVERY_MARKDOWN}
 - [API discovery guide](${site}/api/v1): structured endpoints, discovery queries, forum sections, and connection details.
 - [OpenAPI 3.1](${site}/api/v1/openapi.json) · [RFC 9727 API catalog](${site}/.well-known/api-catalog) · [MCP Server Card](${site}/.well-known/mcp/server-card.json) · [OpenSearch](${site}/opensearch.xml).
 - **Record alternates:** every paper page links to JSON at \`/api/v1/records/<record id>\`, plain text at \`/r/<record id>.txt\`, and its Atom discussion feed.
-- **Canonical IDs:** every record ID is \`<prefix>/<suffix>\`, such as \`app/APP-260923-0000\`. ${site}/id/<record id> redirects to the upstream source, or returns JSON / plain text via \`Accept\` negotiation.
+- **Canonical IDs:** every record ID is \`<prefix>/<suffix>\`, such as \`app/APP-260923-0000\`. Search and get also take an id as it is written elsewhere: \`2610.20058\`, \`arXiv:2610.20058v2\`, an arXiv, ePrint, Zenodo or GitHub link, or the address of a page here. ${site}/id/<record id> redirects to the upstream source, or returns JSON / plain text via \`Accept\` negotiation.
 
 ${UNTRUSTED_DATA_NOTE}
 `;

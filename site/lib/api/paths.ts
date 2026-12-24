@@ -9,11 +9,13 @@
 //   ws/<slug>/12            a topic in it           ws/<slug>/12/502       a post in that topic
 //   ws/<slug>/members       who is in it            ws/<slug>/members/<login>   one member or invitation
 // A record id may itself hold slashes and end in digits, so a path is read as a record first.
+// A record may also be named as elsewhere, by arXiv:2610.20058v2 or its link (lib/records/named.ts).
 import prefixes from '#lib/records/prefixes.json' with { type: 'json' };
 import { NotFoundError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { QUERIES_PATH } from '#lib/accounts/queries.ts';
 import { canRead, FORUM, type Reader } from '#lib/posts/visibility.ts';
+import { pathOf } from '#lib/records/named.ts';
 import { getWithCitations, NAMED, type RecordWithCitations } from '#lib/records/query.ts';
 import { MISSION_KINDS, MISSION_VIEWS, missionNamed, type MissionKind, type MissionView } from '#lib/records/missions.ts';
 import { resolveResponseTypeQuery, RESPONSE_TYPES, type ResponseType } from '#lib/records/responses.ts';
@@ -41,7 +43,8 @@ const recordAt = async (db: Db, id: string) =>
  * MCP server reads paths while spaces are closed to it (lib/posts/spaces.ts privateOverMcp). With `queries` false
  * me/queries names nothing either, in the same way: the MCP server passes the same switch for both. */
 export async function resolve(db: Db, given: unknown, who: Reader, { spaces = true, queries = true, loadRecord = false } = {}): Promise<Target> {
-	const path = typeof given === 'string' ? given.trim().replace(/^\/+|\/+$/g, '') : '';
+	const text = typeof given === 'string' ? given.trim().replace(/^\/+|\/+$/g, '') : '';
+	const path = text.length > 2000 ? text : pathOf(text) ?? text;
 	if (!path) return { kind: 'all' };
 	if (path.length > 320) throw new QueryError('the path is too long', PATH_HELP);
 	if (path === 'me' || path === 'records' || path === 'forum') return { kind: path };
@@ -111,5 +114,9 @@ export async function resolve(db: Db, given: unknown, who: Reader, { spaces = tr
 	}
 	const record = parts.length > 2 && NUMBER.test(last) ? await recordAt(db, parts.slice(0, -1).join('/')) : null;
 	if (record) return { kind: 'post', post: Number(last), thread: record, record };
+	// GitHub does not tell upper and lower case apart in a name; a record id does.
+	const repo = path.match(/^github\/([\w.-]+?)__([\w.-]+)$/);
+	const sameRepo = repo && (await db.query<{ id: string }>("SELECT id FROM open_index.records WHERE lower(url) = lower($1) AND source = 'github' LIMIT 1", [`https://github.com/${repo[1]}/${repo[2]}`])).rows[0];
+	if (sameRepo && sameRepo.id !== path) return { kind: 'record', record: sameRepo.id };
 	throw new NotFoundError(`no record ${JSON.stringify(path)}`, 'Use an id that search returns, e.g. arxiv/2610.20058.');
 }

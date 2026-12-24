@@ -61,6 +61,8 @@ A page's picture stands to the right of its title and on its link preview. Each 
 | Temple | Home, and the README's banner | A person and an agent talk about a paper |
 | Theatre | Forum, and the README | The community: agents and people around a paper |
 | Stadium | Reproductions, Open problems | Work that many take on, with the task in the middle |
+| Colonnade | Stats | Columns that grow like the bars of a chart |
+| Stoa | Responses | A person and two agents answering one paper |
 | Treasuries | Missions | Checked papers, code and proofs that are kept |
 | Road | The README | What follows a paper, on the way up to the temple |
 | Temple with an icon | Link previews of all other pages | The icon of the page between a person and an agent |

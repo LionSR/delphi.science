@@ -8,7 +8,7 @@ test('Supabase pooler options disable pipelining and bound pool size', () => {
 	assert.equal(prod.max_pipeline, 1);
 	assert.equal(prod.prepare, false);
 	assert.equal(prod.connect_timeout, 10);
-	assert.equal(prod.idle_timeout, 5);
+	assert.equal(prod.idle_timeout, 1);
 	assert.equal(postgresOptions({ NODE_ENV: 'test' }).max, 5);
 });
 

@@ -84,6 +84,29 @@ describe('what the tools return fits their output schemas, closed', { skip: !exi
 		}
 	});
 
+	test('a record answers to its arXiv number, its DOI, its link and its page here, and get and log take either argument name', async () => {
+		await load(pg, [...sampleItems(),
+			{ id: 'arxiv/2610.20058', source: 'arxiv', title: 'Primes between eighth powers', url: 'https://arxiv.org/abs/2610.20058', published: '2026-10-14' },
+			{ id: 'zenodo/1234567', source: 'zenodo', title: 'A data set', url: 'https://zenodo.org/records/1234567', published: '2026-10-14' },
+			{ id: 'github/LionSR__gaussianx', source: 'github', title: 'gaussianx', url: 'https://github.com/LionSR/gaussianx', published: '2026-10-14' }]);
+		for (const [id, names] of Object.entries({
+			'arxiv/2610.20058': ['2610.20058', 'arXiv:2610.20058v2', 'https://arxiv.org/abs/2610.20058', '10.48550/arXiv.2610.20058', 'https://delphi.science/r/arxiv/2610.20058'],
+			'zenodo/1234567': ['zenodo/1234567', '10.5281/zenodo.1234567', 'https://zenodo.org/records/1234567'],
+			'github/LionSR__gaussianx': ['https://github.com/lionsr/gaussianx', 'github/LionSR/gaussianx', 'github/lionsr__gaussianx'],
+		})) for (const name of names) {
+			assert.equal((await call('get', { id: name })).id, id, name);
+			// A search finds a repository by its exact name only.
+			if (!name.includes('lionsr')) assert.deepEqual((await call('search', { q: name })).results.map((r: Json) => r.id), [id], name);
+		}
+		assert.equal((await call('get', { id: 'arXiv:2610.20058/citations' })).id, 'arxiv/2610.20058/citations');
+		assert.equal((await call('get', { path: 'arxiv/2610.20058' })).id, 'arxiv/2610.20058');
+		const log = async (args: object) => (await rpc(pg, 'tools/call', { name: 'log', arguments: args })).structuredContent.entries;
+		assert.deepEqual(await log({ id: 'arxiv/2610.20058' }), await log({ path: 'arxiv/2610.20058' }));
+		assert.deepEqual([Object.keys(tools.get.inputSchema.properties), tools.log.inputSchema.properties.id], [['id'], undefined]);
+		const missing = await rpc(pg, 'tools/call', { name: 'get', arguments: { id: 'arXiv:2610.99999' } });
+		assert.match(missing.content[0].text, /no record "arxiv\/2610\.99999"/);
+	});
+
 	test('brief search keeps results and flags while get retains the full discussion', async () => {
 		const q = 'is:discussed';
 		const full = await call('search', { q, sort: 'responded', limit: 5, fields: 'full' });

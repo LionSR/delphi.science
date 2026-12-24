@@ -87,6 +87,24 @@ function schema(json: Json, listed = json): z.ZodType {
 	return s;
 }
 
+/** The input of a tool. log calls the thing it works on path and the others call it id, and agents mix the two up, so each
+ * takes both names. The published schema keeps the one. */
+function input(name: string): z.ZodType {
+	const json = inputSchema(name), s = schema(json);
+	const [own, alias] = 'path' in json.properties ? ['path', 'id'] : ['id', 'path'];
+	if (!(own in json.properties)) return s;
+	const run = s._zod.run;
+	s._zod.run = (payload, ctx) => {
+		const given = payload.value as Json | undefined;
+		if (given && typeof given === 'object' && given[own] === undefined && alias in given) {
+			const { [alias]: value, ...rest } = given;
+			payload.value = { ...rest, [own]: value };
+		}
+		return run(payload, ctx);
+	};
+	return s;
+}
+
 // ---- The server ----
 
 type Result = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown> };
@@ -132,7 +150,7 @@ export const TOOLS: Record<string, ToolDef> = Object.fromEntries(
 			{
 				title: op.summary,
 				description: op.description!,
-				inputSchema: schema(inputSchema(name)),
+				inputSchema: input(name),
 				outputSchema: schema(output, listedOutput(output)),
 				auth: op.auth,
 				...tools[name],

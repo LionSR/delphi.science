@@ -7,6 +7,7 @@ import { AI_USE_IDS, resolveAiUseQuery } from './ai-uses.ts';
 import { resolveCodeLanguageQuery, resolveCodeToolQuery } from './code-languages.ts';
 import { RESPONSE_TYPE_SQL, RESPONSE_TYPES, resolveResponseTypeQuery } from './responses.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
+import { idQuery } from './named.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
 
 export type Leaf = { field: string; value: string; phrase: boolean };
@@ -411,7 +412,8 @@ export class ProblemCompiler extends Compiler {
 }
 
 export function compile(q: string, allowProblems = false) {
-	const tree = parse(q);
+	// An id or a link alone asks for that record. Its text would not match, and a colon in it reads as a field.
+	const tree = parse(idQuery(q) ?? q);
 	const problems = allowProblems && requiresProblem(tree) && supportsProblems(tree);
 	const c = problems ? new ProblemCompiler() : new Compiler();
 	const where = c.tree(tree);

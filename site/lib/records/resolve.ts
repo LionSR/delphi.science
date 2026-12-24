@@ -3,6 +3,7 @@
 import { isBlockedHost, publicWebTarget, readPublicWeb, RetrievalError, webKey, type SourceTransport } from '#lib/moderation/source-fetch.ts';
 import { check, type Entry, type Item } from '#lib/api/schema.ts';
 import { decodeEntities, truncate, xmlTags } from '#lib/view.ts';
+import { LINKS } from './named.ts';
 import { divisionOf, isNamedSubject } from './taxonomy.ts';
 import blocklist from './blocklist.json' with { type: 'json' };
 
@@ -152,7 +153,7 @@ export function parseCitationCff(text: string): { title?: string; authors?: stri
 const SOURCES: Source[] = [
 	{
 		name: 'arxiv',
-		patterns: [/^(?:https?:\/\/)?(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/([\w./-]+?)(?:v\d+)?(?:\.pdf)?\/?$/, /^(?:arXiv:)?(\d{4}\.\d{4,5})(?:v\d+)?$/],
+		...LINKS.arxiv,
 		async read(key, get) {
 			const feed = await (await get(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(key)}`)).text();
 			const e = xmlTags(feed, 'entry').find((x) => xmlTags(x, 'title').length);
@@ -168,8 +169,7 @@ const SOURCES: Source[] = [
 	},
 	{
 		name: 'iacr',
-		patterns: [/^(?:https?:\/\/)?(?:www\.)?eprint\.iacr\.org\/(\d{4}\/\d+)(?:\.pdf)?\/?$/i, /^(?:iacr|eprint):(\d{4}\/\d+)$/i],
-		key: (m) => m[1].replace('/', '__'),
+		...LINKS.iacr,
 		async read(key, get) {
 			const ep = key.replace('__', '/');
 			const xml = await (await get(`https://eprint.iacr.org/oai?verb=GetRecord&metadataPrefix=oai_dc&identifier=${encodeURIComponent(`oai:eprint.iacr.org:${ep}`)}`)).text();
@@ -199,7 +199,7 @@ const SOURCES: Source[] = [
 	},
 	{
 		name: 'aixiv-online',
-		patterns: [/^(?:https?:\/\/)?(?:www\.)?aixiv\.online\/(?:abs|pdf|api\/v1\/papers)\/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?\/?$/i, /^aixiv-online:(\d{4}\.\d{4,5})(?:v\d+)?$/i],
+		...LINKS['aixiv-online'],
 		async read(key, get) {
 			const d = await (await get(`https://aixiv.online/api/v1/papers/${encodeURIComponent(key)}`, 'application/json')).json();
 			if (d.kind !== 'native') {
@@ -244,7 +244,7 @@ const SOURCES: Source[] = [
 	},
 	{
 		name: 'zenodo',
-		patterns: [/^(?:https?:\/\/)?zenodo\.org\/(?:records?|doi\/10\.5281\/zenodo\.)\/?(\d+)/, /^(?:https?:\/\/doi\.org\/)?10\.5281\/zenodo\.(\d+)$/],
+		...LINKS.zenodo,
 		async read(key, get) {
 			const d = await (await get(`https://zenodo.org/api/records/${key}`, 'application/json')).json();
 			const m = d.metadata ?? {};

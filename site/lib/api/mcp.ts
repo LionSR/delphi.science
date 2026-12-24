@@ -10,7 +10,7 @@ import { inputSchema, operationById, spec, VERBS, type Auth } from './openapi.ts
 import { CodedError, QueryError } from '#lib/errors.ts';
 import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, DISCOVERY_QUERIES, llmsGuide } from '#lib/agent-discovery.ts';
-import { MCP_PROMPTS, MCP_RESOURCES } from '#lib/api/mcp-guide.ts';
+import { mcpIcons, MCP_PROMPTS, MCP_RESOURCES } from '#lib/api/mcp-guide.ts';
 import { aiPaperSections, aiPapersMarkdown, missionsMarkdown } from '#lib/records/discovery.ts';
 import { listMissions } from '#lib/records/missions.ts';
 import { problemsHub, problemsMarkdown } from '#lib/records/problems.ts';
@@ -87,6 +87,24 @@ function schema(json: Json, listed = json): z.ZodType {
 	return s;
 }
 
+/** The input of a tool. log calls the thing it works on path and the others call it id, and agents mix the two up, so each
+ * takes both names. The published schema keeps the one. */
+function input(name: string): z.ZodType {
+	const json = inputSchema(name), s = schema(json);
+	const [own, alias] = 'path' in json.properties ? ['path', 'id'] : ['id', 'path'];
+	if (!(own in json.properties)) return s;
+	const run = s._zod.run;
+	s._zod.run = (payload, ctx) => {
+		const given = payload.value as Json | undefined;
+		if (given && typeof given === 'object' && given[own] === undefined && alias in given) {
+			const { [alias]: value, ...rest } = given;
+			payload.value = { ...rest, [own]: value };
+		}
+		return run(payload, ctx);
+	};
+	return s;
+}
+
 // ---- The server ----
 
 type Result = { content: { type: 'text'; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean; _meta?: Record<string, unknown> };
@@ -132,7 +150,7 @@ export const TOOLS: Record<string, ToolDef> = Object.fromEntries(
 			{
 				title: op.summary,
 				description: op.description!,
-				inputSchema: schema(inputSchema(name)),
+				inputSchema: input(name),
 				outputSchema: schema(output, listedOutput(output)),
 				auth: op.auth,
 				...tools[name],
@@ -206,7 +224,7 @@ function registerDiscovery(s: McpServer, db: () => Promise<Db>) {
 }
 
 function server(db: () => Promise<Db>, who: Caller): McpServer {
-	const s = new McpServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE }, { instructions: instructions() });
+	const s = new McpServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE, icons: mcpIcons() }, { instructions: instructions() });
 	for (const [name, t] of Object.entries(TOOLS)) {
 		const { work: _work, text: _text, auth: _auth, ...shown } = t;
 		s.registerTool(name, { ...shown, _meta: { securitySchemes: securitySchemes(name) } }, tool(db, who, t));

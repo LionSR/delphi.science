@@ -2,7 +2,7 @@
 // verb definitions and OAuth metadata so it never drifts from the live /mcp server.
 import { protectedResource } from '#lib/accounts/oauth.ts';
 import { AGENT_DESCRIPTION, DISCOVERY_QUERIES } from '#lib/agent-discovery.ts';
-import { MCP_PROMPTS, MCP_READ_TOOLS, MCP_RESOURCES, MCP_WRITE_TOOLS } from '#lib/api/mcp-guide.ts';
+import { mcpIcons, MCP_PROMPTS, MCP_READ_TOOLS, MCP_RESOURCES, MCP_WRITE_TOOLS } from '#lib/api/mcp-guide.ts';
 import { operationById, VERBS } from '#lib/api/openapi.ts';
 import { REPO } from '#lib/contact.ts';
 import { NAME, SITE } from '#lib/view.ts';
@@ -18,6 +18,7 @@ export function mcpServerCard(site = SITE) {
 			version: '2.0.0',
 			description: AGENT_DESCRIPTION,
 			websiteUrl: site,
+			icons: mcpIcons(site),
 			repositoryUrl: REPO,
 		},
 		transport: {

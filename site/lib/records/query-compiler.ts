@@ -1,4 +1,6 @@
 // arXiv-style query parser, AST, filter/sort metadata, and parameterized SQL compiler for open_index.records.
+import { parseTimeSpan, spanCutoffDate, TIME_SPAN_BY_KEY, TIME_SPANS, timeSpanLabel, type TimeSpan } from './time-spans.ts';
+export { parseTimeSpan, spanCutoffDate, TIME_SPAN_BY_KEY, TIME_SPANS, timeSpanLabel, type TimeSpan };
 import { QueryError } from '#lib/errors.ts';
 import { READABLE } from '#lib/posts/visibility.ts';
 import { AI_RESEARCH_SOURCE_LIST, citedByAiSql, declaresAi, isAiWorkSql } from './citations.ts';
@@ -7,6 +9,7 @@ import { AI_USE_IDS, resolveAiUseQuery } from './ai-uses.ts';
 import { resolveCodeLanguageQuery, resolveCodeToolQuery } from './code-languages.ts';
 import { RESPONSE_TYPE_SQL, RESPONSE_TYPES, resolveResponseTypeQuery } from './responses.ts';
 import { FORMAL_DISPROOF_SQL } from './missions.ts';
+import { idQuery } from './named.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
 
 export type Leaf = { field: string; value: string; phrase: boolean };
@@ -23,14 +26,21 @@ const EXACT: Record<string, string> = { source: 'source', src: 'source', categor
 // A public question that names a problem and has an accepted answer settles its served status, not its stored source metadata.
 export const SOLVED_IN_FORUM = `EXISTS (SELECT 1 FROM open_index.topics t JOIN open_index.mentions m ON m.comment_id = t.question_id
 	WHERE t.accepted_id IS NOT NULL AND ${READABLE('t.space_id', 'NULL')} AND m.record_id = r.id)`;
-const PROBLEM_STATUS = `(CASE WHEN ${SOLVED_IN_FORUM} THEN 'solved' ELSE r.record->'problem'->>'status' END)`;
 export const PROBLEMS = `(SELECT r.*, ${SOLVED_IN_FORUM} AS accepted FROM open_index.record_problems r)`;
 // Keep the stored status visible to the planner so it can estimate the number of matches before a citation join.
 export const PROBLEM_FILTER = {
 	open: "(r.status = 'open' AND NOT r.accepted)",
 	partial: "(r.status = 'partial' AND NOT r.accepted)",
 	solved: "(r.status = 'solved' OR r.accepted)",
+	'claimed-solved': 'r.claimed_solved',
+	checker: "r.verification = 'checker'",
+	prize: 'r.has_prize',
 };
+const isProblemFilter = (kind: string): kind is keyof typeof PROBLEM_FILTER => Object.hasOwn(PROBLEM_FILTER, kind);
+const inCollection = (value: string) => `r.collection = ${value}`;
+// Reads the problem table, one narrow row per problem. The same test on r.record unpacks the JSON of every record: a
+// search that finds no page full of matches early took 20 to 50 seconds that way.
+const isProblem = (where = 'true', from = 'open_index.record_problems') => `r.id IN (SELECT r.id FROM ${from} r WHERE ${where})`;
 
 // These predicates depend only on the columns in open_index.record_filter.
 export const FILTER_FLAGS: Record<string, [sql: string, meaning: string]> = {
@@ -53,16 +63,16 @@ export const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	...FILTER_FLAGS,
 	paper: ["(r.category = 'research' AND NOT EXISTS (SELECT 1 FROM open_index.record_problems p WHERE p.id = r.id))", 'a paper: not a repository, dataset or problem'],
 	library: ["r.category = 'library'", 'a software library or repository'],
-	problem: ["r.record ? 'problem'", 'research problem or conjecture'],
-	// Keep the problem test first so other records can be excluded before checking their forum links.
-	open: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'open')`, 'open problem with no linked solution or accepted forum answer'],
-	partial: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'partial')`, 'partially solved research problem'],
-	solved: [`(r.record ? 'problem' AND ${PROBLEM_STATUS} = 'solved')`, 'solved problem or one with an accepted forum answer'],
-	'claimed-solved': ["(r.record ? 'problem' AND (r.record->'problem'->>'claimed_solved')::boolean IS TRUE)", 'problem with a claimed solution pending review'],
-	checker: ["(r.record->'problem'->>'verification' = 'checker')", 'problem with an automated checker'],
-	prize: ["(coalesce(r.record->'problem'->>'prize', '') <> '')", 'problem with a listed prize'],
+	problem: [isProblem(), 'research problem or conjecture'],
+	open: [isProblem(PROBLEM_FILTER.open, PROBLEMS), 'open problem with no linked solution or accepted forum answer'],
+	partial: [isProblem(PROBLEM_FILTER.partial, PROBLEMS), 'partially solved research problem'],
+	solved: [isProblem(PROBLEM_FILTER.solved, PROBLEMS), 'solved problem or one with an accepted forum answer'],
+	'claimed-solved': [isProblem(PROBLEM_FILTER['claimed-solved']), 'problem with a claimed solution pending review'],
+	checker: [isProblem(PROBLEM_FILTER.checker), 'problem with an automated checker'],
+	prize: [isProblem(PROBLEM_FILTER.prize), 'problem with a listed prize'],
 	discussed: ['r.discussed > 0', 'has linked technical responses'],
 	disputed: ["(r.disputed OR (r.record->'problem'->>'disputed')::boolean IS TRUE)", 'debated (a response refutes or questions it, or problem status is disputed; alias is:debated)'],
+	'priority-disputed': ["(r.discussed > 0 AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d WHERE d->>'stance' = 'priority'))", 'has a response claiming prior work, an earlier proof, or a scooping dispute (alias is:priority)'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
 	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],
 	reproduced: ["EXISTS (SELECT 1 FROM open_index.reproductions rep WHERE rep.target_id = r.id AND rep.outcome IN ('reproduced', 'partial'))", 'has a numerical reproduction or formal proof report'],
@@ -73,35 +83,6 @@ export const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 };
 
 export const SORTS = ['relevance', 'newest', 'oldest', 'title', 'score', 'day', 'week', 'month', 'cited', 'stars', 'mentions', 'responded'] as const;
-export const TIME_SPANS = [
-	{ key: '', days: 0, label: 'All time', short: 'All time' },
-	{ key: '1d', days: 1, label: 'Past 24h', short: '24h' },
-	{ key: '7d', days: 7, label: 'Past 7 days', short: '7 days' },
-	{ key: '30d', days: 30, label: 'Past 30 days', short: '30 days' },
-	{ key: '90d', days: 90, label: 'Past 90 days', short: '90 days' },
-	{ key: '1y', days: 365, label: 'Past year', short: '1 year' },
-] as const;
-export type TimeSpan = (typeof TIME_SPANS)[number]['key'];
-export const TIME_SPAN_BY_KEY = new Map<string, (typeof TIME_SPANS)[number]>(TIME_SPANS.map((s) => [s.key, s]));
-
-/** Normalizes a ?span= parameter into a known publication time span, defaulting to all time (''). */
-export function parseTimeSpan(value: string | string[] | undefined): TimeSpan {
-	const raw = (Array.isArray(value) ? value[0] : value ?? '').trim().toLowerCase();
-	if (!raw || raw === 'all') return '';
-	return TIME_SPAN_BY_KEY.has(raw) ? raw as TimeSpan : '';
-}
-
-export function timeSpanLabel(span: TimeSpan): string {
-	return TIME_SPAN_BY_KEY.get(span)?.label ?? 'All time';
-}
-
-/** Inclusive UTC YYYY-MM-DD lower bound for r.published, or null for all time. */
-export function spanCutoffDate(span: TimeSpan, now = new Date()): string | null {
-	const meta = TIME_SPAN_BY_KEY.get(span);
-	if (!meta || meta.days <= 0) return null;
-	const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - meta.days));
-	return cutoff.toISOString().slice(0, 10);
-}
 
 // The query language as the docs describe it (OpenAPI, /api/v1, /llms.txt, MCP).
 const IS: Record<string, string> = Object.fromEntries(Object.entries(IS_FLAGS).map(([k, [, meaning]]) => [k, meaning]));
@@ -120,7 +101,7 @@ export const QUERY_FIELDS: Record<string, string> = {
 };
 export const OPERATORS = 'AND, OR, ANDNOT, NOT, (), "phrases", word*; adjacent terms AND';
 const fieldNames = (group: string) => group.split(' ').map((f) => `${f}:`).join(' ');
-const HELP_IS = Object.keys(IS).filter((k) => k !== 'ai-acknowledged').join(', ');
+const HELP_IS = Object.keys(IS).filter((k) => k !== 'ai-acknowledged').join(',');
 /** One paragraph, under the 700 characters tool importers allow a parameter. */
 export const QUERY_HELP = `arXiv-style query. ti: au: abs: all: text; cat: subject; source: category: origin: family: collection: id: exact; model: AI; use: ${AI_USE_IDS.join(',')}; lang: code lang; tool: framework; response: ${RESPONSE_TYPES.join(',')}; cites: cited_by: refs; is: ${HELP_IS}; published:[2026-10-01 TO *]. ${OPERATORS}.`;
 export const QUERY_GUIDE = [...Object.entries(QUERY_FIELDS).map(([f, about]) => `- ${fieldNames(f)} ${about}`), `- Operators: ${OPERATORS}`].join('\n');
@@ -298,7 +279,7 @@ export class Compiler {
 			return `lower(r.domain) LIKE ${this.p('%' + v.toLowerCase() + '%')}`;
 		}
 		if (f in EXACT) return `r.${EXACT[f]} = ${this.p(EXACT[f] === 'family' && /^\d+$/.test(v) ? v.padStart(3, '0') : v)}`;
-		if (f === 'collection') return `lower(coalesce(r.record->'problem'->>'collection', '')) = ${this.p(v.toLowerCase())}`;
+		if (f === 'collection') return isProblem(inCollection(this.p(v.toLowerCase())));
 		if (f === 'cites' || f === 'cited_by') return this.citationFilter(f, v);
 		if (f === 'model' || f === 'ai') {
 			const resolved = resolveModelQuery(v);
@@ -340,7 +321,8 @@ export class Compiler {
 		}
 		if (f === 'is') {
 			const low = v.toLowerCase();
-			const flag = IS_FLAGS[low === 'debated' || low === 'challenged' ? 'disputed' : low];
+			const canonical = low === 'debated' || low === 'challenged' ? 'disputed' : low === 'priority' ? 'priority-disputed' : low;
+			const flag = IS_FLAGS[canonical];
 			if (!flag) throw new QueryError(`unknown flag is:${v}`, `Use ${Object.keys(IS_FLAGS).map((k) => 'is:' + k).join(', ')}.`);
 			return flag[0];
 		}
@@ -386,17 +368,18 @@ function supportsSearchDocuments(t: Tree): boolean {
 
 // The problem table omits other papers. A positive problem constraint must
 // hold on every alternative, and every filter must be available on that table.
+const namesProblems = (kind: string) => kind === 'problem' || isProblemFilter(kind);
 function requiresProblem(t: Tree): boolean {
-	if (!('op' in t)) return t.field === 'is' && ['problem', 'open', 'partial', 'solved'].includes(t.value.toLowerCase());
+	if (!('op' in t)) return t.field === 'collection' || (t.field === 'is' && namesProblems(t.value.toLowerCase()));
 	if (t.op === 'NOT') return false;
 	return t.op === 'AND' ? t.kids.some(requiresProblem) : t.kids.every(requiresProblem);
 }
 
 function supportsProblems(t: Tree): boolean {
 	if ('op' in t) return t.kids.every(supportsProblems);
-	if (t.field === 'is') return ['problem', 'open', 'partial', 'solved', 'formalized', 'verified', 'gone', 'app'].includes(t.value.toLowerCase());
+	if (t.field === 'is') return namesProblems(t.value.toLowerCase()) || ['formalized', 'verified', 'gone', 'app'].includes(t.value.toLowerCase());
 	if (t.field === 'cat' || t.field === 'domain') return isSubjectCode(subjectNamed(t.value) ?? t.value);
-	return ['source', 'src', 'category', 'published', 'date', 'id'].includes(t.field);
+	return ['source', 'src', 'category', 'collection', 'published', 'date', 'id'].includes(t.field);
 }
 
 export class ProblemCompiler extends Compiler {
@@ -404,14 +387,16 @@ export class ProblemCompiler extends Compiler {
 		if (t.field === 'is') {
 			const kind = t.value.toLowerCase();
 			if (kind === 'problem') return 'true';
-			if (kind === 'open' || kind === 'partial' || kind === 'solved') return PROBLEM_FILTER[kind];
+			if (isProblemFilter(kind)) return PROBLEM_FILTER[kind];
 		}
+		if (t.field === 'collection') return inCollection(this.p(t.value.toLowerCase()));
 		return super.leaf(t, positive);
 	}
 }
 
 export function compile(q: string, allowProblems = false) {
-	const tree = parse(q);
+	// An id or a link alone asks for that record. Its text would not match, and a colon in it reads as a field.
+	const tree = parse(idQuery(q) ?? q);
 	const problems = allowProblems && requiresProblem(tree) && supportsProblems(tree);
 	const c = problems ? new ProblemCompiler() : new Compiler();
 	const where = c.tree(tree);

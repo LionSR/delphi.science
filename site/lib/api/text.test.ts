@@ -43,4 +43,42 @@ test('showText preserves linked response titles/excerpts, linked record titles, 
 
 	const postText = showText({ id: 'forum/1/2', revision: '3', voter: 'alice', body: 'Line 1\nLine 2' });
 	assert.equal(postText, 'Id: forum/1/2\nRevision: 3\nVoter: alice\n\nLine 1\nLine 2\n');
+
+	const masterText = showText({
+		id: 'app/APP-261217-0000',
+		title: 'Bridging Gaps',
+		summary: 'Abstract.',
+		work: {
+			master_entry: 'app/APP-261217-0000',
+			title: 'Bridging Gaps',
+			is_master: true,
+			relation: 'primary',
+			members: [
+				{ id: 'app/APP-261217-0000', title: 'Bridging Gaps', source: 'app', relation: 'primary', url: 'https://agenticpapers.app/papers/APP-261217-0000/', published: '2026-12-17', category: 'research' },
+				{ id: 'arxiv/2611.11049', title: 'Bridging Gaps', source: 'arxiv', relation: 'version', url: 'https://arxiv.org/abs/2611.11049', published: '2026-11-08', category: 'research' },
+				{ id: 'web/kitp__gaps-talk', title: 'KITP Talk on Gaps', source: 'web', relation: 'talk', url: 'https://online.kitp.ucsb.edu/talk', published: '2026-12-20', category: 'talk' },
+			],
+		},
+	});
+	assert.doesNotMatch(masterText, /^Master-entry:/m);
+	assert.match(masterText, /^Also-as: arxiv\/2611\.11049 \[version\] — Bridging Gaps https:\/\/arxiv\.org\/abs\/2611\.11049$/m);
+	assert.match(masterText, /^Talk: web\/kitp__gaps-talk \(2026-12-20\) — KITP Talk on Gaps https:\/\/online\.kitp\.ucsb\.edu\/talk$/m);
+
+	const secondaryText = showText({
+		id: 'arxiv/2611.11049',
+		title: 'Bridging Gaps',
+		summary: 'Abstract.',
+		work: {
+			master_entry: 'app/APP-261217-0000',
+			title: 'Bridging Gaps',
+			is_master: false,
+			relation: 'version',
+			members: [
+				{ id: 'app/APP-261217-0000', title: 'Bridging Gaps', source: 'app', relation: 'primary', url: 'https://agenticpapers.app/papers/APP-261217-0000/', published: '2026-12-17', category: 'research' },
+				{ id: 'arxiv/2611.11049', title: 'Bridging Gaps', source: 'arxiv', relation: 'version', url: 'https://arxiv.org/abs/2611.11049', published: '2026-11-08', category: 'research' },
+			],
+		},
+	});
+	assert.match(secondaryText, /^Master-entry: app\/APP-261217-0000 — Bridging Gaps \(version\)$/m);
+	assert.match(secondaryText, /^Also-as: app\/APP-261217-0000 \[primary\]/m);
 });

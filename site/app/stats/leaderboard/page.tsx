@@ -33,7 +33,7 @@ const Teams = ({ teams, recent }: { teams: number; recent: number }) => (
 
 export default async function Leaderboard({ searchParams }: { searchParams: Params }) {
 	const period = await periodOf(searchParams);
-	const [{ value: works, at }, { value: { ranking, cited }, at: rankedAt }] = await Promise.all([publicLeaderboard(period), publicLabRanking()]);
+	const [{ value: works }, { value: { ranking, cited }, at: rankedAt }] = await Promise.all([publicLeaderboard(period), publicLabRanking()]);
 	// The first of the 30 days, for the links to the papers.
 	const since = new Date(rankedAt - (RANKING_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
 	return (
@@ -78,7 +78,6 @@ export default async function Leaderboard({ searchParams }: { searchParams: Para
 							))}
 						</tbody>
 					</table>
-					<p className={styles.note}>Teams that cite a paper written by a lab’s AI, whoever ran it. A paper written with the AI of two labs counts for both.</p>
 				</section>
 				<section id="papers" className={styles.section}>
 					<h2>AI papers cited by the most teams</h2>
@@ -102,7 +101,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Para
 						))}
 					</ol>
 					<p className={styles.note}>
-						Papers whose source says that AI wrote them. A team is one list of authors, so many papers by the same authors count once. Only <Define term="independent-citation">independent citations</Define> count. Counted {new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(at)} UTC.
+						A team is one list of authors, so many papers by the same authors count once. Only <Define term="independent-citation">independent citations</Define> count.
 					</p>
 				</section>
 			</div>

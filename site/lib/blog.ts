@@ -5,7 +5,7 @@ import { NAME, SITE } from '#lib/view.ts';
 export type Card = { title: string; text: string };
 /** A work by someone else that a card relies on. The card's text names it by its place in the list, as in “in 1969.[2]”. */
 export type Note = { text: string; url: string };
-export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics' | 'open-and-closed-models' | 'who-understands-ai-papers' | 'thanking-ai' | 'what-ai-papers-cite' | 'wanted-in-physics';
+export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics' | 'open-and-closed-models' | 'who-understands-ai-papers' | 'thanking-ai' | 'what-ai-papers-cite' | 'wanted-in-physics' | 'new-model-same-lab' | 'year-of-the-conjecture';
 /** The rules an issue follows are in docs/blog.md. One issue: one story, told in order by its cards. `covers` is the period it reports on; `published` is the day it came out. */
 export type Post = { slug: Slug; volume: number; issue: number; covers: string; published: string; title: string; finding: string; summary: string; cards: Record<string, Card>; notes?: Note[]; method: string; ai: string };
 
@@ -326,7 +326,85 @@ export const WANTED = {
 	ai: MADE_BY_CLAUDE,
 } satisfies Post;
 
-export const POSTS: Post[] = [WANTED, CITED, THANKS, UNDERSTOOD, OPEN_MODELS, PHYSICS, GPT_AND_CLAUDE, RIEMANN];
+export const MODELS_AND_LABS = {
+	slug: 'new-model-same-lab',
+	volume: 1,
+	issue: 9,
+	covers: 'February to December 2026',
+	published: '2026-12-24',
+	title: 'New model, same lab',
+	finding: 'Half of the research teams replaced all their AI models this autumn, and 2 in 100 replaced the lab',
+	summary: 'We compared two papers by the same team: one from September or October, and one from after 17 November 2026.',
+	cards: {
+		waves: {
+			title: 'GPT-6 and GPT-6.2 each became the GPT that papers name most in about four weeks',
+			text: 'GPT-6 came out in early September and GPT-6.2 in mid-November. Each line is the share of arXiv papers with GPT that name one generation, week by week. A paper can name several.',
+		},
+		labs: {
+			title: 'Only 4 of 182 research teams changed from OpenAI to Anthropic or back',
+			text: '79 of the teams name exact models in both papers, and 43 of those replaced every model. Of the 43, 26 kept the same labs, 17 added or dropped one, and none changed from one to the other.',
+		},
+		routes: {
+			title: 'Six papers with Andrew Strominger name only OpenAI. Five with Cumrun Vafa mix two labs',
+			text: 'These five winners of major prizes have at least five papers that name a lab. One stop is one paper. The choice may be a co-author’s: two authors of the first Strominger paper work at OpenAI.',
+		},
+		change: {
+			title: 'An exception: papers with Ashoke Sen went from ChatGPT to Claude',
+			text: 'The paper from May names ChatGPT, and the two from October name both.[1] Sen wrote the one from November alone. The latest also names only Claude.[2]',
+		},
+		alone: {
+			title: 'Edward Witten had help from Claude, and Patrick Hayden from Gemini',
+			text: 'Witten,[3] Lichtman,[4] Hayden[5] and Schwartz[6] wrote alone, so the choice was theirs. Of 2,046 papers by one author since September, 78% name OpenAI, 47% Anthropic and 8% Google. Some name several.',
+		},
+	},
+	notes: [
+		{ text: 'R. Mahajan, A. Sen, arXiv:2610.02306', url: 'https://arxiv.org/abs/2610.02306' },
+		{ text: 'P. Paul et al., arXiv:2612.35619', url: 'https://arxiv.org/abs/2612.35619' },
+		{ text: 'arXiv:2611.05051', url: 'https://arxiv.org/abs/2611.05051' },
+		{ text: 'arXiv:2611.28392', url: 'https://arxiv.org/abs/2611.28392' },
+		{ text: 'arXiv:2611.21749', url: 'https://arxiv.org/abs/2611.21749' },
+		{ text: 'arXiv:2610.36128', url: 'https://arxiv.org/abs/2610.36128' },
+	],
+	method: 'We read which AI the authors say they used in arXiv papers up to 22 December 2026. GPT-5 means every version before 6, GPT-6 includes 6.1, and GPT-6.2 includes 6.3. A team is one list of authors with a paper in both periods. We matched people by name and read every statement we quote or draw for them. The prizes are the Nobel, Fields, Abel, Wolf and Breakthrough Prizes.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const CONJECTURES = {
+	slug: 'year-of-the-conjecture',
+	volume: 1,
+	issue: 10,
+	covers: 'January to December 2026',
+	published: '2026-12-24',
+	title: 'The year of the conjecture',
+	finding: 'One in eight maths abstracts in December mentions a conjecture, up from one in seventeen in January',
+	summary: 'A conjecture is a statement that mathematicians expect to be true but have not proved. We searched more than 72,000 abstracts on arXiv.',
+	cards: {
+		names: {
+			title: 'This year’s abstracts name more than a thousand different conjectures',
+			text: 'No single famous problem explains the rise. The Hodge conjecture is named most, in only 22 of the 2,131 abstracts that call a conjecture by a name. Each stroke is one abstract.',
+		},
+		fields: {
+			title: 'Of six large fields, conjectures spread most in combinatorics',
+			text: 'From the first half of 2026 to October–December, the share of abstracts in combinatorics rose from 17% to 28%, and in algebraic geometry from 12% to 18%. In number theory it hardly changed.',
+		},
+		disproofs: {
+			title: 'One in seven maths abstracts with a conjecture also mentions a counterexample or a disproof',
+			text: 'That is the share from October to December. In the first half of the year it was one in ten. A single counterexample is enough to show that a conjecture is false.',
+		},
+		writers: {
+			title: 'Almost half of the maths papers by OpenAI’s AI mention a conjecture',
+			text: 'Hexagon is an archive for papers written by AI. On arXiv, papers that say they used AI mention conjectures twice as often as the others. But the others changed too: from 6% in January to 12% in December.',
+		},
+		lean: {
+			title: 'About one in six papers by AI on a conjecture comes with code for a proof checker',
+			text: 'Since September, OpenAI and Hexagon have published 828 papers by AI with a conjecture in the title. For 129 there is code in Lean, a program that checks proofs step by step. The code may cover only part of a proof.',
+		},
+	},
+	method: 'Mathematics papers in Delphi up to 22 December 2026, by first submission. We searched abstracts for “conjecture”, “counterexample”, “disprove” and “refute”; a few use a counterexample only as a step in a proof. Papers by AI are OpenAI’s and Hexagon’s since September. A name is the capitalised words before “conjecture”, so a few conjectures count twice under two spellings. The topic was suggested by S. Machado’s count of conjectures in journal titles; all numbers here are our own.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const POSTS: Post[] = [CONJECTURES, MODELS_AND_LABS, WANTED, CITED, THANKS, UNDERSTOOD, OPEN_MODELS, PHYSICS, GPT_AND_CLAUDE, RIEMANN];
 
 export const postPath = (post: Post) => `/blog/${post.slug}`;
 export const postIssue = (post: Post) => `Volume ${post.volume}, issue ${post.issue}`;

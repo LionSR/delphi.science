@@ -105,6 +105,24 @@ class MetadataTasks(test_index.Stored):
             self.assertEqual(tasks.work(limit=10, worker="test"), 0)
         self.assertEqual(store.get("arxiv/2601.00001")[0].version, version)
 
+    def test_time_limits_hold_in_the_transactions_and_never_stay_on_the_connection(self) -> None:
+        # The production pooler hands the same connection to the site next.
+        limits = "SELECT current_setting('statement_timeout'), current_setting('lock_timeout')"
+        before = store.conn().execute(limits).fetchone()
+        self.add()
+        seen = []
+        patch_record = store.patch_record_json
+
+        def spy(cur, *args):
+            seen.append(cur.execute(limits).fetchone())
+            return patch_record(cur, *args)
+
+        fresh = {"2601.00001": {"doi": "10.1000/example"}}
+        with patch.object(S.BY_NAME["arxiv"], "fetch_many", return_value=fresh), patch.object(store, "patch_record_json", spy):
+            self.assertEqual(tasks.work(limit=10, worker="test"), 1)
+        self.assertEqual(seen, [("1min", "10s")])
+        self.assertEqual(store.conn().execute(limits).fetchone(), before)
+
     def test_fetch_failure_backs_off_then_succeeds(self) -> None:
         self.add()
         with patch.object(S.BY_NAME["arxiv"], "fetch_many", side_effect=SB.SourceError("temporary")):

@@ -21,7 +21,7 @@ export function LabComparison({ ranking, cited }: { ranking: Ranking; cited: Cit
 			<table className={styles.labs}>
 				<thead>
 					<tr>
-						<th scope="col">Researchers use it<small>Share of arXiv papers, last 30 days</small></th>
+						<th scope="col">Researchers use it<small>Of arXiv papers that name an AI, last 30 days</small></th>
 						<th scope="col">Lab</th>
 						<th scope="col">Its AI’s papers are cited<small>Teams that cite them, all time</small></th>
 					</tr>

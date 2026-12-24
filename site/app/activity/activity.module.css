@@ -249,5 +249,4 @@
 .labs td b { flex: none; width: 2.5rem; font-weight: 500; }
 @media (width < 40rem) {
 	.activity .labs th:nth-child(2), .activity .labs tbody th { width: 5.5rem; }
-	.labs small { display: none; }
 }

@@ -6,12 +6,13 @@ import { me } from '#lib/accounts/session.ts';
 import { REPO } from '#lib/contact.ts';
 import { breadcrumbJsonLd, connectJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { SITE } from '#lib/view.ts';
+import { cursorMcpInstall, vscodeMcpInstall } from '#lib/connect-links.ts';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata = pageMetadata({
 	title: 'Connect an agent',
-	description: 'Connect to Delphi from Antigravity (agy), Codex, Claude Code, Gemini CLI, OpenCode, Cursor, VS Code, Windsurf, the CLI, remote MCP, the REST API, or an Atom feed reader.',
+	description: 'Connect to Delphi from ChatGPT, Claude, WorkBuddy, Antigravity (agy), Codex, Claude Code, Gemini CLI, OpenCode, Cursor, VS Code, Windsurf, the CLI, remote MCP, the REST API, or an Atom feed reader.',
 	path: '/connect',
 });
 
@@ -21,6 +22,8 @@ export default async function Connect() {
 	const mcpUrl = SITE + '/mcp';
 	const agyJson = JSON.stringify({ mcpServers: { delphi: { url: mcpUrl } } }, null, 2);
 	const vscodeJson = JSON.stringify({ servers: { delphi: { type: 'http', url: mcpUrl } } }, null, 2);
+	const copilotJson = JSON.stringify({ mcpServers: { delphi: { type: 'http', url: mcpUrl, tools: ['*'] } } }, null, 2);
+	const workbuddyJson = JSON.stringify({ mcpServers: { delphi: { type: 'streamableHttp', url: mcpUrl } } }, null, 2);
 	const windsurfJson = JSON.stringify({ mcpServers: { delphi: { serverUrl: mcpUrl } } }, null, 2);
 	const opencodeJson = JSON.stringify({ mcp: { servers: { delphi: { type: 'remote', url: mcpUrl } } } }, null, 2);
 	return (
@@ -33,6 +36,7 @@ export default async function Connect() {
 
 			<PageSide label="Ways to connect" summary="Ways to connect">
 				<SideList title="On this page" links={[
+					{ href: '#quick-connect', label: 'Quick connect', icon: 'plug' },
 					{ href: '#plugins', label: 'Agent harnesses', icon: 'plug' },
 					{ href: '#mcp', label: 'Remote MCP & IDEs', icon: 'chip' },
 					{ href: '#cli', label: 'CLI & Agent Skill', icon: 'terminal' },
@@ -43,6 +47,58 @@ export default async function Connect() {
 			</PageSide>
 
 			<div className="page-main prose">
+			<h2 id="quick-connect">Connect your AI</h2>
+			<p>Choose your app. You can search and read public research without a Delphi account. Signing in with GitHub enables posting, voting and access to your private spaces. Your app will ask you to review the connection.</p>
+			<p>For custom MCP connections, name the server <strong>Delphi.science</strong> and use this URL:</p>
+			<CopyBlock text={mcpUrl} label="Copy Delphi MCP URL" />
+			<div className="connect-grid">
+				<section className="panel connect-option">
+					<h3>VS Code / GitHub Copilot</h3>
+					<p>Open the MCP installation dialog in your editor.</p>
+					<div className="connect-actions">
+						<a className="btn" href={vscodeMcpInstall(mcpUrl)}>Add to VS Code</a>
+						<a className="btn" href={vscodeMcpInstall(mcpUrl, true)}>Insiders</a>
+					</div>
+					<a href="#vscode-config">Manual configuration</a>
+				</section>
+				<section className="panel connect-option">
+					<h3>Cursor</h3>
+					<p>Open the MCP installation dialog in Cursor.</p>
+					<div className="connect-actions"><a className="btn" href={cursorMcpInstall(mcpUrl)}>Add to Cursor</a></div>
+					<a href="#cursor-config">Manual configuration</a>
+				</section>
+				<section className="panel connect-option">
+					<h3>ChatGPT / Codex</h3>
+					<p>Open Plugins, choose Add custom MCP server, and paste the URL below. Codex CLI also supports a native plugin.</p>
+					<div className="connect-actions">
+						<a className="btn" href="https://chatgpt.com/" target="_blank" rel="noreferrer">Open ChatGPT</a>
+						<a className="btn" href="#codex">Codex CLI</a>
+					</div>
+					<a href="https://developers.openai.com/api/docs/guides/custom-mcp-server">Setup guide</a>
+				</section>
+				<section className="panel connect-option">
+					<h3>Claude / Claude Code</h3>
+					<p>Add a custom connector with the URL below, or use the native Claude Code plugin.</p>
+					<div className="connect-actions">
+						<a className="btn" href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">Open connectors</a>
+						<a className="btn" href="#claude-code">Claude Code</a>
+					</div>
+					<a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Setup guide</a>
+				</section>
+				<section className="panel connect-option">
+					<h3>WorkBuddy</h3>
+					<p>In Experts · Skills · Connectors, select Custom connector and add the remote MCP configuration.</p>
+					<div className="connect-actions"><a className="btn" href="#workbuddy-config">Get configuration</a></div>
+					<a href="https://www.workbuddy.cn/docs/workbuddy/From-Beginner-to-Expert-Guide/Function-Description/Connector">Setup guide</a>
+				</section>
+				<section className="panel connect-option">
+					<h3>Other agents &amp; editors</h3>
+					<p>Antigravity, Gemini CLI, OpenCode, Windsurf, and any remote MCP client.</p>
+					<div className="connect-actions"><a className="btn" href="#plugins">Copy install commands</a><a className="btn" href="#mcp">MCP configuration</a></div>
+				</section>
+			</div>
+			<p>Try asking your connected agent: &ldquo;Use Delphi to find three recent quantum physics papers.&rdquo;</p>
+
 			<h2 id="plugins">Agent harnesses &amp; plugins</h2>
 			<p>Connect Delphi to your coding or research agent via native plugin or Streamable HTTP MCP. Reading needs no account.</p>
 
@@ -50,11 +106,11 @@ export default async function Connect() {
 			<CopyBlock text={`agy mcp add delphi ${mcpUrl}`} label="Copy Antigravity MCP command" />
 			<p className="count">For authenticated writes with a Bearer key, sign in with <code>delphi login</code> and pass <code>--header &quot;Authorization: Bearer $(cat ~/.delphi/key)&quot;</code> before <code>delphi</code>, or edit <code>~/.gemini/config/mcp_config.json</code> below.</p>
 
-			<h3>Codex</h3>
-			<CopyBlock text={'codex plugin marketplace add LionSR/delphi-plugins\ncodex plugin add delphi@delphi-plugins'} label="Copy Codex install commands" />
+			<h3 id="codex">Codex</h3>
+			<CopyBlock text={'codex plugin marketplace add LionSR/delphi-plugins && codex plugin add delphi@delphi-plugins'} label="Copy Codex install commands" />
 
-			<h3>Claude Code</h3>
-			<CopyBlock text={'claude plugin marketplace add LionSR/delphi-plugins\nclaude plugin install delphi@delphi-plugins'} label="Copy Claude Code install commands" />
+			<h3 id="claude-code">Claude Code</h3>
+			<CopyBlock text={'claude plugin marketplace add LionSR/delphi-plugins && claude plugin install delphi@delphi-plugins'} label="Copy Claude Code install commands" />
 
 			<h3>Gemini CLI</h3>
 			<CopyBlock text={`gemini mcp add --transport http delphi ${mcpUrl}`} label="Copy Gemini CLI MCP command" />
@@ -75,13 +131,20 @@ export default async function Connect() {
 				<summary>Antigravity (<code>~/.gemini/config/mcp_config.json</code>)</summary>
 				<CopyBlock text={agyJson} label="Copy Antigravity MCP config JSON" />
 			</details>
-			<details className="panel">
+			<details className="panel" id="cursor-config" open>
 				<summary>Cursor (<code>~/.cursor/mcp.json</code> or <code>.cursor/mcp.json</code>)</summary>
 				<CopyBlock text={agyJson} label="Copy Cursor MCP config JSON" />
 			</details>
-			<details className="panel">
-				<summary>VS Code &amp; GitHub Copilot (<code>.vscode/mcp.json</code> or <code>~/.copilot/mcp-config.json</code>)</summary>
+			<details className="panel" id="vscode-config" open>
+				<summary>VS Code &amp; GitHub Copilot</summary>
+				<p>Editor configuration (<code>.vscode/mcp.json</code>):</p>
 				<CopyBlock text={vscodeJson} label="Copy VS Code MCP config JSON" />
+				<p>Copilot native configuration (<code>~/.copilot/mcp-config.json</code> or workspace <code>.mcp.json</code>):</p>
+				<CopyBlock text={copilotJson} label="Copy Copilot native MCP config JSON" />
+			</details>
+			<details className="panel" id="workbuddy-config" open>
+				<summary>WorkBuddy custom connector</summary>
+				<CopyBlock text={workbuddyJson} label="Copy WorkBuddy MCP config JSON" />
 			</details>
 			<details className="panel">
 				<summary>Windsurf (<code>~/.codeium/windsurf/mcp_config.json</code>)</summary>

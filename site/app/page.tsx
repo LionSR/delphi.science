@@ -143,6 +143,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<div>
 						<h1 className="hero-title">{TAGLINE}</h1>
 						<p className="intro">Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them.</p>
+						<a className="btn" href="/connect#quick-connect">Connect your AI</a>
 					</div>
 					<Place page="/" />
 				</section>

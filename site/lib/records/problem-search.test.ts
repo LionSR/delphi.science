@@ -6,7 +6,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import { migratedDb } from '#lib/testing.ts';
 import { load } from './load.ts';
 import { compile, SORTS } from './query-compiler.ts';
-import { search } from './query.ts';
+import { flagCounts, search } from './query.ts';
 
 type Entry = Parameters<typeof load>[1][number];
 type Problem = NonNullable<Entry['problem']>;
@@ -19,6 +19,7 @@ const records = Array.from({ length: 72 }, (_, i): Entry & { id: string } => {
 		...(i % 5 ? {} : { verification: 'checker' as const }),
 		...(i % 7 ? {} : { prize: '$100' }),
 		...(i % 8 ? {} : { claimed_solved: true }),
+		...(i % 11 ? {} : { disputed: true }),
 	};
 	return {
 		id: `src${i % 4}/item-${String((i * 37) % 72).padStart(2, '0')}`, source: `src${i % 4}`, title: `Title ${pick(['b', 'A', 'c', 'd'], i)} ${i % 9}`,
@@ -77,7 +78,19 @@ test('a problem filter next to one that the problem table lacks still finds the 
 	assert.equal(others.length, records.filter((r) => r.problem?.collection?.toLowerCase() !== 'kourovka').length);
 });
 
+test('a debated record is one that a response refutes or a problem marked as disputed', async () => {
+	const debated = (r: Entry) => Boolean(r.problem?.disputed || r.discussion?.some((d) => d.stance === 'refutes' || d.stance === 'questions'));
+	for (const [q, matches] of [
+		['is:disputed', debated], ['is:debated is:problem', (r: Entry) => debated(r) && Boolean(r.problem)], ['NOT is:disputed', (r: Entry) => !debated(r)],
+	] as const) {
+		const expected = records.filter(matches).map((r) => r.id).sort();
+		assert.ok(expected.length > 1, q);
+		assert.deepEqual(ids(await search(pg, q, { limit: 100 })).sort(), expected, q);
+	}
+	assert.deepEqual(await flagCounts(pg, ['disputed']), { disputed: records.filter(debated).length });
+});
+
 test('no problem filter unpacks the JSON of the records', () => {
-	for (const q of Object.keys(QUERIES))
+	for (const q of [...Object.keys(QUERIES), 'is:disputed'])
 		for (const allowProblems of [true, false]) assert.doesNotMatch(compile(q, allowProblems).where, /r\.record\b/, q);
 });

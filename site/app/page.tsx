@@ -183,7 +183,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										<>{res.total.toLocaleString('en')} works</>
 									)}
 									{spanLabel && `, ${spanLabel.toLowerCase()}`}
-									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam || sort, span })}>Clear</a></>}
+									{trimmedQ && !filterTitle && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam || sort, span })}>Clear</a></>}
 									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>
 								<HomeOrder q={q} sort={sort} span={span} />

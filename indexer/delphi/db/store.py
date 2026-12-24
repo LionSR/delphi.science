@@ -11,7 +11,8 @@ import json
 import os
 import re
 import time
-from typing import Any, Callable, Iterable, NamedTuple, TypeVar
+from contextlib import contextmanager
+from typing import Any, Callable, Iterable, Iterator, NamedTuple, TypeVar
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -66,6 +67,19 @@ def conn() -> psycopg.Connection:
         # Supabase's pooler runs in transaction mode, which cannot keep prepared statements between queries.
         _conn = psycopg.connect(url, autocommit=True, prepare_threshold=None)
     return _conn
+
+
+@contextmanager
+def transaction(statement_timeout: str, lock_timeout: str) -> Iterator[psycopg.Connection]:
+    """A transaction whose statements stop after these times, such as '60s'.
+
+    The limits end with the transaction. A plain SET would stay on the pooler's connection and stop the queries of
+    whoever is given it next, the site included."""
+    c = conn()
+    with c.transaction():
+        c.execute("SELECT set_config('statement_timeout', %s, true), set_config('lock_timeout', %s, true)",
+                  [statement_timeout, lock_timeout])
+        yield c
 
 
 def retrying(run: Callable[[psycopg.Connection], T]) -> T:

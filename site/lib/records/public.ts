@@ -20,6 +20,7 @@ import { listMissions } from './missions.ts';
 import { feedResponses, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
+import { isFrontView } from './home-sort.ts';
 import { subjectTree } from './subjects.ts';
 import { flagCounts, search, subjectCounts, topMatches, type SearchOptions } from './query.ts';
 
@@ -31,6 +32,9 @@ function cachedPublic<Args extends unknown[], T>(key: string, revalidate: number
 	return (...args: Args) => (process.env.NEXT_RUNTIME ? cached : fn)(...args);
 }
 
+// A stored result helps only when another reader opens the same view before it expires. Crawlers open every filter and
+// page about once: on 23 December 2026, 21,057 lookups on /responses led to 20,560 writes. An expired result is also
+// served once more, however old it is. So only the front views are stored, and the others are read from the database.
 const cachedSearch = cachedPublic('public-search-v1', 60, RECORDS, async (q: string, options: SearchOptions) => search(await db(), q, options));
 const cachedMatches = cachedPublic('keyword-ranking-v2', 60, RECORDS, async (query: Parameters<typeof topMatches>[1]) =>
 	topMatches(await db(), query),
@@ -39,52 +43,31 @@ const cachedMatches = cachedPublic('keyword-ranking-v2', 60, RECORDS, async (que
 export async function publicSearch(q: string, options: SearchOptions = {}) {
 	if (options.embedding) return search(await db(), q, options);
 	if (q.trim() && (options.sort ?? 'relevance') === 'relevance') return search(await db(), q, options, cachedMatches);
-	return cachedSearch(q, options);
+	return isFrontView(q, options.page) && !options.cursor ? cachedSearch(q, options) : search(await db(), q, options);
 }
 
-// Different filters can produce the same page. Cache by record IDs and store plain entries
-// because the Next.js data cache serializes results as JSON. Votes stay request-local.
+// Store plain entries because the Next.js data cache serializes results as JSON. Votes stay request-local.
 const cachedCards = cachedPublic('feed-cards-v3', 60, AUTHORS, async (ids: string[]) => feedCards(await db(), ids));
 
-export async function publicFeedCards(ids: string[]) {
-	return new Map(ids.length ? await cachedCards(ids) : []);
+/** `shared` is for the records of a front view (isFrontView), which many readers ask for in the same minute. */
+export async function publicFeedCards(ids: string[], shared = false) {
+	return new Map(!ids.length ? [] : shared ? await cachedCards(ids) : await feedCards(await db(), ids));
 }
 
-const cachedFeedResponses = cachedPublic(
-	'feed-responses-v1', 60, RECORDS,
-	async (ids: string[], preferredType: ResponseType | '') => feedResponses(await db(), ids, preferredType || undefined),
-);
-
 export async function publicFeedResponses(ids: string[], preferredType?: ResponseType) {
-	return new Map(ids.length ? await cachedFeedResponses(ids, preferredType ?? '') : []);
+	return new Map(ids.length ? await feedResponses(await db(), ids, preferredType) : []);
 }
 
 const cachedResponseStream = cachedPublic(
-	'response-stream-v3', 60, RECORDS,
-	async (type: ResponseType | '', stance: string, collection: string, sort: ResponseSort, aiOnly: boolean, page: number, limit: number) =>
-		responseStream(await db(), {
-			type: type || undefined,
-			stance: stance || undefined,
-			collection: collection || undefined,
-			sort,
-			aiOnly,
-			page,
-			limit,
-		}),
+	'response-stream-v4', 60, RECORDS, async (sort: ResponseSort, limit: number) => responseStream(await db(), { sort, limit }),
 );
 
 export async function publicResponseStream(
 	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
 ) {
-	return cachedResponseStream(
-		opts.type ?? '',
-		opts.stance ?? '',
-		opts.collection ?? '',
-		opts.sort ?? 'newest',
-		Boolean(opts.aiOnly),
-		opts.page ?? 1,
-		opts.limit ?? 30,
-	);
+	const { sort = 'newest', limit = 30, page = 1 } = opts;
+	const front = page <= 1 && !opts.type && !opts.stance && !opts.collection && !opts.aiOnly;
+	return front ? cachedResponseStream(sort, limit) : responseStream(await db(), { ...opts, sort, limit, page });
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

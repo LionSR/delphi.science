@@ -24,6 +24,7 @@ FETCH_BATCH = 200
 WRITE_BATCH = 50
 MAX_ATTEMPTS = 8
 LEASE_SECONDS = 900
+LIMITS = {"statement_timeout": "60s", "lock_timeout": "10s"}
 WORKER = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
 
@@ -35,8 +36,7 @@ class Task:
 
 
 def claim(limit: int = FETCH_BATCH, worker: str = WORKER, lease_seconds: int = LEASE_SECONDS) -> list[Task]:
-    conn = store.conn()
-    with conn.transaction():
+    with store.transaction(**LIMITS) as conn:
         conn.execute(
             """
             UPDATE open_index.tasks
@@ -124,8 +124,7 @@ def _retry(claimed: list[Task], error: str, worker: str = WORKER) -> None:
             MAX_ATTEMPTS, MAX_ATTEMPTS, run_after, message, MAX_ATTEMPTS,
             KIND, task.subject, worker, task.attempts, task.locked_at, task.locked_at,
         ))
-    conn = store.conn()
-    with conn.transaction(), conn.cursor() as cur:
+    with store.transaction(**LIMITS) as conn, conn.cursor() as cur:
         cur.executemany(
             """
             UPDATE open_index.tasks
@@ -153,8 +152,7 @@ def _process(claimed: list[Task], worker: str, lease_seconds: int = LEASE_SECOND
         chunk = present[start:start + WRITE_BATCH]
         try:
             chunk_changed = 0
-            conn = store.conn()
-            with conn.transaction(), conn.cursor() as cur:
+            with store.transaction(**LIMITS) as conn, conn.cursor() as cur:
                 owned = _lock_owned(cur, chunk, worker, lease_seconds)
                 if owned:
                     ids = [task.subject for task in owned]
@@ -188,9 +186,6 @@ def _process(claimed: list[Task], worker: str, lease_seconds: int = LEASE_SECOND
 
 
 def work(limit: int = 1000, worker: str = WORKER, lease_seconds: int = LEASE_SECONDS) -> int:
-    conn = store.conn()
-    conn.execute("SET statement_timeout = '60s'")
-    conn.execute("SET lock_timeout = '10s'")
     limit = max(1, limit)
     processed = changed = 0
     while processed < limit:

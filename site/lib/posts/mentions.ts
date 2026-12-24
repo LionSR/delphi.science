@@ -67,7 +67,9 @@ function normalizeMentionUrl(rawUrl: string): string[] {
 		}
 		const zenodoDoi = value.match(/^10\.5281\/zenodo\.(\d+)$/i);
 		if (zenodoDoi) return [`zenodo/${zenodoDoi[1]}`];
-		return [`doi/${value.replaceAll('/', '__')}`];
+		const encoded = `doi/${value.replaceAll('/', '__')}`;
+		const lower = encoded.toLowerCase();
+		return lower === encoded ? [encoded] : [encoded, lower];
 	}
 	const other = pathOf(base);
 	return other ? [other] : [];

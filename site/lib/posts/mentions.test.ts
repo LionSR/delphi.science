@@ -37,6 +37,7 @@ test('extractMentionTargets normalizes URLs, shorthand identifiers, and bare IDs
 		['Delphi /id/: https://delphi.science/id/iacr/2026__001.txt', 'iacr/2026__001'],
 		['Delphi encoded slash: https://delphi.science/r/arxiv/hep-th%2F0601001', 'arxiv/hep-th/0601001'],
 		['DOI URL: https://dx.doi.org/10.1103/PhysRevLett.130.010201.', 'doi/10.1103__PhysRevLett.130.010201'],
+		['DOI URL lowercase candidate: https://dx.doi.org/10.1103/PhysRevLett.130.010201.', 'doi/10.1103__physrevlett.130.010201'],
 		['Plain DOI URL: https://doi.org/10.1234/abcd/efg', 'doi/10.1234__abcd__efg'],
 		['Bare ID: app/APP-260923-0000.', 'app/APP-260923-0000'],
 		['Backticked bare ID: `openai-math/Tangent-flow-uniqueness`', 'openai-math/Tangent-flow-uniqueness'],

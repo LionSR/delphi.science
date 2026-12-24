@@ -9,6 +9,7 @@ import { Stance } from '#app/stance.tsx';
 import { YouTubeEmbed } from '#app/youtube-embed.tsx';
 import { Pager, pageParam } from '#lib/pager.ts';
 import { publicResponseStream } from '#lib/records/public.ts';
+import { parseTimeSpan, TIME_SPANS, type TimeSpan } from '#lib/records/query.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import {
 	formatCompactCount,
@@ -26,7 +27,7 @@ import { date, excerpt, NAME, recordPath, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 
-type Params = Promise<{ type?: string; stance?: string; collection?: string; sort?: string; scope?: string; page?: string }>;
+type Params = Promise<{ type?: string; stance?: string; collection?: string; sort?: string; scope?: string; span?: string; page?: string }>;
 
 const FORMAT_ICONS: Record<ResponseType, IconName> = {
 	talk: 'video',
@@ -54,9 +55,9 @@ const SORT_OPTIONS: readonly { id: ResponseSort; label: string; icon: IconName }
 ];
 
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
-	const { type, stance, collection, sort, scope, page } = await searchParams;
+	const { type, stance, collection, sort, scope, span, page } = await searchParams;
 	const col = responseCollectionBySlug(collection);
-	const filtered = Boolean(type || stance || collection || (sort && sort !== 'top') || scope || pageParam(page) > 1);
+	const filtered = Boolean(type || stance || collection || (sort && sort !== 'top') || scope || parseTimeSpan(span) || pageParam(page) > 1);
 	return pageMetadata({
 		title: col ? `${col.shortTitle} — Responses` : 'Responses',
 		description: col
@@ -78,6 +79,7 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 	const collection = activeCollection?.slug ?? '';
 	const sort: ResponseSort = raw.sort && (RESPONSE_SORTS as readonly string[]).includes(raw.sort) ? (raw.sort as ResponseSort) : 'top';
 	const aiOnly = raw.scope === 'ai';
+	const span = parseTimeSpan(raw.span);
 	const page = pageParam(raw.page);
 
 	const data = await publicResponseStream({
@@ -86,19 +88,22 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 		collection: collection || undefined,
 		sort,
 		aiOnly,
+		span,
 		page,
 		limit: 30,
 	});
 	const activeType = responseTypeInfo(type);
 
-	const hrefFor = (next: { type?: ResponseType | ''; stance?: string; collection?: string; sort?: ResponseSort; scope?: string; page?: number }) => {
+	const hrefFor = (next: { type?: ResponseType | ''; stance?: string; collection?: string; sort?: ResponseSort; scope?: string; span?: TimeSpan; page?: number }) => {
 		const p = new URLSearchParams();
 		const t = next.type !== undefined ? next.type : (type ?? '');
 		const s = next.stance !== undefined ? next.stance : stance;
 		const c = next.collection !== undefined ? next.collection : collection;
 		const so = next.sort !== undefined ? next.sort : sort;
 		const sc = next.scope !== undefined ? next.scope : (aiOnly ? 'ai' : '');
+		const sp = next.span !== undefined ? next.span : span;
 		if (t) p.set('type', t);
+		if (sp) p.set('span', sp);
 		if (s) p.set('stance', s);
 		if (c) p.set('collection', c);
 		if (so && so !== 'top') p.set('sort', so);
@@ -114,6 +119,7 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 	if (collection) pagerParams.collection = collection;
 	if (sort !== 'top') pagerParams.sort = sort;
 	if (aiOnly) pagerParams.scope = 'ai';
+	if (span) pagerParams.span = span;
 
 	const visibleCollections = RESPONSE_COLLECTIONS.filter(
 		(c) => (data.collectionCounts[c.slug] ?? 0) > 0 || c.slug === collection,
@@ -130,7 +136,7 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 		})),
 	];
 
-	const hasFilters = Boolean(type || stance || collection || aiOnly || sort !== 'top');
+	const hasFilters = Boolean(type || stance || collection || aiOnly || span || sort !== 'top');
 
 	return (
 		<article className="page-grid responses-page">
@@ -211,6 +217,12 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 			</PageSide>
 
 			<div className="page-main">
+				<nav className="tabs subtabs home-span" aria-label="Response time span">
+					<span className="home-span-label">Posted</span>
+					{TIME_SPANS.map((option) => (
+						<a key={option.key || 'all'} href={hrefFor({ span: option.key })} aria-current={span === option.key ? 'page' : undefined}>{option.short}</a>
+					))}
+				</nav>
 				{activeCollection && (
 					<section className="collection-banner" aria-label={activeCollection.title}>
 						<div className="collection-banner-head">

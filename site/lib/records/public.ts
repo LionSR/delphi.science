@@ -1,7 +1,8 @@
 import { cache } from 'react';
 import { after } from 'next/server';
 import { unstable_cache } from 'next/cache';
-import { db } from '#lib/db.ts';
+import { backgroundDb, db } from '#lib/db.ts';
+import { rebuildAuthorDirectory } from './author-refresh.ts';
 import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
 	authorCitationSources,
@@ -130,8 +131,25 @@ export const publicLabRanking = cachedPublic('public-lab-ranking-v2', 300, RECOR
 	return { at: Date.now(), value: { ranking, cited } };
 });
 
+// Many pages can ask while a rebuild runs. One per process is enough, and the database lets one process start.
+let rebuilding = false;
+/** Rebuild the author directory after the response, on a connection that no page waits for. */
+export function rebuildAuthorsLater() {
+	if (rebuilding) return;
+	rebuilding = true;
+	after(async () => {
+		try {
+			await rebuildAuthorDirectory(await backgroundDb());
+		} catch (error) {
+			console.error('The author directory was not rebuilt:', error instanceof Error ? error.message : error);
+		} finally {
+			rebuilding = false;
+		}
+	});
+}
+
 export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
-	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? after : undefined);
+	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? rebuildAuthorsLater : undefined);
 }
 
 // Crawlers read the same author pages several times a day. The database notes every change to authors, bylines, works

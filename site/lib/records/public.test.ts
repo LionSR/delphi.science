@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { after, before, mock, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { allowRouteImports, migratedDb, useDb } from '#lib/testing.ts';
-import { refreshAuthorDirectory } from './authors.ts';
+import { refreshAuthorDirectory } from './author-refresh.ts';
 import { load } from './load.ts';
 
 const store = new Map<string, { until: number; json: string }>();

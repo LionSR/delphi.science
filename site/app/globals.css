@@ -1,7 +1,7 @@
 @import '@fontsource-variable/stix-two-text/wght.css';
 @import '@fontsource-variable/stix-two-text/wght-italic.css';
 :root {
-	--bg: #fbfbfd; --ink: #141821; --muted: #52596b; --subtle: #636b7e; --rule: #dde2ec; --surface: #f2f4f8; --surface-hover: #e8ecf4; --accent: #1d54a6; --star: #895a00; --warn: #a6261b; --place: #a3b4d0;
+	--bg: #fbfbfd; --ink: #141821; --muted: #52596b; --subtle: #636b7e; --rule: #dde2ec; --surface: #f2f4f8; --surface-hover: #e8ecf4; --accent: #1d54a6; --star: #895a00; --warn: #a6261b; --place: #a3b4d0; --code-string: #0b6b4f; --code-flag: #7a3fa0;
 	--ai-openai: #0d8a6a; --ai-anthropic: #b85332; --ai-google: #1a62cc; --ai-deepseek: #3451c7; --ai-xai: #1f2430; --ai-harmonic: #6138e0; --ai-moonshot: #0d6e68; --ai-alibaba: #7431d9; --ai-glm: #1d4ed8; --ai-minimax: #be185d; --ai-meta: #0b5ed7; --ai-mistral: #b45309; --ai-axiom: #0369a1; --ai-other: #52596b;
 	/* Type, after Bringhurst: six sizes (12, 14, 16, 18, 24 and 32 px), and weights 400, 500 and 600. Lowercase is never letterspaced. */
 	--tiny: 0.75rem; --small: 0.875rem; --title: 1.125rem; --h2: 1.5rem; --h1: 2rem;
@@ -16,7 +16,7 @@
 	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
-	:root { --bg: #0f1219; --ink: #eef1f7; --muted: #aeb6c8; --subtle: #8b94a8; --rule: #252b39; --surface: #171c26; --surface-hover: #202736; --accent: #7da6e8; --star: #e3b341; --warn: #f0928a; --place: #4d6186; --ai-openai: #34d399; --ai-anthropic: #ec9274; --ai-google: #7ab3ff; --ai-deepseek: #819dff; --ai-xai: #e4e8f2; --ai-harmonic: #b39bff; --ai-moonshot: #3dd8c8; --ai-alibaba: #c490ff; --ai-glm: #70a3ff; --ai-minimax: #f472b6; --ai-meta: #6ba8ff; --ai-mistral: #f6b73c; --ai-axiom: #4ec3f7; --ai-other: #9aa4b8; color-scheme: dark; }
+	:root { --code-string: #6fcfa8; --code-flag: #c9a0f0; --bg: #0f1219; --ink: #eef1f7; --muted: #aeb6c8; --subtle: #8b94a8; --rule: #252b39; --surface: #171c26; --surface-hover: #202736; --accent: #7da6e8; --star: #e3b341; --warn: #f0928a; --place: #4d6186; --ai-openai: #34d399; --ai-anthropic: #ec9274; --ai-google: #7ab3ff; --ai-deepseek: #819dff; --ai-xai: #e4e8f2; --ai-harmonic: #b39bff; --ai-moonshot: #3dd8c8; --ai-alibaba: #c490ff; --ai-glm: #70a3ff; --ai-minimax: #f472b6; --ai-meta: #6ba8ff; --ai-mistral: #f6b73c; --ai-axiom: #4ec3f7; --ai-other: #9aa4b8; color-scheme: dark; }
 }
 
 /* Leading follows from the size and rounds to the 4 px baseline unit, so lines of every size add up to the same grid:
@@ -139,6 +139,12 @@ input[name='q'], input.grow { flex: 1 1 10rem; min-width: 0; }
 .copy-block { position: relative; width: 100%; margin: 0.5rem 0 1rem; }
 .copy-block pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 0.75rem 4.75rem 0.75rem 1rem; width: 100%; box-sizing: border-box; }
 .copy-block button { position: absolute; top: 0.5rem; right: 0.5rem; font-size: var(--tiny); min-height: 1.75rem; padding: 0 0.5rem; color: var(--muted); background: var(--bg); border-color: var(--rule); --leading: 1.3; }
+.code-command { color: var(--accent); font-weight: 600; }
+.code-key { color: var(--accent); }
+.code-string, .code-value { color: var(--code-string); }
+.code-url { color: var(--code-string); }
+.code-flag { color: var(--code-flag); }
+.code-punct { color: var(--subtle); }
 .copy-block button:hover { color: var(--ink); background: var(--surface-hover); }
 
 /* Header, Hero & Footer */
@@ -1048,8 +1054,19 @@ h2 > .define:hover { color: var(--accent); text-decoration: underline; }
 .definitions dd { margin: 0; max-width: var(--measure); }
 @media (width < 40rem) { .definitions > div { grid-template-columns: 1fr; } }
 
-/* Platform choices: direct installation where supported, explicit setup otherwise. */
-.connect-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 0.75rem; margin-block: 1rem; }
-.connect-option { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; min-width: 0; padding: 0.75rem; border: 1px solid var(--rule); border-radius: var(--radius); }
-.connect-option h3, .connect-option p { margin: 0; }
-.connect-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; }
+/* Connect: the apps by their marks, then the numbered steps for the one chosen. */
+.client-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 0.5rem; margin-block: 1rem; }
+.client-tiles a { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 1rem 0.5rem 0.75rem; border: 1px solid var(--rule); border-radius: var(--radius); color: var(--ink); text-align: center; text-decoration: none; }
+.client-tiles a:hover { background: var(--surface); text-decoration: none; }
+.client-tiles a[aria-current] { border-color: var(--accent); box-shadow: inset 0 -2px var(--accent); background: var(--surface); }
+.client-tiles strong { font-size: var(--small); font-weight: 600; }
+.client-tiles a > span:not(.client-mark) { font-size: var(--tiny); color: var(--muted); }
+.client-mark { width: 2rem; height: 2rem; }
+.client-mark.mono { background: currentColor; mask-size: contain; mask-repeat: no-repeat; mask-position: center; }
+.client-panel { scroll-margin-top: 1rem; }
+.app-steps { list-style: none; padding: 0; counter-reset: step; }
+.app-steps > li { position: relative; counter-increment: step; padding: 0 0 1rem 2.5rem; }
+.app-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--accent); border-radius: 50%; color: var(--accent); font-size: var(--tiny); font-weight: 600; }
+.app-steps > li:not(:last-child)::after { content: ''; position: absolute; left: 0.75rem; top: 1.75rem; bottom: 0.25rem; border-left: 1px solid var(--rule); }
+.app-steps p { margin: 0 0 0.5rem; }
+.connect-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }

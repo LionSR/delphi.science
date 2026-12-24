@@ -5,7 +5,7 @@ import { NAME, SITE } from '#lib/view.ts';
 export type Card = { title: string; text: string };
 /** A work by someone else that a card relies on. The card's text names it by its place in the list, as in “in 1969.[2]”. */
 export type Note = { text: string; url: string };
-export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics' | 'open-and-closed-models' | 'who-understands-ai-papers' | 'thanking-ai' | 'what-ai-papers-cite' | 'wanted-in-physics';
+export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics' | 'open-and-closed-models' | 'who-understands-ai-papers' | 'thanking-ai' | 'what-ai-papers-cite' | 'wanted-in-physics' | 'new-model-same-lab' | 'year-of-the-conjecture';
 /** The rules an issue follows are in docs/blog.md. One issue: one story, told in order by its cards. `covers` is the period it reports on; `published` is the day it came out. */
 export type Post = { slug: Slug; volume: number; issue: number; covers: string; published: string; title: string; finding: string; summary: string; cards: Record<string, Card>; notes?: Note[]; method: string; ai: string };
 
@@ -326,7 +326,78 @@ export const WANTED = {
 	ai: MADE_BY_CLAUDE,
 } satisfies Post;
 
-export const POSTS: Post[] = [WANTED, CITED, THANKS, UNDERSTOOD, OPEN_MODELS, PHYSICS, GPT_AND_CLAUDE, RIEMANN];
+export const MODELS_AND_LABS = {
+	slug: 'new-model-same-lab',
+	volume: 1,
+	issue: 9,
+	covers: 'August to December 2026',
+	published: '2026-12-24',
+	title: 'New model, same lab',
+	finding: 'Half of the research teams replaced all their AI models this autumn, and 3 in 100 replaced the lab',
+	summary: 'We compared two papers by the same team: one from September or October, and one from after 17 November 2026.',
+	cards: {
+		waves: {
+			title: 'GPT-6 and GPT-6.2 each became the GPT that papers name most in about four weeks',
+			text: 'GPT-6 came out in early September and GPT-6.2 in mid-November. Each line is the share of arXiv papers with GPT that name one generation, week by week. A paper can name several.',
+		},
+		older: {
+			title: 'Four in ten papers with GPT in mid-December name only GPT-6.1 or older',
+			text: 'By then GPT-6.2 had been out for a month. Each dot is one of the 566 papers from 11 to 22 December that say which GPT they used.',
+		},
+		models: {
+			title: 'Half of 70 research teams replaced every AI model they used within months',
+			text: 'These teams said exactly which models they used in both papers. For 37 of them, the two lists have no model in common.',
+		},
+		labs: {
+			title: 'Only 5 of 168 research teams changed from OpenAI to Anthropic or back',
+			text: 'More teams name their lab than their exact model, so this count is larger. Of the 37 teams that replaced every model, 23 kept the same labs, and none changed from one to the other.',
+		},
+		google: {
+			title: 'Google is named in 8 in 100 papers with AI, twice as many as in October',
+			text: 'Google released new Gemini 4 models in November. Here too, most add a lab and do not replace one: 271 of the 347 papers since then also name another AI lab.',
+		},
+	},
+	method: 'arXiv papers in Delphi up to 22 December 2026 whose authors say they used AI, and the models their statements name. GPT-5 means every version before 6, GPT-6 includes 6.1, and GPT-6.2 includes 6.3. About half of the papers do not name an exact version. A team is one list of authors with a paper in both periods; we took the last paper of each. Authors can add newer models when they revise a paper. Thin lines are 95% intervals.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const CONJECTURES = {
+	slug: 'year-of-the-conjecture',
+	volume: 1,
+	issue: 10,
+	covers: 'January to December 2026',
+	published: '2026-12-24',
+	title: 'The year of the conjecture',
+	finding: 'One in eight maths abstracts in December mentions a conjecture, up from one in seventeen in January',
+	summary: 'A conjecture is a statement that mathematicians expect to be true but have not proved. We searched 72,572 abstracts on arXiv.',
+	cards: {
+		journals: {
+			title: 'Conjectures are in far more titles of leading maths journals than in the 1950s',
+			text: 'Simon Machado, a mathematician at Paris-Saclay, counted the word in the titles of five journals.[1] We repeated the count and got the same rise, from 0.8% in the 1950s to 11.8% in 2020–25.',
+		},
+		fields: {
+			title: 'In 2026, conjectures spread most in combinatorics and geometry',
+			text: 'In combinatorics the share of abstracts rose from 17% to 28%, and in differential geometry from 7% to 14%. In number theory it hardly changed.',
+		},
+		writers: {
+			title: 'Almost half of the maths papers by OpenAI’s AI mention a conjecture',
+			text: 'Hexagon is an archive for papers written by AI. On arXiv, papers that say they used AI mention conjectures twice as often as the others. But the others changed too: from 6% in January to 12% in December.',
+		},
+		disproofs: {
+			title: 'One in seven maths abstracts with a conjecture also mentions a counterexample or a disproof',
+			text: 'That is the share from October to December. In the first half of the year it was one in ten. A single counterexample is enough to show that a conjecture is false.',
+		},
+		lean: {
+			title: 'One in seven papers by AI on a conjecture comes with code for a proof checker',
+			text: 'Since September, OpenAI and Hexagon have published 828 papers by AI with a conjecture in the title. For 123 there is code in Lean, a program that checks proofs step by step. The code may cover only part of a proof.',
+		},
+	},
+	notes: [{ text: 'S. Machado, proofsandprompts.com (2026)', url: 'https://proofsandprompts.com/2026/12/23/who-turned-mathematics-into-a-benchmark/' }],
+	method: 'Mathematics papers in Delphi up to 22 December 2026, by first submission. We searched abstracts for “conjecture”, “counterexample”, “disprove” and “refute”; a few use a counterexample only as a step in a proof. Papers by AI are OpenAI’s and Hexagon’s since September. For the journals we searched titles in OpenAlex: Annals, Inventiones, Acta, Publications de l’IHÉS and JAMS, with 2020 to 2025 as the last period.',
+	ai: MADE_BY_CLAUDE,
+} satisfies Post;
+
+export const POSTS: Post[] = [CONJECTURES, MODELS_AND_LABS, WANTED, CITED, THANKS, UNDERSTOOD, OPEN_MODELS, PHYSICS, GPT_AND_CLAUDE, RIEMANN];
 
 export const postPath = (post: Post) => `/blog/${post.slug}`;
 export const postIssue = (post: Post) => `Volume ${post.volume}, issue ${post.issue}`;

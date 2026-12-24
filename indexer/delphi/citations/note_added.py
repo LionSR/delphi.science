@@ -839,7 +839,7 @@ def build_discussion_entry(
     date_str = str(citing_date or "")[:10]
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", date_str):
         item["date"] = date_str
-    # Per repo policy, disputing stances ("questions"/"refutes") and "solves" require human approval.
+    # Per repo policy, disputing stances ("questions"/"refutes"), "priority", and "solves" require human approval.
     if stance in ("confirms", "simplifies", "extends", "reacts") or (allow_disputing and stance == "questions"):
         item["stance"] = stance
     return {k: v for k, v in item.items() if v not in (None, "")}

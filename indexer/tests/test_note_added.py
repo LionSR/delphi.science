@@ -298,7 +298,7 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
         self.assertFalse(added2)
         self.assertEqual(len(updated2["discussion"]), 2)
 
-        # Disputing stance ("questions") is withheld by default on automatic attachment.
+        # Disputing stance ("questions") and "priority" are withheld by default on automatic attachment.
         q_link = build_discussion_entry(
             citing_url="https://arxiv.org/abs/2612.00003",
             citing_title="Critical Note",
@@ -309,6 +309,17 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
             added="2026-12-24",
         )
         self.assertNotIn("stance", q_link)
+
+        p_link = build_discussion_entry(
+            citing_url="https://arxiv.org/abs/2612.00004",
+            citing_title="Priority Note",
+            citing_authors="Dave Prior",
+            citing_date="2026-12-06",
+            note_text="Our 2024 preprint proved this theorem earlier.",
+            stance="priority",
+            added="2026-12-24",
+        )
+        self.assertNotIn("stance", p_link)
 
     def test_arxiv_html_hash_and_cache_dirs(self) -> None:
         aid = "2611.11049"

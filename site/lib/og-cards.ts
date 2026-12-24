@@ -12,6 +12,7 @@ export const PAGE_CARDS = {
 	'/search': { title: 'Search', line: 'Papers, code, problems and formal proofs, with the citations, checks and responses that followed.', icon: 'search' },
 	'/ai-papers': { title: 'AI and human–AI papers', line: 'Papers whose source declares AI authorship, and papers written by people and AI together.', icon: 'chip' },
 	'/responses': { title: 'Responses', line: 'Talks, workshops, blog posts, science press and follow-up papers on indexed research.', place: '/responses' },
+	'/responses/priority': { title: 'Priority claims', line: 'Indexed works with documented prior-work or scooping claims, alongside prior preprints and responses.', icon: 'flag' },
 	'/problems': { title: 'Open problems', line: 'Open and solved problems in mathematics, physics and computer science, many stated in Lean.', place: '/problems' },
 	'/missions': { title: 'Missions', line: 'Papers to reproduce, the libraries of code and proofs built from them, and open problems.', place: '/missions' },
 	'/missions/reproductions': { title: 'Reproductions', line: 'Reports on papers reproduced with a calculation, a Lean proof or experimental data.', place: '/missions/reproductions' },

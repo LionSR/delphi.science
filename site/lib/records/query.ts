@@ -62,9 +62,10 @@ export {
 /** Search's page size (lib/paging.ts). */
 export const SEARCH_PAGE = pageSize('Results', 100, 20);
 const COMPACT = ['id', 'source', 'title', 'authors', 'url', 'pdf', 'repo', 'published', 'subject', 'division', 'category', 'origin',
-	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'languages', 'code_tools', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
+	'agent_ready', 'formalized', 'verified', 'withdrawn', 'disputed', 'priority_disputed', 'problem', 'family', 'ai_models', 'ai_providers', 'ai_model_ids', 'ai_disclosure', 'languages', 'code_tools', 'stars', 'score', 'reactions', 'comments', 'reviews', 'citations', 'mentions', 'discussed'];
 
 const LIVE_FIELDS = `jsonb_build_object('score', r.score, 'reactions', r.reactions, 'comments', r.comments_count, 'reviews', r.reviews_count, 'citations', r.citations_count, 'mentions', r.mentions_count, 'discussed', r.discussed, 'disputed', r.disputed)
+	|| CASE WHEN r.discussed > 0 AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d WHERE d->>'stance' = 'priority') THEN '{"priority_disputed":true}'::jsonb ELSE '{}'::jsonb END
 	|| CASE WHEN r.stars > 0 THEN jsonb_build_object('stars', r.stars) ELSE '{}'::jsonb END
 	|| CASE WHEN cardinality(r.ai_providers) > 0 THEN jsonb_build_object('ai_providers', to_jsonb(r.ai_providers)) ELSE '{}'::jsonb END
 	|| CASE WHEN cardinality(r.languages) > 0 THEN jsonb_build_object('languages', to_jsonb(r.languages)) ELSE '{}'::jsonb END

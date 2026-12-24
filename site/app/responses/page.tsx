@@ -41,6 +41,7 @@ const FORMAT_ICONS: Record<ResponseType, IconName> = {
 const STANCE_FILTERS: readonly { id: string; label: string; icon: IconName }[] = [
 	{ id: '', label: 'Any stance', icon: 'list' },
 	{ id: 'disputed', label: 'Debated (refutes / questions)', icon: 'alert' },
+	{ id: 'priority', label: 'Priority claims', icon: 'flag' },
 	{ id: 'confirms', label: 'Confirms', icon: 'check' },
 	{ id: 'simplifies', label: 'Simplifies', icon: 'star' },
 	{ id: 'extends', label: 'Extends', icon: 'out' },
@@ -162,6 +163,13 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 			</header>
 
 			<PageSide label="Filter responses" summary="Filter responses">
+				<SideList
+					title="Views"
+					links={[
+						{ href: '/responses', label: 'All responses', icon: 'response', current: true },
+						{ href: '/responses/priority', label: 'Priority claims', icon: 'flag' },
+					]}
+				/>
 				<SideList
 					title="Format"
 					links={[

@@ -130,6 +130,14 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		title: 'Debated research papers and preprints',
 		description: `Papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
 	},
+	'priority-disputed': {
+		title: 'Papers with priority claims',
+		description: `Indexed works where researchers have reported prior work, concurrent discovery, or scooping claims on ${NAME}.`,
+	},
+	priority: {
+		title: 'Papers with priority claims',
+		description: `Indexed works where researchers have reported prior work, concurrent discovery, or scooping claims on ${NAME}.`,
+	},
 	formalized: {
 		title: 'Lean-formalized papers and proofs',
 		description: `Papers and conjectures linked to Lean 4 formalizations and machine-checked proof repositories on ${NAME}.`,

@@ -9,6 +9,7 @@ import {
 	formatDuration,
 	inferResponseType,
 	listResponses,
+	priorityClaims,
 	resolveResponseTypeQuery,
 	responseQualityScore,
 	responseStream,
@@ -19,6 +20,7 @@ import {
 } from './responses.ts';
 import { getTool } from '#lib/api/mcp-tools.ts';
 import { migratedDb } from '#lib/testing.ts';
+import { hasPriorityClaim, priorityDisputed } from '#lib/view.ts';
 
 test('inferResponseType classifies talks, workshops, blogs, papers, forum threads, and posts', () => {
 	assert.equal(inferResponseType({ kind: 'web', url: 'https://www.youtube.com/watch?v=f2EMyFdd5Qs' }), 'talk');
@@ -306,4 +308,143 @@ test('response collections, objective quality ranking, and collection MCP paths 
 	const iasCol = await getTool(pg, { id: 'responses/collection/ias' }, null, 'mcp') as unknown as { id: string; body: string };
 	assert.equal(iasCol.id, 'responses/collection/ias');
 	assert.match(iasCol.body, /openai-math\/Collection-Paper\ttalk\t2026-12-10\tconfirms\t1:10:00\tAshay Burungale/);
+});
+
+test('priority stance, is:priority-disputed filter, priorityClaims loader, and responses/priority path', async () => {
+	const pg = await migratedDb();
+	try {
+		// Empty state returns cleanly.
+		const empty = await priorityClaims(pg);
+		assert.equal(empty.total, 0);
+		assert.deepEqual(empty.items, []);
+		assert.deepEqual(empty.sources, []);
+
+		await load(pg, [
+			{
+				id: 'openai-math/Priority-Only',
+				source: 'openai-math',
+				origin: 'ai-generated',
+				title: 'Priority Only Paper',
+				url: 'https://github.com/openai/math/tree/main/preprints/Priority-Only',
+				published: '2026-10-05',
+				category: 'research',
+				discussion: [
+					{
+						kind: 'web',
+						url: 'https://example.org/earlier-proof',
+						title: 'Earlier proof posted in 2024',
+						author: 'Jane Researcher',
+						site: 'example.org',
+						date: '2026-10-12',
+						stance: 'priority',
+						text: 'This theorem appeared in Section 3 of our 2024 preprint.',
+					},
+				],
+				reception: {
+					text: 'An earlier 2024 preprint proved the same bound.',
+					written: '2026-10-15',
+					links: ['https://example.org/earlier-proof'],
+					reviewed_by: 'editor',
+				},
+			},
+			{
+				id: 'anthropic-crypto/Priority-And-Disputed',
+				source: 'anthropic-crypto',
+				origin: 'ai-generated',
+				title: 'Priority And Disputed Paper',
+				url: 'https://github.com/anthropics/crypto-notes/blob/main/paper.pdf',
+				published: '2026-11-01',
+				category: 'research',
+				discussion: [
+					{
+						kind: 'web',
+						url: 'https://example.org/gap-note',
+						title: 'Gap in Lemma 2',
+						author: 'Bob Reviewer',
+						site: 'example.org',
+						date: '2026-11-05',
+						stance: 'questions',
+						text: 'Lemma 2 omits the boundary case.',
+					},
+					{
+						kind: 'web',
+						url: 'https://eprint.iacr.org/2025/999',
+						title: 'Prior IACR ePrint',
+						author: 'Carol Crypt',
+						site: 'IACR ePrint',
+						date: '2026-11-10',
+						stance: 'priority',
+						text: 'The same reduction was published in ePrint 2025/999.',
+					},
+				],
+			},
+			{
+				id: 'arxiv/2612.00001',
+				source: 'arxiv',
+				title: 'Plain Confirmed Paper',
+				url: 'https://arxiv.org/abs/2612.00001',
+				published: '2026-12-01',
+				category: 'research',
+				discussion: [
+					{
+						kind: 'web',
+						url: 'https://example.org/confirm',
+						title: 'Independent check',
+						author: 'Dan Checker',
+						site: 'example.org',
+						date: '2026-12-02',
+						stance: 'confirms',
+					},
+				],
+			},
+		]);
+
+		// is:priority-disputed and alias is:priority match both priority records, never the confirms-only paper.
+		const byFlag = await search(pg, 'is:priority-disputed', { sort: 'newest' });
+		assert.deepEqual(byFlag.results.map((r) => r.id), ['anthropic-crypto/Priority-And-Disputed', 'openai-math/Priority-Only']);
+		assert.equal(byFlag.results[0].priority_disputed, true);
+		assert.equal(byFlag.results[1].priority_disputed, true);
+		assert.equal(hasPriorityClaim(byFlag.results[0]), true);
+
+		const byAlias = await search(pg, 'is:priority', { sort: 'newest' });
+		assert.deepEqual(byAlias.results.map((r) => r.id), ['anthropic-crypto/Priority-And-Disputed', 'openai-math/Priority-Only']);
+
+		// is:disputed does NOT falsely match the priority-only record.
+		const disputed = await search(pg, 'is:disputed');
+		assert.deepEqual(disputed.results.map((r) => r.id), ['anthropic-crypto/Priority-And-Disputed']);
+
+		// Confirms-only record omits priority_disputed.
+		const plain = await search(pg, 'source:arxiv');
+		assert.equal(plain.results[0].priority_disputed, undefined);
+		assert.equal(hasPriorityClaim(plain.results[0]), false);
+		assert.equal(priorityDisputed([{ stance: 'questions' }]), false);
+		assert.equal(priorityDisputed([{ stance: 'priority' }]), true);
+
+		// priorityClaims loader sorts newest claim first and supports source filtering.
+		const loaded = await priorityClaims(pg);
+		assert.equal(loaded.total, 2);
+		assert.deepEqual(loaded.items.map((r) => r.id), ['anthropic-crypto/Priority-And-Disputed', 'openai-math/Priority-Only']);
+		assert.equal(loaded.items[1].reception?.text, 'An earlier 2024 preprint proved the same bound.');
+		assert.deepEqual(loaded.items[0].claims.map((c) => c.author), ['Carol Crypt']);
+		assert.equal(loaded.sources.length, 2);
+
+		const filtered = await priorityClaims(pg, { source: 'openai-math' });
+		assert.equal(filtered.total, 1);
+		assert.equal(filtered.items[0].id, 'openai-math/Priority-Only');
+		assert.equal(filtered.sources.length, 2);
+
+		// responseStream counts priority separately from disputed.
+		const stream = await responseStream(pg, { stance: 'priority' });
+		assert.equal(stream.total, 2);
+		assert.equal(stream.stanceCounts.priority, 2);
+		assert.equal(stream.stanceCounts.disputed, 1);
+
+		// MCP/CLI responses/priority path.
+		const pathRes = await getTool(pg, { id: 'responses/priority' }, null, 'mcp') as unknown as { id: string; body: string };
+		assert.equal(pathRes.id, 'responses/priority');
+		assert.match(pathRes.body, /openai-math\/Priority-Only\topenai-math\t2026-10-12\tJane Researcher/);
+		assert.match(pathRes.body, /anthropic-crypto\/Priority-And-Disputed\tanthropic-crypto\t2026-11-10\tCarol Crypt/);
+	} finally {
+		await pg.close();
+	}
 });

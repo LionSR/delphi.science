@@ -64,12 +64,13 @@ X is searched only when the secret `X_BEARER_TOKEN` is set. The X API charges fo
 
 ### Stances and reception summaries
 
-The daily review gives each new response a stance; `refutes`, `questions` and `solves` are stored only when a person approves them. Editors can set any stance with `discuss --stance`:
+The daily review gives each new response a stance; `refutes`, `questions`, `priority` and `solves` are stored only when a person approves them. Editors can set any stance with `discuss --stance`:
 
 | Stance | Meaning | Effect |
 | --- | --- | --- |
 | `refutes` | Identifies an error invalidating the main claim | Flags record `is:disputed` |
-| `questions` | Flags an incomplete step, Lean/prose mismatch, weaker result, or priority issue | Flags record `is:disputed` |
+| `questions` | Flags an incomplete step, Lean/prose mismatch, or weaker result than claimed | Flags record `is:disputed` |
+| `priority` | Claims prior work, an earlier proof, or a scooping dispute | Flags record `is:priority-disputed` (listed on `/responses/priority`); neutral for popularity and distinct from `is:disputed` |
 | `confirms` | Independently verifies or formalizes the result | Contributes to popularity |
 | `simplifies` | Provides a shorter or cleaner proof | Contributes to popularity |
 | `extends` | Builds on the result | Contributes to popularity |

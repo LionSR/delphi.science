@@ -3,8 +3,9 @@ import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import {
 	authorCitationSources, authorDirectory, authorKey, authorPath, authorProfile, authorProfileWithSources,
-	cacheAuthorProfileByScope, hIndex, parseAuthorNames, parseAuthorWorkScope, recordAuthorLinks, refreshAuthorDirectory,
+	cacheAuthorProfileByScope, hIndex, parseAuthorNames, parseAuthorWorkScope, recordAuthorLinks,
 } from './authors.ts';
+import { rebuildAuthorDirectory, refreshAuthorDirectory } from './author-refresh.ts';
 import { authorWorkScopeLinks } from './author-pages.ts';
 import { referencePage } from './references.ts';
 import { sitemapAuthors } from './sitemap.ts';
@@ -557,13 +558,14 @@ describe('author citation profiles', () => {
 		assert.ok(old.total);
 		await db.query("UPDATE open_index.records SET score = score + 1 WHERE id = 'arxiv/2001.00001'");
 		assert.equal(await refreshAuthorDirectory(db), false);
-		const pending: (() => Promise<void>)[] = [];
+		let asked = 0;
 		try {
 			await db.query("UPDATE open_index.citations SET eligible = false WHERE citing_source = 'hexagon'");
 			await db.query("UPDATE open_index.author_directory_state SET refreshed_at = now() - interval '5 minutes'");
-			const snapshot = await authorDirectory(db, { source: 'hexagon' }, (work) => pending.push(work));
+			const snapshot = await authorDirectory(db, { source: 'hexagon' }, () => asked++);
 			assert.deepEqual(snapshot, old);
-			await pending[0]();
+			assert.equal(asked, 1);
+			assert.equal(await rebuildAuthorDirectory(db), true);
 			assert.equal((await directory()).total, 0);
 			assert.ok((await authorDirectory(db, { source: 'openai-math' })).total);
 			assert.equal(await refreshAuthorDirectory(db), false);

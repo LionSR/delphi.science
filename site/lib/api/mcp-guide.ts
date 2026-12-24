@@ -2,6 +2,9 @@
 // Leaf module with no imports from the server itself, so OpenAPI and discovery docs stay cycle-free.
 import { SITE } from '#lib/view.ts';
 
+/** The logo that a client may show beside the server: a PNG with its own ground, for light and dark lists. */
+export const mcpIcons = (site = SITE) => [{ src: `${site}/logo.png`, mimeType: 'image/png', sizes: ['512x512'] }];
+
 export const MCP_READ_TOOLS = ['search', 'get', 'log'];
 export const MCP_WRITE_TOOLS = ['post', 'edit', 'vote'];
 

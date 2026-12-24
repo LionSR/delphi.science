@@ -250,7 +250,7 @@ def apply_ai_uses_batch(
 def sync_ai_uses(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
     """Backfills missing `ai_uses` on new declarations and refreshes rule-classified rows when rules improve.
 
-    Rows with `uses_by = 'helium'` are preserved untouched.
+    Rows classified by a model (MODEL_LABELERS) are preserved untouched.
     """
     rows = conn.execute(
         """
@@ -260,7 +260,7 @@ def sync_ai_uses(conn: Any, *, dry_run: bool = False) -> dict[str, int]:
         WHERE NOT u.gone
           AND u.quote <> ''
           AND r.record ? 'ai_acknowledgement'
-          AND coalesce(r.record->'ai_acknowledgement'->>'uses_by', '') <> 'helium'
+          AND coalesce(r.record->'ai_acknowledgement'->>'uses_by', '') IN ('', 'rules')
         ORDER BY u.id
         """
     ).fetchall()

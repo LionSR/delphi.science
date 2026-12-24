@@ -11,8 +11,8 @@ Setup: `pip install -r indexer/requirements.txt` (Python 3.12 or later) and
 
 ```bash
 # Python tests, all / one file (from the root)
-python3 -m unittest discover -s indexer/tests -p 'test_*.py'
-python3 -m unittest discover -s indexer/tests -p 'test_tasks.py'
+python3 -m unittest discover -s indexer/tests -t indexer
+python3 -m unittest discover -s indexer/tests -t indexer -p 'test_tasks.py'
 
 # Site tests and type check (from site/)
 npm test

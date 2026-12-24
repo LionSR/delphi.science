@@ -1,6 +1,7 @@
-# Daily: harvest, label new records (DeepSeek, optional), build and load into Supabase Postgres; beside that,
+# Daily: harvest, label what is new with DeepSeek, build and load into Supabase Postgres; beside that,
 # refresh stale entries and recheck discussion links; then run independent enrichment jobs and rebuild rollups.
-# Entries live in Supabase, so nothing is committed.
+# Entries live in Supabase, so nothing is committed. Everything else that needs a language model is done later by
+# deepseek.yml, when the jobs below have added what it reads.
 #
 # The enrichment jobs read what is already loaded, so they run even when ingest fails. In them and in refresh a
 # failed step does not stop the steps after it, but it does fail its job.
@@ -52,9 +53,6 @@ jobs:
     if: github.event_name == 'schedule' || inputs.task == 'all' || inputs.task == 'ingest'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env:
-      ORI_DEEPSEEK_ENABLED: ${{ vars.ORI_DEEPSEEK_ENABLED }}
-      ORI_DEEPSEEK_MAX_RUN_USD: ${{ vars.ORI_DEEPSEEK_MAX_RUN_USD }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-indexer
@@ -71,28 +69,16 @@ jobs:
         env:
           REFRESH_SOURCE: ${{ inputs.refresh_source }}
         run: python3 indexer/index.py refresh --source "$REFRESH_SOURCE" --older-than 0 --limit 500
-      - name: Check optional DeepSeek labeling configuration
-        id: label_config
-        run: |
-          PYTHONPATH=indexer python3 - <<'PY'
-          import os
-          from delphi.index.deepseek import generation_settings
-          try:
-              enabled, cap = generation_settings()
-              enabled = enabled and cap > 0
-          except ValueError:
-              enabled = False
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              print(f'enabled={str(enabled).lower()}', file=output)
-          if not enabled:
-              print('::notice::Optional DeepSeek labeling is disabled: owner opt-in and a positive authorized per-run USD budget are required. Metadata ingestion continues.')
-          PY
+      # So a new record appears with its category, subject and tags. It usually ends before DeepSeek's peak hours begin at
+      # 06:00. A failure does not hold up the load; deepseek.yml labels what is left.
       - name: Label new records
         id: label
-        if: steps.label_config.outputs.enabled == 'true'
-        continue-on-error: true # labeling failure must not block build and load
+        if: ${{ (vars.ORI_DEEPSEEK_ENABLED || 'true') == 'true' }}
+        continue-on-error: true
         env:
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }} # optional; otherwise the key in Supabase Vault
+          ORI_DEEPSEEK_ENABLED: 'true'
+          ORI_DEEPSEEK_MAX_RUN_USD: ${{ vars.ORI_DEEPSEEK_MAX_RUN_USD || '0.50' }}
         run: python3 indexer/index.py label
       - name: Build
         run: python3 indexer/index.py build
@@ -101,10 +87,10 @@ jobs:
         run: |
           npm ci
           node --experimental-strip-types scripts/load-open-index.ts ../dist/index.json
-      - name: Report attempted classification failure
-        if: steps.label.outcome == 'failure'
+      - name: Report a failure to label
+        if: ${{ steps.label.outcome == 'failure' }}
         run: |
-          echo '::error::Metadata ingestion completed, but optional DeepSeek classification failed. Unlabelled records remain unlabelled; no alternate provider was used.'
+          echo '::error::The new records were loaded without labels. See the step "Label new records".'
           exit 1
 
   refresh:

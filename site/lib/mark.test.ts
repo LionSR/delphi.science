@@ -13,6 +13,10 @@ test('the files that npm run mark writes are up to date', () => {
 	}
 });
 
+test('the logo of the site is the plugin\'s icon', () => {
+	assert.ok(readFileSync('app/icon1.png').equals(readFileSync('plugin/assets/icon.png')));
+});
+
 test('the mark is drawn in one place', () => {
 	for (const file of globSync('{app,lib}/**/*.{ts,tsx}')) {
 		assert.ok(!readFileSync(file, 'utf8').includes(MARK.slice(0, 40)), file);

@@ -1,5 +1,6 @@
-# Daily: list items that may respond to records (candidates.py) in the run's summary, for a person to review.
-# Nothing is committed.
+# Daily: find items that may respond to records (candidates.py). DeepSeek links the clear cases from arXiv, IACR ePrint and
+# listed researchers; the others are listed in the run's summary for a person to review. Nothing is committed. The run
+# falls between DeepSeek's two peak periods (01:00-04:00 and 06:00-10:00 UTC on weekdays).
 name: Candidate responses
 
 on:
@@ -17,12 +18,15 @@ permissions:
 jobs:
   candidates:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60 # about 15 on 2026-12-22, over 20 since
     env:
       GH_TOKEN: ${{ github.token }}
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       S2_API_KEY: ${{ secrets.S2_API_KEY }} # optional
       XAI_API_KEY: ${{ secrets.XAI_API_KEY }} # optional
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }} # optional; otherwise the key in Supabase Vault
+      ORI_DEEPSEEK_ENABLED: ${{ vars.ORI_DEEPSEEK_ENABLED || 'true' }}
+      ORI_DEEPSEEK_MAX_RUN_USD: ${{ vars.ORI_DEEPSEEK_MAX_RUN_USD || '0.50' }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-indexer
@@ -38,7 +42,7 @@ jobs:
       - name: Find candidates
         run: |
           out="reports/responses/$(date -u +%F).md"
-          python3 indexer/candidates.py --days 4 --out "$out"
+          python3 indexer/candidates.py --days 4 --out "$out" --attach
           cat "$out" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Find X candidates

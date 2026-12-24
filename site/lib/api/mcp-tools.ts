@@ -11,7 +11,7 @@ import {
 	discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, listMissions, missionBySlug, missionPath, missionSection, missionTaskGroups, openTasks, scoreCode,
 	type MissionKind, type MissionView,
 } from '#lib/records/missions.ts';
-import { formatDuration, inferResponseType, listResponses, responseStream, responseTypeInfo, type ResponseType } from '#lib/records/responses.ts';
+import { formatDuration, inferResponseType, listResponses, priorityClaims, responseStream, responseTypeInfo, type ResponseType } from '#lib/records/responses.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
@@ -444,7 +444,32 @@ export function parseCitationBody(raw: string): ProposalInput {
 	return out as ProposalInput;
 }
 
-async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; collections?: boolean; collection?: string }) {
+async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; collections?: boolean; collection?: string; cat?: string; priority?: boolean }) {
+	if (opts.priority) {
+		const data = await priorityClaims(db, { limit: 150 });
+		const rows = data.items.flatMap((rec) =>
+			rec.claims.map((c) => tabbed(
+				rec.id,
+				rec.source,
+				c.date || c.added || '-',
+				c.author || c.site || '-',
+				rec.title,
+				c.title || c.url,
+				c.url,
+			)),
+		);
+		const intro = 'Records where researchers have reported prior work, concurrent discovery, or scooping claims. Listings document primary claims, prior-work dates, and lab responses without adjudicating intent.';
+		const header = `Priority claims (${rows.length} across ${data.total} ${data.total === 1 ? 'record' : 'records'}): record_id\tsource\tdate\tclaimed_by\trecord_title\tclaim_title\turl`;
+		return {
+			id: 'responses/priority',
+			kind: 'responses',
+			title: 'Priority and scooping claims across indexed records',
+			page: `${SITE}/responses/priority`,
+			body: rows.length
+				? `${intro}\n\n${header}\n${rows.join('\n')}\n\nNext: get <record_id> for full excerpts and reception summaries, or search "is:priority-disputed".`
+				: `${intro}\n\nNo records currently carry a priority-claim stance.\n\nNext: search "is:priority-disputed" or get responses.`,
+		};
+	}
 	if (opts.collections) {
 		const stream = await responseStream(db, { limit: 1 });
 		const rows = RESPONSE_COLLECTIONS.map((c) => tabbed(
@@ -484,6 +509,31 @@ async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; col
 			body: rows.length
 				? `${col.description}\n\n${header}\n${rows.join('\n')}`
 				: `${col.description}\n\nNo linked responses in this collection yet.`,
+		};
+	}
+	if (opts.cat) {
+		const data = await listResponses(db, { cat: opts.cat, limit: 150 });
+		const rows = data.items.map((r) => tabbed(
+			r.record_id,
+			r.type,
+			r.date || '-',
+			r.stance || '-',
+			r.author || '-',
+			r.title || r.url,
+			r.site || '-',
+			r.url,
+			r.subject || '-',
+		));
+		const header = `Linked responses in ${opts.cat} (${rows.length}): record_id\ttype\tdate\tstance\tauthor\ttitle\tsite\turl\tsubject`;
+		const next = 'Next: get responses, get responses/cat/<category>, search "cat:' + opts.cat + ' is:discussed", or get <record_id> for full excerpts.';
+		return {
+			id: `responses/cat/${opts.cat}`,
+			kind: 'responses',
+			title: `Linked responses in ${opts.cat}`,
+			page: `${SITE}/responses?cat=${encodeURIComponent(opts.cat)}`,
+			body: rows.length
+				? `${header}\n${rows.join('\n')}\n\n${next}`
+				: `No linked responses in ${opts.cat} yet.\n\n${next}`,
 		};
 	}
 	const data = await listResponses(db, { type: opts.responseType, limit: 150 });
@@ -540,7 +590,7 @@ export async function getResolved(db: Db, t: Target, id: string, who: Caller, do
 	if (t.kind === 'record') return getRecord(db, t.record, t.loaded);
 	if (t.kind === 'citations') return getCitationsPath(db, t.record);
 	if (t.kind === 'missions') return t.slug ? getMission(db, t.slug) : getMissionsPath(db, { view: t.view, missionKind: t.missionKind });
-	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType, collections: t.collections, collection: t.collection });
+	if (t.kind === 'responses') return getResponsesPath(db, { responseType: t.responseType, collections: t.collections, collection: t.collection, cat: t.cat, priority: t.priority });
 	if (t.kind === 'forum_entries') return getForumEntriesPath(db);
 	if (t.kind === 'topic') return getTopic(db, t.topic, t.space, who);
 	if (t.kind === 'me') return account(signedIn(who));

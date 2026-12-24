@@ -29,7 +29,7 @@ from delphi.citations.external.backfill import (
 )
 from delphi.citations.external.openalex import sync_openalex
 from delphi.citations.external.proposals import verify_proposals
-from delphi.citations.llm_resolve import inspect_unresolved, resolve_llm
+from delphi.citations.llm_resolve import MIN_CONFIDENCE, inspect_unresolved, resolve_llm, retract_llm
 from delphi.citations.pipeline import extract_references, print_stats
 from delphi.citations.software import sync_reproductions
 from delphi.citations.storage import resolve_references
@@ -41,6 +41,7 @@ COMMANDS = {
     "resolve": resolve_references,
     "inspect-unresolved": inspect_unresolved,
     "resolve-llm": resolve_llm,
+    "retract-llm": retract_llm,
     "sync-openalex": sync_openalex,
     "verify-proposals": verify_proposals,
     "sync-reproductions": sync_reproductions,
@@ -75,11 +76,15 @@ def parser() -> argparse.ArgumentParser:
     rl = sub.add_parser("resolve-llm", help="resolve pre-filtered ambiguous references with DeepSeek Flash")
     rl.add_argument("--limit", type=int, default=50)
     rl.add_argument("--batch-size", type=int, default=25)
-    rl.add_argument("--min-confidence", type=float, default=0.80)
+    rl.add_argument("--min-confidence", type=float, default=MIN_CONFIDENCE)
     rl.add_argument("--allow-paid-deepseek", action="store_true")
     rl.add_argument("--max-cost-usd", type=float)
     rl.add_argument("--dry-run", action="store_true")
     rl.add_argument("--verbose", action="store_true")
+
+    rt = sub.add_parser("retract-llm", help="take back a model's matches since a time that would not be made today")
+    rt.add_argument("--since", required=True, help="ISO time, e.g. 2026-12-23T20:00:00Z")
+    rt.add_argument("--dry-run", action="store_true")
 
     oa = sub.add_parser("sync-openalex", help="sync external scholarly citations from OpenAlex for human-indexable papers")
     oa.add_argument("--sources", default="arxiv,doi,zenodo,github,app")

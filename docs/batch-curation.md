@@ -1,10 +1,43 @@
 # Batch Curation Procedures
 
+Every day at 10:23 UTC, `.github/workflows/deepseek.yml` does this work by itself with DeepSeek Flash; see [the daily review](#the-daily-review). The procedure after it is for larger batches and for other models, run by hand.
+
+## The daily review
+
+`python3 indexer/batch_curate.py run` puts every open question to the model (`indexer/delphi/batch/daily.py`). Three rules hold for each question:
+
+1. **Rules first.** A query or a rule selects what is really open: a declaration whose uses the patterns cannot tell, a reference whose title nearly matches a record, a link without a stance. What a rule can decide never reaches the model.
+2. **Every answer is checked** against a fixed vocabulary, the candidates that were given, or a verbatim quote that must stand in the text. An unusable answer is asked for again in smaller batches and then dropped.
+3. **Asked once.** `open_index.tasks` keeps what was asked (kind `llm:<question>`, the item and a hash of what was sent), so only new or changed records cost anything.
+
+| Question | What it fills in | Waits for a person |
+| --- | --- | --- |
+| `stances` | What an attached response says about the record | `refutes`, `questions`, `solves` |
+| `receptions` | The AI-generated summary of two or more responses, once none of the record's stances waits | |
+| `problem-status` | Problems whose own text says that they are settled | `solved` |
+| `problem-prizes` | Prizes the text offers | every prize |
+| `proposals` | Readers' citation proposals that no identifier proves | those without a quoted reference |
+| `records` | Missing subject, tags and summary, in one question | |
+| `ai-disclosures`, `ai-uses`, `languages` | Unclear AI declarations, what AI was used for, and code languages | |
+| `references` | Bibliography entries that name an indexed record (its repository, its id, or its title with an author) but not exactly | |
+
+New records are labelled as they are imported (`index.py label` in `daily.yml`), and once more just before the review for those added since, and `candidates.py --attach` links new responses at 04:17 UTC.
+
+What waits is listed in the summary of the workflow run, each with a short name. Start the workflow by hand with the names under `approve` or `dismiss`, or run:
+
+```bash
+python3 indexer/batch_curate.py settle                          # list them
+python3 indexer/batch_curate.py settle --approve 1a2b3c4d --dismiss 5e6f7a8b
+python3 indexer/batch_curate.py run --only stances --limit 20 --allow-paid-deepseek --max-cost-usd 0.05
+```
+
+## By hand
+
 Standard operator runbook for running high-throughput LLM/editorial curation batches (for example via parallel Gemini Helium/Flash workflows) safely against live Supabase Postgres.
 
 All commands read `SUPABASE_DB_URL` from the environment (`set -a; . site/.env.local; set +a`) and live behind `indexer/batch_curate.py` and `indexer/delphi/batch/`.
 
-## 4-Step Procedure
+### 4-Step Procedure
 
 Every batch job follows the same four stages:
 

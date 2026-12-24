@@ -29,7 +29,7 @@ describe('Accept header content negotiation', () => {
 	});
 });
 
-describe('public route alternate resolution & Link headers', () => {
+describe('public route alternate resolution', () => {
 	test('a legacy arXiv suffix and a Unicode author key round-trip through their public URLs', () => {
 		const id = 'arxiv/math/0503014';
 		const path = recordPath(id);
@@ -46,8 +46,6 @@ describe('public route alternate resolution & Link headers', () => {
 		const home = resolvePublicRoute('/');
 		assert.equal(home.text, '/llms.txt');
 		assert.equal(home.json, '/api/v1');
-		assert.ok(home.links.some((l) => l.includes('rel="api-catalog"')));
-		assert.ok(home.links.some((l) => l.includes('rel="mcp-server-card"')));
 
 		const searchHome = resolvePublicRoute('/', '?q=spin+glass&page=2&span=7d');
 		const text = new URL(searchHome.text!, 'https://example.org');
@@ -80,22 +78,26 @@ describe('public route alternate resolution & Link headers', () => {
 
 		const aiPapers = resolvePublicRoute('/ai-papers');
 		assert.equal(aiPapers.text, '/ai-papers.txt');
-		assert.ok(aiPapers.links.some((l) => l.includes('</ai-papers.txt>')));
 
 		const problems = resolvePublicRoute('/problems');
 		assert.equal(problems.text, '/problems.txt');
 		assert.match(problems.json!, /is%3Aproblem/);
-		assert.ok(problems.links.some((l) => l.includes('</problems.txt>')));
 
 		const missions = resolvePublicRoute('/missions', '?kind=reproduction');
 		assert.equal(missions.text, '/missions.txt');
 		assert.equal(missions.json, '/api/v1/missions?kind=reproduction');
+		const mission = resolvePublicRoute('/missions/LionSR/gaussianx');
+		assert.equal(mission.text, '/txt/missions/LionSR/gaussianx');
+		assert.equal(mission.json, '/api/v1/missions/LionSR/gaussianx');
+		// An address that names its format is served by the rewrites of next.config.ts, whatever Accept says.
+		for (const ext of ['txt', 'json']) {
+			const file = resolvePublicRoute(`/missions/LionSR/gaussianx.${ext}`);
+			assert.deepEqual([file.text, file.json], [undefined, undefined]);
+		}
 
 		const rec = resolvePublicRoute('/r/arxiv/2610.20058');
 		assert.equal(rec.text, '/txt/arxiv/2610.20058');
 		assert.equal(rec.json, '/api/v1/records/arxiv/2610.20058');
-		assert.ok(rec.links.some((l) => l.includes('</r/arxiv/2610.20058.txt>; rel="alternate"')));
-		assert.ok(rec.links.some((l) => l.includes('/log.atom?path=arxiv%2F2610.20058')));
 
 		// Already a .txt alternate: do not double-rewrite.
 		const recTxt = resolvePublicRoute('/r/arxiv/2610.20058.txt');
@@ -109,12 +111,5 @@ describe('public route alternate resolution & Link headers', () => {
 		const topic = resolvePublicRoute('/forum/42');
 		assert.equal(topic.text, '/txt/forum/42');
 		assert.equal(topic.json, '/api/v1/forum/42');
-		assert.ok(topic.links.some((l) => l.includes('</forum/42.txt>; rel="alternate"')));
-
-		// Every emitted Link header value must be valid ASCII ByteString for Web Headers (guards against en-dash/Unicode 500s).
-		for (const sample of ['/', '/ai-papers', '/problems', '/missions', '/missions/reproductions', '/prompts', '/forum/42', '/r/arxiv/2610.20058', '/r/arxiv/human–AI']) {
-			const joined = resolvePublicRoute(sample).links.join(', ');
-			assert.doesNotThrow(() => new Headers({ Link: joined }), `Link header invalid for ${sample}`);
-		}
 	});
 });

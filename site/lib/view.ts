@@ -90,6 +90,12 @@ export const reception = (r: Record<string, unknown>): Reception | null => {
 export const STANCES: Record<string, string> = stances.stances;
 /** "refutes (…), questions (…), …", for the API docs. */
 export const STANCE_LIST = Object.entries(STANCES).map(([s, d]) => `${s} (${d})`).join(', ');
+/** Whether any linked response asserts prior work, an earlier proof, or a scooping dispute. */
+export const priorityDisputed = (links: readonly { stance?: string | null }[]): boolean =>
+	links.some((l) => l.stance === 'priority');
+/** Whether a record carries a priority/scooping claim (from the live flag or its discussion array). */
+export const hasPriorityClaim = (r: Record<string, unknown>): boolean =>
+	Boolean(r.priority_disputed) || (Array.isArray(r.discussion) && priorityDisputed(r.discussion as { stance?: string | null }[]));
 
 /** Human-readable label for a cross-listed record ID (`same_as[]`). */
 export function formatSameAsLabel(sid: string, compact = false): string {

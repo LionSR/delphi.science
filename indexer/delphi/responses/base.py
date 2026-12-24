@@ -7,9 +7,11 @@ import datetime as dt
 import functools
 import html
 import re
+import sys
+import time
 import urllib.parse
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Literal, TypedDict
+from typing import Any, Callable, Iterable, Literal, NotRequired, TypedDict
 
 import delphi.index as I
 import delphi.sources as S
@@ -41,6 +43,7 @@ PAPERS = ("arxiv/", "doi/", "iacr/")
 # Records matched only by link or citation, not by title: arXiv and IACR ePrint have tens of thousands of papers.
 SKIP_SOURCES = {"arxiv", "iacr"}
 MIN_CONFIDENCE = 0.45
+SLOW_SECONDS = 10  # a strategy that takes longer is named in the log
 STOP = set(
     "a an and are as at be by for from in into is it of on or our the this to via we with without new "
     "proof proofs paper note result results theorem conjecture problem problems open some two one".split()
@@ -80,6 +83,7 @@ class Candidate(TypedDict):
     how: Literal["links", "cites"]  # how it names them
     labs: list[str]  # the sources of the labs its full text names, whose titles it is matched against if it names no record
     author: str  # the full name to attach it with (--author), or ""
+    via: NotRequired[str]  # the category of the strategy that found it
 
 
 def candidate(
@@ -249,10 +253,15 @@ class StrategyRegistry:
     ) -> StrategyRunResult:
         res = StrategyRunResult()
         for st in self.select(only=only, exclude=exclude):
+            began = time.monotonic()
             try:
                 found = st.find(ctx)
+                for c in found:
+                    c["via"] = st.category
                 res.candidates.extend(found)
                 res.counts[st.name] = len(found)
             except Exception as err:  # isolate a failing source so the rest of the run still produces a report
                 res.errors.append(f"{st.name} ({type(err).__name__}: {err})")
+            if (took := time.monotonic() - began) >= SLOW_SECONDS:
+                print(f"{st.name}: {took:.0f} s", file=sys.stderr, flush=True)
         return res

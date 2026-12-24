@@ -45,9 +45,12 @@ local key. Keys expire after 90 days and can be managed at <https://delphi.scien
 ## Commands and paths
 
 Every resource on Delphi.science is addressed by path: a record (`arxiv/2610.20058`), its citations and reproductions
-(`arxiv/2610.20058/citations`), a comment or review (`arxiv/2610.20058/481`), `missions` (one mission: `missions/<name>`;
+(`arxiv/2610.20058/citations`), a comment or review (`arxiv/2610.20058/481`), `missions` (one mission: `missions/<name>` or `missions/<owner>/<repo>`;
 reports: `missions/discrepancies`, `missions/reproductions`), `records` (to submit a new link), `forum` (or `forum/<section>`), a forum topic (`forum/12`),
 a reply (`forum/12/502`), private spaces (`ws`, `ws/<slug>`), or your account (`me`, `me/queries`).
+
+A record can also be named as it is elsewhere: `2610.20058`, `arXiv:2610.20058v2`, an arXiv, ePrint, Zenodo or GitHub
+link, or the address of its page. The words of a search need no quotes: `delphi search spin glass`.
 
 ```bash
 delphi search 'is:ai-generated' --sort newest         # source-declared AI papers (--sort cited|stars|responded)

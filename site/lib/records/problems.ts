@@ -121,19 +121,18 @@ export function selectProblemSection(sections: readonly ProblemSection[], tab?: 
 }
 
 // Share a snapshot across catalog, subject, collection counts, and the browse sections.
-// Keep statements and abstracts out of the scan, then load the selected IDs.
+// Every count reads record_problems and the index of cited records. Only the entries shown load their JSON.
 export async function problemsHub(db: Db, limit = 10): Promise<ProblemsHubData> {
 	const compiler = new ProblemCompiler();
 	const size = compiler.p(pageLimit(limit, SEARCH_PAGE));
 	const pages = PROBLEM_SECTIONS.map(({ query, sort }, index) => {
 		if (sort === 'cited') {
 			return `(
-		SELECT ${index} AS section, r.id, r.published, c.citations_count AS points, count(*) OVER ()::int AS total
+		SELECT ${index} AS section, r.id, r.published, r.citations_count AS points, count(*) OVER ()::int AS total
 		FROM problems r
-		JOIN open_index.records c ON c.id = r.id
-		WHERE c.citations_count > 0
+		WHERE r.citations_count > 0
 		  AND r.id NOT IN (SELECT record_id FROM open_index.work_records WHERE work_id <> record_id)
-		ORDER BY c.citations_count DESC, r.published DESC NULLS LAST, r.id LIMIT ${size}
+		ORDER BY r.citations_count DESC, r.published DESC NULLS LAST, r.id LIMIT ${size}
 	)`;
 		}
 		return `(
@@ -164,46 +163,39 @@ export async function problemsHub(db: Db, limit = 10): Promise<ProblemsHubData> 
 		collectionRows: CollectionRow[];
 		entries: Entry[];
 	}>(
-		`WITH problems AS MATERIALIZED (SELECT * FROM ${PROBLEMS} p),
-		 enriched AS MATERIALIZED (
-		   SELECT r.id, r.source, r.division, r.subject, r.formalized, r.status, r.accepted,
-		          rec.citations_count, rec.discussed,
-		          (rec.disputed OR coalesce((rec.record->'problem'->>'disputed')::boolean, false)) AS disputed,
-		          lower(coalesce(rec.record->'problem'->>'collection', '')) AS collection,
-		          coalesce((rec.record->'problem'->>'claimed_solved')::boolean, false) AS claimed_solved,
-		          coalesce(rec.record->'problem'->>'verification', '') = 'checker' AS has_checker,
-		          coalesce(rec.record->'problem'->>'prize', '') <> '' AS has_prize
-		   FROM problems r
-		   JOIN open_index.records rec ON rec.id = r.id
-		   WHERE NOT r.gone
+		`WITH problems AS MATERIALIZED (
+		   SELECT p.*, coalesce(c.citations_count, 0) AS citations_count
+		   FROM ${PROBLEMS} p
+		   LEFT JOIN (SELECT id, citations_count FROM open_index.records WHERE citations_count > 0) c ON c.id = p.id
 		 ),
+		 listed AS NOT MATERIALIZED (SELECT * FROM problems WHERE NOT gone),
 		 catalogs AS (
 		   SELECT source, count(*)::int AS total,
 		          count(*) FILTER (WHERE ${PROBLEM_FILTER.open})::int AS open,
 		          count(*) FILTER (WHERE ${PROBLEM_FILTER.partial})::int AS partial,
 		          count(*) FILTER (WHERE ${PROBLEM_FILTER.solved})::int AS solved,
 		          count(*) FILTER (WHERE formalized)::int AS formalized,
-		          count(*) FILTER (WHERE has_checker)::int AS checker,
+		          count(*) FILTER (WHERE verification = 'checker')::int AS checker,
 		          count(*) FILTER (WHERE claimed_solved)::int AS claimed_solved,
 		          count(*) FILTER (WHERE disputed)::int AS disputed,
 		          count(*) FILTER (WHERE has_prize)::int AS prize,
 		          count(*) FILTER (WHERE citations_count > 0)::int AS cited,
 		          count(*) FILTER (WHERE discussed > 0)::int AS discussed
-		   FROM enriched r GROUP BY source
+		   FROM listed r GROUP BY source
 		 ),
 		 subjects AS (
 		   SELECT division, subject, count(*)::int AS n
-		   FROM enriched WHERE division <> '' GROUP BY 1, 2
+		   FROM listed WHERE division <> '' GROUP BY 1, 2
 		 ),
 		 formalized_subjects AS (
 		   SELECT division, subject, count(*)::int AS n
-		   FROM enriched WHERE formalized AND division <> '' GROUP BY 1, 2
+		   FROM listed WHERE formalized AND division <> '' GROUP BY 1, 2
 		 ),
 		 collections AS (
 		   SELECT collection AS slug, count(*)::int AS total,
 		          count(*) FILTER (WHERE ${PROBLEM_FILTER.open})::int AS open,
 		          count(*) FILTER (WHERE ${PROBLEM_FILTER.solved})::int AS solved
-		   FROM enriched r
+		   FROM listed r
 		   WHERE collection <> ''
 		   GROUP BY collection
 		 ),

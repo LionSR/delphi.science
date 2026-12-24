@@ -91,6 +91,13 @@ describe('the command line', () => {
 		assert.deepEqual(JSON.parse(await ok(['search', 'finite-chain', '--sort', 'title', '--json'])), await (await api('/api/v1/find?q=finite-chain&sort=title')).json());
 	});
 
+	test('the words of a search need no quotes, and a link names a record', async () => {
+		assert.equal(await ok(['search', 'finite-chain', 'computation', '--sort', 'title']), await ok(['search', 'finite-chain computation', '--sort', 'title']));
+		assert.equal(await ok(['get', `https://delphi.science/r/${RECORD}`]), await ok(['get', RECORD]));
+		assert.match((await delphi(['search', 'finite-chain', '-limit', '3'])).err, /unexpected "-limit"/);
+		assert.match((await delphi(['get', RECORD, QUIET])).err, /unexpected/);
+	});
+
 	test('get prints headers, a blank line and the text; a path that names nothing is the server\'s message and fix on stderr', async () => {
 		const rec = await ok(['get', RECORD]);
 		assert.deepEqual(rec.split('\n').slice(0, 1), [`Id: ${RECORD}`]);

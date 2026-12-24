@@ -18,7 +18,8 @@ from psycopg.types.json import Jsonb
 INDEXER = Path(__file__).resolve().parent.parent
 ROOT = INDEXER.parent
 sys.path.insert(0, str(INDEXER))
-import ai_collaborations as AC  # noqa: E402
+import ai_collaborations  # noqa: E402
+import delphi.ai_ack.collaborations as AC  # noqa: E402
 import delphi.db.store as store  # noqa: E402
 
 _server: subprocess.Popen[str] | None = None
@@ -149,7 +150,7 @@ Re-checked on x86_64 Linux, merged into main 52ddcdc, by a Claude Code agent (Cl
             mock.patch.object(AC.CC, "github_token", return_value=None),
             redirect_stdout(io.StringIO()),
         ):
-            self.assertEqual(AC.main(["--all-linked", "--dry-run"]), 0)
+            self.assertEqual(ai_collaborations.main(["--all-linked", "--dry-run"]), 0)
         discover.assert_called_once_with("")
         persist.assert_not_called()
 
@@ -164,7 +165,7 @@ Re-checked on x86_64 Linux, merged into main 52ddcdc, by a Claude Code agent (Cl
             mock.patch.object(AC.CC, "github_token", return_value=None),
             redirect_stdout(io.StringIO()),
         ):
-            self.assertEqual(AC.main(["--all-linked", "--max-repos", "2"]), 1)
+            self.assertEqual(ai_collaborations.main(["--all-linked", "--max-repos", "2"]), 1)
         failure.assert_called_once_with("example/bad", "repository is private")
         persist.assert_called_once()
 

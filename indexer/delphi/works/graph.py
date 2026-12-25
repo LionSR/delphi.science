@@ -236,6 +236,7 @@ def _candidate_records(conn: Any, *, full: bool) -> Iterable[dict[str, Any]]:
         FROM open_index.records r
         LEFT JOIN open_index.record_resources f ON f.id = r.id
         LEFT JOIN open_index.entries e ON e.id = r.id
+        LEFT JOIN curated_targets ct ON ct.id = r.id
         WHERE NOT r.gone AND NOT EXISTS (SELECT FROM open_index.record_problems p WHERE p.id = r.id)
           AND (
             r.source <> 'arxiv'
@@ -246,7 +247,7 @@ def _candidate_records(conn: Any, *, full: bool) -> Iterable[dict[str, Any]]:
             OR f.formalizations IS NOT NULL
             OR r.published >= '2026-06-01'
             OR coalesce(e.entry->>'work_of', '') <> ''
-            OR EXISTS (SELECT 1 FROM curated_targets ct WHERE ct.id = r.id)
+            OR ct.id IS NOT NULL
             OR (char_length(trim(r.title)) >= 15 AND lower(trim(r.title)) IN (SELECT lt FROM other_titles))
           )
         ORDER BY r.id

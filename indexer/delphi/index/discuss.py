@@ -174,15 +174,19 @@ def recheck_all(records: list[str], dry_run: bool) -> int:
     except psycopg.OperationalError:  # the pooler can close a connection left idle while the links are read
         store.reset()
         todo = discussed()
-    n = dropped = 0
+    n = dropped = unfit = 0
     for ref, e in todo:
         links = recheck(e["discussion"], read)
         n += len(e["discussion"])
         dropped += len(e["discussion"]) - len(links)
         if links != e["discussion"] and not dry_run:
-            saved(ref, {**e, "discussion": links})
+            try:
+                saved(ref, {**e, "discussion": links})
+            except ValueError as err:  # the stored entry does not fit the schema: go on with the rest, then fail
+                unfit += 1
+                print(f"::error::not saved: {err}")
     print(f"rechecked {n} links on {len(todo)} records: {dropped} dropped")
-    return 0
+    return 1 if unfit else 0
 
 
 def discuss(

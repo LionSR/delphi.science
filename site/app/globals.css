@@ -1,9 +1,16 @@
 @import '@fontsource-variable/stix-two-text/wght.css';
 @import '@fontsource-variable/stix-two-text/wght-italic.css';
+/* Times stands in until STIX Two arrives. These numbers give it the average letter width and the line box of STIX Two, so few
+   lines break elsewhere after the swap. Older Safari reads only size-adjust. */
+@font-face { font-family: 'STIX Two Fallback'; font-weight: 400 500; src: local('Times New Roman'), local('TimesNewRomanPSMT'), local('Liberation Serif'); size-adjust: 105.2%; ascent-override: 72.4%; descent-override: 22.6%; line-gap-override: 23.8%; }
+@font-face { font-family: 'STIX Two Fallback'; font-weight: 600 700; src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), local('Liberation Serif Bold'); size-adjust: 105.6%; ascent-override: 72.1%; descent-override: 22.5%; line-gap-override: 23.7%; }
+@font-face { font-family: 'STIX Two Fallback'; font-style: italic; font-weight: 400 500; src: local('Times New Roman Italic'), local('TimesNewRomanPS-ItalicMT'), local('Liberation Serif Italic'); size-adjust: 101%; ascent-override: 75.4%; descent-override: 23.6%; line-gap-override: 24.8%; }
 :root {
 	--bg: #fbfbfd; --ink: #141821; --muted: #52596b; --subtle: #636b7e; --rule: #dde2ec; --surface: #f2f4f8; --surface-hover: #e8ecf4; --accent: #1d54a6; --star: #895a00; --warn: #a6261b; --place: #a3b4d0; --code-string: #0b6b4f; --code-flag: #7a3fa0;
 	--ai-openai: #0d8a6a; --ai-anthropic: #b85332; --ai-google: #1a62cc; --ai-deepseek: #3451c7; --ai-xai: #1f2430; --ai-harmonic: #6138e0; --ai-moonshot: #0d6e68; --ai-alibaba: #7431d9; --ai-glm: #1d4ed8; --ai-minimax: #be185d; --ai-meta: #0b5ed7; --ai-mistral: #b45309; --ai-axiom: #0369a1; --ai-other: #52596b;
-	/* Type, after Bringhurst: six sizes (12, 14, 16, 18, 24 and 32 px), and weights 400, 500 and 600. Lowercase is never letterspaced. */
+	/* Type, after Bringhurst: six sizes (12, 14, 16, 18, 24 and 32 px), and weights 400, 500 and 600.
+	   The larger a title, the tighter its lines and letters. Lowercase is never spaced out.
+	   The x-height of STIX Two is 0.47 em and that of the sans about 0.53 em, so serif prose is set one size above the sans that would stand in its place. */
 	--tiny: 0.75rem; --small: 0.875rem; --title: 1.125rem; --h2: 1.5rem; --h1: 2rem;
 	/* Grid, after Müller-Brockmann: four columns of 15.25rem with 3rem gutters. Text takes three and the side column one.
 	   Spacing is in steps of 0.25rem, with 0.125rem inside small controls. --measure is in em, so prose of any size keeps to about 45 to 75 characters a line. */
@@ -11,7 +18,7 @@
 	/* Controls: corner radius of fields, buttons and cards; control sizing, larger below where a finger presses them; motion. */
 	--radius: 0.2rem; --control: 2.25rem; --control-text: var(--small); --motion: 0.15s;
 	/* STIX Two is the typeface scientific publishers set papers in; it carries titles and quoted prose. Controls and data use --sans. */
-	--serif: 'STIX Two Text Variable', 'STIX Two Text', 'Times New Roman', 'Songti SC', 'Noto Serif CJK SC', serif;
+	--serif: 'STIX Two Text Variable', 'STIX Two Text', 'STIX Two Fallback', 'Times New Roman', 'Songti SC', 'Noto Serif CJK SC', serif;
 	--sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
 	--mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -20,7 +27,7 @@
 }
 
 /* Leading follows from the size and rounds to the 4 px baseline unit, so lines of every size add up to the same grid:
-   16/24, 14/20 and 12/16 for text; 18/24, 24/32 and 32/40 for titles. A title sets --leading to 1.3. Mathematics keeps its own. */
+   16/24, 14/20 and 12/16 for text; 18/24, 24/28 and 32/36 for titles. A title sets --leading to 1.3, a heading to less. Mathematics keeps its own. */
 :where(html) { --leading: 1.45; }
 :where(:not(mjx-container, mjx-container *)) { --lead: round(var(--leading) * 1em, 0.25rem); line-height: var(--lead); }
 
@@ -30,12 +37,18 @@ main { max-width: var(--frame); margin: 0 auto; padding: 1.5rem max(16px, env(sa
 /* Single-column pages keep the frame's left edge and a readable width. Tables and charts take the full frame. */
 :where(main > :not(header, footer, .full, .page-grid, .record-page, .home-layout, .welcome, .models-page, .authors-directory)) { max-width: var(--column); }
 a { color: var(--accent); text-underline-offset: 0.15em; }
-h1 { font: 600 var(--h1)/var(--lead) var(--serif); margin: 1.5rem 0 0.5rem; text-wrap: balance; --leading: 1.3; }
-h2 { font: 600 var(--h2)/var(--lead) var(--serif); margin: 2rem 0 0.5rem; --leading: 1.3; }
+h1 { font: 600 var(--h1)/var(--lead) var(--serif); margin: 1.5rem 0 0.5rem; letter-spacing: -0.015em; --leading: 1.15; }
+h2 { font: 600 var(--h2)/var(--lead) var(--serif); margin: 2.5rem 0 0.5rem; letter-spacing: -0.01em; --leading: 1.2; }
 h3 { font-weight: 600; font-size: 1rem; margin: 1.5rem 0 0.25rem; color: var(--ink); --leading: 1.3; }
+/* A heading set smaller than its level takes the lines and letters of its size. Mathematics keeps its own spacing. */
+:is(.reception, .mission-card, .collection-banner-head, .author-empty) h2, .sidebar-heading { letter-spacing: 0; --leading: 1.3; }
+:is(h1, h2, h3) :is(mjx-container, .define) { letter-spacing: 0; }
+/* A heading belongs to what follows it: the space above is several times the space below, and the paragraph after it adds none. */
+:where(h1, h2, h3) + :where(p, ul, ol, dl) { margin-top: 0; }
+h1, h2, h3 { text-wrap: balance; }
 p, li, dd, blockquote, figcaption { text-wrap: pretty; }
 code { font-family: var(--mono); font-size: 0.875em; background: var(--surface); padding: 0.08em 0.32em; border-radius: var(--radius); }
-pre code { background: none; padding: 0; }
+pre code { background: none; padding: 0; font-size: inherit; }
 pre { background: var(--surface); border: 1px solid var(--rule); padding: 0.75rem 1rem; border-radius: var(--radius); overflow-x: auto; font: var(--small)/var(--lead) var(--mono); }
 /* STIX Two sets more characters to the em than the sans. */
 .abstract, .excerpt, .ai-ack-quote, .repro-coverage { --measure: 31em; }
@@ -179,7 +192,7 @@ main > header .nav-actions :is(.nav-submit, .nav-cta):hover { color: var(--accen
 .with-place > div > :last-child { margin-bottom: 0; }
 .place { flex: none; width: 13rem; }
 .place svg { display: block; width: 100%; height: auto; }
-.hero-title { margin: 0 0 0.25rem; font-size: var(--h2); color: var(--ink); --leading: 1.3; }
+.hero-title { margin: 0 0 0.25rem; font-size: var(--h2); color: var(--ink); letter-spacing: -0.01em; --leading: 1.2; }
 .intro { margin: 0; font-size: var(--small); color: var(--muted); }
 
 footer { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem var(--gutter); margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: var(--small); color: var(--muted); }
@@ -280,7 +293,7 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
 .mobile-browse[open] > summary::before { transform: rotate(90deg); }
 .mobile-browse[open] > summary { margin-bottom: 0.75rem; }
 
-.count { color: var(--muted); font-size: var(--small); margin: 0.75rem 0 0; }
+.count { max-width: 65ch; color: var(--muted); font-size: var(--small); margin: 0.75rem 0 0; }
 .results-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem 1rem; flex-wrap: wrap; margin-top: 1rem; border-bottom: 1px solid var(--rule); }
 .results-heading .count { margin: 0; padding-bottom: 0.5rem; font-weight: 500; }
 .results-title strong { color: var(--ink); font-weight: 600; }
@@ -301,7 +314,7 @@ li.item { display: flow-root; padding: 1rem 0; border-bottom: 1px solid var(--ru
 :is(.authors, .meta, .mission-links, .read-links, .breadcrumbs, .sidebar-foot, .section-heading, .author-section-heading) a:hover { text-decoration: underline; }
 /* Title and facts in the first column, the abstract in the next two. */
 li.item.item-wide { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); column-gap: var(--gutter); align-items: start; }
-.item-wide .excerpt { max-width: none; margin: 0; font-size: var(--small); color: var(--muted); --leading: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.item-wide .excerpt { max-width: none; margin: 0; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .item-wide .excerpt mjx-container[display='true'] { display: inline; margin: 0; }
 @media (width < 60rem) { li.item.item-wide { grid-template-columns: minmax(0, 1fr); row-gap: 0.25rem; } }
 li.item .authors a { color: var(--muted); }
@@ -369,9 +382,9 @@ li.item .vote { float: right; margin: 0 0 0.25rem 0.75rem; }
 .record-head .authors a { color: var(--ink); }
 .record-head .authors a:hover { color: var(--accent); }
 .dateline { margin: 0.25rem 0 0; color: var(--muted); font-size: 1rem; }
-.abstract { max-width: var(--measure); margin: 1.25rem 0 0; }
+.abstract { max-width: var(--measure); margin: 1.25rem 0 0; font-size: var(--title); }
 .abstract-label { margin: 0 0 0.25rem; font: 600 var(--small)/var(--lead) var(--sans); color: var(--muted); }
-.abstract p:not(.abstract-label) { margin: 0; font: 1rem/var(--lead) var(--serif); --leading: 1.55; text-wrap: pretty; }
+.abstract p:not(.abstract-label) { margin: 0; font: var(--title)/var(--lead) var(--serif); --leading: 1.55; }
 .abstract p:not(.abstract-label) + p { margin-top: 0.75rem; }
 .abstract mjx-container[display='true'] { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
 .read-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1.25rem 0 0; }
@@ -402,7 +415,8 @@ li.item .vote { float: right; margin: 0 0 0.25rem 0.75rem; }
 main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
 .record-section h2 { margin-top: 0; }
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 1rem; }
-.record-page .record-section :is(h2, .count) { margin-block: 0; }
+.record-page .record-section h2 { margin-block: 0 0.25rem; }
+.record-page .record-section .count { margin-block: 0; }
 .record-page .record-section h3 { margin: 1.5rem 0 0; }
 /* Works as bibliography entries: citing papers, references, responses. */
 .works { list-style: none; margin: 1rem 0 0; padding: 0; }
@@ -521,7 +535,7 @@ main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1r
 .response-card-author { font-weight: 500; color: var(--ink); }
 .response-card-site, .response-card-date, .response-card-signal { color: var(--muted); font-size: var(--tiny); font-variant-numeric: tabular-nums; }
 .response-card-body { display: flex; flex-direction: column; gap: 0.25rem; }
-.response-card-body .excerpt, .response-card-video-info .excerpt { margin: 0; font-size: var(--small); color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.response-card-body .excerpt, .response-card-video-info .excerpt { margin: 0; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .response-card-video { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
 .response-card-video-info { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 .response-card-video .youtube-frame { border-radius: var(--radius); overflow: hidden; border: 1px solid var(--rule); }
@@ -654,7 +668,7 @@ ol.feed .unread-line { padding: 0.25rem 0; text-align: center; font-size: var(--
 .missions-list { margin-top: 0.75rem; }
 .mission-card { padding: 1.5rem 0; border-top: 1px solid var(--rule); overflow-wrap: break-word; }
 .mission-emblem { float: right; width: 7rem; margin: 0 0 0.5rem 1.5rem; }
-.mission-card h2 { margin: 0; font: 600 var(--title)/var(--lead) var(--serif); --leading: 1.3; }
+.mission-card h2 { margin: 0; font: 600 var(--title)/var(--lead) var(--serif); }
 .mission-card h2 a { color: var(--ink); text-decoration: none; }
 .mission-card h2 a:hover { color: var(--accent); text-decoration: underline; }
 .mission-card-stats { margin: 0.5rem 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; color: var(--muted); font-size: var(--small); font-variant-numeric: tabular-nums; }
@@ -868,7 +882,7 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 /* Record page AI models & acknowledgement card */
 .ai-ack-box { margin: 3rem 0 0; }
 .ai-ack-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; margin-bottom: 0.5rem; }
-.ai-ack-kicker { font: 600 var(--h2)/var(--lead) var(--serif); --leading: 1.3; }
+.ai-ack-kicker { font: 600 var(--h2)/var(--lead) var(--serif); letter-spacing: -0.01em; --leading: 1.2; }
 .ai-ack-links { font-size: var(--tiny); }
 .ai-ack-providers { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
 .ai-ack-harnesses { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; margin-top: 0.5rem; }
@@ -886,12 +900,12 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .collaboration-item { padding: 0.55rem 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .collaboration-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 0.65rem; }
 .collaboration-agent { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; }
-.collaboration-agent strong { font-size: 0.94rem; font-weight: 600; }
-.collaboration-meta { margin-top: 0.15rem; font-size: 0.78rem; }
-.collaboration-evidence { margin-top: 0.15rem; font-size: 0.76rem; color: var(--muted); }
+.collaboration-agent strong { font-size: 1rem; font-weight: 600; }
+.collaboration-meta { margin-top: 0.125rem; font-size: var(--tiny); }
+.collaboration-evidence { margin-top: 0.125rem; font-size: var(--tiny); color: var(--muted); }
 .collaboration-evidence summary { display: inline-block; min-height: 1.5rem; cursor: pointer; }
 .collaboration-evidence summary:hover, .collaboration-more > summary:hover { color: var(--accent); }
-.collaboration-evidence blockquote { margin: 0.25rem 0 0.1rem; padding: 0.35rem 0.65rem; border-inline-start: 2px solid var(--rule); color: var(--ink); line-height: 1.45; }
+.collaboration-evidence blockquote { margin: 0.25rem 0 0.1rem; padding: 0.35rem 0.65rem; border-inline-start: 2px solid var(--rule); color: var(--ink); }
 .collaboration-more { margin-top: 0.45rem; font-size: var(--small); }
 .collaboration-more > summary { display: inline-block; min-height: 1.5rem; cursor: pointer; color: var(--muted); }
 

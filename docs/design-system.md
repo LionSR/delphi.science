@@ -4,7 +4,10 @@ The site is set like a scientific paper: one serif for titles and quoted prose, 
 
 ## Tokens
 
-- **Type.** Six sizes: `--tiny` 12 px, `--small` 14 px, `1rem` 16 px, `--title` 18 px, `--h2` 24 px and `--h1` 32 px, which is 28 px on a phone. Weights are 400, 500 and 600. Line height follows from the size through `--lead`, so set `--leading` and not `line-height`.
+- **Type.** Six sizes: `--tiny` 12 px, `--small` 14 px, `1rem` 16 px, `--title` 18 px, `--h2` 24 px and `--h1` 32 px, which is 28 px on a phone. Weights are 400, 500 and 600. Line height follows from the size through `--lead`, so set `--leading` and not `line-height`. The larger a title, the tighter its lines and letters: 1.15 and −0.015 em for an h1, 1.2 and −0.01 em for an h2, 1.3 and no tracking below that.
+- **Serif beside sans.** The lowercase of STIX Two is smaller than that of the sans, so serif prose is one size larger: an abstract is 18 px where sans prose is 16 px, and an excerpt 16 px beside 14 px.
+- **Fallback.** `STIX Two Fallback` is Times with the average letter width and line box of STIX Two. The page hardly moves when the web font arrives. Its numbers must be measured again if the serif changes.
+- **Line breaks.** Headings are balanced and prose is `pretty`. Prose keeps to `--measure`, two to three lowercase alphabets wide.
 - **Space.** Steps of 0.25rem, with 0.125rem inside small controls.
 - **Colour.** `--ink` for text, `--muted` and `--subtle` for what matters less, `--rule` for lines, `--surface` for a filled area, `--accent` for links and the current choice, `--warn` for a problem with a work. Dark values are set beside the light ones, so a rule never names a colour itself.
 - **Controls.** `--control` is the height of every field and button and `--control-text` its text size. Both grow where the pointer is a finger.

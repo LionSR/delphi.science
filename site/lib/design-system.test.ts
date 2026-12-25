@@ -21,6 +21,14 @@ test('every custom property a stylesheet reads is set somewhere', () => {
 	}
 });
 
+test('a fallback with the measurements of the serif stands in until the web font arrives', () => {
+	const css = readFileSync('app/globals.css', 'utf8');
+	assert.match(css, /--serif: 'STIX Two Text Variable', 'STIX Two Text', 'STIX Two Fallback',/);
+	const faces = [...css.matchAll(/@font-face \{ font-family: 'STIX Two Fallback';[^}]*\}/g)].map((m) => m[0]);
+	assert.equal(faces.length, 3); // text, titles and italics
+	for (const face of faces) for (const name of ['size-adjust', 'ascent-override', 'descent-override', 'line-gap-override']) assert.match(face, new RegExp(`${name}: [\\d.]+%`), name);
+});
+
 test('every page in the sitemap has a link preview of its own', () => {
 	for (const path of PAGES) {
 		if (path === '' || path.startsWith('/blog/')) continue;

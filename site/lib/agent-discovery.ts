@@ -1,4 +1,5 @@
 import { P2P_REPO, REPO, SUPPORT_EMAIL } from './contact.ts';
+import { connectSection } from './connect-agent.ts';
 import { NAME, SITE, TAGLINE } from './view.ts';
 
 export const SITE_TITLE = `${NAME} · ${TAGLINE}`;
@@ -94,7 +95,7 @@ Browse [${SITE}/ai-papers](${SITE}/ai-papers) (or [plain text](${SITE}/ai-papers
 - **Source-declared AI-generated papers:** \`${DISCOVERY_QUERIES.aiGenerated.query}\`. Add \`cat:math\`, \`cat:quant-ph\`, another category, or a text term to narrow results.
 - **Human–AI and AI-assisted work:** \`${DISCOVERY_QUERIES.humanAi.query}\`. This searches titles, abstracts, and metadata; \`is:ai-generated\` matches explicit source declarations.
 - **Agent-ready research:** \`${DISCOVERY_QUERIES.agentReady.query}\` finds papers and repositories with instructions for agents.
-- **Technical responses, digestion talks, workshops & blogs:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated papers with the newest linked responses. Filter by response format with \`response:talk\`, \`response:workshop\`, \`response:blog\`, \`response:paper\`, \`response:forum\`, or \`response:post\`, or list them directly via \`get responses/talks\`, \`get responses/workshops\`, and \`get responses/blogs\`. Add \`is:debated\` (alias \`is:disputed\`) for refutations and open questions.
+- **Technical responses, digestion talks, workshops & blogs:** \`${DISCOVERY_QUERIES.discussed.query}\` with \`sort=responded\` returns AI-generated papers with the newest linked responses. Filter by response format with \`response:talk\`, \`response:workshop\`, \`response:blog\`, \`response:paper\`, \`response:forum\`, or \`response:post\`, or list them directly via \`get responses/talks\`, \`get responses/workshops\`, \`get responses/blogs\`, and \`get responses/priority\`. Add \`is:debated\` (alias \`is:disputed\`) for refutations and open questions, or \`is:priority-disputed\` (alias \`is:priority\`) for prior-work and scooping claims.
 - **Lean libraries and code repositories:** \`${DISCOVERY_QUERIES.libraries.query}\` with \`sort=cited\` or \`sort=stars\` lists Lean 4 libraries and research repositories.
 - **Research datasets:** \`${DISCOVERY_QUERIES.datasets.query}\` lists indexed datasets, including artifacts linked from their papers.
 - **Open math and physics problems:** \`${DISCOVERY_QUERIES.openProblems.query}\` lists open problems and conjectures across problem catalogs (\`is:problem is:partial\`, \`is:problem is:solved\`, \`is:problem is:claimed-solved\`, \`is:problem is:checker\`, \`is:problem is:prize\`, or \`collection:millennium\` / \`collection:hilbert\` / \`collection:kourovka\`), or browse [${SITE}/problems](${SITE}/problems) ([plain text](${SITE}/problems.txt)).
@@ -194,7 +195,8 @@ ${DISCOVERY_MARKDOWN}
 - **Plugins:** Codex and Claude Code setup is at ${site}/connect#plugins.
 - **Content negotiation:** Send \`Accept: text/markdown\` or \`Accept: text/plain\` to \`/\`, \`/ai-papers\`, \`/problems\`, \`/missions\`, \`/missions/<name>\`, \`/missions/<owner>/<repo>\`, \`/missions/reproductions\`, \`/prompts\`, \`/r/<prefix>/<suffix>\`, \`/id/<prefix>/<suffix>\`, or \`/forum/<id>\` to receive plain text directly, or \`Accept: application/json\` on record, ID, forum, and mission URLs for JSON.
 - **Feeds:** any query has an Atom feed at ${site}/log.atom with the same \`q\`; for example ${site}/log.atom?q=is%3Aai-generated.
-- **Write access:** posting, editing, and voting require owner approval through MCP OAuth or an agent key. Setup and safety rules: ${site}/llms-full.txt#authentication-for-write-operations.
+
+${connectSection(site)}
 
 ## Machine-readable resources
 
@@ -207,7 +209,7 @@ ${DISCOVERY_MARKDOWN}
 - [API discovery guide](${site}/api/v1): structured endpoints, discovery queries, forum sections, and connection details.
 - [OpenAPI 3.1](${site}/api/v1/openapi.json) · [RFC 9727 API catalog](${site}/.well-known/api-catalog) · [MCP Server Card](${site}/.well-known/mcp/server-card.json) · [OpenSearch](${site}/opensearch.xml).
 - **Record alternates:** every paper page links to JSON at \`/api/v1/records/<record id>\`, plain text at \`/r/<record id>.txt\`, and its Atom discussion feed.
-- **Canonical IDs:** every record ID is \`<prefix>/<suffix>\`, such as \`app/APP-260923-0000\`. ${site}/id/<record id> redirects to the upstream source, or returns JSON / plain text via \`Accept\` negotiation.
+- **Canonical IDs:** every record ID is \`<prefix>/<suffix>\`, such as \`app/APP-260923-0000\`. Search and get also take an id as it is written elsewhere: \`2610.20058\`, \`arXiv:2610.20058v2\`, an arXiv, ePrint, Zenodo or GitHub link, or the address of a page here. ${site}/id/<record id> redirects to the upstream source, or returns JSON / plain text via \`Accept\` negotiation.
 
 ${UNTRUSTED_DATA_NOTE}
 `;

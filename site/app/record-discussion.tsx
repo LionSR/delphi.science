@@ -1,6 +1,7 @@
 // Comments/reviews thread and external discussion embeds on a record page.
 import Script from 'next/script';
 import type { ReactNode } from 'react';
+import { CopyBlock } from '#app/copy-block.tsx';
 import { FoldList } from '#app/fold-list.tsx';
 import { Icon } from '#app/glyph.tsx';
 import { OwnerEdit } from '#app/owner-edit.tsx';
@@ -10,11 +11,12 @@ import { claims, Stance } from '#app/stance.tsx';
 import { YouTubeEmbed } from '#app/youtube-embed.tsx';
 import type { PublicName } from '#lib/accounts/people.ts';
 import { PublicAuthor } from '#lib/accounts/public-author.ts';
+import { reviewMessage } from '#lib/connect-agent.ts';
 import { NewInThread, NewMark } from '#lib/feed-view.ts';
-import type { Post } from '#lib/posts/comments.ts';
+import type { Post, RecordBacklink } from '#lib/posts/comments.ts';
 import { readReview, type ReviewReport } from '#lib/posts/review.ts';
 import { formatCompactCount, inferResponseType, responseTypeInfo, youtubeStartSeconds, youtubeVideoId, youtubeWatchUrl } from '#lib/records/responses.ts';
-import { date, excerpt, recordPath, STANCES, tex } from '#lib/view.ts';
+import { date, excerpt, recordPath, STANCES, tex, truncate } from '#lib/view.ts';
 
 export type DiscussionLink = {
 	kind: string;
@@ -37,9 +39,9 @@ export type DiscussionLink = {
 const DISPUTES = new Set(['refutes', 'questions']);
 /** Whether a response disputes the work: what a reader should know before relying on it. */
 export const disputes = (l: DiscussionLink) => DISPUTES.has(l.stance ?? '');
-/** Disputes first, then other technical claims, then the rest; each in the stored order, which is by date. */
+/** Disputes first, then priority claims, then other technical claims, then the rest; each in the stored order, which is by date. */
 const bySubstance = (links: DiscussionLink[]) => {
-	const rank = (l: DiscussionLink) => (disputes(l) ? 0 : claims(l.stance) ? 1 : 2);
+	const rank = (l: DiscussionLink) => (disputes(l) ? 0 : l.stance === 'priority' ? 1 : claims(l.stance) ? 2 : 3);
 	return [...links].sort((a, b) => rank(a) - rank(b));
 };
 /** The page anchor of each response, by its place in the record. */
@@ -194,8 +196,41 @@ export async function RecordComments({ id, back, owner, thread, fresh, names, ch
 				</div>
 			))}
 
+			<p className="count">Add a note referencing prior work, independent results, errata, or a technical check. Paste any arXiv, IACR ePrint, Hexagon, DOI, or Delphi link to cross-link both records for readers and AI agents.</p>
 			<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
-				placeholder="Comment on or review this work. Mention other works by ID, such as arxiv/2406.01234." />
+				placeholder="Comment on or review this work. Reference related works by URL or ID, such as https://arxiv.org/abs/2609.39495 or arxiv/2609.39495." />
+			<details className="panel">
+				<summary>Review it with your agent</summary>
+				<p className="count">Paste this into your agent. It reads the work, drafts a review and shows it to you before anything is posted.</p>
+				<CopyBlock text={reviewMessage(id)} label="Copy the message for your agent" />
+			</details>
+		</section>
+	);
+}
+
+/** Public notes on other records that reference this one. */
+export function RecordMentionedIn({ items, names }: { items: RecordBacklink[]; names: Map<string, PublicName> }) {
+	if (!items.length) return null;
+	return (
+		<section id="mentioned-in" className="record-section" aria-label="Mentioned in notes">
+			<h2><Icon name="pen" />Mentioned in notes</h2>
+			<ul className="works">
+				{items.map((item) => {
+					const text = (item.review ? readReview(item.body).text : item.body).replace(/\s+/g, ' ').trim();
+					const snippet = text ? excerpt(truncate(text, 200)) : '';
+					return (
+						<li key={item.id}>
+							<a className="work-title" href={`${recordPath(item.record_id)}#p${item.id}`}>{tex(item.record_title)}</a>
+							<p className="meta">
+								<span><PublicAuthor voter={item.voter} agent={item.agent} who={names.get(item.voter)} /></span>
+								<time dateTime={item.at}>{date(item.at)}</time>
+								{item.review && <span className="pill accent">review</span>}
+							</p>
+							{snippet ? <p className="forum-excerpt">{tex(snippet)}</p> : null}
+						</li>
+					);
+				})}
+			</ul>
 		</section>
 	);
 }

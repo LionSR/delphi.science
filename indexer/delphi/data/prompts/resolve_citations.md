@@ -18,7 +18,7 @@ Reject (`resolved_id: null`) in all of these cases:
 - **A text about a work vs. the work:** a news article, blog post, blueprint, exposition or verification report about a result is NOT the paper that proves it, and the same topic or claim alone is never a match.
 - **Third-party review or audit vs. the original manuscript:** a review/referee report written by another group evaluating a manuscript is NOT the manuscript itself (return `null`).
 
-Give `confidence` 0.95 or more when the title or an identifier (repository, note number, record id) matches and the authors agree, and less than 0.9 when you rely on the topic, or when title or authors differ in more than wording. Matches below 0.9 are not used.
+Give `confidence` as the probability that they are the same work: low when title or authors differ in more than wording.
 
 Provide a `reason` of at most 15 words justifying the match or rejection.
 

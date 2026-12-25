@@ -81,3 +81,8 @@ export function HomeTimeSpan({
 		)),
 	);
 }
+
+/** Where Clear in the list's heading leads, or null for no link: a filter with a name is chosen and left in the sidebar. */
+export function clearSearchHref(q: string, filterTitle: string, sort: string, span = '') {
+	return q.trim() && !filterTitle ? pageHref('/', { sort, span }) : null;
+}

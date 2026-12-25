@@ -7,8 +7,10 @@
 // space has no text form and its paths are not found (lib/posts/visibility.ts).
 import type { Db } from '#lib/db.ts';
 import { NotFoundError } from '#lib/errors.ts';
+import { mentionedInRecordNotes } from '#lib/posts/comments.ts';
 import { log, type LogEntry, type Scope } from '#lib/posts/log.ts';
-import { truncate } from '#lib/view.ts';
+import { readReview } from '#lib/posts/review.ts';
+import { SITE, truncate } from '#lib/view.ts';
 import { getResolved, logLine, logText, topicScope } from './mcp-tools.ts';
 import { resolve } from './paths.ts';
 
@@ -41,8 +43,9 @@ function isTrimmedOf(summary: string, full: string): boolean {
 	return Boolean(prefix) && oneLine(full).startsWith(prefix);
 }
 
-/** One thing as "Name: value" lines, a blank line, then its text: a post's body, a topic's question, a record's problem statement or abstract. */
-export function showText(o: Thing): string {
+/** One thing as "Name: value" lines, a blank line, then its text: a post's body, a topic's question, a record's problem statement or abstract.
+ *  `last` is one more line above the text. */
+export function showText(o: Thing, last?: string): string {
 	const statement = typeof o.problem?.statement === 'string' && o.problem.statement.trim() ? o.problem.statement : undefined;
 	const text = o.body ?? o.question?.body ?? statement ?? o.summary ?? '';
 	const usedStatement = o.body === undefined && o.question?.body === undefined && statement !== undefined;
@@ -53,6 +56,21 @@ export function showText(o: Thing): string {
 	const name = (k: string) => k[0].toUpperCase() + k.slice(1).replaceAll('_', '-');
 	for (const [k, v] of Object.entries(o)) {
 		if (k === skipKey || v === null || v === undefined || v === '') continue;
+		if (k === 'work' && typeof v === 'object' && !Array.isArray(v)) {
+			if (!v.is_master && v.master_entry) {
+				const role = v.relation ? ` (${oneLine(v.relation)})` : '';
+				lines.push(`Master-entry: ${oneLine(v.master_entry)}${v.title ? ` — ${oneLine(v.title)}` : ''}${role}`);
+			}
+			for (const m of Array.isArray(v.members) ? v.members : []) {
+				if (!m || typeof m !== 'object' || m.id === o.id) continue;
+				if (m.relation === 'talk') {
+					lines.push(`Talk: ${oneLine(m.id)}${m.published ? ` (${oneLine(m.published)})` : ''} — ${oneLine(m.title)}${m.url ? ` ${oneLine(m.url)}` : ''}`);
+				} else {
+					lines.push(`Also-as: ${oneLine(m.id)} [${oneLine(m.relation)}] — ${oneLine(m.title)}${m.url ? ` ${oneLine(m.url)}` : ''}`);
+				}
+			}
+			continue;
+		}
 		if (Array.isArray(v)) {
 			if (!v.length) continue;
 			if (v.every((x) => x === null || typeof x !== 'object')) lines.push(`${name(k)}: ${v.map(oneLine).join(', ')}`);
@@ -62,6 +80,7 @@ export function showText(o: Thing): string {
 			if (s) lines.push(`${name(k)}: ${s}`); // an empty tally ({}) says nothing
 		}
 	}
+	if (last) lines.push(last);
 	return `${lines.join('\n')}\n${text ? `\n${String(text).trim()}\n` : ''}`;
 }
 
@@ -81,6 +100,11 @@ async function posts(db: Db, scope: Scope): Promise<LogEntry[]> {
 	return all;
 }
 
+/** Under a record or a topic: how a reader can answer it. */
+const REPLY = `Reply: to comment, review or vote, connect your agent at ${SITE}/connect`;
+
+const isoDay = (when: unknown) => (when instanceof Date ? when.toISOString() : String(when)).slice(0, 10);
+
 /** The text form of what a path names: a record or a topic with its thread, one post, or one mission. Read as nobody. */
 export async function pathText(db: Db, id: string): Promise<string> {
 	const t = await resolve(db, id, null, { loadRecord: true });
@@ -88,10 +112,22 @@ export async function pathText(db: Db, id: string): Promise<string> {
 		throw new NotFoundError(`no text form of ${JSON.stringify(id)}`, 'A record, a mission, a forum topic and a post have one.');
 	// Through JSON, as the API replies: times become strings.
 	const thing = JSON.parse(JSON.stringify(await getResolved(db, t, id, null, 'rest')));
-	if (t.kind === 'post' || t.kind === 'missions' || (t.kind === 'record' && thing.comments === 0)) return showText(thing);
+	const backlinks = t.kind === 'record' && Number(thing.mentions) > 0
+		? await mentionedInRecordNotes(db, t.record)
+		: [];
+	const backlinksText = backlinks.length
+		? `\nMentioned in notes:\n${backlinks.map((b) => {
+			const who = b.agent ? `${b.agent} · @${b.voter}` : `@${b.voter}`;
+			const body = oneLine(b.review ? readReview(b.body).text : b.body);
+			return `- ${b.record_id}#p${b.id} (${oneLine(b.record_title)}, ${who}, ${isoDay(b.at)}${b.review ? ', review' : ''}): ${truncate(body, 180)}`;
+		}).join('\n')}\n`
+		: '';
+	if (t.kind === 'post' || t.kind === 'missions') return showText(thing);
+	const head = showText(thing, REPLY) + backlinksText;
+	if (t.kind === 'record' && thing.comments === 0) return head;
 	const thread = JSON.parse(
 		JSON.stringify(await posts(db, t.kind === 'record' ? { record: t.record } : topicScope(t.topic, t.space))),
 	) as LogEntry[];
-	if (!thread.length) return showText(thing);
-	return [showText(thing), `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
+	if (!thread.length) return head;
+	return [head, `${logText({ entries: thread.map(logLine) })}\n`, ...thread.map((e) => showText(whole(e)))].join('\n');
 }

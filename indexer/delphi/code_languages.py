@@ -800,3 +800,27 @@ def import_helium_results(
         "records_written": rec_w,
         "entries_written": ent_w,
     }
+
+
+def coverage(conn: Any) -> dict[str, list[tuple[str, int]]]:
+    """How many live records have each `languages_by` value, and the 20 most common languages and tools."""
+    by_provenance = conn.execute(
+        """
+        SELECT coalesce(record->>'languages_by', ''), count(*)
+        FROM open_index.records
+        WHERE NOT gone AND (record ? 'languages' OR record ? 'code_tools' OR record ? 'languages_by')
+        GROUP BY 1 ORDER BY 2 DESC
+        """
+    ).fetchall()
+    top = {
+        column: conn.execute(
+            f"""
+            SELECT x, count(*)
+            FROM open_index.records, unnest({column}) AS x
+            WHERE NOT gone AND cardinality({column}) > 0
+            GROUP BY 1 ORDER BY 2 DESC LIMIT 20
+            """
+        ).fetchall()
+        for column in ("languages", "code_tools")
+    }
+    return {"languages_by": by_provenance, **top}

@@ -164,7 +164,7 @@ class Client(unittest.TestCase):
         self.assertEqual((chat.call_count, tally.unreached, tally.left), (3, 3, 47))
 
 
-class Review(test_index.Stored):
+class Modelled(test_index.Stored):
     """Records in the test database, and self.answers: for a question's prompt, what the model says about one item."""
 
     PROBLEM = {"statement": "Is every such graph 5-colourable? The planar case was proved by Smith in 2020. A prize of $500 is offered by Doe.",
@@ -195,6 +195,8 @@ class Review(test_index.Stored):
     def record(self, rid: str) -> dict[str, Any]:
         return store.conn().execute("SELECT record FROM open_index.records WHERE id = %s", [rid]).fetchone()[0]
 
+
+class Review(Modelled):
     def run_only(self, *names: str) -> dict[str, daily.Result]:
         with quiet():
             results, failed = daily.run(names)
@@ -281,6 +283,11 @@ class Review(test_index.Stored):
             daily.curate.apply_stances(store.conn(), [{"rec_id": "web/p", "url": "https://e.org/gap", "stance": "reacts"}])
         self.assertEqual(daily.waiting(store.conn()), [])
 
+    def test_one_question_given_twice_is_remembered_once(self) -> None:
+        memory.remember(store.conn(), "k", ["a#1", "a#1"], ["b#1"], [("a#1", {"value": 1})])
+        self.assertEqual(memory.settled(store.conn(), "k"), {"a#1"})
+        self.assertEqual(len(memory.waiting(store.conn())), 1)
+
     def test_only_a_problem_can_be_solved(self) -> None:
         self.links()
         self.answers["stance"] = lambda i: {"stance": "solves", "reason": "says so"}
@@ -347,7 +354,7 @@ class Review(test_index.Stored):
         self.assertEqual(self.resolved("arxiv/2612.0000y"), ("hexagon/1", "llm"))
 
         self.answers["resolve_citations"] = lambda i: {"resolved_id": None, "reason": "another work"}
-        self.cite("arxiv/2612.0000z", "B. Other, On sharp thresholds for hypergraph Ramsey colourings again, 2026.")
+        self.cite("arxiv/2612.0000z", "B. Quill, On sharp thresholds for hypergraph Ramsey colourings again, 2026.")
         self.run_only("references")
         self.run_only("references")
         self.assertEqual((self.resolved("arxiv/2612.0000z"), len(self.asked)), ((None, "llm_none"), 3))
@@ -373,6 +380,40 @@ class Review(test_index.Stored):
         store.conn().execute("TRUNCATE open_index.tasks")
         self.run_only("references")  # with the present limit
         self.assertEqual(self.resolved("arxiv/2612.0000a"), (None, "llm_none"))
+
+    def test_a_match_to_a_record_the_reference_does_not_name_is_taken_back_whatever_the_confidence(self) -> None:
+        self.add("hexagon/1", title="Sharp thresholds for hypergraph Ramsey colourings", authors=["Ada Quill"], published="2026-11-01")
+        self.add("arxiv/2612.00001", title="Unrelated")
+        self.cite("arxiv/2612.00001", "B. Other, Sharp thresholds for hypergraph Ramsey colourings, 2026.")
+        self.answers["resolve_citations"] = lambda i: {"resolved_id": "hexagon/1", "confidence": 0.99, "reason": "same topic"}
+        with patch.object(llm_resolve, "names_record", return_value=True):
+            self.run_only("references")
+        self.assertEqual(self.resolved("arxiv/2612.00001"), ("hexagon/1", "llm"))
+        with quiet():
+            llm_resolve.retract_llm(since="2026-12-23T20:00:00Z")
+        self.assertEqual(self.resolved("arxiv/2612.00001")[0], None)
+        self.run_only("references")
+        self.assertEqual((self.resolved("arxiv/2612.00001")[0], len(self.asked)), (None, 1))  # the rule settles it, unasked
+
+    def test_what_names_a_record(self) -> None:
+        paper = {"title": "Two-sided bounds for lattice packings of spheres", "surnames": {"quill"}, "gh_repo": "", "family": ""}
+        repo = {"title": "Packings in Lean", "surnames": set(), "gh_repo": "quill/packings", "family": ""}
+        openai = {"title": "The Exponential Time Hypothesis is False", "surnames": set(), "gh_repo": "openai/math", "family": "161"}
+        cases = [
+            (True, "A. Quill, Two-sided bounds for lattice packing of spheres, 2026", "hexagon/2612.00001", paper),
+            (False, "A. Quill, One-sided bounds for lattice coverings, 2026", "hexagon/2612.00001", paper),  # another work of the author
+            (False, "B. Other, Two-sided bounds for lattice packings of spheres, 2026", "hexagon/2612.00001", paper),
+            (True, "Quill, Hexagon 2612.00001, 2026", "hexagon/2612.00001", paper),
+            (False, "Other, arXiv:2612.00001, 2026", "hexagon/2612.00001", paper),  # arXiv uses the same numbers
+            (True, "https://github.com/Quill/Packings, commit 1a2b", "github/quill__packings", repo),
+            (False, "https://github.com/quill/packings-old", "github/quill__packings", repo),
+            (False, "https://github.com/openai/math", "openai-math/ETH", openai),  # many works share it
+            (True, "OpenAI, The exponential time hypothesis is false, 2026", "openai-math/ETH", openai),
+            (False, "OpenAI refutes a famous conjecture on exponential algorithms, Quanta, 2026", "openai-math/ETH", openai),
+        ]
+        for want, raw, rid, info in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(llm_resolve.names_record(raw, rid, info, {"openai/math"}), want)
 
     def test_a_proposal_needs_the_reference_itself(self) -> None:
         item = {"cited": {"title": "Sharp thresholds for hypergraph Ramsey colourings"},
@@ -406,7 +447,9 @@ class Review(test_index.Stored):
         def found(url: str, text: str, via: str, author: str = "Bo Wu") -> RS.Candidate:
             return {**RS.candidate(url, "On P", [author], "2026-12-20", text, "a blog", records=["web/p"], author=author), "via": via}  # type: ignore[typeddict-item]
 
-        cands = [found("https://blog.org/yes", "We simplify the bound for P.", "blog"), found("https://blog.org/no", "A list of many papers.", "blog"),
+        cands = [found("https://blog.org/yes", "We simplify the bound for P.", "blog"),
+                 found("https://blog.org/yes", "We simplify the bound for P.", "hub"),  # found twice
+                 found("https://blog.org/no", "A list of many papers.", "hub"), found("https://blog.org/no", "A list of many papers.", "blog"),
                  found("https://bsky.app/profile/x/post/1", "We simplify the bound for P.", "social"),
                  found("https://blog.org/own", "We simplify the bound for P.", "blog", "Ada Quill")]
         self.answers["response_links"] = lambda i: {"responds": "simplify" in i["item"]["text"], "quote": "simplify the bound for P"}

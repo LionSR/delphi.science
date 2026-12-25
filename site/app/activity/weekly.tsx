@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { ActivitySeries, Submissions } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
-import { count, n, percent, publishedHref } from './format.ts';
+import { n, percent, publishedHref } from './format.ts';
 import { Sparkline } from './sparkline.tsx';
 import { Slopegraph } from './slopegraph.tsx';
 import styles from './activity.module.css';
@@ -167,14 +167,6 @@ export function Weekly({ data, initial = 'published', focus }: { data: Submissio
 						</tbody>
 					</table>
 				</>
-			)}
-			{view === 'published' && data.undated > 0 && (
-				<details>
-					<summary>{count(data.undated, 'work')} without a publication date</summary>
-					{data.missingDates.length > 0 && (
-						<p>No work has a date in these sources: {data.missingDates.map((key) => source(key).name).join(', ')}.</p>
-					)}
-				</details>
 			)}
 		</>
 	);

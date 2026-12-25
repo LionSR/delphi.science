@@ -35,7 +35,7 @@ from delphi.index.labeling import UNLABELLED
 
 BY = "deepseek"
 Answers = list[tuple[Item, Any]]
-HELD_STANCES = ("refutes", "questions", "solves")  # the first two mark a record disputed, the last a problem solved
+HELD_STANCES = ("refutes", "questions", "priority", "solves")  # refutes/questions mark a record disputed, priority marks a priority claim, solves marks a problem solved
 
 
 @dataclass
@@ -311,7 +311,7 @@ def answer(q: Question, *, limit: int | None = None) -> Result:
     """Asks the question about the items not asked about before, and stores each batch with the memory of it."""
     result = Result(q.name)
     known = memory.settled(store.conn(), q.name)
-    items = [item for item in q.items(store.conn()) if _subject(item) not in known]
+    items = list({s: item for item in q.items(store.conn()) if (s := _subject(item)) not in known}.values())
     print(f"{q.name}: {len(items)} to ask about", flush=True)
 
     def use(answers: Answers, failed: list[Item]) -> None:

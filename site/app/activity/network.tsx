@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import type { CitationNetwork, CitationPair } from '#lib/records/activity.ts';
 import { source } from '#lib/view.ts';
-import { Define } from '#app/define.tsx';
 import { flowDiagram, type Band, type Node, type Side } from './flow.ts';
 import { n, count, percent } from './format.ts';
 import styles from './activity.module.css';
@@ -185,9 +184,6 @@ export function Network({ network }: { network: CitationNetwork }) {
 				</figcaption>
 			</figure>
 			<Connections pairs={pairs} />
-			<p className={styles.note}>
-				Includes {count(network.external, 'citation')} from works outside the index and {count(network.sameGroup, 'citation')} that {network.sameGroup === 1 ? 'is' : 'are'} not <Define term="independent-citation">independent</Define>.
-			</p>
 		</>
 	);
 }

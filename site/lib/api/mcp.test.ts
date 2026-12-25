@@ -1,13 +1,14 @@
 // The MCP tools' real results fit their output schemas (objects closed).
 // Needs a build: python3 indexer/index.py build.
 import { strict as assert } from 'node:assert';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { load } from '#lib/records/load.ts';
 import { handle } from './mcp.ts';
+import { mcpServerCard } from './mcp-card.ts';
 import { closed } from './schema.ts';
 import type { Db } from '#lib/db.ts';
 import { BUILD, migratedDb, sampleItems } from '#lib/testing.ts';
@@ -46,6 +47,13 @@ test('batched discovery keeps both security declarations and does not change oth
 	assert.deepEqual(schemes('post'), ['oauth2']);
 });
 
+test('the server names its logo, and the registry file and the server card name the same one', async () => {
+	const { serverInfo } = await rpc(noDb, 'initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+	assert.deepEqual(serverInfo.icons, [{ src: 'https://delphi.science/logo.png', mimeType: 'image/png', sizes: ['512x512'] }]);
+	assert.deepEqual(serverInfo.icons, JSON.parse(readFileSync('../server.json', 'utf8')).icons);
+	assert.deepEqual(serverInfo.icons, mcpServerCard().serverInfo.icons);
+});
+
 const ajv = addFormats(new Ajv2020({ strict: false, allErrors: true }));
 /** The parts of data that the tool's output schema, closed, does not allow. */
 const problems = (schema: Json, data: unknown) => {
@@ -82,6 +90,29 @@ describe('what the tools return fits their output schemas, closed', { skip: !exi
 		for (const id of ['missions', 'missions/discrepancies', 'responses', 'responses/talks', 'responses/workshops', 'responses/blogs', `${discussed}/citations`]) {
 			assert.deepEqual(problems(tools.get.outputSchema, await call('get', { id })), [], id);
 		}
+	});
+
+	test('a record answers to its arXiv number, its DOI, its link and its page here, and get and log take either argument name', async () => {
+		await load(pg, [...sampleItems(),
+			{ id: 'arxiv/2610.20058', source: 'arxiv', title: 'Primes between eighth powers', url: 'https://arxiv.org/abs/2610.20058', published: '2026-10-14' },
+			{ id: 'zenodo/1234567', source: 'zenodo', title: 'A data set', url: 'https://zenodo.org/records/1234567', published: '2026-10-14' },
+			{ id: 'github/LionSR__gaussianx', source: 'github', title: 'gaussianx', url: 'https://github.com/LionSR/gaussianx', published: '2026-10-14' }]);
+		for (const [id, names] of Object.entries({
+			'arxiv/2610.20058': ['2610.20058', 'arXiv:2610.20058v2', 'https://arxiv.org/abs/2610.20058', '10.48550/arXiv.2610.20058', 'https://delphi.science/r/arxiv/2610.20058'],
+			'zenodo/1234567': ['zenodo/1234567', '10.5281/zenodo.1234567', 'https://zenodo.org/records/1234567'],
+			'github/LionSR__gaussianx': ['https://github.com/lionsr/gaussianx', 'github/LionSR/gaussianx', 'github/lionsr__gaussianx'],
+		})) for (const name of names) {
+			assert.equal((await call('get', { id: name })).id, id, name);
+			// A search finds a repository by its exact name only.
+			if (!name.includes('lionsr')) assert.deepEqual((await call('search', { q: name })).results.map((r: Json) => r.id), [id], name);
+		}
+		assert.equal((await call('get', { id: 'arXiv:2610.20058/citations' })).id, 'arxiv/2610.20058/citations');
+		assert.equal((await call('get', { path: 'arxiv/2610.20058' })).id, 'arxiv/2610.20058');
+		const log = async (args: object) => (await rpc(pg, 'tools/call', { name: 'log', arguments: args })).structuredContent.entries;
+		assert.deepEqual(await log({ id: 'arxiv/2610.20058' }), await log({ path: 'arxiv/2610.20058' }));
+		assert.deepEqual([Object.keys(tools.get.inputSchema.properties), tools.log.inputSchema.properties.id], [['id'], undefined]);
+		const missing = await rpc(pg, 'tools/call', { name: 'get', arguments: { id: 'arXiv:2610.99999' } });
+		assert.match(missing.content[0].text, /no record "arxiv\/2610\.99999"/);
 	});
 
 	test('brief search keeps results and flags while get retains the full discussion', async () => {

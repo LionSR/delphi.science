@@ -27,7 +27,6 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 		total: rows.reduce((sum, row) => sum + row.total, 0),
 		values: months.map((_, i) => rows.reduce((sum, row) => sum + row.values[i], 0)),
 	};
-	const undated = sources.reduce((sum, row) => sum + row.undated, 0);
 
 	return (
 		<>
@@ -122,7 +121,6 @@ export function Monthly({ sources, current }: { sources: SourceHistory[]; curren
 					})}
 				</tbody>
 			</table>
-			{undated > 0 && <p className={styles.note}>{count(undated, 'work')} without a date not shown.</p>}
 		</>
 	);
 }

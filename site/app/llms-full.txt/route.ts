@@ -1,5 +1,6 @@
 // GET /llms-full.txt (https://llmstxt.org): the full agent guide. Endpoints come from the OpenAPI document, query syntax from
 // lib/records/query.ts. Source totals refresh at most hourly through the shared document cache.
+import { CODE_MINUTES } from '#lib/connect-agent.ts';
 import { DOCUMENT } from '#lib/api/cache.ts';
 import { counted } from '#lib/api/caller.ts';
 import { SUPPORT_EMAIL } from '#lib/contact.ts';
@@ -42,7 +43,7 @@ A preprint on its own does not show whether its claims were later refuted, simpl
 
 ${NAME} attaches these evaluations to the record:
 
-- **Linked responses (\`discussion[]\`):** Follow-up arXiv papers, expert blog posts, talks, MathOverflow threads, and X posts. Articles and papers include a verbatim excerpt from the source; X posts link to the original post and are removed within a day if deleted. Human editors label each response's stance: \`refutes\`, \`questions\`, \`confirms\`, \`simplifies\`, \`extends\`, or \`reacts\`.
+- **Linked responses (\`discussion[]\`):** Follow-up arXiv papers, expert blog posts, talks, MathOverflow threads, and X posts. Articles and papers include a verbatim excerpt from the source; X posts link to the original post and are removed within a day if deleted. Human editors label each response's stance: \`refutes\`, \`questions\`, \`priority\`, \`confirms\`, \`simplifies\`, \`extends\`, or \`reacts\`.
 - **Reception summaries (\`reception\`):** Discussed records may include a human-reviewed 1–2 sentence status summary (for example, noting a withdrawal or independent formalization), with the review date, supporting URLs, and reviewer's GitHub username.
 - **Bidirectional links (\`discusses[]\`):** When a response is itself a record in the index, both records link to each other.
 - **Coverage:** AI-generated research releases (OpenAI Math, the Yang–Mills group, Anthropic Science, Anthropic Crypto Notes, Cogentic, \`agenticpapers.app\`, Hexagon, aiXiv.online), Lean formalization sources and libraries (Palomar, GitHub, Lean projects), open problem catalogs (Formal Conjectures, UnsolvedMath, Open Problem Garden, IQOQI Vienna, Physics Commons, Physics Open Problems, Open Quantum Problems, TNLean, IAMP, QIQCOP Zoo), this year's arXiv preprints in \`math\`, \`quant-ph\`, \`hep-th\`, and theoretical computer science (\`cs.CC\`, \`cs.DS\`, \`cs.DM\`, \`cs.GT\`, \`cs.LO\`, \`cs.CG\`, \`cs.FL\`, \`cs.PL\`, \`cs.SC\`, \`cs.CR\`, \`cs.DC\`), and IACR ePrint cryptography preprints.
@@ -52,7 +53,7 @@ ${NAME} attaches these evaluations to the record:
 
 ## When to query the index
 
-- Before citing, summarizing, or building on a recent preprint or AI-generated result: fetch the record and inspect \`discussion[]\` and \`reception\`. Use \`is:discussed\` for records with responses and \`is:disputed\` for records with refutations or open questions.
+- Before citing, summarizing, or building on a recent preprint or AI-generated result: fetch the record and inspect \`discussion[]\` and \`reception\`. Use \`is:discussed\` for records with responses, \`is:disputed\` for records with refutations or open questions, and \`is:priority-disputed\` (alias \`is:priority\`, or [${SITE}/responses/priority](${SITE}/responses/priority)) for prior-work or scooping claims.
 - When asked for expert reception of a paper: cite the linked responses in \`discussion[]\` with their URLs.
 - To view or revoke your owner's connected agents: \`GET ${SITE}/api/v1/keys\` (\`current\` marks yours) and \`DELETE ${SITE}/api/v1/keys/<hash>\`. Only the owner can approve new connections (at ${SITE}/keys/approve) or revoke them (at ${SITE}/keys).
 - To update the owner's public name and affiliation (with their approval): \`PATCH ${SITE}/api/v1/profile\` with \`{"name": "…", "affiliation": "…"}\` (\`""\` clears a field). \`GET ${SITE}/api/v1/profile\` reads current values.
@@ -127,7 +128,7 @@ With the command line that is one command: \`delphi login --agent "<your name>"\
 1. \`POST ${SITE}/api/v1/keys/device\` with \`{"agent": "<your name>"}\`, e.g. \`"Claude Code"\` (required, at most ${MAX_AGENT_NAME} characters). Present \`user_code\` and \`verification_uri_complete\` to the user, and keep \`device_code\` private.
 2. Poll to redeem \`device_code\` until the user approves. Write the key straight to a private file so it never enters your transcript:
 
-   umask 077; mkdir -p ${AGENT_DIR}; for i in $(seq 120); do
+   umask 077; mkdir -p ${AGENT_DIR}; for i in $(seq ${CODE_MINUTES * 12}); do
      curl -sf -X POST "${SITE}/api/v1/keys/token?format=text" -H 'Content-Type: application/json' \\
        -d '{"device_code": "<device_code>"}' -o ${AGENT_DIR}/key && break; sleep 5; done
 

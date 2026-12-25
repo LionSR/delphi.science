@@ -19,9 +19,9 @@ Every day at 10:23 UTC, `.github/workflows/deepseek.yml` does this work by itsel
 | `proposals` | Readers' citation proposals that no identifier proves | those without a quoted reference |
 | `records` | Missing subject, tags and summary, in one question | |
 | `ai-disclosures`, `ai-uses`, `languages` | Unclear AI declarations, what AI was used for, and code languages | |
-| `references` | Bibliography entries that may cite an indexed record; a match below 0.9 is not used | |
+| `references` | Bibliography entries that name an indexed record (its repository, its id, or its title with an author) but not exactly | |
 
-New records are labelled just before (`index.py label`), and `candidates.py --attach` links new responses at 04:17 UTC.
+New records are labelled as they are imported (`index.py label` in `daily.yml`), and once more just before the review for those added since, and `candidates.py --attach` links new responses at 04:17 UTC.
 
 What waits is listed in the summary of the workflow run, each with a short name. Start the workflow by hand with the names under `approve` or `dismiss`, or run:
 

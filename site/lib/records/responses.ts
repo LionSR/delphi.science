@@ -1,7 +1,26 @@
 // Canonical external response formats (talks, workshops, blogs, papers, forum threads, social posts)
 // shared across query filtering (`response:talk`), MCP/CLI paths (`responses/talks`), and record pages.
+import { spanCutoffDate, type TimeSpan } from './time-spans.ts';
 import type { Db } from '#lib/db.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug, responseCollectionsFor } from './response-collections.ts';
+import { canonicalSubjectCode, divisionOf, DIVISIONS } from './taxonomy.ts';
+
+const DIVISION_KEYS = new Set(DIVISIONS.map((d) => d.key));
+
+/** Normalizes a division, archive prefix, or arXiv category query param to canonical taxonomy casing. */
+export function normalizeResponseCategory(raw: string | undefined): string {
+	return raw ? (canonicalSubjectCode(raw) ?? '') : '';
+}
+
+/** Whether a response target's subject/division matches a normalized `cat` filter. */
+export function targetMatchesCategory(target: { subject: string; division: string }, cat: string): boolean {
+	if (!cat) return true;
+	const subjLow = target.subject.toLowerCase();
+	const div = (target.division || (target.subject ? divisionOf(target.subject) : 'other')).toLowerCase();
+	const catLow = cat.toLowerCase();
+	if (DIVISION_KEYS.has(catLow)) return div === catLow;
+	return subjLow === catLow || subjLow.startsWith(`${catLow}.`) || subjLow.startsWith(`${catLow}-`);
+}
 
 export const RESPONSE_TYPES = ['talk', 'workshop', 'blog', 'paper', 'forum', 'post'] as const;
 export type ResponseType = (typeof RESPONSE_TYPES)[number];
@@ -247,6 +266,8 @@ export type ListedResponse = {
 	record_id: string;
 	record_title: string;
 	origin: string;
+	subject: string;
+	division: string;
 	type: ResponseType;
 	url: string;
 	title: string;
@@ -271,10 +292,11 @@ const SQL_OPT_INT = (field: string) =>
 
 export async function listResponses(
 	db: Db,
-	opts: { type?: ResponseType; collection?: string; limit?: number } = {},
+	opts: { type?: ResponseType; collection?: string; cat?: string; limit?: number } = {},
 ): Promise<ResponsesPayload> {
 	const limit = Math.max(1, Math.min(200, opts.limit ?? 100));
 	const collectionDef = opts.collection ? responseCollectionBySlug(opts.collection) : undefined;
+	const cat = normalizeResponseCategory(opts.cat);
 	const countRows = (await db.query<{ rtype: ResponseType; n: number }>(
 		`SELECT (${RESPONSE_TYPE_SQL}) AS rtype, count(*)::int AS n
 		 FROM open_index.records r,
@@ -293,15 +315,45 @@ export async function listResponses(
 		}
 	}
 
-	const whereType = opts.type ? `AND (${RESPONSE_TYPE_SQL}) = $1` : '';
+	const conds: string[] = [];
+	const params: unknown[] = [];
+	if (opts.type) {
+		params.push(opts.type);
+		conds.push(`(${RESPONSE_TYPE_SQL}) = $${params.length}`);
+	}
+	if (cat) {
+		const catLow = cat.toLowerCase();
+		if (DIVISION_KEYS.has(catLow)) {
+			params.push(catLow);
+			const divParam = `$${params.length}`;
+			if (catLow === 'other') {
+				conds.push(`(lower(coalesce(r.division, '')) = ${divParam} OR (coalesce(r.division, '') = '' AND coalesce(r.subject, '') = ''))`);
+			} else {
+				const prefixes = DIVISIONS.find((d) => d.key === catLow)?.prefixes ?? [catLow];
+				const prefixConds = prefixes.map((p) => {
+					params.push(p, `${p}.%`, `${p}-%`);
+					const i = params.length;
+					return `(lower(r.subject) = $${i - 2} OR lower(r.subject) LIKE $${i - 1} OR lower(r.subject) LIKE $${i})`;
+				});
+				conds.push(`(lower(coalesce(r.division, '')) = ${divParam} OR (coalesce(r.division, '') = '' AND (${prefixConds.join(' OR ')})))`);
+			}
+		} else {
+			params.push(catLow, `${catLow}.%`, `${catLow}-%`);
+			const i = params.length;
+			conds.push(`(lower(r.subject) = $${i - 2} OR lower(r.subject) LIKE $${i - 1} OR lower(r.subject) LIKE $${i})`);
+		}
+	}
+	const extraWhere = conds.length ? `AND ${conds.join(' AND ')}` : '';
 	const sqlLimit = collectionDef ? 2000 : limit;
-	const params = opts.type ? [opts.type, sqlLimit] : [sqlLimit];
-	const limitParam = opts.type ? '$2' : '$1';
+	params.push(sqlLimit);
+	const limitParam = `$${params.length}`;
 
 	const rows = (await db.query<{
 		record_id: string;
 		record_title: string;
 		origin: string;
+		subject: string;
+		division: string;
 		type: ResponseType;
 		url: string;
 		title: string;
@@ -318,6 +370,8 @@ export async function listResponses(
 		`SELECT r.id AS record_id,
 		        r.title AS record_title,
 		        coalesce(r.origin, '') AS origin,
+		        coalesce(r.subject, '') AS subject,
+		        coalesce(r.division, '') AS division,
 		        (${RESPONSE_TYPE_SQL}) AS type,
 		        coalesce(d->>'url', '') AS url,
 		        coalesce(d->>'title', '') AS title,
@@ -332,7 +386,7 @@ export async function listResponses(
 		        coalesce(d->>'series', '') AS series
 		 FROM open_index.records r,
 		      jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d
-		 WHERE NOT r.gone AND r.discussed > 0 ${whereType}
+		 WHERE NOT r.gone AND r.discussed > 0 ${extraWhere}
 		 ORDER BY coalesce(nullif(d->>'date', ''), nullif(d->>'added', ''), '') DESC, r.id ASC, d->>'url' ASC
 		 LIMIT ${limitParam}`,
 		params,
@@ -342,6 +396,8 @@ export async function listResponses(
 		record_id: row.record_id,
 		record_title: row.record_title,
 		origin: row.origin,
+		subject: row.subject,
+		division: row.division || (row.subject ? divisionOf(row.subject) : 'other'),
 		type: row.type,
 		url: row.url,
 		title: row.title,
@@ -371,6 +427,8 @@ export type StreamTarget = {
 	title: string;
 	origin: string;
 	source: string;
+	subject: string;
+	division: string;
 	formalized: boolean;
 	verified: boolean;
 	disputed: boolean;
@@ -455,23 +513,27 @@ export type ResponseStreamPayload = {
 	counts: Record<ResponseType, number> & { total: number };
 	stanceCounts: Record<string, number>;
 	collectionCounts: Record<string, number>;
+	categoryTotal: number;
+	divisionCounts: Record<string, number>;
+	subjectCounts: Record<string, number>;
 	total: number;
 	page: number;
 	pages: number;
 	items: StreamEntry[];
 };
 
-const VALID_STANCE_FILTERS = new Set(['disputed', 'refutes', 'questions', 'confirms', 'simplifies', 'extends', 'solves', 'reacts']);
+const VALID_STANCE_FILTERS = new Set(['disputed', 'refutes', 'questions', 'priority', 'confirms', 'simplifies', 'extends', 'solves', 'reacts']);
 
 /** Chronological/ranked stream of external responses deduplicated by URL (grouping sibling target papers on one card). */
 export async function responseStream(
 	db: Db,
-	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
+	opts: { type?: ResponseType; stance?: string; collection?: string; cat?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; now?: Date; page?: number; limit?: number } = {},
 ): Promise<ResponseStreamPayload> {
 	const limit = Math.max(1, Math.min(60, opts.limit ?? 30));
 	const page = Math.max(1, opts.page ?? 1);
 	const stance = opts.stance && VALID_STANCE_FILTERS.has(opts.stance) ? opts.stance : undefined;
 	const collectionDef = opts.collection ? responseCollectionBySlug(opts.collection) : undefined;
+	const cat = normalizeResponseCategory(opts.cat);
 	const sort: ResponseSort = opts.sort && RESPONSE_SORTS.includes(opts.sort) ? opts.sort : 'newest';
 	const aiOnly = Boolean(opts.aiOnly);
 
@@ -498,6 +560,8 @@ export async function responseStream(
 		record_title: string;
 		origin: string;
 		source: string;
+		subject: string;
+		division: string;
 		formalized: boolean;
 		verified: boolean;
 		disputed: boolean;
@@ -521,6 +585,8 @@ export async function responseStream(
 		        r.title AS record_title,
 		        coalesce(r.origin, '') AS origin,
 		        r.source AS source,
+		        coalesce(r.subject, '') AS subject,
+		        coalesce(r.division, '') AS division,
 		        r.formalized AS formalized,
 		        r.verified AS verified,
 		        r.disputed AS disputed,
@@ -539,6 +605,8 @@ export async function responseStream(
 			title: row.record_title,
 			origin: row.origin,
 			source: row.source,
+			subject: row.subject,
+			division: row.division || (row.subject ? divisionOf(row.subject) : 'other'),
 			formalized: row.formalized,
 			verified: row.verified,
 			disputed: row.disputed,
@@ -580,7 +648,9 @@ export async function responseStream(
 		}
 	}
 
-	const allEntries = [...grouped.values()].map((entry) => {
+	// The response's own date, so that a new talk on an old paper counts as new. An undated one is in no span.
+	const since = spanCutoffDate(opts.span ?? '', opts.now);
+	const allEntries = [...grouped.values()].filter((entry) => !since || entry.date >= since).map((entry) => {
 		entry.targets.sort((a, b) => a.id.localeCompare(b.id));
 		const stances = new Set(entry.targets.map((t) => t.stance).filter(Boolean));
 		const stanceVal = stances.size === 1 ? [...stances][0] : '';
@@ -589,23 +659,46 @@ export async function responseStream(
 		return { ...finalized, qualityScore: responseQualityScore(finalized) };
 	});
 
-	const collectionCounts: Record<string, number> = Object.fromEntries(RESPONSE_COLLECTIONS.map((c) => [c.slug, 0]));
-	for (const entry of allEntries) {
-		for (const slug of entry.collections) {
-			collectionCounts[slug] = (collectionCounts[slug] ?? 0) + 1;
-		}
-	}
-
-	const inCollection = collectionDef ? allEntries.filter((e) => e.collections.includes(collectionDef.slug)) : allEntries;
-
 	const matchesStance = (entry: StreamEntry, s: string) =>
 		s === 'disputed'
 			? entry.targets.some((t) => t.stance === 'refutes' || t.stance === 'questions')
 			: entry.targets.some((t) => t.stance === s);
 
+	// Field / category counts reflect all other active filters (type, stance, collection, aiOnly, span), excluding cat itself.
+	const forCatCounts = allEntries.filter((e) =>
+		(!collectionDef || e.collections.includes(collectionDef.slug))
+		&& (!stance || matchesStance(e, stance))
+		&& (!opts.type || e.type === opts.type),
+	);
+	const divisionCounts: Record<string, number> = {};
+	const subjectCounts: Record<string, number> = {};
+	for (const entry of forCatCounts) {
+		const seenDivs = new Set<string>();
+		const seenSubjs = new Set<string>();
+		for (const t of entry.targets) {
+			const div = t.division || (t.subject ? divisionOf(t.subject) : 'other');
+			if (div) seenDivs.add(div);
+			if (t.subject && t.subject !== 'other') seenSubjs.add(t.subject);
+		}
+		for (const div of seenDivs) divisionCounts[div] = (divisionCounts[div] ?? 0) + 1;
+		for (const subj of seenSubjs) subjectCounts[subj] = (subjectCounts[subj] ?? 0) + 1;
+	}
+
+	const inCat = cat ? allEntries.filter((e) => e.targets.some((t) => targetMatchesCategory(t, cat))) : allEntries;
+
+	const collectionCounts: Record<string, number> = Object.fromEntries(RESPONSE_COLLECTIONS.map((c) => [c.slug, 0]));
+	for (const entry of inCat) {
+		for (const slug of entry.collections) {
+			collectionCounts[slug] = (collectionCounts[slug] ?? 0) + 1;
+		}
+	}
+
+	const inCollection = collectionDef ? inCat.filter((e) => e.collections.includes(collectionDef.slug)) : inCat;
+
 	const stanceCounts: Record<string, number> = {
 		total: inCollection.length,
 		disputed: 0,
+		priority: 0,
 		confirms: 0,
 		simplifies: 0,
 		extends: 0,
@@ -613,7 +706,7 @@ export async function responseStream(
 	};
 	for (const entry of inCollection) {
 		if (matchesStance(entry, 'disputed')) stanceCounts.disputed += 1;
-		for (const s of ['confirms', 'simplifies', 'extends', 'reacts'] as const) {
+		for (const s of ['priority', 'confirms', 'simplifies', 'extends', 'reacts'] as const) {
 			if (matchesStance(entry, s)) stanceCounts[s] += 1;
 		}
 	}
@@ -669,9 +762,148 @@ export async function responseStream(
 		counts,
 		stanceCounts,
 		collectionCounts,
+		categoryTotal: forCatCounts.length,
+		divisionCounts,
+		subjectCounts,
 		total,
 		page: safePage,
 		pages,
 		items: filtered.slice(start, start + limit),
+	};
+}
+
+export type PriorityClaimItem = {
+	kind: string;
+	url: string;
+	title: string;
+	author: string;
+	handle: string;
+	site: string;
+	date: string;
+	added: string;
+	text: string;
+	record?: string;
+};
+
+export type PriorityClaimRecord = {
+	id: string;
+	source: string;
+	origin: string;
+	subject: string;
+	division: string;
+	title: string;
+	published: string;
+	url: string;
+	disputed: boolean;
+	withdrawn: boolean;
+	discussed: number;
+	reception: { text: string; written?: string; links?: string[]; reviewed_by?: string; drafted_by?: string } | null;
+	claims: PriorityClaimItem[];
+	latestDate: string;
+};
+
+export type PriorityClaimsPayload = {
+	total: number;
+	sources: { source: string; n: number }[];
+	items: PriorityClaimRecord[];
+};
+
+/** Live records with at least one `stance = 'priority'` discussion entry, newest claim first. */
+export async function priorityClaims(db: Db, opts: { source?: string; limit?: number } = {}): Promise<PriorityClaimsPayload> {
+	const limit = Math.max(1, Math.min(200, opts.limit ?? 100));
+	const sourceFilter = opts.source?.trim().toLowerCase() || '';
+	const { rows } = await db.query<{
+		id: string;
+		source: string;
+		origin: string;
+		subject: string;
+		division: string;
+		title: string;
+		published: string;
+		url: string;
+		disputed: boolean;
+		withdrawn: boolean;
+		discussed: number;
+		reception: unknown;
+		discussion: unknown;
+	}>(
+		`SELECT r.id,
+		        r.source,
+		        coalesce(r.origin, '') AS origin,
+		        coalesce(r.subject, '') AS subject,
+		        coalesce(r.division, '') AS division,
+		        r.title,
+		        coalesce(to_char(r.published, 'YYYY-MM-DD'), '') AS published,
+		        coalesce(r.url, '') AS url,
+		        r.disputed,
+		        r.withdrawn,
+		        r.discussed,
+		        r.record->'reception' AS reception,
+		        r.record->'discussion' AS discussion
+		 FROM open_index.records r
+		 WHERE NOT r.gone
+		   AND r.discussed > 0
+		   AND EXISTS (
+		     SELECT 1 FROM jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d
+		     WHERE d->>'stance' = 'priority'
+		   )`,
+	);
+
+	const sourceMap = new Map<string, number>();
+	const all: PriorityClaimRecord[] = [];
+	for (const row of rows) {
+		const rawLinks = Array.isArray(row.discussion) ? row.discussion : [];
+		const claims: PriorityClaimItem[] = rawLinks
+			.filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object' && (d as { stance?: unknown }).stance === 'priority'))
+			.map((d) => ({
+				kind: typeof d.kind === 'string' ? d.kind : 'web',
+				url: typeof d.url === 'string' ? d.url : '',
+				title: typeof d.title === 'string' ? d.title : '',
+				author: typeof d.author === 'string' ? d.author : (typeof d.handle === 'string' && d.handle ? `@${d.handle}` : ''),
+				handle: typeof d.handle === 'string' ? d.handle : '',
+				site: typeof d.site === 'string' ? d.site : '',
+				date: typeof d.date === 'string' ? d.date : '',
+				added: typeof d.added === 'string' ? d.added : '',
+				text: typeof d.text === 'string' ? d.text : '',
+				...(typeof d.record === 'string' && d.record ? { record: d.record } : {}),
+			}))
+			.filter((c) => Boolean(c.url))
+			.sort((a, b) => (b.date || b.added).localeCompare(a.date || a.added) || a.url.localeCompare(b.url));
+		if (!claims.length) continue;
+		sourceMap.set(row.source, (sourceMap.get(row.source) ?? 0) + 1);
+		const rec = row.reception && typeof row.reception === 'object' && typeof (row.reception as { text?: unknown }).text === 'string' && (row.reception as { text: string }).text
+			? (row.reception as PriorityClaimRecord['reception'])
+			: null;
+		const latestDate = claims.reduce((best, c) => {
+			const d = c.date || c.added;
+			return d > best ? d : best;
+		}, row.published);
+		all.push({
+			id: row.id,
+			source: row.source,
+			origin: row.origin,
+			subject: row.subject,
+			division: row.division || (row.subject ? divisionOf(row.subject) : 'other'),
+			title: row.title,
+			published: row.published,
+			url: row.url,
+			disputed: row.disputed,
+			withdrawn: row.withdrawn,
+			discussed: row.discussed,
+			reception: rec,
+			claims,
+			latestDate,
+		});
+	}
+
+	all.sort((a, b) => b.latestDate.localeCompare(a.latestDate) || b.published.localeCompare(a.published) || a.id.localeCompare(b.id));
+	const sources = [...sourceMap.entries()]
+		.map(([source, n]) => ({ source, n }))
+		.sort((a, b) => b.n - a.n || a.source.localeCompare(b.source));
+	const filtered = sourceFilter ? all.filter((item) => item.source.toLowerCase() === sourceFilter) : all;
+	return {
+		total: filtered.length,
+		sources,
+		items: filtered.slice(0, limit),
 	};
 }

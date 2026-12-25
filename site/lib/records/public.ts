@@ -1,7 +1,9 @@
+import type { TimeSpan } from './time-spans.ts';
 import { cache } from 'react';
 import { after } from 'next/server';
 import { unstable_cache } from 'next/cache';
-import { db } from '#lib/db.ts';
+import { backgroundDb, db } from '#lib/db.ts';
+import { rebuildAuthorDirectory } from './author-refresh.ts';
 import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
 	authorCitationSources,
@@ -16,9 +18,10 @@ import { feedCards } from './cards.ts';
 import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
 import { citedLabs, labRanking } from './lab-ranking.ts';
 import { listMissions } from './missions.ts';
-import { feedResponses, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
+import { feedResponses, priorityClaims, responseStream, type ResponseSort, type ResponseType } from './responses.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
+import { isFrontView } from './home-sort.ts';
 import { subjectTree } from './subjects.ts';
 import { flagCounts, search, subjectCounts, topMatches, type SearchOptions } from './query.ts';
 
@@ -30,6 +33,9 @@ function cachedPublic<Args extends unknown[], T>(key: string, revalidate: number
 	return (...args: Args) => (process.env.NEXT_RUNTIME ? cached : fn)(...args);
 }
 
+// A stored result helps only when another reader opens the same view before it expires. Crawlers open every filter and
+// page about once: on 23 December 2026, 21,057 lookups on /responses led to 20,560 writes. An expired result is also
+// served once more, however old it is. So only the front views are stored, and the others are read from the database.
 const cachedSearch = cachedPublic('public-search-v1', 60, RECORDS, async (q: string, options: SearchOptions) => search(await db(), q, options));
 const cachedMatches = cachedPublic('keyword-ranking-v2', 60, RECORDS, async (query: Parameters<typeof topMatches>[1]) =>
 	topMatches(await db(), query),
@@ -38,52 +44,38 @@ const cachedMatches = cachedPublic('keyword-ranking-v2', 60, RECORDS, async (que
 export async function publicSearch(q: string, options: SearchOptions = {}) {
 	if (options.embedding) return search(await db(), q, options);
 	if (q.trim() && (options.sort ?? 'relevance') === 'relevance') return search(await db(), q, options, cachedMatches);
-	return cachedSearch(q, options);
+	return isFrontView(q, options.page) && !options.cursor ? cachedSearch(q, options) : search(await db(), q, options);
 }
 
-// Different filters can produce the same page. Cache by record IDs and store plain entries
-// because the Next.js data cache serializes results as JSON. Votes stay request-local.
+// Store plain entries because the Next.js data cache serializes results as JSON. Votes stay request-local.
 const cachedCards = cachedPublic('feed-cards-v3', 60, AUTHORS, async (ids: string[]) => feedCards(await db(), ids));
 
-export async function publicFeedCards(ids: string[]) {
-	return new Map(ids.length ? await cachedCards(ids) : []);
+/** `shared` is for the records of a front view (isFrontView), which many readers ask for in the same minute. */
+export async function publicFeedCards(ids: string[], shared = false) {
+	return new Map(!ids.length ? [] : shared ? await cachedCards(ids) : await feedCards(await db(), ids));
 }
 
-const cachedFeedResponses = cachedPublic(
-	'feed-responses-v1', 60, RECORDS,
-	async (ids: string[], preferredType: ResponseType | '') => feedResponses(await db(), ids, preferredType || undefined),
-);
-
 export async function publicFeedResponses(ids: string[], preferredType?: ResponseType) {
-	return new Map(ids.length ? await cachedFeedResponses(ids, preferredType ?? '') : []);
+	return new Map(ids.length ? await feedResponses(await db(), ids, preferredType) : []);
 }
 
 const cachedResponseStream = cachedPublic(
-	'response-stream-v3', 60, RECORDS,
-	async (type: ResponseType | '', stance: string, collection: string, sort: ResponseSort, aiOnly: boolean, page: number, limit: number) =>
-		responseStream(await db(), {
-			type: type || undefined,
-			stance: stance || undefined,
-			collection: collection || undefined,
-			sort,
-			aiOnly,
-			page,
-			limit,
-		}),
+	'response-stream-v5', 60, RECORDS, async (sort: ResponseSort, limit: number) => responseStream(await db(), { sort, limit }),
 );
 
 export async function publicResponseStream(
-	opts: { type?: ResponseType; stance?: string; collection?: string; sort?: ResponseSort; aiOnly?: boolean; page?: number; limit?: number } = {},
+	opts: { type?: ResponseType; stance?: string; collection?: string; cat?: string; sort?: ResponseSort; aiOnly?: boolean; span?: TimeSpan; page?: number; limit?: number } = {},
 ) {
-	return cachedResponseStream(
-		opts.type ?? '',
-		opts.stance ?? '',
-		opts.collection ?? '',
-		opts.sort ?? 'newest',
-		Boolean(opts.aiOnly),
-		opts.page ?? 1,
-		opts.limit ?? 30,
-	);
+	const { sort = 'newest', limit = 30, page = 1 } = opts;
+	const front = page <= 1 && !opts.type && !opts.stance && !opts.collection && !opts.cat && !opts.aiOnly && !opts.span;
+	return front ? cachedResponseStream(sort, limit) : responseStream(await db(), { ...opts, sort, limit, page });
+}
+
+const cachedPriorityClaims = cachedPublic('priority-claims-v2', 60, RECORDS, async (limit: number) => priorityClaims(await db(), { limit }));
+
+export async function publicPriorityClaims(opts: { source?: string; limit?: number } = {}) {
+	const limit = opts.limit ?? 100;
+	return opts.source ? priorityClaims(await db(), { source: opts.source, limit }) : cachedPriorityClaims(limit);
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -146,17 +138,35 @@ export const publicLabRanking = cachedPublic('public-lab-ranking-v2', 300, RECOR
 	return { at: Date.now(), value: { ranking, cited } };
 });
 
-export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
-	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? after : undefined);
+// Many pages can ask while a rebuild runs. One per process is enough, and the database lets one process start.
+let rebuilding = false;
+/** Rebuild the author directory after the response, on a connection that no page waits for. */
+export function rebuildAuthorsLater() {
+	if (rebuilding) return;
+	rebuilding = true;
+	after(async () => {
+		try {
+			await rebuildAuthorDirectory(await backgroundDb());
+		} catch (error) {
+			console.error('The author directory was not rebuilt:', error instanceof Error ? error.message : error);
+		} finally {
+			rebuilding = false;
+		}
+	});
 }
 
-// The page and generateMetadata need the same graph. Share the in-flight read
-// as well as the persistent result used by subsequent visits and share images.
-// Unpack scope fields into primitive arguments so React.cache deduplicates
-// distinct scope objects with identical values.
+export async function publicAuthorDirectory(options: AuthorDirectoryOptions) {
+	return authorDirectory(await db(), options, process.env.NEXT_RUNTIME ? rebuildAuthorsLater : undefined);
+}
+
+// Not stored between requests. Crawlers open tens of thousands of author pages a day, about once each, and the directory
+// behind them is rebuilt every few minutes: on 24 December 2026 only about 1 in 20 found a stored profile, and all others
+// wrote one. The queries take about 12 ms, and the CDN answers when many people open one author. The page and
+// generateMetadata need the same profile, so one render reads it once.
+// Unpack scope fields into primitive arguments so React.cache deduplicates distinct scope objects with identical values.
 export const publicAuthorProfileWithSources = cacheAuthorProfileByScope(
 	async (key, scope) => authorProfileWithSources(await db(), key, scope),
-	(fn) => cache(cachedPublic('public-author-profile-sources-v16', 300, AUTHORS, fn)),
+	cache,
 );
 
 export const publicAuthorProfile = async (...args: Parameters<typeof publicAuthorProfileWithSources>) =>

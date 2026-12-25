@@ -130,6 +130,14 @@ const INDEXABLE_IS_FILTERS: Record<string, { title: string; description: string 
 		title: 'Debated research papers and preprints',
 		description: `Papers with linked refutations, counterexamples, or open technical questions on ${NAME}.`,
 	},
+	'priority-disputed': {
+		title: 'Papers with priority claims',
+		description: `Indexed works where researchers have reported prior work, concurrent discovery, or scooping claims on ${NAME}.`,
+	},
+	priority: {
+		title: 'Papers with priority claims',
+		description: `Indexed works where researchers have reported prior work, concurrent discovery, or scooping claims on ${NAME}.`,
+	},
 	formalized: {
 		title: 'Lean-formalized papers and proofs',
 		description: `Papers and conjectures linked to Lean 4 formalizations and machine-checked proof repositories on ${NAME}.`,
@@ -314,8 +322,9 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 	});
 }
 
-export function recordMetadata(record: Item, id: string): Metadata {
+export function recordMetadata(record: Item, id: string, opts?: { canonicalId?: string }): Metadata {
 	const path = recordPath(id);
+	const canonicalPath = opts?.canonicalId && opts.canonicalId !== id ? recordPath(opts.canonicalId) : path;
 	const title = plainText(record.title) || String(record.title);
 	const authors = Array.isArray(record.authors) ? record.authors.map(String).filter(Boolean) : [];
 	// Citation managers read the title as published; a browser tab, a search result and a link preview cannot typeset TeX.
@@ -362,20 +371,25 @@ export function recordMetadata(record: Item, id: string): Metadata {
 	other['DC.description'] = summary;
 	other['DC.language'] = 'en';
 
+	const baseMeta = pageMetadata({
+		title: heading,
+		description: summary,
+		path,
+		type: scholarly ? 'article' : 'website',
+		ownImage: true,
+		keywords,
+		alternates: {
+			'application/json': `/api/v1/records/${idPath(id)}`,
+			'text/plain': `${path}.txt`,
+			'application/atom+xml': `/log.atom?path=${encodeURIComponent(id)}`,
+		},
+	});
 	return {
-		...pageMetadata({
-			title: heading,
-			description: summary,
-			path,
-			type: scholarly ? 'article' : 'website',
-			ownImage: true,
-			keywords,
-			alternates: {
-				'application/json': `/api/v1/records/${idPath(id)}`,
-				'text/plain': `${path}.txt`,
-				'application/atom+xml': `/log.atom?path=${encodeURIComponent(id)}`,
-			},
-		}),
+		...baseMeta,
+		alternates: {
+			...baseMeta.alternates,
+			canonical: canonicalPath,
+		},
 		openGraph: {
 			type: scholarly ? 'article' : 'website',
 			siteName: NAME,

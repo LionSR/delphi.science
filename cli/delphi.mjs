@@ -134,7 +134,8 @@ const cursors = () => new Map(read(CURSOR_FILE).split('\n').filter(Boolean).map(
 
 // ---- Calling the server ----
 
-const encodePath = (id) => id.replace(/^\/+|\/+$/g, '').split('/').map(encodeURIComponent).join('/');
+/** A path, or a link in the place of one: its slashes are encoded too, because a server drops one of two in a row. */
+const encodePath = (id) => (id.includes('://') ? encodeURIComponent(id) : id.replace(/^\/+|\/+$/g, '').split('/').map(encodeURIComponent).join('/'));
 async function send(op, args, { format, key = savedKey() } = {}) {
 	let path = op.path;
 	const query = new URLSearchParams(), body = {};
@@ -185,7 +186,7 @@ function parse(name, argv, local = [], valued = []) {
 	let n = 0;
 	while (rest.length) {
 		const a = rest.shift();
-		if (a === '--') { for (const v of rest.splice(0)) { if (n >= positional.length) throw usage(`unexpected ${JSON.stringify(v)}`); args[positional[n++].name] = v; } break; }
+		if (a === '--') { for (const v of rest.splice(0)) { if (name === 'search' && n > 0) { args.q += ` ${v}`; continue; } if (n >= positional.length) throw usage(`unexpected ${JSON.stringify(v)}`); args[positional[n++].name] = v; } break; }
 		const eq = a.indexOf('=');
 		const head = eq < 0 ? a : a.slice(0, eq);
 		const key = SHORT[name]?.[head] ?? head;
@@ -197,6 +198,8 @@ function parse(name, argv, local = [], valued = []) {
 			continue;
 		}
 		if (!key.startsWith('--')) {
+			// The words of a search may be given without quotes.
+			if (name === 'search' && n > 0 && !a.startsWith('-')) { args.q += ` ${a}`; continue; }
 			if (n >= positional.length) throw usage(`unexpected ${JSON.stringify(a)}. ${synopsis(name)}`);
 			args[positional[n].name] = typed(positional[n++], a);
 			continue;

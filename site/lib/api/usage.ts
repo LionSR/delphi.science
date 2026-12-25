@@ -42,7 +42,7 @@ export function client(ua: string | null | undefined): string {
 	const low = s.toLowerCase();
 	// Match whole product tokens, not substrings inside a unique/custom product or URL.
 	const products = new Set([...low.matchAll(/(?:^|[\s;(])([a-z][a-z0-9._-]*)(?=\/|[\s;)]|$)/g)].map((m) => m[1]));
-	if (products.has('codex_cli_rs')) return 'codex';
+	if (products.has('codex_cli_rs') || products.has('codex-mcp-client')) return 'codex';
 	const known = KNOWN_LOWER.find(([, token]) => products.has(token))?.[0];
 	if (known) return known;
 	if (/^(mozilla|opera)\//i.test(s)) return 'browser';

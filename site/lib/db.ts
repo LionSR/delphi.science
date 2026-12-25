@@ -19,13 +19,17 @@ export const migrations = (dir: string) => readdirSync(dir).filter((f) => f.ends
 const BUILD = '../dist/index.json';
 
 // Every Vercel instance has its own pool. Leave room for other instances and overlapping deployments.
-export const postgresOptions = (env = process.env) => ({
+// Background work has a pool of its own: on a page's connection, one long statement makes every page of the instance wait.
+export const postgresOptions = (env = process.env, use: 'pages' | 'background' = 'pages') => ({
 	prepare: false,
 	infer: true, // Preserve the parameter types used by postgres.js 3.
-	max: env.VERCEL ? 2 : 5,
+	max: use === 'background' ? 1 : env.VERCEL ? 2 : 5,
+	// Seconds a page's query may wait for a connection and run. Without it a page waits until Vercel stops it, at 300.
+	query_timeout: use === 'background' ? 0 : 30,
 	max_pipeline: 1, // In postgres.js 4 this includes the active query. Supavisor needs one at a time.
 	connect_timeout: 10,
-	idle_timeout: env.VERCEL ? 5 : 20,
+	// Vercel keeps an instance running, and counts its memory, until its connections have been idle this long (connect, below).
+	idle_timeout: env.VERCEL ? 1 : 20,
 	max_lifetime: 60 * 10,
 });
 
@@ -40,14 +44,16 @@ export function postgresDb(sql: Sql): Db {
 	};
 }
 
+async function connect(url: string, use?: 'pages' | 'background'): Promise<Db> {
+	const { default: postgres } = await import('postgres');
+	const sql = postgres(url, postgresOptions(process.env, use));
+	// Let idle connections close before Vercel suspends the instance and freezes its timers.
+	if (process.env.VERCEL) attachDatabasePool(sql);
+	return postgresDb(sql);
+}
+
 async function open(): Promise<Db> {
-	if (process.env.DATABASE_URL) {
-		const { default: postgres } = await import('postgres');
-		const sql = postgres(process.env.DATABASE_URL, postgresOptions());
-		// Let idle connections close before Vercel suspends the instance and freezes its timers.
-		if (process.env.VERCEL) attachDatabasePool(sql);
-		return postgresDb(sql);
-	}
+	if (process.env.DATABASE_URL) return connect(process.env.DATABASE_URL);
 	if (process.env.NODE_ENV === 'production') {
 		throw new Error('DATABASE_URL must point to the Supabase transaction pooler in production.');
 	}
@@ -61,5 +67,9 @@ async function open(): Promise<Db> {
 }
 
 // One pool per server process, kept across hot reloads in development.
-const cache = globalThis as { openIndexDb?: Promise<Db> };
+const cache = globalThis as { openIndexDb?: Promise<Db>; openIndexBackgroundDb?: Promise<Db> };
 export const db = () => (cache.openIndexDb ??= open());
+
+/** For long work after a response. It never takes a connection from the pages; PGlite has only one. */
+export const backgroundDb = () =>
+	process.env.DATABASE_URL ? (cache.openIndexBackgroundDb ??= connect(process.env.DATABASE_URL, 'background')) : db();

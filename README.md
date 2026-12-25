@@ -98,6 +98,14 @@ codex plugin add delphi@delphi-plugins
 npm install -g delphi-science          # or: brew install lionsr/delphi/delphi
 ```
 
+**Cline** (remote MCP, no local server process):
+
+```bash
+cline mcp add delphi https://delphi.science/mcp --transport http --yes
+```
+
+In Cline's editor extension, open MCP Servers → Remote Servers and add name `delphi`, URL `https://delphi.science/mcp`, transport Streamable HTTP. Start with a public search; it requires no key.
+
 **ChatGPT, Cursor, Gemini CLI and other clients:** add the MCP server `https://delphi.science/mcp`.
 
 Then ask, for example:

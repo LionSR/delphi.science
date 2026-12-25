@@ -1,0 +1,23 @@
+{
+  "about": "Where radar.py looks for news from anywhere. feeds are RSS or Atom; official marks the publisher itself (a lab, an institute), whose word is enough that it announced something. news are Google News searches, hacker_news Algolia searches, x searches of the X API, read only with X_BEARER_TOKEN and at most x_posts posts a day, as each costs money.",
+  "feeds": [
+    { "name": "OpenAI", "url": "https://openai.com/news/rss.xml", "official": true },
+    { "name": "Google DeepMind", "url": "https://deepmind.google/blog/rss.xml", "official": true },
+    { "name": "Quanta Magazine", "url": "https://www.quantamagazine.org/feed/" },
+    { "name": "MathOverflow", "url": "https://mathoverflow.net/feeds/hot" },
+    { "name": "Lobsters", "url": "https://lobste.rs/t/math,formalmethods.rss" }
+  ],
+  "news": [
+    "OpenAI (mathematics OR theorem OR conjecture OR workshop)",
+    "Anthropic (mathematics OR theorem OR conjecture OR workshop)",
+    "DeepMind (mathematics OR theorem OR conjecture OR workshop)",
+    "mathematicians proof conjecture",
+    "physicists theorem OR \"open problem\" solved"
+  ],
+  "hacker_news": ["mathematics", "theorem", "conjecture", "OpenAI proof", "quantum physics"],
+  "x": [
+    "(OpenAI OR Anthropic OR DeepMind OR Claude OR GPT) (theorem OR conjecture OR \"math workshop\" OR \"open problem\") has:links lang:en",
+    "(\"new proof\" OR \"we prove\" OR \"solves a conjecture\" OR \"counterexample to\") (math OR physics OR arXiv) has:links lang:en"
+  ],
+  "x_posts": 60
+}

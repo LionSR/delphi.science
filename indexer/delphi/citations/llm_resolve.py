@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -13,6 +14,7 @@ from psycopg.types.json import Jsonb
 import delphi.db.citations as citation_db
 import delphi.db.store as store
 from delphi.core import OAI_FAMILY_RE, OWNER_REPO_RE, YEAR_RE, norm_title
+from delphi.core.identity import fold_latex_text, title_words
 
 from .resolver import load_resolver
 from .storage import build_citation_row
@@ -20,6 +22,29 @@ from .storage import build_citation_row
 
 # Below this the model matched works of one topic, or a report about a work with the work itself (run of 2026-12-23).
 MIN_CONFIDENCE = 0.9
+
+
+TITLE_SHARE = 0.8  # of a title's words, that a reference must have
+
+
+def names_record(raw: str, rid: str, info: dict[str, Any], shared_repos: set[str]) -> bool:
+    """True when the reference itself names the record: its repository, its id beside the registry's name, its OpenAI
+    family, or nearly all of its title together with an author. A model's own confidence is no evidence of that."""
+    text = fold_latex_text(raw or "").lower()
+    if (repo := info["gh_repo"]) and repo not in shared_repos and re.search(rf"(?<![\w-]){re.escape(repo.lower())}(?![\w-])", text):
+        return True
+    source, key = rid.split("/", 1)
+    if source in ("hexagon", "palomar", "aixiv-online") and key.lower() in text and source.split("-")[0] in text:
+        return True
+    if source == "openai-math" and info["family"] and any(info["family"] in (m[1], m[2]) for m in OAI_FAMILY_RE.finditer(raw or "")):
+        return True
+    title = set(title_words(info["title"]))
+    share = len(title & set(title_words(raw))) / len(title) if len(title) >= 2 else 0.0
+    organization = {"openai-math": "openai", "anthropic-science": "anthropic", "anthropic-crypto-notes": "anthropic"}.get(source)
+    if organization or info["surnames"]:
+        named = organization in text if organization else any(re.search(rf"\b{re.escape(n)}\b", text) for n in info["surnames"])
+        return named and share >= TITLE_SHARE
+    return share == 1.0
 
 
 def _is_external_unindexed_target(target_id: str | None) -> bool:
@@ -91,8 +116,8 @@ def inspect_unresolved(*, limit: int = 25, out: str | None = None) -> int:
 
 
 def ambiguous_references(resolver: Any, *, again: bool = False) -> list[dict[str, Any]]:
-    """The unresolved references that the title rules match loosely, one item for each distinct reference and set of
-    candidates, the most cited first. Without `again`, those a model already found no match for are left out."""
+    """The unresolved references that name a record but that the title rules match only loosely, one item for each
+    distinct reference and set of candidates, the most cited first. Without `again`, those a model already found no match for are left out."""
     rows = store.conn().execute(
         f"""
         SELECT citing_id, ref_index, raw_text, coalesce(parsed->>'title', ''), target_id, relation, extractor
@@ -113,6 +138,7 @@ def ambiguous_references(resolver: Any, *, again: bool = False) -> list[dict[str
             for h in resolver.oai_by_family.get(fm[1] or fm[2], []):
                 if h != citing_id and h not in cands and len(cands) < 5:
                     cands.append(h)
+        cands = [rid for rid in cands if names_record(raw_text, rid, resolver.by_id[rid], resolver.shared_gh_repos)]
         if not cands:
             continue
         use_tid = bool(target_id and not target_id.startswith("github/"))
@@ -199,40 +225,52 @@ def store_matches(answers: list[tuple[dict[str, Any], dict[str, Any]]], resolver
 
 
 def retract_llm(*, since: str, dry_run: bool = False) -> int:
-    """Takes back the matches below MIN_CONFIDENCE that a model stored from `since` on (an ISO time): their citations go,
-    and their references are unresolved again. A second run finds nothing."""
-    weak = "c.extractor LIKE '%%+llm' AND c.confidence < %s::real AND c.at >= %s::timestamptz"
-    params = [MIN_CONFIDENCE, since]
+    """Takes back the matches a model stored from `since` on (an ISO time) that would not be made today: below
+    MIN_CONFIDENCE, or to a record the reference does not name. Their citations go, and their references are unresolved
+    again. A second run finds nothing."""
+    resolver = load_resolver()
     conn = store.conn()
-    if dry_run:
-        n = conn.execute(f"SELECT count(*) FROM open_index.citations c WHERE {weak}", params).fetchone()[0]
-        print(f"[dry-run] {n} citations would be taken back")
+    rows = conn.execute(
+        """
+        SELECT r.citing_id, r.ref_index, r.raw_text, r.resolved_id, r.relation, r.confidence::float8
+        FROM open_index.record_references r
+        JOIN open_index.citations c ON c.citing_key = r.citing_id AND c.cited_id = r.resolved_id AND c.relation = r.relation
+        WHERE r.match_method = 'llm' AND c.extractor LIKE '%%+llm' AND c.at >= %s::timestamptz
+        ORDER BY r.citing_id, r.ref_index
+        """,
+        [since],
+    ).fetchall()
+    weak = [{"citing_id": citing, "ref_index": n, "resolved_id": rid, "relation": relation}
+            for citing, n, raw, rid, relation, confidence in rows
+            if round(confidence, 3) < MIN_CONFIDENCE
+            or not (rid in resolver.by_id and names_record(raw, rid, resolver.by_id[rid], resolver.shared_gh_repos))]
+    for w in weak:
+        print(f"  - {w['citing_id']}#{w['ref_index']} -> {w['resolved_id']}")
+    print(f"{'[dry-run] ' if dry_run else ''}{len(weak)} of {len(rows)} matches are taken back.")
+    if dry_run or not weak:
         return 0
     with conn.transaction():
-        references = conn.execute(
-            f"""
+        conn.execute(
+            """
             UPDATE open_index.record_references r SET resolved_id = NULL, match_method = NULL, confidence = 1.0
-            FROM open_index.citations c
-            WHERE r.citing_id = c.citing_key AND r.resolved_id = c.cited_id AND r.relation = c.relation
-              AND r.match_method = 'llm' AND r.confidence < %s::real AND {weak}
+            FROM jsonb_to_recordset(%s::jsonb) AS x(citing_id text, ref_index integer)
+            WHERE r.citing_id = x.citing_id AND r.ref_index = x.ref_index
+            """,
+            [Jsonb(weak)],
+        )
+        # A citation that a better match of the same paper supports is kept.
+        conn.execute(
+            """
+            DELETE FROM open_index.citations c
+            USING jsonb_to_recordset(%s::jsonb) AS x(citing_id text, resolved_id text, relation text)
+            WHERE c.citing_key = x.citing_id AND c.cited_id = x.resolved_id AND c.relation = x.relation
+              AND c.extractor LIKE '%%+llm' AND c.at >= %s::timestamptz
               AND NOT EXISTS (
                 SELECT 1 FROM open_index.record_references s
-                WHERE s.citing_id = r.citing_id AND s.resolved_id = r.resolved_id AND s.relation = r.relation
-                  AND (s.match_method IS DISTINCT FROM 'llm' OR s.confidence >= %s::real))
+                WHERE s.citing_id = c.citing_key AND s.resolved_id = c.cited_id AND s.relation = c.relation)
             """,
-            [MIN_CONFIDENCE, *params, MIN_CONFIDENCE],
-        ).rowcount
-        # One that a better match of the same paper supports is kept.
-        citations = conn.execute(
-            f"""
-            DELETE FROM open_index.citations c
-            WHERE {weak} AND NOT EXISTS (
-              SELECT 1 FROM open_index.record_references s
-              WHERE s.citing_id = c.citing_key AND s.resolved_id = c.cited_id AND s.relation = c.relation)
-            """,
-            params,
-        ).rowcount
-    print(f"Took back {citations} citations and {references} references below {MIN_CONFIDENCE}.")
+            [Jsonb(weak), since],
+        )
     return 0
 
 

@@ -8,6 +8,7 @@ import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
 import { publicFeedCards, publicFeedResponses, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { resolveResponseTypeQuery } from '#lib/records/responses.ts';
 import { } from '#lib/records/taxonomy.ts';
+import { connectedAgentCount } from '#lib/accounts/keys.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, NAME, recordPath, tally, TAGLINE, tex } from '#lib/view.ts';
 import { myVotes } from '#lib/records/votes.ts';
@@ -27,9 +28,9 @@ import { SourceLink } from './source-link.tsx';
 import { PageSide } from './page-side.tsx';
 import { Icon } from './glyph.tsx';
 import { Vote } from './vote.tsx';
-import { HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
+import { clearSearchHref, HomeOrder, HomeTimeSpan, HomeTopWindow, isTopSort } from './home-order.ts';
 import { activeFilterLabel, HomeSidebarContent } from './home-sidebar.tsx';
-import { homePagerParams, resolveHomeParams } from '#lib/records/home-sort.ts';
+import { homePagerParams, isFrontView, resolveHomeParams } from '#lib/records/home-sort.ts';
 import { Pager, PAGE_SIZE, pageHref, pageParam } from '#lib/pager.ts';
 import { headers } from 'next/headers';
 import { openFeed, QUERIES_PATH, queryLines, savedQueries } from '#lib/accounts/queries.ts';
@@ -101,6 +102,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const { isDefault, q, sort, sortParam, span } = resolved;
 	const isLanding = isDefault && page === 1 && !params.feed;
 	const showWelcome = isLanding && !person;
+	const noAgent = isLanding && person !== null && (await connectedAgentCount(d, person.login)) === 0;
 
 	// Public results and filter counts are shared across readers; account-specific votes and saved queries stay request-local.
 	const [found, filters, saved] = await Promise.all([
@@ -122,7 +124,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const showResponseStream = sort === 'responded' || Boolean(preferredResponseType);
 	const [mine, cards, responsePreviews] = await Promise.all([
 		person && recordIds.length ? myVotes(d, person.login, recordIds) : Promise.resolve(new Map()),
-		publicFeedCards(recordIds),
+		publicFeedCards(recordIds, isFrontView(q, page)),
 		showResponseStream && recordIds.length ? publicFeedResponses(recordIds, preferredResponseType) : Promise.resolve(new Map()),
 	]);
 	const months = recentMonths();
@@ -130,6 +132,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 	const here = pageHref('/', pagerParams, page);
 	const filterTitle = activeFilterLabel(q, subjects);
 	const trimmedQ = q.trim();
+	const clearHref = clearSearchHref(q, filterTitle, sortParam || sort, span);
 	// Plain words must all match; offer the search in which any one is enough.
 	const words = trimmedQ.split(/\s+/);
 	const anyWord = words.length > 1 && words.every((w) => /^[\p{L}\p{N}-]+$/u.test(w) && !/^(?:AND|OR|NOT|ANDNOT)$/.test(w)) ? words.join(' OR ') : '';
@@ -143,12 +146,18 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 					<div>
 						<h1 className="hero-title">{TAGLINE}</h1>
 						<p className="intro">Papers, code and formal proofs, with the reviews, reproductions and discussion that followed them.</p>
+						<p className="connect-actions">
+							<a className="btn-primary" href="/connect#quick-connect">Connect your AI</a>
+							<a className="btn" href="/auth/github?next=%2Fconnect">Sign in with GitHub</a>
+						</p>
 					</div>
 					<Place page="/" />
 				</section>
 			) : (
 				<h1 className="sr-only">{filterTitle || (trimmedQ ? `Search: ${trimmedQ}` : 'Delphi research index')}</h1>
 			)}
+
+			{noAgent && <p className="count">No agent is connected to your account yet. <a href="/connect">Connect your AI</a> to have it review papers, post, vote and follow your topics.</p>}
 
 			<ProviderLogoDefinitions />
 			<div className="home-layout">
@@ -182,7 +191,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 										<>{res.total.toLocaleString('en')} works</>
 									)}
 									{spanLabel && `, ${spanLabel.toLowerCase()}`}
-									{trimmedQ && <> <a className="clear-filter" href={pageHref('/', { sort: sortParam || sort, span })}>Clear</a></>}
+									{clearHref && <> <a className="clear-filter" href={clearHref}>Clear</a></>}
 									{page === 1 && !span && !isTopSort(sort) && <FeedTrend q={q} published={filters.published} />}
 								</p>
 								<HomeOrder q={q} sort={sort} span={span} />

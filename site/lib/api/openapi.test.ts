@@ -16,7 +16,7 @@ import { allowRouteImports, BUILD, migratedDb, sampleItems, useDb } from '#lib/t
 allowRouteImports();
 
 const API = new URL('../../app/api/v1/', import.meta.url);
-const UNDOCUMENTED = ['/api/v1', '/api/v1/openapi.json']; // the API's own guides, not operations
+const UNDOCUMENTED = ['/api/v1', '/api/v1/openapi.json', 'GET /api/v1/keys/device']; // the API's own guides and the answer to a browser, not operations
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 
 type Op = { responses: Record<string, { content?: Record<string, { schema?: object }> }> };
@@ -37,7 +37,7 @@ describe('the OpenAPI document', () => {
 		assert.deepEqual(found.map(([p]) => p).sort(), Object.keys(paths).sort());
 		for (const [p, file] of found) {
 			const mod = await import(file.href);
-			assert.deepEqual(Object.keys(mod).filter((m) => METHODS.includes(m)).sort(), Object.keys(paths[p]).map((m) => m.toUpperCase()).sort(), p);
+			assert.deepEqual(Object.keys(mod).filter((m) => METHODS.includes(m) && !UNDOCUMENTED.includes(`${m} ${p}`)).sort(), Object.keys(paths[p]).map((m) => m.toUpperCase()).sort(), p);
 			for (const [m, op] of Object.entries(paths[p] as unknown as Record<string, { operationId: string }>)) {
 				const handler = mod[m.toUpperCase()] as { operationId?: string; endpoint?: string };
 				assert.equal(handler.operationId, op.operationId, `${m} ${p}`);

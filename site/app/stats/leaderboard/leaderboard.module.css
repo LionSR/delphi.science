@@ -7,7 +7,7 @@
 .recent { background: var(--accent); }
 .earlier { background: color-mix(in srgb, var(--subtle) 55%, transparent); }
 .list { list-style: none; margin: 0; padding: 0; }
-.list li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--rule); }
+.list li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; padding: 1rem 0; }
 .count { font-size: 1.5rem; line-height: 1.5rem; text-align: right; font-variant-numeric: tabular-nums; }
 .title { color: var(--ink); font-weight: 600; text-decoration: none; }
 .title:hover { color: var(--accent); text-decoration: underline; }

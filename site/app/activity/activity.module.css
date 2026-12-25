@@ -1,6 +1,6 @@
 .activity { --quiet: color-mix(in srgb, var(--muted) 43%, var(--bg)); font-variant-numeric: tabular-nums; }
 .activity section { scroll-margin-block-start: 1.5rem; }
-.activity section + section { margin-top: 2rem; border-top: 1px solid var(--rule); }
+.activity section + section { margin-top: 3rem; }
 .dateline { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.25rem 1rem; margin: 0.75rem 0 0; color: var(--muted); font-size: var(--small); }
 .heading,
 .finding,

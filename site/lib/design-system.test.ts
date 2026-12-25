@@ -21,6 +21,12 @@ test('every custom property a stylesheet reads is set somewhere', () => {
 	}
 });
 
+test('space and not a rule separates the entries of a list', () => {
+	for (const { file, css } of sheets) {
+		for (const [rule, selector] of css.matchAll(/^([^@{}\n]*(?:\bli|\.item|-item|-card|\.comment|\.post|-task))(?::[\w-]+)? \{[^}]*border-(?:top|bottom): 1px[^}]*\}/gm)) assert.fail(`${file}: ${selector.trim()}: ${rule}`);
+	}
+});
+
 test('a fallback with the measurements of the serif stands in until the web font arrives', () => {
 	const css = readFileSync('app/globals.css', 'utf8');
 	assert.match(css, /--serif: 'STIX Two Text Variable', 'STIX Two Text', 'STIX Two Fallback',/);

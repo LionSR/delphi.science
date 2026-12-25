@@ -1,6 +1,6 @@
 # Design system
 
-The site is set like a scientific paper: one serif for titles and quoted prose, the reader's own sans for everything else, one accent colour, and rules instead of boxes. The tokens and shared classes are in `site/app/globals.css`. A page with a chart or table of its own keeps those rules in a CSS module beside it, built from the same tokens. Blog issues each have their own look ([blog.md](blog.md)).
+The site is set like a scientific paper: one serif for titles and quoted prose, the reader's own sans for everything else, one accent colour, and space instead of rules and boxes. The tokens and shared classes are in `site/app/globals.css`. A page with a chart or table of its own keeps those rules in a CSS module beside it, built from the same tokens. Blog issues each have their own look ([blog.md](blog.md)).
 
 ## Tokens
 
@@ -8,7 +8,7 @@ The site is set like a scientific paper: one serif for titles and quoted prose, 
 - **Serif beside sans.** The lowercase of STIX Two is smaller than that of the sans, so serif prose is one size larger: an abstract is 18 px where sans prose is 16 px, and an excerpt 16 px beside 14 px.
 - **Fallback.** `STIX Two Fallback` is Times with the average letter width and line box of STIX Two. The page hardly moves when the web font arrives. Its numbers must be measured again if the serif changes.
 - **Line breaks.** Headings are balanced and prose is `pretty`. Prose keeps to `--measure`, two to three lowercase alphabets wide.
-- **Space.** Steps of 0.25rem, with 0.125rem inside small controls.
+- **Space.** Steps of 0.25rem, with 0.125rem inside small controls. Space shows what belongs together: there is less inside a group than between groups, and more above a heading than below it. The entries of a list have no rule between them. Rules are for tables and charts, tabs, the header and footer, the head of a page, the folded filters on a phone and the sections of a paper's page.
 - **Colour.** `--ink` for text, `--muted` and `--subtle` for what matters less, `--rule` for lines, `--surface` for a filled area, `--accent` for links and the current choice, `--warn` for a problem with a work. Dark values are set beside the light ones, so a rule never names a colour itself.
 - **Controls.** `--control` is the height of every field and button and `--control-text` its text size. Both grow where the pointer is a finger.
 

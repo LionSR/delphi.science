@@ -8,9 +8,10 @@ import { PageSide, SideList, type SideLink } from '#app/page-side.tsx';
 import { Stance } from '#app/stance.tsx';
 import { YouTubeEmbed } from '#app/youtube-embed.tsx';
 import { Pager, pageParam } from '#lib/pager.ts';
-import { publicResponseStream } from '#lib/records/public.ts';
+import { publicResponseStream, publicResponseViews } from '#lib/records/public.ts';
 import { parseTimeSpan, TIME_SPANS, type TimeSpan } from '#lib/records/query.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
+import { responseView } from '#lib/records/response-views.ts';
 import {
 	formatCompactCount,
 	normalizeResponseCategory,
@@ -23,6 +24,7 @@ import {
 	type ResponseSort,
 	type ResponseType,
 } from '#lib/records/responses.ts';
+import { pageImage } from '#lib/og-cards.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { DIVISIONS, subjectLabel, subjectName } from '#lib/records/taxonomy.ts';
 import { date, excerpt, NAME, recordPath, tex } from '#lib/view.ts';
@@ -62,20 +64,20 @@ const SORT_OPTIONS: readonly { id: ResponseSort; label: string; icon: IconName }
 ];
 
 export async function generateMetadata({ searchParams }: { searchParams: Params }): Promise<Metadata> {
-	const { type, stance, collection, cat: rawCat, sort, scope, span, page } = await searchParams;
-	const col = responseCollectionBySlug(collection);
-	const cat = normalizeResponseCategory(rawCat);
-	const filtered = Boolean(type || stance || collection || cat || (sort && sort !== 'top') || scope || parseTimeSpan(span) || pageParam(page) > 1);
+	const { type, stance, collection, cat, sort, scope, span, page } = await searchParams;
+	const reordered = Boolean((sort && sort !== 'top') || scope || parseTimeSpan(span) || pageParam(page) > 1);
+	const filtered = Boolean(type || stance || collection || cat);
+	const view = responseView({ type, stance, collection, cat });
+	const indexed = view && !reordered && (await publicResponseViews()).some((v) => v.path === view.path);
 	return pageMetadata({
-		title: col ? `${col.shortTitle} — Responses` : cat ? `${DIVISION_NAME.get(cat) ?? cat} — Responses` : 'Responses',
-		description: col
-			? col.description
-			: `Talks, workshops, blog posts, science press, and follow-up papers on indexed research at ${NAME}.`,
-		path: '/responses',
+		title: view?.title ?? 'Responses',
+		description: view?.description ?? `Talks, workshops, blog posts, science press, and follow-up papers on indexed research at ${NAME}.`,
+		path: indexed ? view.path : '/responses',
+		image: pageImage('/responses'),
 		alternates: {
 			'application/json': '/api/v1/get/responses',
 		},
-		noIndex: filtered,
+		noIndex: reordered || (filtered && !indexed),
 	});
 }
 

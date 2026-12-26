@@ -53,6 +53,35 @@ describe('Link headers from next.config.ts', () => {
 	});
 });
 
+describe('the text and JSON of a page name the page', () => {
+	const canonical = async (path: string) => (await links(path))?.filter((l) => l.rel === 'canonical').map((l) => l.href) ?? [];
+
+	test('a record, a topic, a mission and their posts', async () => {
+		for (const id of ['arxiv/2610.20058', 'arxiv/math%2F0503014', 'openai-math/The.Title.txt']) {
+			for (const address of [`/r/${id}.txt`, `/txt/${id}`, `/api/v1/records/${id}`, `/api/v1/get/${id}`, `/r/${id}/31.txt`, `/txt/${id}/31`, `/api/v1/get/${id}/31`]) {
+				assert.deepEqual(await canonical(address), ['https://delphi.science/r/:prefix/:suffix'], address);
+			}
+		}
+		for (const address of ['/forum/42.txt', '/txt/forum/42', '/api/v1/forum/42', '/api/v1/get/forum/42', '/forum/42/502.txt', '/txt/forum/42/502', '/api/v1/get/forum/42/502']) {
+			assert.deepEqual(await canonical(address), ['https://delphi.science/forum/:id'], address);
+		}
+		for (const address of ['/missions/qiclean.txt', '/missions/qiclean.json', '/txt/missions/qiclean', '/api/v1/missions/qiclean']) {
+			assert.deepEqual(await canonical(address), ['https://delphi.science/missions/:slug'], address);
+		}
+		for (const address of ['/missions/LionSR/gaussianx.txt', '/missions/LionSR/gaussianx.json', '/txt/missions/LionSR/gaussianx', '/api/v1/missions/LionSR/gaussianx']) {
+			assert.deepEqual(await canonical(address), ['https://delphi.science/missions/:owner/:repo'], address);
+		}
+		for (const page of ['ai-papers', 'missions', 'problems', 'prompts']) assert.deepEqual(await canonical(`/${page}.txt`), [`https://delphi.science/${page}`]);
+	});
+
+	test('a page, and an answer that no page has, names none', async () => {
+		for (const address of [
+			'/r/arxiv/2610.20058', '/forum/42', '/missions/qiclean', '/problems', '/llms.txt', '/api/v1', '/api/v1/find?q=spin', '/api/v1/get/arxiv/2610.20058/citations',
+			'/api/v1/records/arxiv/2610.20058/comments', '/api/v1/get/forum/entries', '/api/v1/get/responses/talks', '/api/v1/get/ws/lab', '/api/v1/get/me',
+		]) assert.deepEqual(await canonical(address), [], address);
+	});
+});
+
 test('a Link value is plain ASCII, which a header has to be', () => {
 	for (const { source, headers } of DISCOVERY_LINKS) for (const { value } of headers) assert.match(value, /^[ -~]+$/, source);
 });

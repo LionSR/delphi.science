@@ -26,7 +26,7 @@ registerHooks({
 		? { url: 'data:text/javascript,export const unstable_cache = globalThis.unstableCacheForTest;', shortCircuit: true }
 		: next(name, ctx),
 });
-const { publicAuthorProfileWithSources, publicAuthorSources } = await import('./public.ts');
+const { publicAuthorProfileWithSources, publicAuthorSources, publicResponseStream } = await import('./public.ts');
 
 const citations = async () => (await publicAuthorProfileWithSources('ada-lovelace'))!.profile.citations;
 const wait = (seconds: number) => mock.timers.tick(seconds * 1000);
@@ -75,4 +75,29 @@ test('the front of the author statistics is counted once in five minutes', async
 	wait(2);
 	await publicAuthorSources();
 	assert.equal(reads.length, 2);
+});
+
+test('every filter and page of the responses comes from one read a minute, and shows a new response after it', async () => {
+	const respond = (id: string, urls: string[]) => pg.query(
+		"UPDATE open_index.records SET record = record || jsonb_build_object('discussion', $2::jsonb) WHERE id = $1",
+		[id, urls.map((url, i) => ({ url, type: 'blog', title: url, date: `2026-12-0${i + 1}`, stance: i ? 'confirms' : 'questions' }))],
+	);
+	await respond('arxiv/2001.00001', ['https://blog.example/a', 'https://blog.example/b']);
+	await respond('openai-math/First-Result', ['https://blog.example/b']);
+	const query = mock.method(pg, 'query');
+	const all = await publicResponseStream({ sort: 'top' });
+	const views = await Promise.all([
+		publicResponseStream({ sort: 'newest' }), publicResponseStream({ aiOnly: true }), publicResponseStream({ stance: 'confirms' }),
+		publicResponseStream({ type: 'talk' }), publicResponseStream({ page: 2, limit: 1, sort: 'newest' }),
+	]);
+	assert.deepEqual([all, ...views].map((view) => view.total), [2, 2, 1, 1, 0, 2]);
+	assert.deepEqual(views[4].items.map((item) => item.url), ['https://blog.example/a']);
+	assert.deepEqual(await publicResponseStream({ sort: 'top' }), all, 'no view changes the entries that the others use');
+	assert.equal(query.mock.callCount(), 1);
+	query.mock.restore();
+
+	await respond('openai-math/Second-Result', ['https://blog.example/c']);
+	assert.equal((await publicResponseStream()).total, 2);
+	wait(60);
+	assert.equal((await publicResponseStream()).total, 3);
 });

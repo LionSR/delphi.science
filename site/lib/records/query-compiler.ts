@@ -71,7 +71,8 @@ export const IS_FLAGS: Record<string, [sql: string, meaning: string]> = {
 	checker: [isProblem(PROBLEM_FILTER.checker), 'problem with an automated checker'],
 	prize: [isProblem(PROBLEM_FILTER.prize), 'problem with a listed prize'],
 	discussed: ['r.discussed > 0', 'has linked technical responses'],
-	disputed: ["(r.disputed OR (r.record->'problem'->>'disputed')::boolean IS TRUE)", 'debated (a response refutes or questions it, or problem status is disputed; alias is:debated)'],
+	// Two short lists. Reading problem.disputed from the JSON of every record took 8 to 14 seconds.
+	disputed: ['r.id IN (SELECT id FROM open_index.records WHERE disputed UNION ALL SELECT id FROM open_index.record_problems WHERE disputed)', 'debated (a response refutes or questions it, or problem status is disputed; alias is:debated)'],
 	'priority-disputed': ["(r.discussed > 0 AND EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(r.record->'discussion', '[]'::jsonb)) d WHERE d->>'stance' = 'priority'))", 'has a response claiming prior work, an earlier proof, or a scooping dispute (alias is:priority)'],
 	cited: ['r.citations_count > 0', 'cited by another work'],
 	mission: ["r.record ? 'mission'", 'has an open reproduction or certification mission'],

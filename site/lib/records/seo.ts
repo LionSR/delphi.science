@@ -287,6 +287,9 @@ export function filterCard(q: string): { q: string; title: string; line: string 
 	return filter && { q: filter.canonicalQ, title: filter.title.replace(/ · (?:Works|Research problems)$/, ''), line: filter.description.replace(`, on ${NAME}`, '').replace(` indexed on ${NAME}`, '').replace(` on ${NAME}`, '') };
 }
 
+/** Proves to Google Search Console that the site is ours. It is public, and Google checks that it stays on the homepage. */
+const GOOGLE_SITE_VERIFICATION = '4lSVem8uvjv6YXu4vnTNAosaCAKgll31-C9nk-OikOU';
+
 /** Metadata for / — deduplicates feed=global, default sorts, time spans, and pagination while indexing curated filters. */
 export function homeMetadata(params: { q?: string; sort?: string; span?: string; page?: string; feed?: string }): Metadata {
 	if (params.feed === 'mine') {
@@ -307,6 +310,7 @@ export function homeMetadata(params: { q?: string; sort?: string; span?: string;
 			openGraph: { type: 'website', siteName: NAME, title: SITE_TITLE, description: DESCRIPTION, url: '/' },
 			twitter: { card: 'summary_large_image', title: SITE_TITLE, description: DESCRIPTION },
 			robots: { index: !isExplicitDefault && !sort && !span && pageNum === 1, follow: true },
+			verification: { google: GOOGLE_SITE_VERIFICATION },
 		};
 	}
 

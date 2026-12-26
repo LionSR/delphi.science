@@ -25,7 +25,8 @@ import { votes } from '#lib/records/votes.ts';
 import { artifacts } from '#lib/p2p/claims.ts';
 import { MonthBars } from '#app/activity/month-bars.tsx';
 import { recentMonths } from '#app/activity/months.ts';
-import { Icon, isIcon, type IconName } from '#app/glyph.tsx';
+import { Icon, isIcon } from '#app/glyph.tsx';
+import { recordContents } from '#app/record-contents.ts';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { SharedFiles } from '#app/shared-files.tsx';
 import { RecordAiModels } from '#app/ai-model-logos.tsx';
@@ -171,15 +172,11 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		.map((c) => ({ date: c.cited_at ? String(c.cited_at) : null, title: c.title || c.citing_key, anchor: citingAnchor(c) }));
 	const silentVoters = voters.filter((v) => !v.note);
 	const workTalks = work?.is_master ? work.members.filter((m) => m.relation === 'talk') : [];
-	const contents = ([
-		['#reproductions', 'check', 'Verification', reproductions.length],
-		['#talks', 'video', 'Talks', workTalks.length],
-		['#discussed', 'response', 'Responses', links.length],
-		['#citations', 'cite', 'Cited by', citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0)],
-		['#references', 'list', 'References', Math.max(citData.totalExtractedRefs, citData.totalCites)],
-		['#comments', 'pen', 'Comments and reviews', thread.length],
-		['#mentioned-in', 'pen', 'Mentioned in notes', mentionedIn.length],
-	] as [string, IconName, string, number][]).filter(([, , , n]) => n > 0);
+	const contents = recordContents({
+		reproductions: reproductions.length, talks: workTalks.length, responses: links.length,
+		citedBy: citData.independentCitedBy || (citData.citedBy.length || externalCitations?.count || 0),
+		references: Math.max(citData.totalExtractedRefs, citData.totalCites), posts: thread.length, mentions: mentionedIn.length,
+	});
 	return (
 		<article className="record-page">
 			<JsonLd data={recordJsonLd(r, id, byline, { thread, asked, cites, reproductions, externalCitations })} />
@@ -272,14 +269,12 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					<RecordWorkAside work={work} currentId={id} />
 					{stars > 0 ? <div><dt>GitHub stars</dt><dd><a href={String(r.repo || r.url)} rel="external">{stars.toLocaleString('en')}</a></dd></div> : null}
 				</dl>
-				{contents.length > 0 && (
-					<nav className="record-contents" aria-label="On this page">
-						<p>On this page</p>
-						<ul>
-							{contents.map(([href, icon, label, n]) => <li key={href}><a href={href}><Icon name={icon} />{label}</a>{href === '#citations' && <MonthBars months={months} counts={monthly} label="Independent citations" />}{n ? <span>{n.toLocaleString('en')}</span> : null}</li>)}
-						</ul>
-					</nav>
-				)}
+				<nav className="record-contents" aria-label="On this page">
+					<p>On this page</p>
+					<ul>
+						{contents.map(({ href, icon, label, n }) => <li key={href}><a href={href}><Icon name={icon} />{label}</a>{href === '#citations' && <MonthBars months={months} counts={monthly} label="Independent citations" />}{n ? <span>{n.toLocaleString('en')}</span> : null}</li>)}
+					</ul>
+				</nav>
 				<Vote id={id} reactions={r.reactions} mine={mine?.value} back={back} />
 				{reactions.length > 0 && <p className="meta">{reactions.map(([k, n]) => <span key={k}>{k} {n}</span>)}</p>}
 			</aside>

@@ -33,6 +33,8 @@ export function mathToText(tex: string): string {
 		.replace(/\\\|/g, '‖')
 		.replace(/\\mathbb\s*(?:\{([A-Z])\}|([A-Z]))/g, (_, a?: string, b?: string) => DOUBLE_STRUCK[(a ?? b)!] ?? (a ?? b)!)
 		.replace(/\\[dt]?frac\s*([A-Za-z\d])\s*([A-Za-z\d])/g, '$1/$2')
+		// A font or an accent on one letter, as in \mathcal N. With braces it is read below.
+		.replace(/\\(?:math(?:cal|frak|scr|rm|bf|sf|it|tt|bb)|boldsymbol|bm|(?:wide)?(?:hat|tilde)|bar|vec|dot|ddot)(?![A-Za-z])\s*(?!\s*\{)/g, '')
 		.replace(/\\([A-Za-z]+)(\s*)/g, (full, name: string, space: string) => {
 			if (!Object.hasOwn(SYMBOLS, name)) return full;
 			return RELATION.test(SYMBOLS[name]) ? ` ${SYMBOLS[name]} ` : SYMBOLS[name] + space;

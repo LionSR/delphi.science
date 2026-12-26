@@ -49,10 +49,7 @@ export default async function MissionsPage() {
 					{ href: '/submit?tab=mission', label: 'Connect your project', icon: 'code' },
 					{ href: '/submit', label: 'Submit a solution', icon: 'paper' },
 				]} />
-				<SideList title="Data" links={[
-					{ href: '/missions.txt', label: 'Plain text', icon: 'paper' },
-					{ href: '/api/v1/missions', label: 'JSON', icon: 'code' },
-				]} />
+				<SideList title="Data" links={[{ href: '/missions.txt', label: 'Plain text', icon: 'paper' }]} />
 			</PageSide>
 			<div className="page-main">
 				{missions.length

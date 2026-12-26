@@ -56,7 +56,6 @@ export default async function AiPapers() {
 					{EXPLAINED.has(section.id) && <p className="count">{section.description}</p>}
 					<p className="meta">
 						<a href={searchPath(section)}>All {section.total.toLocaleString('en')} works</a>
-						<a href={apiSearchPath(section)}>JSON</a>
 						<a href={feedPath(section)}>Atom</a>
 					</p>
 					{section.records.length ? (

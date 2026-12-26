@@ -14,12 +14,19 @@ test('MathJax renders inline/display dollar and backslash delimiters, including 
 	assert.match(render('before \\[x^2\\] after'), /display="true"/);
 });
 
-test('equations on member pages retain distinct text alternatives in reading order', () => {
-	const html = render('Given $x^2$ and \\(y+1\\), evaluate\n\n$$\nx^2+y+1\n$$');
-	assert.deepEqual(
-		[...html.matchAll(/<svg [^>]*aria-label="([^"]+)"/g)].map((m) => m[1]),
-		['x^2', 'y+1', 'x^2+y+1'],
-	);
+/** Each formula's source, which stands before its drawing. */
+const sources = (html: string) => [...html.matchAll(/<span class="sr-only">([^<]*)<\/span><mjx-container[^>]* aria-hidden="true"/g)].map((m) => m[1]);
+
+test('each equation keeps its TeX as text before the drawing, in reading order', () => {
+	const html = render('Given $x^2$ and \\(y+1\\), evaluate\n\n$$\nx^2+y+1\n$$\n\n| a | b |\n|---|---|\n| $\\alpha$ | $u < v$ and $w$ |');
+	assert.deepEqual(sources(html), ['$x^2$', '$y+1$', '$$x^2+y+1$$', '$\\alpha$', '$u &lt; v$', '$w$']);
+	assert.equal(html.match(/<mjx-container/g)?.length, 6);
+	assert.doesNotMatch(html, /aria-label=/);
+});
+
+test('a reader that keeps only text gets whole sentences, formulas included', () => {
+	const text = render('It is valid for $x \\ge e^3$ under the $7/8$ half-plane.').replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, '');
+	assert.equal(text.trim(), 'It is valid for $x \\ge e^3$ under the $7/8$ half-plane.');
 });
 
 test('raw HTML and javascript: links are dropped, and images become links so no external asset is fetched', () => {
@@ -57,24 +64,17 @@ test('repeated equation glyphs retain their positions and resolve within their o
 
 test('GitHub $`…`$ math renders cleanly and currency amounts do not get paired as math', () => {
 	const gh = render('Curve $`E/\\mathbb Q`$ and code ``$`not math`$``.');
-	assert.match(gh, /aria-label="E\/\\mathbb Q"/);
-	assert.doesNotMatch(gh, /aria-label="`E/);
+	assert.deepEqual(sources(gh), ['$E/\\mathbb Q$']);
 
 	const money = render('Erdős Problem #41 ($500 prize) and #1191 ($1,000 prize).');
 	assert.doesNotMatch(money, /<mjx-container/);
 	assert.match(money, /\$500 prize\).*\$1,000 prize/);
 
 	const numericInline = render('Compare $1,000$ and $500$ with display:\n\n$$1,000$$');
-	assert.deepEqual(
-		[...numericInline.matchAll(/<svg [^>]*aria-label="([^"]+)"/g)].map((m) => m[1]),
-		['1,000', '500', '1,000'],
-	);
+	assert.deepEqual(sources(numericInline), ['$1,000$', '$500$', '$1,000$']);
 
 	const mixed = render('Erdős Problem #41 ($500 prize) and $x + y$ with $1,000$ steps.');
-	assert.deepEqual(
-		[...mixed.matchAll(/<svg [^>]*aria-label="([^"]+)"/g)].map((m) => m[1]),
-		['x + y', '1,000'],
-	);
+	assert.deepEqual(sources(mixed), ['$x + y$', '$1,000$']);
 	assert.match(mixed, /\$500 prize\)/);
 
 	const fencedMath = render('Matrix:\n\n```math\nF_{jk}=\\frac12\n```');

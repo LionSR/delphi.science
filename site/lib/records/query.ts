@@ -1,6 +1,6 @@
 // Search for the open index: arXiv-style queries compiled to parameterized Postgres.
 // Text terms rank by ts_rank_cd, by a match in the title or author names, and by how much the work is cited and
-// discussed (relevance() below); with an embedding, keyword and vector ranks merge by reciprocal-rank fusion.
+// discussed (keywordScores() below); with an embedding, keyword and vector ranks merge by reciprocal-rank fusion.
 import stances from './stances.json' with { type: 'json' };
 import type { Db } from '#lib/db.ts';
 import { QueryError } from '#lib/errors.ts';
@@ -213,31 +213,39 @@ type KeywordPage = { ids: string[]; total: number };
 const TOP_MATCHES = 200;
 const RELEVANCE_ORDER = 'r.points DESC, r.published DESC NULLS LAST, r.id';
 const keywordRank = (ranks: string[]) => `ts_rank_cd(r.all_tsv, ${ranks.map((x) => `(${x})`).join(' || ')})`;
-/** The points of a matching record r whose text rank is `rank`. Word counts alone put a long abstract that repeats
- * the query above the work it names. So a title or author list with every term counts more than any text rank
- * (under 1), a title with no other words counts more again, and citations and responses order works on one topic. */
-const relevance = (ranks: string[], rank: string) => {
+const keywordSource = (documents: boolean) => (documents ? 'open_index.record_search_documents' : 'open_index.records');
+
+/** The records that match a text search (`hits`), and their points (`scored`). Word counts alone put a long abstract
+ * that repeats the query above the work it names. So a title or author list with every term counts more than any text
+ * rank (under 1), a title with no other words counts more again, and citations and responses order works on one topic.
+ *
+ * Reading every match from the wide records table took most of a search for a common word. The narrow table has all but
+ * the title and the counts, so records is joined only for the matches that these give points. */
+const keywordScores = ({ where, ranks, documents }: Omit<KeywordQuery, 'params'>) => {
 	const every = `(${ranks.map((x) => `(${x})`).join(' && ')})`;
 	const name = `(${ranks.map((x) => `(${x.replace(`'english'`, `'simple'`)})`).join(' && ')})`;
-	return `(${rank} / (${rank} + 1)
-		+ CASE WHEN r.ti_tsv @@ ${every} THEN 1 + 1.0 / greatest(length(r.ti_tsv), 1) WHEN r.au_tsv @@ ${name} THEN 1 ELSE 0 END
-		+ 0.4 * ln(1 + r.citations_count + r.discussed))`;
+	return `WITH hits AS MATERIALIZED (
+		   SELECT r.id, r.published, ${keywordRank(ranks)} AS rank, r.au_tsv @@ ${name} AS named
+		   FROM ${keywordSource(documents)} r WHERE ${where}
+		 ), scored AS (
+		   SELECT h.id, h.published, (h.rank / (h.rank + 1)
+		          + CASE WHEN t.id IS NOT NULL THEN 1 + 1.0 / greatest(length(t.ti_tsv), 1) WHEN h.named THEN 1 ELSE 0 END
+		          + 0.4 * ln(1 + coalesce(n.citations_count + n.discussed, 0))) AS points
+		   FROM hits h
+		   LEFT JOIN open_index.records t ON t.id = h.id AND t.ti_tsv @@ ${every}
+		   LEFT JOIN open_index.records n ON n.id = h.id AND (n.citations_count > 0 OR n.discussed > 0)
+		 )`;
 };
-const keywordSource = (documents: boolean) => (documents ? 'open_index.record_search_documents' : 'open_index.records');
 
 /** Search pages of different sizes and formats share the expensive full-text ranking.
  * Only the ordering and count are reusable. Read the selected records and flags at request time. */
-export async function topMatches(db: Db, { where, ranks, params, documents }: KeywordQuery): Promise<KeywordPage> {
-	// Compute the text rank once, on the narrow table. The exact count shares the scan.
+export async function topMatches(db: Db, query: KeywordQuery): Promise<KeywordPage> {
+	// The exact count shares the scan.
 	const { rows } = await db.query<KeywordPage>(
-		`WITH hits AS MATERIALIZED (
-		   SELECT r.id, ${keywordRank(ranks)} AS rank FROM ${keywordSource(documents)} r WHERE ${where}
-		 ), scored AS (
-		   SELECT r.id, r.published, ${relevance(ranks, 'h.rank')} AS points FROM hits h JOIN open_index.records r ON r.id = h.id
-		 )
+		`${keywordScores(query)}
 		 SELECT ARRAY(SELECT r.id FROM scored r ORDER BY ${RELEVANCE_ORDER} LIMIT ${TOP_MATCHES}) AS ids,
 		        (SELECT count(*)::int FROM hits) AS total`,
-		params,
+		query.params,
 	);
 	return rows[0];
 }
@@ -302,12 +310,9 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 				ORDER BY pos LIMIT $2 OFFSET $3
 			) p JOIN open_index.records r ON r.id = p.id ORDER BY p.pos`;
 		} else {
-			sql = `SELECT ${served} AS record FROM (
-				SELECT * FROM (
-					SELECT r.id, r.published, ${relevance(ranks, 'h.rank')} AS points
-					FROM (SELECT r.id, ${rank} AS rank FROM ${keywordSource(documents)} r WHERE ${where}) h
-					JOIN open_index.records r ON r.id = h.id
-				) r ORDER BY ${RELEVANCE_ORDER} LIMIT $${n + 1} OFFSET $${n + 2}
+			sql = `${keywordScores({ where, ranks, documents })}
+			SELECT ${served} AS record FROM (
+				SELECT * FROM scored r ORDER BY ${RELEVANCE_ORDER} LIMIT $${n + 1} OFFSET $${n + 2}
 			) p JOIN open_index.records r ON r.id = p.id ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 		}
 	} else if (compiled.problems && sort === 'cited') {

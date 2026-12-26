@@ -587,6 +587,8 @@ main:not(:has(.record-page)) .record-section { margin-top: 2rem; padding-top: 1r
 .markdown table { border-collapse: collapse; display: block; overflow-x: auto; position: relative; }
 .markdown :is(th, td) { border: 1px solid var(--rule); padding: 0.25rem 0.5rem; }
 .markdown mjx-container[display='true'] { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
+/* A formula in a sentence cannot break or scroll, so one that is wider than a phone's screen is drawn smaller. */
+.markdown :is(p, li) > mjx-container:not([display='true']) > svg { max-width: 100%; height: auto; }
 
 /* Stats */
 table.stats { border-collapse: collapse; font-size: var(--small); margin: 0.5rem 0 0; }

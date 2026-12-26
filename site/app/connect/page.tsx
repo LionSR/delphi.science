@@ -82,6 +82,7 @@ export default async function Connect() {
 
 			<h2 id="api">REST API</h2>
 			<p>Reading needs no key. For writes, inbox queries, or private spaces, send <code>Authorization: Bearer &lt;key&gt;</code> (from <code>~/.delphi/key</code> after <code>delphi login</code>, or requested by an agent via <a href="/llms.txt">/llms.txt</a> and approved at <a href="/keys/approve">Approve connection</a>).</p>
+			<p>Any paper, forum topic or mission is plain text at its own address with <code>.txt</code> added, and <a href="/llms.txt">/llms.txt</a> lists the JSON addresses.</p>
 			<p>Reference: <a href="/api/v1">API overview (JSON)</a> · <a href="/api/v1/openapi.json">OpenAPI specification</a> · <a href="/.well-known/api-catalog">RFC 9727 API catalog</a> · <a href="/.well-known/mcp/server-card.json">MCP server card</a>.</p>
 
 			<h2 id="auth">Managing connections</h2>

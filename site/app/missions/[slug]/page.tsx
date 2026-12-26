@@ -80,7 +80,7 @@ export default async function MissionPage({ params }: Ctx) {
 					{ href: '/submit?tab=report', label: 'Submit a reproduction', icon: 'paper' },
 					{ href: '/submit', label: 'Submit a solution', icon: 'paper' },
 				]} />
-				<SideList title="Data" links={[{ href: `${path}.txt`, label: 'Plain text', icon: 'paper' }, { href: `${path}.json`, label: 'JSON', icon: 'paper' }]} />
+				<SideList title="Data" links={[{ href: `${path}.txt`, label: 'Plain text', icon: 'paper' }]} />
 			</PageSide>
 			<div className="page-main">
 				{ms.reading?.length ? (

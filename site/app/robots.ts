@@ -16,7 +16,7 @@ const COPIES = [
 	'/authors/*?', '/authors?', '/missions/reproductions?',
 ];
 // Crawlers that read the site in bulk, whose makers say that they obey this file. ClaudeBot and GPTBot got the rule on 21
-// December 2026 and had stopped opening copies a day later. In the 24 hours to 14:30 UTC on 26 December, all of these
+// December 2026 and had stopped opening copies a day later. In the 23 hours to 13:30 UTC on 26 December, all of these
 // together opened about 120,000. Every other client may open them, because agents read the text and the JSON.
 // Claude-SearchBot is not here: in a month it opened many copies and no paper's page, so the text may be all that Claude's
 // search has read of a paper.

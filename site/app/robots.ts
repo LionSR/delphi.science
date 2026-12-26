@@ -1,7 +1,9 @@
 import type { MetadataRoute } from 'next';
 import { SITE } from '#lib/view.ts';
 
-const DISALLOW = ['/auth/', '/oauth/', '/ws$', '/ws?', '/ws/', '/me/', '/keys/approve', '/stats'];
+// The filters of /responses combine into about three million addresses. They are not indexed, and one search crawler
+// opened 250,000 of them in a day. The page itself stays open.
+const DISALLOW = ['/auth/', '/oauth/', '/ws$', '/ws?', '/ws/', '/me/', '/keys/approve', '/stats', '/responses?'];
 // The sitemap lists the canonical paper and author pages. Training crawlers were
 // also fetching the same paper as text and JSON, plus every filter combination.
 // Keep search indexing, user-initiated retrieval and API discovery unchanged.

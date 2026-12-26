@@ -1456,6 +1456,16 @@ class Recheck(Entries):
         self.assertEqual(after[0]["added"], "2026-10-09")
         self.assertEqual(after[1], links[2])  # unreachable: kept as it was
 
+    def test_recheck_goes_on_after_an_entry_that_does_not_fit_and_then_fails(self) -> None:
+        deleted = {"kind": "x", "url": "https://x.com/a/status/2/deleted", "added": "2026-10-09"}
+        self.entry("a", [deleted])
+        self.entry("k", [deleted])
+        store.conn().execute("""UPDATE open_index.entries SET entry = entry || '{"reception": {"text": "T", "links": []}}' WHERE id = 'web/a'""")
+        self.assertEqual(self.cmd("discuss", "--recheck"), 1)
+        self.assertIn("web/a.reception.basis: required", self.out.getvalue())
+        self.assertNotIn("discussion", self.read("k"))
+        self.assertEqual(self.read("a")["discussion"], [deleted])
+
     def test_recheck_stops_trying_a_site_that_does_not_answer(self) -> None:
         silent = [{"kind": "web", "url": f"https://silent.example/{n}", "title": f"P{n}", "added": "2026-10-10"} for n in range(5)]
         self.entry("k", [*silent, {"kind": "x", "url": "https://x.com/a/status/2/deleted", "added": "2026-10-09"}])

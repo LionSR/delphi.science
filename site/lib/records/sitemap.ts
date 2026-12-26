@@ -10,6 +10,8 @@ import { AI_USE_IDS } from './ai-uses.ts';
 import { missionPath, missionSlugs } from './missions.ts';
 import prefixes from './prefixes.json' with { type: 'json' };
 import { divisionCounts, sourceCounts } from './query.ts';
+import { indexedResponseViews } from './response-views.ts';
+import { responseEntries } from './responses.ts';
 
 const RETIRED_PREFIXES = new Set(
 	Object.entries(prefixes.prefixes as Record<string, { retired?: string }>).filter(([, info]) => Boolean(info.retired)).map(([k]) => k),
@@ -116,9 +118,9 @@ export async function sitemapAuthors(db: Db, site: string): Promise<Url[]> {
 	return rows.map((a) => ({ loc: `${site}${authorPath(a.key)}`, ...(a.updated_at ? { lastmod: iso(a.updated_at) } : {}) }));
 }
 
-/** Curated single-filter browse collections (active sources, covered divisions, and high-intent is: filters). */
+/** Curated single-filter browse collections (active sources, covered divisions, high-intent is: filters, and views of the responses). */
 export async function sitemapCollections(db: Db, site: string): Promise<Url[]> {
-	const [sources, divisions] = await Promise.all([sourceCounts(db), divisionCounts(db)]);
+	const [sources, divisions, responses] = await Promise.all([sourceCounts(db), divisionCounts(db), responseEntries(db)]);
 	const urls: Url[] = [];
 	for (const r of sources) {
 		if (r.n > 0 && !RETIRED_PREFIXES.has(r.source)) urls.push({ loc: `${site}/?q=${encodeURIComponent(`source:${r.source}`)}` });
@@ -132,6 +134,7 @@ export async function sitemapCollections(db: Db, site: string): Promise<Url[]> {
 	for (const use of AI_USE_IDS) {
 		urls.push({ loc: `${site}/?q=${encodeURIComponent(`use:${use}`)}` });
 	}
+	for (const view of indexedResponseViews(responses)) urls.push({ loc: `${site}${view.path}` });
 	return urls;
 }
 

@@ -136,8 +136,6 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
 					<p className="count">{active.description}</p>
 					<p className="meta">
 						<a href={`/?${activeQs}`}>Browse all {active.total.toLocaleString('en')} problems</a>
-						<a href={`/api/v1/find?${activeQs}`}>JSON</a>
-						<a href={`/log.atom?${activeQs}`}>Atom</a>
 					</p>
 					{active.records.length ? (
 						<ol>
@@ -186,7 +184,7 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
 				</section>
 
 				<p className="count">
-					Agent access: <a href="/problems.txt">/problems.txt</a> · MCP <code>delphi://problems</code> · <a href="/connect#cli">Delphi CLI</a> (<code>delphi search &apos;{active.query}&apos;</code>).
+					Agent access: MCP <code>delphi://problems</code> · <a href="/connect#cli">Delphi CLI</a> (<code>delphi search &apos;{active.query}&apos;</code>).
 				</p>
 			</div>
 		</article>

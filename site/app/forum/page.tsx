@@ -170,7 +170,6 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 				}))} />
 				<SideList title="More" links={[
 					{ href: '/responses', label: 'External responses', icon: 'video', title: 'Talks, workshops, blogs, and science press linked to indexed works' },
-					{ href: '/api/v1/get/forum/entries', label: 'Entry discussions JSON', icon: 'terminal' },
 				]} />
 				<p className="side-action"><a className="btn" href="#start-topic">Start a topic</a></p>
 				<p className="sidebar-foot"><a href="/moderation">How posts are moderated</a></p>

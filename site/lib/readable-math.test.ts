@@ -18,6 +18,8 @@ test('mathematics in titles reads without TeX', () => {
 		['$\\sum_{m=1}^{n}a_m^2$', '∑ₘ₌₁ⁿ aₘ²'],
 		['$\\sum_{m=1}^{n} a_m$', '∑ₘ₌₁ⁿ aₘ'],
 		['$\\sum_{p}x_p$', '∑_p x_p'],
+		['$\\mathcal N_1,\\dots,\\mathcal{N}_n$', 'N₁,…,Nₙ'],
+		['$\\hat H \\mathbf\\alpha + \\mathcal {F}$', 'H α + F'],
 		['${n \\choose k}\\to\\infty$', 'n choose k → ∞'],
 	]) assert.equal(mathToText(tex), text);
 	assert.equal(readableText('A $2^{n}$ bound for **SAT**, with a $500 prize'), 'A 2ⁿ bound for SAT, with a $500 prize');

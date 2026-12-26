@@ -1,9 +1,17 @@
+const PAGES = [
+	'/', '/forum', '/missions', '/missions/reproductions', '/responses', '/responses/priority', '/authors', '/problems', '/models', '/blog', '/submit', '/privacy',
+	'/support',
+];
+
 // The route pattern of a known public page, or null. The same pattern goes in the event URL and in the SDK's separate
 // dynamic-path field.
 export function analyticsPath(path: string): string | null {
 	if (/^\/r\/[^/]+\/[^/]+\/?$/.test(path)) return '/r/[prefix]/[suffix]';
 	if (/^\/forum\/\d+\/?$/.test(path)) return '/forum/[id]';
-	return ['/', '/forum', '/missions', '/missions/reproductions', '/submit', '/privacy', '/support'].includes(path) ? path : null;
+	if (/^\/authors\/[^/]+\/?$/.test(path)) return '/authors/[name]';
+	if (/^\/models\/[a-z-]+\/?$/.test(path)) return '/models/[section]';
+	if (/^\/blog\/[a-z0-9-]+\/?$/.test(path)) return '/blog/[slug]';
+	return PAGES.includes(path) ? path : null;
 }
 
 // The hosted script adds referrer and stored attribution separately from beforeSend's event URL.

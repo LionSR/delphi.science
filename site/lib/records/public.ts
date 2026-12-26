@@ -19,6 +19,7 @@ import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
 import { citedLabs, labRanking } from './lab-ranking.ts';
 import { listMissions } from './missions.ts';
 import { feedResponses, priorityClaims, responseEntries, responsePage, type ResponseStreamOptions, type ResponseType } from './responses.ts';
+import { indexedResponseViews } from './response-views.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
 import { isFrontView } from './home-sort.ts';
@@ -64,6 +65,8 @@ export async function publicFeedResponses(ids: string[], preferredType?: Respons
 const sharedResponses = sharedCopy(async () => responseEntries(await db()), 60);
 
 export const publicResponseStream = async (opts: ResponseStreamOptions = {}) => responsePage(await sharedResponses(), opts);
+
+export const publicResponseViews = async () => indexedResponseViews(await sharedResponses());
 
 const cachedPriorityClaims = cachedPublic('priority-claims-v2', 60, RECORDS, async (limit: number) => priorityClaims(await db(), { limit }));
 

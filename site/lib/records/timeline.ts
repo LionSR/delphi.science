@@ -46,3 +46,12 @@ export function placeOnTimeline<T extends Dated>(events: T[], start: string, unt
 	});
 	return { placed, rows: Math.max(0, ...height) };
 }
+
+/**
+ * Where the label of the dot in `column` stands: it starts at the dot and runs to the right, or ends at it when the dot is
+ * in the later half. Its width is the room on that side, since a long name would otherwise make a phone's page scroll sideways.
+ */
+export function noteBox(column: number, columns: number) {
+	const before = (100 * (column + 0.5)) / columns, after = 100 - before;
+	return column < columns / 2 ? { left: `${before}%`, maxWidth: `${after}%` } : { right: `${after}%`, maxWidth: `${before}%` };
+}

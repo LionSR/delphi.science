@@ -18,8 +18,8 @@ import { feedCards } from './cards.ts';
 import { leaderboard, type LeaderboardSort } from './leaderboard.ts';
 import { citedLabs, labRanking } from './lab-ranking.ts';
 import { listMissions } from './missions.ts';
-import { feedResponses, priorityClaims, responseEntries, responsePage, type ResponseStreamOptions, type ResponseType } from './responses.ts';
-import { indexedResponseViews } from './response-views.ts';
+import { feedResponses, priorityClaims, responseEntries, cachedResponsePage, type ResponseStreamOptions, type ResponseType } from './responses.ts';
+import { cachedIndexedResponseViews } from './response-views.ts';
 import { problemsHub } from './problems.ts';
 import { FILTER_GROUPS } from './filters.ts';
 import { isFrontView } from './home-sort.ts';
@@ -64,9 +64,9 @@ export async function publicFeedResponses(ids: string[], preferredType?: Respons
 // 14,000 of them in 25 minutes, each read all the rows, and the database had no time left for the rest of the site.
 const sharedResponses = sharedCopy(async () => responseEntries(await db()), 60);
 
-export const publicResponseStream = async (opts: ResponseStreamOptions = {}) => responsePage(await sharedResponses(), opts);
+export const publicResponseStream = async (opts: ResponseStreamOptions = {}) => cachedResponsePage(await sharedResponses(), opts);
 
-export const publicResponseViews = async () => indexedResponseViews(await sharedResponses());
+export const publicResponseViews = async () => cachedIndexedResponseViews(await sharedResponses());
 
 const cachedPriorityClaims = cachedPublic('priority-claims-v2', 60, RECORDS, async (limit: number) => priorityClaims(await db(), { limit }));
 

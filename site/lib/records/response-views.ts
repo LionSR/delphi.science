@@ -1,7 +1,7 @@
 // The views of /responses that search engines index: one filter, and enough responses to be worth a page.
 // The filters also combine, into about three million addresses. robots.txt keeps crawlers out of those.
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from './response-collections.ts';
-import { normalizeResponseCategory, resolveResponseTypeQuery, responsePage, type ResponseEntries, type ResponseType } from './responses.ts';
+import { normalizeResponseCategory, resolveResponseTypeQuery, cachedResponsePage, responsePage, type ResponseEntries, type ResponseType } from './responses.ts';
 import { DIVISIONS, subjectLabel } from './taxonomy.ts';
 
 export type ResponseView = { path: string; title: string; description: string };
@@ -50,7 +50,21 @@ export function responseView(filters: ResponseFilters): ResponseView | undefined
 
 /** Every view that search engines index, for the sitemap and the robots tag of each view. */
 export function indexedResponseViews(entries: ResponseEntries): ResponseView[] {
-	const { counts, stanceCounts, collectionCounts, divisionCounts, subjectCounts } = responsePage(entries, { limit: 1 });
+	return viewsWithEnoughResponses(responsePage(entries, { limit: 1 }));
+}
+
+// Public metadata reuses the indexed view list for the lifetime of its response snapshot.
+const indexedViewsBySnapshot = new WeakMap<ResponseEntries, ResponseView[]>();
+export function cachedIndexedResponseViews(entries: ResponseEntries): ResponseView[] {
+	let views = indexedViewsBySnapshot.get(entries);
+	if (!views) {
+		views = viewsWithEnoughResponses(cachedResponsePage(entries, { limit: 1 }));
+		indexedViewsBySnapshot.set(entries, views);
+	}
+	return views.map((view) => ({ ...view }));
+}
+
+function viewsWithEnoughResponses({ counts, stanceCounts, collectionCounts, divisionCounts, subjectCounts }: ReturnType<typeof responsePage>): ResponseView[] {
 	const from = (key: keyof ResponseFilters, numbers: Record<string, number>, values = Object.keys(numbers)) =>
 		values.filter((value) => (numbers[value] ?? 0) >= LEAST_RESPONSES).sort().map((value) => responseView({ [key]: value }));
 	return [

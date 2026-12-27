@@ -21,6 +21,13 @@ test('every custom property a stylesheet reads is set somewhere', () => {
 	}
 });
 
+test('the frame of an X post is for its placeholder only', () => {
+	// X swaps the blockquote for a div with the same class and 100% width; a frame on that made phone pages too wide.
+	const selectors = sheets.flatMap(({ css }) => [...css.matchAll(/([^{},;\/]*)\.twitter-tweet\b/g)].map((m) => m[1].trim()));
+	assert.ok(selectors.length > 0);
+	for (const before of selectors) assert.equal(before, 'blockquote');
+});
+
 test('every page in the sitemap has a link preview of its own', () => {
 	for (const path of PAGES) {
 		if (path === '' || path.startsWith('/blog/')) continue;

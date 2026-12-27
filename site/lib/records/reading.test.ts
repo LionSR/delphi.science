@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseBibtex } from './bibtex.ts';
-import { monthTicks, placeOnTimeline, timelineStart } from './timeline.ts';
+import { monthTicks, noteBox, placeOnTimeline, timelineStart } from './timeline.ts';
 
 test('timeline: events fall in equal spans and stack in order; early ones sit at the start, undated or future ones are left out', () => {
 	const events = ['2026-01-01', '2025-03-01', '2026-01-11', '2026', undefined, '2026-02-01'].map((date, i) => ({ date, i }));
@@ -16,6 +16,13 @@ test('timeline: events fall in equal spans and stack in order; early ones sit at
 	assert.deepEqual(monthTicks('2026-09-08', '2026-12-21').map((t) => t.month), ['2026-10', '2026-11'], 'December is too close to the end');
 	assert.ok(monthTicks('2020-01-15', '2026-12-21').length <= 6);
 	assert.deepEqual(monthTicks('2026-12-20', '2026-12-21'), []);
+});
+
+test('timeline: the label beside a dot has only the room between the dot and the end of the axis', () => {
+	assert.deepEqual(noteBox(0, 10), { left: '5%', maxWidth: '95%' });
+	assert.deepEqual(noteBox(4, 10), { left: '45%', maxWidth: '55%' });
+	assert.deepEqual(noteBox(5, 10), { right: '45%', maxWidth: '55%' }, 'from the middle on it ends at the dot');
+	assert.deepEqual(noteBox(9, 10), { right: '5%', maxWidth: '95%' });
 });
 
 test('references: a BibTeX entry prints as title, authors, venue and year', () => {

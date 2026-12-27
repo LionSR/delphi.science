@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import re
 import unittest
+from typing import Any
 from unittest.mock import Mock
 
 
 from delphi.works import edges as WE
 from delphi.works import graph as WG
 from delphi.works import matching as WM
+import delphi.db.store as store
 import delphi.works.graph as graph_mod
 import delphi.works.matching as matching_mod
+from tests.test_index import database
 
 
 class WorkGroupingTests(unittest.TestCase):
@@ -433,6 +438,69 @@ class WorkGroupingTests(unittest.TestCase):
         ]
         with self.assertRaises(ValueError):
             graph_mod.link_work_member(conn, "app/1", "web/t1", relation="bogus")
+
+
+class CandidateRecordTests(unittest.TestCase):
+    """Which records can belong to a work, read from a test database."""
+
+    def setUp(self) -> None:
+        database()
+        self.conn = store.conn()
+        self.conn.execute("TRUNCATE open_index.records, open_index.entries CASCADE")
+        self.addCleanup(self.conn.execute, "TRUNCATE open_index.records, open_index.entries CASCADE")
+
+    def record(self, rid: str, title: str, published: str = "2026-02-01", citations: int = 0, category: str = "research", gone: bool = False) -> None:
+        source = rid.split("/")[0]
+        self.conn.execute(
+            """INSERT INTO open_index.records (id, source, url, title, abstract, published, category, citations_count, gone, record, content_hash)
+               VALUES (%s, %s, %s, %s, 'Summary', %s, %s, %s, %s, '{}', %s)""",
+            (rid, source, f"https://example.org/{rid}", title, published, category, citations, gone, rid),
+        )
+
+    def entry(self, rid: str, **fields: str) -> None:
+        self.conn.execute(
+            "INSERT INTO open_index.entries (id, entry) VALUES (%s, %s::jsonb)",
+            (rid, json.dumps({"source": rid.split("/")[0], "key": rid.split("/")[1], **fields})),
+        )
+
+    def test_a_record_is_a_candidate_for_each_of_its_links(self) -> None:
+        self.record("arxiv/1", "An early paper that nothing refers to")
+        self.record("arxiv/2", "An early paper with a citation", citations=1)
+        self.record("arxiv/3", "A recent paper", published="2026-07-01")
+        self.record("arxiv/4", "An early paper with a talk")
+        self.record("arxiv/5", "  A Title Shared with Another Source ")
+        self.record("arxiv/6", "Short title")
+        self.record("web/shared", "A title shared with another source")
+        self.record("web/short", "short title")
+        self.record("web/talk", "The talk")
+        self.record("web/gone", "An early paper that nothing refers to", gone=True)
+        self.record("web/problem", "An early paper that nothing refers to", category="problem")
+        self.conn.execute(
+            """INSERT INTO open_index.record_problems (id, source, category, subject, division, formalized, verified, gone)
+               VALUES ('web/problem', 'web', 'problem', '', '', false, false, false) ON CONFLICT DO NOTHING"""
+        )
+        self.entry("arxiv/1", title="An early paper that nothing refers to")
+        self.entry("web/talk", work_of="arxiv/4", work_relation="talk")
+        self.entry("web/shared", work_relation="announcement")
+
+        plans: list[str] = []
+
+        def execute(sql: str) -> Any:
+            plans.append("\n".join(row[0] for row in self.conn.execute(f"EXPLAIN {sql}").fetchall()))
+            return self.conn.execute(sql)
+
+        for full in (False, True):
+            with self.subTest(full=full):
+                found = list(graph_mod._candidate_records(Mock(execute=execute), full=full))
+                self.assertEqual([r["id"] for r in found], ["arxiv/2", "arxiv/3", "arxiv/4", "arxiv/5", "web/shared", "web/short", "web/talk"])
+                by_id = {r["id"]: r for r in found}
+                self.assertEqual((by_id["web/talk"]["work_of"], by_id["web/talk"]["work_relation"]), ("arxiv/4", "talk"))
+                self.assertEqual((by_id["web/shared"]["work_of"], by_id["web/shared"]["work_relation"]), ("", "announcement"))
+                self.assertEqual(by_id["arxiv/3"].get("summary"), "Summary" if full else None)
+                self.assertEqual(by_id["arxiv/3"].get("url"), "https://example.org/arxiv/3" if full else None)
+                # Each of the two large tables is read once.
+                self.assertEqual(len(re.findall(r" on records\b", plans[-1])), 1, plans[-1])
+                self.assertEqual(len(re.findall(r" on entries\b", plans[-1])), 1, plans[-1])
 
 
 if __name__ == "__main__":

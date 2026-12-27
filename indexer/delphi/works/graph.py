@@ -215,41 +215,45 @@ def fetch_inputs(conn: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]
 
 
 def _candidate_records(conn: Any, *, full: bool) -> Iterable[dict[str, Any]]:
-    metadata = ", r.url, left(r.abstract, 240)" if full else ""
+    # Read records and entries once each, in table order. Walking records in id order instead goes through every page of
+    # a table larger than the database's cache, and pushes out what searches and pages read.
+    live_metadata = ", r.url, left(r.abstract, 240) AS summary" if full else ""
+    metadata = ", r.url, r.summary" if full else ""
     rec_rows = conn.execute(
         f"""
-        WITH curated_targets AS (
-          SELECT DISTINCT e.entry->>'work_of' AS id
+        WITH work_links AS MATERIALIZED (
+          SELECT e.id, e.entry->>'work_of' AS work_of, e.entry->>'work_relation' AS work_relation
           FROM open_index.entries e
-          WHERE coalesce(e.entry->>'work_of', '') <> ''
+          WHERE coalesce(e.entry->>'work_of', '') <> '' OR coalesce(e.entry->>'work_relation', '') <> ''
         ),
-        other_titles AS (
-          SELECT DISTINCT lower(trim(title)) AS lt
-          FROM open_index.records
-          WHERE NOT gone AND source <> 'arxiv' AND char_length(trim(title)) >= 15
-            AND NOT EXISTS (SELECT FROM open_index.record_problems p WHERE p.id = open_index.records.id)
+        curated_targets AS (
+          SELECT DISTINCT work_of AS id FROM work_links WHERE coalesce(work_of, '') <> ''
+        ),
+        live AS MATERIALIZED (
+          SELECT r.id, r.source, r.title, r.authors, r.published, r.category,
+                 r.citations_count, r.total_citations_count{live_metadata},
+                 CASE WHEN char_length(trim(r.title)) >= 15 THEN lower(trim(r.title)) END AS lt
+          FROM open_index.records r
+          WHERE NOT r.gone AND NOT EXISTS (SELECT FROM open_index.record_problems p WHERE p.id = r.id)
         )
         SELECT r.id, r.source, r.title, r.authors, to_char(r.published, 'YYYY-MM-DD'),
                f.repo, coalesce(f.formalizations, '[]'::jsonb), coalesce(f.formalizes, '[]'::jsonb),
                coalesce(f.formalized_by, '[]'::jsonb),
-               r.category, e.entry->>'work_of', e.entry->>'work_relation'{metadata}
-        FROM open_index.records r
+               r.category, w.work_of, w.work_relation{metadata}
+        FROM live r
         LEFT JOIN open_index.record_resources f ON f.id = r.id
-        LEFT JOIN open_index.entries e ON e.id = r.id
+        LEFT JOIN work_links w ON w.id = r.id
         LEFT JOIN curated_targets ct ON ct.id = r.id
-        WHERE NOT r.gone AND NOT EXISTS (SELECT FROM open_index.record_problems p WHERE p.id = r.id)
-          AND (
-            r.source <> 'arxiv'
-            OR r.citations_count > 0
-            OR r.total_citations_count > 0
-            OR coalesce(f.repo, '') <> ''
-            OR f.formalized_by IS NOT NULL
-            OR f.formalizations IS NOT NULL
-            OR r.published >= '2026-06-01'
-            OR coalesce(e.entry->>'work_of', '') <> ''
-            OR ct.id IS NOT NULL
-            OR (char_length(trim(r.title)) >= 15 AND lower(trim(r.title)) IN (SELECT lt FROM other_titles))
-          )
+        WHERE r.source <> 'arxiv'
+          OR r.citations_count > 0
+          OR r.total_citations_count > 0
+          OR coalesce(f.repo, '') <> ''
+          OR f.formalized_by IS NOT NULL
+          OR f.formalizations IS NOT NULL
+          OR r.published >= '2026-06-01'
+          OR coalesce(w.work_of, '') <> ''
+          OR ct.id IS NOT NULL
+          OR r.lt IN (SELECT lt FROM live WHERE source <> 'arxiv' AND lt IS NOT NULL)
         ORDER BY r.id
         """
     ).fetchall()

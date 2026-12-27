@@ -657,10 +657,32 @@ export type ResponseStreamOptions = {
 /** Chronological/ranked stream of external responses deduplicated by URL (grouping sibling target papers on one card). */
 export const responseStream = async (db: Db, opts: ResponseStreamOptions = {}) => responsePage(await responseEntries(db), opts);
 
+type ResponseViewData = Omit<ResponseStreamPayload, 'page' | 'pages'>;
+
 /** One page of the stream and the counts beside it. The entries are shared between requests, so nothing here changes them. */
 export function responsePage(entries: ResponseEntries, opts: ResponseStreamOptions = {}): ResponseStreamPayload {
-	const limit = Math.max(1, Math.min(60, opts.limit ?? 30));
-	const page = Math.max(1, opts.page ?? 1);
+	return paginateResponseView(responseViewData(entries, opts), opts);
+}
+
+// Public snapshots are replaced, never modified. There are only two scopes and four sorts.
+// Do not cache arbitrary filter combinations or time spans whose cutoff changes over time.
+const frontViews = new WeakMap<ResponseEntries, Map<string, ResponseViewData>>();
+export function cachedResponsePage(entries: ResponseEntries, opts: ResponseStreamOptions = {}): ResponseStreamPayload {
+	if (opts.type || opts.stance || opts.collection || opts.cat || opts.span) return responsePage(entries, opts);
+	const sort: ResponseSort = opts.sort && RESPONSE_SORTS.includes(opts.sort) ? opts.sort : 'newest';
+	const aiOnly = Boolean(opts.aiOnly);
+	const key = `${aiOnly ? 'ai' : 'all'}:${sort}`;
+	let views = frontViews.get(entries);
+	if (!views) frontViews.set(entries, views = new Map());
+	let view = views.get(key);
+	if (!view) {
+		view = responseViewData(entries, { aiOnly, sort });
+		views.set(key, view);
+	}
+	return paginateResponseView(view, opts);
+}
+
+function responseViewData(entries: ResponseEntries, opts: ResponseStreamOptions): ResponseViewData {
 	const stance = opts.stance && VALID_STANCE_FILTERS.has(opts.stance) ? opts.stance : undefined;
 	const collectionDef = opts.collection ? responseCollectionBySlug(opts.collection) : undefined;
 	const cat = normalizeResponseCategory(opts.cat);
@@ -765,21 +787,26 @@ export function responsePage(entries: ResponseEntries, opts: ResponseStreamOptio
 		return a.url.localeCompare(b.url);
 	});
 
-	const total = filtered.length;
-	const pages = Math.max(1, Math.ceil(total / limit));
+	return { counts, stanceCounts, collectionCounts, categoryTotal: forCatCounts.length, divisionCounts, subjectCounts, total: filtered.length, items: filtered };
+}
+
+function paginateResponseView(view: ResponseViewData, opts: ResponseStreamOptions): ResponseStreamPayload {
+	const limit = Math.max(1, Math.min(60, opts.limit ?? 30));
+	const page = Math.max(1, opts.page ?? 1);
+	const pages = Math.max(1, Math.ceil(view.total / limit));
 	const safePage = Math.min(page, pages);
 	const start = (safePage - 1) * limit;
 	return {
-		counts,
-		stanceCounts,
-		collectionCounts,
-		categoryTotal: forCatCounts.length,
-		divisionCounts,
-		subjectCounts,
-		total,
+		counts: { ...view.counts },
+		stanceCounts: { ...view.stanceCounts },
+		collectionCounts: { ...view.collectionCounts },
+		categoryTotal: view.categoryTotal,
+		divisionCounts: { ...view.divisionCounts },
+		subjectCounts: { ...view.subjectCounts },
+		total: view.total,
 		page: safePage,
 		pages,
-		items: filtered.slice(start, start + limit),
+		items: view.items.slice(start, start + limit),
 	};
 }
 

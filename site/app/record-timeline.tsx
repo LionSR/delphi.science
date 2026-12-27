@@ -2,7 +2,7 @@
 import { Icon } from '#app/glyph.tsx';
 import { claims } from '#app/stance.tsx';
 import { monthLabel } from '#app/activity/months.ts';
-import { monthTicks, placeOnTimeline, timelineStart } from '#lib/records/timeline.ts';
+import { monthTicks, noteBox, placeOnTimeline, timelineStart } from '#lib/records/timeline.ts';
 import { date } from '#lib/view.ts';
 
 export type TimelineEvent = { date?: string | null; stance?: string; title?: string; who?: string; anchor: string };
@@ -43,7 +43,7 @@ export function RecordTimeline({ responses, papers, code, published, until, note
 						{named && label === 'Responses' && (
 							<span
 								className={`timeline-note ${tone(named.event.stance)}`}
-								style={named.column < COLUMNS / 2 ? { left: `${(100 * (named.column + 0.5)) / COLUMNS}%` } : { right: `${100 - (100 * (named.column + 0.5)) / COLUMNS}%` }}
+								style={noteBox(named.column, COLUMNS)}
 								data-end={named.column < COLUMNS / 2 ? undefined : true}
 								aria-hidden="true"
 							>

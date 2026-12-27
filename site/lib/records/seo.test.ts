@@ -126,6 +126,8 @@ test('homepage metadata deduplicates feed=global and non-default sorts while ind
 	const root = homeMetadata({});
 	assert.equal(root.alternates?.canonical, '/');
 	assert.deepEqual(root.robots, { index: true, follow: true });
+	// Google Search Console reads this tag on the homepage, and drops the site when it is gone.
+	assert.equal(root.verification?.google, '4lSVem8uvjv6YXu4vnTNAosaCAKgll31-C9nk-OikOU');
 
 	// feed=global and default sort=cited normalize back to /.
 	const feedGlobal = homeMetadata({ feed: 'global', sort: 'cited', page: '1' });

@@ -330,4 +330,3 @@ export async function proposeCitation(
 			: `Additional reproduction artifact recorded as unverified (${citingId} -> ${citedId}); link a merged PR or committed file anchored to ${citingId} naming ${citedId} to verify automatically.`,
 	};
 }
-

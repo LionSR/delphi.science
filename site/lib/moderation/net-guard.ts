@@ -1,5 +1,5 @@
 // SSRF and network-safety primitives for bounded credential-free HTTPS retrieval:
-// public IPv4/IPv6 checks, pinned DNS lookup, redirect/header guards, bounded streaming reads, and deadline plumbing.
+// public IPv4 checks, pinned DNS lookup, redirect/header guards, bounded streaming reads, and deadline plumbing.
 import type { LookupFunction } from 'node:net';
 import { Agent, request, type RequestOptions } from 'node:https';
 

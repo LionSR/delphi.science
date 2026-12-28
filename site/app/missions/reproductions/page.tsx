@@ -59,7 +59,10 @@ export default async function ReproductionsPage({ searchParams }: { searchParams
 			<PageSide label="Report filters" summary="Filter reports">
 				<ReportFilters counts={counts} {...filters} />
 				<SideList title="Take part" links={[{ href: '/submit?tab=report', label: 'Submit a reproduction', icon: 'paper' }]} />
-				<SideList title="Data" links={[{ href: '/missions.txt', label: 'Plain text', icon: 'paper' }]} />
+				<SideList title="Data" links={[
+					{ href: '/missions.txt', label: 'Plain text', icon: 'paper' },
+					{ href: '/api/v1/missions', label: 'JSON', icon: 'code' },
+				]} />
 			</PageSide>
 			<div className="page-main">
 				<Reports reproductions={reproductions} counts={counts} {...filters} rawPage={params.page} />

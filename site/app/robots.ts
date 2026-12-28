@@ -19,11 +19,10 @@ const COPIES = [
 // December 2026 and had stopped opening copies a day later. In the 23 hours to 13:30 UTC on 26 December, all of these
 // together opened about 120,000. Every other client may open them, because agents read the text and the JSON.
 // Claude-SearchBot is not here: in a month it opened many copies and no paper's page, so the text may be all that Claude's
-// search has read of a paper. CCBot had not come by then. It collects pages for Common Crawl, which many training sets are
-// made from, so it should collect each paper once.
+// search has read of a paper.
 const BULK = [
 	'ClaudeBot', 'GPTBot', 'PerplexityBot', 'meta-externalagent', 'meta-webindexer', 'ExaSearchBot', 'Amazonbot', 'Reflectionbot', 'ElevenlabsCrawler',
-	'SERankingBacklinksBot', 'KakaoBot', 'CCBot',
+	'SERankingBacklinksBot', 'KakaoBot',
 ];
 
 export default function robots(): MetadataRoute.Robots {

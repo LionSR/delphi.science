@@ -346,11 +346,9 @@ const mathjax: Parameters<typeof rehypeMathjax>[0] = {
 	svg: { fontCache: 'none' },
 };
 
-/** MathJax replaces each code or pre node with an SVG container in the same position, and a drawing has no text.
- * The author's TeX goes before it as $…$, out of sight: for a screen reader, for a reader who copies the sentence, and
- * for a crawler, which keeps a page's text only. Titles and abstracts reach all three in that form too. MathML would not
- * do: of ten extractors that we tried in December 2026, eight wrote each formula twice, run together, and an older version of a ninth dropped it. */
-function mathWithSource() {
+/** MathJax replaces each code or pre node with an SVG container in the same position.
+ * Keep the author's TeX as a text alternative when no speech label is available. */
+function labeledMath() {
 	const render = rehypeMathjax(mathjax);
 	return (...args: Parameters<typeof render>) => {
 		const formulas: { parent: Element | Root; index: number; tex: string }[] = [];
@@ -366,13 +364,11 @@ function mathWithSource() {
 		}
 		collect(args[0]);
 		render(...args);
-		// From the last, so that an insertion does not move the formulas still to come.
-		for (const { parent, index, tex } of formulas.reverse()) {
+		for (const { parent, index, tex } of formulas) {
 			const container = parent.children[index];
 			if (container?.type !== 'element' || container.tagName !== 'mjx-container') continue;
-			container.properties.ariaHidden = 'true';
-			const mark = container.properties.display === 'true' ? '$$' : '$';
-			parent.children.splice(index, 0, { type: 'element', tagName: 'span', properties: { className: ['sr-only'] }, children: [{ type: 'text', value: mark + tex + mark }] });
+			const svg = container.children.find((node) => node.type === 'element' && node.tagName === 'svg');
+			if (svg?.type === 'element' && !svg.properties.ariaLabelledBy) svg.properties.ariaLabel ??= tex;
 		}
 	};
 }
@@ -382,7 +378,7 @@ export function Markdown({ text, postId }: { text: string; postId: number }) {
 	return createElement('div', { className: 'markdown tex2jax_ignore' }, createElement(ReactMarkdown, {
 		skipHtml: true,
 		remarkPlugins: [remarkGfm, remarkMath, [restoreBackslashMath, prepared]],
-		rehypePlugins: [[rehypeSanitize, sanitize], mathWithSource, [namespaceMathIds, String(postId)]],
+		rehypePlugins: [[rehypeSanitize, sanitize], labeledMath, [namespaceMathIds, String(postId)]],
 		components: {
 			// External links in user-generated posts carry rel="ugc nofollow" while internal links pass link equity.
 			a: ({ href, children }) => createElement(

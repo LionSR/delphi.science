@@ -35,7 +35,7 @@ test('crawlers that read in bulk open a paper once, and every other client may o
 		'/r/arxiv/2610.20058/references', '/r/arxiv/2610.20058/opengraph-image?1a2b', '/authors/terence-tao/opengraph-image?1a2b', '/authors/terence-tao?sort=newest',
 	];
 	const group = (name: string) => rules.find((rule) => [rule.userAgent ?? []].flat().includes(name)) ?? assert.fail(name);
-	for (const name of ['ClaudeBot', 'GPTBot', 'PerplexityBot', 'Reflectionbot', 'ElevenlabsCrawler', 'Amazonbot', 'CCBot']) {
+	for (const name of ['ClaudeBot', 'GPTBot', 'PerplexityBot', 'Reflectionbot', 'ElevenlabsCrawler', 'Amazonbot']) {
 		for (const address of copies) assert.equal(allowed(group(name), address), false, `${name} ${address}`);
 		for (const address of ['/r/arxiv/2610.20058', '/r/web/references-and-citations', '/authors/terence-tao', '/log.atom', '/sitemap/1.xml', '/llms.txt', '/api/v1/openapi.json']) {
 			assert.equal(allowed(group(name), address), true, `${name} ${address}`);

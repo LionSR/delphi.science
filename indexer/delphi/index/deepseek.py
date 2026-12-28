@@ -11,7 +11,6 @@ import datetime as dt
 import functools
 import json
 import os
-import re
 import sys
 import threading
 import time
@@ -279,24 +278,13 @@ class Batch:
         return self
 
 
-_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")  # Postgres refuses these
-
-
-def _storable(value: Any) -> Any:
-    if isinstance(value, str):
-        return _UNSTORABLE.sub("", value)
-    if isinstance(value, list):
-        return [_storable(v) for v in value]
-    return {_storable(k): _storable(v) for k, v in value.items()} if isinstance(value, dict) else value
-
-
 def _ask_batch(system: str, items: list[Item], check: Check) -> Batch:
     """Asks about the items together. Those without a usable answer are asked again in halves, down to one alone."""
     out = Batch()
     # A key that starts with "_" is for the caller only.
     data = [{"n": n, **{k: v for k, v in item.items() if not k.startswith("_")}} for n, item in enumerate(items)]
     try:
-        reply = _storable(json.loads(chat(system, f"BEGIN_ITEMS\n{json.dumps(data, ensure_ascii=False)}\nEND_ITEMS")))
+        reply = store.storable(json.loads(chat(system, f"BEGIN_ITEMS\n{json.dumps(data, ensure_ascii=False)}\nEND_ITEMS")))
         results = reply.get("results") if isinstance(reply, dict) else None
     except BudgetExhausted:
         out.left += items

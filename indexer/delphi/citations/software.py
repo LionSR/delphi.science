@@ -226,7 +226,7 @@ def sync_reproductions(
         if refs:
             cinfo = resolver.by_id.get(rid) or {}
             pub = cinfo.get("published")
-            cited_at = pub.isoformat() if hasattr(pub, "isoformat") else (pub or None)
+            cited_at = CC.iso_day(pub)
             cit_rows: list[dict[str, Any]] = []
             seen_cits: set[tuple[str, str]] = set()
             for r in refs:

@@ -98,14 +98,9 @@ def infer_response_type(link: dict[str, Any]) -> str:
     return "blog"
 
 
-def youtube(url: str, page: str) -> dict[str, str]:
-    """A talk on YouTube: the channel as author (oEmbed), the upload date and description from the page."""
-    link, _ = youtube_with_meta(url, page)
-    return link
-
-
-def youtube_with_meta(url: str, page: str) -> tuple[dict[str, str], dict[str, str]]:
-    """Like `youtube()`, also returning verified `(channel_id, channel_handle)` metadata for whitelist checks."""
+def youtube(url: str, page: str) -> tuple[dict[str, str], dict[str, str]]:
+    """A talk on YouTube: the channel as author (oEmbed), the upload date and description from the page; and the
+    channel's id and handle, for the whitelist check."""
     try:
         data = SB.get_json("https://www.youtube.com/oembed?" + urllib.parse.urlencode({"url": url, "format": "json"}), cache=False)
     except (NotFound, SourceError):
@@ -183,7 +178,7 @@ def discussion_link(url: str) -> tuple[dict[str, Any], dict[str, str]]:
         q = urllib.parse.urlencode({"url": url, "omit_script": "true", "dnt": "true"})
         link, meta = parse_oembed(SB.get_json(f"{OEMBED}?{q}", cache=False)), {}
     else:
-        link, meta = _web_link_with_meta(url, parts, host)
+        link, meta = _web_link(url, parts, host)
     return {k: v for k, v in link.items() if v}, meta
 
 
@@ -198,7 +193,7 @@ def page_author(m: MetaParser) -> str:
     return author
 
 
-def _web_link_with_meta(url: str, parts: urllib.parse.SplitResult, host: str) -> tuple[dict[str, Any], dict[str, str]]:
+def _web_link(url: str, parts: urllib.parse.SplitResult, host: str) -> tuple[dict[str, Any], dict[str, str]]:
     # Stack Exchange is read through its API only; YouTube falls back to oEmbed if watch HTML returns 429.
     if host in STACKEXCHANGE:
         body = b""
@@ -219,7 +214,7 @@ def _web_link_with_meta(url: str, parts: urllib.parse.SplitResult, host: str) ->
     one = m.one
     meta: dict[str, str] = {}
     if host in YOUTUBE_HOSTS:
-        extra, meta = youtube_with_meta(url, page)
+        extra, meta = youtube(url, page)
     elif host in STACKEXCHANGE:
         extra = stackexchange(host, url)
     else:
@@ -241,5 +236,3 @@ def _web_link_with_meta(url: str, parts: urllib.parse.SplitResult, host: str) ->
         "date": extra.get("date") or iso_date(one("article:published_time") or one("citation_publication_date") or one("citation_date")
                                               or one("citation_online_date") or one("date") or one("article:modified_time")),
     }, meta
-
-

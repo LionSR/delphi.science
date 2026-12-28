@@ -96,7 +96,7 @@ def _resolve_citing_repo(
             info["source"],
             info["title"],
             info["authors"],
-            pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else None),
+            CC.iso_day(pub),
         )
     meta = _repo_metadata(citing_repo)
     desc = SB.trim(meta.get("description"), 120) if meta.get("description") else ""
@@ -308,7 +308,7 @@ def discover_openalex_and_zenodo(
     target_full_names = target_info.get("full_names") or set()
     if not repo_created and target_info.get("published"):
         pub = target_info["published"]
-        repo_created = pub.isoformat() if hasattr(pub, "isoformat") else str(pub)
+        repo_created = CC.iso_day(pub)
     comp = companion or {}
     edges: dict[tuple[str, str], dict[str, Any]] = {}
     seen_norm_titles: set[tuple[str, str]] = set()
@@ -363,7 +363,7 @@ def discover_openalex_and_zenodo(
             title = info["title"]
             authors = info["authors"]
             pub = info.get("published")
-            pub_date = pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else pub_date)
+            pub_date = CC.iso_day(pub) or pub_date
         dest_info = resolver.by_id.get(dest_id) or target_info
         dest_surnames = dest_info.get("surnames") or target_surnames
         dest_full_names = dest_info.get("full_names") or target_full_names
@@ -532,7 +532,7 @@ def _enrich_indexed_citing_ids(rows: list[dict[str, Any]], resolver: Resolver) -
         authors, pub = by_id[ckey]
         r["citing_id"] = ckey
         if not r.get("cited_at") and pub:
-            r["cited_at"] = pub.isoformat() if hasattr(pub, "isoformat") else str(pub)
+            r["cited_at"] = CC.iso_day(pub)
         tinfo = resolver.by_id.get(r.get("cited_id") or "")
         if tinfo and not r.get("same_group"):
             if CC.authors_overlap(authors, b_surnames=tinfo["surnames"], b_full=tinfo["full_names"]):

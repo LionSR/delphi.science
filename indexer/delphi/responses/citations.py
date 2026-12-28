@@ -14,6 +14,7 @@ import delphi.index as I
 import delphi.sources as S
 import delphi.sources.base as SB
 from delphi.citations.extractors import extract_zenodo
+from delphi.core.constants import INSPIRE_LIT
 from delphi.core.openalex import OPENALEX_ARXIV_SOURCE, OPENALEX_WORKS, openalex_abstract, openalex_arxiv_id
 
 from .base import (
@@ -36,7 +37,6 @@ S2_BATCH = (
 )
 S2_IDS = 100  # papers per batch request, to keep replies with their references small
 OPENALEX_IDS = 50
-INSPIRE = "https://inspirehep.net/api/literature"
 INSPIRE_FIELDS = (
     "arxiv_eprints,titles,authors.full_name,abstracts.value,preprint_date,"
     "references.reference.arxiv_eprint,references.reference.authors.full_name"
@@ -229,7 +229,7 @@ class InspireCitationStrategy(DiscoveryStrategy):
         out: list[Candidate] = []
         for i in range(0, len(keys), INSPIRE_IDS):
             q = urllib.parse.urlencode({"q": " or ".join(f"arxiv:{k}" for k in keys[i:i + INSPIRE_IDS]), "size": INSPIRE_IDS, "fields": INSPIRE_FIELDS})
-            hits = SB.get_json(f"{INSPIRE}?{q}", cache=False)["hits"]["hits"]
+            hits = SB.get_json(f"{INSPIRE_LIT}?{q}", cache=False)["hits"]["hits"]
             out += citing(inspire_paper(h["metadata"]) for h in hits if h["metadata"].get("arxiv_eprints"))
         return out
 

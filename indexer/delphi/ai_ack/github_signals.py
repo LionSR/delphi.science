@@ -10,8 +10,9 @@ from typing import Any
 import delphi.core as CC
 import delphi.sources as S
 from delphi.manifests.formalization import parse_formalization_yaml_meta
+from delphi.sources.base import today as today_iso
 
-from .cache import ai_cache, cache_root, today as today_iso
+from .cache import ai_cache, cache_root
 from .catalog import (
     MODEL_BY_ID,
     ids_to_providers_and_labels,

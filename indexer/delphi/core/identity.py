@@ -68,6 +68,11 @@ def clean_text(value: Any, limit: int = 0) -> str:
     return text
 
 
+def iso_day(value: Any) -> str | None:
+    """A date column's value as YYYY-MM-DD, whether the driver gave a date or text; None when empty."""
+    return value.isoformat() if isinstance(value, dt_date) else str(value) if value else None
+
+
 def strip_ver(key: str) -> str:
     """The identifier without its `vN` revision suffix."""
     return re.sub(r"v\d+$", "", key.strip(), flags=re.I)

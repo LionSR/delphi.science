@@ -177,7 +177,7 @@ def _apply_formalize_crosslink(
             "extractor": "formalizes_backfill",
             "confidence": 1.0,
             "context": "",
-            "cited_at": src_pub.isoformat() if hasattr(src_pub, "isoformat") else (src_pub or None),
+            "cited_at": CC.iso_day(src_pub),
         })
     return targets_updated, repros_upserted, cit_rows
 

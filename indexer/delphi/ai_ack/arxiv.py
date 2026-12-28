@@ -16,8 +16,10 @@ import delphi.core as CC
 import delphi.db.store as store
 import delphi.sources.arxiv_html as arxiv_html
 import delphi.sources.base as SB
+from delphi.core.constants import INSPIRE_LIT
+from delphi.sources.base import today as today_iso
 
-from .cache import INSPIRE_LIT, ai_cache, arxiv_cit_cache, cache_root, effective_disclosure, today as today_iso
+from .cache import ai_cache, arxiv_cit_cache, cache_root, effective_disclosure
 from .catalog import NEGATION_SENTENCE_RE, ids_to_providers_and_labels
 from .extract import extract_disclosure_from_sections, extract_pdf_ack, html_to_sections, tex_to_sections
 from .registry_common import ML_DOMAINS

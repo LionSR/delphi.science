@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .cache import today as today_iso
+from delphi.sources.base import today as today_iso
+
 from .lab_registries import (
     _extract_aixiv_online,
     _extract_anthropic_crypto_notes,

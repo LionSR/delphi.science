@@ -32,7 +32,6 @@ RECEPTION_CHARS = 400
 # Stances, which count as upvotes and which mark a record disputed; shared with the site.
 STANCE_FILE: dict[str, Any] = json.loads(site_file("lib/records/stances.json").read_text())
 STANCES: dict[str, str] = STANCE_FILE["stances"]
-UPVOTING = set(STANCE_FILE["upvoting"])
 DISPUTING = set(STANCE_FILE["disputing"])
 
 load = store.load

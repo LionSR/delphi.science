@@ -200,7 +200,7 @@ def _persist_proposal_verdict(
                     "extractor": "proposal+agent",
                     "confidence": 1.0,
                     "context": (note or verdict.get("evidence_snippet") or "")[:280],
-                    "cited_at": pub.isoformat() if hasattr(pub, "isoformat") else (pub or None),
+                    "cited_at": CC.iso_day(pub),
                 }], mode="ignore", cursor=cur)
         return True
 

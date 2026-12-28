@@ -289,7 +289,7 @@ def crawl_arxiv(
             continue
         aid = rid.split("/", 1)[1]
         subj_by_aid[aid] = subj or ""
-        pub_by_aid[aid] = pub.isoformat()[:10] if hasattr(pub, "isoformat") else str(pub or "")[:10]
+        pub_by_aid[aid] = CC.iso_day(pub) or ""
         if cur_mids or cur_discl:
             already_checked.add(aid)
         if cur_mids or cur_discl in ("declared", "explicit_none"):

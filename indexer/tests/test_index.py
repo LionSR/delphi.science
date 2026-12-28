@@ -1527,14 +1527,11 @@ class Stance(Entries):
         self.cmd("discuss", "web/k", "https://x.com/a/status/1", "--stance", "none")
         self.assertNotIn("stance", self.links()[0])
 
-
-    def test_counts_and_flags(self) -> None:
+    def test_the_disputed_flag(self) -> None:
         links = [{"url": "1"}, {"url": "2", "stance": "confirms"}, {"url": "3", "stance": "reacts"}, {"url": "4", "stance": "questions"}]
-        self.assertEqual(discuss.upvoting(links), 2)  # unlabelled and confirms
         self.assertTrue(discuss.disputed(links))
         self.assertFalse(discuss.disputed(links[:3]))
         priority_links = [{"url": "5", "stance": "priority"}]
-        self.assertEqual(discuss.upvoting(priority_links), 0)  # priority is neutral for popularity rankings
         self.assertFalse(discuss.disputed(priority_links))  # distinct from refutes/questions (no DB migration)
         e = {"key": "k", "source": "web", "url": "https://e.org/p", "title": "T",
              "discussion": [{"kind": "x", "url": "https://x.com/a/status/1", "text": "t", "stance": "refutes"}]}

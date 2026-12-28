@@ -38,7 +38,7 @@ def _resolve_citing_context(
         title = rec["title"]
         authors = rec["authors"]
         pub = rec.get("published")
-        pub_date = pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else meta.get("published") or "")
+        pub_date = CC.iso_day(pub) or meta.get("published") or ""
     else:
         title = meta.get("title") or ""
         authors = meta.get("authors") or ""

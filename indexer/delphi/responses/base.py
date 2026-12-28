@@ -223,9 +223,6 @@ class StrategyRegistry:
     def __init__(self, strategies: Iterable[DiscoveryStrategy] = ()):
         self._strategies: list[DiscoveryStrategy] = list(strategies)
 
-    def register(self, strategy: DiscoveryStrategy) -> None:
-        self._strategies.append(strategy)
-
     @property
     def strategies(self) -> tuple[DiscoveryStrategy, ...]:
         return tuple(self._strategies)

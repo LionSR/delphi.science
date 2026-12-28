@@ -1,8 +1,7 @@
-"""Shared cache paths, disclosure state ranking, and date utilities."""
+"""Shared cache paths, disclosure state ranking."""
 
 from __future__ import annotations
 
-import datetime as dt
 import os
 from pathlib import Path
 from typing import Any
@@ -11,7 +10,6 @@ import delphi.core as CC
 from delphi.core.constants import site_file
 
 TAXONOMY_PATH = site_file("lib/records/ai-models.json")
-INSPIRE_LIT = "https://inspirehep.net/api/literature"
 
 DISCLOSURE_RANK: dict[str, int] = {"": 0, "none_found": 1, "explicit_none": 2, "declared": 3}
 
@@ -45,7 +43,3 @@ def effective_disclosure(rec: dict[str, Any]) -> str:
     if raw in ("explicit_none", "none_found"):
         return raw
     return ""
-
-
-def today() -> str:
-    return dt.date.today().isoformat()

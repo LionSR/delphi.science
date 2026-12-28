@@ -14,8 +14,8 @@ import delphi.db.store as store
 import delphi.sources.base as SB
 from delphi.citations.arxiv.resolve import load_ai_resolver
 from delphi.citations.arxiv.source_parse import CACHE, build_openai_folder_map, extract_one_arxiv
+from delphi.core.constants import INSPIRE_LIT
 
-INSPIRE_LIT = "https://inspirehep.net/api/literature"
 
 # Full-text search phrases for OpenAlex (filtered to arXiv) and INSPIRE-HEP.
 OPENALEX_FULLTEXT_QUERIES: tuple[str, ...] = (
@@ -197,7 +197,7 @@ def discover_local_arxiv_candidates(*, since: str = "2026-08-01", recent_days: i
             "arxiv_id": aid,
             "title": SB.clean(title or ""),
             "authors": SB.clean(authors or ""),
-            "published": pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else ""),
+            "published": CC.iso_day(pub) or "",
             "via": ["local_abstract"],
         }
     return found

@@ -22,6 +22,7 @@ from delphi.citations.note_added import (
     resolve_note_references,
     scan,
 )
+from delphi.citations.resolver import Resolver
 from delphi.core import schema
 
 
@@ -217,22 +218,17 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
         )
 
     def test_resolve_note_references_and_exclude_self_citation(self) -> None:
-        lookup = {
-            "by_id": {
-                "arxiv/2611.11111": {"id": "arxiv/2611.11111", "title": "Spectral bounds"},
-                "arxiv/2612.00001": {"id": "arxiv/2612.00001", "title": "Self paper"},
-                "hexagon/2612.01650": {"id": "hexagon/2612.01650", "title": "Hexagon paper"},
-                "iacr/2026__123": {"id": "iacr/2026__123", "title": "Crypto paper"},
-                "openai-math/The-abc-conjecture": {"id": "openai-math/The-abc-conjecture", "title": "The abc conjecture"},
-                "doi/10.1103__test": {"id": "doi/10.1103__test", "title": "DOI paper"},
-            },
-            "by_url": {
-                "https://github.com/openai/math/tree/main/preprints/The-abc-conjecture": "openai-math/The-abc-conjecture",
-            },
-            "by_doi": {
-                "10.1103/test": "doi/10.1103__test",
-            },
-        }
+        resolver = Resolver([
+            (rid, rid.split("/")[0], url, title, "", "", None, doi, "")
+            for rid, url, title, doi in (
+                ("arxiv/2611.11111", "https://arxiv.org/abs/2611.11111", "Spectral bounds", ""),
+                ("arxiv/2612.00001", "https://arxiv.org/abs/2612.00001", "Self paper", ""),
+                ("hexagon/2612.01650", "https://hexagonmath.org/abs/2612.01650", "Hexagon paper", ""),
+                ("iacr/2026__123", "https://eprint.iacr.org/2026/123", "Crypto paper", ""),
+                ("openai-math/The-abc-conjecture", "https://github.com/openai/math/tree/main/preprints/The-abc-conjecture", "The abc conjecture", ""),
+                ("doi/10.1103__test", "https://doi.org/10.1103/test", "DOI paper", "10.1103/test"),
+            )
+        ])
         note = {
             "heading": "Note added",
             "text": "Our results agree with theirs and match their bound.",
@@ -247,7 +243,7 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
             ],
             "inline_ids": ["iacr/2026__123", "arxiv/2611.11111", "arxiv/2612.00001"],
         }
-        resolved = resolve_note_references(note, lookup=lookup, citing_id="arxiv/2612.00001")
+        resolved = resolve_note_references(note, resolver=resolver, citing_id="arxiv/2612.00001")
         cited_ids = [r["cited_id"] for r in resolved]
         self.assertEqual(
             cited_ids,

@@ -23,9 +23,7 @@ from delphi.index.common import (
     BATCH,
     DISPUTING,
     RECEPTION_CHARS,
-    STANCE_FILE,
     STANCES,
-    UPVOTING,
     _drop_empty,
     load,
     pick,
@@ -40,11 +38,6 @@ KEPT = ("added", "stance", "type", "duration", "views", "likes", "series")  # a 
 DESCRIBED = ("title", "author", "date", "type", "site")  # a web link's description; discuss --title/--author/--date/--type give or correct it
 DISCUSSED = "entry ? 'discussion' AND jsonb_typeof(entry->'discussion') = 'array' AND jsonb_array_length(entry->'discussion') > 0"
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")  # a GitHub login
-
-
-def upvoting(links: list[dict[str, Any]]) -> int:
-    """How many responses count as upvotes, unlabelled ones included if stances.json says so."""
-    return sum(1 for d in links if (d["stance"] in UPVOTING if "stance" in d else STANCE_FILE["unlabelled_upvotes"]))
 
 
 def disputed(links: list[dict[str, Any]]) -> bool:

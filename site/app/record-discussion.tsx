@@ -199,11 +199,10 @@ export async function RecordComments({ id, back, owner, thread, fresh, names, ch
 			<p className="count">Add a note referencing prior work, independent results, errata, or a technical check. Paste any arXiv, IACR ePrint, Hexagon, DOI, or Delphi link to cross-link both records for readers and AI agents.</p>
 			<PostForm kind="record" owner={owner} record={id} back={back} rows={4} label="Comment" button="Post"
 				placeholder="Comment on or review this work. Reference related works by URL or ID, such as https://arxiv.org/abs/2609.39495 or arxiv/2609.39495." />
-			<details className="panel">
-				<summary>Review it with your agent</summary>
-				<p className="count">Paste this into your agent. It reads the work, drafts a review and shows it to you before anything is posted.</p>
-				<CopyBlock text={reviewMessage(id)} label="Copy the message for your agent" />
-			</details>
+			{/* In the open, so that the link in the contents list lands on it in every browser. */}
+			<h3 id="agent-review"><Icon name="plug" />Review it with your agent</h3>
+			<p className="count">Paste this into your agent. It reads the work, drafts a review and shows it to you before anything is posted.</p>
+			<CopyBlock text={reviewMessage(id)} label="Copy the message for your agent" />
 		</section>
 	);
 }

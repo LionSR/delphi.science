@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { migratedDb } from '#lib/testing.ts';
 import { load, type Item } from './load.ts';
-import { search, topMatches } from './query.ts';
+import { search, SORTS, topMatches } from './query.ts';
 
 const item = (n: number, title: string, more: Partial<Item> = {}): Item => ({
 	id: `arxiv/2601.0000${n}`, source: 'arxiv', category: 'research', url: `https://arxiv.org/abs/2601.0000${n}`, title, published: '2026-01-02', ...more,
@@ -81,6 +81,53 @@ test('the order of a text search is that of its points, computed from every matc
 			});
 			assert.deepEqual(shared.results.map((r) => r.id), ids, `${q}: the shared ranking is the same`);
 			assert.equal(total, ids.length);
+		}
+	} finally {
+		await db.close();
+	}
+});
+
+test('a text search in any other order lists every match, and reads no record without the words', async () => {
+	const db = await migratedDb();
+	try {
+		// Newer records without the word, enough of them that an index in date order looks cheap to the planner. The
+		// statistics are from before the matches: production has none for a rare word either.
+		await db.query(`INSERT INTO open_index.records (id, source, url, title, published, record, content_hash)
+			SELECT 'arxiv/2602.' || n, 'arxiv', 'https://arxiv.org/abs/2602.' || n, 'Prime gaps ' || n, date '2026-02-01', '{}', ''
+			FROM generate_series(10001, 13000) n`);
+		await db.query('ANALYZE open_index.records');
+		await load(db, [
+			item(1, 'Lattice paths', { discussion: [response(1)] }),
+			item(2, 'Walks', { summary: 'A lattice.', published: '2026-01-04' }),
+			item(3, 'A lattice of subgroups', { published: undefined }),
+			item(4, 'Prime gaps', { authors: ['Ada Lattice'], published: '2025-12-30', discussion: [response(2), response(3)] }),
+			item(5, 'Lattice walks', { published: '2026-01-03' }),
+		]);
+		await db.query(`UPDATE open_index.records SET citations_count = 7, stars = 2, score = -1 WHERE id = 'arxiv/2601.00002'`);
+		await db.query(`UPDATE open_index.records SET citations_count = 2, stars = 5, mentions_count = 4 WHERE id = 'arxiv/2601.00005'`);
+		const newest = [2, 5, 1, 4, 3];
+		const orders: Record<string, number[]> = {
+			newest, oldest: [4, 1, 5, 2, 3], title: [3, 1, 5, 4, 2], cited: [2, 5, 1, 4, 3], stars: [5, 2, 1, 4, 3], mentions: [5, 2, 1, 4, 3],
+		};
+		let most = 0;
+		const watched = { ...db, query: async (sql: string, params: unknown[]) => {
+			const { rows } = await db.query<Record<string, string>>(`EXPLAIN ANALYZE ${sql}`, params);
+			for (const row of rows) most = Math.max(most, Number(/Rows Removed by Filter: (\d+)/.exec(row['QUERY PLAN'])?.[1] ?? 0));
+			return db.query(sql, params);
+		} } as unknown as typeof db;
+		for (const sort of SORTS.filter((s) => s !== 'relevance')) {
+			for (const q of ['lattice', 'lattice source:arxiv', 'lattice NOT is:gone']) {
+				most = 0;
+				const all = await search(watched, q, { sort });
+				const ids = all.results.map((r) => Number(String(r.id).slice(-1)));
+				assert.deepEqual([...ids].sort(), [1, 2, 3, 4, 5], `${sort}: ${q} finds every match`);
+				assert.equal(all.total, 5);
+				if (orders[sort]) assert.deepEqual(ids, orders[sort], `${sort}: ${q}`);
+				const pages = [];
+				for (const page of [1, 2, 3]) pages.push(...(await search(watched, q, { sort, limit: 2, page })).results.map((r) => r.id));
+				assert.deepEqual(pages, all.results.map((r) => r.id), `${sort}: ${q}, page by page`);
+				assert.ok(most < 100, `${sort}: ${q} read ${most} records without the word`);
+			}
 		}
 	} finally {
 		await db.close();

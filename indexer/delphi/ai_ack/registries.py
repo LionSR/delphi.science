@@ -1,31 +1,11 @@
-"""Per-registry AI acknowledgement extractors across all non-arXiv sources.
-
-This module acts as the public dispatcher and stable compatibility facade over:
-  - `registry_common` — shared payload builders and local cache map readers
-  - `github_signals`  — GitHub README/YAML/commit/bot-contributor extraction
-  - `lab_registries`  — Hexagon, aiXiv.online, OpenAI Math, Yang–Mills, Anthropic, Cogentic
-  - `repo_registries` — Palomar, Lean/GitHub/APP repositories, and Zenodo
-"""
+"""AI acknowledgement extraction for every source other than arXiv: picks the extractor for a record's source."""
 
 from __future__ import annotations
 
 from typing import Any
 
-import delphi.core as CC
-import delphi.sources as S
+from delphi.sources.base import today as today_iso
 
-from .cache import ai_cache, cache_root, today as today_iso
-from .github_signals import (
-    GH_CASE_RE,
-    GITHUB_AI_BOT_MODELS,
-    _cached_github_api_json,
-    cached_github_texts,
-    extract_commit_message_ai_models,
-    extract_formalization_yaml_ai,
-    github_ai_coauthors,
-    github_ai_commit_models,
-    github_repo_exact_case,
-)
 from .lab_registries import (
     _extract_aixiv_online,
     _extract_anthropic_crypto_notes,
@@ -34,22 +14,8 @@ from .lab_registries import (
     _extract_hexagon,
     _extract_openai_math,
     _extract_yang_mills,
-    hexagon_tool_strings,
 )
-from .registry_common import (
-    ML_DOMAINS,
-    _NONE_FOUND,
-    _make_payload,
-    _read_json_cache_dir,
-    extract_hexagon_cached_map,
-    extract_palomar_cached_map,
-)
-from .repo_registries import (
-    CURATED_REPO_AI_DISCLOSURES,
-    _extract_palomar,
-    _extract_repo_record,
-    _extract_zenodo,
-)
+from .repo_registries import _extract_palomar, _extract_repo_record, _extract_zenodo
 
 
 def extract_for_non_arxiv_record(
@@ -89,23 +55,3 @@ def extract_for_non_arxiv_record(
     if src == "zenodo":
         return _extract_zenodo(rec, key, allow_network=allow_network, today=today)
     return None
-
-
-__all__ = [
-    "CC",
-    "CURATED_REPO_AI_DISCLOSURES",
-    "GH_CASE_RE",
-    "GITHUB_AI_BOT_MODELS",
-    "ML_DOMAINS",
-    "S",
-    "cached_github_texts",
-    "extract_commit_message_ai_models",
-    "extract_for_non_arxiv_record",
-    "extract_formalization_yaml_ai",
-    "extract_hexagon_cached_map",
-    "extract_palomar_cached_map",
-    "github_ai_coauthors",
-    "github_ai_commit_models",
-    "github_repo_exact_case",
-    "hexagon_tool_strings",
-]

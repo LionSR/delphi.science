@@ -286,12 +286,6 @@ class TestArxivAndAiTargetHelpers(unittest.TestCase):
             mock_sleep.assert_called_once()
             self.assertIn("2612.12345", res)
 
-    def test_fetch_arxiv_batch_uses_metadata_batch(self) -> None:
-        with mock.patch.object(arxiv_promote, "fetch_arxiv_metadata_batch", return_value={"2612.12345": {"key": "2612.12345"}}) as m:
-            out = arxiv_promote.fetch_arxiv_batch(["2612.12345"])
-        m.assert_called_once_with(["2612.12345"])
-        self.assertEqual(out, {"2612.12345": {"key": "2612.12345"}})
-
 
 class TestBackfillAndPromotion(unittest.TestCase):
     def test_build_backfill_repro_row_variants(self) -> None:
@@ -513,21 +507,7 @@ class TestBackfillAndPromotion(unittest.TestCase):
 
 
 class TestExternalCitationCommands(unittest.TestCase):
-    def test_missing_target_promotion_and_cli_parser(self) -> None:
-
-        with mock.patch.object(arxiv_promote, "promote_arxiv_targets", return_value=[{"id": "arxiv/2612.00001"}]) as m:
-            n = arxiv_promote.promote_missing_arxiv_targets(
-                ["arxiv/2612.00001", "arxiv/2612.00002", "hexagon/2612.01650"],
-                {"arxiv/2612.00002"},
-                added_by="harvest:test",
-                conn=object(),
-                dry_run=True,
-            )
-        self.assertEqual(n, 1)
-        m.assert_called_once()
-        self.assertEqual(m.call_args.args[1], ["2612.00001"])
-
-        # CLI parser handles all six subcommands.
+    def test_cli_parser_handles_all_six_subcommands(self) -> None:
         p = C.parser()
         for argv, expected_cmd in (
             (["sync-openalex", "--dry-run"], "sync-openalex"),

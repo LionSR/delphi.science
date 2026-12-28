@@ -8,14 +8,12 @@ from typing import Any
 def safe_yaml_load(text: str, *, default: Any = None) -> Any:
     """Loads YAML with libyaml `CSafeLoader` when available, falling back to `SafeLoader`.
 
-    Returns `default` when `text` is empty/non-string, malformed, parses to `None`, or PyYAML is unavailable.
+    Returns `default` when `text` is empty/non-string, malformed or parses to `None`.
     """
     if not isinstance(text, str) or not text.strip():
         return default
-    try:
-        import yaml
-    except ImportError:
-        return default
+    import yaml
+
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     try:
         loaded = yaml.load(text, Loader=loader)

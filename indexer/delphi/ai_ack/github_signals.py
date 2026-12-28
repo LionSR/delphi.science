@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 import urllib.parse
 from collections import Counter
@@ -12,9 +10,9 @@ from typing import Any
 import delphi.core as CC
 import delphi.sources as S
 from delphi.manifests.formalization import parse_formalization_yaml_meta
+from delphi.sources.base import today as today_iso
 
-from .cache import today as today_iso
-from .registry_common import ai_cache, cache_root
+from .cache import ai_cache, cache_root
 from .catalog import (
     MODEL_BY_ID,
     ids_to_providers_and_labels,
@@ -100,17 +98,11 @@ def cached_github_texts(
                 if url in seen_urls:
                     continue
                 seen_urls.add(url)
-                key = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-                for bucket_dir in (cache_root() / "github-files", ai_cache() / "gh-readme"):
-                    cached = bucket_dir / key
-                    if cached.exists():
-                        raw = cached.read_bytes()
-                        if raw == b"__404__":
-                            continue
-                        txt = raw.decode("utf-8", "replace")
-                        if txt.strip():
-                            found.append((txt, url))
-                            break
+                for bucket, root in (("github-files", cache_root()), ("gh-readme", ai_cache())):
+                    txt = CC.cached_text(url, bucket, cache_root=root, offline=True) or ""
+                    if txt.strip():
+                        found.append((txt, url))
+                        break
     if not found and allow_fetch and repo_slugs:
         slug = repo_slugs[0]
         for branch in ("main", "master"):
@@ -127,20 +119,7 @@ def cached_github_texts(
 
 
 def _cached_github_api_json(api_url: str, bucket: str, *, allow_network: bool) -> Any:
-    if allow_network:
-        return CC.cached_json(
-            api_url,
-            bucket,
-            timeout=15,
-            cache_root=ai_cache(),
-            user_agent=S.USER_AGENT,
-        )
-    key = hashlib.sha256(api_url.encode("utf-8")).hexdigest()[:24]
-    cached = ai_cache() / bucket / key
-    try:
-        return json.loads(cached.read_bytes()) if cached.exists() else None
-    except (OSError, json.JSONDecodeError):
-        return None
+    return CC.cached_json(api_url, bucket, timeout=15, cache_root=ai_cache(), user_agent=S.USER_AGENT, offline=not allow_network)
 
 
 def extract_formalization_yaml_ai(text: str, *, url: str = "") -> dict[str, Any] | None:

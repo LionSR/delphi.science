@@ -27,7 +27,7 @@ export type ApiRecordWork = {
 	members: WorkMember[];
 };
 
-export const WORK_RELATION_ORDER: Record<string, number> = {
+const WORK_RELATION_ORDER: Record<string, number> = {
 	primary: 0,
 	version: 1,
 	talk: 2,

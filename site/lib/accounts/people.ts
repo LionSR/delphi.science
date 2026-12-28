@@ -70,20 +70,6 @@ export async function publicName(db: Db, login: string): Promise<PublicName> {
 	return (await publicNames(db, [login])).get(login) ?? { name: '', affiliation: '' };
 }
 
-// Reads one row from open_index.people, falling back gracefully if the newer profile columns are not yet migrated.
-async function readPerson(db: Db, login: string): Promise<OwnProfile> {
-	const lower = login.toLowerCase();
-	try {
-		const row = (await db.query<OwnProfile>(
-			'SELECT login, name, affiliation, bio, url, arxiv_id, edited FROM open_index.people WHERE login = $1', [lower])).rows[0];
-		return row ?? { login: lower, ...EMPTY_PROFILE, edited: false };
-	} catch {
-		const row = (await db.query<PublicName & { login: string; edited: boolean }>(
-			'SELECT login, name, affiliation, edited FROM open_index.people WHERE login = $1', [lower])).rows[0];
-		return row ? { ...EMPTY_PROFILE, ...row } : { login: lower, ...EMPTY_PROFILE, edited: false };
-	}
-}
-
 /** Strips private row fields and drops a display name that only repeats the login. */
 export function toPublicProfile({ login, edited: _, name, ...rest }: OwnProfile): PublicProfile {
 	return { name: name.toLowerCase() === login ? '' : name, ...rest };
@@ -91,7 +77,7 @@ export function toPublicProfile({ login, edited: _, name, ...rest }: OwnProfile)
 
 /** One person's public profile fields for /u/<login> and GET /api/v1/users/{login}. */
 export async function publicProfile(db: Db, login: string): Promise<PublicProfile> {
-	return toPublicProfile(await readPerson(db, login).catch(() => ({ login: login.toLowerCase(), ...EMPTY_PROFILE, edited: false })));
+	return toPublicProfile(await ownName(db, login));
 }
 
 /** At sign-in: copy the public GitHub name and company, unless the person has edited theirs here. Never fails sign-in. */
@@ -103,7 +89,12 @@ export async function rememberGitHubProfile(db: Db, login: string, github: { nam
 }
 
 /** The person's own profile fields, for their profile form and their agents. */
-export const ownName = (db: Db, login: string): Promise<OwnProfile> => readPerson(db, login);
+export async function ownName(db: Db, login: string): Promise<OwnProfile> {
+	const lower = login.toLowerCase();
+	const row = (await db.query<OwnProfile>(
+		'SELECT login, name, affiliation, bio, url, arxiv_id, edited FROM open_index.people WHERE login = $1', [lower])).rows[0];
+	return row ?? { login: lower, ...EMPTY_PROFILE, edited: false };
+}
 
 type ProfileEdit = { name?: unknown; affiliation?: unknown; bio?: unknown; url?: unknown; arxiv_id?: unknown };
 

@@ -4,15 +4,13 @@ import { writeFileSync } from 'node:fs';
 import { createElement as h, type ReactNode } from 'react';
 import { ICON_PATHS } from '#lib/icon-paths.ts';
 import { MARK, MARK_LINE } from '#lib/mark.ts';
-import { ogFonts } from '#lib/og-options.ts';
+import { ogFonts, SANS, SERIF } from '#lib/og-options.ts';
 import { INKS, PLACES, road, STOPS } from '#lib/scenes.ts';
 import { NAME, TAGLINE } from '#lib/view.ts';
 
 /** GitHub shows a README at most about 1000 px wide, so twice this is sharp on every screen. */
 const WIDTH = 1280;
 const SCALE = 2;
-const SERIF = 'STIX, STIX Extended, STIX Greek, DejaVu Sans';
-const SANS = 'Inter, Inter Extended, Inter Greek, DejaVu Sans';
 const px = (n: number) => n * SCALE;
 const box = (style: Record<string, unknown>, ...children: ReactNode[]) => h('div', { style: { display: 'flex', ...style } }, ...children);
 const text = (size: number, color: string, words: string, style: Record<string, unknown> = {}) =>

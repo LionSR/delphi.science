@@ -8,7 +8,6 @@ import {
 	header,
 	isBoundedRedirectLocation,
 	isPublicIPv4,
-	isPublicIPv6,
 	pinnedLookup,
 	plainUrl,
 	readBody,
@@ -40,20 +39,6 @@ describe('net-guard IP and URL safety primitives', () => {
 			'010.0.0.1', '8.8.8', '256.1.1.1', 'not-an-ip', '::1',
 		]) {
 			assert.equal(isPublicIPv4(ip), false, ip);
-		}
-	});
-
-	test('isPublicIPv6 allows global unicast and rejects loopback, ULA, link-local, multicast, mapped, and special ranges', () => {
-		for (const ip of ['2001:4860:4860::8888', '2606:4700:4700::1111', '2a00:1450:4001:81f::200e', '2400:cb00:2048:1::c629:d7a2']) {
-			assert.equal(isPublicIPv6(ip), true, ip);
-		}
-		for (const ip of [
-			'::', '::1', 'fc00::1', 'fd12:3456::1', 'fe80::1', 'fe80::1%en0', 'ff02::1',
-			'::ffff:127.0.0.1', '::ffff:8.8.8.8', '64:ff9b::8.8.8.8', '100::1',
-			'2001::1', '2001:2::1', '2001:db8::1', '2002:c000:0201::1', '3fff::1',
-			'8.8.8.8', 'not-ipv6', '',
-		]) {
-			assert.equal(isPublicIPv6(ip), false, ip);
 		}
 	});
 

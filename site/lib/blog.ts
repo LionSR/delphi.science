@@ -2,7 +2,7 @@
 import { xml } from '#lib/posts/atom.ts';
 import { NAME, SITE } from '#lib/view.ts';
 
-export type Card = { title: string; text: string };
+type Card = { title: string; text: string };
 /** A work by someone else that a card relies on. The card's text names it by its place in the list, as in “in 1969.[2]”. */
 export type Note = { text: string; url: string };
 export type Slug = 'riemann-hypothesis' | 'gpt-and-claude' | 'a-year-of-ai-in-physics' | 'open-and-closed-models' | 'who-understands-ai-papers' | 'thanking-ai' | 'what-ai-papers-cite' | 'wanted-in-physics' | 'new-model-same-lab' | 'year-of-the-conjecture';

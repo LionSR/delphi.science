@@ -13,7 +13,7 @@ import { idQuery } from './named.ts';
 import { isSubjectCode, subjectNamed } from './taxonomy.ts';
 
 export type Leaf = { field: string; value: string; phrase: boolean };
-export type Node = { op: 'AND' | 'OR' | 'NOT'; kids: Tree[] };
+type Node = { op: 'AND' | 'OR' | 'NOT'; kids: Tree[] };
 export type Tree = Leaf | Node;
 
 const TEXT: Record<string, [column: string, config: string]> = {

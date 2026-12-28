@@ -171,7 +171,7 @@ VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """ + _REPRO_CONFLICT_SQL
 
 
-_REPRO_UPSERT_BATCH_SQL = f"""
+_REPRO_UPSERT_BATCH_SQL = """
 INSERT INTO open_index.reproductions
   (target_id, source_record_id, library_id, artifact_url, coverage, outcome, discrepancy,
    compute, runtime, metrics, source_kind, verified)

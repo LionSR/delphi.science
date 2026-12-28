@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { type IconName, iconPath } from '#app/glyph.tsx';
 import { MARK, MARK_LINE } from '#lib/mark.ts';
 import { gate, INKS, PLACES, type PlacePath } from '#lib/scenes.ts';
+import { SANS, SERIF } from '#lib/og-options.ts';
 import { NAME } from '#lib/view.ts';
 
 export const OG_SIZE = { width: 1200, height: 630 };
@@ -24,9 +25,6 @@ export const OG_COLORS = {
 	warn: '#a6261b',
 } as const;
 
-/** The families lib/og-options.ts loads. Each alphabet of a typeface is a font of its own. */
-const SERIF = 'STIX, STIX Extended, STIX Greek, DejaVu Sans';
-const SANS = 'Inter, Inter Extended, Inter Greek, DejaVu Sans';
 const MARGIN = 56;
 
 /** The site's mark (lib/mark.ts). */

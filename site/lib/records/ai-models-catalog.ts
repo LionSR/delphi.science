@@ -189,7 +189,7 @@ export function sortProviders(ids: Iterable<string>): string[] {
 }
 
 /** Normalizes a raw model string (with optional effort notes/parentheticals) into its canonical llm-zoo AiModelInfo. */
-function matchCatalogModel(raw: string): AiModelInfo | null {
+export function matchCatalogModel(raw: string): AiModelInfo | null {
 	const s = raw.trim();
 	if (!s || NON_AI_TOOL_RE.test(s)) return null;
 
@@ -216,12 +216,6 @@ function matchCatalogModel(raw: string): AiModelInfo | null {
 		}
 	}
 	return best;
-}
-
-/** Backwards-compatible wrapper returning { label, provider }. */
-export function normalizeModelFamily(raw: string): { label: string; provider: string } | null {
-	const m = matchCatalogModel(raw);
-	return m ? { label: m.label, provider: m.provider } : null;
 }
 
 /** Infers canonical AI provider slugs from raw model/tool strings. */

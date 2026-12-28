@@ -1,6 +1,6 @@
 // SSRF and network-safety primitives for bounded credential-free HTTPS retrieval:
-// public IPv4/IPv6 checks, pinned DNS lookup, redirect/header guards, bounded streaming reads, and deadline plumbing.
-import { isIPv6, type LookupFunction } from 'node:net';
+// public IPv4 checks, pinned DNS lookup, redirect/header guards, bounded streaming reads, and deadline plumbing.
+import type { LookupFunction } from 'node:net';
 import { Agent, request, type RequestOptions } from 'node:https';
 
 export type FailureStatus = 'unsupported' | 'not_found' | 'unavailable' | 'identity_mismatch' | 'unsupported_format';
@@ -49,45 +49,6 @@ export function isPublicIPv4(ip: string): boolean {
 		|| (a === 198 && (b === 18 || b === 19))
 		|| (a === 198 && b === 51 && c === 100)
 		|| (a === 203 && b === 0 && c === 113));
-}
-
-function parseIPv6Hextets(raw: string): number[] | null {
-	if (!raw || raw.includes('%') || !isIPv6(raw)) return null;
-	const lower = raw.toLowerCase();
-	let normalized = lower;
-	const lastColon = lower.lastIndexOf(':');
-	const tail = lower.slice(lastColon + 1);
-	if (tail.includes('.')) {
-		const octets = tail.split('.');
-		if (octets.length !== 4 || octets.some((w) => !/^(?:0|[1-9][0-9]{0,2})$/.test(w) || Number(w) > 255)) return null;
-		const [a, b, c, d] = octets.map(Number);
-		normalized = `${lower.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-	}
-	const halves = normalized.split('::');
-	if (halves.length > 2) return null;
-	const left = halves[0] ? halves[0].split(':') : [];
-	const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
-	const missing = 8 - (left.length + right.length);
-	if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
-	const groups = halves.length === 1 ? left : [...left, ...Array<string>(missing).fill('0'), ...right];
-	const out: number[] = [];
-	for (const g of groups) {
-		if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
-		out.push(Number.parseInt(g, 16));
-	}
-	return out.length === 8 ? out : null;
-}
-
-/** Public global-unicast IPv6 only: rejects loopback, ULA, link-local, multicast, IPv4-mapped, 6to4, Teredo, and documentation ranges. */
-export function isPublicIPv6(ip: string): boolean {
-	const h = parseIPv6Hextets(ip);
-	if (!h) return false;
-	if ((h[0] & 0xe000) !== 0x2000) return false;
-	if (h[0] === 0x2001 && h[1] < 0x0200) return false;
-	if (h[0] === 0x2001 && h[1] === 0x0db8) return false;
-	if (h[0] === 0x2002) return false;
-	if (h[0] === 0x3fff && h[1] < 0x1000) return false;
-	return true;
 }
 
 export function header(headers: Record<string, string>, name: string): string {

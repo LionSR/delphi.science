@@ -3,7 +3,7 @@
 // Safe to import in 'use client' components: zero database or server-only dependencies.
 import catalog from './code-languages.json' with { type: 'json' };
 
-export type CodeLanguageKind = 'language' | 'proof-assistant';
+type CodeLanguageKind = 'language' | 'proof-assistant';
 
 export type CodeLanguageMeta = {
 	readonly id: string;
@@ -24,8 +24,8 @@ export type CodeToolMeta = {
 	readonly aliases: readonly string[];
 };
 
-export const CODE_LANGUAGES: readonly CodeLanguageMeta[] = catalog.languages as readonly CodeLanguageMeta[];
-export const CODE_TOOLS: readonly CodeToolMeta[] = catalog.tools as readonly CodeToolMeta[];
+const CODE_LANGUAGES: readonly CodeLanguageMeta[] = catalog.languages as readonly CodeLanguageMeta[];
+const CODE_TOOLS: readonly CodeToolMeta[] = catalog.tools as readonly CodeToolMeta[];
 
 const LANG_BY_ID = new Map<string, CodeLanguageMeta>(CODE_LANGUAGES.map((l) => [l.id, l]));
 const TOOL_BY_ID = new Map<string, CodeToolMeta>(CODE_TOOLS.map((t) => [t.id, t]));

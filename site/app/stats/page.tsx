@@ -1,4 +1,5 @@
 // /stats: aggregate API usage for administrators (the same numbers as /api/v1/stats).
+import { n } from '../activity/format.ts';
 import { db } from '#lib/db.ts';
 import { collectionEnabled, retentionEnabled, USAGE_NOTE, usage } from '#lib/api/usage.ts';
 import { date } from '#lib/view.ts';
@@ -8,7 +9,6 @@ import { canReadUsage } from '#lib/api/usage-admin.ts';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'API usage', description: 'API call counts, for administrators.', robots: { index: false, follow: false } };
 
-const n = (x: number) => x.toLocaleString('en');
 
 export default async function Stats() {
 	const who = await me();

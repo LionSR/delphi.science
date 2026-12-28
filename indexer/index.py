@@ -12,20 +12,11 @@ import delphi.core as CC
 import delphi.index.deepseek as deepseek
 from delphi.index.build import build
 from delphi.index.common import STANCES
-from delphi.index.deepseek import GenerationBudget, generation_settings, parse_usd, validate_labeler
+from delphi.index.deepseek import GenerationBudget, generation_settings
 from delphi.index.discuss import audit_media_whitelist, discuss, propose_stances, reception, recheck_all
 from delphi.index.ingest import add, harvest, refresh
 from delphi.index.labeling import label
 from delphi.sources.discussion import RESPONSE_TYPES
-
-
-def _arg_type(fn, message: str = ""):
-    def check(value: str):
-        try:
-            return fn(value)
-        except ValueError as err:
-            raise argparse.ArgumentTypeError(message or str(err)) from None
-    return check
 
 
 def parser() -> argparse.ArgumentParser:
@@ -47,7 +38,7 @@ def parser() -> argparse.ArgumentParser:
 
     lb = sub.add_parser("label")
     lb.add_argument("--all", action="store_true")
-    lb.add_argument("--labeler", default="deepseek", type=_arg_type(validate_labeler, True))
+    lb.add_argument("--labeler", default="deepseek", type=deepseek.arg_type(deepseek.validate_labeler, True))
     lb.add_argument("--limit", type=int)
     lb.add_argument("--missing-subject", action="store_true")
 
@@ -73,7 +64,7 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--allow-unlisted", action="store_true", help="allow a vetted one-off YouTube/podcast/conference URL not listed in indexer/media_whitelist.json")
     d.add_argument("--audit-media", action="store_true", help="audit stored media/talk/workshop links against indexer/media_whitelist.json; writes nothing")
     d.add_argument("--propose-stances", action="store_true", help="the labelling agent proposes stances for unlabelled links (or the named records'); prints them as commands, writes nothing")
-    d.add_argument("--labeler", default="deepseek", type=_arg_type(validate_labeler), help="for --propose-stances: deepseek, or canned:<file.json>")
+    d.add_argument("--labeler", default="deepseek", type=deepseek.arg_type(deepseek.validate_labeler), help="for --propose-stances: deepseek, or canned:<file.json>")
 
     rc = sub.add_parser("reception")
     rc.add_argument("record", nargs="?")
@@ -81,12 +72,12 @@ def parser() -> argparse.ArgumentParser:
     rc.add_argument("--text")
     rc.add_argument("--reviewed-by", help="the GitHub login of the person who checked the text against its links; publishes it")
     rc.add_argument("--links", nargs="+", help="the links the text is based on (default: all of the record's links)")
-    rc.add_argument("--labeler", default="deepseek", type=_arg_type(validate_labeler))
+    rc.add_argument("--labeler", default="deepseek", type=deepseek.arg_type(deepseek.validate_labeler))
     rc.add_argument("--dry-run", action="store_true")
 
     for p in (lb, d, rc):
         p.add_argument("--allow-paid-deepseek", action="store_true", help="explicitly authorize DeepSeek generation for this run; requires a positive USD cap")
-        p.add_argument("--max-cost-usd", type=_arg_type(parse_usd, "budget must be a finite nonnegative USD amount"),
+        p.add_argument("--max-cost-usd", type=deepseek.arg_type(deepseek.parse_usd, "budget must be a finite nonnegative USD amount"),
                        help="total run cap; absent ORI_DEEPSEEK_MAX_RUN_USD defaults to 0 (disabled)")
 
     sub.add_parser("build")

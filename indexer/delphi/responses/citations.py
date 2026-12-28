@@ -9,11 +9,13 @@ import urllib.parse
 from collections import Counter
 from typing import Any, Callable, Iterable
 
-import delphi.citations as CG
 import delphi.db.store as store
 import delphi.index as I
 import delphi.sources as S
 import delphi.sources.base as SB
+from delphi.citations.extractors import extract_zenodo
+from delphi.core.constants import INSPIRE_LIT
+from delphi.core.openalex import OPENALEX_ARXIV_SOURCE, OPENALEX_WORKS, openalex_abstract, openalex_arxiv_id
 
 from .base import (
     CITATION_CITED_SOURCES,
@@ -34,18 +36,13 @@ S2_BATCH = (
     "?fields=title,abstract,authors,publicationDate,externalIds,references.externalIds,references.authors"
 )
 S2_IDS = 100  # papers per batch request, to keep replies with their references small
-OPENALEX = "https://api.openalex.org/works"
-OPENALEX_ARXIV = "S4306400194"  # arXiv's OpenAlex source id
 OPENALEX_IDS = 50
-INSPIRE = "https://inspirehep.net/api/literature"
 INSPIRE_FIELDS = (
     "arxiv_eprints,titles,authors.full_name,abstracts.value,preprint_date,"
     "references.reference.arxiv_eprint,references.reference.authors.full_name"
 )
 INSPIRE_DOMAINS = ("hep-", "gr-qc", "nucl-", "quant-ph", "math-ph")  # arXiv categories INSPIRE lists
 INSPIRE_IDS = 50
-ARXIV_DOI = re.compile(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
-ARXIV_URL = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
 
 
 def physics(e: dict[str, Any]) -> bool:
@@ -95,25 +92,8 @@ def inspire_paper(m: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def openalex_abstract(inv: dict[str, list[int]] | None) -> str:
-    """Reconstructs an abstract string from OpenAlex's inverted index."""
-    if not inv:
-        return ""
-    words_by_pos = sorted((pos, word) for word, positions in inv.items() for pos in positions)
-    return " ".join(word for _, word in words_by_pos)
-
-
-def openalex_arxiv_id(w: dict[str, Any]) -> str:
-    """Extracts an arXiv id from an OpenAlex work's DOI or locations."""
-    if m := ARXIV_DOI.search(w.get("doi") or ""):
-        return m[1]
-    for loc in w.get("locations") or []:
-        if m := ARXIV_URL.search(loc.get("landing_page_url") or loc.get("pdf_url") or ""):
-            return m[1]
-    return ""
-
-
-def openalex_authors(w: dict[str, Any]) -> list[dict[str, str]]:
+def authorships(w: dict[str, Any]) -> list[dict[str, str]]:
+    """An OpenAlex work's authors in Semantic Scholar's shape."""
     return [{"name": (a.get("author") or {}).get("display_name") or ""} for a in w.get("authorships") or []]
 
 
@@ -127,19 +107,19 @@ def openalex_papers(keys: list[str]) -> list[dict[str, Any]]:
             "select": "id,doi,title,publication_date,authorships,abstract_inverted_index,referenced_works,locations",
             "per-page": OPENALEX_IDS,
         })
-        works.extend(SB.get_json(f"{OPENALEX}?{q}", cache=False).get("results") or [])
+        works.extend(SB.get_json(f"{OPENALEX_WORKS}?{q}", cache=False).get("results") or [])
     ref_ids = sorted({r.rsplit("/", 1)[-1] for w in works if w.get("abstract_inverted_index") for r in w.get("referenced_works") or []})
     resolved: dict[str, dict[str, Any]] = {}
     for i in range(0, len(ref_ids), OPENALEX_IDS):
         ids = "|".join(ref_ids[i:i + OPENALEX_IDS])
         q = urllib.parse.urlencode({
-            "filter": f"ids.openalex:{ids},locations.source.id:{OPENALEX_ARXIV}",
+            "filter": f"ids.openalex:{ids},locations.source.id:{OPENALEX_ARXIV_SOURCE}",
             "select": "id,doi,locations,authorships",
             "per-page": OPENALEX_IDS,
         })
-        for rw in SB.get_json(f"{OPENALEX}?{q}", cache=False).get("results") or []:
+        for rw in SB.get_json(f"{OPENALEX_WORKS}?{q}", cache=False).get("results") or []:
             if arxiv := openalex_arxiv_id(rw):
-                resolved[rw["id"]] = {"externalIds": {"ArXiv": arxiv}, "authors": openalex_authors(rw)}
+                resolved[rw["id"]] = {"externalIds": {"ArXiv": arxiv}, "authors": authorships(rw)}
     out = []
     for w in works:
         if not (arxiv := openalex_arxiv_id(w)):
@@ -147,8 +127,8 @@ def openalex_papers(keys: list[str]) -> list[dict[str, Any]]:
         out.append({
             "externalIds": {"ArXiv": arxiv},
             "title": w.get("title") or "",
-            "authors": openalex_authors(w),
-            "abstract": openalex_abstract(w.get("abstract_inverted_index")),
+            "authors": authorships(w),
+            "abstract": openalex_abstract(w),
             "publicationDate": w.get("publication_date") or "",
             "references": [resolved[r] for r in w.get("referenced_works") or [] if r in resolved],
         })
@@ -249,7 +229,7 @@ class InspireCitationStrategy(DiscoveryStrategy):
         out: list[Candidate] = []
         for i in range(0, len(keys), INSPIRE_IDS):
             q = urllib.parse.urlencode({"q": " or ".join(f"arxiv:{k}" for k in keys[i:i + INSPIRE_IDS]), "size": INSPIRE_IDS, "fields": INSPIRE_FIELDS})
-            hits = SB.get_json(f"{INSPIRE}?{q}", cache=False)["hits"]["hits"]
+            hits = SB.get_json(f"{INSPIRE_LIT}?{q}", cache=False)["hits"]["hits"]
             out += citing(inspire_paper(h["metadata"]) for h in hits if h["metadata"].get("arxiv_eprints"))
         return out
 
@@ -286,7 +266,7 @@ class ZenodoCitationStrategy(DiscoveryStrategy):
         self._extract_fn = extract_fn
 
     def find(self, ctx: SearchContext) -> list[Candidate]:
-        extract = self._extract_fn or CG.extract_zenodo
+        extract = self._extract_fn or extract_zenodo
         papers = ctx.live_fn("source = 'zenodo' AND entry->>'published' BETWEEN %s AND %s", [ctx.start.isoformat(), ctx.end.isoformat()])
         refs_by_id = {
             I.rid(e): extract({"id": I.rid(e), "source": e["source"], "url": e.get("url"), "record": e})

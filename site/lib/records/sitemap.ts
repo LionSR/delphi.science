@@ -185,13 +185,9 @@ const entry = (tag: string, u: Url) => `<${tag}><loc>${escape(u.loc)}</loc>${u.l
 /** One sitemap file (sitemaps.org/protocol.html). */
 export const urlset = (urls: Url[]) => `${XML}<urlset ${NS}>\n${urls.map((u) => entry('url', u)).join('\n')}\n</urlset>\n`;
 
-/** A sitemap index built from explicit child sitemap entries. */
+/** The sitemap index (sitemaps.org/protocol.html#index), which lists the sitemap files. */
 export const sitemapIndexXml = (entries: Url[]) =>
 	`${XML}<sitemapindex ${NS}>\n${entries.map((u) => entry('sitemap', u)).join('\n')}\n</sitemapindex>\n`;
-
-/** The sitemap index (sitemaps.org/protocol.html#index): one <sitemap> per numbered record file, plus optional extra sitemaps. */
-export const sitemapIndex = (site: string, files: number, extras: Url[] = []) =>
-	sitemapIndexXml([...Array.from({ length: files }, (_, n) => ({ loc: `${site}/sitemap/${n}.xml` })), ...extras]);
 
 export const xmlResponse = (body: string) =>
 	new Response(body, { headers: { 'Content-Type': 'application/xml; charset=utf-8', ...DOCUMENT } });

@@ -2,6 +2,7 @@
 import taxonomy from './taxonomy.json' with { type: 'json' };
 
 export const DIVISIONS = taxonomy.divisions;
+export const DIVISION_NAMES = new Map<string, string>(DIVISIONS.map((d) => [d.key, d.name]));
 
 /** The division a subject code falls under, by prefix; 'other' when none matches. */
 export const divisionOf = (c: string) =>
@@ -22,7 +23,6 @@ export const subjectLabel = (c: string) => {
 /** Whether a string looks like a subject code and is one the taxonomy knows, by name or by division. */
 export const isSubjectCode = (c: string) => /^[a-z]+(?:-[a-z]+)?(?:\.[A-Za-z-]+)?$/.test(c) && (isNamedSubject(c) || divisionOf(c) !== 'other');
 
-const DIVISION_KEY_SET = new Set(taxonomy.divisions.map((d) => d.key));
 const CANONICAL_BY_LOWER = new Map<string, string>([
 	...taxonomy.divisions.map((d) => [d.key.toLowerCase(), d.key] as const),
 	...Object.keys(taxonomy.names).map((k) => [k.toLowerCase(), k] as const),
@@ -32,7 +32,7 @@ const CANONICAL_BY_LOWER = new Map<string, string>([
 export const canonicalSubjectCode = (c: string): string | undefined => {
 	const low = c.trim().toLowerCase();
 	if (!low) return undefined;
-	if (DIVISION_KEY_SET.has(low)) return low;
+	if (DIVISION_NAMES.has(low)) return low;
 	const named = CANONICAL_BY_LOWER.get(low);
 	if (named) return named;
 	return isSubjectCode(low) ? low : undefined;

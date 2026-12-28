@@ -1,7 +1,7 @@
 // Page helpers: where a record stands, its source tag, and where to read the original.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { formatSameAsLabel, original, reception, source, tally } from './view.ts';
+import { formatSameAsLabel, isoDay, oneLine, original, reception, source, tally } from './view.ts';
 
 test('tally uses singular and plural nouns for responses, reviews, comments, and mentions', () => {
 	assert.equal(tally({ score: 2, discussed: 1, reviews: 1, comments: 1, mentions: 1 }), 'score 2 · 1 response · 1 review · 1 comment · mentioned by 1 person');
@@ -45,4 +45,18 @@ test('formatSameAsLabel formats cross-listed record IDs consistently in full and
 	assert.equal(formatSameAsLabel('app/APP-1', true), 'APP');
 	assert.equal(formatSameAsLabel('github/org__repo'), 'GitHub: org/repo');
 	assert.equal(formatSameAsLabel('lean/a__b'), 'Lean: a/b');
+});
+
+test('isoDay takes a Date or an ISO string, and gives nothing for none', () => {
+	assert.equal(isoDay(new Date('2026-12-10T15:30:00Z')), '2026-12-10');
+	assert.equal(isoDay('2026-11-05T00:00:00Z'), '2026-11-05');
+	assert.equal(isoDay('2026-09-01'), '2026-09-01');
+	assert.equal(isoDay(null), '');
+	assert.equal(isoDay(undefined), '');
+});
+
+test('oneLine trims and makes each run of whitespace one space', () => {
+	assert.equal(oneLine('  A title\n over\ttwo   lines '), 'A title over two lines');
+	assert.equal(oneLine(null), '');
+	assert.equal(oneLine(12), '12');
 });

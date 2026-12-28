@@ -22,7 +22,7 @@ const KEYS = ['verdict', 'version', 'evidence', 'model', 'ai did', 'read by a pe
 type Key = (typeof KEYS)[number];
 const LINE = /^([A-Za-z][A-Za-z ]{0,30}):[ \t]*(.*)$/;
 
-export const REVIEW_FORMAT = `Start the review with these lines, then a blank line and the text:
+const REVIEW_FORMAT = `Start the review with these lines, then a blank line and the text:
 Model: <exact name and version, one line for each AI>
 AI did: <what the AI did>
 Verdict: ${VERDICTS.join(', ')}

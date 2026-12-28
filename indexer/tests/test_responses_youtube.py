@@ -1,4 +1,4 @@
-"""Tests for YouTubeFeedStrategy, load_youtube, and infer_response_type."""
+"""Tests for YouTubeFeedStrategy, RSS 1.0 feeds, and infer_response_type."""
 from __future__ import annotations
 
 import datetime as dt
@@ -8,10 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from delphi.core.constants import DATA
 from delphi.responses.base import SearchContext
-from delphi.responses.feeds import YouTubeFeedStrategy, posts, youtube_feed_metrics
-from delphi.responses.hubs import load_youtube
+from delphi.responses.feeds import YouTubeFeedStrategy, posts
 from delphi.sources.discussion import infer_response_type
 
 ATOM_SAMPLE = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -58,13 +56,6 @@ class TestYouTubeAndResponseTypes(unittest.TestCase):
         self.assertEqual(cands[0]["url"], "https://www.youtube.com/watch?v=YcDPWzjuG7A")
         self.assertIn("openai-math/A-Counterexample-to-Walls-D2-Problem", cands[0]["records"])
 
-    def test_load_youtube_from_hubs_json(self):
-        channels = load_youtube(DATA / "hubs.json")
-        self.assertGreaterEqual(len(channels), 10)
-        names = {c["name"] for c in channels}
-        self.assertIn("Institute for Advanced Study", names)
-        self.assertIn("Terence Tao", names)
-
     def test_infer_response_type(self):
         self.assertEqual(infer_response_type({"kind": "web", "url": "https://www.youtube.com/watch?v=YcDPWzjuG7A"}), "talk")
         self.assertEqual(infer_response_type({"kind": "web", "url": "https://online.kitp.ucsb.edu/online/physicsai-m26/lu/"}), "talk")
@@ -76,10 +67,7 @@ class TestYouTubeAndResponseTypes(unittest.TestCase):
         self.assertEqual(infer_response_type({"kind": "x", "url": "https://x.com/a/status/1"}), "post")
         self.assertEqual(infer_response_type({"kind": "web", "type": "workshop", "url": "https://example.org/conf"}), "workshop")
 
-    def test_youtube_feed_metrics_and_rdf_rss1_parsing(self):
-        metrics = youtube_feed_metrics(ATOM_SAMPLE)
-        self.assertEqual(metrics, {"YcDPWzjuG7A": {"views": 18450, "likes": 412}})
-
+    def test_rdf_rss1_parsing(self):
         rdf_sample = b"""<?xml version="1.0" encoding="UTF-8"?>
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
          xmlns:dc="http://purl.org/dc/elements/1.1/"

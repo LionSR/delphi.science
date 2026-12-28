@@ -15,6 +15,7 @@ import delphi
 import delphi.core as core
 import delphi.core.constants as core_constants
 import delphi.core.http as core_http
+from delphi.sources.arxiv_html import fetch_arxiv_html
 
 INDEXER = Path(__file__).resolve().parents[1]
 
@@ -90,6 +91,27 @@ class TestDelphiLibrary(unittest.TestCase):
             self.assertEqual(core.cached_json("https://example.org/data.json", "test"), {"patched": 1})
             m_cb.assert_called_once()
 
+    def test_offline_reads_the_cache_and_never_the_network(self) -> None:
+        url = "https://arxiv.org/html/2611.11049"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(core_http.urllib.request, "urlopen") as m_open:
+            root = Path(tmp)
+            path = core.cache_path(url, "html", root)
+            self.assertIsNone(core.cached_bytes(url, "html", cache_root=root, offline=True))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(core.NOT_FOUND)
+            self.assertIsNone(core.cached_bytes(url, "html", cache_root=root, offline=True))
+            path.write_bytes(b'<article class="ltx_document">')
+            self.assertEqual(fetch_arxiv_html("2611.11049", cache_root=root, offline=True), '<article class="ltx_document">')
+            self.assertEqual(core.cached_text(url, "html", cache_root=root, offline=True, refresh=True), '<article class="ltx_document">')
+            path.write_bytes(b"<html>No HTML for this paper</html>")
+            self.assertIsNone(fetch_arxiv_html("2611.11049", cache_root=root, offline=True))
+            m_open.assert_not_called()
+
+    def test_arxiv_key_reads_a_record_id_and_a_version(self) -> None:
+        for given in ("2611.11049", " arxiv/2611.11049v2/ ", "2611.11049V3"):
+            self.assertEqual(core.arxiv_key(given), "2611.11049")
+        self.assertEqual(core.arxiv_key("hep-th/9711200v3"), "hep-th/9711200")
+
     def test_default_response_registry_has_strategies(self) -> None:
         import delphi.responses as DR
 
@@ -131,7 +153,7 @@ class TestDelphiLibrary(unittest.TestCase):
                 [
                     sys.executable,
                     "-c",
-                    f"import sys; sys.path.insert(0, {str(INDEXER)!r}); import {mod_name}; import delphi.citations as DC; assert DC.Resolver",
+                    f"import sys; sys.path.insert(0, {str(INDEXER)!r}); import {mod_name}; from delphi.citations.resolver import Resolver",
                 ],
                 capture_output=True,
                 text=True,

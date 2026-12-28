@@ -17,16 +17,13 @@ import psycopg
 import delphi.db.store as store
 import delphi.sources as S
 import delphi.sources.base as SB
-import delphi.sources.discussion as SD
-from delphi.sources.discussion import YOUTUBE_HOSTS, discussion_link as _DEFAULT_DISCUSSION_LINK, infer_response_type
+from delphi.sources.discussion import YOUTUBE_HOSTS, infer_response_type
 from delphi.sources.media_whitelist import check_media_link, extract_youtube_channel
 from delphi.index.common import (
     BATCH,
     DISPUTING,
     RECEPTION_CHARS,
-    STANCE_FILE,
     STANCES,
-    UPVOTING,
     _drop_empty,
     load,
     pick,
@@ -41,11 +38,6 @@ KEPT = ("added", "stance", "type", "duration", "views", "likes", "series")  # a 
 DESCRIBED = ("title", "author", "date", "type", "site")  # a web link's description; discuss --title/--author/--date/--type give or correct it
 DISCUSSED = "entry ? 'discussion' AND jsonb_typeof(entry->'discussion') = 'array' AND jsonb_array_length(entry->'discussion') > 0"
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")  # a GitHub login
-
-
-def upvoting(links: list[dict[str, Any]]) -> int:
-    """How many responses count as upvotes, unlabelled ones included if stances.json says so."""
-    return sum(1 for d in links if (d["stance"] in UPVOTING if "stance" in d else STANCE_FILE["unlabelled_upvotes"]))
 
 
 def disputed(links: list[dict[str, Any]]) -> bool:
@@ -77,7 +69,7 @@ Read = dict[str, Any] | Exception  # what a link shows now, or why it could not 
 
 def read_link(url: str) -> Read:
     try:
-        return S.discussion_link(url)
+        return S.discussion_link(url)[0]
     except (S.NotFound, ValueError, S.SourceError) as err:
         return err
 
@@ -226,10 +218,7 @@ def discuss(
                 continue
             meta: dict[str, str] = {}
             try:
-                if S.discussion_link is not _DEFAULT_DISCUSSION_LINK:
-                    d = S.discussion_link(url)
-                else:
-                    d, meta = S.discussion_link_with_meta(url)
+                d, meta = S.discussion_link(url)
             except SB.SourceError as err:
                 if described.get("title") and described.get("author"):
                     host = (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")

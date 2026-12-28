@@ -265,6 +265,7 @@ ARXIV_DOI_RE = re.compile(r"10\.48550/arxiv\.(\d{4}\.\d{4,5})(?:v\d+)?$", re.I)
 ARXIV_URL_RE = re.compile(r"arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?", re.I)
 IACR_RE = re.compile(r"\b(?:iacr[:\s]+|eprint[:\s]+|eprint\.iacr\.org/)(\d{4}/\d+)\b", re.I)
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[^\s,;}\])>\"']+)", re.I)
+INSPIRE_LIT = "https://inspirehep.net/api/literature"
 URL_RE = re.compile(r"https?://[^\s<>\"'}\])\\]+")
 HEX_RE = re.compile(r"\b(?:hexagon[:\s]+|hexagonmath\.org/(?:abs/|pdf/|src/)?)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)
 AIXIV_ONLINE_RE = re.compile(r"\b(?:aixiv-online[:\s]+|aixiv\.online/(?:abs|pdf|api/v1/papers)/)(\d{4}\.\d{4,5})(?:v\d+)?\b", re.I)

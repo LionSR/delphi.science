@@ -27,12 +27,15 @@ const GENERIC_GROUP_WORDS = new Set([
 	'mathlib', 'news', 'project', 'research', 'science', 'team', 'university',
 ]);
 
+/** Words in the name of a group, which has no surname. */
+const COLLECTIVE = /\b(?:communities|community|team|group|initiative|collaboration|collective|lab|labs)\b/i;
+
 function fold(s: string): string {
 	return s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
 /** Splits a response author byline (comma-, semicolon-, or "and"-separated) into individual people/entities while preserving collective phrases. */
-export function extractResponseAuthorNames(raw: string | undefined): string[] {
+function extractResponseAuthorNames(raw: string | undefined): string[] {
 	const cleaned = (raw ?? '').trim();
 	if (!cleaned) return [];
 	const out: string[] = [];
@@ -40,8 +43,7 @@ export function extractResponseAuthorNames(raw: string | undefined): string[] {
 		const s = v.replace(/\s+et\s+al\.?$/i, '').trim();
 		if (s && !out.includes(s)) out.push(s);
 	};
-	const isCollective = /\b(?:communities|community|team|group|initiative|collaboration|collective|lab|labs)\b/i.test(cleaned);
-	if (isCollective) {
+	if (COLLECTIVE.test(cleaned)) {
 		push(cleaned);
 		return out;
 	}
@@ -78,8 +80,7 @@ function aliasesForName(name: string): string[] {
 		}
 		const surname = words.slice(start).join(' ');
 		const surnameFold = fold(surname);
-		const isCollective = /\b(?:communities|community|team|group|initiative|collaboration|collective|lab|labs)\b/i.test(cleaned);
-		if (!isCollective && surname.length >= 2 && !GENERIC_GROUP_WORDS.has(surnameFold)) {
+		if (!COLLECTIVE.test(cleaned) && surname.length >= 2 && !GENERIC_GROUP_WORDS.has(surnameFold)) {
 			aliases.add(surname);
 			// Also include particle-stripped tail only if multi-word particle surname (e.g. "Arias de Reyna" -> "de Reyna" already covered).
 			if (start >= 2 && words.length >= 3 && SURNAME_PARTICLES.has(fold(words[start]))) {

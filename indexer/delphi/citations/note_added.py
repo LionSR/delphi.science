@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import html
 import json
 import os
@@ -18,13 +17,15 @@ from typing import Any, Iterable
 import delphi.core as CC
 import delphi.sources as S
 import delphi.sources.base as SB
+from delphi.citations.resolver import Resolver
 from delphi.core import schema
+from delphi.core.constants import INSPIRE_LIT
 from delphi.core.openalex import openalex_arxiv_id, openalex_works_url
+from delphi.sources.arxiv_html import latexml_text
 
 NOTE_ADDED_REF_INDEX_BASE = 900_000
 MAX_NOTE_CHARS = 800
 MAX_RESPONSE_TEXT_CHARS = 500
-INSPIRE_LIT = "https://inspirehep.net/api/literature"
 
 INSPIRE_NOTE_ADDED_QUERIES: tuple[str, ...] = (
     'ft "note added"',
@@ -567,118 +568,10 @@ def infer_note_stance(note_text: str) -> str:
     return "reacts"
 
 
-def _resolve_against_dict(
-    ref: dict[str, Any],
-    lookup: dict[str, Any],
-    citing_id: str,
-) -> list[tuple[str, str, float]]:
-    """Lightweight deterministic resolver accepting either a structured dict or a `{id: meta}` map."""
-    if "resolver" in lookup and hasattr(lookup["resolver"], "resolve_all"):
-        return lookup["resolver"].resolve_all(ref)
-
-    by_id: dict[str, Any] = lookup.get("by_id") if isinstance(lookup.get("by_id"), dict) else lookup
-    aliases: dict[str, str] = lookup.get("aliases") if isinstance(lookup.get("aliases"), dict) else {}
-    by_url: dict[str, str] = lookup.get("by_url") if isinstance(lookup.get("by_url"), dict) else {}
-    by_doi: dict[str, str] = lookup.get("by_doi") if isinstance(lookup.get("by_doi"), dict) else {}
-    by_norm_title: dict[str, list[str]] = lookup.get("by_norm_title") if isinstance(lookup.get("by_norm_title"), dict) else {}
-
-    def _canon(rid: str | None) -> str | None:
-        if not rid:
-            return None
-        if rid in by_id:
-            return rid
-        mapped = aliases.get(rid)
-        return mapped if mapped and mapped in by_id else None
-
-    out: list[tuple[str, str, float]] = []
-    seen: set[str] = set()
-
-    def _push(rid: str | None, method: str, conf: float) -> None:
-        c = _canon(rid)
-        if c and c != citing_id and c not in seen:
-            seen.add(c)
-            out.append((c, method, conf))
-
-    raw = ref.get("raw_text") or ""
-    turl = ref.get("target_url")
-    tid = ref.get("target_id")
-    parsed = ref.get("parsed") or {}
-
-    # 1. Explicit target_id
-    _push(tid, "id", 1.0)
-
-    # 2. URLs (exact canonical identity or source detection)
-    urls = [u for u in (CC.clean_url(turl),) if u]
-    for u in CC.extract_urls(raw):
-        if u not in urls:
-            urls.append(u)
-    for u in urls:
-        try:
-            ident = S.identity(u)
-        except ValueError:
-            ident = u
-        if hit := by_url.get(ident):
-            _push(hit, "url", 1.0)
-            continue
-        try:
-            src, key = S.detect(u)
-            if src.name != "web":
-                _push(f"{src.name}/{key}", "url", 1.0)
-        except ValueError:
-            pass
-
-    # 3. Embedded canonical IDs & DOIs in raw text
-    if raw:
-        det_id, _, det_doi = CC.canonical_target(raw_text=raw)
-        _push(det_id, "id", 1.0)
-        if det_doi and (hit := by_doi.get(det_doi.lower())):
-            _push(hit, "doi", 1.0)
-        for m in CC.HEX_RE.finditer(raw):
-            _push(f"hexagon/{CC.strip_ver(m.group(1))}", "id", 1.0)
-        for m in CC.IACR_RE.finditer(raw):
-            _push(f"iacr/{m.group(1).replace('/', '__')}", "id", 1.0)
-        for m in CC.ARXIV_RE.finditer(raw):
-            _push(f"arxiv/{CC.strip_ver(m.group(1))}", "id", 1.0)
-        for m in CC.PALOMAR_RE.finditer(raw):
-            _push(f"palomar/{m.group(1)}", "id", 1.0)
-        for m in CC.APP_RE.finditer(raw):
-            _push(f"app/{m.group(1)}", "id", 1.0)
-        for m in CC.DOI_RE.finditer(raw):
-            d = m.group(1).rstrip(".,;)").lower()
-            if d.startswith("10.48550/arxiv."):
-                _push(f"arxiv/{CC.strip_ver(d.split('arxiv.', 1)[1])}", "doi", 1.0)
-            elif hit := by_doi.get(d):
-                _push(hit, "doi", 1.0)
-
-    # 4. Parsed DOI
-    if doi := (parsed.get("doi") or "").lower().strip():
-        if hit := by_doi.get(doi):
-            _push(hit, "doi", 1.0)
-
-    # 5. Exact unique normalized title match
-    cand_title = parsed.get("title") or ""
-    if not out and cand_title and by_norm_title:
-        nt = CC.norm_title(cand_title)
-        if len(nt) >= 18:
-            hits = [h for h in by_norm_title.get(nt, []) if h != citing_id and h in by_id]
-            if len(hits) == 1:
-                _push(hits[0], "title_exact", 0.95)
-
-    return out
-
-
-def _resolve_targets(ref: dict[str, Any], lookup: Any, citing_id: str) -> list[tuple[str, str, float]]:
-    if hasattr(lookup, "resolve_all"):
-        return lookup.resolve_all(ref)
-    if isinstance(lookup, dict):
-        return _resolve_against_dict(ref, lookup, citing_id)
-    return []
-
-
 def resolve_note_references(
     note: dict[str, Any],
     *,
-    lookup: Any,
+    resolver: Resolver,
     citing_id: str = "",
 ) -> list[dict[str, Any]]:
     """Deterministically resolves all bib items and inline URLs/IDs in a note block against indexed records."""
@@ -739,7 +632,7 @@ def resolve_note_references(
             "target_url": turl or primary_url,
             "parsed": parsed,
         }
-        for hit_id, method, conf in _resolve_targets(ref, lookup, citing_id):
+        for hit_id, method, conf in resolver.resolve_all(ref):
             _emit(
                 hit_id,
                 method,
@@ -762,7 +655,7 @@ def resolve_note_references(
             "target_url": turl or u,
             "parsed": parsed,
         }
-        for hit_id, method, conf in _resolve_targets(ref, lookup, citing_id):
+        for hit_id, method, conf in resolver.resolve_all(ref):
             _emit(
                 hit_id,
                 method,
@@ -782,7 +675,7 @@ def resolve_note_references(
             "target_url": None,
             "parsed": {},
         }
-        for hit_id, method, conf in _resolve_targets(ref, lookup, citing_id):
+        for hit_id, method, conf in resolver.resolve_all(ref):
             _emit(
                 hit_id,
                 method,
@@ -882,23 +775,12 @@ def _cache_html_dirs(cache_root: Path) -> tuple[Path, Path]:
     return base / "ai-ack" / "html", base / "arxiv-ai" / "html"
 
 
-def arxiv_html_hash(arxiv_id: str) -> str:
-    return hashlib.sha256(f"https://arxiv.org/html/{arxiv_id}".encode("utf-8")).hexdigest()[:24]
-
-
 def _read_cached_html_file(path: Path) -> str | None:
     try:
         raw = path.read_bytes()
     except OSError:
         return None
-    if not raw or raw == b"__404__":
-        return None
-    if not _HTML_PREFILTER_RE.search(raw):
-        return None
-    head = raw[:8000]
-    if b"ltx_" not in head and b"<article" not in head and b"<section" not in head:
-        return None
-    return raw.decode("utf-8", "replace")
+    return latexml_text(raw) if _HTML_PREFILTER_RE.search(raw) else None
 
 
 def discover_inspire_note_added_candidates(
@@ -911,7 +793,7 @@ def discover_inspire_note_added_candidates(
     cache_root: Path | None = None,
 ) -> dict[str, set[str]]:
     """Queries INSPIRE-HEP full-text for 'note added' phrases with date-window bisection."""
-    from delphi.ai_ack.arxiv import date_windows, strip_ver
+    from delphi.ai_ack.arxiv import date_windows
     from delphi.ai_ack.cache import ai_cache
 
     eff_cache = (cache_root / "citations" / "ai-ack") if cache_root else ai_cache()
@@ -965,7 +847,7 @@ def discover_inspire_note_added_candidates(
             for h in hits:
                 eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
                 if eprints and eprints[0].get("value"):
-                    aid = strip_ver(str(eprints[0]["value"]))
+                    aid = CC.strip_ver(str(eprints[0]["value"]))
                     if aid in indexed_arxiv_ids:
                         found.setdefault(aid, set()).add("inspire_ft")
             if len(hits) < 100:
@@ -1099,13 +981,13 @@ def print_extract(
     offline: bool = False,
 ) -> int:
     """DB-free inspection of a single arXiv paper's 'Note added' section(s)."""
-    from delphi.ai_ack.arxiv import fetch_arxiv_html, strip_ver
+    from delphi.ai_ack.arxiv import fetch_arxiv_html
     from delphi.ai_ack.cache import set_cache_root
 
     if cache_root is not None:
         cit_dir = cache_root / "citations" if (cache_root / "citations").is_dir() else cache_root
         set_cache_root(cit_dir)
-    aid = strip_ver(arxiv_id.removeprefix("arxiv/"))
+    aid = CC.arxiv_key(arxiv_id)
     page_html, url = fetch_arxiv_html(aid, refresh=refresh, offline=offline)
     if not page_html:
         print(f"No arXiv HTML available for {aid} ({url})")
@@ -1176,7 +1058,7 @@ def _load_arxiv_candidates(
             "authors": authors or "",
             "division": div or "other",
             "subject": subj or "",
-            "published": pub.isoformat() if hasattr(pub, "isoformat") else str(pub or ""),
+            "published": CC.iso_day(pub) or "",
         }
     return out
 
@@ -1322,7 +1204,6 @@ def scan(
     cache_root: Path | None = None,
     limit: int | None = None,
     workers: int = 8,
-    dry_run: bool = True,
     apply: bool = False,
     attach_responses: bool = False,
     target_sources: str = "",
@@ -1330,13 +1211,9 @@ def scan(
 ) -> int:
     """Scans cached arXiv HTML, OpenAlex/INSPIRE full-text, or abstracts for 'Note added' cross-references."""
     import delphi.db.store as store
-    from delphi.ai_ack.arxiv import fetch_arxiv_html, strip_ver
+    from delphi.ai_ack.arxiv import fetch_arxiv_html
     from delphi.ai_ack.cache import set_cache_root
     from delphi.citations.resolver import load_resolver
-
-    effective_apply = bool(apply)
-    if effective_apply:
-        dry_run = False
 
     if not (cached_only or inspire or openalex or abstracts or ids):
         cached_only = True
@@ -1374,7 +1251,7 @@ def scan(
         for note in notes:
             total_notes += 1
             by_div_notes[div] += 1
-            for edge in resolve_note_references(note, lookup=resolver, citing_id=cid):
+            for edge in resolve_note_references(note, resolver=resolver, citing_id=cid):
                 tsrc = edge["cited_id"].split("/", 1)[0]
                 if allowed_targets and tsrc not in allowed_targets:
                     continue
@@ -1418,13 +1295,13 @@ def scan(
                 "title": title or "",
                 "authors": authors or "",
                 "division": div or "other",
-                "published": pub.isoformat() if hasattr(pub, "isoformat") else str(pub or ""),
+                "published": CC.iso_day(pub) or "",
             }
             _record_notes(rid, meta, notes)
 
     # Mode: cached-only / openalex / inspire / explicit ids
     if cached_only or inspire or openalex or ids:
-        explicit = [strip_ver(x.removeprefix("arxiv/")) for x in (ids or [])]
+        explicit = [CC.arxiv_key(x) for x in (ids or [])]
         arxiv_meta = _load_arxiv_candidates(since=since, until=until, division=division, explicit_ids=explicit or None)
         print(f"Loaded {len(arxiv_meta):,} indexed arXiv candidate metadata rows.", flush=True)
 
@@ -1443,7 +1320,7 @@ def scan(
                             avail.setdefault(p.name, []).append(p)
             print(f"Indexed {len(avail):,} cached arXiv HTML files in {ai_dir} and {cit_dir}.", flush=True)
             for aid in sorted(arxiv_meta):
-                hk = arxiv_html_hash(aid)
+                hk = CC.cache_path(f"https://arxiv.org/html/{aid}", "html").name
                 if hk in avail:
                     work_items.append((aid, avail[hk]))
         else:
@@ -1511,7 +1388,7 @@ def scan(
         f"\nSummary: scanned={scanned_files:,}  papers_with_notes={papers_with_notes:,}  "
         f"notes={total_notes:,}  resolved_edges={len(all_edges):,}"
     )
-    print(f"By division (papers / notes / resolved_edges):")
+    print("By division (papers / notes / resolved_edges):")
     for div in sorted(set(by_div_papers) | set(by_div_edges), key=lambda d: (-by_div_edges[d], -by_div_papers[d], d)):
         print(f"  {div:16s} {by_div_papers[div]:5d} papers  {by_div_notes[div]:5d} notes  {by_div_edges[div]:5d} edges")
     if by_target_src:
@@ -1556,7 +1433,7 @@ def scan(
             if count >= samples:
                 break
 
-    if not effective_apply:
+    if not apply:
         print("\n[dry-run] No database writes performed.")
         return 0
 

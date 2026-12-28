@@ -52,7 +52,6 @@ from delphi.sources.discussion import (  # noqa: F401
     X_HOSTS,
     YOUTUBE_HOSTS,
     discussion_link,
-    discussion_link_with_meta,
     infer_response_type,
     page_author,
     parse_oembed,

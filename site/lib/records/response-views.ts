@@ -2,7 +2,7 @@
 // The filters also combine, into about three million addresses. robots.txt keeps crawlers out of those.
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from './response-collections.ts';
 import { normalizeResponseCategory, resolveResponseTypeQuery, cachedResponsePage, responsePage, type ResponseEntries, type ResponseType } from './responses.ts';
-import { DIVISIONS, subjectLabel } from './taxonomy.ts';
+import { DIVISION_NAMES, subjectLabel } from './taxonomy.ts';
 
 export type ResponseView = { path: string; title: string; description: string };
 export type ResponseFilters = { type?: string; stance?: string; collection?: string; cat?: string };
@@ -10,7 +10,6 @@ export type ResponseFilters = { type?: string; stance?: string; collection?: str
 /** A view with fewer responses than this is left out of search engines. */
 export const LEAST_RESPONSES = 5;
 
-const DIVISION_NAME = new Map(DIVISIONS.map((d) => [d.key, d.name]));
 const TYPES: Record<ResponseType, [title: string, description: string]> = {
 	talk: ['Talks on research papers', 'Recorded talks, seminars and live readings about recent papers and proofs, each linked to the paper it discusses.'],
 	workshop: ['Workshops on research papers', 'Workshops and conference sessions about recent papers and proofs, each linked to the paper it discusses.'],
@@ -44,7 +43,7 @@ export function responseView(filters: ResponseFilters): ResponseView | undefined
 		return collection && view(collection.slug, [collection.title, collection.description]);
 	}
 	const cat = normalizeResponseCategory(value);
-	const name = DIVISION_NAME.get(cat) ?? subjectLabel(cat);
+	const name = DIVISION_NAMES.get(cat) ?? subjectLabel(cat);
 	return cat ? view(cat, [`Responses to ${name} papers`, `Talks, blog posts, follow-up papers and forum threads about ${name} papers, with the author, the date and an excerpt.`]) : undefined;
 }
 

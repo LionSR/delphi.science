@@ -7,7 +7,7 @@ import { startTopic } from '#lib/posts/forum.ts';
 import { createSpace } from '#lib/posts/spaces.ts';
 import {
 	fileCount, MAX_URLS, PAGES, RECORDS_PER_FILE, sitemapAuthors, sitemapCollections, sitemapFile, sitemapForum,
-	sitemapIndex, sitemapIndexEntries, urlset, xmlResponse,
+	sitemapIndexEntries, sitemapIndexXml, urlset, xmlResponse,
 } from './sitemap.ts';
 
 const yes = async () => ({ decision: 'ACCEPT' as const, reason: 'Test fixture.', verification_needed: false });
@@ -22,7 +22,7 @@ describe('sitemap', () => {
 	});
 
 	test('the index lists each numbered file; a file gives each URL its lastmod, escaped', () => {
-		assert.match(sitemapIndex('https://x.org', 2),
+		assert.match(sitemapIndexXml([{ loc: 'https://x.org/sitemap/0.xml' }, { loc: 'https://x.org/sitemap/1.xml' }]),
 			/<sitemapindex [^>]*>\n<sitemap><loc>https:\/\/x\.org\/sitemap\/0\.xml<\/loc><\/sitemap>\n<sitemap><loc>https:\/\/x\.org\/sitemap\/1\.xml<\/loc><\/sitemap>\n<\/sitemapindex>\n$/);
 		assert.match(urlset([{ loc: 'https://x.org' }, { loc: 'https://x.org/r/a/b?c=1&d=2', lastmod: '2026-10-25T00:00:00.000Z' }]),
 			/<urlset [^>]*>\n<url><loc>https:\/\/x\.org<\/loc><\/url>\n<url><loc>https:\/\/x\.org\/r\/a\/b\?c=1&amp;d=2<\/loc><lastmod>2026-10-25T00:00:00\.000Z<\/lastmod><\/url>\n<\/urlset>\n$/);

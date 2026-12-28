@@ -26,8 +26,8 @@ export type RankingLevel = 'labs' | 'models';
 /** Papers that name the same labs, exact models and uses in one field; `recent` is the last 30 days, the others are the 30 days before. */
 export type RankingGroup = { recent: boolean; labs: string[]; models: string[]; uses: string[]; division: string; subject: string; n: number };
 /** `before` is the number of papers in the 30 days before. */
-export type RankingRow = { id: string; name: string; lab: string; n: number; before: number };
-export type RankingBoard = { total: number; before: number; rows: RankingRow[] };
+type RankingRow = { id: string; name: string; lab: string; n: number; before: number };
+type RankingBoard = { total: number; before: number; rows: RankingRow[] };
 export type Ranking = Record<RankingLevel, Record<string, RankingBoard>>;
 
 export const boardKey = (use: RankingUse, field: RankingField) => `${use}/${field}`;

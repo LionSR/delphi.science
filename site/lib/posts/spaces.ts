@@ -16,7 +16,7 @@ import { normalizeProfileLogin } from '#lib/accounts/profile.ts';
 import { refuseKeys, type Voter } from '#lib/accounts/keys.ts';
 import type { Db } from '#lib/db.ts';
 import { NotFoundError, QueryError } from '#lib/errors.ts';
-import { SITE } from '#lib/view.ts';
+import { oneLine, SITE } from '#lib/view.ts';
 import { canRead, FORUM, READABLE, type Reader } from './visibility.ts';
 
 // ---- Switches: defaults the owner has not confirmed. Each is one constant. ----
@@ -67,8 +67,6 @@ export async function space(db: Db, id: string, who: Reader): Promise<Space | nu
 	return (await db.query<Space>(`${SPACE} WHERE s.id = $1 AND ${READABLE('s.id', '$2')}`, [id, who])).rows[0] ?? null;
 }
 
-/** Trimmed, with each run of whitespace made one space. */
-const oneLine = (s: unknown) => (typeof s === 'string' ? s : '').trim().replace(/\s+/g, ' ');
 // A slug says what the space is and ends in random letters, so nobody learns from a taken slug that a space exists.
 const slug = (title: string) => {
 	const words = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');

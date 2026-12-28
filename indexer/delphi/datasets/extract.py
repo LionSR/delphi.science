@@ -12,7 +12,6 @@ from delphi.core.identity import clean_text
 import delphi.core as CC
 import delphi.core.taxonomy as TX
 import delphi.sources as S
-import delphi.sources.base as SB
 
 CACHE = CC.ROOT / ".cache" / "data-links"
 REPO_SEARCH_TERMS = (
@@ -236,19 +235,6 @@ def extract_repositories(page_html: str, *, extracted_at: str = "") -> list[dict
                     **({"extracted_at": extracted_at} if extracted_at else {}),
                 }
     return list(found.values())
-
-
-def fetch_arxiv_html(arxiv_id: str, *, refresh: bool = False) -> str | None:
-    clean_id = re.sub(r"v\d+$", "", arxiv_id)
-    url = f"https://arxiv.org/html/{clean_id}"
-    raw = CC.cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=CACHE, user_agent=SB.USER_AGENT)
-    if raw and (b"ltx_" in raw[:10000] or b"<article" in raw[:10000] or b"<section" in raw[:10000]):
-        return raw.decode("utf-8", "replace")
-    return None
-
-
-def _arxiv_id(value: str) -> str:
-    return re.sub(r"^arxiv/", "", value.strip()).removesuffix("/")
 
 
 def merge_repository_links(old: Iterable[dict[str, Any]], new: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:

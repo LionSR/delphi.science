@@ -12,4 +12,3 @@
 	.table th[scope='row'] { white-space: normal; min-width: 6rem; line-height: 1.25; }
 	.table button { padding-inline: 0.125rem; white-space: normal; }
 }
-.note { margin: 0.75rem 0 0; max-width: var(--measure); color: var(--muted); font-size: var(--tiny); }

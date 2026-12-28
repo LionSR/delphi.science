@@ -138,11 +138,6 @@ def fetch_arxiv_metadata_batch(
     return out
 
 
-def fetch_arxiv_batch(aids: list[str]) -> dict[str, dict[str, Any]]:
-    """Compatibility alias for batch-fetching arXiv metadata."""
-    return fetch_arxiv_metadata_batch(aids)
-
-
 def _existing_arxiv_record_ids(conn: Any, candidate_rids: list[str]) -> set[str]:
     """Returns candidate `arxiv/<id>` values already present directly or via `record->'same_as'`."""
     existing_ids = {
@@ -226,24 +221,6 @@ def promote_arxiv_targets(
     return items
 
 
-def promote_missing_arxiv_targets(
-    target_ids: list[str],
-    existing_ids: set[str],
-    *,
-    added_by: str,
-    conn: Any,
-    dry_run: bool = False,
-) -> int:
-    """Compatibility wrapper returning the count of promoted missing `arxiv/<id>` targets."""
-    missing_aids = list(dict.fromkeys(
-        tid[6:] for tid in target_ids
-        if tid.startswith("arxiv/") and tid not in existing_ids
-    ))
-    if not missing_aids:
-        return 0
-    return len(promote_arxiv_targets(conn, missing_aids, added_by=added_by, dry_run=dry_run))
-
-
 def _collect_unlinked_formalizes(
     conn: Any,
     *,
@@ -278,7 +255,7 @@ def _collect_unlinked_formalizes(
             m = re.match(r"^arxiv:(.+)$", ident, re.IGNORECASE)
             if not m:
                 continue
-            aid = CC.strip_arxiv_version(m.group(1))
+            aid = CC.strip_ver(m.group(1))
             if not ARXIV_ID_RE.match(aid):
                 continue
             rec_aids.append(aid)

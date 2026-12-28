@@ -255,7 +255,6 @@ def _patch_entry(c: Any, record_id: str, patch: dict[str, Any]) -> None:
 
 def _consolidate_repo_records(c: Any, dry_run: bool) -> tuple[int, int, int]:
     """Consolidates 1-to-1 GitHub+Palomar pairs, duplicate Palomar revisions, and multi-theorem cross-links."""
-    import delphi.core.schema as schema
     import delphi.index.consolidate as IDX
     from psycopg.types.json import Jsonb
 

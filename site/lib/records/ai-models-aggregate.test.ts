@@ -6,12 +6,10 @@ import {
 	aggregateBaseRows,
 	assembleModelAnalytics,
 	buildDisclosureSummary,
-	emptyModelAnalytics,
 	recordCoUsage,
 	shapeRecentAcknowledgements,
 	shapeTopModelCounts,
 	summarizeCoUsage,
-	toIsoDay,
 	type AnalyticsBaseRow,
 } from './ai-models-aggregate.ts';
 
@@ -36,30 +34,6 @@ function baseRow(overrides: Partial<AnalyticsBaseRow> = {}): AnalyticsBaseRow {
 }
 
 describe('ai-models-aggregate pure helpers', () => {
-	test('toIsoDay normalizes Date, ISO strings, and empty values', () => {
-		assert.equal(toIsoDay(new Date('2026-12-10T15:30:00Z')), '2026-12-10');
-		assert.equal(toIsoDay('2026-11-05T00:00:00Z'), '2026-11-05');
-		assert.equal(toIsoDay('2026-09-01'), '2026-09-01');
-		assert.equal(toIsoDay(null), '');
-		assert.equal(toIsoDay(undefined), '');
-	});
-
-	test('emptyModelAnalytics returns a clean zeroed snapshot', () => {
-		const empty = emptyModelAnalytics();
-		assert.equal(empty.totals.papers, 0);
-		assert.deepEqual(empty.providers, []);
-		assert.deepEqual(empty.topModels, []);
-		assert.deepEqual(empty.coUsage, { labs: [], matrix: {}, topPairs: [], topCombos: [] });
-		assert.deepEqual(empty.disclosure, {
-			checked: 0,
-			declared: 0,
-			explicitNone: 0,
-			noneFound: 0,
-			recentExplicitNone: [],
-		});
-		assert.deepEqual(empty.impact, { families: [], versions: [], providers: [], tools: [] });
-	});
-
 	test('shapeTopModelCounts resolves catalog shortLabel with label fallback', () => {
 		const shaped = shapeTopModelCounts([
 			{ model_id: 'claude-opus-5.5', label: 'Claude Opus 5.5', provider: 'anthropic', version: '5.5', kind: 'model', n: 7 },

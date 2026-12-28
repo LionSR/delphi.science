@@ -3,10 +3,10 @@
 
 Usage:
     python3 indexer/note_added.py extract 2610.12345 [--cache-root PATH] [--offline]
-    python3 indexer/note_added.py scan --cached-only [--since 2026-01-01] [--division math] [--dry-run]
+    python3 indexer/note_added.py scan --cached-only [--since 2026-01-01] [--division math]
     python3 indexer/note_added.py scan --openalex [--since 2026-01-01] [--apply] [--attach-responses]
     python3 indexer/note_added.py scan --inspire [--since 2026-01-01] [--apply] [--attach-responses]
-    python3 indexer/note_added.py scan --abstracts [--dry-run]
+    python3 indexer/note_added.py scan --abstracts
 """
 
 from __future__ import annotations
@@ -47,8 +47,7 @@ def parser() -> argparse.ArgumentParser:
     sc.add_argument("--cache-root", type=Path, default=None, help="override repo .cache directory")
     sc.add_argument("--limit", type=int, default=None)
     sc.add_argument("--workers", type=int, default=8)
-    sc.add_argument("--dry-run", action="store_true", default=True, help="report stats and samples without DB writes (default)")
-    sc.add_argument("--apply", action="store_true", help="upsert citation edges into record_references and citations")
+    sc.add_argument("--apply", action="store_true", help="upsert citation edges into record_references and citations; without it, only report")
     sc.add_argument("--attach-responses", action="store_true", help="with --apply, attach high-confidence links to Entry.discussion[]")
     sc.add_argument("--target-sources", default="", help="comma-separated target sources filter (empty = all)")
     sc.add_argument("--samples", type=int, default=10, help="number of sample resolved edges to print")

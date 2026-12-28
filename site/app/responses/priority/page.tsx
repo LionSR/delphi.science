@@ -1,5 +1,6 @@
 // /responses/priority: archival tracker of records with linked prior-work, earlier-proof, or scooping claims.
 import type { Metadata } from 'next';
+import { count } from '#app/activity/format.ts';
 import { Icon } from '#app/glyph.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { Place } from '#app/logo.tsx';
@@ -50,7 +51,7 @@ export default async function PriorityClaimsPage({ searchParams }: { searchParam
 						<h1>Priority claims</h1>
 						<p className="intro">{INTRO}</p>
 						<p className="count">
-							{data.total.toLocaleString('en')} {data.total === 1 ? 'record' : 'records'}
+							{count(data.total, 'record')}
 							{activeSource ? ` from ${source(activeSource).name}` : ''}
 							{activeSource && <> · <a href="/responses/priority">Clear filter</a></>}
 							{' · '}Filter search with <a href="/?q=is%3Apriority-disputed"><code>is:priority-disputed</code></a>

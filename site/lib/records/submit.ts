@@ -8,6 +8,7 @@ import type { Db } from '#lib/db.ts';
 import { blocked, blockedMetadata, detect, itemOf, looksLikeLink, NotFound, resolve } from './resolve.ts';
 import { check } from '#lib/api/schema.ts';
 import { refuseKeys, type Voter } from '#lib/accounts/keys.ts';
+import { today } from '#lib/view.ts';
 
 // Per login, agents included; shared with index.py add (MAX_ADDS_PER_DAY).
 export const MAX_PER_DAY = 20;
@@ -57,7 +58,6 @@ async function idTaken(db: Db, id: string) {
 }
 
 // UTC, as index.py writes it.
-const today = () => new Date().toISOString().slice(0, 10);
 
 async function checkQuota(db: Db, login: string, day: string) {
 	const n = (await db.query<{ n: number }>(

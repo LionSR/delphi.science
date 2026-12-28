@@ -81,17 +81,6 @@ def validate_problem_statuses(
     return valid, skipped
 
 
-def problem_patch_for_target(target: str) -> dict[str, Any]:
-    """Maps a curation target to canonical `Problem` fields (`claimed-solved` sets `claimed_solved: true`)."""
-    if target == "claimed-solved":
-        return {"claimed_solved": True}
-    if target == "solved":
-        return {"status": "solved"}
-    if target == "partial":
-        return {"status": "partial"}
-    raise ValueError(f"unsupported problem status target: {target}")
-
-
 def apply_subjects(
     conn: Any,
     mapping: dict[str, str],

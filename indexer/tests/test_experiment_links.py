@@ -175,13 +175,11 @@ class ExperimentLinksTests(unittest.TestCase):
             target_id="arxiv/2006.03032",
             target_doi="",
             target_title="",
-            bib_raw="",
             hardware=hw,
             quote="We experimentally implement the Loschmidt subroutine of Ref. [Ref.].",
             section="Sec. II",
             score=10,
             mentions=5,
-            strong_hits=1,
         )
         rep = EL.build_auto_report(
             source_id="arxiv/2309.10552",

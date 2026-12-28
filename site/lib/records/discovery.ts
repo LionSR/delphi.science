@@ -1,6 +1,6 @@
 import type { Db } from '#lib/db.ts';
 import { AGENT_DESCRIPTION, AI_PAPERS_TITLE, DISCOVERY_QUERIES, UNTRUSTED_DATA_NOTE, type DiscoveryQuery } from '#lib/agent-discovery.ts';
-import { NAME, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
+import { NAME, oneLine, reception, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
 import { discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, missionPath, openTasks, scoreCode, taskSection, type listMissions } from './missions.ts';
 import { search } from './query.ts';
@@ -36,7 +36,6 @@ export function collectionJsonLd(sections: DiscoverySection[]) {
 	});
 }
 
-const oneLine = (value: unknown) => String(value ?? '').replace(/\s+/g, ' ').trim();
 
 function recordStatusLine(record: Record<string, unknown>): string {
 	const flags: string[] = [];

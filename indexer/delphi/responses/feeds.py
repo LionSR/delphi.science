@@ -118,26 +118,6 @@ def posts(feed: bytes) -> Iterator[dict[str, str]]:
         }
 
 
-def youtube_feed_metrics(feed: bytes) -> dict[str, dict[str, int]]:
-    """Extracts live view and like counts per 11-character YouTube video ID from an official Atom RSS feed."""
-    root = ET.fromstring(feed)
-    metrics: dict[str, dict[str, int]] = {}
-    for it in root.iter(f"{{{FEED['a']}}}entry"):
-        vid = (it.findtext("yt:videoId", "", FEED) or "").strip()
-        if not vid:
-            continue
-        m: dict[str, int] = {}
-        stats = it.find(".//media:statistics", FEED)
-        if stats is not None and (v := stats.attrib.get("views", "")).isdigit() and int(v) > 0:
-            m["views"] = int(v)
-        rating = it.find(".//media:starRating", FEED)
-        if rating is not None and (c := rating.attrib.get("count", "")).isdigit() and int(c) > 0:
-            m["likes"] = int(c)
-        if m:
-            metrics[vid] = m
-    return metrics
-
-
 def fetch_feed(url: str) -> bytes:
     """Fetches an RSS/Atom feed; retries once with browser headers when a host (e.g. Substack) returns HTTP 403."""
     try:

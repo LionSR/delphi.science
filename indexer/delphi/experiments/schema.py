@@ -73,13 +73,11 @@ class ImplementationMatch:
     target_id: str
     target_doi: str
     target_title: str
-    bib_raw: str
     hardware: HardwareSpec
     quote: str
     section: str
     score: int
     mentions: int
-    strong_hits: int
 
 
 @dataclass(frozen=True)
@@ -134,29 +132,17 @@ def _parse_experiment_spec(record_id: str, raw: dict[str, Any]) -> ExperimentSpe
     )
 
 
-def expand_curated_manifest(raw: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Normalizes `{experiments, links}` (or a legacy flat list) into reproduction report dicts."""
-    experiments: dict[str, ExperimentSpec] = {}
-    if isinstance(raw, dict):
-        for exp_id, edef in (raw.get("experiments") or {}).items():
-            experiments[str(exp_id).strip()] = _parse_experiment_spec(str(exp_id).strip(), edef)
-        links = raw.get("links") or []
-    elif isinstance(raw, list):
-        links = raw
-    else:
-        raise ValueError("curated experiments manifest must be a JSON object or list")
+def expand_curated_manifest(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    """Normalizes `{experiments, links}` into reproduction report dicts."""
+    experiments = {exp_id: _parse_experiment_spec(exp_id, edef) for exp_id, edef in raw["experiments"].items()}
 
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
-    for link in links:
+    for link in raw["links"]:
         target_id = str(link["target_id"]).strip()
-        exp_key = str(link.get("experiment") or link.get("source_record_id") or "").strip()
-        if "experiment" in link:
-            if exp_key not in experiments:
-                raise ValueError(f"curated link for {target_id} references unknown experiment {exp_key!r}")
-            exp = experiments[exp_key]
-        else:
-            exp = _parse_experiment_spec(exp_key, link)
+        exp = experiments.get(link["experiment"])
+        if exp is None:
+            raise ValueError(f"curated link for {target_id} references unknown experiment {link['experiment']!r}")
 
         source_record_id = exp.record_id or None
         if source_record_id == target_id:

@@ -22,6 +22,9 @@ export const date = (when: unknown) => {
 	const iso = when instanceof Date ? when.toISOString() : when;
 	return typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}/.test(iso) ? DAY.format(new Date(iso.slice(0, 10))) : '';
 };
+/** The day of a Date or an ISO string, as YYYY-MM-DD; '' for none. */
+export const isoDay = (when: Date | string | null | undefined) => (when instanceof Date ? when.toISOString() : when ?? '').slice(0, 10);
+export const today = () => isoDay(new Date());
 const TIME = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' });
 /** "Dec 21, 2026, 00:08 UTC" when the source gives the time, else the date alone. */
 export const publishedWhen = (r: Record<string, unknown>) => {
@@ -110,6 +113,9 @@ export function formatSameAsLabel(sid: string, compact = false): string {
 	if (sid.startsWith('lean/')) return `Lean: ${sid.slice(5).replaceAll('__', '/')}`;
 	return sid;
 }
+
+/** The text in one line: trimmed, with each run of whitespace made one space. */
+export const oneLine = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
 /** s cut to at most n characters at a word boundary, with an ellipsis if cut. */
 export const truncate = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…');

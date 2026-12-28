@@ -52,7 +52,6 @@ export {
 	SORT_HELP,
 	SORTS,
 	spanCutoffDate,
-	TIME_SPAN_BY_KEY,
 	TIME_SPANS,
 	timeSpanLabel,
 	type Leaf,

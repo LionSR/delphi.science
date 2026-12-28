@@ -16,8 +16,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from delphi.core.constants import site_file
+from delphi.sources.base import today as today_iso
 
-from .cache import ai_cache, effective_disclosure, today as today_iso
+from .cache import ai_cache, effective_disclosure
 from .catalog import (
     EXACT_MODEL_LOOKUP,
     MODEL_BY_ID,

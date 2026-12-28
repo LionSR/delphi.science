@@ -7,7 +7,6 @@ import { timeSpanLabel } from '#lib/records/query.ts';
 import { CARD_AUTHOR_LIMIT } from '#lib/records/authors.ts';
 import { publicFeedCards, publicFeedResponses, publicRecordFilters, publicSearch } from '#lib/records/public.ts';
 import { resolveResponseTypeQuery } from '#lib/records/responses.ts';
-import { } from '#lib/records/taxonomy.ts';
 import { connectedAgentCount } from '#lib/accounts/keys.ts';
 import { me } from '#lib/accounts/session.ts';
 import { date, NAME, recordPath, tally, TAGLINE, tex } from '#lib/view.ts';
@@ -15,6 +14,7 @@ import { myVotes } from '#lib/records/votes.ts';
 import { homeMetadata } from '#lib/records/seo.ts';
 import { Breadcrumbs } from './breadcrumbs.tsx';
 import { ProviderLogoDefinitions } from './provider-logos.tsx';
+import { count } from './activity/format.ts';
 import { hasComparison, MonthBars } from './activity/month-bars.tsx';
 import { recentMonths } from './activity/months.ts';
 import { subjectLabel } from '#lib/records/taxonomy.ts';
@@ -184,11 +184,11 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 							<div className="results-heading">
 								<p className="count results-title">
 									{filterTitle ? (
-										<><strong>{filterTitle}</strong>: {res.total.toLocaleString('en')} {res.total === 1 ? 'work' : 'works'}</>
+										<><strong>{filterTitle}</strong>: {count(res.total, 'work')}</>
 									) : trimmedQ ? (
-										<>{res.total.toLocaleString('en')} {res.total === 1 ? 'result' : 'results'} for <span className="tex2jax_ignore">“{trimmedQ}”</span></>
+										<>{count(res.total, 'result')} for <span className="tex2jax_ignore">“{trimmedQ}”</span></>
 									) : (
-										<>{res.total.toLocaleString('en')} works</>
+										<>{count(res.total, 'work')}</>
 									)}
 									{spanLabel && `, ${spanLabel.toLowerCase()}`}
 									{clearHref && <> <a className="clear-filter" href={clearHref}>Clear</a></>}

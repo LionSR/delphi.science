@@ -1,5 +1,6 @@
 // Shared star, Delphi citation, and OpenAlex metric badges for record cards and record pages.
 import type { ReactNode } from 'react';
+import { count, n } from './activity/format.ts';
 import type { ExternalCitations } from '#lib/records/citations.ts';
 
 export function RecordMetrics({
@@ -31,10 +32,10 @@ export function RecordMetrics({
 					className="star-metric"
 					href={starsHref}
 					rel={starsExternal ? 'external' : undefined}
-					aria-label={`${stars.toLocaleString('en')} GitHub ${stars === 1 ? 'star' : 'stars'}`}
-					title={`${stars.toLocaleString('en')} GitHub ${stars === 1 ? 'star' : 'stars'}`}
+					aria-label={count(stars, 'GitHub star')}
+					title={count(stars, 'GitHub star')}
 				>
-					★ <strong>{stars.toLocaleString('en')}</strong>
+					★ <strong>{n(stars)}</strong>
 					{showStarUnit ? ` ${stars === 1 ? 'star' : 'stars'}` : null}
 				</a>
 			)}
@@ -43,10 +44,10 @@ export function RecordMetrics({
 				<a
 					className="cite-metric"
 					href={citationsHref}
-					aria-label={`Cited by ${citations} independent ${citations === 1 ? 'work' : 'works'}`}
-					title={`Cited by ${citations} independent ${citations === 1 ? 'work' : 'works'}`}
+					aria-label={`Cited by ${count(citations, 'independent work')}`}
+					title={`Cited by ${count(citations, 'independent work')}`}
 				>
-					Cited by <strong>{citations.toLocaleString('en')}</strong>
+					Cited by <strong>{n(citations)}</strong>
 				</a>
 			)}
 			{externalCitations && externalCitations.count > 0 && (
@@ -56,7 +57,7 @@ export function RecordMetrics({
 					rel="external"
 					title={`Scholarly citations via ${externalCitations.source}`}
 				>
-					OpenAlex <strong>{externalCitations.count.toLocaleString('en')}</strong>
+					OpenAlex <strong>{n(externalCitations.count)}</strong>
 				</a>
 			)}
 		</>

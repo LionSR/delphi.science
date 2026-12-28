@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Iterable
 
+import delphi.core as CC
 import delphi.db.store as store
 from delphi.ai_ack.arxiv import (
     CURATED_ARXIV_AI_DISCLOSURES,
@@ -21,7 +22,6 @@ from delphi.ai_ack.arxiv import (
     discover_local_arxiv_candidates,
     filter_candidates_by_date,
     inspect_arxiv_paper,
-    strip_ver,
 )
 from delphi.ai_ack.cache import ai_cache, arxiv_cit_cache, cache_root, effective_disclosure, set_cache_root
 from delphi.ai_ack.catalog import (
@@ -33,11 +33,8 @@ from delphi.ai_ack.catalog import (
     sort_providers,
 )
 from delphi.ai_ack.persist import persist_updates
-from delphi.ai_ack.registries import (
-    extract_for_non_arxiv_record,
-    extract_hexagon_cached_map,
-    extract_palomar_cached_map,
-)
+from delphi.ai_ack.registries import extract_for_non_arxiv_record
+from delphi.ai_ack.registry_common import extract_hexagon_cached_map, extract_palomar_cached_map
 from delphi.ai_ack.verify import (
     apply_verifications,
     build_review_item,
@@ -292,7 +289,7 @@ def crawl_arxiv(
             continue
         aid = rid.split("/", 1)[1]
         subj_by_aid[aid] = subj or ""
-        pub_by_aid[aid] = pub.isoformat()[:10] if hasattr(pub, "isoformat") else str(pub or "")[:10]
+        pub_by_aid[aid] = CC.iso_day(pub) or ""
         if cur_mids or cur_discl:
             already_checked.add(aid)
         if cur_mids or cur_discl in ("declared", "explicit_none"):
@@ -309,7 +306,7 @@ def crawl_arxiv(
     arxiv_comments: dict[str, str] = {}
     if arxiv:
         for raw in arxiv.split(","):
-            if aid := strip_ver(raw):
+            if aid := CC.strip_ver(raw):
                 candidates[aid] = {"cli"}
     elif cohort:
         span_note = f"{since}..{until}" if until else f"since {since}"

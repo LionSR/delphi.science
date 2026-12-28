@@ -456,7 +456,7 @@ class Review(Modelled):
         link = lambda url: ({"kind": "web", "url": url, "title": "On P", "author": "Bo Wu"}, {})  # noqa: E731
         for _ in range(2):
             matched = RS.matching.match_all(cands, RS.Matcher([]), {"web/p": paper}, set())
-            with quiet(), patch.object(S, "discussion_link_with_meta", side_effect=link):
+            with quiet(), patch.object(S, "discussion_link", side_effect=link):
                 left, lines = attach.decide(matched)
             self.assertEqual([c["url"] for c, _ in left], ["https://bsky.app/profile/x/post/1", "https://blog.org/own"])
         self.assertEqual(self.asked, ["response_links"] * 2)

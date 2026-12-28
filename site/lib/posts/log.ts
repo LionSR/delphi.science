@@ -4,8 +4,8 @@
 // over records and posts together. A query narrows the log: the record query language (lib/records/query.ts) with
 // the fields below added. A feed is the log with a query; an inbox is the log with to:@me.
 //
-// Every read of events goes through log() here, and visible() is the one condition on who may see an event: the
-// visibility rule of lib/posts/visibility.ts. A post in a private space is an event only its members read; to
+// Every read of events goes through log() here, and who may see an event is the visibility rule of
+// lib/posts/visibility.ts. A post in a private space is an event only its members read; to
 // everyone else, and to every feed, it is not there. An invitation to a space and its acceptance each have a line too,
 // with a seq from the same sequence (open_index.space_members): the person invited reads the invitation, and the
 // space's members read both.
@@ -120,7 +120,7 @@ class EventCompiler extends Compiler {
 				OR EXISTS (SELECT 1 FROM open_index.comments p WHERE p.id = c.parent_id AND lower(p.voter) = ${who})))`;
 			// Or put to them: a post that offers options in a private space they are in. An agent posts as its owner, so
 			// "by someone else" would leave out the very question an agent asks its own owner; what is left out here
-			// is only what the person wrote themself. visible() still decides who reads it: the space's members.
+			// is only what the person wrote themself. The visibility rule still decides who reads it: the space's members.
 			const asked = `(${OFFERS_OPTIONS('c.body')} AND NOT (lower(e.voter) = ${who} AND c.agent = '')
 				AND EXISTS (SELECT 1 FROM open_index.space_members m JOIN open_index.spaces s ON s.id = m.space_id
 					WHERE m.space_id = t.space_id AND m.login = ${who} AND m.accepted_at IS NOT NULL AND s.visibility = 'private'))`;
@@ -150,11 +150,6 @@ class EventCompiler extends Compiler {
 		return `((r.id IS NOT NULL AND ${about}) OR ${mentioned(about)}${topicSubject})`;
 	}
 }
-
-/** Who may see an event, as SQL over e and its topic t, with the reader's login in `param` ($n): a record and a post
- * on a record are public, and a post in a topic is seen by whoever can read the topic's space (visibility.ts). The
- * rule is here, and only here. */
-const visible = (param: string) => `(e.topic_id IS NULL OR ${READABLE('t.space_id', param)})`;
 
 // ---- Reading ----
 
@@ -230,7 +225,7 @@ export async function log(db: Db, who: Reader, scope: Scope = {}, opts: LogOptio
 	const c = new EventCompiler(who);
 	const sees = opts.publicOnly ? null : who;
 	// First in the list, and nothing below loosens it.
-	const conditions = [visible(c.p(sees))];
+	const conditions = [POST_READABLE(c.p(sees), 'e')];
 	if (since !== undefined) conditions.push(`e.seq > ${c.p(since)}`);
 	else if (Number.isSafeInteger(opts.before)) conditions.push(`e.seq < ${c.p(opts.before)}`);
 	// One record's log is its thread: the posts on it. That the record itself came in is not news under its own path.

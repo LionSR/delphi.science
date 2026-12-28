@@ -68,13 +68,19 @@ def clean_text(value: Any, limit: int = 0) -> str:
     return text
 
 
-def strip_ver(s: str) -> str:
-    return re.sub(r"v\d+$", "", s.strip())
+def iso_day(value: Any) -> str | None:
+    """A date column's value as YYYY-MM-DD, whether the driver gave a date or text; None when empty."""
+    return value.isoformat() if isinstance(value, dt_date) else str(value) if value else None
 
 
-def strip_arxiv_version(aid: str) -> str:
-    """Strips a trailing `vN` revision suffix from an arXiv identifier."""
-    return re.sub(r"v\d+$", "", (aid or "").strip(), flags=re.IGNORECASE)
+def strip_ver(key: str) -> str:
+    """The identifier without its `vN` revision suffix."""
+    return re.sub(r"v\d+$", "", key.strip(), flags=re.I)
+
+
+def arxiv_key(given: str) -> str:
+    """The bare arXiv identifier in what a person types: `2610.20058v2`, or a record id `arxiv/2610.20058`."""
+    return strip_ver(given.strip().removeprefix("arxiv/").removesuffix("/"))
 
 
 _URL_RANGE_SPLIT_RE = re.compile(r"(?:--|–|—)(?=https?://)")
@@ -398,30 +404,13 @@ def authors_overlap(
 
 
 def _detect_source_url(u: str) -> tuple[str, str] | None:
-    """Uses `delphi.sources.detect` when available, with pure-stdlib fallback."""
+    from delphi.sources import detect
+
     try:
-        from delphi.sources import detect
-    except ImportError:
-        detect = None
-    if detect is not None:
-        try:
-            src, key = detect(u)
-        except ValueError:
-            return None
-        return (src.name, key) if src.name != "web" else None
-    if m := HEX_RE.search(u):
-        return "hexagon", strip_ver(m[1])
-    if m := AIXIV_ONLINE_RE.search(u):
-        return "aixiv-online", strip_ver(m[1])
-    if m := IACR_RE.search(u):
-        return "iacr", m[1].replace("/", "__")
-    if m := ARXIV_RE.search(u):
-        return "arxiv", strip_ver(m[1])
-    if m := re.search(r"zenodo\.org/records?/(\d+)", u, re.I):
-        return "zenodo", m[1]
-    if gh := norm_gh_repo(u):
-        return "github", gh.replace("/", "__")
-    return None
+        src, key = detect(u)
+    except ValueError:
+        return None
+    return (src.name, key) if src.name != "web" else None
 
 
 def canonical_target(

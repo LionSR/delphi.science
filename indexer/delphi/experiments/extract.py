@@ -8,9 +8,8 @@ import urllib.parse
 from typing import Any
 
 from delphi.core.constants import ARXIV_DOI_RE, ARXIV_URL_RE
-from delphi.core.http import cached_bytes
-from delphi.core.identity import clean_text, normalize_doi, strip_arxiv_version
-import delphi.sources.base as SB
+from delphi.core.identity import arxiv_key, clean_text, normalize_doi, strip_ver
+from delphi.sources.arxiv_html import fetch_arxiv_html
 from delphi.experiments.schema import (
     CACHE,
     EXPERIMENTAL_PLATFORMS,
@@ -259,11 +258,11 @@ def parse_bibitems(page_html: str) -> dict[str, BibEntry]:
         blob = " ".join([raw_text, *hrefs])
         arxiv_id = ""
         if am := ARXIV_URL_RE.search(blob):
-            arxiv_id = strip_arxiv_version(am.group(1))
+            arxiv_id = strip_ver(am.group(1))
         elif am := ARXIV_DOI_RE.search(blob):
-            arxiv_id = strip_arxiv_version(am.group(1))
+            arxiv_id = strip_ver(am.group(1))
         elif am := re.search(r"\b(?:arXiv|eprint)[:\s]+(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?\b", raw_text, re.I):
-            arxiv_id = strip_arxiv_version(am.group(1))
+            arxiv_id = strip_ver(am.group(1))
         doi = ""
         for u in hrefs:
             if dm := re.search(r"doi\.org/(10\.\d{4,9}/[^\s\"'<>]+)", u, re.I):
@@ -333,7 +332,7 @@ def extract_implementations(
     if not hardware:
         return []
 
-    source_clean = strip_arxiv_version(source_arxiv_id) if source_arxiv_id else ""
+    source_clean = strip_ver(source_arxiv_id) if source_arxiv_id else ""
     evidence: dict[str, dict[str, Any]] = {}
 
     def _rec(bid: str) -> dict[str, Any]:
@@ -424,13 +423,11 @@ def extract_implementations(
             target_id=binfo.target_id,
             target_doi=binfo.doi,
             target_title=binfo.title,
-            bib_raw=binfo.raw,
             hardware=hardware,
             quote=st["best_quote"],
             section=clean_text(st["best_section"], 80),
             score=st["score"],
             mentions=st["targeted"],
-            strong_hits=st["strong"],
         )))
 
     ranked.sort(key=lambda item: (-item[0], -item[1], item[2]))
@@ -447,24 +444,11 @@ def extract_implementations(
     return out
 
 
-def fetch_arxiv_html(arxiv_id: str, *, refresh: bool = False, user_agent: str = "delphi-experiments/1.0") -> str | None:
-    clean_id = strip_arxiv_version(arxiv_id)
-    url = f"https://arxiv.org/html/{clean_id}"
-    raw = cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=CACHE, user_agent=user_agent)
-    if raw and (b"ltx_" in raw[:12000] or b"<article" in raw[:12000]):
-        return raw.decode("utf-8", "replace")
-    return None
-
-
-def _arxiv_id(value: str) -> str:
-    return strip_arxiv_version(re.sub(r"^arxiv/", "", value.strip()).removesuffix("/"))
-
-
 def print_implementations(*, ids: list[str], refresh: bool = False) -> int:
     """Prints the experimental implementations found in each paper's arXiv HTML."""
     for raw_id in ids:
-        aid = _arxiv_id(raw_id)
-        page = fetch_arxiv_html(aid, refresh=refresh, user_agent=SB.USER_AGENT)
+        aid = arxiv_key(raw_id)
+        page = fetch_arxiv_html(aid, cache_root=CACHE, refresh=refresh)
         if not page:
             print(f"arxiv/{aid}: no LaTeXML HTML available")
             continue

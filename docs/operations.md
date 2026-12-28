@@ -126,7 +126,7 @@ python3 indexer/experiment_links.py extract 2309.10552                 # inspect
 python3 indexer/experiment_links.py sync-curated [--dry-run]           # sync curated theory-to-experiment links
 python3 indexer/experiment_links.py sync [--days 14 | --since 2026-01-01] [--index-targets] [--dry-run]
 python3 indexer/note_added.py extract 2610.12345 [--cache-root PATH] [--offline]  # inspect 'Note added' sections (DB-free)
-python3 indexer/note_added.py scan [--cached-only | --openalex | --inspire | --abstracts] [--since 2026-01-01] [--dry-run | --apply --attach-responses]
+python3 indexer/note_added.py scan [--cached-only | --openalex | --inspire | --abstracts] [--since 2026-01-01] [--apply [--attach-responses]]
 python3 indexer/ai_acknowledgements.py crawl-non-arxiv [--skip-checked] [--days 14] [--fetch-readmes] [--workers 6] [--dry-run]  # 3-state AI disclosures across non-arXiv registries
 python3 indexer/ai_acknowledgements.py crawl-arxiv [--since 2026-01-01] [--until 2026-08-01] [--mode all|positive|no-ai] [--cohort formalized|discussed|ai-authors] [--division math] [--skip-existing]  # bisected INSPIRE/arXiv-comment/PDF or cohort AI disclosures
 python3 indexer/ai_acknowledgements.py resync-cached [--workers 8] [--refresh]  # re-parse cached arXiv full text into 3-state AI disclosures

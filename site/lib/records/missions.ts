@@ -75,7 +75,7 @@ export type MissionTask = {
 };
 
 /** Lecture notes or a review to read before the tasks. */
-export type MissionReading = { paper: string; title?: string; covers?: string };
+type MissionReading = { paper: string; title?: string; covers?: string };
 
 export type MissionData = {
 	/** The name in the address of its page, if it chose one. */
@@ -255,7 +255,7 @@ export async function missionNamed(db: Db, name: string): Promise<{ id: string; 
 }
 
 /** Matches forum topics on a mission to a specific task ID (excluding the mission's general anchor thread). */
-export function matchTaskClaims(taskId: string, missionTopics: ForumClaim[], anchorTopicId?: number): ForumClaim[] {
+function matchTaskClaims(taskId: string, missionTopics: ForumClaim[], anchorTopicId?: number): ForumClaim[] {
 	const needle = taskId.trim().toLowerCase();
 	if (!needle) return [];
 	const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

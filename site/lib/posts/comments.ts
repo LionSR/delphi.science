@@ -12,7 +12,6 @@ import { checkReview, reportOf, type ReviewReport } from './review.ts';
 import { allowPrivatePost, MODERATE_PRIVATE_SPACES, noSpace } from './spaces.ts';
 import { FORUM, READABLE } from './visibility.ts';
 
-export { extractMentionTargets };
 
 /** Where a post goes: the thread on a record, or a topic. With `space`, the topic must be in that space. */
 type Place = { record: string } | { topic: number; space?: string };

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import tempfile
 import unittest
@@ -15,7 +14,6 @@ from delphi.citations.note_added import (
     OPENALEX_NOTE_ADDED_QUERIES,
     _cache_html_dirs,
     append_note_discussion,
-    arxiv_html_hash,
     build_discussion_entry,
     discover_openalex_candidates,
     extract_note_added_from_abstract,
@@ -24,6 +22,7 @@ from delphi.citations.note_added import (
     resolve_note_references,
     scan,
 )
+from delphi.citations.resolver import Resolver
 from delphi.core import schema
 
 
@@ -219,22 +218,17 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
         )
 
     def test_resolve_note_references_and_exclude_self_citation(self) -> None:
-        lookup = {
-            "by_id": {
-                "arxiv/2611.11111": {"id": "arxiv/2611.11111", "title": "Spectral bounds"},
-                "arxiv/2612.00001": {"id": "arxiv/2612.00001", "title": "Self paper"},
-                "hexagon/2612.01650": {"id": "hexagon/2612.01650", "title": "Hexagon paper"},
-                "iacr/2026__123": {"id": "iacr/2026__123", "title": "Crypto paper"},
-                "openai-math/The-abc-conjecture": {"id": "openai-math/The-abc-conjecture", "title": "The abc conjecture"},
-                "doi/10.1103__test": {"id": "doi/10.1103__test", "title": "DOI paper"},
-            },
-            "by_url": {
-                "https://github.com/openai/math/tree/main/preprints/The-abc-conjecture": "openai-math/The-abc-conjecture",
-            },
-            "by_doi": {
-                "10.1103/test": "doi/10.1103__test",
-            },
-        }
+        resolver = Resolver([
+            (rid, rid.split("/")[0], url, title, "", "", None, doi, "")
+            for rid, url, title, doi in (
+                ("arxiv/2611.11111", "https://arxiv.org/abs/2611.11111", "Spectral bounds", ""),
+                ("arxiv/2612.00001", "https://arxiv.org/abs/2612.00001", "Self paper", ""),
+                ("hexagon/2612.01650", "https://hexagonmath.org/abs/2612.01650", "Hexagon paper", ""),
+                ("iacr/2026__123", "https://eprint.iacr.org/2026/123", "Crypto paper", ""),
+                ("openai-math/The-abc-conjecture", "https://github.com/openai/math/tree/main/preprints/The-abc-conjecture", "The abc conjecture", ""),
+                ("doi/10.1103__test", "https://doi.org/10.1103/test", "DOI paper", "10.1103/test"),
+            )
+        ])
         note = {
             "heading": "Note added",
             "text": "Our results agree with theirs and match their bound.",
@@ -249,7 +243,7 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
             ],
             "inline_ids": ["iacr/2026__123", "arxiv/2611.11111", "arxiv/2612.00001"],
         }
-        resolved = resolve_note_references(note, lookup=lookup, citing_id="arxiv/2612.00001")
+        resolved = resolve_note_references(note, resolver=resolver, citing_id="arxiv/2612.00001")
         cited_ids = [r["cited_id"] for r in resolved]
         self.assertEqual(
             cited_ids,
@@ -328,10 +322,7 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
         )
         self.assertNotIn("stance", p_link)
 
-    def test_arxiv_html_hash_and_cache_dirs(self) -> None:
-        aid = "2611.11049"
-        expected = hashlib.sha256(f"https://arxiv.org/html/{aid}".encode("utf-8")).hexdigest()[:24]
-        self.assertEqual(arxiv_html_hash(aid), expected)
+    def test_cache_dirs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "citations" / "ai-ack" / "html").mkdir(parents=True)
@@ -562,7 +553,7 @@ class TestOpenAlexDiscovery(unittest.TestCase):
             mock.patch("delphi.citations.note_added._apply_db_writes", return_value=(1, 1, 1, 0)) as m_apply,
         ):
             # Dry-run with --openalex only
-            rc = scan(openalex=True, since="2026-02-01", until="2026-04-01", dry_run=True, workers=1, samples=0)
+            rc = scan(openalex=True, since="2026-02-01", until="2026-04-01", workers=1, samples=0)
             self.assertEqual(rc, 0)
             m_oa.assert_called_once()
             self.assertEqual(m_oa.call_args.kwargs["since"], "2026-02-01")

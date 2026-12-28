@@ -1,9 +1,8 @@
 // The AI-generated works that the most teams cite.
 import type { Db } from '#lib/db.ts';
-import { toIsoDay } from './ai-models-aggregate.ts';
+import { isoDay } from '#lib/view.ts';
 
-export const LEADERBOARD_SORTS = ['all', 'month'] as const;
-export type LeaderboardSort = (typeof LEADERBOARD_SORTS)[number];
+export type LeaderboardSort = 'all' | 'month';
 export type LeaderboardRow = { id: string; title: string; source: string; published: string; teams: number; works: number; month: number };
 
 /** A team is one list of authors, so many papers by the same authors count once. Citations by the work's own group are left out.
@@ -30,5 +29,5 @@ export async function leaderboard(db: Db, sort: LeaderboardSort = 'all', limit =
 		 LIMIT $1`,
 		[limit],
 	);
-	return rows.map((row) => ({ ...row, published: toIsoDay(row.published) }));
+	return rows.map((row) => ({ ...row, published: isoDay(row.published) }));
 }

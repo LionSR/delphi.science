@@ -224,10 +224,6 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
 .page-side .sidebar-foot { margin-top: 0.5rem; }
 .page-main > h2:first-of-type, .page-main > section:first-child h2 { margin-top: 1rem; }
 .side-action { margin: 1.5rem 0 0; }
-.side-facts { margin: 0; font-size: var(--small); }
-.side-facts > div { padding-bottom: 0.5rem; }
-.side-facts dt { color: var(--muted); }
-.side-facts dd { margin: 0; }
 .home-feed { min-width: 0; }
 .home-layout > form.search-bar { margin: 0; }
 .home-sidebar { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
@@ -313,7 +309,6 @@ li.item :is(.authors, .meta) a:hover { color: var(--accent); text-decoration: un
 .authors .model-chip { font-size: var(--tiny); }
 .meta { display: flex; align-items: center; gap: 0.25rem 0.75rem; flex-wrap: wrap; margin: 0.25rem 0 0; color: var(--muted); font-size: var(--small); }
 .meta code { color: var(--muted); background: none; padding: 0; }
-.publication-meta { align-items: baseline; overflow-wrap: anywhere; }
 .linked-repositories { margin-top: 1.5rem; }
 .linked-repositories > h2 { margin: 0 0 0.75rem; font-size: 1rem; }
 .linked-repository-list { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
@@ -662,7 +657,6 @@ ol.feed .unread-line { padding: 0.25rem 0; text-align: center; font-size: var(--
 .mission-card-stats strong { color: var(--ink); font-weight: 600; }
 .mission-card-stats a { color: inherit; text-decoration: none; }
 .mission-card-stats a:hover { text-decoration: underline; }
-.mission-card-stats .is-warn, .mission-card-stats .is-warn strong { color: var(--warn); }
 .mission-summary { margin: 0.5rem 0 0; max-width: var(--measure); font-size: 1rem; color: var(--muted); }
 .mission-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.75rem; font-size: var(--small); }
 .mission-prompt { margin-top: 1rem; }
@@ -699,7 +693,6 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .author-controls :is(input, select) { width: 100%; min-height: var(--control); }
 .author-controls input { flex: none; }
 .author-controls button { min-height: var(--control); flex: none; }
-.author-results-heading > a { margin-bottom: 0.5rem; font-size: var(--small); }
 .author-rankings { margin-top: 0; }
 .author-ranking { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.25rem 0.75rem; padding: 0.25rem 0; border-bottom: 1px solid var(--rule); --leading: 1.3; }
 .author-ranking-main { min-width: 0; }
@@ -752,7 +745,6 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .author-publications > li { padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 .author-work-impact { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin: 0.5rem 0 0; }
 .author-work-impact .author-source-line { margin: 0; }
-.author-method { margin-top: 1.5rem; }
 @media (prefers-reduced-motion: no-preference) {
 	.author-controls button:active, .author-publication-sort button:active { scale: 0.96; }
 }
@@ -914,9 +906,6 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 .disclosure-legend .n { color: var(--muted); font-size: var(--tiny); }
 
 /* /models analytics & visualizations */
-.model-contents { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: var(--small); }
-.model-contents a { text-decoration: none; }
-.model-contents a:hover { text-decoration: underline; }
 .models-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin: 1rem 0; }
 .models-controls form { display: flex; gap: 0.5rem; min-width: 0; align-items: center; margin: 0; }
 .models-search-bar { flex: 1 1 16rem; }
@@ -933,7 +922,6 @@ a.mission-task-title:hover { color: var(--accent); text-decoration: underline; }
 }
 .registry-bar-name { color: var(--ink); font-weight: 500; }
 .subject-bar-label:hover .registry-bar-name { color: var(--accent); text-decoration: underline; }
-.kpi-sub { font-size: var(--small); font-weight: 500; color: var(--muted); }
 
 .lab-bars { display: flex; flex-direction: column; gap: 0.75rem; margin-top: 1rem; }
 .lab-bar-row { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 15rem; align-items: center; gap: 0.75rem; }

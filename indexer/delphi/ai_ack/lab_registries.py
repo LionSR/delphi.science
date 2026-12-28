@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 import urllib.parse
 from typing import Any
@@ -10,7 +9,9 @@ from typing import Any
 import delphi.core as CC
 import delphi.sources as S
 
-from .registry_common import _NONE_FOUND, _make_payload, ai_cache, cache_root, reg_attr
+from . import github_signals
+from .cache import ai_cache, cache_root
+from .registry_common import _NONE_FOUND, _make_payload
 from .catalog import (
     MODEL_BY_ID,
     ids_to_providers_and_labels,
@@ -22,12 +23,7 @@ from .extract import (
     extract_from_plain_text,
     markdown_to_sections,
 )
-from .github_signals import (
-    cached_github_texts as _default_cached_github_texts,
-    extract_formalization_yaml_ai,
-    github_ai_commit_models as _default_github_ai_commit_models,
-    github_repo_exact_case,
-)
+from .github_signals import extract_formalization_yaml_ai, github_repo_exact_case
 
 
 def hexagon_tool_strings(work: dict[str, Any]) -> list[str]:
@@ -202,7 +198,7 @@ def _extract_aixiv_online(
     provs, mids, labels = normalize_declared_models(raw_models)
     readme_url = ""
     yaml_hit: dict[str, Any] | None = None
-    for md, rurl in reg_attr("cached_github_texts", _default_cached_github_texts)(
+    for md, rurl in github_signals.cached_github_texts(
         slugs, allow_fetch=(allow_network and fetch_readmes)
     ):
         if rurl.lower().endswith("/formalization.yaml"):
@@ -217,7 +213,7 @@ def _extract_aixiv_online(
 
     hit = extract_disclosure_from_sections(proc_notes, is_ml_paper=False, allow_body_fallback=True) if proc_notes else None
     declared_hit = hit is not None and hit["ai_disclosure"] == "declared"
-    commit_hit = reg_attr("github_ai_commit_models", _default_github_ai_commit_models)(slugs, allow_network=allow_network) if slugs else None
+    commit_hit = github_signals.github_ai_commit_models(slugs, allow_network=allow_network) if slugs else None
     combined_mids = [
         *mids,
         *(hit["ai_model_ids"] if declared_hit else []),
@@ -307,17 +303,9 @@ def _extract_anthropic_science(
     rec: dict[str, Any], key: str, *, allow_network: bool, today: str
 ) -> dict[str, Any]:
     url = str(rec.get("url") or f"https://www.anthropic.com/research/{key}")
-    page_html = ""
-    hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-    cached_web = cache_root() / "web" / hkey
-    if cached_web.exists():
-        raw_web = cached_web.read_bytes()
-        if raw_web != b"__404__":
-            page_html = raw_web.decode("utf-8", "replace")
-    elif allow_network:
-        raw = CC.cached_bytes(url, "anthropic-web", timeout=20, retries=2, cache_root=ai_cache(), user_agent=S.USER_AGENT)
-        if raw:
-            page_html = raw.decode("utf-8", "replace")
+    page_html = CC.cached_text(url, "web", cache_root=cache_root(), offline=True)
+    if page_html is None and allow_network:
+        page_html = CC.cached_text(url, "anthropic-web", timeout=20, cache_root=ai_cache(), user_agent=S.USER_AGENT)
     text_probe = f"{rec.get('title') or ''}. {rec.get('summary') or ''} "
     if page_html:
         body = re.sub(r"<(script|style|nav|header|footer|noscript)\b[^>]*>.*?</\1>", " ", page_html, flags=re.S | re.I)

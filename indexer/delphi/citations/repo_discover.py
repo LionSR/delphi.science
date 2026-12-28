@@ -96,7 +96,7 @@ def _resolve_citing_repo(
             info["source"],
             info["title"],
             info["authors"],
-            pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else None),
+            CC.iso_day(pub),
         )
     meta = _repo_metadata(citing_repo)
     desc = SB.trim(meta.get("description"), 120) if meta.get("description") else ""
@@ -308,7 +308,7 @@ def discover_openalex_and_zenodo(
     target_full_names = target_info.get("full_names") or set()
     if not repo_created and target_info.get("published"):
         pub = target_info["published"]
-        repo_created = pub.isoformat() if hasattr(pub, "isoformat") else str(pub)
+        repo_created = CC.iso_day(pub)
     comp = companion or {}
     edges: dict[tuple[str, str], dict[str, Any]] = {}
     seen_norm_titles: set[tuple[str, str]] = set()
@@ -363,7 +363,7 @@ def discover_openalex_and_zenodo(
             title = info["title"]
             authors = info["authors"]
             pub = info.get("published")
-            pub_date = pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else pub_date)
+            pub_date = CC.iso_day(pub) or pub_date
         dest_info = resolver.by_id.get(dest_id) or target_info
         dest_surnames = dest_info.get("surnames") or target_surnames
         dest_full_names = dest_info.get("full_names") or target_full_names
@@ -484,11 +484,6 @@ def discover_openalex_and_zenodo(
     return list(edges.values())
 
 
-def upsert_external_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
-    """Upserts discovered citation edges (including external citing metadata) into open_index.citations."""
-    return citation_db.upsert_citations(rows, mode="external", dry_run=dry_run)
-
-
 def _build_repo_to_record(resolver: Resolver) -> dict[str, str]:
     """Maps lowercase GitHub 'owner/repo' -> unique indexed Delphi record ID (preferring github/ then palomar/ then app/)."""
     counts: dict[str, list[str]] = {}
@@ -537,7 +532,7 @@ def _enrich_indexed_citing_ids(rows: list[dict[str, Any]], resolver: Resolver) -
         authors, pub = by_id[ckey]
         r["citing_id"] = ckey
         if not r.get("cited_at") and pub:
-            r["cited_at"] = pub.isoformat() if hasattr(pub, "isoformat") else str(pub)
+            r["cited_at"] = CC.iso_day(pub)
         tinfo = resolver.by_id.get(r.get("cited_id") or "")
         if tinfo and not r.get("same_group"):
             if CC.authors_overlap(authors, b_surnames=tinfo["surnames"], b_full=tinfo["full_names"]):
@@ -643,7 +638,7 @@ def discover_repo_citations(
                 if len(pending) >= 50 or idx == len(targets):
                     if pending:
                         _enrich_indexed_citing_ids(pending, resolver)
-                        upsert_external_citations(pending, dry_run=dry_run)
+                        citation_db.upsert_citations(pending, mode="external", dry_run=dry_run)
                         pending.clear()
     else:
         for rid, repo, found in (_discover_one(t) for t in targets):
@@ -656,7 +651,7 @@ def discover_repo_citations(
                 flag = " [same-group]" if e["same_group"] else ""
                 print(f"    + {e['citing_key']} ({e['relation']}, {e['extractor']}){flag}: {e['context']}", flush=True)
             if found:
-                upsert_external_citations(found, dry_run=dry_run)
+                citation_db.upsert_citations(found, mode="external", dry_run=dry_run)
             all_edges.extend(found)
 
     mode = "[dry-run] " if dry_run else ""

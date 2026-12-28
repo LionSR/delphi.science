@@ -11,6 +11,7 @@ import { me } from '#lib/accounts/session.ts';
 import { publicNames } from '#lib/accounts/people.ts';
 import { breadcrumbJsonLd, forumIndexJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { date, excerpt, NAME, recordPath, tex } from '#lib/view.ts';
+import { count, n } from '#app/activity/format.ts';
 import { JsonLd } from '#app/json-ld.tsx';
 import type { IconName } from '#app/glyph.tsx';
 import { Place } from '#app/logo.tsx';
@@ -143,10 +144,10 @@ export default async function Forum({ searchParams }: { searchParams: ForumParam
 							{section
 								? SECTION_ABOUT[section]
 								: view === 'entries'
-									? `${entryRes.total.toLocaleString('en')} indexed ${entryRes.total === 1 ? 'entry' : 'entries'} with on-site comments and reviews`
+									? `${n(entryRes.total)} indexed ${entryRes.total === 1 ? 'entry' : 'entries'} with on-site comments and reviews`
 									: view === 'topics'
-										? `${topicRes.total.toLocaleString('en')} standalone forum ${topicRes.total === 1 ? 'topic' : 'topics'}`
-										: `${counts.all.toLocaleString('en')} active discussions across ${counts.entries.toLocaleString('en')} entries and ${counts.topics.toLocaleString('en')} forum topics`}
+										? count(topicRes.total, 'standalone forum topic')
+										: `${count(counts.all, 'active discussion')} across ${n(counts.entries)} entries and ${count(counts.topics, 'forum topic')}`}
 						</p>
 					</div>
 					<Place page="/forum" />

@@ -9,12 +9,13 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable
 
 import delphi.core as CC
+import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.sources.base as SB
-from delphi.citations.arxiv.resolve import load_ai_resolver, upsert_citations
+from delphi.citations.arxiv.resolve import load_ai_resolver
 from delphi.citations.arxiv.source_parse import CACHE, build_openai_folder_map, extract_one_arxiv
+from delphi.core.constants import INSPIRE_LIT
 
-INSPIRE_LIT = "https://inspirehep.net/api/literature"
 
 # Full-text search phrases for OpenAlex (filtered to arXiv) and INSPIRE-HEP.
 OPENALEX_FULLTEXT_QUERIES: tuple[str, ...] = (
@@ -42,10 +43,6 @@ LOCAL_ABSTRACT_PATTERN = (
 )
 LOCAL_RECENT_LAB_PATTERN = r"\y(?:OpenAI|Anthropic|Claude|Cogentic|Hexagon|Palomar)\y"
 VENDOR_DOMAINS = ("cs.AI", "cs.CL", "cs.LG", "cs.SE", "cs.CR", "cs.HC", "cs.CY", "cs.MA", "cs.IR", "cs.RO", "cs.CV")
-
-
-def openalex_authors(w: dict[str, Any]) -> str:
-    return CC.openalex_authors(w, max_authors=12)
 
 
 def _api_json(url: str, bucket: str, *, timeout: int = 20, refresh: bool = False) -> Any:
@@ -118,7 +115,7 @@ def discover_openalex_candidates(
                     found,
                     aid,
                     title=SB.clean(w.get("title") or ""),
-                    authors=openalex_authors(w),
+                    authors=CC.openalex_authors(w, max_authors=12),
                     published=SB.iso_date(w.get("publication_date") or ""),
                     via_tag="openalex_ft",
                 )
@@ -200,7 +197,7 @@ def discover_local_arxiv_candidates(*, since: str = "2026-08-01", recent_days: i
             "arxiv_id": aid,
             "title": SB.clean(title or ""),
             "authors": SB.clean(authors or ""),
-            "published": pub.isoformat() if hasattr(pub, "isoformat") else (str(pub) if pub else ""),
+            "published": CC.iso_day(pub) or "",
             "via": ["local_abstract"],
         }
     return found
@@ -220,7 +217,7 @@ def _collect_candidates(
     candidates: dict[str, dict[str, Any]] = {}
     if arxiv:
         for raw in arxiv.split(","):
-            aid = CC.strip_ver(raw.strip().removeprefix("arxiv/"))
+            aid = CC.arxiv_key(raw)
             if aid:
                 candidates[aid] = {"arxiv_id": aid, "title": "", "authors": "", "published": "", "via": ["manual"]}
         return candidates
@@ -311,7 +308,7 @@ def discover_arxiv_citations(
     # Upsert in chunks of 500 so Postgres triggers stay snappy
     written = 0
     for i in range(0, len(final_rows), 500):
-        written += upsert_citations(final_rows[i : i + 500], dry_run=dry_run)
+        written += citation_db.upsert_citations(final_rows[i : i + 500], mode="external", dry_run=dry_run)
     action = "Would upsert" if dry_run else "Upserted"
     print(f"{action} {written} citation rows into open_index.citations.")
     return 0

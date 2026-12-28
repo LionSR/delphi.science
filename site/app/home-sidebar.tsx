@@ -9,6 +9,7 @@ import { source } from '#lib/view.ts';
 import { Icon, isIcon, type IconName } from './glyph.tsx';
 import { sourceIcon } from './sidebar-icons.ts';
 import { SubjectTree } from './subject-tree.tsx';
+import { n as fmt } from './activity/format.ts';
 import { yearEnding } from './activity/months.ts';
 import { MonthBars } from './activity/month-bars.tsx';
 import type { AiUseCount, LanguageCount, ProviderCount, TopModelCount } from '#lib/records/ai-models-analytics.ts';
@@ -100,8 +101,6 @@ export function activeFilterLabel(q: string, subjects: SubjectNode[]): string {
 	if (low in probStatus) return probStatus[low];
 	return '';
 }
-
-const fmt = (n: number) => n.toLocaleString('en');
 
 function SourceList({ rows, months, active }: { rows: SourceHistory[]; months: string[]; active: string }) {
 	return (

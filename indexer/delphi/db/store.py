@@ -34,6 +34,21 @@ class Conflict(Exception):
     """The entry changed, or was added, after it was read."""
 
 
+# Text read from a PDF, or written by a model, can hold NUL characters and halves of surrogate pairs, which Postgres refuses.
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
+def storable(value: Any) -> Any:
+    """The value with every character Postgres refuses replaced by a space, in keys as well."""
+    if isinstance(value, str):
+        return _UNSTORABLE.sub(" ", value)
+    if isinstance(value, dict):
+        return {storable(k): storable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [storable(v) for v in value]
+    return value
+
+
 URL: str | None = None  # set by use(); else read from the environment on the first query
 _conn: psycopg.Connection | None = None
 

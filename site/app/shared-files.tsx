@@ -1,5 +1,6 @@
 // A record's "Files and checks": what the peer-to-peer network (github.com/LionSR/delphi-p2p) holds for it. One row per version of each
 // artifact; a row opens to the version's files and what changed in them. The data and its rules: #lib/p2p/claims.ts.
+import { count } from './activity/format.ts';
 import { CopyBlock } from './copy-block.tsx';
 import { date } from '#lib/view.ts';
 import { short, size, type Artifact, type State, type Version } from '#lib/p2p/claims.ts';
@@ -11,8 +12,6 @@ const MEANING: Record<State, string> = {
 	open: 'Branch version from the original key.',
 	fork: 'Version published by a different key; does not replace the original.',
 };
-
-const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`;
 
 /** "2 passed · Lean v4.36.0" or "1 passed, 1 failed"; a version no key has checked says so. */
 function Checks({ v }: { v: Version }) {

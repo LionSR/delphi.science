@@ -6,7 +6,7 @@ import { JsonLd } from '#app/json-ld.tsx';
 import { StatsSide } from '#app/stats-side.tsx';
 import { publicModelAnalytics } from '#lib/records/public.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
-import { DIVISIONS, subjectName } from '#lib/records/taxonomy.ts';
+import { DIVISION_NAMES, subjectName } from '#lib/records/taxonomy.ts';
 import { NAME, source } from '#lib/view.ts';
 import { n as fmt } from '../activity/format.ts';
 import { AcknowledgementFeed } from './ack-feed.tsx';
@@ -24,7 +24,6 @@ import { VersionTable } from './version-table.tsx';
 
 export type ModelsSearchParams = Promise<{ source?: string; division?: string; trend?: string; by?: string }>;
 
-const DIVISION_NAMES = new Map<string, string>(DIVISIONS.map((d) => [d.key, d.name]));
 
 export async function modelsMetadata(searchParams: ModelsSearchParams, section: ModelSection = 'versions'): Promise<Metadata> {
 	const { source: src, division: div, trend, by } = await searchParams;

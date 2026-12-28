@@ -9,10 +9,10 @@ from collections import Counter
 from typing import Any, Callable
 
 import delphi.core as CC
+import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.sources as S
 import delphi.sources.base as SB
-from delphi.citations.repo_discover import upsert_external_citations
 
 # OpenAlex source for Zenodo deposits. Filter on the primary location, which is how the
 # 2026-12-20 backfill was collected (https://openalex.org/S4306400562).
@@ -338,7 +338,7 @@ def index_zenodo_citers(
             ).fetchall()
         }
     rows = zenodo_citer_rows(works, by_oa, indexed=in_records) if by_oa else []
-    upsert_external_citations(rows, dry_run=dry_run)
+    citation_db.upsert_citations(rows, mode="external", dry_run=dry_run)
     same = sum(1 for r in rows if r["same_group"])
     mode = "[dry-run] " if dry_run else ""
     print(

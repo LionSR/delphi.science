@@ -15,7 +15,7 @@ import delphi.core as CC
 import delphi.db.store as store
 from delphi.ai_ack.cache import ai_cache
 from delphi.ai_ack.catalog import MODEL_BY_ID, match_free_text_models
-from delphi.ai_ack.registries import GITHUB_AI_BOT_MODELS
+from delphi.ai_ack.github_signals import GITHUB_AI_BOT_MODELS
 from delphi.core.identity import norm_gh_repo
 
 EXTRACTOR = "github-ai-collaboration-v1"

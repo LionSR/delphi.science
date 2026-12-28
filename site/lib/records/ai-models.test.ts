@@ -9,8 +9,9 @@ import {
 	expandIndexModelIds,
 	hasAuthorRowAiBadge,
 	inferProvidersFromModels,
+	languageCounts,
+	matchCatalogModel,
 	modelAnalytics,
-	normalizeModelFamily,
 	providerCounts,
 	recordAiDisclosure,
 	recordStructuredModels,
@@ -22,6 +23,13 @@ import {
 import { load, type Item } from './load.ts';
 import { compile, search } from './query.ts';
 import { migratedDb } from '#lib/testing.ts';
+
+test('a failed query is an error, never an empty count that a page would show and cache', async () => {
+	const broken = { query: async () => { throw new Error('connection lost'); } };
+	for (const read of [providerCounts, useCounts, languageCounts, topModelCounts, modelAnalytics]) {
+		await assert.rejects(read(broken), /connection lost/, read.name);
+	}
+});
 
 describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
 	test('a monthly comparison preserves gaps and can isolate a rare or older release', () => {
@@ -131,15 +139,19 @@ describe('llm-zoo model taxonomy, alias resolution, and normalization', () => {
 	});
 
 	test('normalizes specific model labels and expands parent families', () => {
-		assert.deepEqual(normalizeModelFamily('gpt-6.3-astra (Codex)'), { label: 'GPT-6.3 Astra', provider: 'openai' });
-		assert.deepEqual(normalizeModelFamily('claude-fable-5-2'), { label: 'Claude Fable 5.2', provider: 'anthropic' });
-		assert.deepEqual(normalizeModelFamily('DeepSeek-V3.2'), { label: 'DeepSeek-V3', provider: 'deepseek' });
-		assert.deepEqual(normalizeModelFamily('Kimi K2'), { label: 'Kimi K2', provider: 'moonshot' });
-		assert.deepEqual(normalizeModelFamily('Kimi K2 Thinking'), { label: 'Kimi K2 Thinking', provider: 'moonshot' });
-		assert.deepEqual(normalizeModelFamily('QwQ-32B'), { label: 'QwQ', provider: 'alibaba' });
-		assert.deepEqual(normalizeModelFamily('Anthropic'), { label: 'Claude', provider: 'anthropic' });
-		assert.equal(normalizeModelFamily('Python 3'), null);
-		assert.equal(normalizeModelFamily('Lean 4'), null);
+		const match = (raw: string) => {
+			const model = matchCatalogModel(raw);
+			return model && { label: model.label, provider: model.provider };
+		};
+		assert.deepEqual(match('gpt-6.3-astra (Codex)'), { label: 'GPT-6.3 Astra', provider: 'openai' });
+		assert.deepEqual(match('claude-fable-5-2'), { label: 'Claude Fable 5.2', provider: 'anthropic' });
+		assert.deepEqual(match('DeepSeek-V3.2'), { label: 'DeepSeek-V3', provider: 'deepseek' });
+		assert.deepEqual(match('Kimi K2'), { label: 'Kimi K2', provider: 'moonshot' });
+		assert.deepEqual(match('Kimi K2 Thinking'), { label: 'Kimi K2 Thinking', provider: 'moonshot' });
+		assert.deepEqual(match('QwQ-32B'), { label: 'QwQ', provider: 'alibaba' });
+		assert.deepEqual(match('Anthropic'), { label: 'Claude', provider: 'anthropic' });
+		assert.equal(match('Python 3'), null);
+		assert.equal(match('Lean 4'), null);
 
 		const expanded = expandIndexModelIds(['gpt-6.3-astra', 'claude-opus-5.5', 'codex']);
 		assert.ok(expanded.includes('gpt-6.3-astra'));

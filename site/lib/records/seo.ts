@@ -14,8 +14,8 @@ import {
 import prefixes from './prefixes.json' with { type: 'json' };
 import { COLLECTION_NAMES, collectionName } from './problem-collections.ts';
 import { parseTimeSpan } from './query.ts';
+import { DIVISION_NAMES, isNamedSubject, subjectName } from './taxonomy.ts';
 import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN } from './home-sort.ts';
-import taxonomy from './taxonomy.json' with { type: 'json' };
 
 export {
 	authorDirectoryJsonLd, authorProfileJsonLd, breadcrumbJsonLd, cleanSnippet, connectJsonLd,
@@ -26,8 +26,6 @@ export {
 
 type PrefixInfo = { name: string; home?: string; retired?: string };
 const PREFIXES = prefixes.prefixes as Record<string, PrefixInfo>;
-const DIVISIONS = new Map((taxonomy.divisions as { key: string; name: string }[]).map((d) => [d.key, d.name]));
-const SUBJECT_NAMES = taxonomy.names as Record<string, string>;
 
 const SCHOLARLY_INSTITUTION_SOURCES = new Set([
 	'arxiv', 'iacr', 'openai-math', 'anthropic-science', 'anthropic-crypto-notes', 'cogentic', 'yang-mills-group', 'app', 'hexagon', 'aixiv-online', 'palomar', 'zenodo',
@@ -208,7 +206,7 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 	const catMatch = q.match(/^cat:([A-Za-z0-9.-]+)$/i);
 	if (catMatch) {
 		const raw = catMatch[1];
-		const divName = DIVISIONS.get(raw.toLowerCase());
+		const divName = DIVISION_NAMES.get(raw.toLowerCase());
 		if (divName) {
 			return {
 				title: `${divName} research papers`,
@@ -216,8 +214,8 @@ function describeCleanFilter(q: string): { title: string; description: string; c
 				canonicalQ: `cat:${raw.toLowerCase()}`,
 			};
 		}
-		const subjName = SUBJECT_NAMES[raw];
-		if (subjName) {
+		if (isNamedSubject(raw)) {
+			const subjName = subjectName(raw);
 			return {
 				title: `${subjName} (${raw}) papers`,
 				description: `${subjName} (${raw}) preprints, code, formal proofs, and post-publication responses on ${NAME}.`,

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import gzip
-import hashlib
 import io
 import json
 import re
@@ -15,12 +14,13 @@ from typing import Any, Iterable
 
 import delphi.core as CC
 import delphi.db.store as store
+import delphi.sources.arxiv_html as arxiv_html
 import delphi.sources.base as SB
 
 from .cache import INSPIRE_LIT, ai_cache, arxiv_cit_cache, cache_root, effective_disclosure, today as today_iso
 from .catalog import NEGATION_SENTENCE_RE, ids_to_providers_and_labels
 from .extract import extract_disclosure_from_sections, extract_pdf_ack, html_to_sections, tex_to_sections
-from .registries import ML_DOMAINS
+from .registry_common import ML_DOMAINS
 
 PARSER_VERSION = 6
 
@@ -123,10 +123,6 @@ LOCAL_ARXIV_ABSTRACT_RE = (
     r"Gemini(?:\s+(?:[\d.]+|Pro|Neon|Carbon|Hydrogen|Argon|Deep\s*Think))?|DeepSeek|Grok|Kimi|Qwen|GLM-?[45]|MiniMax|"
     r"Muse\s+(?:Spark|Ember)|Aristotle|AxiomProver|AlphaProof|AlphaEvolve|Antigravity|AI-assisted|LLM-assisted|AI\s+assistance)\y"
 )
-
-
-def strip_ver(aid: str) -> str:
-    return re.sub(r"v\d+$", "", aid.strip())
 
 
 def date_windows(since: str, until: str = "", chunk_days: int = 62) -> list[tuple[str, str]]:
@@ -233,7 +229,7 @@ def discover_inspire_arxiv_candidates(
             for h in hits:
                 eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
                 if eprints and eprints[0].get("value"):
-                    aid = strip_ver(str(eprints[0]["value"]))
+                    aid = CC.strip_ver(str(eprints[0]["value"]))
                     if aid in indexed_arxiv_ids:
                         found.setdefault(aid, set()).add("inspire_ft")
             if len(hits) < 100:
@@ -293,7 +289,7 @@ def discover_arxiv_comment_candidates(
             id_m = re.search(r"<id>https?://arxiv\.org/abs/([^<]+)</id>", entry_xml)
             if not id_m:
                 continue
-            aid = strip_ver(id_m.group(1))
+            aid = CC.strip_ver(id_m.group(1))
             if aid not in indexed_arxiv_ids:
                 continue
             found.setdefault(aid, set()).add("arxiv_comment")
@@ -432,31 +428,23 @@ def discover_local_arxiv_candidates(since: str = "2026-01-01", until: str = "") 
 
 
 def fetch_arxiv_html(arxiv_id: str, *, refresh: bool = False, offline: bool = False) -> tuple[str | None, str]:
+    """The paper's LaTeXML page, or None, and its URL. The citation crawl's cache is read as well."""
     url = f"https://arxiv.org/html/{arxiv_id}"
-    hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-    for path in (ai_cache() / "html" / hkey, arxiv_cit_cache() / "html" / hkey):
-        if (offline or not refresh) and path.exists():
-            raw = path.read_bytes()
-            if raw != b"__404__" and (b"ltx_" in raw[:8000] or b"<article" in raw[:8000] or b"<section" in raw[:8000]):
-                return raw.decode("utf-8", "replace"), url
+    if offline or not refresh:
+        for root in (ai_cache(), arxiv_cit_cache()):
+            if page := arxiv_html.fetch_arxiv_html(arxiv_id, cache_root=root, offline=True):
+                return page, url
     if offline:
         return None, url
-    raw = CC.cached_bytes(url, "html", timeout=25, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=SB.USER_AGENT)
-    if raw and (b"ltx_" in raw[:8000] or b"<article" in raw[:8000] or b"<section" in raw[:8000]):
-        return raw.decode("utf-8", "replace"), url
-    return None, url
+    return arxiv_html.fetch_arxiv_html(arxiv_id, cache_root=ai_cache(), refresh=refresh), url
 
 
 def fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = False) -> tuple[str | None, str, bytes | None]:
     url = f"https://arxiv.org/e-print/{arxiv_id}"
-    hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
     raw: bytes | None = None
-    for path in (ai_cache() / "src" / hkey, arxiv_cit_cache() / "src" / hkey):
-        if (offline or not refresh) and path.exists():
-            cand = path.read_bytes()
-            if cand != b"__404__":
-                raw = cand
-                break
+    if offline or not refresh:
+        for root in (ai_cache(), arxiv_cit_cache()):
+            raw = raw or CC.cached_bytes(url, "src", cache_root=root, offline=True)
     if raw is None and not offline:
         raw = CC.cached_bytes(url, "src", timeout=25, retries=2, refresh=refresh, cache_root=ai_cache(), user_agent=SB.USER_AGENT)
     if not raw:
@@ -487,11 +475,10 @@ def fetch_arxiv_tex(arxiv_id: str, *, refresh: bool = False, offline: bool = Fal
 
 def fetch_arxiv_pdf(arxiv_id: str, *, refresh: bool = False, offline: bool = False) -> tuple[bytes | None, str]:
     url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
-    hkey = hashlib.sha256(url.encode("utf-8")).hexdigest()[:24]
-    for path in (ai_cache() / "pdf" / hkey, cache_root() / "pdf" / hkey):
-        if (offline or not refresh) and path.exists():
-            raw = path.read_bytes()
-            if raw != b"__404__" and raw.lstrip()[:5] == b"%PDF-":
+    if offline or not refresh:
+        for root in (ai_cache(), cache_root()):
+            raw = CC.cached_bytes(url, "pdf", cache_root=root, offline=True)
+            if raw and raw.lstrip()[:5] == b"%PDF-":
                 return raw, url
     if offline:
         return None, url
@@ -578,7 +565,7 @@ CURATED_ARXIV_AI_DISCLOSURES: dict[str, dict[str, Any]] = {
 
 
 def curated_arxiv_result(arxiv_id: str, *, today: str = "") -> dict[str, Any] | None:
-    spec = CURATED_ARXIV_AI_DISCLOSURES.get(strip_ver(arxiv_id))
+    spec = CURATED_ARXIV_AI_DISCLOSURES.get(CC.strip_ver(arxiv_id))
     if not spec:
         return None
     provs, mids, labels = ids_to_providers_and_labels(spec["model_ids"])

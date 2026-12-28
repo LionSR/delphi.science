@@ -8,7 +8,7 @@ import re
 import unicodedata
 from typing import Any
 
-from delphi.ai_ack.cache import DISCLOSURE_RANK
+from delphi.ai_ack.cache import DISCLOSURE_RANK, effective_disclosure
 import delphi.core as _CC
 import delphi.sources as S
 from delphi.core.constants import DATA
@@ -230,23 +230,10 @@ def _gh_repo_slug(it: dict[str, Any]) -> str:
     return ""
 
 
-def _norm_repo_title(title: str) -> str:
-    return _CC.norm_title(title)
-
-
-def _effective_disclosure(rec: dict[str, Any]) -> str:
-    raw = str(rec.get("ai_disclosure") or "").strip()
-    if raw == "declared" or rec.get("ai_providers"):
-        return "declared"
-    if raw in ("explicit_none", "none_found"):
-        return raw
-    return ""
-
-
 def _merge_ai_disclosure_and_ack(out: dict[str, Any], primary: dict[str, Any], extras: list[dict[str, Any]]) -> None:
     """Selects the winning AI disclosure state (declared > explicit_none > none_found) and an acknowledgement matching it."""
     sources = [primary, *extras]
-    best_discl = max((_effective_disclosure(s) for s in sources), key=lambda v: DISCLOSURE_RANK.get(v, 0))
+    best_discl = max((effective_disclosure(s) for s in sources), key=lambda v: DISCLOSURE_RANK.get(v, 0))
     if not best_discl:
         return
     out["ai_disclosure"] = best_discl
@@ -256,7 +243,7 @@ def _merge_ai_disclosure_and_ack(out: dict[str, Any], primary: dict[str, Any], e
     matching_acks = [
         s["ai_acknowledgement"]
         for s in sources
-        if _effective_disclosure(s) == best_discl and isinstance(s.get("ai_acknowledgement"), dict)
+        if effective_disclosure(s) == best_discl and isinstance(s.get("ai_acknowledgement"), dict)
     ]
     quoted = next((a for a in matching_acks if a.get("quote")), None)
     chosen = quoted or (matching_acks[0] if matching_acks else None)
@@ -363,7 +350,7 @@ def plan_repo_consolidation(all_items: list[dict[str, Any]]) -> dict[str, Any]:
         if gh_idxs and pal_idxs:
             gh_i = gh_idxs[0]
             pal_items = [all_items[i] for i in pal_idxs]
-            distinct_titles = {_norm_repo_title(str(p.get("title") or "")) for p in pal_items if p.get("title")}
+            distinct_titles = {_CC.norm_title(str(p.get("title") or "")) for p in pal_items if p.get("title")}
             if len(pal_items) == 1 or len(distinct_titles) <= 1:
                 gh_pal_merges.append((gh_i, pal_idxs))
             else:
@@ -374,7 +361,7 @@ def plan_repo_consolidation(all_items: list[dict[str, Any]]) -> dict[str, Any]:
                 t = str(all_items[pi].get("title") or "").strip()
                 if not t or _OWNER_REPO_TITLE_RE.match(t):
                     continue
-                by_title.setdefault(_norm_repo_title(t), []).append(pi)
+                by_title.setdefault(_CC.norm_title(t), []).append(pi)
             for grp in by_title.values():
                 if len(grp) <= 1:
                     continue
@@ -514,7 +501,7 @@ def plan_paper_consolidation(all_items: list[dict[str, Any]]) -> list[tuple[int,
     for i, it in enumerate(all_items):
         if it.get("problem") or it.get("gone") or it.get("source") not in PAPER_CONSOLIDATION_PRIORITY:
             continue
-        nt = _norm_repo_title(str(it.get("title") or ""))
+        nt = _CC.norm_title(str(it.get("title") or ""))
         if len(nt) < 15 or len(nt.split()) < 2:
             continue
         by_title.setdefault(nt, []).append(i)

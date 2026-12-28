@@ -28,7 +28,6 @@ IACR_QUERIES = (
     "OpenAI", "Anthropic", "Claude", "Cogentic", "DeepMind", "Gemini",
     "Boolean tensor", "Exponential Time Hypothesis", "Hexagon", "ECDLP",
 )
-HEXAGON_FAMILY_RE = re.compile(r"\b(?:Family|BSD26|RH26)\s*(\d{3})?\b", re.I)
 
 
 def bibliography(key: str) -> list[str]:

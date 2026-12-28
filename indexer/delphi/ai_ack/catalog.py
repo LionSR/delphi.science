@@ -13,25 +13,13 @@ from .cache import TAXONOMY_PATH
 
 TAXONOMY: dict[str, Any] = json.loads(TAXONOMY_PATH.read_text(encoding="utf-8"))
 PROVIDERS: list[dict[str, Any]] = TAXONOMY["providers"]
-MODELS: list[dict[str, Any]] = TAXONOMY.get("models") or []
+MODELS: list[dict[str, Any]] = TAXONOMY["models"]
 
 PROVIDER_ORDER: dict[str, int] = {p["id"]: idx for idx, p in enumerate(PROVIDERS)}
 VALID_PROVIDERS: frozenset[str] = frozenset(PROVIDER_ORDER)
 MODEL_BY_ID: dict[str, dict[str, Any]] = {m["id"]: m for m in MODELS}
 
-_DEFAULT_NON_AI_PATTERN = (
-    r"^(?:python(?:\s*3(?:\.\d+)?)?|cpython|sympy|numpy|scipy|pandas|matplotlib|"
-    r"sagemath|sage|mathematica|magma|maple|matlab|pari/?gp|gap|macaulay2|singular|normaliz|"
-    r"flint|arb|python-flint|mpmath|gmp|gmpy2|cadical|kissat|pysat|drat-trim|lrat-check|"
-    r"z3(?:\s+smt\s+solver)?|nauty|bliss|highs|gfan|walnut|oscar\.jl|rust|c\+\+|c|g\+\+|gcc|"
-    r"clang|apple\s+clang|zig|julia|node\.js|lean(?:\s*4)?|mathlib4?|lake|nanoda(?:_bin)?|"
-    r"con-ron|lean4export|comparator|palomar\s+comparator|hol\s+light|isabelle|agda|coq|rocq|"
-    r"mace4|prover9|pdflatex|xelatex|lualatex|latexmk|tex\s+live|microsoft\s+word|ec2|"
-    r"google\s+cloud\s+vm|networkx|decimal|pandsysroots|pandroots|sl2reps|symtex|sage-flatsurf|"
-    r"cake_lpr|primesum|programming\s+language|exact\s+rational.*|computational.*|"
-    r"smt\s+and\s+horn.*|outward-rounded.*|pro|q)$"
-)
-NON_AI_TOOL_RE = re.compile(TAXONOMY.get("nonAiToolPattern") or _DEFAULT_NON_AI_PATTERN, re.I)
+NON_AI_TOOL_RE = re.compile(TAXONOMY["nonAiToolPattern"], re.I)
 
 # Short/ambiguous aliases that require explicit AI context in free text (or are only safe in structured declarations).
 DECLARED_ONLY_ALIASES = frozenset({

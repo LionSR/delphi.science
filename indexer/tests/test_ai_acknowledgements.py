@@ -13,10 +13,13 @@ import delphi.ai_ack.arxiv as arxiv_mod
 import delphi.ai_ack.cache as cache_mod
 import delphi.ai_ack.catalog as catalog
 import delphi.ai_ack.extract as extract_mod
+import delphi.ai_ack.github_signals as github_signals
+import delphi.ai_ack.lab_registries as lab_registries
 import delphi.ai_ack.persist as persist_mod
 import delphi.ai_ack.registries as registries
 import delphi.core as CC
 import delphi.index.consolidate as consolidate
+import delphi.sources as S
 
 
 class TestDeclaredModelNormalization(unittest.TestCase):
@@ -119,18 +122,15 @@ class TestDeclaredModelNormalization(unittest.TestCase):
         self.assertEqual(mods, ["Claude Opus 5.6", "Claude Sonnet 5.6"])
 
     def test_anthropic_science_extracts_models_per_sentence_despite_negation_elsewhere(self) -> None:
-        from unittest.mock import patch
-        import delphi.ai_ack.registries as reg
-
         html_doc = (
             "<html><body><article>"
             "<p>I opened up Claude Code on our supercomputer and asked Claude Opus 5.5 to build the solver.</p>"
             "<p>This would have taken years without AI.</p>"
             "<p>Later I prompted Claude Fable 5.1 on the geometry duality.</p>"
             "</article></body></html>"
-        ).encode("utf-8")
-        with patch.object(reg.CC, "cached_bytes", return_value=html_doc):
-            out = reg._extract_anthropic_science(
+        )
+        with mock.patch.object(CC, "cached_text", return_value=html_doc):
+            out = lab_registries._extract_anthropic_science(
                 {"title": "Will Claude discover dark matter?", "summary": "Guest post.", "url": "https://www.anthropic.com/research/test-dark-matter"},
                 "test-dark-matter",
                 allow_network=True,
@@ -1093,8 +1093,6 @@ class TestRound3RecallAndBisection(unittest.TestCase):
 
 class TestGitHubAICoauthors(unittest.TestCase):
     def test_maps_only_recognized_ai_bot_contributors(self) -> None:
-        import delphi.ai_ack.registries as AA_REG
-
         contributors = [
             {"login": "claude[bot]", "type": "Bot", "contributions": 12},
             {"login": "chatgpt-codex-connector[bot]", "type": "Bot", "contributions": 3},
@@ -1114,8 +1112,8 @@ class TestGitHubAICoauthors(unittest.TestCase):
             return []
 
         with (
-            mock.patch.object(AA_REG, "cached_github_texts", return_value=[]),
-            mock.patch.object(AA_REG.CC, "cached_json", side_effect=fake_json) as fetch,
+            mock.patch.object(github_signals, "cached_github_texts", return_value=[]),
+            mock.patch.object(CC, "cached_json", side_effect=fake_json) as fetch,
         ):
             res = registries.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=True)
 
@@ -1134,13 +1132,12 @@ class TestGitHubAICoauthors(unittest.TestCase):
             "gh-contributors",
             timeout=15,
             cache_root=cache_mod.ai_cache(),
-            user_agent=AA_REG.S.USER_AGENT,
+            user_agent=S.USER_AGENT,
+            offline=False,
         )
 
     def test_reads_contributor_cache_in_offline_mode(self) -> None:
         import hashlib
-        import delphi.ai_ack.registries as AA_REG
-
         with tempfile.TemporaryDirectory() as tmp:
             cache_root = Path(tmp)
             url = "https://api.github.com/repos/example/proof/contributors?per_page=100"
@@ -1152,10 +1149,10 @@ class TestGitHubAICoauthors(unittest.TestCase):
                 encoding="utf-8",
             )
             with (
-                mock.patch.object(AA_REG, "ai_cache", return_value=cache_root),
-                mock.patch.object(AA_REG.CC, "cached_json") as fetch,
+                mock.patch.object(github_signals, "ai_cache", return_value=cache_root),
+                mock.patch("urllib.request.urlopen") as fetch,
             ):
-                hit = registries.github_ai_coauthors(["example/proof"], allow_network=False)
+                hit = github_signals.github_ai_coauthors(["example/proof"], allow_network=False)
 
         self.assertIsNotNone(hit)
         assert hit is not None
@@ -1164,8 +1161,6 @@ class TestGitHubAICoauthors(unittest.TestCase):
         fetch.assert_not_called()
 
     def test_combines_readme_models_and_prefers_readme_provenance(self) -> None:
-        import delphi.ai_ack.registries as AA_REG
-
         rec = {
             "id": "github/example__proof",
             "source": "github",
@@ -1175,12 +1170,12 @@ class TestGitHubAICoauthors(unittest.TestCase):
         contributors = [{"login": "codex[bot]", "type": "Bot", "contributions": 2}]
         with (
             mock.patch.object(
-                AA_REG,
+                github_signals,
                 "cached_github_texts",
                 return_value=[("# Proof\n\nBuilt with Claude Code.\n", readme_url)],
             ),
             mock.patch.object(
-                AA_REG.CC,
+                CC,
                 "cached_json",
                 side_effect=lambda _u, bucket, **_kw: contributors if bucket == "gh-contributors" else [],
             ),
@@ -1205,14 +1200,12 @@ class TestGitHubAICoauthors(unittest.TestCase):
         self.assertEqual(merged["ai_acknowledgement"]["source"], "readme")
 
     def test_ignores_non_ai_bots(self) -> None:
-        import delphi.ai_ack.registries as AA_REG
-
         with mock.patch.object(
-            AA_REG.CC,
+            CC,
             "cached_json",
             return_value=[{"login": "dependabot[bot]", "type": "Bot", "contributions": 20}],
         ):
-            hit = registries.github_ai_coauthors(["example/proof"], allow_network=True)
+            hit = github_signals.github_ai_coauthors(["example/proof"], allow_network=True)
         self.assertIsNone(hit)
 
     def test_negation_has_been_used_and_without_ai_assistance(self) -> None:
@@ -1246,7 +1239,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             "Co-authored-by: Claude <claude.dupont@gmail.com>",
             "Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>",
         ])
-        mids = registries.extract_commit_message_ai_models(msg)
+        mids = github_signals.extract_commit_message_ai_models(msg)
         self.assertEqual(mids, ["codex", "claude-opus-4.6", "claude-code"])
         self.assertNotIn("aristotle", mids)
 
@@ -1256,7 +1249,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             "Roadmap: RealVariableHarmonicAnalysis\n"
             "Co-authored-by: Claude <claude.martin@university.edu>\n"
         )
-        self.assertEqual(registries.extract_commit_message_ai_models(plain_math), [])
+        self.assertEqual(github_signals.extract_commit_message_ai_models(plain_math), [])
 
         # Human employees at AI labs must not be misclassified as AI coauthors,
         # while explicit automated/noreply model coauthors are recognized.
@@ -1266,22 +1259,20 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             "Co-authored-by: John Smith <john@openai.com>\n"
             "Co-authored-by: Alex Lee <alex@harmonic.fun>\n"
         )
-        self.assertEqual(registries.extract_commit_message_ai_models(human_lab_employees), [])
+        self.assertEqual(github_signals.extract_commit_message_ai_models(human_lab_employees), [])
         self.assertEqual(
-            registries.extract_commit_message_ai_models("feat: fix\n\nCo-authored-by: Claude <noreply@anthropic.com>"),
+            github_signals.extract_commit_message_ai_models("feat: fix\n\nCo-authored-by: Claude <noreply@anthropic.com>"),
             ["claude"],
         )
 
         # Aristotle bot trailer and inline provenance sentence.
         ar_msg = "Proved lemma\n\nCo-authored-by: aristotle-harmonic[bot] <123+aristotle-harmonic[bot]@users.noreply.github.com>"
-        self.assertEqual(registries.extract_commit_message_ai_models(ar_msg), ["aristotle"])
+        self.assertEqual(github_signals.extract_commit_message_ai_models(ar_msg), ["aristotle"])
 
         inline_msg = "Only Lean source changes are included. Prepared with Codex using the ChatGPT subscription."
-        self.assertEqual(registries.extract_commit_message_ai_models(inline_msg), ["chatgpt", "codex"])
+        self.assertEqual(github_signals.extract_commit_message_ai_models(inline_msg), ["chatgpt", "codex"])
 
     def test_aixiv_preserves_formalization_yaml_provenance_and_palomar_scopes_commits(self) -> None:
-        import delphi.ai_ack.registries as AA_REG
-
         yaml_url = "https://raw.githubusercontent.com/example/aixiv-repo/main/formalization.yaml"
         yaml_text = "version: 'v0.2'\nautomation:\n  method: autonomous\n  models: []\nreview:\n  status: agent-reviewed\n"
         rec_aixiv = {
@@ -1291,8 +1282,8 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             "url": "https://aixiv.online/abs/2612.99999",
         }
         with (
-            mock.patch.object(AA_REG, "cached_github_texts", return_value=[(yaml_text, yaml_url)]),
-            mock.patch.object(AA_REG, "github_ai_commit_models", return_value=None),
+            mock.patch.object(github_signals, "cached_github_texts", return_value=[(yaml_text, yaml_url)]),
+            mock.patch.object(github_signals, "github_ai_commit_models", return_value=None),
         ):
             res_aixiv = registries.extract_for_non_arxiv_record(rec_aixiv, hex_cache={}, pal_cache={}, allow_network=False)
 
@@ -1330,8 +1321,8 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             return []
 
         with (
-            mock.patch.object(AA_REG, "cached_github_texts", return_value=[]),
-            mock.patch.object(AA_REG.CC, "cached_json", side_effect=fake_json),
+            mock.patch.object(github_signals, "cached_github_texts", return_value=[]),
+            mock.patch.object(CC, "cached_json", side_effect=fake_json),
         ):
             res_pal = registries.extract_for_non_arxiv_record(rec_pal, hex_cache={}, pal_cache=pal_cache, allow_network=True)
 
@@ -1348,8 +1339,6 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         )
 
     def test_github_ai_commit_models_aggregates_tauceti_style_commits(self) -> None:
-        import delphi.ai_ack.registries as AA_REG
-
         commits = [
             {"commit": {"message": "feat: A\n\n🤖 Prepared with Claude Code"}},
             {"commit": {"message": "feat: B\n\n🤖 Prepared with Claude Code"}},
@@ -1373,7 +1362,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         )
         with (
             mock.patch.object(
-                AA_REG,
+                github_signals,
                 "cached_github_texts",
                 return_value=[
                     ("# Tau Ceti\n\nA Lean library downstream of Mathlib.\n", "https://raw.githubusercontent.com/TauCetiProject/TauCeti/main/README.md"),
@@ -1381,7 +1370,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
                 ],
             ),
             mock.patch.object(
-                AA_REG.CC,
+                CC,
                 "cached_json",
                 side_effect=lambda _u, bucket, **_kw: commits if bucket == "gh-commits" else [],
             ),
@@ -1400,8 +1389,6 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         self.assertIn("Claude Code (2)", res["ai_acknowledgement"]["quote"])
 
     def test_formalization_yaml_v02_declares_autonomous_repo_even_offline(self) -> None:
-        import delphi.ai_ack.registries as AA_REG
-
         tau_yaml = (
             "version: 'v0.2'\n"
             "project:\n  name: Tau Ceti\n"
@@ -1418,14 +1405,14 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         }
         with (
             mock.patch.object(
-                AA_REG,
+                github_signals,
                 "cached_github_texts",
                 return_value=[
                     ("# Tau Ceti\n\nA Lean library.\n", "https://raw.githubusercontent.com/TauCetiProject/TauCeti/main/README.md"),
                     (tau_yaml, "https://raw.githubusercontent.com/TauCetiProject/TauCeti/main/formalization.yaml"),
                 ],
             ),
-            mock.patch.object(AA_REG, "ai_cache", return_value=Path("/nonexistent-cache-for-test")),
+            mock.patch.object(github_signals, "ai_cache", return_value=Path("/nonexistent-cache-for-test")),
         ):
             res = registries.extract_for_non_arxiv_record(rec, hex_cache={}, pal_cache={}, allow_network=False)
 
@@ -1437,8 +1424,6 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
 
     def test_formalization_yaml_declared_models_and_offline_commit_cache(self) -> None:
         import hashlib
-        import delphi.ai_ack.registries as AA_REG
-
         yaml_text = (
             "version: 'v0.2'\n"
             "automation:\n"
@@ -1447,7 +1432,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             "    - Claude Opus 4.6\n"
             "  framework: Aristotle\n"
         )
-        hit = registries.extract_formalization_yaml_ai(yaml_text, url="https://example.org/formalization.yaml")
+        hit = github_signals.extract_formalization_yaml_ai(yaml_text, url="https://example.org/formalization.yaml")
         self.assertIsNotNone(hit)
         assert hit is not None
         self.assertEqual(hit["ai_providers"], ["anthropic", "harmonic"])
@@ -1464,10 +1449,10 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
                 encoding="utf-8",
             )
             with (
-                mock.patch.object(AA_REG, "ai_cache", return_value=cache_root),
-                mock.patch.object(AA_REG.CC, "cached_json") as fetch,
+                mock.patch.object(github_signals, "ai_cache", return_value=cache_root),
+                mock.patch("urllib.request.urlopen") as fetch,
             ):
-                commit_hit = registries.github_ai_commit_models(["example/leanlib"], allow_network=False)
+                commit_hit = github_signals.github_ai_commit_models(["example/leanlib"], allow_network=False)
 
         self.assertIsNotNone(commit_hit)
         assert commit_hit is not None
@@ -1476,8 +1461,6 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         fetch.assert_not_called()
 
     def test_aixiv_online_reads_ai_process_statement_and_contribution_level(self) -> None:
-        import delphi.ai_ack.lab_registries as LAB_REG
-
         rec = {
             "id": "aixiv-online/2612.07486",
             "source": "aixiv-online",
@@ -1485,7 +1468,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
         }
         stmt = "AI tools assisted with literature verification and Lean 4.37.1 formalization."
         with mock.patch.object(
-            LAB_REG.CC,
+            CC,
             "cached_json",
             return_value={
                 "ai_process": {
@@ -1509,7 +1492,7 @@ class TestGitHubCommitsAndFormalizationYaml(unittest.TestCase):
             "url": "https://aixiv.online/abs/2612.03865",
         }
         with mock.patch.object(
-            LAB_REG.CC,
+            CC,
             "cached_json",
             return_value={
                 "ai_process": {

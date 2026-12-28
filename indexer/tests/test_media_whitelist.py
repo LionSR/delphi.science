@@ -15,7 +15,6 @@ sys.path.insert(0, str(INDEXER_DIR))
 import delphi.index.discuss as discuss_mod
 import delphi.sources as S
 import index
-from delphi.core.constants import DATA
 from delphi.responses.hubs import load_youtube
 from delphi.sources.media_whitelist import (
     DEFAULT_WHITELIST_PATH,
@@ -26,16 +25,11 @@ from delphi.sources.media_whitelist import (
 
 
 class MediaWhitelistRegistryTests(unittest.TestCase):
-    def test_whitelist_json_is_valid_and_synced_with_hubs(self) -> None:
+    def test_whitelist_json_is_valid(self) -> None:
         wl = load_media_whitelist(DEFAULT_WHITELIST_PATH)
         self.assertGreaterEqual(len(wl.youtube_channels), 45)
         self.assertGreaterEqual(len(wl.podcasts), 8)
         self.assertGreaterEqual(len(wl.conference_hosts), 30)
-
-        hubs = json.loads((DATA / "hubs.json").read_text(encoding="utf-8"))
-        for ch in hubs["youtube"]:
-            cid = ch["channel_id"]
-            self.assertIn(cid, wl.yt_by_id, f"hubs.json channel {ch['name']} ({cid}) missing from media_whitelist.json")
 
         pollable = load_youtube(DEFAULT_WHITELIST_PATH)
         self.assertGreaterEqual(len(pollable), 25)
@@ -184,21 +178,21 @@ class DiscussWhitelistCLITests(unittest.TestCase):
     def test_unlisted_youtube_blocked_by_default_and_allowed_with_flag(self) -> None:
         bad_link = {"kind": "web", "url": "https://www.youtube.com/watch?v=slop123", "title": "AI Broke Math!!", "author": "AI Hype Bro", "site": "YouTube"}
         bad_meta = {"channel_id": "UC9999999999999999999999", "channel_handle": "@aihypebro"}
-        with patch.object(S, "discussion_link_with_meta", return_value=(bad_link, bad_meta)):
+        with patch.object(S, "discussion_link", return_value=(bad_link, bad_meta)):
             rc, _out, err = self._run_discuss("web/k", "https://www.youtube.com/watch?v=slop123")
         self.assertEqual(rc, 0)
         self.assertIn("unlisted YouTube channel", err)
         self.assertEqual(self.entries["web/k"].get("discussion") or [], [])
 
         # Explicit editor override allows a vetted one-off interview/talk.
-        with patch.object(S, "discussion_link_with_meta", return_value=(bad_link, bad_meta)):
+        with patch.object(S, "discussion_link", return_value=(bad_link, bad_meta)):
             rc2, out2, _err2 = self._run_discuss("web/k", "https://www.youtube.com/watch?v=slop123", "--allow-unlisted")
         self.assertEqual(rc2, 0)
         self.assertIn("AI Hype Bro", out2)
         self.assertEqual(len(self.entries["web/k"]["discussion"]), 1)
 
     def test_source_error_fallback_cannot_bypass_youtube_whitelist(self) -> None:
-        with patch.object(S, "discussion_link_with_meta", side_effect=S.SourceError("429")):
+        with patch.object(S, "discussion_link", side_effect=S.SourceError("429")):
             rc, _out, err = self._run_discuss(
                 "web/k",
                 "https://www.youtube.com/watch?v=blocked429",
@@ -212,7 +206,7 @@ class DiscussWhitelistCLITests(unittest.TestCase):
     def test_whitelisted_youtube_attaches_cleanly(self) -> None:
         good_link = {"kind": "web", "url": "https://www.youtube.com/watch?v=YcDPWzjuG7A", "title": "IAS Talk", "author": "Institute for Advanced Study", "site": "YouTube"}
         good_meta = {"channel_id": "UC8aRaZ6_0weiS50pvCmo0pw", "channel_handle": "@videosfromias"}
-        with patch.object(S, "discussion_link_with_meta", return_value=(good_link, good_meta)):
+        with patch.object(S, "discussion_link", return_value=(good_link, good_meta)):
             rc, out, err = self._run_discuss("web/k", "https://www.youtube.com/watch?v=YcDPWzjuG7A")
         self.assertEqual(rc, 0)
         self.assertEqual(err, "")

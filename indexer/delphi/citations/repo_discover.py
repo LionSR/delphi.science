@@ -484,11 +484,6 @@ def discover_openalex_and_zenodo(
     return list(edges.values())
 
 
-def upsert_external_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
-    """Upserts discovered citation edges (including external citing metadata) into open_index.citations."""
-    return citation_db.upsert_citations(rows, mode="external", dry_run=dry_run)
-
-
 def _build_repo_to_record(resolver: Resolver) -> dict[str, str]:
     """Maps lowercase GitHub 'owner/repo' -> unique indexed Delphi record ID (preferring github/ then palomar/ then app/)."""
     counts: dict[str, list[str]] = {}
@@ -643,7 +638,7 @@ def discover_repo_citations(
                 if len(pending) >= 50 or idx == len(targets):
                     if pending:
                         _enrich_indexed_citing_ids(pending, resolver)
-                        upsert_external_citations(pending, dry_run=dry_run)
+                        citation_db.upsert_citations(pending, mode="external", dry_run=dry_run)
                         pending.clear()
     else:
         for rid, repo, found in (_discover_one(t) for t in targets):
@@ -656,7 +651,7 @@ def discover_repo_citations(
                 flag = " [same-group]" if e["same_group"] else ""
                 print(f"    + {e['citing_key']} ({e['relation']}, {e['extractor']}){flag}: {e['context']}", flush=True)
             if found:
-                upsert_external_citations(found, dry_run=dry_run)
+                citation_db.upsert_citations(found, mode="external", dry_run=dry_run)
             all_edges.extend(found)
 
     mode = "[dry-run] " if dry_run else ""

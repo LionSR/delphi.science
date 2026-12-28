@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from typing import Any
 
 import delphi.core as CC
 import delphi.sources as S
 
-from .registry_common import _NONE_FOUND, _make_payload, ai_cache, cache_root, reg_attr
+from . import github_signals
+from .cache import ai_cache, cache_root
+from .registry_common import _NONE_FOUND, _make_payload
 from .catalog import (
     MODEL_BY_ID,
     ids_to_providers_and_labels,
@@ -20,13 +20,7 @@ from .extract import (
     extract_pdf_ack,
     markdown_to_sections,
 )
-from .github_signals import (
-    cached_github_texts as _default_cached_github_texts,
-    extract_formalization_yaml_ai,
-    github_ai_coauthors as _default_github_ai_coauthors,
-    github_ai_commit_models as _default_github_ai_commit_models,
-    github_repo_exact_case,
-)
+from .github_signals import extract_formalization_yaml_ai, github_repo_exact_case
 
 CURATED_REPO_AI_DISCLOSURES: dict[str, dict[str, Any]] = {
     "gbdl/ds-frontier": {
@@ -92,7 +86,7 @@ def _extract_palomar(
 
     readme_url = ""
     yaml_hit: dict[str, Any] | None = None
-    for md, rurl in reg_attr("cached_github_texts", _default_cached_github_texts)(
+    for md, rurl in github_signals.cached_github_texts(
         slugs, branches=tuple(branches), subdir=subdir, allow_fetch=(allow_network and fetch_readmes)
     ):
         if rurl.lower().endswith("/formalization.yaml"):
@@ -104,8 +98,8 @@ def _extract_palomar(
         texts.extend((h or "README", b) for h, b in markdown_to_sections(md))
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
-    coauthors = reg_attr("github_ai_coauthors", _default_github_ai_coauthors)(slugs, allow_network=allow_network)
-    commit_hit = reg_attr("github_ai_commit_models", _default_github_ai_commit_models)(slugs, allow_network=allow_network, sha=commit_sha, path=subdir)
+    coauthors = github_signals.github_ai_coauthors(slugs, allow_network=allow_network)
+    commit_hit = github_signals.github_ai_commit_models(slugs, allow_network=allow_network, sha=commit_sha, path=subdir)
     if hit and hit["ai_disclosure"] == "declared":
         provs, mids, labels = ids_to_providers_and_labels([
             *hit["ai_model_ids"],
@@ -196,7 +190,7 @@ def _extract_repo_record(
         texts.append(("Description", f"{rec.get('title') or ''}. {rec['summary']}"))
     readme_url = ""
     yaml_hit: dict[str, Any] | None = None
-    for md, rurl in reg_attr("cached_github_texts", _default_cached_github_texts)(
+    for md, rurl in github_signals.cached_github_texts(
         slugs, allow_fetch=(allow_network and (fetch_readmes or src in ("app", "lean")))
     ):
         if rurl.lower().endswith("/formalization.yaml"):
@@ -209,8 +203,8 @@ def _extract_repo_record(
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
     declared_hit = hit is not None and hit["ai_disclosure"] == "declared"
-    commit_hit = reg_attr("github_ai_commit_models", _default_github_ai_commit_models)(slugs, allow_network=allow_network)
-    coauthors = reg_attr("github_ai_coauthors", _default_github_ai_coauthors)(slugs, allow_network=allow_network)
+    commit_hit = github_signals.github_ai_commit_models(slugs, allow_network=allow_network)
+    coauthors = github_signals.github_ai_coauthors(slugs, allow_network=allow_network)
 
     mids: list[str] = []
     if declared_hit:
@@ -286,19 +280,9 @@ def _extract_zenodo(rec: dict[str, Any], key: str, *, allow_network: bool, today
     if rec.get("summary"):
         texts.append(("Description", str(rec["summary"])))
     zurl = f"https://zenodo.org/api/records/{key}"
-    zcached = cache_root() / "zenodo" / hashlib.sha256(zurl.encode("utf-8")).hexdigest()[:24]
-    zdata: dict[str, Any] | None = None
-    if zcached.exists():
-        try:
-            raw_z = zcached.read_bytes()
-            if raw_z != b"__404__":
-                zdata = json.loads(raw_z)
-        except Exception:
-            zdata = None
-    elif allow_network:
-        fetched = CC.cached_json(zurl, "zenodo-api", timeout=15, cache_root=ai_cache(), user_agent=S.USER_AGENT)
-        if isinstance(fetched, dict):
-            zdata = fetched
+    zdata = CC.cached_json(zurl, "zenodo", cache_root=cache_root(), offline=True)
+    if zdata is None and allow_network:
+        zdata = CC.cached_json(zurl, "zenodo-api", timeout=15, cache_root=ai_cache(), user_agent=S.USER_AGENT)
     pdf_urls: list[str] = []
     if isinstance(zdata, dict):
         meta = zdata.get("metadata") or {}
@@ -316,11 +300,8 @@ def _extract_zenodo(rec: dict[str, Any], key: str, *, allow_network: bool, today
     inspected_pdf = False
     if not hit or hit["ai_disclosure"] == "none_found":
         for purl in pdf_urls[:2]:
-            pcached = cache_root() / "pdf" / hashlib.sha256(purl.encode("utf-8")).hexdigest()[:24]
-            if not pcached.exists():
-                continue
-            praw = pcached.read_bytes()
-            if praw == b"__404__":
+            praw = CC.cached_bytes(purl, "pdf", cache_root=cache_root(), offline=True)
+            if praw is None:
                 continue
             pdf_hit = extract_pdf_ack(praw)
             if pdf_hit is not None:

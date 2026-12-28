@@ -14,26 +14,16 @@ import json
 import re
 import sys
 import urllib.request
-from pathlib import Path
 from typing import Any, Iterable
 
 from delphi.ai_ack.uses import _positive_clauses
 from delphi.core.constants import MODEL_LABELERS, site_file
 
-CATALOG_PATH: Path = site_file("lib/records/code-languages.json")
+_CATALOG: dict[str, Any] = json.loads(site_file("lib/records/code-languages.json").read_text(encoding="utf-8"))
+IGNORED_LINGUIST: frozenset[str] = frozenset(s.lower() for s in _CATALOG["ignored_linguist"])
 
-
-def _load_catalog() -> dict[str, Any]:
-    if CATALOG_PATH.exists():
-        return json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-    return {"ignored_linguist": [], "languages": [], "tools": []}
-
-
-_CATALOG: dict[str, Any] = _load_catalog()
-IGNORED_LINGUIST: frozenset[str] = frozenset(s.lower() for s in _CATALOG.get("ignored_linguist", []))
-
-LANGUAGES: tuple[dict[str, Any], ...] = tuple(_CATALOG.get("languages", []))
-TOOLS: tuple[dict[str, Any], ...] = tuple(_CATALOG.get("tools", []))
+LANGUAGES: tuple[dict[str, Any], ...] = tuple(_CATALOG["languages"])
+TOOLS: tuple[dict[str, Any], ...] = tuple(_CATALOG["tools"])
 
 LANGUAGE_IDS: tuple[str, ...] = tuple(x["id"] for x in LANGUAGES)
 TOOL_IDS: tuple[str, ...] = tuple(x["id"] for x in TOOLS)

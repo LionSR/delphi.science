@@ -1,4 +1,4 @@
-"""Text of a PDF's pages, by pypdf when it is installed."""
+"""Text of a PDF's pages, by pypdf."""
 
 from __future__ import annotations
 
@@ -11,10 +11,8 @@ log = logging.getLogger(__name__)
 
 def pdf_pages_text(pdf_bytes: bytes, select: Callable[[int], Iterable[int]]) -> list[str]:
     """The text of the pages `select` picks, given the page count; [] when the file cannot be read."""
-    try:
-        from pypdf import PdfReader
-    except ImportError:
-        return []
+    from pypdf import PdfReader
+
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     try:
         pages = PdfReader(io.BytesIO(pdf_bytes)).pages

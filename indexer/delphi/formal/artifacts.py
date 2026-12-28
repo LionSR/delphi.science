@@ -102,7 +102,7 @@ def extract_artifacts(text: str, arxiv_id: str = "", *, context: str = "") -> li
         })
     ancillary_sources = bool(STRONG_LEAN_RE.search(text) or re.search(r"\bsources?\b", text, re.I))
     if arxiv_id and strong and ancillary_sources and ANCILLARY_RE.search(text):
-        aid = CC.strip_arxiv_version(arxiv_id)
+        aid = CC.strip_ver(arxiv_id)
         out.append({
             "platform": "arxiv-anc",
             "repo": "",

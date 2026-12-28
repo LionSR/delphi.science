@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import tempfile
 import unittest
@@ -15,7 +14,6 @@ from delphi.citations.note_added import (
     OPENALEX_NOTE_ADDED_QUERIES,
     _cache_html_dirs,
     append_note_discussion,
-    arxiv_html_hash,
     build_discussion_entry,
     discover_openalex_candidates,
     extract_note_added_from_abstract,
@@ -328,10 +326,7 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
         )
         self.assertNotIn("stance", p_link)
 
-    def test_arxiv_html_hash_and_cache_dirs(self) -> None:
-        aid = "2611.11049"
-        expected = hashlib.sha256(f"https://arxiv.org/html/{aid}".encode("utf-8")).hexdigest()[:24]
-        self.assertEqual(arxiv_html_hash(aid), expected)
+    def test_cache_dirs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "citations" / "ai-ack" / "html").mkdir(parents=True)
@@ -562,7 +557,7 @@ class TestOpenAlexDiscovery(unittest.TestCase):
             mock.patch("delphi.citations.note_added._apply_db_writes", return_value=(1, 1, 1, 0)) as m_apply,
         ):
             # Dry-run with --openalex only
-            rc = scan(openalex=True, since="2026-02-01", until="2026-04-01", dry_run=True, workers=1, samples=0)
+            rc = scan(openalex=True, since="2026-02-01", until="2026-04-01", workers=1, samples=0)
             self.assertEqual(rc, 0)
             m_oa.assert_called_once()
             self.assertEqual(m_oa.call_args.kwargs["since"], "2026-02-01")

@@ -80,6 +80,7 @@ from delphi.core.http import (
 )
 from delphi.core.identity import (
     UnionFind,
+    arxiv_key,
     authors_overlap,
     canonical_target,
     clean_html_text,
@@ -101,7 +102,6 @@ from delphi.core.identity import (
     norm_title,
     normalize_doi,
     normalize_orcid,
-    strip_arxiv_version,
     strip_ver,
     surnames,
     title_words,
@@ -191,6 +191,7 @@ __all__ = [
     "ZENODO_EXCLUDED_LANGUAGES",
     "ZENODO_SUSPICIOUS_RE",
     "active_github_token",
+    "arxiv_key",
     "authors_overlap",
     "NOT_FOUND",
     "cache_path",
@@ -237,7 +238,6 @@ __all__ = [
     "schema_check",
     "schema_problems",
     "set_github_token",
-    "strip_arxiv_version",
     "strip_ver",
     "subject_of",
     "surnames",

@@ -61,7 +61,7 @@ def resolve_yaml_targets(
     """Resolves indexed Delphi target IDs formalized by one `formalization.yaml` package."""
     tids: set[str] = set()
     if allow_arxiv_dir and rel_dir.startswith("arxiv/"):
-        aid = CC.strip_arxiv_version(rel_dir.split("/", 1)[1])
+        aid = CC.strip_ver(rel_dir.split("/", 1)[1])
         cand = f"arxiv/{aid}"
         if cand in indexed_records and cand not in RP.SKIP_FORMALIZE_TARGETS:
             tids.add(cand)

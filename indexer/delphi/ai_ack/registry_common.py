@@ -3,24 +3,9 @@
 from __future__ import annotations
 
 import json
-import sys
 from typing import Any
 
-from .cache import ai_cache as _default_ai_cache, cache_root as _default_cache_root
-
-
-def reg_attr(name: str, default: Any) -> Any:
-    """Resolves a patchable helper through `delphi.ai_ack.registries` when loaded."""
-    mod = sys.modules.get("delphi.ai_ack.registries")
-    return getattr(mod, name, default) if mod is not None else default
-
-
-def ai_cache() -> Any:
-    return reg_attr("ai_cache", _default_ai_cache)()
-
-
-def cache_root() -> Any:
-    return reg_attr("cache_root", _default_cache_root)()
+from .cache import cache_root
 
 ML_DOMAINS = frozenset({"cs.CL", "cs.AI", "cs.LG", "cs.IR", "cs.CV", "cs.MA", "cs.SE", "cs.HC", "stat.ML"})
 
@@ -77,7 +62,7 @@ def _read_json_cache_dir(bucket: str) -> list[dict[str, Any]]:
             continue
         try:
             data = json.loads(p.read_bytes())
-        except Exception:
+        except (OSError, ValueError):  # a 404 marker or a truncated file
             continue
         if isinstance(data, dict):
             items.append(data)

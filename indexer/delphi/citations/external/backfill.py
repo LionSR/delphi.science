@@ -21,7 +21,7 @@ from delphi.citations.external.arxiv_promote import (
     _resolve_arxiv_targets,
     _upsert_promoted_entry,
     citing_arxiv_id_from_key,
-    fetch_arxiv_batch,
+    fetch_arxiv_metadata_batch,
     promotable_ai_target,
     promote_arxiv_targets,
 )
@@ -96,7 +96,7 @@ def _rewrite_formalizes_entries(
         if not item_copy.get("record"):
             m = re.match(r"^arxiv:(.+)$", str(item_copy.get("identifier") or "").strip(), re.IGNORECASE)
             if m:
-                aid = CC.strip_arxiv_version(m.group(1))
+                aid = CC.strip_ver(m.group(1))
                 if aid in allowed_aids and f"arxiv/{aid}" in resolved_targets:
                     tgt_id, tgt_title = resolved_targets[f"arxiv/{aid}"]
                     if tgt_id in skip_targets:
@@ -333,7 +333,7 @@ def index_citing_arxiv(
 
     to_fetch_keys, backfilled = _partition_existing_citing_keys(conn, keys, dry_run=dry_run)
     aids = [aid for k in to_fetch_keys if (aid := citing_arxiv_id_from_key(k))]
-    fetched = fetch_arxiv_batch(aids)
+    fetched = fetch_arxiv_metadata_batch(aids)
     added, failed = _index_citing_arxiv_keys(conn, to_fetch_keys, fetched, day=SB.today(), dry_run=dry_run)
     mode = "[dry-run] " if dry_run else ""
     print(f"{mode}Done: {added} newly indexed, {backfilled} backfilled, {failed} failed.")

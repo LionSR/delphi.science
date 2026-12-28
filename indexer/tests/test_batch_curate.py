@@ -12,7 +12,6 @@ from delphi.batch.curate import (
     apply_summaries,
     apply_tags,
     clean_tags,
-    problem_patch_for_target,
     validate_problem_statuses,
     validate_subjects,
 )
@@ -75,11 +74,6 @@ class BatchCurateTests(unittest.TestCase):
         self.assertEqual(apply_summaries(conn, {"a/1": "Short", "a/2": "A concise factual summary describing the problem."}, dry_run=True), {"valid": 1, "records": 0, "entries": 0})
         self.assertEqual(apply_ai_models(conn, {"a/1": ["claude-opus-5.5", "not-a-real-model"], "a/2": ["bogus"]}, dry_run=True), {"valid": 1, "entries": 0, "records": 0, "model_rows": 0})
         self.assertEqual(apply_ai_uses(conn, {"a/1": ["reasoning", "bogus"], "a/2": []}, dry_run=True), {"valid": 2, "nonempty": 1, "records": 0, "entries": 0})
-
-    def test_problem_patch_uses_claimed_solved_boolean(self) -> None:
-        self.assertEqual(problem_patch_for_target("claimed-solved"), {"claimed_solved": True})
-        self.assertEqual(problem_patch_for_target("partial"), {"status": "partial"})
-        self.assertEqual(problem_patch_for_target("solved"), {"status": "solved"})
 
     def test_sql_appliers_increment_version_preserve_category_and_clear_stale_reception(self) -> None:
         executed: list[str] = []

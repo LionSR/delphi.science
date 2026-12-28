@@ -8,17 +8,18 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+import delphi.core as CC
 import delphi.sources as S
 import delphi.sources.base as SB
 from delphi.datasets.extract import (
+    CACHE,
     REPO_SEARCH_TERMS,
-    _arxiv_id,
     candidate_record_id,
     enrich_repository_entry,
     extract_repositories,
-    fetch_arxiv_html,
     merge_repository_links,
 )
+from delphi.sources.arxiv_html import fetch_arxiv_html
 
 
 def discover_candidates(since: str, *, max_pages: int, refresh: bool = False) -> list[str]:
@@ -33,8 +34,8 @@ def discover_candidates(since: str, *, max_pages: int, refresh: bool = False) ->
 def print_repositories(*, arxiv_ids: list[str], refresh: bool = False) -> int:
     today = dt.date.today().isoformat()
     for aid in arxiv_ids:
-        aid = _arxiv_id(aid)
-        page = fetch_arxiv_html(aid, refresh=refresh)
+        aid = CC.arxiv_key(aid)
+        page = fetch_arxiv_html(aid, cache_root=CACHE, refresh=refresh)
         repos = extract_repositories(page or "", extracted_at=today) if page else []
         print(json.dumps({"id": f"arxiv/{aid}", "html": bool(page), "repositories": repos}, ensure_ascii=False, indent=2))
     return 0
@@ -62,7 +63,7 @@ def sync_repositories(
     today = dt.date.today()
     since = since or (today - dt.timedelta(days=days)).isoformat()
     if ids:
-        aids = [_arxiv_id(a) for a in ids.split(",") if a.strip()]
+        aids = [CC.arxiv_key(a) for a in ids.split(",") if a.strip()]
     elif all_indexed:
         rows = c.execute(
             """
@@ -85,7 +86,7 @@ def sync_repositories(
     print(f"data-links: scanning {len(papers)} indexed papers ({len(aids)} candidates since {since})", flush=True)
 
     def inspect(aid: str) -> tuple[str, list[dict[str, Any]]]:
-        page = fetch_arxiv_html(aid, refresh=refresh)
+        page = fetch_arxiv_html(aid, cache_root=CACHE, refresh=refresh)
         return f"arxiv/{aid}", extract_repositories(page, extracted_at=today.isoformat()) if page else []
 
     extracted: dict[str, list[dict[str, Any]]] = {}

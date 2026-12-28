@@ -29,18 +29,12 @@ SUPERSEDED_SYNCS = ("lean-links", "formalizes-backfill")
 
 
 def expand_curated_manifest(
-    raw: dict[str, Any] | list[dict[str, Any]],
+    raw: dict[str, Any],
     *,
     discrepancies_by_key: dict[tuple[str, str], list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Normalizes the compact `{repos, links}` manifest (or a flat list) into reproduction reports."""
-    if isinstance(raw, list):
-        return [dict(item) for item in raw]
-    if not isinstance(raw, dict):
-        raise ValueError("curated formalizations manifest must be a JSON object or list")
-
-    repos = raw.get("repos") or {}
-    links = raw.get("links") or []
+    """Normalizes the compact `{repos, links}` manifest into reproduction reports."""
+    repos, links = raw["repos"], raw["links"]
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
 

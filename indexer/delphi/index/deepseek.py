@@ -157,7 +157,8 @@ def generation_settings() -> tuple[bool, Decimal]:
     return enabled, limit
 
 
-def _arg_type(fn, *args):
+def arg_type(fn, *args):
+    """An argparse type from a function that raises ValueError; the error is the option's message."""
     def parse(value: str):
         try:
             return fn(value, *args)

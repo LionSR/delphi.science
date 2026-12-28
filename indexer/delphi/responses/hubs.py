@@ -25,7 +25,6 @@ from .base import (
 from .feeds import FediverseAccount, YouTubeChannel
 
 SUTHERLAND = "https://math.mit.edu/~drew/"
-SERFATY_HUB = "https://serfatysylvia.github.io/AI-proofs-commentary/"
 
 
 class Hub(TypedDict, total=False):
@@ -41,8 +40,6 @@ class Hub(TypedDict, total=False):
 
 
 def load_hubs(path: Path) -> tuple[list[Hub], list[FediverseAccount]]:
-    if not path.exists():
-        return [], []
     data = json.loads(path.read_text())
     hubs = data.get("hubs") or []
     fedi = data.get("fediverse") or []
@@ -61,33 +58,18 @@ def load_hubs(path: Path) -> tuple[list[Hub], list[FediverseAccount]]:
 
 
 def load_youtube(path: Path) -> list[YouTubeChannel]:
-    """Loads pollable YouTube channels from `media_whitelist.json` (`youtube_channels` with `poll: true`)
-    or legacy `hubs.json` (`youtube`)."""
-    if not path.exists():
-        return []
-    data = json.loads(path.read_text())
-    if "youtube_channels" in data:
-        out: list[YouTubeChannel] = []
-        for c in data.get("youtube_channels") or []:
-            if not c.get("poll", False):
-                continue
-            if not (isinstance(c.get("name"), str) and isinstance(c.get("channel_id"), str)):
-                raise ValueError(f"{path.name}: not a pollable youtube channel entry: {c!r}")
-            entry: YouTubeChannel = {"name": c["name"], "channel_id": c["channel_id"]}
-            if c.get("author"):
-                entry["author"] = str(c["author"])
-            out.append(entry)
-        return out
-    channels = data.get("youtube") or []
-    for c in channels:
-        if not (
-            set(c) <= set(YouTubeChannel.__annotations__)
-            and isinstance(c.get("name"), str)
-            and isinstance(c.get("channel_id"), str)
-            and isinstance(c.get("author", ""), str)
-        ):
-            raise ValueError(f"{path.name}: not a youtube channel entry: {c!r}")
-    return channels
+    """The channels `media_whitelist.json` marks `poll: true`."""
+    out: list[YouTubeChannel] = []
+    for c in json.loads(path.read_text())["youtube_channels"]:
+        if not c.get("poll"):
+            continue
+        if not (isinstance(c.get("name"), str) and isinstance(c.get("channel_id"), str)):
+            raise ValueError(f"{path.name}: not a pollable youtube channel entry: {c!r}")
+        entry: YouTubeChannel = {"name": c["name"], "channel_id": c["channel_id"]}
+        if c.get("author"):
+            entry["author"] = str(c["author"])
+        out.append(entry)
+    return out
 
 
 def github_recent_files(repo: str, start: dt.date, end: dt.date, *, max_commits: int = 10) -> dict[str, str]:

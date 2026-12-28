@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from delphi.core.http import cached_json
-from delphi.core.identity import authors_overlap, clean_text, normalize_doi, strip_arxiv_version
+from delphi.core.identity import arxiv_key, authors_overlap, clean_text, normalize_doi
 from delphi.core.openalex import openalex_abstract, openalex_arxiv_id, openalex_authors, openalex_work_url, openalex_works_url
 from delphi.db import store
 from delphi.db.citations import upsert_citations, upsert_reproductions
@@ -17,8 +17,8 @@ from delphi.experiments.extract import (
     CANDIDATE_ABSTRACT_RE,
     CANDIDATE_TITLE_RE,
     extract_implementations,
-    fetch_arxiv_html,
 )
+from delphi.sources.arxiv_html import fetch_arxiv_html
 from delphi.sources.arxiv_search import search_arxiv, submitted_between
 from delphi.experiments.schema import (
     AUTO_SYNC_TAG,
@@ -396,7 +396,7 @@ def _sync_candidate_rows(
 
     def _scan(row: tuple[Any, ...]) -> tuple[tuple[Any, ...], list[ImplementationMatch]]:
         rid, title, _authors, _url, _pub, summary = row
-        page = fetch_arxiv_html(rid[6:], refresh=refresh, user_agent=SB.USER_AGENT)
+        page = fetch_arxiv_html(rid[6:], cache_root=CACHE, refresh=refresh)
         if not page:
             return row, []
         hits = extract_implementations(page, source_arxiv_id=rid[6:], title=title or "", summary=summary or "")
@@ -567,7 +567,7 @@ def sync_db_candidates(
 ) -> int:
     c = store.conn()
     if ids:
-        rids = [f"arxiv/{strip_arxiv_version(re.sub(r'^arxiv/', '', x.strip()).removesuffix('/'))}" for x in ids]
+        rids = [f"arxiv/{arxiv_key(x)}" for x in ids]
         candidates = c.execute(
             """
             SELECT id, title, authors, url, published, coalesce(record->>'summary', '')

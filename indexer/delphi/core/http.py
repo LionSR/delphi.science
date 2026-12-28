@@ -102,16 +102,21 @@ def cached_bytes(
     retries: int = 4,
     *,
     refresh: bool = False,
+    offline: bool = False,
     cache_root: Path | None = None,
     user_agent: str = "delphi-citations/1.0",
     delay: float | None = None,
     token: str | None = None,
 ) -> bytes | None:
-    """Fetches a URL with persistent disk caching, per-host concurrency cap, optional delay, and retry."""
+    """Fetches a URL with persistent disk caching, per-host concurrency cap, optional delay, and retry.
+
+    With `offline` it reads the cache only, and `refresh` has no effect."""
     path = cache_path(url, bucket, cache_root)
-    if not refresh and path.exists():
+    if (offline or not refresh) and path.exists():
         raw = path.read_bytes()
         return None if raw == NOT_FOUND else raw
+    if offline:
+        return None
     path.parent.mkdir(parents=True, exist_ok=True)
     headers = {"User-Agent": user_agent}
     tok = _active_token if token is None else token
@@ -159,12 +164,13 @@ def cached_json(
     timeout: int = 12,
     *,
     refresh: bool = False,
+    offline: bool = False,
     cache_root: Path | None = None,
     user_agent: str = "delphi-citations/1.0",
     token: str | None = None,
 ) -> Any:
     raw = cached_bytes(
-        url, bucket, timeout=timeout, refresh=refresh, cache_root=cache_root, user_agent=user_agent, token=token,
+        url, bucket, timeout=timeout, refresh=refresh, offline=offline, cache_root=cache_root, user_agent=user_agent, token=token,
     )
     if not raw:
         return None
@@ -180,11 +186,12 @@ def cached_text(
     timeout: int = 12,
     *,
     refresh: bool = False,
+    offline: bool = False,
     cache_root: Path | None = None,
     user_agent: str = "delphi-citations/1.0",
     token: str | None = None,
 ) -> str | None:
     raw = cached_bytes(
-        url, bucket, timeout=timeout, refresh=refresh, cache_root=cache_root, user_agent=user_agent, token=token,
+        url, bucket, timeout=timeout, refresh=refresh, offline=offline, cache_root=cache_root, user_agent=user_agent, token=token,
     )
     return raw.decode("utf-8", "replace") if raw else None

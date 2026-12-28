@@ -54,7 +54,6 @@ RESPONSE_RE = re.compile(
     r"counterexample\w*|conditional consequences|discrepanc\w*|triangulat\w*|machine-checked|without galactic)\b",
     re.I,
 )
-HEXAGON_RESPONSE_RE = RESPONSE_RE
 FLAGSHIP_SOURCES = ("openai-math", "cogentic", "anthropic-science", "anthropic-crypto-notes", "yang-mills-group", "lean", "web")
 CITATION_CITING_SOURCES = ("arxiv", "hexagon", "palomar", "github")
 CITATION_CITED_SOURCES = (

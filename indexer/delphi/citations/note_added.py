@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import html
 import json
 import os
@@ -20,6 +19,7 @@ import delphi.sources as S
 import delphi.sources.base as SB
 from delphi.core import schema
 from delphi.core.openalex import openalex_arxiv_id, openalex_works_url
+from delphi.sources.arxiv_html import latexml_text
 
 NOTE_ADDED_REF_INDEX_BASE = 900_000
 MAX_NOTE_CHARS = 800
@@ -882,23 +882,12 @@ def _cache_html_dirs(cache_root: Path) -> tuple[Path, Path]:
     return base / "ai-ack" / "html", base / "arxiv-ai" / "html"
 
 
-def arxiv_html_hash(arxiv_id: str) -> str:
-    return hashlib.sha256(f"https://arxiv.org/html/{arxiv_id}".encode("utf-8")).hexdigest()[:24]
-
-
 def _read_cached_html_file(path: Path) -> str | None:
     try:
         raw = path.read_bytes()
     except OSError:
         return None
-    if not raw or raw == b"__404__":
-        return None
-    if not _HTML_PREFILTER_RE.search(raw):
-        return None
-    head = raw[:8000]
-    if b"ltx_" not in head and b"<article" not in head and b"<section" not in head:
-        return None
-    return raw.decode("utf-8", "replace")
+    return latexml_text(raw) if _HTML_PREFILTER_RE.search(raw) else None
 
 
 def discover_inspire_note_added_candidates(
@@ -911,7 +900,7 @@ def discover_inspire_note_added_candidates(
     cache_root: Path | None = None,
 ) -> dict[str, set[str]]:
     """Queries INSPIRE-HEP full-text for 'note added' phrases with date-window bisection."""
-    from delphi.ai_ack.arxiv import date_windows, strip_ver
+    from delphi.ai_ack.arxiv import date_windows
     from delphi.ai_ack.cache import ai_cache
 
     eff_cache = (cache_root / "citations" / "ai-ack") if cache_root else ai_cache()
@@ -965,7 +954,7 @@ def discover_inspire_note_added_candidates(
             for h in hits:
                 eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
                 if eprints and eprints[0].get("value"):
-                    aid = strip_ver(str(eprints[0]["value"]))
+                    aid = CC.strip_ver(str(eprints[0]["value"]))
                     if aid in indexed_arxiv_ids:
                         found.setdefault(aid, set()).add("inspire_ft")
             if len(hits) < 100:
@@ -1099,13 +1088,13 @@ def print_extract(
     offline: bool = False,
 ) -> int:
     """DB-free inspection of a single arXiv paper's 'Note added' section(s)."""
-    from delphi.ai_ack.arxiv import fetch_arxiv_html, strip_ver
+    from delphi.ai_ack.arxiv import fetch_arxiv_html
     from delphi.ai_ack.cache import set_cache_root
 
     if cache_root is not None:
         cit_dir = cache_root / "citations" if (cache_root / "citations").is_dir() else cache_root
         set_cache_root(cit_dir)
-    aid = strip_ver(arxiv_id.removeprefix("arxiv/"))
+    aid = CC.arxiv_key(arxiv_id)
     page_html, url = fetch_arxiv_html(aid, refresh=refresh, offline=offline)
     if not page_html:
         print(f"No arXiv HTML available for {aid} ({url})")
@@ -1322,7 +1311,6 @@ def scan(
     cache_root: Path | None = None,
     limit: int | None = None,
     workers: int = 8,
-    dry_run: bool = True,
     apply: bool = False,
     attach_responses: bool = False,
     target_sources: str = "",
@@ -1330,13 +1318,9 @@ def scan(
 ) -> int:
     """Scans cached arXiv HTML, OpenAlex/INSPIRE full-text, or abstracts for 'Note added' cross-references."""
     import delphi.db.store as store
-    from delphi.ai_ack.arxiv import fetch_arxiv_html, strip_ver
+    from delphi.ai_ack.arxiv import fetch_arxiv_html
     from delphi.ai_ack.cache import set_cache_root
     from delphi.citations.resolver import load_resolver
-
-    effective_apply = bool(apply)
-    if effective_apply:
-        dry_run = False
 
     if not (cached_only or inspire or openalex or abstracts or ids):
         cached_only = True
@@ -1424,7 +1408,7 @@ def scan(
 
     # Mode: cached-only / openalex / inspire / explicit ids
     if cached_only or inspire or openalex or ids:
-        explicit = [strip_ver(x.removeprefix("arxiv/")) for x in (ids or [])]
+        explicit = [CC.arxiv_key(x) for x in (ids or [])]
         arxiv_meta = _load_arxiv_candidates(since=since, until=until, division=division, explicit_ids=explicit or None)
         print(f"Loaded {len(arxiv_meta):,} indexed arXiv candidate metadata rows.", flush=True)
 
@@ -1443,7 +1427,7 @@ def scan(
                             avail.setdefault(p.name, []).append(p)
             print(f"Indexed {len(avail):,} cached arXiv HTML files in {ai_dir} and {cit_dir}.", flush=True)
             for aid in sorted(arxiv_meta):
-                hk = arxiv_html_hash(aid)
+                hk = CC.cache_path(f"https://arxiv.org/html/{aid}", "html").name
                 if hk in avail:
                     work_items.append((aid, avail[hk]))
         else:
@@ -1511,7 +1495,7 @@ def scan(
         f"\nSummary: scanned={scanned_files:,}  papers_with_notes={papers_with_notes:,}  "
         f"notes={total_notes:,}  resolved_edges={len(all_edges):,}"
     )
-    print(f"By division (papers / notes / resolved_edges):")
+    print("By division (papers / notes / resolved_edges):")
     for div in sorted(set(by_div_papers) | set(by_div_edges), key=lambda d: (-by_div_edges[d], -by_div_papers[d], d)):
         print(f"  {div:16s} {by_div_papers[div]:5d} papers  {by_div_notes[div]:5d} notes  {by_div_edges[div]:5d} edges")
     if by_target_src:
@@ -1556,7 +1540,7 @@ def scan(
             if count >= samples:
                 break
 
-    if not effective_apply:
+    if not apply:
         print("\n[dry-run] No database writes performed.")
         return 0
 

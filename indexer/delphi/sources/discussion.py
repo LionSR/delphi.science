@@ -170,15 +170,10 @@ def stackexchange_item(q: dict[str, Any]) -> dict[str, str]:
             "text": trim(q.get("body"), LINK_CHARS), "date": dt.date.fromtimestamp(created).isoformat() if created else ""}
 
 
-def discussion_link(url: str) -> dict[str, Any]:
-    """Reads a discussion link from the post or page. Raises NotFound when the post or page is gone. A text-fragment URL
+def discussion_link(url: str) -> tuple[dict[str, Any], dict[str, str]]:
+    """Reads a discussion link from the post or page, with what the page says about its channel (a YouTube channel's id
+    and handle), which is not stored. Raises NotFound when the post or page is gone. A text-fragment URL
     (page#:~:text=a%20passage) quotes that passage."""
-    link, _ = discussion_link_with_meta(url)
-    return link
-
-
-def discussion_link_with_meta(url: str) -> tuple[dict[str, Any], dict[str, str]]:
-    """Like `discussion_link()`, also returning non-persisted source metadata (e.g. YouTube channel ID/handle)."""
     url = url.strip()
     parts = urllib.parse.urlsplit(url)
     host = (parts.hostname or "").lower()

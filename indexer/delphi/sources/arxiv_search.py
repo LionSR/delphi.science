@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from typing import TypedDict
 
 import delphi.sources.base as SB
-from delphi.core.identity import clean_text, strip_arxiv_version
+from delphi.core.identity import clean_text, strip_ver
 
 ARXIV_NS = {"a": "http://www.w3.org/2005/Atom", "x": "http://arxiv.org/schemas/atom"}
 ARXIV_API = "https://export.arxiv.org/api/query"
@@ -39,7 +39,7 @@ def parse_arxiv_feed(xml_text: str) -> tuple[int, list[ArxivHit]]:
         if "/api/errors" in raw_id or e.find("a:title", ARXIV_NS) is None:
             continue
         hits.append({
-            "id": strip_arxiv_version(raw_id.rsplit("/abs/", 1)[-1]),
+            "id": strip_ver(raw_id.rsplit("/abs/", 1)[-1]),
             "title": clean_text(e.findtext("a:title", "", ARXIV_NS), 300),
             "authors": [clean_text(a.findtext("a:name", "", ARXIV_NS), 80) for a in e.findall("a:author", ARXIV_NS)],
             "comment": clean_text(e.findtext("x:comment", "", ARXIV_NS), 2000),

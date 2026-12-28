@@ -6,7 +6,6 @@ import datetime as dt
 from typing import Any, Iterable
 
 import delphi.core as CC
-import delphi.db.citations as citation_db
 import delphi.db.store as store
 import delphi.sources.base as SB
 from delphi.citations.arxiv.source_parse import AI_VENUE_HINT_RE, _detect_direct_url
@@ -185,11 +184,6 @@ def resolve_arxiv_ai_citations(
             _record(target_id, method, conf, context)
 
     return list(edges.values())
-
-
-def upsert_citations(rows: list[dict[str, Any]], dry_run: bool) -> int:
-    """Upserts discovered arXiv citation edges into open_index.citations (triggering citations_count refresh)."""
-    return citation_db.upsert_citations(rows, mode="external", dry_run=dry_run)
 
 
 def load_ai_resolver(candidate_arxiv_ids: Iterable[str] = ()) -> Resolver:

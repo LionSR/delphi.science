@@ -103,11 +103,11 @@ export async function fetchArxivAuthorPapers(db: Db, arxivId: string, fetcher?: 
 	}
 
 	if (!papers.length) return { status: 'ok', papers };
-	const rows = await db.query<IndexedRow>(
+	const { rows } = await db.query<IndexedRow>(
 		`SELECT id, score, citations_count AS citations, comments_count AS comments, reviews_count AS reviews, mentions_count AS mentions, discussed, disputed
 		 FROM open_index.records WHERE id = ANY($1) AND NOT gone`,
 		[papers.map((p) => p.recordId)],
-	).then((r) => r.rows, () => []);
+	);
 	const byId = new Map<string, IndexedPaperInfo>(rows.map(({ id: rid, ...m }) => [rid, { permalink: recordPath(rid), ...m }]));
 	return { status: 'ok', papers: papers.map((p) => (byId.has(p.recordId) ? { ...p, indexed: byId.get(p.recordId) } : p)) };
 }

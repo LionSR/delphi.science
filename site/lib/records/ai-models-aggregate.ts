@@ -1,5 +1,6 @@
-// Pure types, empty-state factory, and row/provider/version/co-usage/disclosure aggregators
+// Pure types and row/provider/version/co-usage/disclosure aggregators
 // for /models analytics and homepage model filters (zero DB/SQL dependency).
+import { isoDay } from '#lib/view.ts';
 import {
 	cleanAiModels,
 	modelInfo,
@@ -218,45 +219,13 @@ const listedWork = (r: ExplicitNoneRow) => ({
 	id: r.id,
 	title: r.title,
 	source: r.source,
-	published: toIsoDay(r.published),
+	published: isoDay(r.published),
 	subject: r.subject || r.division || '',
 	authors: Array.isArray(r.authors) ? r.authors.slice(0, 4).map(String) : [],
 });
 
 /** Below this, a share by field says more about chance than about the field. */
 const MIN_FIELD_DECLARATIONS = 30;
-
-export function toIsoDay(v: string | Date | null | undefined): string {
-	if (!v) return '';
-	if (v instanceof Date) return v.toISOString().slice(0, 10);
-	return String(v).slice(0, 10);
-}
-
-export function emptyModelAnalytics(): ModelAnalytics {
-	return {
-		impact: modelImpact([]),
-		versionMonths: {},
-		totals: { papers: 0, arxivPapers: 0, multiLabPapers: 0, withQuote: 0, distinctLabs: 0, distinctVersions: 0, versionedRecords: 0 },
-		providers: [],
-		monthly: [],
-		coUsage: { labs: [], matrix: {}, topPairs: [], topCombos: [] },
-		subjects: [],
-		registries: [],
-		topModels: [],
-		topHarnesses: [],
-		usePeriods: { h1Label: 'Jan–Jun 2026', q4Label: 'Since Oct 2026', h1Total: 0, q4Total: 0, withQuote: 0 },
-		uses: [],
-		useMonthly: [],
-		useFields: [],
-		codeStats: { withLanguage: 0, withTool: 0 },
-		codeLanguages: [],
-		codeTools: [],
-		availableSources: [],
-		availableDivisions: [],
-		disclosure: { checked: 0, declared: 0, explicitNone: 0, noneFound: 0, recentExplicitNone: [] },
-		recentAcknowledgements: [],
-	};
-}
 
 export function shapeTopModelCounts(rows: readonly TopModelRow[]): TopModelCount[] {
 	return rows.map((r) => ({
@@ -401,7 +370,7 @@ export function aggregateBaseRows(
 		if (!providers.length) continue;
 
 		const versionedFamilies = new Set(r.versions.map((id) => modelInfo(id)?.family || id));
-		const month = toIsoDay(r.published).slice(0, 7);
+		const month = isoDay(r.published).slice(0, 7);
 		const tools = new Set(r.tools);
 		if (r.texra) tools.add('texra');
 
@@ -485,7 +454,7 @@ export function aggregateBaseRows(
 
 	const providersList = [...provStats.values()].sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
 	const { covered: versionedRecords, versions: topModels } = versionUsage(
-		baseRows.map((r) => ({ versions: r.versions, source: r.source, month: toIsoDay(r.published).slice(0, 7), n: 1 })),
+		baseRows.map((r) => ({ versions: r.versions, source: r.source, month: isoDay(r.published).slice(0, 7), n: 1 })),
 	);
 	const topHarnesses = [...toolCounts.values()].sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
 

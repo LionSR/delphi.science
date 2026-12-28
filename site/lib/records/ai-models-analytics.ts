@@ -5,7 +5,6 @@ import { FILTER_COUNTS } from './filter-counts.ts';
 import { impactCte, impactSources } from './model-impact.ts';
 import {
 	assembleModelAnalytics,
-	emptyModelAnalytics,
 	shapeTopModelCounts,
 	type AiUseCount,
 	type AnalyticsBaseRow,
@@ -36,88 +35,72 @@ export const TEXRA_DISCLOSURE = `(cardinality(r.ai_providers) > 0 AND strpos(low
 
 /** Undated records count towards a provider's total and stay out of its monthly bars. */
 export async function providerCounts(db: Db): Promise<ProviderCount[]> {
-	try {
-		return (
-			await db.query<ProviderCount>(`
-			SELECT provider, sum(n)::int AS n,
-			       coalesce(jsonb_object_agg(month, n) FILTER (WHERE month IS NOT NULL), '{}') AS months
+	return (
+		await db.query<ProviderCount>(`
+		SELECT provider, sum(n)::int AS n,
+		       coalesce(jsonb_object_agg(month, n) FILTER (WHERE month IS NOT NULL), '{}') AS months
+		FROM (
+			SELECT p AS provider, month, sum(uses)::int AS n
 			FROM (
-				SELECT p AS provider, month, sum(uses)::int AS n
-				FROM (
-					SELECT ai_providers, to_char(published, 'YYYY-MM') AS month, count(*) AS uses
-					FROM open_index.record_ai_usage
-					WHERE NOT gone AND cardinality(ai_providers) > 0
-					GROUP BY 1, 2
-				) AS groups, unnest(groups.ai_providers) AS p
+				SELECT ai_providers, to_char(published, 'YYYY-MM') AS month, count(*) AS uses
+				FROM open_index.record_ai_usage
+				WHERE NOT gone AND cardinality(ai_providers) > 0
 				GROUP BY 1, 2
-			) AS by_month
-			GROUP BY provider
-			ORDER BY n DESC, provider ASC
-		`)
-		).rows;
-	} catch {
-		return [];
-	}
+			) AS groups, unnest(groups.ai_providers) AS p
+			GROUP BY 1, 2
+		) AS by_month
+		GROUP BY provider
+		ORDER BY n DESC, provider ASC
+	`)
+	).rows;
 }
 
 /** Reported AI use counts across live declarations (for homepage sidebar quick-filters). */
 export async function useCounts(db: Db): Promise<AiUseCount[]> {
-	try {
-		const { rows } = await db.query<{ use: string; n: number }>(`
-			SELECT u AS use, count(*)::int AS n
-			FROM open_index.record_ai_usage r, unnest(r.ai_uses) AS u
-			WHERE NOT r.gone AND cardinality(r.ai_uses) > 0
-			GROUP BY u
-		`);
-		const byId = new Map(rows.map((r) => [r.use, Number(r.n)]));
-		return AI_USE_IDS
-			.map((use) => ({ use, n: byId.get(use) ?? 0 }))
-			.filter((row) => row.n > 0)
-			.sort((a, b) => b.n - a.n);
-	} catch {
-		return [];
-	}
+	const { rows } = await db.query<{ use: string; n: number }>(`
+		SELECT u AS use, count(*)::int AS n
+		FROM open_index.record_ai_usage r, unnest(r.ai_uses) AS u
+		WHERE NOT r.gone AND cardinality(r.ai_uses) > 0
+		GROUP BY u
+	`);
+	const byId = new Map(rows.map((r) => [r.use, Number(r.n)]));
+	return AI_USE_IDS
+		.map((use) => ({ use, n: byId.get(use) ?? 0 }))
+		.filter((row) => row.n > 0)
+		.sort((a, b) => b.n - a.n);
 }
 
 /** Top programming languages and proof assistants across all live records (for homepage sidebar). */
 export async function languageCounts(db: Db, limit = 12): Promise<LanguageCount[]> {
-	try {
-		const { rows } = await db.query<{ id: string; n: number }>(
-			`
-			SELECT l AS id, count(*)::int AS n
-			FROM open_index.records r, unnest(r.languages) AS l
-			WHERE NOT r.gone AND cardinality(r.languages) > 0
-			GROUP BY l
-			ORDER BY n DESC, l ASC
-			LIMIT $1
-		`,
-			[limit],
-		);
-		return rows.map((r) => ({ id: r.id, n: Number(r.n) }));
-	} catch {
-		return [];
-	}
+	const { rows } = await db.query<{ id: string; n: number }>(
+		`
+		SELECT l AS id, count(*)::int AS n
+		FROM open_index.records r, unnest(r.languages) AS l
+		WHERE NOT r.gone AND cardinality(r.languages) > 0
+		GROUP BY l
+		ORDER BY n DESC, l ASC
+		LIMIT $1
+	`,
+		[limit],
+	);
+	return rows.map((r) => ({ id: r.id, n: Number(r.n) }));
 }
 
 /** Top specific model versions across all registries (for homepage sidebar quick-filters). */
 export async function topModelCounts(db: Db, limit = 10): Promise<TopModelCount[]> {
-	try {
-		const { rows } = await db.query<TopModelRow>(
-			`
-			SELECT m.model_id, m.label, m.provider, m.version, m.kind, count(*)::int AS n
-			FROM open_index.record_ai_models m
-			WHERE m.version <> '' AND m.kind = 'model'
-			  AND m.record_id NOT IN (SELECT id FROM open_index.records WHERE gone)
-			GROUP BY m.model_id, m.label, m.provider, m.version, m.kind
-			ORDER BY n DESC, m.model_id ASC
-			LIMIT $1
-		`,
-			[limit],
-		);
-		return shapeTopModelCounts(rows);
-	} catch {
-		return [];
-	}
+	const { rows } = await db.query<TopModelRow>(
+		`
+		SELECT m.model_id, m.label, m.provider, m.version, m.kind, count(*)::int AS n
+		FROM open_index.record_ai_models m
+		WHERE m.version <> '' AND m.kind = 'model'
+		  AND m.record_id NOT IN (SELECT id FROM open_index.records WHERE gone)
+		GROUP BY m.model_id, m.label, m.provider, m.version, m.kind
+		ORDER BY n DESC, m.model_id ASC
+		LIMIT $1
+	`,
+		[limit],
+	);
+	return shapeTopModelCounts(rows);
 }
 
 function buildAnalyticsScope(opts: ModelAnalyticsOptions) {
@@ -237,8 +220,7 @@ function queryDisclosureCounts(db: Db, scopeWhere: string, params: unknown[]): P
 		`,
 			params,
 		)
-		.then((r) => r.rows)
-		.catch(() => []);
+		.then((r) => r.rows);
 }
 
 function queryRecentExplicitNone(db: Db, scopeWhere: string, params: unknown[]): Promise<ExplicitNoneRow[]> {
@@ -258,31 +240,26 @@ function queryRecentExplicitNone(db: Db, scopeWhere: string, params: unknown[]):
 		`,
 			params,
 		)
-		.then((r) => r.rows)
-		.catch(() => []);
+		.then((r) => r.rows);
 }
 
 /** Computes full multi-dimensional analytics using indexed Postgres aggregations (zero full-JSONB scan). */
 export async function modelAnalytics(db: Db, opts: ModelAnalyticsOptions = {}): Promise<ModelAnalytics> {
 	const { srcFilter, divFilter, params, scopeWhere, where } = buildAnalyticsScope(opts);
-	try {
-		const [availSrcRows, availDivRows, baseRows, recentRows, disclosureRows, explicitNoneRows] = await Promise.all([
-			queryAvailableSources(db, divFilter),
-			queryAvailableDivisions(db, srcFilter),
-			queryAnalyticsBaseRows(db, where, params),
-			queryRecentAcknowledgements(db, where, params),
-			queryDisclosureCounts(db, scopeWhere, params),
-			queryRecentExplicitNone(db, scopeWhere, params),
-		]);
-		return assembleModelAnalytics({
-			baseRows,
-			availSrcRows,
-			availDivRows,
-			disclosureRows,
-			explicitNoneRows,
-			recentRows,
-		});
-	} catch {
-		return emptyModelAnalytics();
-	}
+	const [availSrcRows, availDivRows, baseRows, recentRows, disclosureRows, explicitNoneRows] = await Promise.all([
+		queryAvailableSources(db, divFilter),
+		queryAvailableDivisions(db, srcFilter),
+		queryAnalyticsBaseRows(db, where, params),
+		queryRecentAcknowledgements(db, where, params),
+		queryDisclosureCounts(db, scopeWhere, params),
+		queryRecentExplicitNone(db, scopeWhere, params),
+	]);
+	return assembleModelAnalytics({
+		baseRows,
+		availSrcRows,
+		availDivRows,
+		disclosureRows,
+		explicitNoneRows,
+		recentRows,
+	});
 }

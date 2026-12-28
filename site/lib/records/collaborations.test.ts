@@ -44,10 +44,3 @@ test('loads record evidence from Postgres in timeline order', async () => {
 		await db.close();
 	}
 });
-
-test('returns no timeline when the enrichment table is not installed', async () => {
-	const events = await aiCollaboratorsOf({
-		query: async () => { throw new Error('relation record_ai_collaborators does not exist'); },
-	}, 'app/APP-261217-0000');
-	assert.deepEqual(events, []);
-});

@@ -16,7 +16,7 @@ import { citationsWithHistory, libraryReproductionsOf, type CitationSort, type E
 import { aiCollaboratorsOf } from '#lib/records/collaborations.ts';
 import { experimentalRealizationInfo, missionSlugs, missionTasksForRecord, summarizeReproductions, type MissionData } from '#lib/records/missions.ts';
 import { me } from '#lib/accounts/session.ts';
-import { abstractParagraph, date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, type IdParams, voteMark } from '#lib/view.ts';
+import { abstractParagraph, date, identifierUrl, idPath, original, publishedWhen, reception, recordId, recordPath, SITE, source, tex, today, type IdParams, voteMark } from '#lib/view.ts';
 import { publicNames } from '#lib/accounts/people.ts';
 import { resolveAuthorProfiles } from '#lib/records/authors.ts';
 import { buildReceptionMentionMap, discussionAuthorNames, linkReceptionPeople } from '#lib/records/reception-links.ts';
@@ -285,7 +285,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					papers={citingEvents(false)}
 					code={citingEvents(true)}
 					published={r.published ? String(r.published) : null}
-					until={new Date().toISOString().slice(0, 10)}
+					until={today()}
 					note={citData.totalCitedBy > citData.citedBy.length ? `Shows ${citData.citedBy.length} of ${citData.totalCitedBy.toLocaleString('en')} citing works.` : undefined}
 				/>
 				<RecordProblem

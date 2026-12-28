@@ -1,6 +1,7 @@
 // /responses: external responses (digestion talks, workshops, blog posts, science press,
 // follow-up papers, forum threads, and X posts), grouped into curated collections and ranked by quality & relevance.
 import type { Metadata } from 'next';
+import { count, n } from '#app/activity/format.ts';
 import { isIcon, type IconName } from '#app/glyph.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { Place } from '#app/logo.tsx';
@@ -26,15 +27,13 @@ import {
 } from '#lib/records/responses.ts';
 import { pageImage } from '#lib/og-cards.ts';
 import { breadcrumbJsonLd, pageMetadata } from '#lib/records/seo.ts';
-import { DIVISIONS, subjectLabel, subjectName } from '#lib/records/taxonomy.ts';
+import { DIVISION_NAMES, DIVISIONS, subjectLabel, subjectName } from '#lib/records/taxonomy.ts';
 import { date, excerpt, NAME, recordPath, tex } from '#lib/view.ts';
 
 export const dynamic = 'force-dynamic';
 
 type Params = Promise<{ type?: string; stance?: string; collection?: string; cat?: string; sort?: string; scope?: string; span?: string; page?: string }>;
 
-const DIVISION_KEYS = new Set(DIVISIONS.map((d) => d.key));
-const DIVISION_NAME = new Map(DIVISIONS.map((d) => [d.key, d.name]));
 const TOP_CATEGORIES = 8;
 
 const FORMAT_ICONS: Record<ResponseType, IconName> = {
@@ -156,15 +155,24 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 
 	const categoryMap = new Map<string, number>();
 	for (const [code, n] of Object.entries(data.subjectCounts)) {
-		if (n > 0 && code !== 'other' && !DIVISION_KEYS.has(code)) categoryMap.set(code, n);
+		if (n > 0 && code !== 'other' && !DIVISION_NAMES.has(code)) categoryMap.set(code, n);
 	}
-	if (cat && cat !== 'other' && !DIVISION_KEYS.has(cat) && !categoryMap.has(cat)) {
+	if (cat && cat !== 'other' && !DIVISION_NAMES.has(cat) && !categoryMap.has(cat)) {
 		categoryMap.set(cat, 0);
 	}
 	const sortedCategories = [...categoryMap.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 	const topCategories = sortedCategories.slice(0, TOP_CATEGORIES);
 	const extraCategories = sortedCategories.slice(TOP_CATEGORIES);
 	const activeInExtra = extraCategories.some(([code]) => code === cat);
+	const categoryItem = ([code, total]: [string, number]) => (
+		<li key={code} className="subject">
+			<a href={hrefFor({ cat: code === cat ? '' : code })} title={subjectLabel(code)} aria-current={cat === code ? 'page' : undefined}>
+				<span className="subject-code">{code}</span>
+				<span>{subjectName(code)}</span>
+			</a>
+			<span className="n">{n(total)}</span>
+		</li>
+	);
 
 	const visibleCollections = RESPONSE_COLLECTIONS.filter(
 		(c) => (data.collectionCounts[c.slug] ?? 0) > 0 || c.slug === collection,
@@ -196,8 +204,8 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 								: activeType
 									? `${activeType.label}s`
 									: 'Talks, workshops, blog posts, science press, and follow-up papers'}
-							{' '}· {data.total.toLocaleString('en')} {data.total === 1 ? 'response' : 'responses'}
-							{cat ? <> · <span title={DIVISION_NAME.get(cat) ?? subjectLabel(cat)}>{DIVISION_NAME.get(cat) ?? cat}</span></> : null}
+							{' '}· {count(data.total, 'response')}
+							{cat ? <> · <span title={DIVISION_NAMES.get(cat) ?? subjectLabel(cat)}>{DIVISION_NAMES.get(cat) ?? cat}</span></> : null}
 							{aiOnly ? ' on AI-generated papers' : ''}
 							{stance ? ` (${STANCE_FILTERS.find((s) => s.id === stance)?.label.toLowerCase()})` : ''}
 							{hasFilters && <> · <a href="/responses">Clear filters</a></>}
@@ -235,39 +243,11 @@ export default async function ResponsesPage({ searchParams }: { searchParams: Pa
 				{sortedCategories.length > 0 && (
 					<section className="sidebar-section" aria-label="arXiv categories">
 						<h2 className="sidebar-heading">Categories</h2>
-						<ul className="sidebar-list">
-							{topCategories.map(([code, n]) => (
-								<li key={code} className="subject">
-									<a
-										href={hrefFor({ cat: code === cat ? '' : code })}
-										title={subjectLabel(code)}
-										aria-current={cat === code ? 'page' : undefined}
-									>
-										<span className="subject-code">{code}</span>
-										<span>{subjectName(code)}</span>
-									</a>
-									<span className="n">{n.toLocaleString('en')}</span>
-								</li>
-							))}
-						</ul>
+						<ul className="sidebar-list">{topCategories.map(categoryItem)}</ul>
 						{extraCategories.length > 0 && (
 							<details className="sidebar-more" open={activeInExtra}>
 								<summary>More categories ({extraCategories.length})</summary>
-								<ul className="sidebar-list">
-									{extraCategories.map(([code, n]) => (
-										<li key={code} className="subject">
-											<a
-												href={hrefFor({ cat: code === cat ? '' : code })}
-												title={subjectLabel(code)}
-												aria-current={cat === code ? 'page' : undefined}
-											>
-												<span className="subject-code">{code}</span>
-												<span>{subjectName(code)}</span>
-											</a>
-											<span className="n">{n.toLocaleString('en')}</span>
-										</li>
-									))}
-								</ul>
+								<ul className="sidebar-list">{extraCategories.map(categoryItem)}</ul>
 							</details>
 						)}
 					</section>

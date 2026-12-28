@@ -2,7 +2,7 @@
 import type { Db } from '#lib/db.ts';
 import { UNTRUSTED_DATA_NOTE } from '#lib/agent-discovery.ts';
 import { pageLimit } from '#lib/paging.ts';
-import { NAME, idPath, recordPath, SITE, source, truncate } from '#lib/view.ts';
+import { NAME, idPath, oneLine, recordPath, SITE, source, truncate } from '#lib/view.ts';
 import { collectionPageJsonLd } from './json-ld.ts';
 import { CATALOG_MIRROR_COLLECTIONS, collectionName } from './problem-collections.ts';
 import { compact, COMPACT_SERVED, parse, ProblemCompiler, PROBLEM_FILTER, PROBLEMS, SEARCH_PAGE, type search } from './query.ts';
@@ -85,9 +85,9 @@ export const PROBLEM_SECTIONS: readonly ProblemSectionDef[] = [
 ];
 
 type Records = Awaited<ReturnType<typeof search>>['results'];
-export type ProblemCatalogCount = { source: string; total: number; open: number; partial: number; solved: number };
-export type ProblemCollectionCount = { slug: string; name: string; total: number; open: number; solved: number };
-export type ProblemCounts = {
+type ProblemCatalogCount = { source: string; total: number; open: number; partial: number; solved: number };
+type ProblemCollectionCount = { slug: string; name: string; total: number; open: number; solved: number };
+type ProblemCounts = {
 	total: number;
 	open: number;
 	partial: number;
@@ -265,7 +265,6 @@ export function problemsJsonLd(data: ProblemsHubData) {
 	});
 }
 
-const oneLine = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
 
 export function problemsMarkdown(data: ProblemsHubData): string {
 	const subjectLines = data.subjects.map((div) => {

@@ -9,10 +9,11 @@ import { normalizeProfileLogin, profile, profileCounts, TABS, type Tab } from '#
 import { ProfileView, type ProfileTab } from '#lib/accounts/profile-view.ts';
 import { profilePath } from '#lib/accounts/public-author.ts';
 import { me } from '#lib/accounts/session.ts';
-import { dropKey, savePublicName } from '#app/actions.ts';
+import { savePublicName } from '#app/actions.ts';
+import { Connections } from '#app/connections.tsx';
 import { JsonLd } from '#app/json-ld.tsx';
 import { breadcrumbJsonLd, cleanSnippet, pageMetadata, userProfileJsonLd } from '#lib/records/seo.ts';
-import { date, NAME } from '#lib/view.ts';
+import { NAME } from '#lib/view.ts';
 import { pageParam } from '#lib/pager.ts';
 
 export const dynamic = 'force-dynamic';
@@ -67,31 +68,11 @@ function ProfileEditor({ login, own, notice }: { login: string; own: OwnProfile;
 	);
 }
 
-type AgentKey = Awaited<ReturnType<typeof agentKeys>>[number];
-
-function ConnectionsTab({ login, keys }: { login: string; keys: AgentKey[] }) {
-	const now = Date.now();
-	const back = `${profilePath(login)}?tab=connections`;
+function ConnectionsTab({ login, keys }: { login: string; keys: Awaited<ReturnType<typeof agentKeys>> }) {
 	return (
 		<section className="prose" aria-label="Connected agents and clients">
 			<p className="count">Set up a client on <a href="/connect">Connect</a> or enter a verification code on <a href="/keys/approve">Approve connection</a>.</p>
-			{keys.length === 0 ? (
-				<p className="count">No active connections yet. See <a href="/connect">Connect</a> to add a plugin, CLI, or MCP client.</p>
-			) : (
-				keys.map((k) => (
-					<form key={k.hash} action={dropKey} className="meta">
-						<input type="hidden" name="hash" value={k.hash} />
-						<input type="hidden" name="back" value={back} />
-						<strong>{k.agent}</strong>
-						<span>Connected {date(k.created_at)}</span>
-						{k.revoked_at ? <span>Revoked {date(k.revoked_at)}</span>
-							: new Date(k.expires_at).getTime() > now
-								? <><span>Expires {date(k.expires_at)}</span><button className="btn-danger" aria-label={`Revoke ${k.agent}`}>Revoke</button></>
-								: <span>Expired {date(k.expires_at)}</span>}
-					</form>
-				))
-			)}
-			<p className="count">Connections expire after 90 days. Connected clients can act under your account and access your private spaces until revoked.</p>
+			<Connections keys={keys} back={`${profilePath(login)}?tab=connections`} note="count" />
 		</section>
 	);
 }
@@ -117,7 +98,7 @@ export default async function Profile({ params, searchParams }: Context) {
 			: profile(d, login, { tab: !rawTab && !rawPage ? 'landing' : tab, page: pageParam(rawPage) }).catch(() => null),
 		nonActivity ? profileCounts(d, login).catch(() => undefined) : Promise.resolve(undefined),
 		connectedAgentCount(d, login).catch(() => undefined),
-		tab === 'connections' && owner && viewer ? agentKeys(d, viewer.login).catch(() => []) : Promise.resolve([]),
+		tab === 'connections' && owner && viewer ? agentKeys(d, viewer.login) : Promise.resolve([]),
 	]);
 	const who = row ? toPublicProfile(row) : undefined;
 	const papers = tab === 'papers' && who?.arxiv_id ? await fetchArxivAuthorPapers(d, who.arxiv_id) : null;

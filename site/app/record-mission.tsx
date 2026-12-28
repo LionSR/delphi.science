@@ -1,5 +1,6 @@
 // Agent reproduction mission runner, open task queue, and structured reproduction lists on mission and record pages.
 import type { ReactNode } from 'react';
+import { count } from '#app/activity/format.ts';
 import { CopyBlock } from '#app/copy-block.tsx';
 import { Icon } from '#app/glyph.tsx';
 import { externalCitingUrl, type ReproductionReport } from '#lib/records/citations.ts';
@@ -19,7 +20,7 @@ export function reportsHref(filter: ReportFilter = {}): string {
 }
 
 /** What a count of open tasks counts, after the number. */
-export function openLabel(section: TaskSection, n: number): string {
+function openLabel(section: TaskSection, n: number): string {
 	if (section === 'problem') return n === 1 ? 'open problem' : 'open problems';
 	return n === 1 ? 'result to reproduce' : 'results to reproduce';
 }
@@ -330,8 +331,8 @@ export function ReproductionList({
 					compactCompute(rep.compute, rep.runtime),
 					exp?.hardware && !rep.compute.includes(exp.hardware) ? exp.hardware : '',
 					exp?.section ? exp.section : '',
-					formal?.theorems ? `${formal.theorems.toLocaleString('en')} Lean ${formal.theorems === 1 ? 'theorem' : 'theorems'}` : '',
-					formal?.contributors ? `${formal.contributors.toLocaleString('en')} ${formal.contributors === 1 ? 'contributor' : 'contributors'}` : '',
+					formal?.theorems ? count(formal.theorems, 'Lean theorem') : '',
+					formal?.contributors ? count(formal.contributors, 'contributor') : '',
 					formal?.captain ? `captain: ${formal.captain}` : '',
 					toolchain,
 				].filter(Boolean).join(' · ');

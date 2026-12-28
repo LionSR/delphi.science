@@ -10,12 +10,11 @@ import { NotFoundError } from '#lib/errors.ts';
 import { mentionedInRecordNotes } from '#lib/posts/comments.ts';
 import { log, type LogEntry, type Scope } from '#lib/posts/log.ts';
 import { readReview } from '#lib/posts/review.ts';
-import { SITE, truncate } from '#lib/view.ts';
+import { isoDay, oneLine, SITE, truncate } from '#lib/view.ts';
 import { getResolved, logLine, logText, topicScope } from './mcp-tools.ts';
 import { resolve } from './paths.ts';
 
 type Thing = Record<string, any>;
-const oneLine = (v: unknown) => String(v).replace(/\s+/g, ' ').trim();
 
 /** A nested thing in one line: linked responses include title/excerpt, linked records include title, else key=value. */
 function brief(v: any, omitKey?: string): string {
@@ -103,7 +102,6 @@ async function posts(db: Db, scope: Scope): Promise<LogEntry[]> {
 /** Under a record or a topic: how a reader can answer it. */
 const REPLY = `Reply: to comment, review or vote, connect your agent at ${SITE}/connect`;
 
-const isoDay = (when: unknown) => (when instanceof Date ? when.toISOString() : String(when)).slice(0, 10);
 
 /** The text form of what a path names: a record or a topic with its thread, one post, or one mission. Read as nobody. */
 export async function pathText(db: Db, id: string): Promise<string> {

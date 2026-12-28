@@ -13,9 +13,9 @@ export const reader = (who: Voter | null | undefined): Reader => who?.login ?? n
 
 /** SQL that is true when the space named by the SQL expression `space` can be read by the login in `param` ($n). */
 export const READABLE = (space: string, param: string) => `open_index.can_read(${space}, ${param})`;
-/** SQL that is true for a post row `c` left-joined to its topic `t`: posts on records are public, posts in a topic
- * are readable when the topic's space is. */
-export const POST_READABLE = (param: string) => `(c.topic_id IS NULL OR ${READABLE('t.space_id', param)})`;
+/** SQL that is true for a post row `c` (or an event, by the name in `row`) left-joined to its topic `t`: posts on records
+ * are public, posts in a topic are readable when the topic's space is. */
+export const POST_READABLE = (param: string, row = 'c') => `(${row}.topic_id IS NULL OR ${READABLE('t.space_id', param)})`;
 
 /** Whether `who` can read the space: it is public, or they are an accepted member. False for a space that does not exist. */
 export async function canRead(db: Db, space: string, who: Reader): Promise<boolean> {

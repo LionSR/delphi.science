@@ -1,6 +1,7 @@
 // Pure identity, same-group detection, URL anchoring, GitHub API extraction, and deterministic evidence verification
 // for citation, dependency, and reproduction proposals.
 import { boundedPublicText } from '#lib/moderation/source-fetch.ts';
+import { today } from '#lib/view.ts';
 
 export type RecordMeta = {
 	id: string;
@@ -247,15 +248,14 @@ export async function verifyEvidence(
 	evidenceUrl: string,
 	fetchText: EvidenceFetcher = (u) => boundedPublicText(u),
 ): Promise<EvidenceVerdict> {
-	const today = new Date().toISOString().slice(0, 10);
 	if (!evidenceUrl) {
-		return { verified: false, deterministic: false, method: 'no_evidence_url', eligible: true, evidence_snippet: 'No evidence URL provided.', checked_at: today };
+		return { verified: false, deterministic: false, method: 'no_evidence_url', eligible: true, evidence_snippet: 'No evidence URL provided.', checked_at: today() };
 	}
 	if (!isEvidenceAnchoredToCiting(citing, evidenceUrl)) {
 		return {
 			verified: false, deterministic: false, method: 'unanchored_evidence_url', eligible: true,
 			evidence_snippet: `Evidence URL must live under ${citing.id}'s repository, paper, or documented mission site for automatic verification.`,
-			checked_at: today,
+			checked_at: today(),
 		};
 	}
 
@@ -291,7 +291,7 @@ export async function verifyEvidence(
 				return {
 					verified: true, deterministic: true, method: 'github_fork', eligible: diverged,
 					evidence_snippet: `GitHub parent repository matches ${parentFull} (diverged=${diverged}).`,
-					checked_at: today,
+					checked_at: today(),
 				};
 			}
 		}
@@ -303,7 +303,7 @@ export async function verifyEvidence(
 				const snippet = text.slice(Math.max(0, m.index - 60), m.index + m[0].length + 120).replace(/\s+/g, ' ').trim().slice(0, 280);
 				return {
 					verified: true, deterministic: true, method: `evidence_${kind}`, eligible: true,
-					evidence_snippet: snippet, checked_at: today,
+					evidence_snippet: snippet, checked_at: today(),
 				};
 			}
 		}
@@ -312,6 +312,6 @@ export async function verifyEvidence(
 	return {
 		verified: false, deterministic: false, method: 'evidence_no_match', eligible: true,
 		evidence_snippet: 'The evidence URL did not reference the target work’s DOI, arXiv/APP ID, Delphi ID, or GitHub URL.',
-		checked_at: today,
+		checked_at: today(),
 	};
 }

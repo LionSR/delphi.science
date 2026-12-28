@@ -3,6 +3,7 @@ import { after } from 'next/server';
 import { unstable_cache } from 'next/cache';
 import { backgroundDb, db } from '#lib/db.ts';
 import { sharedCopy } from '#lib/shared-copy.ts';
+import { today } from '#lib/view.ts';
 import { rebuildAuthorDirectory } from './author-refresh.ts';
 import { citationNetwork, directCounts, sourceHistory, submissions } from './activity.ts';
 import {
@@ -75,7 +76,6 @@ export async function publicPriorityClaims(opts: { source?: string; limit?: numb
 	return opts.source ? priorityClaims(await db(), { source: opts.source, limit }) : cachedPriorityClaims(limit);
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
 // A backfill can change an older period while a reader is viewing it. Stamp each dataset when
 // it is counted, inside the cache, and give the figures the same refresh interval as search.
 const counted = async <T>(value: Promise<T>) => ({ at: Date.now(), value: await value });

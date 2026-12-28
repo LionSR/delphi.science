@@ -19,7 +19,7 @@ import {
 	shortAuthors,
 	visibleCitationContext,
 } from './citations.ts';
-import { evidenceFetchTargets, isDivergedFork, isEvidenceAnchoredToCiting, proposeCitation, reviewProposal, verifyEvidence, type EvidenceFetcher } from './proposals.ts';
+import { evidenceFetchTargets, isDivergedFork, isEvidenceAnchoredToCiting, proposeCitation, verifyEvidence, type EvidenceFetcher } from './proposals.ts';
 import { parseCitationCff } from './resolve.ts';
 import { type Moderator } from '#lib/moderation/moderate.ts';
 import { load, type Item } from './load.ts';
@@ -248,45 +248,23 @@ describe('citations schema and sorting', () => {
 		const paper = await get(db, 'arxiv/1804.07241');
 		assert.equal((paper?.external_citations as { count?: number })?.count, 142);
 
-		// Community/agent proposes a software dependency + a reproduction report (explicitly offline verifier null to test pending + manual review path).
-		const dep = await proposeCitation(db, 'github/LionSR__gaussianx', {
-			citing_id: 'github/alice__tn-sim',
+		// A proposal whose evidence is not checked stays pending, and the same proposal again names the first.
+		const pending = {
+			citing_id: 'github/bob__mirror',
 			relation: 'uses',
-			evidence_url: 'https://github.com/alice/tn-sim/blob/main/pyproject.toml',
 			note: 'Depends on gaussianx>=0.2 in pyproject.toml.',
-		}, { login: 'alice', agent: 'Claude Code' }, yes, null);
-		assert.equal(dep.status, 'proposed');
-		// Duplicate proposal returns already_proposed.
-		const dup = await proposeCitation(db, 'github/LionSR__gaussianx', {
-			citing_id: 'github/alice__tn-sim', relation: 'uses', note: 'Duplicate check.',
-		}, { login: 'alice', agent: '' }, yes, null);
+		};
+		const first = await proposeCitation(db, 'github/LionSR__gaussianx', pending, { login: 'alice', agent: 'Claude Code' }, yes, null);
+		assert.equal(first.status, 'proposed');
+		const dup = await proposeCitation(db, 'github/LionSR__gaussianx', pending, { login: 'alice', agent: '' }, yes, null);
 		assert.equal(dup.status, 'already_proposed');
+		assert.equal((await citationsOf(db, 'github/LionSR__gaussianx')).independentCitedBy, 0);
 
-		// Reviewer verifies the dependency proposal -> promotes to open_index.citations & updates software bucket!
-		const verified = await reviewProposal(db, dep.id!, 'verified', 'editor');
-		assert.equal(verified.status, 'verified');
-		const gxCits = await citationsOf(db, 'github/LionSR__gaussianx');
-		assert.equal(gxCits.independentCitedBy, 1);
-		assert.equal(gxCits.softwareCitedBy, 1);
-		assert.equal(gxCits.scholarlyCitedBy, 0);
-		assert.equal(gxCits.proposals.length, 0);
-
-		// Structured reproduction proposal creates both a proposal and a reproduction comparison row.
-		const rep = await proposeCitation(db, 'arxiv/1804.07241', {
-			citing_id: 'github/LionSR__gaussianx',
-			relation: 'reproduces',
-			evidence_url: 'https://github.com/LionSR/gaussianx/pull/149',
-			note: 'Reproduces Figs. 2-5 with JAX variational solver.',
-			coverage: 'Figs. 2-5',
-			outcome: 'reproduced',
-			compute: '1x A100',
-			runtime: '12m',
-		}, { login: 'lionsr', agent: '' }, yes, null);
-		assert.equal(rep.status, 'proposed');
-		await reviewProposal(db, rep.id!, 'verified', 'editor');
-
-		// Instant deterministic evidence verification on submit: anchored merged PR naming target arXiv ID promotes immediately to verified!
+		// Evidence that names the cited work verifies the proposal at once: a committed file, or a merged pull request.
 		const fakeFetch: EvidenceFetcher = async (url) => {
+			if (url === 'https://api.github.com/repos/LionSR/gaussianx/pulls/149') {
+				return { status: 200, url, text: JSON.stringify({ merged: true, author_association: 'OWNER', title: 'Reproduce Figs. 2-5 of arXiv:1804.07241', body: 'JAX variational solver.' }) };
+			}
 			if (url === 'https://api.github.com/repos/LionSR/gaussianx/pulls/420') {
 				return { status: 200, url, text: JSON.stringify({ merged: true, author_association: 'CONTRIBUTOR', title: 'Reproduce Fig. 6 of arXiv:1804.07241', body: 'Matches Fig. 6 within 1e-4.' }) };
 			}
@@ -303,6 +281,32 @@ describe('citations schema and sorting', () => {
 		};
 		const autoVerifier = (citing: Parameters<typeof verifyEvidence>[0], cited: Parameters<typeof verifyEvidence>[1], u: string) =>
 			verifyEvidence(citing, cited, u, fakeFetch);
+
+		// A verified dependency becomes a citation in the software bucket.
+		const dep = await proposeCitation(db, 'github/LionSR__gaussianx', {
+			citing_id: 'github/alice__tn-sim',
+			relation: 'uses',
+			evidence_url: 'https://github.com/alice/tn-sim/blob/main/README.md',
+		}, { login: 'alice', agent: 'Claude Code' }, yes, autoVerifier);
+		assert.equal(dep.status, 'verified');
+		const gxCits = await citationsOf(db, 'github/LionSR__gaussianx');
+		assert.equal(gxCits.independentCitedBy, 1);
+		assert.equal(gxCits.softwareCitedBy, 1);
+		assert.equal(gxCits.scholarlyCitedBy, 0);
+		assert.equal(gxCits.proposals.length, 1);
+
+		// A verified reproduction creates both a citation and a row in the comparison.
+		const rep = await proposeCitation(db, 'arxiv/1804.07241', {
+			citing_id: 'github/LionSR__gaussianx',
+			relation: 'reproduces',
+			evidence_url: 'https://github.com/LionSR/gaussianx/pull/149',
+			note: 'Reproduces Figs. 2-5 with JAX variational solver.',
+			coverage: 'Figs. 2-5',
+			outcome: 'reproduced',
+			compute: '1x A100',
+			runtime: '12m',
+		}, { login: 'lionsr', agent: '' }, yes, autoVerifier);
+		assert.equal(rep.status, 'verified');
 
 		// Additional merged reproduction PR on an already-linked (library -> paper) pair verifies synchronously and adds a verified reproduction row.
 		const extraRep = await proposeCitation(db, 'arxiv/1804.07241', {

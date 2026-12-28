@@ -1,10 +1,10 @@
 // /problems: tabbed hub of open, partially solved, and solved math, physics, CS, and Lean problems across indexed catalogs.
 import type { Metadata } from 'next';
 import { JsonLd } from '#app/json-ld.tsx';
-import { Icon } from '#app/glyph.tsx';
+import { n } from '#app/activity/format.ts';
 import { Place } from '#app/logo.tsx';
 import { collectionIcon, sourceIcon } from '#app/sidebar-icons.ts';
-import { PageSide, SideList, type SideLink } from '#app/page-side.tsx';
+import { PageSide, SideList, SideMore, type SideLink } from '#app/page-side.tsx';
 import { SourceLink } from '#app/source-link.tsx';
 import { SubjectTree } from '#app/subject-tree.tsx';
 import { RecordBadges } from '#app/record-badges.tsx';
@@ -67,10 +67,20 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
 		...(counts.discussed > 0 ? [{ href: '/?q=is%3Aproblem+is%3Adiscussed', label: 'Discussed', icon: 'response' as const, n: counts.discussed }] : []),
 	];
 
-	const primaryCollections = collections.slice(0, PRIMARY_COLLECTIONS);
-	const extraCollections = collections.slice(PRIMARY_COLLECTIONS);
-	const primaryCatalogs = catalogs.slice(0, PRIMARY_CATALOGS);
-	const extraCatalogs = catalogs.slice(PRIMARY_CATALOGS);
+	const collectionLinks: SideLink[] = collections.map((c) => ({
+		href: `/?q=${encodeURIComponent(`is:problem collection:${c.slug}`)}`,
+		label: c.name,
+		icon: collectionIcon(c.slug),
+		n: c.total,
+		title: `${n(c.open)} open, ${n(c.solved)} solved`,
+	}));
+	const catalogLinks: SideLink[] = catalogs.map((c) => ({
+		href: source(c.source).href,
+		label: source(c.source).name,
+		icon: sourceIcon(c.source),
+		n: c.total,
+		title: `${n(c.open)} open, ${n(c.partial)} partial, ${n(c.solved)} solved`,
+	}));
 
 	return (
 		<article className="page-grid">
@@ -106,93 +116,15 @@ export default async function ProblemsPage({ searchParams }: { searchParams: Pro
 				/>
 				{formalizedSubjects.length > 0 && (
 					<section className="sidebar-section" aria-label="Formal statements by subject">
-						<details className="sidebar-more">
-							<summary>Lean by subject ({counts.formalized.toLocaleString('en')})</summary>
-							<ul className="sidebar-list">
-								{formalizedSubjects.map((div) => (
-									<li key={div.key}>
-										<a href={`/?q=${encodeURIComponent(`is:problem is:formalized cat:${div.key}`)}`}>
-											<span>{div.name}</span>
-											<span className="n">{div.n.toLocaleString('en')}</span>
-										</a>
-									</li>
-								))}
-							</ul>
-						</details>
+						<SideMore label="Lean by subject" n={counts.formalized} links={formalizedSubjects.map((div) => ({
+							href: `/?q=${encodeURIComponent(`is:problem is:formalized cat:${div.key}`)}`,
+							label: div.name,
+							n: div.n,
+						}))} />
 					</section>
 				)}
-				{collections.length > 0 && (
-					<section className="sidebar-section" aria-label="Collections">
-						<h2 className="sidebar-heading">Collections</h2>
-						<ul className="sidebar-list">
-							{primaryCollections.map((c) => (
-								<li key={c.slug}>
-									<a
-										href={`/?q=${encodeURIComponent(`is:problem collection:${c.slug}`)}`}
-										title={`${c.open.toLocaleString('en')} open, ${c.solved.toLocaleString('en')} solved`}
-									>
-										<span><Icon name={collectionIcon(c.slug)} />{c.name}</span>
-										<span className="n">{c.total.toLocaleString('en')}</span>
-									</a>
-								</li>
-							))}
-						</ul>
-						{extraCollections.length > 0 && (
-							<details className="sidebar-more">
-								<summary>More collections ({extraCollections.length})</summary>
-								<ul className="sidebar-list">
-									{extraCollections.map((c) => (
-										<li key={c.slug}>
-											<a
-												href={`/?q=${encodeURIComponent(`is:problem collection:${c.slug}`)}`}
-												title={`${c.open.toLocaleString('en')} open, ${c.solved.toLocaleString('en')} solved`}
-											>
-												<span><Icon name={collectionIcon(c.slug)} />{c.name}</span>
-												<span className="n">{c.total.toLocaleString('en')}</span>
-											</a>
-										</li>
-									))}
-								</ul>
-							</details>
-						)}
-					</section>
-				)}
-				{catalogs.length > 0 && (
-					<section className="sidebar-section" aria-label="Catalogs">
-						<h2 className="sidebar-heading">Catalogs</h2>
-						<ul className="sidebar-list">
-							{primaryCatalogs.map((c) => (
-								<li key={c.source}>
-									<a
-										href={source(c.source).href}
-										title={`${c.open.toLocaleString('en')} open, ${c.partial.toLocaleString('en')} partial, ${c.solved.toLocaleString('en')} solved`}
-									>
-										<span><Icon name={sourceIcon(c.source)} />{source(c.source).name}</span>
-										<span className="n">{c.total.toLocaleString('en')}</span>
-									</a>
-								</li>
-							))}
-						</ul>
-						{extraCatalogs.length > 0 && (
-							<details className="sidebar-more">
-								<summary>More catalogs ({extraCatalogs.length})</summary>
-								<ul className="sidebar-list">
-									{extraCatalogs.map((c) => (
-										<li key={c.source}>
-											<a
-												href={source(c.source).href}
-												title={`${c.open.toLocaleString('en')} open, ${c.partial.toLocaleString('en')} partial, ${c.solved.toLocaleString('en')} solved`}
-											>
-												<span><Icon name={sourceIcon(c.source)} />{source(c.source).name}</span>
-												<span className="n">{c.total.toLocaleString('en')}</span>
-											</a>
-										</li>
-									))}
-								</ul>
-							</details>
-						)}
-					</section>
-				)}
+				{collections.length > 0 && <SideList title="Collections" links={collectionLinks} shown={PRIMARY_COLLECTIONS} />}
+				{catalogs.length > 0 && <SideList title="Catalogs" links={catalogLinks} shown={PRIMARY_CATALOGS} />}
 				<SideList title="Data" links={[
 					{ href: '/problems.txt', label: 'Plain text', icon: 'paper' },
 					{ href: '/log.atom?q=is%3Aproblem', label: 'Atom feed', icon: 'feed' },

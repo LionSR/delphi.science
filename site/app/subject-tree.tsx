@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { subjectPath, type SubjectNode } from '#lib/records/subjects.ts';
+import { n as fmt } from './activity/format.ts';
 import { Icon, isIcon } from './glyph.tsx';
-
-const fmt = (n: number) => n.toLocaleString('en');
 
 /** One subject node and its children, matching arXiv's division → archive → class hierarchy. */
 function SubjectBranch({

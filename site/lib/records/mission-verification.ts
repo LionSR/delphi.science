@@ -91,17 +91,19 @@ export type FormalVerificationInfo = {
 	reviewStatus?: string;
 };
 
+// A report's metrics are JSON that its author wrote, so each value is read only if it has the form it should have.
+const textOf = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+const webAddress = (v: unknown) => (/^https?:\/\//i.test(textOf(v) ?? '') ? textOf(v) : undefined);
+const countOf = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined);
+/** Leaves out the fields without a value, so that they are absent from the JSON and not empty. */
+const withoutUndefined = <T extends object>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as T;
+
 /** Extracts structured formal-verification metadata (e.g. Prove2Me Lean 4 missions) from a report's metrics JSON. */
 export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url'>): FormalVerificationInfo | null {
 	const m = rep.metrics as Record<string, unknown> | null | undefined;
 	if (!m || m.kind !== 'formal') return null;
-	const platform = typeof m.platform === 'string' && m.platform.trim() ? m.platform.trim() : 'formal';
-	const platformLabel = typeof m.platform_label === 'string' && m.platform_label.trim()
-		? m.platform_label.trim()
-		: (platform === 'prove2me' ? 'Prove2me' : platform);
-	const rawUrl = typeof m.mission_url === 'string' && /^https?:\/\//i.test(m.mission_url.trim())
-		? m.mission_url.trim()
-		: (/^https?:\/\//i.test(rep.artifact_url || '') ? rep.artifact_url : undefined);
+	const platform = textOf(m.platform) ?? 'formal';
+	const platformLabel = textOf(m.platform_label) ?? (platform === 'prove2me' ? 'Prove2me' : platform);
 	const num = (obj: unknown, key: string) => (obj && typeof obj === 'object' ? Number((obj as Record<string, unknown>)[key] ?? 0) : 0);
 	const goalsObj = m.goals && typeof m.goals === 'object' ? {
 		proved: num(m.goals, 'proved'),
@@ -114,70 +116,64 @@ export function formalVerificationInfo(rep: Pick<ReproductionReport, 'metrics' |
 		disproved: num(m.milestones, 'disproved'),
 		total: num(m.milestones, 'total'),
 	} : undefined;
-	const goalTitles = Array.isArray(m.goal_titles)
-		? m.goal_titles.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim()).slice(0, 5)
-		: [];
-	const theorems = typeof m.theorems === 'number' && Number.isFinite(m.theorems) && m.theorems > 0 ? Math.floor(m.theorems) : undefined;
-	const contributors = typeof m.contributors === 'number' && Number.isFinite(m.contributors) && m.contributors > 0 ? Math.floor(m.contributors) : undefined;
-	return {
+	const goalTitles = Array.isArray(m.goal_titles) ? m.goal_titles.flatMap((x) => textOf(x) ?? []).slice(0, 5) : [];
+	return withoutUndefined({
 		platform,
 		platformLabel,
-		...(typeof m.artifact_label === 'string' && m.artifact_label.trim() ? { artifactLabel: m.artifact_label.trim() } : {}),
-		...(typeof m.mission_id === 'string' && m.mission_id.trim() ? { missionId: m.mission_id.trim() } : {}),
-		...(typeof m.mission_name === 'string' && m.mission_name.trim() ? { missionName: m.mission_name.trim() } : {}),
-		...(rawUrl ? { missionUrl: rawUrl } : {}),
-		...(typeof m.mission_status === 'string' && m.mission_status.trim() ? { missionStatus: m.mission_status.trim() } : {}),
-		...(typeof m.audited === 'boolean' ? { audited: m.audited } : {}),
-		...(theorems !== undefined ? { theorems } : {}),
-		...(contributors !== undefined ? { contributors } : {}),
-		...(typeof m.captain === 'string' && m.captain.trim() ? { captain: m.captain.trim() } : {}),
-		...(goalTitles.length ? { goalTitles } : {}),
-		...(goalsObj && goalsObj.total > 0 ? { goals: goalsObj } : {}),
-		...(msObj && msObj.total > 0 ? { milestones: msObj } : {}),
-		...(typeof m.toolchain === 'string' && m.toolchain.trim() ? { toolchain: m.toolchain.trim() } : {}),
-		...(typeof m.mathlib_rev === 'string' && m.mathlib_rev.trim() ? { mathlibRev: m.mathlib_rev.trim() } : {}),
-		...(typeof m.audit_url === 'string' && /^https?:\/\//i.test(m.audit_url.trim()) ? { auditUrl: m.audit_url.trim() } : {}),
-		...(typeof m.notes_url === 'string' && /^https?:\/\//i.test(m.notes_url.trim()) ? { notesUrl: m.notes_url.trim() } : {}),
-		...(typeof m.source_version === 'string' && m.source_version.trim() ? { sourceVersion: m.source_version.trim() } : {}),
-		...(typeof m.divergences === 'string' && m.divergences.trim() ? { divergences: m.divergences.trim() } : {}),
-		...(typeof m.review_status === 'string' && m.review_status.trim() ? { reviewStatus: m.review_status.trim() } : {}),
-	};
+		artifactLabel: textOf(m.artifact_label),
+		missionId: textOf(m.mission_id),
+		missionName: textOf(m.mission_name),
+		missionUrl: webAddress(m.mission_url) ?? webAddress(rep.artifact_url),
+		missionStatus: textOf(m.mission_status),
+		audited: typeof m.audited === 'boolean' ? m.audited : undefined,
+		theorems: countOf(m.theorems),
+		contributors: countOf(m.contributors),
+		captain: textOf(m.captain),
+		goalTitles: goalTitles.length ? goalTitles : undefined,
+		goals: goalsObj && goalsObj.total > 0 ? goalsObj : undefined,
+		milestones: msObj && msObj.total > 0 ? msObj : undefined,
+		toolchain: textOf(m.toolchain),
+		mathlibRev: textOf(m.mathlib_rev),
+		auditUrl: webAddress(m.audit_url),
+		notesUrl: webAddress(m.notes_url),
+		sourceVersion: textOf(m.source_version),
+		divergences: textOf(m.divergences),
+		reviewStatus: textOf(m.review_status),
+	});
 }
 
 /** Extracts structured experimental-realization metadata from a report's metrics JSON. */
 export function experimentalRealizationInfo(rep: Pick<ReproductionReport, 'metrics' | 'artifact_url'>): ExperimentalRealizationInfo | null {
 	const m = rep.metrics as Record<string, unknown> | null | undefined;
 	if (!m || m.kind !== 'experimental') return null;
-	const str = (key: string) => (typeof m[key] === 'string' && m[key].trim() ? m[key].trim() : undefined);
-	const rawPlatform = (str('platform') ?? 'other').toLowerCase();
+	const rawPlatform = (textOf(m.platform) ?? 'other').toLowerCase();
 	const platform: ExperimentalPlatform = EXPERIMENTAL_PLATFORM_SET.has(rawPlatform)
 		? (rawPlatform as ExperimentalPlatform)
 		: 'other';
-	const platformLabel = str('platform_label') ?? platform;
-	const rawScope = str('scope')?.toLowerCase();
+	const rawScope = textOf(m.scope)?.toLowerCase();
 	const scope = rawScope && EXPERIMENTAL_SCOPE_SET.has(rawScope) ? (rawScope as ExperimentalScope) : undefined;
 	let scale: ExperimentalScale | undefined;
 	if (m.scale && typeof m.scale === 'object') {
 		const sc = m.scale as Record<string, unknown>;
-		const count = typeof sc.count === 'number' && Number.isFinite(sc.count) && sc.count > 0 ? Math.floor(sc.count) : undefined;
-		const unit = typeof sc.unit === 'string' && sc.unit.trim() ? sc.unit.trim() : undefined;
+		const count = countOf(sc.count);
+		const unit = textOf(sc.unit);
 		if (count !== undefined && unit) scale = { count, unit };
 	}
-	return {
+	return withoutUndefined({
 		platform,
-		platformLabel,
-		...(str('experiment_label') ? { experimentLabel: str('experiment_label') } : {}),
-		...(str('device') ? { device: str('device') } : {}),
-		...(scale ? { scale } : {}),
-		...(str('hardware') ? { hardware: str('hardware') } : {}),
-		...(str('system') ? { system: str('system') } : {}),
-		...(scope ? { scope } : {}),
-		...(str('venue') ? { venue: str('venue') } : {}),
-		...(str('section') ? { section: str('section') } : {}),
-		...(str('artifact_label') ? { artifactLabel: str('artifact_label') } : {}),
-		...(str('quote') ? { quote: str('quote') } : {}),
-		...(str('status') ? { status: str('status') } : {}),
-	};
+		platformLabel: textOf(m.platform_label) ?? platform,
+		experimentLabel: textOf(m.experiment_label),
+		device: textOf(m.device),
+		scale,
+		hardware: textOf(m.hardware),
+		system: textOf(m.system),
+		scope,
+		venue: textOf(m.venue),
+		section: textOf(m.section),
+		artifactLabel: textOf(m.artifact_label),
+		quote: textOf(m.quote),
+		status: textOf(m.status),
+	});
 }
 
 /** Single discriminated parser for any reproduction report's verification mode and typed metadata. */
@@ -211,11 +207,11 @@ export type ReportedClaim = { target: string; outcome: ReproductionReport['outco
 /** What the author of a report states about it: the paper's version, the AI used and each result checked. */
 export function reportedDetails(rep: Pick<ReproductionReport, 'metrics'>): { version?: string; ai?: ReportedAi[]; claims?: ReportedClaim[] } {
 	const m = rep.metrics as { version?: unknown; ai?: unknown; claims?: unknown } | null | undefined;
-	return {
-		...(typeof m?.version === 'string' && m.version ? { version: m.version } : {}),
-		...(Array.isArray(m?.ai) ? { ai: m.ai as ReportedAi[] } : {}),
-		...(Array.isArray(m?.claims) && m.claims.length ? { claims: m.claims as ReportedClaim[] } : {}),
-	};
+	return withoutUndefined({
+		version: typeof m?.version === 'string' && m.version ? m.version : undefined,
+		ai: Array.isArray(m?.ai) ? m.ai as ReportedAi[] : undefined,
+		claims: Array.isArray(m?.claims) && m.claims.length ? m.claims as ReportedClaim[] : undefined,
+	});
 }
 
 export type DiscrepancyEntry = {
@@ -283,16 +279,15 @@ export function reproductionScores(rep: Pick<ReproductionReport, 'discrepancy' |
 	const raw = rep.metrics as { max_severity?: unknown; max_confidence?: unknown } | null | undefined;
 	const sev = validLevel(raw?.max_severity);
 	const conf = validLevel(raw?.max_confidence);
-	if (sev !== undefined || conf !== undefined) return { ...(sev !== undefined ? { severity: sev } : {}), ...(conf !== undefined ? { confidence: conf } : {}) };
+	if (sev !== undefined || conf !== undefined) return withoutUndefined({ severity: sev, confidence: conf });
 	const top = discrepancyEntries(rep)[0];
-	if (!top) return {};
-	return { ...(top.severity !== undefined ? { severity: top.severity } : {}), ...(top.confidence !== undefined ? { confidence: top.confidence } : {}) };
+	return withoutUndefined({ severity: top?.severity, confidence: top?.confidence });
 }
 
 /** Structured finding entries with severity/confidence scores and direct anchor links (falls back to legacy text). */
 export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' | 'artifact_url' | 'metrics'>): DiscrepancyEntry[] {
 	const raw = (rep.metrics as { discrepancies?: unknown } | null | undefined)?.discrepancies;
-	const fallbackUrl = /^https?:\/\//i.test(rep.artifact_url || '') ? rep.artifact_url : undefined;
+	const fallbackUrl = webAddress(rep.artifact_url);
 	if (Array.isArray(raw)) {
 		const out: DiscrepancyEntry[] = [];
 		let hadFiltered = false;
@@ -303,31 +298,21 @@ export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' |
 				hadFiltered = true;
 				continue;
 			}
-			const title = typeof rec.title === 'string' ? rec.title.trim() : '';
+			const title = textOf(rec.title);
 			if (!title) continue;
-			const id = typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : undefined;
-			const rawUrl = typeof rec.url === 'string' && /^https?:\/\//i.test(rec.url.trim()) ? rec.url.trim() : undefined;
-			const sourceUrl = typeof rec.source_url === 'string' && /^https?:\/\//i.test(rec.source_url.trim()) ? rec.source_url.trim() : undefined;
-			const severity = validLevel(rec.severity);
-			const confidence = validLevel(rec.confidence);
-			const kind = typeof rec.kind === 'string' && rec.kind.trim() ? rec.kind.trim() : undefined;
-			const status = typeof rec.status === 'string' && rec.status.trim() ? rec.status.trim() : undefined;
-			const confirmedBy = typeof rec.confirmed_by === 'string' && rec.confirmed_by.trim() ? rec.confirmed_by.trim() : undefined;
-			const location = typeof rec.location === 'string' && rec.location.trim() ? rec.location.trim() : undefined;
-			const sourceVersion = typeof rec.source_version === 'string' && rec.source_version.trim() ? rec.source_version.trim() : undefined;
-			out.push({
-				...(id ? { id } : {}),
+			out.push(withoutUndefined({
+				id: textOf(rec.id),
 				title,
-				...(rawUrl || fallbackUrl ? { url: rawUrl || fallbackUrl } : {}),
-				...(sourceUrl ? { sourceUrl } : {}),
-				...(severity !== undefined ? { severity } : {}),
-				...(confidence !== undefined ? { confidence } : {}),
-				...(kind ? { kind } : {}),
-				...(status ? { status } : {}),
-				...(confirmedBy ? { confirmedBy } : {}),
-				...(location ? { location } : {}),
-				...(sourceVersion ? { sourceVersion } : {}),
-			});
+				url: webAddress(rec.url) ?? fallbackUrl,
+				sourceUrl: webAddress(rec.source_url),
+				severity: validLevel(rec.severity),
+				confidence: validLevel(rec.confidence),
+				kind: textOf(rec.kind),
+				status: textOf(rec.status),
+				confirmedBy: textOf(rec.confirmed_by),
+				location: textOf(rec.location),
+				sourceVersion: textOf(rec.source_version),
+			}));
 		}
 		if (out.length) {
 			out.sort((a, b) => (b.severity ?? 0) - (a.severity ?? 0) || (b.confidence ?? 0) - (a.confidence ?? 0));
@@ -337,10 +322,7 @@ export function discrepancyEntries(rep: Pick<ReproductionReport, 'discrepancy' |
 	}
 	const text = (rep.discrepancy || '').trim();
 	if (!text) return [];
-	return text.split(/\s*;\s*/).map((part) => part.trim()).filter(Boolean).map((title) => ({
-		title,
-		...(fallbackUrl ? { url: fallbackUrl } : {}),
-	}));
+	return text.split(/\s*;\s*/).map((part) => part.trim()).filter(Boolean).map((title) => withoutUndefined({ title, url: fallbackUrl }));
 }
 
 export function mergeScorePair(
@@ -394,23 +376,20 @@ export function reproductionSummary(
 	const outcomeScores: NonNullable<ReproductionSummary['outcomeScores']> = {};
 	for (const [outcome, { maxSeverity, maxConfidence }] of Object.entries(byOutcome) as Array<[ReproductionReport['outcome'], ScorePair]>) {
 		if (maxSeverity === undefined && maxConfidence === undefined) continue;
-		outcomeScores[outcome] = {
-			...(maxSeverity !== undefined ? { severity: maxSeverity } : {}),
-			...(maxConfidence !== undefined ? { confidence: maxConfidence } : {}),
-		};
+		outcomeScores[outcome] = withoutUndefined({ severity: maxSeverity, confidence: maxConfidence });
 	}
-	return {
+	return withoutUndefined({
 		total, reproduced, partial, discrepancy, failed, verified,
-		...(formalDisproved > 0 ? { formalDisproved } : {}),
-		...(experimental > 0 ? { experimental } : {}),
-		...(unconfirmed > 0 ? { unconfirmed } : {}),
-		...(Object.keys(numerical).length ? { numerical } : {}),
-		...(numericalUnconfirmed > 0 ? { numericalUnconfirmed } : {}),
-		...(topScore.maxSeverity !== undefined ? { maxSeverity: topScore.maxSeverity } : {}),
-		...(topScore.maxConfidence !== undefined ? { maxConfidence: topScore.maxConfidence } : {}),
-		...(Object.keys(outcomeScores).length ? { outcomeScores } : {}),
-		...(libraries.length ? { libraries } : {}),
-	};
+		formalDisproved: formalDisproved || undefined,
+		experimental: experimental || undefined,
+		unconfirmed: unconfirmed || undefined,
+		numerical: Object.keys(numerical).length ? numerical : undefined,
+		numericalUnconfirmed: numericalUnconfirmed || undefined,
+		maxSeverity: topScore.maxSeverity,
+		maxConfidence: topScore.maxConfidence,
+		outcomeScores: Object.keys(outcomeScores).length ? outcomeScores : undefined,
+		libraries: libraries.length ? libraries : undefined,
+	});
 }
 
 /** Summarizes a record's loaded reproduction/verification reports for badges (shared by /r/[prefix]/[suffix]). */
@@ -438,13 +417,13 @@ export function summarizeReproductions(rows: ReproductionReport[]): Reproduction
 				: (x.library_id || x.source_record_id)
 					? shortLibraryLabel(x.library_title || x.source_title, lid)
 					: (formal?.platformLabel ?? lid);
-			entry = {
+			entry = withoutUndefined<ReproductionLibrary>({
 				id: lid,
 				label,
 				outcomes: [],
-				...(formal ? { kind: 'formal' as const } : exp ? { kind: 'experimental' as const } : {}),
-				...(!x.verified ? { unverified: true } : {}),
-			};
+				kind: formal ? 'formal' : exp ? 'experimental' : undefined,
+				unverified: x.verified ? undefined : true,
+			});
 			byId.set(lid, entry);
 			libraries.push(entry);
 		} else if (x.verified && entry.unverified) {

@@ -3,9 +3,8 @@
 import { spanCutoffDate, type TimeSpan } from './time-spans.ts';
 import type { Db } from '#lib/db.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug, responseCollectionsFor } from './response-collections.ts';
-import { canonicalSubjectCode, divisionOf, DIVISIONS } from './taxonomy.ts';
+import { canonicalSubjectCode, divisionOf, DIVISION_NAMES, DIVISIONS } from './taxonomy.ts';
 
-const DIVISION_KEYS = new Set(DIVISIONS.map((d) => d.key));
 
 /** Normalizes a division, archive prefix, or arXiv category query param to canonical taxonomy casing. */
 export function normalizeResponseCategory(raw: string | undefined): string {
@@ -18,7 +17,7 @@ export function targetMatchesCategory(target: { subject: string; division: strin
 	const subjLow = target.subject.toLowerCase();
 	const div = (target.division || (target.subject ? divisionOf(target.subject) : 'other')).toLowerCase();
 	const catLow = cat.toLowerCase();
-	if (DIVISION_KEYS.has(catLow)) return div === catLow;
+	if (DIVISION_NAMES.has(catLow)) return div === catLow;
 	return subjLow === catLow || subjLow.startsWith(`${catLow}.`) || subjLow.startsWith(`${catLow}-`);
 }
 
@@ -133,7 +132,7 @@ export function formatCompactCount(n: number | undefined): string {
 	return String(Math.round(n));
 }
 
-export type FeedResponseItem = {
+type FeedResponseItem = {
 	type: ResponseType;
 	url: string;
 	title: string;
@@ -262,7 +261,7 @@ export const RESPONSE_TYPE_SQL = `CASE
 	ELSE 'blog'
 END`;
 
-export type ListedResponse = {
+type ListedResponse = {
 	record_id: string;
 	record_title: string;
 	origin: string;
@@ -323,7 +322,7 @@ export async function listResponses(
 	}
 	if (cat) {
 		const catLow = cat.toLowerCase();
-		if (DIVISION_KEYS.has(catLow)) {
+		if (DIVISION_NAMES.has(catLow)) {
 			params.push(catLow);
 			const divParam = `$${params.length}`;
 			if (catLow === 'other') {
@@ -422,7 +421,7 @@ export async function listResponses(
 export type ResponseSort = 'newest' | 'top' | 'deep' | 'viewed';
 export const RESPONSE_SORTS: readonly ResponseSort[] = ['newest', 'top', 'deep', 'viewed'];
 
-export type StreamTarget = {
+type StreamTarget = {
 	id: string;
 	title: string;
 	origin: string;
@@ -810,7 +809,7 @@ function paginateResponseView(view: ResponseViewData, opts: ResponseStreamOption
 	};
 }
 
-export type PriorityClaimItem = {
+type PriorityClaimItem = {
 	kind: string;
 	url: string;
 	title: string;
@@ -823,7 +822,7 @@ export type PriorityClaimItem = {
 	record?: string;
 };
 
-export type PriorityClaimRecord = {
+type PriorityClaimRecord = {
 	id: string;
 	source: string;
 	origin: string;

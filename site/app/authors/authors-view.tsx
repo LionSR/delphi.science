@@ -9,7 +9,8 @@ import { authorDirectoryJsonLd, breadcrumbJsonLd, pageMetadata } from '#lib/reco
 import { source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
 import { AuthorControls } from './author-controls.tsx';
-import { n, one } from './profile-parts.tsx';
+import { one } from './profile-parts.tsx';
+import { count as plural, n } from '../activity/format.ts';
 import { monthLabel, recentMonths } from '../activity/months.ts';
 import { hasComparison, MonthBars } from '../activity/month-bars.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from './scope-labels.ts';
@@ -101,7 +102,7 @@ export async function AuthorsView({ searchParams, basePath = '/authors' }: { sea
 				<div className={styles.directory}>
 					<div className={`results-heading ${styles.heading}`}>
 						<p className="count" role="status">
-							{n(total)} {total === 1 ? 'author' : 'authors'}
+							{plural(total, 'author')}
 							{works ? `, ${AUTHOR_WORK_SCOPE_LABELS[works]}` : ''}
 							{activeTag ? `, cited by ${activeTag.name}` : ''}
 							{(q || activeSource || kind || works) && (

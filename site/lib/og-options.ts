@@ -22,6 +22,9 @@ const files = () => [
 const load = () => Promise.all(files().map(async ([name, weight, data]) => ({ name, weight, style: 'normal' as const, data: await data })));
 let fonts: ReturnType<typeof load> | undefined;
 export const ogFonts = () => (fonts ??= load());
+/** The families as CSS names them. Each alphabet of a typeface is a font of its own. */
+export const SERIF = 'STIX, STIX Extended, STIX Greek, DejaVu Sans';
+export const SANS = 'Inter, Inter Extended, Inter Greek, DejaVu Sans';
 
 /** Reuse public images at the CDN. Never store a fallback from a missing record or failed lookup. */
 export async function ogOptions(source: 'records' | 'forum' | null) {

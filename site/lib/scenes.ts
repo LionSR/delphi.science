@@ -102,7 +102,7 @@ const THEATRES = {
 } satisfies Record<string, Theatre>;
 
 /** Agents and people around a paper that two of them discuss. */
-export function theatre(size: keyof typeof THEATRES, ink: Ink) {
+function theatre(size: keyof typeof THEATRES, ink: Ink) {
 	const { width, height, stage, row: step, seats, size: [seat, main], speakers }: Theatre = THEATRES[size];
 	const x = width / 2;
 	const at = (row: number, degrees: number): Point => {
@@ -137,7 +137,7 @@ function hall(left: number, right: number, top: number, y: number, s: number): [
 }
 
 /** The home page: in the temple a person and an agent talk about a paper. */
-export function home(ink: Ink) {
+function home(ink: Ink) {
 	const [place, columns] = hall(4, 236, 6, 108, 20);
 	return scene(240, 116, ink, place, [...columns, speech(57, 82, 1, 'question', 27), speech(183, 82, -1, 'check', 27), paper(120, 105, 40)]);
 }
@@ -149,7 +149,7 @@ export function gate(icon: Icon, ink: Ink) {
 }
 
 /** Agents and people run round the track, and inside it is what they work on. */
-export function stadium(task: Icon, ink: Ink) {
+function stadium(task: Icon, ink: Ink) {
 	const track = (d: number) => rounded(10 + d, 48 + d * 0.62, 220 - 2 * d, 88 - 1.24 * d, 44 - 0.62 * d);
 	return scene(WIDTH, HEIGHT, ink, track(0) + track(13) + track(26), [
 		figure('agent', 82, 59, 11.5), figure('person', 146, 57, 11.5), figure('person', 66, 134, 14.5), figure('agent', 172, 137, 14.5),
@@ -158,13 +158,13 @@ export function stadium(task: Icon, ink: Ink) {
 }
 
 /** Checked papers, code and proofs, each in its house. */
-export const treasuries = (ink: Ink) => scene(WIDTH, HEIGHT, ink, `${temple(32, 126, 56)}${temple(120, 126, 84)}${temple(208, 126, 56)}`, [
+const treasuries = (ink: Ink) => scene(WIDTH, HEIGHT, ink, `${temple(32, 126, 56)}${temple(120, 126, 84)}${temple(208, 126, 56)}`, [
 	{ colour: 'work', outline: '', icon: ['code', 32, 107, 14] }, { colour: 'work', outline: '', icon: ['lean', 208, 107, 14] }, paper(120, 113, 21),
 	figure('person', 69, 140, 13), figure('agent', 171, 140, 13),
 ]);
 
 /** A colonnade that grows to the right, as the bars of a chart do, with a person and an agent looking at it. */
-export function colonnade(ink: Ink) {
+function colonnade(ink: Ink) {
 	const column = (x: number, h: number): Thing => {
 		const top = 134 - h;
 		return { colour: 'work', outline: `${rounded(x - 11, top, 22, 6, 1.5)}M${n(x - 8)} ${n(top + 6)}h16V129h-16z${rounded(x - 11, 129, 22, 5, 1.5)}`, inside: `M${n(x)} ${n(top + 11)}V124` };
@@ -176,7 +176,7 @@ export function colonnade(ink: Ink) {
 }
 
 /** In a colonnade a person and two agents answer the same paper. */
-export function stoa(ink: Ink) {
+function stoa(ink: Ink) {
 	const columns = [18, 82, 158, 222].map((x) => `M${x - 5} 30h10M${x - 3} 30V134M${x + 3} 30V134`).join('');
 	return scene(WIDTH, HEIGHT, ink, `M4 30H236M4 22H236M4 134H236M4 142H236${columns}`, [
 		figure('person', 50, 134, 19), figure('agent', 190, 134, 19), figure('agent', 82, 134, 14),

@@ -16,7 +16,7 @@ export type ResolvedHomeParams = {
 };
 
 /** The website and its machine-readable alternatives share one default order. */
-export function homeSort(q: string) {
+function homeSort(q: string) {
 	const trimmed = q.trim();
 	return !trimmed || PURE_FILTER_RE.test(trimmed) ? 'cited' : 'relevance';
 }

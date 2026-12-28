@@ -2,11 +2,11 @@
 import type { ReactNode } from 'react';
 import { Breadcrumbs } from '#app/breadcrumbs.tsx';
 import { ModelLogoBadges } from '#app/ai-model-logos.tsx';
+import { count, n } from '../activity/format.ts';
 import { formatSameAsLabel, recordPath, source, tex } from '#lib/view.ts';
 
 export { sortAndPageWorks } from '#lib/records/author-pages.ts';
 export const one = (value: string | string[] | undefined) => typeof value === 'string' ? value : '';
-export const n = (value: number) => value.toLocaleString('en');
 
 export type SortableWork = {
 	id: string;
@@ -145,7 +145,7 @@ export function PublicationCard({ work, impact, sharedLogos }: { work: SortableW
 			{impact}
 			{work.referenceCount ? (
 				<p className="meta reference-card-link">
-					<a href={`${recordPath(work.id)}/references`}>{work.referenceCount.toLocaleString('en')} {work.referenceCount === 1 ? 'reference' : 'references'} ({(work.resolvedReferenceCount ?? 0).toLocaleString('en')} in the index)</a>
+					<a href={`${recordPath(work.id)}/references`}>{count(work.referenceCount, 'reference')} ({n(work.resolvedReferenceCount ?? 0)} in the index)</a>
 				</p>
 			) : null}
 		</li>

@@ -193,7 +193,7 @@ const byColumn =
 // Without it, it walks an index of all records in order and looks for problems, past 160,000 records for some pages.
 const PROBLEM_RECORDS = `(SELECT p.*, r.title, r.score, r.upvoting, r.stars, r.mentions_count, r.responded
 	FROM ${PROBLEMS} p JOIN open_index.records r ON r.id = p.id OFFSET 0)`;
-const PROBLEM_ORDERS = ['newest', 'oldest', 'relevance', 'day', 'week', 'month']; // These need no other column.
+const DATE_ORDERS = ['newest', 'oldest', 'relevance', 'day', 'week', 'month']; // These need no column but id and published.
 
 const RANKED: Record<string, Ranked> = {
 	day: recent(1), week: recent(7), month: recent(30),
@@ -214,6 +214,12 @@ const TOP_MATCHES = 200;
 const RELEVANCE_ORDER = 'r.points DESC, r.published DESC NULLS LAST, r.id';
 const keywordRank = (ranks: string[]) => `ts_rank_cd(r.all_tsv, ${ranks.map((x) => `(${x})`).join(' || ')})`;
 const keywordSource = (documents: boolean) => (documents ? 'open_index.record_search_documents' : 'open_index.records');
+// The matches of a text search, for every order but relevance. With LIMIT alone the planner walks an index in that order
+// and looks for the words in each record, which for a rare word is most of the table (30 seconds). MATERIALIZED makes it
+// start from the text index. That is no more work than the count, which also reads every match.
+const keywordMatches = (where: string, documents: boolean, sort: string) => `WITH hits AS MATERIALIZED (
+	SELECT r.id, r.published${documents ? '' : sort === 'title' ? ', r.title' : ', r.score, r.upvoting, r.responded, r.citations_count, r.stars, r.mentions_count'}
+	FROM ${keywordSource(documents)} r WHERE ${where}) `;
 
 /** The records that match a text search (`hits`), and their points (`scored`). Word counts alone put a long abstract
  * that repeats the query above the work it names. So a title or author list with every term counts more than any text
@@ -284,8 +290,10 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 	let sql: string;
 	let all = [...params];
 	let knownTotal = start.total;
-	const from = !compiled.problems ? 'open_index.records' : PROBLEM_ORDERS.includes(sort) ? PROBLEMS : PROBLEM_RECORDS;
-	const documents = sort === 'relevance' && !opts.embedding && compiled.documents;
+	const documents = DATE_ORDERS.includes(sort) && !opts.embedding && compiled.documents;
+	const matches = ranks.length ? keywordMatches(where, documents, sort) : '';
+	const from = matches ? 'hits' : !compiled.problems ? 'open_index.records' : DATE_ORDERS.includes(sort) ? PROBLEMS : PROBLEM_RECORDS;
+	const listed = matches ? 'true' : where;
 	if (sort === 'relevance' && (ranks.length || opts.embedding)) {
 		const rank = ranks.length ? keywordRank(ranks) : '0';
 		if (opts.embedding) {
@@ -323,13 +331,13 @@ export async function search(db: Db, q: string, opts: SearchOptions = {}, ranked
 			WHERE ${where} ORDER BY points DESC, r.published DESC NULLS LAST, r.id LIMIT $${n + 1} OFFSET $${n + 2}
 		) p JOIN open_index.records r ON r.id = p.id ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 	} else if (RANKED[sort]) {
-		const page = RANKED[sort](where, `$${n + 1}::bigint`, `$${n + 2}::bigint`, from);
-		sql = `SELECT ${served} AS record FROM (${page}) p JOIN open_index.records r ON r.id = p.id
+		const page = RANKED[sort](listed, `$${n + 1}::bigint`, `$${n + 2}::bigint`, from);
+		sql = `${matches}SELECT ${served} AS record FROM (${page}) p JOIN open_index.records r ON r.id = p.id
 			ORDER BY p.points DESC, p.published DESC NULLS LAST, p.id`;
 	} else {
 		const order = ORDER[sort] ?? ORDER.newest;
-		sql = `SELECT ${served} AS record FROM (
-			SELECT r.id FROM ${from} r WHERE ${where}
+		sql = `${matches}SELECT ${served} AS record FROM (
+			SELECT r.id FROM ${from} r WHERE ${listed}
 			ORDER BY ${order} LIMIT $${n + 1} OFFSET $${n + 2}
 		) p JOIN open_index.records r ON r.id = p.id ORDER BY ${order}`;
 	}

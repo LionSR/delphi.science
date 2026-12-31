@@ -15,6 +15,7 @@ from collections import defaultdict
 from typing import Any
 
 import delphi.core.taxonomy as TX
+import delphi.db.store as store
 from delphi.ai_ack.catalog import MODEL_BY_ID, ids_to_providers_and_labels
 from delphi.ai_ack.persist import persist_updates
 from delphi.ai_ack.uses import apply_ai_uses_batch, normalize_ai_uses
@@ -81,6 +82,12 @@ def validate_problem_statuses(
     return valid, skipped
 
 
+def _with_stances(discussion: list[dict[str, Any]], stances: dict[str, str]) -> tuple[list[dict[str, Any]], int]:
+    """The discussion with a stance on each link that has none and is in `stances`, and how many that were."""
+    found = [{**d, "stance": stances[d["url"]]} if not d.get("stance") and d.get("url") in stances else d for d in discussion]
+    return found, sum(new is not old for new, old in zip(found, discussion))
+
+
 def apply_subjects(
     conn: Any,
     mapping: dict[str, str],
@@ -90,44 +97,36 @@ def apply_subjects(
 ) -> dict[str, int]:
     """Backfills canonical arXiv `subject` and `division` on records/entries lacking a division."""
     rows, invalid = validate_subjects(mapping)
-    rec_updated = ent_updated = 0
-    if not dry_run and rows:
-        with conn.cursor() as cur:
-            for i in range(0, len(rows), batch_size):
-                chunk = json.dumps(rows[i : i + batch_size], ensure_ascii=False)
-                cur.execute(
-                    """
-                    UPDATE open_index.records AS r
-                    SET subject = v.subject,
-                        division = v.division,
-                        record = r.record || jsonb_build_object('subject', v.subject, 'division', v.division),
-                        updated_at = now()
-                    FROM jsonb_to_recordset(%s::jsonb) AS v(id text, subject text, division text)
-                    WHERE r.id = v.id AND (r.division IS NULL OR r.division = '')
-                    """,
-                    (chunk,),
-                )
-                rec_updated += cur.rowcount
-                cur.execute(
-                    f"""
-                    UPDATE open_index.entries AS e
-                    SET entry = jsonb_set(
-                            e.entry,
-                            '{{review}}',
-                            jsonb_build_object(
-                                'category', coalesce(nullif(e.entry->'review'->>'category', ''), {_DEFAULT_ENTRY_CATEGORY_SQL})
-                            ) || coalesce(e.entry->'review', '{{}}'::jsonb) || jsonb_build_object('subject', v.subject),
-                            true
-                        ),
-                        version = e.version + 1,
-                        updated_at = now()
-                    FROM jsonb_to_recordset(%s::jsonb) AS v(id text, subject text, division text)
-                    WHERE e.id = v.id AND coalesce(e.entry->'review'->>'subject', '') = ''
-                    """,
-                    (chunk,),
-                )
-                ent_updated += cur.rowcount
-    return {"valid": len(rows), "invalid": len(invalid), "records": rec_updated, "entries": ent_updated}
+    records, entries = store.update_both(
+        conn,
+        [] if dry_run else rows,
+        """
+        UPDATE open_index.records AS r
+        SET subject = v.subject,
+            division = v.division,
+            record = r.record || jsonb_build_object('subject', v.subject, 'division', v.division),
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, subject text, division text)
+        WHERE r.id = v.id AND (r.division IS NULL OR r.division = '')
+        """,
+        f"""
+        UPDATE open_index.entries AS e
+        SET entry = jsonb_set(
+                e.entry,
+                '{{review}}',
+                jsonb_build_object(
+                    'category', coalesce(nullif(e.entry->'review'->>'category', ''), {_DEFAULT_ENTRY_CATEGORY_SQL})
+                ) || coalesce(e.entry->'review', '{{}}'::jsonb) || jsonb_build_object('subject', v.subject),
+                true
+            ),
+            version = e.version + 1,
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, subject text, division text)
+        WHERE e.id = v.id AND coalesce(e.entry->'review'->>'subject', '') = ''
+        """,
+        batch_size=batch_size,
+    )
+    return {"valid": len(rows), "invalid": len(invalid), "records": records, "entries": entries}
 
 
 def apply_stances(
@@ -157,36 +156,18 @@ def apply_stances(
     rec_updates: list[dict[str, Any]] = []
     ent_updates: list[dict[str, Any]] = []
     links_updated = 0
-
     with conn.cursor() as cur:
         cur.execute("SELECT id, record FROM open_index.records WHERE id = ANY(%s)", [target_ids])
-        for rec_id, rec in cur.fetchall():
-            disc = list(rec.get("discussion") or [])
-            url_map = by_rec[rec_id]
-            changed = False
-            new_disc = []
-            for d in disc:
-                if not d.get("stance") and d.get("url") in url_map:
-                    d = {**d, "stance": url_map[d["url"]]}
-                    changed = True
-                    links_updated += 1
-                new_disc.append(d)
-            if changed:
-                rec_updates.append({"id": rec_id, "discussion": new_disc})
-
+        for rec_id, doc in cur.fetchall():
+            new, count = _with_stances(doc.get("discussion") or [], by_rec[rec_id])
+            if count:
+                rec_updates.append({"id": rec_id, "discussion": new})
+                links_updated += count
         cur.execute("SELECT id, entry FROM open_index.entries WHERE id = ANY(%s)", [target_ids])
-        for rec_id, ent in cur.fetchall():
-            disc = list(ent.get("discussion") or [])
-            url_map = by_rec[rec_id]
-            changed = False
-            new_disc = []
-            for d in disc:
-                if not d.get("stance") and d.get("url") in url_map:
-                    d = {**d, "stance": url_map[d["url"]]}
-                    changed = True
-                new_disc.append(d)
-            if changed:
-                ent_updates.append({"id": rec_id, "discussion": new_disc})
+        for rec_id, doc in cur.fetchall():
+            new, count = _with_stances(doc.get("discussion") or [], by_rec[rec_id])
+            if count:
+                ent_updates.append({"id": rec_id, "discussion": new})
 
         rec_written = ent_written = 0
         if not dry_run:
@@ -338,43 +319,35 @@ def apply_problem_statuses(
 ) -> dict[str, int]:
     """Transitions currently-`open` problems to `partial`/`solved`, or sets `claimed_solved: true` for `claimed-solved`."""
     rows, skipped = validate_problem_statuses(items)
-    rec_updated = ent_updated = 0
-    if not dry_run and rows:
-        chunk = json.dumps(rows, ensure_ascii=False)
-        problem_update_expr = """
-            CASE
-                WHEN v.status = 'claimed-solved'
-                    THEN ({doc}->'problem') || jsonb_build_object('claimed_solved', true)
-                WHEN v.status = 'solved'
-                    THEN (({doc}->'problem') || jsonb_build_object('status', 'solved')) - 'claimed_solved'
-                ELSE ({doc}->'problem') || jsonb_build_object('status', v.status)
-            END
-        """
-        with conn.cursor() as cur:
-            cur.execute(
-                f"""
-                UPDATE open_index.records AS r
-                SET record = jsonb_set(r.record, '{{problem}}', {problem_update_expr.format(doc='r.record')}, true),
-                    updated_at = now()
-                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, status text)
-                WHERE r.id = v.id AND coalesce(r.record->'problem'->>'status', '') = 'open'
-                """,
-                (chunk,),
-            )
-            rec_updated = cur.rowcount
-            cur.execute(
-                f"""
-                UPDATE open_index.entries AS e
-                SET entry = jsonb_set(e.entry, '{{problem}}', {problem_update_expr.format(doc='e.entry')}, true),
-                    version = e.version + 1,
-                    updated_at = now()
-                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, status text)
-                WHERE e.id = v.id AND coalesce(e.entry->'problem'->>'status', '') = 'open'
-                """,
-                (chunk,),
-            )
-            ent_updated = cur.rowcount
-    return {"valid": len(rows), "skipped": len(skipped), "records": rec_updated, "entries": ent_updated}
+    status = """
+        CASE
+            WHEN v.status = 'claimed-solved'
+                THEN ({doc}->'problem') || jsonb_build_object('claimed_solved', true)
+            WHEN v.status = 'solved'
+                THEN (({doc}->'problem') || jsonb_build_object('status', 'solved')) - 'claimed_solved'
+            ELSE ({doc}->'problem') || jsonb_build_object('status', v.status)
+        END
+    """
+    records, entries = store.update_both(
+        conn,
+        [] if dry_run else rows,
+        f"""
+        UPDATE open_index.records AS r
+        SET record = jsonb_set(r.record, '{{problem}}', {status.format(doc='r.record')}, true),
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, status text)
+        WHERE r.id = v.id AND coalesce(r.record->'problem'->>'status', '') = 'open'
+        """,
+        f"""
+        UPDATE open_index.entries AS e
+        SET entry = jsonb_set(e.entry, '{{problem}}', {status.format(doc='e.entry')}, true),
+            version = e.version + 1,
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, status text)
+        WHERE e.id = v.id AND coalesce(e.entry->'problem'->>'status', '') = 'open'
+        """,
+    )
+    return {"valid": len(rows), "skipped": len(skipped), "records": records, "entries": entries}
 
 
 def apply_problem_prizes(
@@ -385,34 +358,26 @@ def apply_problem_prizes(
 ) -> dict[str, int]:
     """Backfills `problem.prize` on problems that currently have no listed prize."""
     rows = [{"id": k, "prize": v.strip()[:80]} for k, v in prizes.items() if isinstance(v, str) and v.strip()]
-    rec_updated = ent_updated = 0
-    if not dry_run and rows:
-        chunk = json.dumps(rows, ensure_ascii=False)
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE open_index.records AS r
-                SET record = jsonb_set(r.record, '{problem,prize}', to_jsonb(v.prize), true),
-                    updated_at = now()
-                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, prize text)
-                WHERE r.id = v.id AND coalesce(r.record->'problem'->>'prize', '') = ''
-                """,
-                (chunk,),
-            )
-            rec_updated = cur.rowcount
-            cur.execute(
-                """
-                UPDATE open_index.entries AS e
-                SET entry = jsonb_set(e.entry, '{problem,prize}', to_jsonb(v.prize), true),
-                    version = e.version + 1,
-                    updated_at = now()
-                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, prize text)
-                WHERE e.id = v.id AND coalesce(e.entry->'problem'->>'prize', '') = ''
-                """,
-                (chunk,),
-            )
-            ent_updated = cur.rowcount
-    return {"valid": len(rows), "records": rec_updated, "entries": ent_updated}
+    records, entries = store.update_both(
+        conn,
+        [] if dry_run else rows,
+        """
+        UPDATE open_index.records AS r
+        SET record = jsonb_set(r.record, '{problem,prize}', to_jsonb(v.prize), true),
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, prize text)
+        WHERE r.id = v.id AND coalesce(r.record->'problem'->>'prize', '') = ''
+        """,
+        """
+        UPDATE open_index.entries AS e
+        SET entry = jsonb_set(e.entry, '{problem,prize}', to_jsonb(v.prize), true),
+            version = e.version + 1,
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, prize text)
+        WHERE e.id = v.id AND coalesce(e.entry->'problem'->>'prize', '') = ''
+        """,
+    )
+    return {"valid": len(rows), "records": records, "entries": entries}
 
 
 def apply_tags(
@@ -428,45 +393,37 @@ def apply_tags(
         cleaned = clean_tags(raw_tags)
         if cleaned:
             rows.append({"id": rec_id, "tags_str": " ".join(cleaned), "tags_json": cleaned})
-    rec_updated = ent_updated = 0
-    if not dry_run and rows:
-        with conn.cursor() as cur:
-            for i in range(0, len(rows), batch_size):
-                chunk = json.dumps(rows[i : i + batch_size], ensure_ascii=False)
-                cur.execute(
-                    """
-                    UPDATE open_index.records AS r
-                    SET tags = v.tags_str,
-                        record = r.record || jsonb_build_object('tags', v.tags_json),
-                        updated_at = now()
-                    FROM jsonb_to_recordset(%s::jsonb) AS v(id text, tags_str text, tags_json jsonb)
-                    WHERE r.id = v.id AND (r.tags IS NULL OR trim(r.tags) = '')
-                    """,
-                    (chunk,),
-                )
-                rec_updated += cur.rowcount
-                cur.execute(
-                    f"""
-                    UPDATE open_index.entries AS e
-                    SET entry = jsonb_set(
-                            e.entry,
-                            '{{review}}',
-                            jsonb_build_object(
-                                'category', coalesce(nullif(e.entry->'review'->>'category', ''), {_DEFAULT_ENTRY_CATEGORY_SQL})
-                            ) || coalesce(e.entry->'review', '{{}}'::jsonb) || jsonb_build_object('tags', v.tags_json),
-                            true
-                        ),
-                        version = e.version + 1,
-                        updated_at = now()
-                    FROM jsonb_to_recordset(%s::jsonb) AS v(id text, tags_str text, tags_json jsonb)
-                    WHERE e.id = v.id
-                      AND coalesce(jsonb_array_length(e.entry->'tags'), 0) = 0
-                      AND coalesce(jsonb_array_length(e.entry->'review'->'tags'), 0) = 0
-                    """,
-                    (chunk,),
-                )
-                ent_updated += cur.rowcount
-    return {"valid": len(rows), "records": rec_updated, "entries": ent_updated}
+    records, entries = store.update_both(
+        conn,
+        [] if dry_run else rows,
+        """
+        UPDATE open_index.records AS r
+        SET tags = v.tags_str,
+            record = r.record || jsonb_build_object('tags', v.tags_json),
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, tags_str text, tags_json jsonb)
+        WHERE r.id = v.id AND (r.tags IS NULL OR trim(r.tags) = '')
+        """,
+        f"""
+        UPDATE open_index.entries AS e
+        SET entry = jsonb_set(
+                e.entry,
+                '{{review}}',
+                jsonb_build_object(
+                    'category', coalesce(nullif(e.entry->'review'->>'category', ''), {_DEFAULT_ENTRY_CATEGORY_SQL})
+                ) || coalesce(e.entry->'review', '{{}}'::jsonb) || jsonb_build_object('tags', v.tags_json),
+                true
+            ),
+            version = e.version + 1,
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, tags_str text, tags_json jsonb)
+        WHERE e.id = v.id
+          AND coalesce(jsonb_array_length(e.entry->'tags'), 0) = 0
+          AND coalesce(jsonb_array_length(e.entry->'review'->'tags'), 0) = 0
+        """,
+        batch_size=batch_size,
+    )
+    return {"valid": len(rows), "records": records, "entries": entries}
 
 
 def apply_summaries(
@@ -484,38 +441,30 @@ def apply_summaries(
         for rec_id, s in mapping.items()
         if isinstance(s, str) and len(s.strip()) >= min_chars
     ]
-    rec_updated = ent_updated = 0
-    if not dry_run and rows:
-        with conn.cursor() as cur:
-            for i in range(0, len(rows), batch_size):
-                chunk = json.dumps(rows[i : i + batch_size], ensure_ascii=False)
-                cur.execute(
-                    """
-                    UPDATE open_index.records AS r
-                    SET abstract = v.summary,
-                        record = r.record || jsonb_build_object('summary', v.summary),
-                        updated_at = now()
-                    FROM jsonb_to_recordset(%s::jsonb) AS v(id text, summary text)
-                    WHERE r.id = v.id
-                      AND (coalesce(r.record->>'summary', '') = '' OR length(trim(r.record->>'summary')) < 20)
-                    """,
-                    (chunk,),
-                )
-                rec_updated += cur.rowcount
-                cur.execute(
-                    """
-                    UPDATE open_index.entries AS e
-                    SET entry = e.entry || jsonb_build_object('summary', v.summary),
-                        version = e.version + 1,
-                        updated_at = now()
-                    FROM jsonb_to_recordset(%s::jsonb) AS v(id text, summary text)
-                    WHERE e.id = v.id
-                      AND (coalesce(e.entry->>'summary', '') = '' OR length(trim(e.entry->>'summary')) < 20)
-                    """,
-                    (chunk,),
-                )
-                ent_updated += cur.rowcount
-    return {"valid": len(rows), "records": rec_updated, "entries": ent_updated}
+    records, entries = store.update_both(
+        conn,
+        [] if dry_run else rows,
+        """
+        UPDATE open_index.records AS r
+        SET abstract = v.summary,
+            record = r.record || jsonb_build_object('summary', v.summary),
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, summary text)
+        WHERE r.id = v.id
+          AND (coalesce(r.record->>'summary', '') = '' OR length(trim(r.record->>'summary')) < 20)
+        """,
+        """
+        UPDATE open_index.entries AS e
+        SET entry = e.entry || jsonb_build_object('summary', v.summary),
+            version = e.version + 1,
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, summary text)
+        WHERE e.id = v.id
+          AND (coalesce(e.entry->>'summary', '') = '' OR length(trim(e.entry->>'summary')) < 20)
+        """,
+        batch_size=batch_size,
+    )
+    return {"valid": len(rows), "records": records, "entries": entries}
 
 
 def apply_ai_models(

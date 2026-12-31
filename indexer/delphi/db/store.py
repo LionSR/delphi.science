@@ -241,6 +241,34 @@ def upsert_record(cur: Any, item: dict[str, Any], *, update: bool = False) -> No
     upsert_records(cur, [item], update=update)
 
 
+def update_both(conn: Any, rows: list[dict[str, Any]], record_sql: str, entry_sql: str, *, batch_size: int = 500) -> tuple[int, int]:
+    """Changes the records and the entries of `rows`, which each statement gets as one jsonb array, and counts both."""
+    records = entries = 0
+    if not rows:
+        return records, entries
+    with conn.cursor() as cur:
+        for i in range(0, len(rows), batch_size):
+            chunk = (json.dumps(rows[i : i + batch_size], ensure_ascii=False),)
+            cur.execute(record_sql, chunk)
+            records += cur.rowcount
+            cur.execute(entry_sql, chunk)
+            entries += cur.rowcount
+    return records, entries
+
+
+def patch_entry_json(cur: Any, record_id: str, patch: dict[str, Any]) -> None:
+    """Merges top-level JSONB keys into open_index.entries, unless the entry already has them."""
+    payload = Jsonb(patch)
+    cur.execute(
+        """
+        UPDATE open_index.entries
+        SET entry = entry || %s::jsonb, version = version + 1, updated_at = now()
+        WHERE id = %s AND NOT (entry @> %s::jsonb)
+        """,
+        [payload, record_id, payload],
+    )
+
+
 def patch_record_json(cur: Any, record_id: str, patch: dict[str, Any]) -> bool:
     """Merges top-level JSONB keys into both open_index.records and open_index.entries (idempotent on entries)."""
     if not patch:
@@ -251,14 +279,7 @@ def patch_record_json(cur: Any, record_id: str, patch: dict[str, Any]) -> bool:
         [payload, record_id],
     )
     updated = cur.rowcount > 0
-    cur.execute(
-        """
-        UPDATE open_index.entries
-        SET entry = entry || %s::jsonb, version = version + 1, updated_at = now()
-        WHERE id = %s AND NOT (entry @> %s::jsonb)
-        """,
-        [payload, record_id, payload],
-    )
+    patch_entry_json(cur, record_id, patch)
     return updated
 
 

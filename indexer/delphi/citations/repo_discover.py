@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Container, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -73,6 +74,31 @@ def gh_code_search(query: str, *, per_page: int = 30, refresh: bool = False) -> 
 
 def _repo_metadata(owner_repo: str) -> dict[str, Any]:
     return CC.cached_json(f"https://api.github.com/repos/{owner_repo}", "github-meta") or {}
+
+
+def _found_files(
+    target_repo: str,
+    qualifier: str,
+    *,
+    refresh: bool,
+    wanted: Callable[[str], bool] | None = None,
+    found: Container[str] = (),
+) -> Iterator[tuple[str, str, str, str]]:
+    """The files GitHub Code Search finds that name `target_repo`: repository, path, default branch and content. Forks,
+    catalogues, repositories in `found` and paths that are not `wanted` are left out before anything is fetched."""
+    for item in gh_code_search(f'"{target_repo}" {qualifier}', refresh=refresh):
+        listed = item.get("repository") or {}
+        repo, path = listed.get("full_name") or "", item.get("path") or ""
+        if not repo or repo.lower() == target_repo.lower() or repo.lower() in found or listed.get("fork"):
+            continue
+        if CC.is_catalog_repo(repo, path) or (wanted and not wanted(path)):
+            continue
+        meta = _repo_metadata(repo)
+        if meta.get("fork"):
+            continue
+        branch = meta.get("default_branch") or "main"
+        if content := CC.cached_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{urllib.parse.quote(path)}", "github-files"):
+            yield repo, path, branch, content
 
 
 def _owner_display(login: str) -> str:
@@ -196,20 +222,7 @@ def discover_github_dependents(
         ("filename:lakefile.lean", "gh_lakefile", "Direct Lake dependency"),
     ]
     for qualifier, extractor, label in tier1_specs:
-        items = gh_code_search(f'"{target_repo}" {qualifier}', refresh=refresh)
-        for it in items:
-            repo_obj = it.get("repository") or {}
-            crepo = repo_obj.get("full_name") or ""
-            path = it.get("path") or ""
-            if not crepo or crepo.lower() == target_low or repo_obj.get("fork") or CC.is_catalog_repo(crepo, path):
-                continue
-            meta = _repo_metadata(crepo)
-            if meta.get("fork"):
-                continue
-            branch = meta.get("default_branch") or "main"
-            content = CC.cached_text(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
-            if not content:
-                continue
+        for crepo, path, branch, content in _found_files(target_repo, qualifier, refresh=refresh):
             if path.endswith("lake-manifest.json"):
                 parsed = RP.parse_lake_manifest_refs(content, self_repo=crepo)
                 matched = [p for p in parsed if (p["parsed"].get("repo") or "").lower() == target_low]
@@ -231,23 +244,10 @@ def discover_github_dependents(
         ("filename:formalization.yaml", "uses", "gh_formalization_yaml", "Referenced in"),
     ]
     for qualifier, rel, extractor, verb in tier2_specs:
-        items = gh_code_search(f'"{target_repo}" {qualifier}', refresh=refresh)
-        for it in items:
-            repo_obj = it.get("repository") or {}
-            crepo = repo_obj.get("full_name") or ""
-            path = it.get("path") or ""
-            if not crepo or crepo.lower() == target_low or repo_obj.get("fork") or CC.is_catalog_repo(crepo, path):
-                continue
-            if extractor == "gh_notice" and not is_notice_path(path):
-                continue
-            meta = _repo_metadata(crepo)
-            if meta.get("fork"):
-                continue
-            branch = meta.get("default_branch") or "main"
-            content = CC.cached_text(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
-            if target_low not in content.lower():
-                continue
-            _record_edge(crepo, rel, extractor, f"{verb} {path}", path, branch, 0.98)
+        wanted = is_notice_path if extractor == "gh_notice" else None
+        for crepo, path, branch, content in _found_files(target_repo, qualifier, refresh=refresh, wanted=wanted):
+            if target_low in content.lower():
+                _record_edge(crepo, rel, extractor, f"{verb} {path}", path, branch, 0.98)
 
     # Tier 3: Direct Lean source or LaTeX paper references on GitHub (strictly filtered against catalogs/forks)
     if include_code_refs:
@@ -256,27 +256,11 @@ def discover_github_dependents(
             ("extension:tex", "cites", "gh_tex_ref", "Cited in TeX manuscript"),
         ]
         for qualifier, rel, extractor, verb in tier3_specs:
-            items = gh_code_search(f'"{target_repo}" {qualifier}', refresh=refresh)
-            seen_in_tier: set[str] = set()
-            for it in items:
-                repo_obj = it.get("repository") or {}
-                crepo = repo_obj.get("full_name") or ""
-                path = it.get("path") or ""
-                if (not crepo or crepo.lower() == target_low or crepo.lower() in seen_in_tier
-                        or repo_obj.get("fork") or CC.is_catalog_repo(crepo, path)):
-                    continue
-                # Skip if already captured with stronger Tier 1/2 evidence for this repo.
-                if any(r == crepo.lower() for r, _ in edges):
-                    continue
-                meta = _repo_metadata(crepo)
-                if meta.get("fork"):
-                    continue
-                branch = meta.get("default_branch") or "main"
-                content = CC.cached_text(f"https://raw.githubusercontent.com/{crepo}/{branch}/{urllib.parse.quote(path)}", "github-files") or ""
-                if f"github.com/{target_low}" not in content.lower() and target_low not in content.lower():
-                    continue
-                seen_in_tier.add(crepo.lower())
-                _record_edge(crepo, rel, extractor, f"{verb} {path}", path, branch, 0.92)
+            found = {repo for repo, _ in edges}  # stronger evidence, or an earlier file of the same repository
+            for crepo, path, branch, content in _found_files(target_repo, qualifier, refresh=refresh, found=found):
+                if target_low in content.lower():
+                    found.add(crepo.lower())
+                    _record_edge(crepo, rel, extractor, f"{verb} {path}", path, branch, 0.92)
 
     return list(edges.values())
 

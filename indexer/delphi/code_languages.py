@@ -355,50 +355,36 @@ def apply_code_languages_batch(
     Each row in `rows` has: `{"id": str, "languages": list[str], "code_tools": list[str], "languages_by": str}`.
     Updating `open_index.records` automatically syncs `open_index.record_ai_usage` via trigger.
     """
-    if not rows:
-        return 0, 0
-    rec_updated = 0
-    ent_updated = 0
-    with conn.cursor() as cur:
-        for start in range(0, len(rows), batch_size):
-            chunk = rows[start : start + batch_size]
-            raw = json.dumps(chunk, ensure_ascii=False)
-            cur.execute(
-                """
-                UPDATE open_index.records AS r
-                SET languages = coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(v.languages) AS x), '{}'::text[]),
-                    code_tools = coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(v.code_tools) AS x), '{}'::text[]),
-                    record = (
-                        r.record - 'languages' - 'code_tools' - 'languages_by'
-                        || CASE WHEN jsonb_array_length(v.languages) > 0 THEN jsonb_build_object('languages', v.languages) ELSE '{}'::jsonb END
-                        || CASE WHEN jsonb_array_length(v.code_tools) > 0 THEN jsonb_build_object('code_tools', v.code_tools) ELSE '{}'::jsonb END
-                        || CASE WHEN v.languages_by <> '' THEN jsonb_build_object('languages_by', v.languages_by) ELSE '{}'::jsonb END
-                    ),
-                    updated_at = now()
-                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, languages jsonb, code_tools jsonb, languages_by text)
-                WHERE r.id = v.id
-                """,
-                [raw],
-            )
-            rec_updated += cur.rowcount
-            cur.execute(
-                """
-                UPDATE open_index.entries AS e
-                SET entry = (
-                        e.entry - 'languages' - 'code_tools' - 'languages_by'
-                        || CASE WHEN jsonb_array_length(v.languages) > 0 THEN jsonb_build_object('languages', v.languages) ELSE '{}'::jsonb END
-                        || CASE WHEN jsonb_array_length(v.code_tools) > 0 THEN jsonb_build_object('code_tools', v.code_tools) ELSE '{}'::jsonb END
-                        || CASE WHEN v.languages_by <> '' THEN jsonb_build_object('languages_by', v.languages_by) ELSE '{}'::jsonb END
-                    ),
-                    version = e.version + 1,
-                    updated_at = now()
-                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, languages jsonb, code_tools jsonb, languages_by text)
-                WHERE e.id = v.id
-                """,
-                [raw],
-            )
-            ent_updated += cur.rowcount
-    return rec_updated, ent_updated
+    import delphi.db.store as store
+
+    labelled = """(
+            {doc} - 'languages' - 'code_tools' - 'languages_by'
+            || CASE WHEN jsonb_array_length(v.languages) > 0 THEN jsonb_build_object('languages', v.languages) ELSE '{{}}'::jsonb END
+            || CASE WHEN jsonb_array_length(v.code_tools) > 0 THEN jsonb_build_object('code_tools', v.code_tools) ELSE '{{}}'::jsonb END
+            || CASE WHEN v.languages_by <> '' THEN jsonb_build_object('languages_by', v.languages_by) ELSE '{{}}'::jsonb END
+        )"""
+    return store.update_both(
+        conn,
+        rows,
+        f"""
+        UPDATE open_index.records AS r
+        SET languages = coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(v.languages) AS x), '{{}}'::text[]),
+            code_tools = coalesce((SELECT array_agg(x) FROM jsonb_array_elements_text(v.code_tools) AS x), '{{}}'::text[]),
+            record = {labelled.format(doc='r.record')},
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, languages jsonb, code_tools jsonb, languages_by text)
+        WHERE r.id = v.id
+        """,
+        f"""
+        UPDATE open_index.entries AS e
+        SET entry = {labelled.format(doc='e.entry')},
+            version = e.version + 1,
+            updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, languages jsonb, code_tools jsonb, languages_by text)
+        WHERE e.id = v.id
+        """,
+        batch_size=batch_size,
+    )
 
 
 def _gh_graphql(query: str, token: str) -> dict[str, Any]:

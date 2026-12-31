@@ -60,7 +60,7 @@ def is_shared_readme_ref(ref: dict[str, Any], shared_repos: set[str] | frozenset
     return bool(gh and gh.lower() in shared_repos)
 
 
-def load_shared_github_repos(dry_run: bool = False) -> set[str]:
+def load_shared_github_repos() -> set[str]:
     """Normalized owner/repo strings (lowercase) referenced as the repo/url of 2+ live records."""
     rows = store.conn().execute(
         """

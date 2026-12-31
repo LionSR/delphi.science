@@ -52,6 +52,48 @@ DEFAULT_NON_ARXIV_SOURCES = [
 ]
 
 
+class _Crawl:
+    """What a crawl found so far, counted, and written to the database 200 records at a time."""
+
+    def __init__(self, verb: str, total: int, *, report_every: int, dry_run: bool, **persist: bool):
+        self.verb, self.total, self.report_every, self.dry_run, self.persist = verb, total, report_every, dry_run, persist
+        self.states: Counter[str] = Counter()
+        self.providers: Counter[str] = Counter()
+        self.models: Counter[str] = Counter()
+        self.written = (0, 0, 0)  # entries, records, model rows
+        self.pending: dict[str, dict[str, Any]] = {}
+        self.done = 0
+
+    def add(self, rid: str, found: dict[str, Any] | None, *, indexed: bool = True) -> None:
+        self.done += 1
+        if found:
+            self.states[effective_disclosure(found)] += 1
+            self.providers.update(found.get("ai_providers") or [])
+            self.models.update(found.get("ai_model_ids") or [])
+            if indexed:
+                self.pending[rid] = found
+        progress = f"{self.verb} {self.done}/{self.total}"
+        if not self.dry_run and len(self.pending) >= 200:
+            self._write()
+            print(f"  [checkpoint] {progress}, states={dict(self.states)}, persisted_records={self.written[1]}, model_rows={self.written[2]}", flush=True)
+        elif self.done % self.report_every == 0 or self.done == self.total:
+            print(f"  {progress} -> states={dict(self.states)}", flush=True)
+
+    def _write(self) -> None:
+        self.written = tuple(a + b for a, b in zip(self.written, persist_updates(self.pending, **self.persist)))
+        self.pending.clear()
+
+    def finish(self) -> None:
+        print("  by provider:", dict(self.providers.most_common()))
+        print("  top 15 model_ids:", dict(self.models.most_common(15)))
+        if self.dry_run:
+            print("(dry-run: no DB writes)")
+            return
+        self._write()
+        entries, records, models = self.written
+        print(f"Persisted: entries={entries}, records={records}, record_ai_models={models}")
+
+
 def crawl_non_arxiv(
     *,
     sources: str = "",
@@ -94,72 +136,26 @@ def crawl_non_arxiv(
     workers = max(1, workers or 1)
     print(f"Scanning {len(rows)} non-arXiv records across {sources} (workers={workers})...", flush=True)
 
-    updates: dict[str, dict[str, Any]] = {}
-    pending_flush: dict[str, dict[str, Any]] = {}
-    by_source: dict[str, int] = {}
-    by_state: dict[str, int] = {}
-    by_provider: dict[str, int] = {}
-    by_model: dict[str, int] = {}
-    done = total_ew = total_rw = total_mw = 0
-    allow_net = not offline
-    fetch_rm = fetch_readmes
+    crawl = _Crawl("scanned", len(rows), report_every=250, dry_run=dry_run, prefer_new_ack=refresh, replace_models=True)
+    by_source: Counter[str] = Counter()
 
-    def _work_one(row: tuple[Any, Any, Any]) -> tuple[str, str, dict[str, Any] | None]:
+    def extract(row: tuple[str, str, dict[str, Any]]) -> tuple[str, str, dict[str, Any] | None]:
         rid, src, rec = row
-        if not isinstance(rec, dict):
-            return str(rid), str(src), None
-        return str(rid), str(src), extract_for_non_arxiv_record(
-            {**rec, "id": rid, "source": src},
-            hex_cache=hex_cache,
-            pal_cache=pal_cache,
-            allow_network=allow_net,
-            fetch_readmes=fetch_rm,
+        return rid, src, extract_for_non_arxiv_record(
+            {**rec, "id": rid, "source": src}, hex_cache=hex_cache, pal_cache=pal_cache, allow_network=not offline, fetch_readmes=fetch_readmes,
         )
 
-    def _record_result(rid: str, src: str, payload: dict[str, Any] | None) -> None:
-        nonlocal done, total_ew, total_rw, total_mw
-        done += 1
-        if payload:
-            updates[rid] = payload
-            pending_flush[rid] = payload
-            state = effective_disclosure(payload)
-            by_state[state] = by_state.get(state, 0) + 1
-            if state == "declared":
-                by_source[src] = by_source.get(src, 0) + 1
-            for p in payload.get("ai_providers") or []:
-                by_provider[p] = by_provider.get(p, 0) + 1
-            for mid in payload.get("ai_model_ids") or []:
-                by_model[mid] = by_model.get(mid, 0) + 1
-        if not dry_run and len(pending_flush) >= 200:
-            ew, rw, mw = persist_updates(pending_flush, prefer_new_ack=refresh, replace_models=True)
-            total_ew, total_rw, total_mw = total_ew + ew, total_rw + rw, total_mw + mw
-            pending_flush.clear()
-            print(f"  [checkpoint] scanned {done}/{len(rows)}, states={by_state}, persisted_records={total_rw}, model_rows={total_mw}", flush=True)
-        elif done % 250 == 0 or done == len(rows):
-            print(f"  scanned {done}/{len(rows)} -> states={by_state}", flush=True)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for fut in as_completed([pool.submit(extract, row) for row in rows]):
+            rid, src, found = fut.result()
+            crawl.add(rid, found)
+            if found and effective_disclosure(found) == "declared":
+                by_source[src] += 1
 
-    if workers > 1 and len(rows) > 1:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            for fut in as_completed([pool.submit(_work_one, row) for row in rows]):
-                _record_result(*fut.result())
-    else:
-        for row in rows:
-            _record_result(*_work_one(row))
-
-    print(f"\nClassified {len(updates)} / {len(rows)} non-arXiv records:")
-    print("  by disclosure:", dict(sorted(by_state.items(), key=lambda kv: -kv[1])))
-    print("  declared by source:", dict(sorted(by_source.items(), key=lambda kv: -kv[1])))
-    print("  by provider:", dict(sorted(by_provider.items(), key=lambda kv: -kv[1])))
-    print("  top 15 model_ids:", dict(sorted(by_model.items(), key=lambda kv: -kv[1])[:15]))
-
-    if dry_run:
-        print("(dry-run: no DB writes)")
-        return 0
-
-    if pending_flush:
-        ew, rw, mw = persist_updates(pending_flush, prefer_new_ack=refresh, replace_models=True)
-        total_ew, total_rw, total_mw = total_ew + ew, total_rw + rw, total_mw + mw
-    print(f"Persisted: entries={total_ew}, records={total_rw}, record_ai_models={total_mw}")
+    print(f"\nClassified {crawl.states.total()} / {len(rows)} non-arXiv records:")
+    print("  by disclosure:", dict(crawl.states.most_common()))
+    print("  declared by source:", dict(by_source.most_common()))
+    crawl.finish()
     return 0
 
 
@@ -376,52 +372,18 @@ def crawl_arxiv(
         cand_list = cand_list[: limit]
     print(f"Stage 2: Verifying {len(cand_list)} arXiv candidates (workers={workers})...", flush=True)
 
-    updates: dict[str, dict[str, Any]] = {}
-    pending_flush: dict[str, dict[str, Any]] = {}
-    by_state: dict[str, int] = {}
-    by_provider: dict[str, int] = {}
-    by_model: dict[str, int] = {}
-    done = total_ew = total_rw = total_mw = 0
+    crawl = _Crawl("verified", len(cand_list), report_every=100, dry_run=dry_run, prefer_new_ack=True)
 
-    def _work(aid: str) -> tuple[str, dict[str, Any] | None]:
+    def inspect(aid: str) -> tuple[str, dict[str, Any] | None]:
         return aid, inspect_arxiv_paper(aid, subject=subj_by_aid.get(aid, ""), comment=arxiv_comments.get(aid, ""), refresh=refresh)
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futs = [pool.submit(_work, aid) for aid in cand_list]
-        for fut in as_completed(futs):
-            done += 1
-            aid, res = fut.result()
-            if res:
-                rid = f"arxiv/{aid}"
-                updates[rid] = res
-                if aid in indexed_ids:
-                    pending_flush[rid] = res
-                st = effective_disclosure(res)
-                by_state[st] = by_state.get(st, 0) + 1
-                for p in res.get("ai_providers") or []:
-                    by_provider[p] = by_provider.get(p, 0) + 1
-                for mid in res.get("ai_model_ids") or []:
-                    by_model[mid] = by_model.get(mid, 0) + 1
-            if not dry_run and len(pending_flush) >= 200:
-                ew, rw, mw = persist_updates(pending_flush, prefer_new_ack=True)
-                total_ew, total_rw, total_mw = total_ew + ew, total_rw + rw, total_mw + mw
-                pending_flush.clear()
-                print(f"  [checkpoint] verified {done}/{len(cand_list)}, states={by_state}, persisted_records={total_rw}, model_rows={total_mw}", flush=True)
-            elif done % 100 == 0 or done == len(cand_list):
-                print(f"  verified {done}/{len(cand_list)} -> states={by_state}", flush=True)
+        for fut in as_completed([pool.submit(inspect, aid) for aid in cand_list]):
+            aid, found = fut.result()
+            crawl.add(f"arxiv/{aid}", found, indexed=aid in indexed_ids)
 
-    print(f"\nVerified arXiv disclosures: {len(updates)} / {len(cand_list)} -> {by_state}")
-    print("  by provider:", dict(sorted(by_provider.items(), key=lambda kv: -kv[1])))
-    print("  top 15 model_ids:", dict(sorted(by_model.items(), key=lambda kv: -kv[1])[:15]))
-
-    if dry_run:
-        print("(dry-run: no DB writes)")
-        return 0
-
-    if pending_flush:
-        ew, rw, mw = persist_updates(pending_flush, prefer_new_ack=True)
-        total_ew, total_rw, total_mw = total_ew + ew, total_rw + rw, total_mw + mw
-    print(f"Persisted: entries={total_ew}, records={total_rw}, record_ai_models={total_mw}")
+    print(f"\nVerified arXiv disclosures: {crawl.states.total()} / {len(cand_list)} -> {dict(crawl.states)}")
+    crawl.finish()
     return 0
 
 

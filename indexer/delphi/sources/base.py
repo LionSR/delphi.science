@@ -540,6 +540,21 @@ class Source:
         return e
 
 
+class CatalogSource(Source):
+    """A source read whole: its records come from one catalogue, by key."""
+
+    def _catalog(self) -> dict[str, dict[str, Any]]:
+        raise NotImplementedError
+
+    def fetch(self, key: str) -> dict[str, Any]:
+        if key not in self._catalog():
+            raise NotFound(f"{self.name}: {key}")
+        return self._catalog()[key]
+
+    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
+        yield from list(self._catalog().values())[:limit]
+
+
 # Venues whose listings are mostly pseudoscience or single-author AI paper factories (shared via site/lib/records/blocklist.json).
 BLOCKED_HOSTS: tuple[str, ...] = tuple(_BLOCKLIST["hosts"])
 BLOCKED_GH_OWNERS: frozenset[str] = frozenset(_BLOCKLIST["venue_github_owners"])

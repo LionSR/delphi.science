@@ -14,7 +14,6 @@ do not trigger false positives on negated categories.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
@@ -194,57 +193,39 @@ def apply_ai_uses_batch(
 
     Updating `open_index.records` automatically syncs `open_index.record_ai_usage.ai_uses` via trigger.
     """
-    rec_updated = 0
-    ent_updated = 0
-    with conn.cursor() as cur:
-        for start in range(0, len(rows), batch_size):
-            chunk = rows[start : start + batch_size]
-            raw = json.dumps(chunk, ensure_ascii=False)
-            cur.execute(
-                """
-                UPDATE open_index.records AS r
-                SET record = jsonb_set(
-                        r.record,
-                        '{ai_acknowledgement}',
-                        coalesce(r.record->'ai_acknowledgement', '{}'::jsonb)
-                            || CASE
-                                WHEN jsonb_array_length(v.uses) > 0
-                                    THEN jsonb_build_object('uses', v.uses, 'uses_by', v.uses_by)
-                                ELSE jsonb_build_object('uses_by', v.uses_by)
-                               END
-                            - CASE WHEN jsonb_array_length(v.uses) = 0 THEN 'uses' ELSE '__noop__' END,
-                        true
-                    ),
-                    updated_at = now()
-                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, uses jsonb, uses_by text)
-                WHERE r.id = v.id AND r.record ? 'ai_acknowledgement'
-                """,
-                [raw],
-            )
-            rec_updated += cur.rowcount
-            cur.execute(
-                """
-                UPDATE open_index.entries AS e
-                SET entry = jsonb_set(
-                        e.entry,
-                        '{ai_acknowledgement}',
-                        coalesce(e.entry->'ai_acknowledgement', '{}'::jsonb)
-                            || CASE
-                                WHEN jsonb_array_length(v.uses) > 0
-                                    THEN jsonb_build_object('uses', v.uses, 'uses_by', v.uses_by)
-                                ELSE jsonb_build_object('uses_by', v.uses_by)
-                               END
-                            - CASE WHEN jsonb_array_length(v.uses) = 0 THEN 'uses' ELSE '__noop__' END,
-                        true
-                    ),
-                    updated_at = now()
-                FROM jsonb_to_recordset(%s::jsonb) AS v(id text, uses jsonb, uses_by text)
-                WHERE e.id = v.id AND e.entry ? 'ai_acknowledgement'
-                """,
-                [raw],
-            )
-            ent_updated += cur.rowcount
-    return rec_updated, ent_updated
+    import delphi.db.store as store
+
+    changed = """
+        jsonb_set(
+            {doc},
+            '{{ai_acknowledgement}}',
+            coalesce({doc}->'ai_acknowledgement', '{{}}'::jsonb)
+                || CASE
+                    WHEN jsonb_array_length(v.uses) > 0
+                        THEN jsonb_build_object('uses', v.uses, 'uses_by', v.uses_by)
+                    ELSE jsonb_build_object('uses_by', v.uses_by)
+                   END
+                - CASE WHEN jsonb_array_length(v.uses) = 0 THEN 'uses' ELSE '__noop__' END,
+            true
+        )
+    """
+    return store.update_both(
+        conn,
+        rows,
+        f"""
+        UPDATE open_index.records AS r
+        SET record = {changed.format(doc='r.record')}, updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, uses jsonb, uses_by text)
+        WHERE r.id = v.id AND r.record ? 'ai_acknowledgement'
+        """,
+        f"""
+        UPDATE open_index.entries AS e
+        SET entry = {changed.format(doc='e.entry')}, updated_at = now()
+        FROM jsonb_to_recordset(%s::jsonb) AS v(id text, uses jsonb, uses_by text)
+        WHERE e.id = v.id AND e.entry ? 'ai_acknowledgement'
+        """,
+        batch_size=batch_size,
+    )
 
 
 def sync_ai_uses(conn: Any, *, dry_run: bool = False) -> dict[str, int]:

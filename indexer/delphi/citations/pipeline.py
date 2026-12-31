@@ -80,7 +80,7 @@ def extract_references(
         print("Loading openai/math GitHub tree...", flush=True)
         openai_math_tree()
 
-    shared_repos = load_shared_github_repos(dry_run)
+    shared_repos = load_shared_github_repos()
     if shared_repos:
         print(f"Guarding {len(shared_repos):,} shared umbrella GitHub repos from readme_url fan-out.", flush=True)
 

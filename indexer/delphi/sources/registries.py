@@ -12,6 +12,7 @@ from typing import Any, Iterator
 
 import delphi.sources.base as SB
 from delphi.sources.base import (
+    CatalogSource,
     BLOCKED_VENUE_META_RE,
     MetaParser,
     NotFound,
@@ -28,7 +29,7 @@ from delphi.sources.base import (
 from delphi.sources.general import owner_name
 
 
-class OpenAIMath(Source):
+class OpenAIMath(CatalogSource):
     """github.com/openai/math: manuscripts by an OpenAI model, grouped into result families.
 
     Read from four files: CONTENTS.md (manuscripts and abstracts by family), overview.tex (each family's
@@ -55,8 +56,8 @@ class OpenAIMath(Source):
     def _norm(title: str) -> str:
         return re.sub(r"[^a-z0-9]", "", title.lower())
 
-    @functools.cached_property
-    def catalogue(self) -> dict[str, dict[str, Any]]:
+    @functools.cache
+    def _catalog(self) -> dict[str, dict[str, Any]]:
         contents = SB.get_text(f"{self.RAW}/CONTENTS.md", max_age=3600)
         overview = SB.get_text(f"{self.RAW}/overview.tex", max_age=3600)
         lean = SB.get_text(f"{self.RAW}/lean/formalization.yaml", max_age=3600)
@@ -128,15 +129,6 @@ class OpenAIMath(Source):
             pdf=archived[1] if archived else "",
             summary=trim("Withdrawal notice: " + re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", body)),
         )
-
-    def fetch(self, key: str) -> dict[str, Any]:
-        rec = self.catalogue.get(key)
-        if not rec:
-            raise NotFound(f"openai/math: {key}")
-        return rec
-
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self.catalogue.values())[:limit]
 
 
 class Palomar(Source):
@@ -340,8 +332,6 @@ class Formalization(Source):
                     yield rec
 
 
-
-
 class AnthropicScience(Source):
     """anthropic.com/science: Anthropic's posts on research done with Claude."""
 
@@ -480,7 +470,7 @@ class AnthropicCryptoNotes(Source):
             yielded += 1
 
 
-class Cogentic(Source):
+class Cogentic(CatalogSource):
     """google-research/google-research/cogentic_research_papers: papers written by Cogentic (arXiv:2609.40324),
     Google's agent harness for proof discovery, one folder each.
 
@@ -524,8 +514,8 @@ class Cogentic(Source):
             **({"formalized": True} if formalized else {}),
         )
 
-    @functools.cached_property
-    def catalogue(self) -> dict[str, dict[str, Any]]:
+    @functools.cache
+    def _catalog(self) -> dict[str, dict[str, Any]]:
         rows: list[tuple[str, str, str, str]] = []
         listed, published = 0, ""
         for line in SB.get_text(f"{self.RAW}/README.md", max_age=3600).splitlines():
@@ -548,17 +538,8 @@ class Cogentic(Source):
             raise SourceError(f"{self.RAW}/README.md lists {listed} papers but {len(records)} were parsed; the layout may have changed")
         return records
 
-    def fetch(self, key: str) -> dict[str, Any]:
-        rec = self.catalogue.get(key)
-        if not rec:
-            raise NotFound(f"{self.REPO}/{self.DIR}: {key}")
-        return rec
 
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self.catalogue.values())[:limit]
-
-
-class YangMillsGroup(Source):
+class YangMillsGroup(CatalogSource):
     """github.com/yang-mills-group: the proofs submitted to the Yang–Mills group, which David Gross chairs at KITP to check
     claimed constructions of four-dimensional gauge theories. One record per original-submission repository.
 
@@ -602,8 +583,8 @@ class YangMillsGroup(Source):
             license=(info.get("license") or {}).get("spdx_id") or "",
         )
 
-    @functools.cached_property
-    def catalogue(self) -> dict[str, dict[str, Any]]:
+    @functools.cache
+    def _catalog(self) -> dict[str, dict[str, Any]]:
         index = SB.get_text(f"https://raw.githubusercontent.com/{self.ORG}/submissions/main/README.md", max_age=3600)
         records: dict[str, dict[str, Any]] = {}
         submitter = ""
@@ -615,15 +596,6 @@ class YangMillsGroup(Source):
         if not records:
             raise SourceError(f"github.com/{self.ORG}/submissions: no submissions found; the README layout may have changed")
         return records
-
-    def fetch(self, key: str) -> dict[str, Any]:
-        rec = self.catalogue.get(key)
-        if not rec:
-            raise NotFound(f"github.com/{self.ORG}/{key} is not listed as a submission")
-        return rec
-
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self.catalogue.values())[:limit]
 
 
 class Hexagon(Source):

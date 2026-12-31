@@ -201,7 +201,6 @@ _DERIVED_RECORD_FIELDS = frozenset({
 def _patch_entry(c: Any, record_id: str, patch: dict[str, Any]) -> None:
     """Patches top-level keys on an open_index.entries row without crashing on legacy extra fields."""
     import delphi.core.schema as schema
-    from psycopg.types.json import Jsonb
 
     if not patch:
         return
@@ -216,15 +215,7 @@ def _patch_entry(c: Any, record_id: str, patch: dict[str, Any]) -> None:
         if not schema.problems(merged, {"$ref": "#/components/schemas/Entry"}, record_id):
             store.save(ref, merged)
             return
-    payload = Jsonb(patch)
-    c.execute(
-        """
-        UPDATE open_index.entries
-        SET entry = entry || %s::jsonb, version = version + 1, updated_at = now()
-        WHERE id = %s AND NOT (entry @> %s::jsonb)
-        """,
-        [payload, record_id, payload],
-    )
+    store.patch_entry_json(c, record_id, patch)
 
 
 def _consolidate_repo_records(c: Any, dry_run: bool) -> tuple[int, int, int]:
@@ -474,6 +465,13 @@ def _link_companion_repos_and_papers(c: Any, dry_run: bool) -> int:
     return linked_companions
 
 
+def _delete_record(c: Any, rid: str) -> None:
+    c.execute("DELETE FROM open_index.citations WHERE citing_id = %s OR citing_key = %s", [rid, rid])
+    c.execute("DELETE FROM open_index.record_references WHERE citing_id = %s OR target_id = %s OR resolved_id = %s", [rid, rid, rid])
+    c.execute("DELETE FROM open_index.entries WHERE id = %s", [rid])
+    c.execute("DELETE FROM open_index.records WHERE id = %s", [rid])
+
+
 def _prune_noisy_edges_and_records(c: Any, dry_run: bool) -> tuple[int, int, int]:
     """Prunes bogus NOTICE/formalization.yaml edges, non-research dev-tool repos, and suspicious uncited Zenodo deposits."""
     bad_notices = [
@@ -522,10 +520,7 @@ def _prune_noisy_edges_and_records(c: Any, dry_run: bool) -> tuple[int, int, int
             continue
         pruned_dev_repos += 1
         if not dry_run:
-            c.execute("DELETE FROM open_index.citations WHERE citing_id = %s OR citing_key = %s", [rid, rid])
-            c.execute("DELETE FROM open_index.record_references WHERE citing_id = %s OR target_id = %s OR resolved_id = %s", [rid, rid, rid])
-            c.execute("DELETE FROM open_index.entries WHERE id = %s", [rid])
-            c.execute("DELETE FROM open_index.records WHERE id = %s", [rid])
+            _delete_record(c, rid)
 
     # Prune suspicious / Russian / Cyrillic uncited Zenodo records (preserving any record with votes, comments, or citations)
     pruned_zenodo = 0
@@ -551,10 +546,7 @@ def _prune_noisy_edges_and_records(c: Any, dry_run: bool) -> tuple[int, int, int
             continue
         pruned_zenodo += 1
         if not dry_run:
-            c.execute("DELETE FROM open_index.citations WHERE citing_id = %s OR citing_key = %s", [rid, rid])
-            c.execute("DELETE FROM open_index.record_references WHERE citing_id = %s OR target_id = %s OR resolved_id = %s", [rid, rid, rid])
-            c.execute("DELETE FROM open_index.entries WHERE id = %s", [rid])
-            c.execute("DELETE FROM open_index.records WHERE id = %s", [rid])
+            _delete_record(c, rid)
 
     return len(pruned), pruned_dev_repos, pruned_zenodo
 

@@ -15,22 +15,7 @@ import delphi.core.taxonomy as TX
 import delphi.sources as S
 import delphi.sources.base as SB
 from delphi.core.constants import DATA
-from delphi.sources.base import NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
-
-
-class CatalogSource(Source):
-    """A problem list read whole: its records come from one catalogue, keyed by problem."""
-
-    def _catalog(self) -> dict[str, dict[str, Any]]:
-        raise NotImplementedError
-
-    def fetch(self, key: str) -> dict[str, Any]:
-        if key not in self._catalog():
-            raise NotFound(key)
-        return self._catalog()[key]
-
-    def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
-        yield from list(self._catalog().values())[:limit]
+from delphi.sources.base import CatalogSource, NotFound, Source, SourceError, clean, iso_date, markdown_text, trim
 
 
 class IqoqiOqp(CatalogSource):

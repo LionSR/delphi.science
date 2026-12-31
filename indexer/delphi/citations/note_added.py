@@ -931,6 +931,18 @@ def print_extract(
     return 0
 
 
+def _narrow(clauses: list[str], params: list[Any], since: str, until: str, division: str) -> None:
+    """Adds the conditions for a date range and a division, each when given."""
+    for condition, value in (
+        ("(published IS NULL OR published >= %s::date)", since),
+        ("(published IS NULL OR published < %s::date)", until),
+        ("division = %s", division),
+    ):
+        if value:
+            clauses.append(condition)
+            params.append(value)
+
+
 def _load_arxiv_candidates(
     *,
     since: str = "",
@@ -948,15 +960,7 @@ def _load_arxiv_candidates(
         clauses.append("id = ANY(%s)")
         params.append(norm_ids)
     else:
-        if since:
-            clauses.append("(published IS NULL OR published >= %s::date)")
-            params.append(since)
-        if until:
-            clauses.append("(published IS NULL OR published < %s::date)")
-            params.append(until)
-        if division:
-            clauses.append("division = %s")
-            params.append(division)
+        _narrow(clauses, params, since, until, division)
 
     rows = store.retrying(lambda conn: conn.execute(
         f"""
@@ -1164,15 +1168,7 @@ def scan(
             "abstract ~* '(note\\s+added|added\\s+in\\s+proof|note\\s+on\\s+related\\s+work)'",
         ]
         params: list[Any] = []
-        if since:
-            clauses.append("(published IS NULL OR published >= %s::date)")
-            params.append(since)
-        if until:
-            clauses.append("(published IS NULL OR published < %s::date)")
-            params.append(until)
-        if division:
-            clauses.append("division = %s")
-            params.append(division)
+        _narrow(clauses, params, since, until, division)
         rows = store.retrying(lambda conn: conn.execute(
             f"SELECT id, url, title, authors, division, published, abstract FROM open_index.records WHERE {' AND '.join(clauses)}",
             params,

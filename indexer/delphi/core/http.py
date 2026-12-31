@@ -158,20 +158,9 @@ def cached_bytes(
     return None
 
 
-def cached_json(
-    url: str,
-    bucket: str,
-    timeout: int = 12,
-    *,
-    refresh: bool = False,
-    offline: bool = False,
-    cache_root: Path | None = None,
-    user_agent: str = "delphi-citations/1.0",
-    token: str | None = None,
-) -> Any:
-    raw = cached_bytes(
-        url, bucket, timeout=timeout, refresh=refresh, offline=offline, cache_root=cache_root, user_agent=user_agent, token=token,
-    )
+def cached_json(url: str, bucket: str, timeout: int = 12, **options: Any) -> Any:
+    """The JSON that cached_bytes, given the same options, reads from `url`; None if there is none."""
+    raw = cached_bytes(url, bucket, timeout=timeout, **options)
     if not raw:
         return None
     try:
@@ -180,18 +169,7 @@ def cached_json(
         return None
 
 
-def cached_text(
-    url: str,
-    bucket: str,
-    timeout: int = 12,
-    *,
-    refresh: bool = False,
-    offline: bool = False,
-    cache_root: Path | None = None,
-    user_agent: str = "delphi-citations/1.0",
-    token: str | None = None,
-) -> str | None:
-    raw = cached_bytes(
-        url, bucket, timeout=timeout, refresh=refresh, offline=offline, cache_root=cache_root, user_agent=user_agent, token=token,
-    )
+def cached_text(url: str, bucket: str, timeout: int = 12, **options: Any) -> str | None:
+    """The text that cached_bytes, given the same options, reads from `url`; None if there is none."""
+    raw = cached_bytes(url, bucket, timeout=timeout, **options)
     return raw.decode("utf-8", "replace") if raw else None

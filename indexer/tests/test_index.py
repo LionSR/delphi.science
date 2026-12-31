@@ -823,7 +823,7 @@ class Cogentic(unittest.TestCase):
 
     def test_papers_are_read_with_dates_abstracts_and_models_from_both_readme_layouts(self) -> None:
         with patch.object(SB, "get_text", lambda url, **kw: self.PAGES[url.removeprefix(S.Cogentic.RAW + "/")]):
-            papers = S.Cogentic().catalogue
+            papers = S.Cogentic()._catalog()
         f, g = papers["factoring"], papers["games"]
         self.assertEqual((f["title"], f["published"], f["ai_models"], f["license"]), ("Factoring in Time L_N[1/3, O(1)]", "2026-11-25", ["Gemini 4"], "CC-BY-4.0"))
         self.assertTrue(f["summary"].startswith("This paper factors every $N$ with $p_1 < p_2$."))
@@ -846,7 +846,7 @@ class Cogentic(unittest.TestCase):
             ),
         }
         with patch.object(SB, "get_text", lambda url, **kw: pages[url.removeprefix(S.Cogentic.RAW + "/")]):
-            papers = S.Cogentic().catalogue
+            papers = S.Cogentic()._catalog()
         self.assertEqual(set(papers), {"cohen_lenstra__average_5_torsion", "cohen_lenstra__second_moment_3_torsion"})
         a, b = papers["cohen_lenstra__average_5_torsion"], papers["cohen_lenstra__second_moment_3_torsion"]
         self.assertEqual(a["pdf"], "https://github.com/google-deepmind/superhuman/blob/main/cohen_lenstra/average_5_torsion.pdf")
@@ -970,7 +970,7 @@ class YangMillsGroup(unittest.TestCase):
     def test_each_listed_submission_is_a_record_with_its_submitter_date_and_lean_flag(self) -> None:
         with patch.object(SB, "get_json", lambda url, **kw: self.JSON[url.removeprefix(self.API)]), \
              patch.object(SB, "get_text", lambda url, **kw: self.INDEX if url.endswith("/submissions/main/README.md") else self.TEXT[url]):
-            subs = S.YangMillsGroup().catalogue
+            subs = S.YangMillsGroup()._catalog()
         m, q = subs["Informal"], subs["QCD-1104"]
         self.assertEqual((m["title"], m["summary"], m["published"], m["formalized"], m["pdf"]),
                          ("OpenAI informal manuscript", "Original PDF of A Euclidean construction, received here.", "2026-10-26", False, self.JSON["Informal/contents/"][1]["html_url"]))

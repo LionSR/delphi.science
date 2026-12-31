@@ -124,7 +124,6 @@ def sync_curated(
     """Syncs curated experimental realizations into `open_index.reproductions` and `open_index.citations`."""
     import delphi.citations.external.arxiv_promote as AP
 
-
     entries = load_curated_reports(manifest_path)
     c = store.conn()
 

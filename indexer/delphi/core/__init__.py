@@ -160,6 +160,7 @@ __all__ = [
     "HEX_RE",
     "HOST_CONCURRENCY",
     "HOST_DELAY",
+    "IACR_RE",
     "LEAN_INFRA_REPOS",
     "LEAN_STDLIB_NAMES",
     "LEAN_STDLIB_REPOS",

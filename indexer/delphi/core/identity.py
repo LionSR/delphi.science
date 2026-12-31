@@ -470,3 +470,28 @@ def canonical_target(
         return f"doi/{d.replace('/', '__')}", f"https://doi.org/{d}", d
 
     return None, (urls[0] if urls else None), norm_doi
+
+
+def reference(text: str, parsed: dict[str, Any], extractor: str, relation: str = "cites", **target: str | None) -> dict[str, Any]:
+    """What a citing work says about another, and which work that is. `target` holds what canonical_target reads,
+    when there is more than the text."""
+    target_id, target_url, doi = canonical_target(**{"raw_text": text, **target})
+    return {
+        "raw_text": text,
+        "parsed": {"doi": doi, **parsed} if doi else dict(parsed),
+        "target_id": target_id,
+        "target_url": target_url,
+        "relation": relation,
+        "extractor": extractor,
+    }
+
+
+def bibtex_reference(item: dict[str, Any], relation: str = "cites") -> dict[str, Any]:
+    """The reference in an entry that parse_bibtex read."""
+    fields = item["parsed"]
+    eprint = fields.get("eprint", "")
+    is_arxiv = "arxiv" in (fields.get("archiveprefix", "") + eprint + fields.get("note", "")).lower() or re.match(r"^\d{4}\.\d{4,5}", eprint)
+    return reference(
+        item["raw_text"], fields, "bibtex", relation,
+        arxiv_id=eprint if is_arxiv and eprint else None, doi=fields.get("doi"), url=fields.get("url"),
+    )

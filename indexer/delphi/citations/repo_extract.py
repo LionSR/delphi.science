@@ -9,6 +9,7 @@ from typing import Any, Callable
 import delphi.citations.software as SW
 import delphi.core as CC
 import delphi.manifests as RP
+from delphi.core.identity import bibtex_reference, reference
 
 NOTICE_FILE_RE = re.compile(
     r"^([A-Za-z0-9._-]+[_-])?(notice|notices|third[_-]?party([_-]?(notice|notices|license|licenses|attribution|attributions))?|attribution|attributions)(\.(md|txt|rst|adoc))?$",
@@ -138,28 +139,7 @@ def _extract_bib_and_tex_refs(
         bib_dirs.add(bp.rsplit("/", 1)[0] if "/" in bp else "")
         ev = blob_url(bp)
         rel = "reproduces" if any(k in bp.lower() for k in ("benchmark", "reproduc")) else "cites"
-        for item in entries:
-            pf = dict(item["parsed"])
-            ep = pf.get("eprint", "")
-            is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
-            tid, turl, doi = CC.canonical_target(
-                arxiv_id=ep if is_arxiv and ep else None,
-                doi=pf.get("doi"),
-                url=pf.get("url"),
-                raw_text=item["raw_text"],
-            )
-            if doi and "doi" not in pf:
-                pf["doi"] = doi
-            pf["evidence_url"] = ev
-            out.append({
-                "raw_text": item["raw_text"],
-                "parsed": pf,
-                "target_id": tid,
-                "target_url": turl,
-                "relation": rel,
-                "extractor": "bibtex",
-                "evidence_url": ev,
-            })
+        out += _attach_evidence([bibtex_reference(item, rel) for item in entries], ev)
 
     texs = sorted(
         dict.fromkeys(p for p in blobs if p.endswith(".tex")),
@@ -171,19 +151,7 @@ def _extract_bib_and_tex_refs(
         found = CC.parse_tex_bibitems(fetch_blob(tp))
         if not found:
             continue
-        ev = blob_url(tp)
-        for item in found:
-            tid, turl, doi = CC.canonical_target(raw_text=item["raw_text"])
-            pf = {**item["parsed"], "evidence_url": ev, **({"doi": doi} if doi else {})}
-            out.append({
-                "raw_text": item["raw_text"],
-                "parsed": pf,
-                "target_id": tid,
-                "target_url": turl,
-                "relation": "cites",
-                "extractor": "tex_bibitem",
-                "evidence_url": ev,
-            })
+        out += _attach_evidence([reference(item["raw_text"], item["parsed"], "tex_bibitem") for item in found], blob_url(tp))
     return out
 
 
@@ -226,17 +194,12 @@ def _extract_readme_refs(
             gh = CC.norm_gh_repo(u)
             if gh and (gh.lower() == owner_repo.lower() or CC.is_non_research_infra(gh)):
                 continue
-            tid, turl, doi = CC.canonical_target(url=u, raw_text=u)
+            ref = reference(u, {"url": u}, "benchmark_readme" if is_bench else "readme_url", url=u)
+            tid = ref["target_id"]
             if tid and tid != rec_id:
-                out.append({
-                    "raw_text": u,
-                    "parsed": {"url": u, "evidence_url": ev, **({"doi": doi} if doi else {})},
-                    "target_id": tid,
-                    "target_url": turl,
-                    "relation": "reproduces" if is_bench and tid.startswith(("arxiv/", "doi/", "app/", "hexagon/")) else "cites",
-                    "extractor": "benchmark_readme" if is_bench else "readme_url",
-                    "evidence_url": ev,
-                })
+                if is_bench and tid.startswith(("arxiv/", "doi/", "app/", "hexagon/")):
+                    ref["relation"] = "reproduces"
+                out += _attach_evidence([ref], ev)
     return out
 
 
@@ -276,9 +239,8 @@ def _dedupe_repo_refs(
 
 def extract_repo_references(rec: dict[str, Any]) -> list[dict[str, Any]]:
     """Single-pass extractor for fork lineage, Lake/software deps, NOTICE, formalization/reproduction YAML, CITATION.cff, .bib/.tex, and READMEs."""
-    if not (None or CC.active_github_token()):
-        tok = CC.github_token()
-        CC.set_github_token(tok)
+    if not CC.active_github_token():
+        CC.set_github_token(CC.github_token())
     repo_url = (rec["record"] or {}).get("repo") or rec["url"] or ""
     owner_repo = CC.norm_gh_repo(repo_url)
     if not owner_repo:

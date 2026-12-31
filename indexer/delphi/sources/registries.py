@@ -665,23 +665,8 @@ class Hexagon(Source):
             withdrawn_on=iso_date(w.get("withdrawnAt")),
         )
 
-    def _detail(self, versioned: str) -> dict[str, Any]:
-        return SB.get_json(f"{self.API}/{versioned}")["work"]
-
     def fetch(self, key: str) -> dict[str, Any]:
-        try:
-            return self._entry(self._detail(key))
-        except (NotFound, SourceError):
-            pass
-        latest = None  # the API may require a version: try v1, v2, ... and keep the last one found
-        for v in range(1, 51):
-            try:
-                latest = self._detail(f"{key}v{v}")
-            except NotFound:
-                break
-        if latest is None:
-            raise NotFound(f"Hexagon {key}")
-        return self._entry(latest)
+        return self._entry(SB.get_json(f"{self.API}/{key}")["work"])
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         """Newest first, each work not yet indexed. The detail record adds the formalization links the list leaves out;

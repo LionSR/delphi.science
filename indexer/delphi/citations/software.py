@@ -71,7 +71,6 @@ def extract_lean_deps_from_repo(
         if tid == citing_id:
             continue
         out.append({
-            "citing_id": citing_id, "ref_index": len(out),
             "raw_text": f"Lean Lake dependency {dep['name']}: {u}"[:1200],
             "parsed": {
                 "package_name": dep["name"], "url": u, "manifest": dep["source"],

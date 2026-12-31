@@ -13,24 +13,26 @@ import delphi.citations.software as SW
 import delphi.core as CC
 import delphi.sources as S
 from delphi.citations.software import extract_lean_deps_from_repo
-from delphi.core import (
-    OWNER_REPO_RE,
-    VALID_RELATIONS,
-    canonical_target,
-    clean_url,
-    parse_bibtex,
-    parse_tex_bibitems,
-)
+from delphi.core import OWNER_REPO_RE, VALID_RELATIONS, clean_url, parse_bibtex, parse_tex_bibitems
+from delphi.core.identity import bibtex_reference, reference
+
+
+def _numbered(rec: dict[str, Any], refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The references as rows of record_references, in the order the work lists them."""
+    return [{"citing_id": rec["id"], "ref_index": i, **ref} for i, ref in enumerate(refs)]
+
+
+def _pdf_references(url: str, *, timeout: int = 25) -> list[dict[str, Any]]:
+    pdf = CC.cached_bytes(url, "pdf", timeout=timeout) if url else None
+    return [reference(item["raw_text"], item["parsed"], "pdf_refs") for item in parse_pdf_references(pdf)] if pdf else []
 
 
 def extract_hexagon(rec: dict[str, Any]) -> list[dict[str, Any]]:
     key = rec["id"].split("/", 1)[1]
     version = (rec["record"] or {}).get("version")
-    urls = [f"https://hexagonmath.org/api/v1/works/{key}v{version}"] if version else []
-    urls += [f"https://hexagonmath.org/api/v1/works/{key}", f"https://hexagonmath.org/api/v1/works/{key}v1"]
     work = None
-    for u in urls:
-        data = CC.cached_json(u, "hexagon")
+    for name in (f"{key}v{version}", key) if version else (key,):
+        data = CC.cached_json(f"https://hexagonmath.org/api/v1/works/{name}", "hexagon")
         if data and isinstance(data.get("work"), dict):
             work = data["work"]
             break
@@ -41,27 +43,10 @@ def extract_hexagon(rec: dict[str, Any]) -> list[dict[str, Any]]:
         raw = (b.get("displayText") or "").strip()[:1200]
         if not raw:
             continue
-        tid, turl, doi = canonical_target(
-            arxiv_id=b.get("arxivId"),
-            hex_id=b.get("mathlakeId"),
-            doi=b.get("doi"),
-            url=b.get("externalUrl"),
-            raw_text=raw,
-        )
         parsed = {k: b.get(k) for k in ("citationKey", "doi", "arxivId", "mathlakeId", "externalUrl") if b.get(k)}
-        if doi and "doi" not in parsed:
-            parsed["doi"] = doi
-        out.append({
-            "citing_id": rec["id"],
-            "ref_index": idx,
-            "raw_text": raw,
-            "parsed": parsed,
-            "target_id": tid,
-            "target_url": turl,
-            "relation": "cites",
-            "extractor": "hexagon_api",
-        })
-    return out
+        ref = reference(raw, parsed, "hexagon_api", arxiv_id=b.get("arxivId"), hex_id=b.get("mathlakeId"), doi=b.get("doi"), url=b.get("externalUrl"))
+        out.append({**ref, "ref_index": idx})  # its place in the bibliography, counting entries without text
+    return _numbered(rec, out)
 
 
 def extract_palomar(rec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -74,7 +59,6 @@ def extract_palomar(rec: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     prov = full.get("provenance") or {}
     out = []
-    ref_idx = 0
     for m in prov.get("mathematical_sources") or []:
         rel = m.get("relationship") or "cites"
         if rel not in VALID_RELATIONS:
@@ -82,52 +66,26 @@ def extract_palomar(rec: dict[str, Any]) -> list[dict[str, Any]]:
         ident = m.get("identifier") or m.get("location") or ""
         title = m.get("title") or ""
         raw = f"{title} ({ident})".strip()[:1200]
-        tid, turl, doi = canonical_target(url=m.get("location") or ident, raw_text=f"{ident} {title}")
         parsed = {k: m.get(k) for k in ("title", "identifier", "location", "relationship", "type") if m.get(k)}
-        if doi:
-            parsed["doi"] = doi
-        out.append({
-            "citing_id": rec["id"],
-            "ref_index": ref_idx,
-            "raw_text": raw or ident or "(untitled source)",
-            "parsed": parsed,
-            "target_id": tid,
-            "target_url": turl,
-            "relation": rel,
-            "extractor": "palomar_api",
-        })
-        ref_idx += 1
+        out.append(reference(
+            raw or ident or "(untitled source)", parsed, "palomar_api", rel, url=m.get("location") or ident, raw_text=f"{ident} {title}",
+        ))
     for rf in prov.get("related_formalizations") or []:
         ident = rf.get("identifier") or ""
         note = (rf.get("note") or "")[:400]
         if not ident and not note:
             continue
-        tid, turl, doi = canonical_target(url=ident, raw_text=f"{ident} {note}")
-        parsed = {"identifier": ident, "note": note}
-        if doi:
-            parsed["doi"] = doi
-        out.append({
-            "citing_id": rec["id"],
-            "ref_index": ref_idx,
-            "raw_text": f"{ident}: {note}".strip(": ")[:1200],
-            "parsed": parsed,
-            "target_id": tid,
-            "target_url": turl,
-            "relation": "uses",
-            "extractor": "palomar_api",
-        })
-        ref_idx += 1
+        out.append(reference(
+            f"{ident}: {note}".strip(": ")[:1200], {"identifier": ident, "note": note}, "palomar_api", "uses", url=ident, raw_text=f"{ident} {note}",
+        ))
     # Also extract direct Lean 4 project dependencies (lakefile.toml / lakefile.lean / lake-manifest.json) at the pinned commit.
     src_info = full.get("source") or {}
     repo = (src_info.get("repository") or "").strip()
     commit = (src_info.get("commit") or "").strip() or "main"
     proj_path = (src_info.get("project_path") or "").strip().strip("/")
     if repo and OWNER_REPO_RE.match(repo):
-        for dep in extract_lean_deps_from_repo(rec["id"], repo, commit, subpath=proj_path):
-            dep["ref_index"] = ref_idx
-            out.append(dep)
-            ref_idx += 1
-    return out
+        out += extract_lean_deps_from_repo(rec["id"], repo, commit, subpath=proj_path)
+    return _numbered(rec, out)
 
 
 @functools.lru_cache(maxsize=1)
@@ -160,60 +118,18 @@ def extract_openai_math(rec: dict[str, Any]) -> list[dict[str, Any]]:
     if not folder or folder not in tree:
         return []
     paths = tree[folder]
-    bibs = sorted(p for p in paths if p.endswith(".bib"))
-    out = []
-    if bibs:
-        text = CC.cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(bibs[0])}", "openai-math")
-        if not text:
-            return []
-        for idx, item in enumerate(parse_bibtex(text)):
-            pf = item["parsed"]
-            ep = pf.get("eprint", "")
-            is_arxiv = "arxiv" in (pf.get("archiveprefix", "") + ep + pf.get("note", "")).lower() or bool(re.match(r"^\d{4}\.\d{4,5}", ep))
-            tid, turl, doi = canonical_target(
-                arxiv_id=ep if is_arxiv and ep else None,
-                doi=pf.get("doi"),
-                url=pf.get("url"),
-                raw_text=item["raw_text"],
-            )
-            if doi and "doi" not in pf:
-                pf["doi"] = doi
-            out.append({
-                "citing_id": rec["id"],
-                "ref_index": idx,
-                "raw_text": item["raw_text"],
-                "parsed": pf,
-                "target_id": tid,
-                "target_url": turl,
-                "relation": "cites",
-                "extractor": "bibtex",
-            })
-        return out
+
+    def read(path: str) -> str:
+        return CC.cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(path)}", "openai-math") or ""
+
+    if bibs := sorted(p for p in paths if p.endswith(".bib")):
+        return _numbered(rec, [bibtex_reference(item) for item in parse_bibtex(read(bibs[0]))])
 
     texs = [p for p in paths if p.endswith(".tex")]
     texs.sort(key=lambda x: (0 if re.search(r"ref|bib", x.rsplit("/", 1)[-1], re.I) else 1 if x.endswith(("paper.tex", "main.tex")) else 2, len(x)))
-    for tp in texs[:4]:
-        text = CC.cached_text(f"https://raw.githubusercontent.com/openai/math/main/preprints/{urllib.parse.quote(tp)}", "openai-math")
-        if not text:
-            continue
-        found = parse_tex_bibitems(text)
-        if found:
-            for idx, item in enumerate(found):
-                tid, turl, doi = canonical_target(raw_text=item["raw_text"])
-                pf = dict(item["parsed"])
-                if doi:
-                    pf["doi"] = doi
-                out.append({
-                    "citing_id": rec["id"],
-                    "ref_index": idx,
-                    "raw_text": item["raw_text"],
-                    "parsed": pf,
-                    "target_id": tid,
-                    "target_url": turl,
-                    "relation": "cites",
-                    "extractor": "tex_bibitem",
-                })
-            return out
+    for path in texs[:4]:
+        if found := parse_tex_bibitems(read(path)):
+            return _numbered(rec, [reference(item["raw_text"], item["parsed"], "tex_bibitem") for item in found])
     return []
 
 
@@ -280,21 +196,9 @@ def extract_zenodo(rec: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         if not raw:
             continue
-        tid, turl, doi = canonical_target(doi=parsed.get("doi"), url=parsed.get("url"), raw_text=raw)
-        if doi and "doi" not in parsed:
-            parsed["doi"] = doi
-        out.append({
-            "citing_id": rec["id"],
-            "ref_index": len(out),
-            "raw_text": raw[:1200],
-            "parsed": parsed,
-            "target_id": tid,
-            "target_url": turl,
-            "relation": "cites",
-            "extractor": "zenodo_api",
-        })
+        out.append(reference(raw[:1200], parsed, "zenodo_api", doi=parsed.get("doi"), url=parsed.get("url"), raw_text=raw))
     if out:
-        return out
+        return _numbered(rec, out)
 
     def pdf_rank(f: dict[str, Any]) -> tuple[int, int, str]:
         name = str(f.get("key") or "").lower()
@@ -307,27 +211,9 @@ def extract_zenodo(rec: dict[str, Any]) -> list[dict[str, Any]]:
         key=pdf_rank,
     )
     for f in pdfs[:3]:
-        pdf_url = (f.get("links") or {}).get("self") or ""
-        if not pdf_url or not (pdf_bytes := CC.cached_bytes(pdf_url, "pdf", timeout=30)):
-            continue
-        for item in parse_pdf_references(pdf_bytes):
-            pf = dict(item["parsed"])
-            tid, turl, doi = canonical_target(raw_text=item["raw_text"])
-            if doi:
-                pf["doi"] = doi
-            out.append({
-                "citing_id": rec["id"],
-                "ref_index": len(out),
-                "raw_text": item["raw_text"],
-                "parsed": pf,
-                "target_id": tid,
-                "target_url": turl,
-                "relation": "cites",
-                "extractor": "pdf_refs",
-            })
-        if out:
-            break
-    return out
+        if refs := _pdf_references((f.get("links") or {}).get("self") or "", timeout=30):
+            return _numbered(rec, refs)
+    return []
 
 
 def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
@@ -337,47 +223,14 @@ def extract_github_like(rec: dict[str, Any]) -> list[dict[str, Any]]:
         html_text = CC.cached_text(rec["url"], "web")
         if not html_text:
             return []
-        urls = list(dict.fromkeys(clean_url(m[1]) for m in re.finditer(r'href=["\']?(https?://[^"\'\s>]+)', html_text)))
-        out = []
-        for u in urls:
-            if not u:
-                continue
-            tid, turl, doi = canonical_target(url=u, raw_text=u)
-            if tid and tid != rec["id"]:
-                out.append({
-                    "citing_id": rec["id"],
-                    "ref_index": len(out),
-                    "raw_text": u,
-                    "parsed": {"url": u, **({"doi": doi} if doi else {})},
-                    "target_id": tid,
-                    "target_url": turl,
-                    "relation": "cites",
-                    "extractor": "html_href",
-                })
-        return out
+        urls = dict.fromkeys(clean_url(m[1]) for m in re.finditer(r'href=["\']?(https?://[^"\'\s>]+)', html_text))
+        links = [reference(u, {"url": u}, "html_href", url=u) for u in urls if u]
+        return _numbered(rec, [link for link in links if link["target_id"] and link["target_id"] != rec["id"]])
 
     # Cogentic & Anthropic Crypto Notes live inside huge monorepos: fetch their PDFs directly instead of listing the monorepo tree.
     if src in ("cogentic", "anthropic-crypto-notes"):
         pdf_url = (rec["record"] or {}).get("pdf") or ""
-        raw_pdf = pdf_url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/")
-        if raw_pdf and (pdf_bytes := CC.cached_bytes(raw_pdf, "pdf", timeout=25)):
-            out = []
-            for idx, item in enumerate(parse_pdf_references(pdf_bytes)):
-                tid, turl, doi = canonical_target(raw_text=item["raw_text"])
-                pf = {**item["parsed"], **({"doi": doi} if doi else {})}
-                out.append({
-                    "citing_id": rec["id"],
-                    "ref_index": idx,
-                    "raw_text": item["raw_text"],
-                    "parsed": pf,
-                    "target_id": tid,
-                    "target_url": turl,
-                    "relation": "cites",
-                    "extractor": "pdf_refs",
-                })
-            if out:
-                return out
-        return []
+        return _numbered(rec, _pdf_references(pdf_url.replace("https://github.com/", "https://raw.githubusercontent.com/").replace("/blob/", "/")))
 
     return SW.extract_github_repo_refs(rec)
 
@@ -393,29 +246,16 @@ def extract_aixiv_online(rec: dict[str, Any]) -> list[dict[str, Any]]:
     has_bib = any(r.get("extractor") in ("bibtex", "tex_bibitem", "pdf_refs") for r in refs)
     if has_bib:
         return refs
-    pdf_url = str((rec["record"] or {}).get("pdf") or "").strip()
-    if pdf_url and (pdf_bytes := CC.cached_bytes(pdf_url, "pdf", timeout=25)):
-        seen = {(r.get("target_id"), r.get("target_url")) for r in refs if r.get("target_id") or r.get("target_url")}
-        out = list(refs)
-        for item in parse_pdf_references(pdf_bytes):
-            tid, turl, doi = canonical_target(raw_text=item["raw_text"])
-            if (tid or turl) and (tid, turl) in seen:
-                continue
-            if tid or turl:
-                seen.add((tid, turl))
-            pf = {**item["parsed"], **({"doi": doi} if doi else {})}
-            out.append({
-                "citing_id": rec["id"],
-                "ref_index": len(out),
-                "raw_text": item["raw_text"],
-                "parsed": pf,
-                "target_id": tid,
-                "target_url": turl,
-                "relation": "cites",
-                "extractor": "pdf_refs",
-            })
-        return out
-    return refs
+    seen = {(r.get("target_id"), r.get("target_url")) for r in refs if r.get("target_id") or r.get("target_url")}
+    out = list(refs)
+    for ref in _pdf_references(str((rec["record"] or {}).get("pdf") or "").strip()):
+        named = (ref["target_id"], ref["target_url"])
+        if named in seen:
+            continue
+        if any(named):
+            seen.add(named)
+        out.append({"citing_id": rec["id"], "ref_index": len(out), **ref})
+    return out
 
 
 EXTRACTORS = {

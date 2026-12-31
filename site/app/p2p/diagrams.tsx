@@ -1,5 +1,28 @@
 // Diagrams for /p2p: decentralized peer mesh and version/fork/check rules.
 // Uses site CSS custom properties so both diagrams adapt to light and dark mode.
+import type { ReactNode } from 'react';
+
+const Arrow = ({ id }: { id: string }) => (
+	<defs>
+		<marker id={id} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+			<path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="var(--muted)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+		</marker>
+	</defs>
+);
+
+/** A peer of the mesh: its name, its role at the top right, and what it does with the file. */
+function Peer({ x, y, name, role, roleWidth, children }: { x: number; y: number; name: string; role: string; roleWidth: number; children: ReactNode }) {
+	const roleX = x + 162 - roleWidth;
+	return (
+		<>
+			<rect x={x} y={y} width="174" height="64" rx="8" fill="var(--surface)" stroke="var(--rule)" strokeWidth="1.3" />
+			<text x={x + 12} y={y + 23} fontSize="12.5" fontWeight="600" fill="var(--ink)">{name}</text>
+			<rect x={roleX} y={y + 10} width={roleWidth} height="18" rx="9" fill="var(--bg)" stroke="var(--rule)" strokeWidth="1" />
+			<text x={roleX + roleWidth / 2} y={y + 22.5} textAnchor="middle" fontSize="9.6" fill="var(--muted)">{role}</text>
+			<text x={x + 12} y={y + 48} fontSize="10.8" fill="var(--muted)">{children}</text>
+		</>
+	);
+}
 
 export function NetworkDiagram() {
 	return (
@@ -10,11 +33,7 @@ export function NetworkDiagram() {
 				viewBox="0 0 740 248"
 				xmlns="http://www.w3.org/2000/svg"
 			>
-				<defs>
-					<marker id="p2p-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-						<path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="var(--muted)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-					</marker>
-				</defs>
+				<Arrow id="p2p-arrow" />
 
 				{/* P2P mesh container */}
 				<rect x="12" y="10" width="510" height="228" rx="10" fill="none" stroke="var(--subtle)" strokeWidth="1.2" strokeDasharray="5 4" />
@@ -32,33 +51,18 @@ export function NetworkDiagram() {
 				<line x1="115" y1="114" x2="115" y2="154" stroke="var(--muted)" strokeWidth="1.3" markerStart="url(#p2p-arrow)" markerEnd="url(#p2p-arrow)" />
 				<line x1="419" y1="114" x2="419" y2="154" stroke="var(--muted)" strokeWidth="1.3" markerStart="url(#p2p-arrow)" markerEnd="url(#p2p-arrow)" />
 
-				{/* Peer A */}
-				<rect x="28" y="46" width="174" height="64" rx="8" fill="var(--surface)" stroke="var(--rule)" strokeWidth="1.3" />
-				<text x="40" y="69" fontSize="12.5" fontWeight="600" fill="var(--ink)">Peer A</text>
-				<rect x="142" y="56" width="48" height="18" rx="9" fill="var(--bg)" stroke="var(--rule)" strokeWidth="1" />
-				<text x="166" y="68.5" textAnchor="middle" fontSize="9.6" fill="var(--muted)">author</text>
-				<text x="40" y="94" fontSize="10.8" fill="var(--muted)">publish <tspan fontFamily="var(--mono)" fontWeight="600" fill="var(--accent)">8f3a…</tspan></text>
-
-				{/* Peer B */}
-				<rect x="332" y="46" width="174" height="64" rx="8" fill="var(--surface)" stroke="var(--rule)" strokeWidth="1.3" />
-				<text x="344" y="69" fontSize="12.5" fontWeight="600" fill="var(--ink)">Peer B</text>
-				<rect x="444" y="56" width="50" height="18" rx="9" fill="var(--bg)" stroke="var(--rule)" strokeWidth="1" />
-				<text x="469" y="68.5" textAnchor="middle" fontSize="9.6" fill="var(--muted)">verifier</text>
-				<text x="344" y="94" fontSize="10.8" fill="var(--muted)">sandbox → <tspan fontWeight="600" fill="var(--accent)">pass ✓</tspan></text>
-
-				{/* Peer C */}
-				<rect x="28" y="158" width="174" height="64" rx="8" fill="var(--surface)" stroke="var(--rule)" strokeWidth="1.3" />
-				<text x="40" y="181" fontSize="12.5" fontWeight="600" fill="var(--ink)">Peer C</text>
-				<rect x="144" y="168" width="46" height="18" rx="9" fill="var(--bg)" stroke="var(--rule)" strokeWidth="1" />
-				<text x="167" y="180.5" textAnchor="middle" fontSize="9.6" fill="var(--muted)">mirror</text>
-				<text x="40" y="206" fontSize="10.8" fill="var(--muted)">holds <tspan fontFamily="var(--mono)" fill="var(--ink)">8f3a…</tspan></text>
-
-				{/* Peer D */}
-				<rect x="332" y="158" width="174" height="64" rx="8" fill="var(--surface)" stroke="var(--rule)" strokeWidth="1.3" />
-				<text x="344" y="181" fontSize="12.5" fontWeight="600" fill="var(--ink)">Peer D</text>
-				<rect x="444" y="168" width="50" height="18" rx="9" fill="var(--bg)" stroke="var(--rule)" strokeWidth="1" />
-				<text x="469" y="180.5" textAnchor="middle" fontSize="9.6" fill="var(--muted)">verifier</text>
-				<text x="344" y="206" fontSize="10.8" fill="var(--muted)">sandbox → <tspan fontWeight="600" fill="var(--accent)">pass ✓</tspan></text>
+				<Peer x={28} y={46} name="Peer A" role="author" roleWidth={48}>
+					publish <tspan fontFamily="var(--mono)" fontWeight="600" fill="var(--accent)">8f3a…</tspan>
+				</Peer>
+				<Peer x={332} y={46} name="Peer B" role="verifier" roleWidth={50}>
+					sandbox → <tspan fontWeight="600" fill="var(--accent)">pass ✓</tspan>
+				</Peer>
+				<Peer x={28} y={158} name="Peer C" role="mirror" roleWidth={46}>
+					holds <tspan fontFamily="var(--mono)" fill="var(--ink)">8f3a…</tspan>
+				</Peer>
+				<Peer x={332} y={158} name="Peer D" role="verifier" roleWidth={50}>
+					sandbox → <tspan fontWeight="600" fill="var(--accent)">pass ✓</tspan>
+				</Peer>
 
 				{/* Optional bridges outside mesh */}
 				<line x1="506" y1="78" x2="574" y2="78" stroke="var(--subtle)" strokeWidth="1.3" strokeDasharray="4 3" markerEnd="url(#p2p-arrow)" />
@@ -89,11 +93,7 @@ export function VersioningDiagram() {
 				viewBox="0 0 740 168"
 				xmlns="http://www.w3.org/2000/svg"
 			>
-				<defs>
-					<marker id="ver-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-						<path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="var(--muted)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-					</marker>
-				</defs>
+				<Arrow id="ver-arrow" />
 
 				{/* Row labels */}
 				<text x="16" y="48" fontSize="11.5" fontWeight="600" fill="var(--ink)">Author</text>

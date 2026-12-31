@@ -11,7 +11,7 @@ import {
 	discrepancyEntries, experimentalRealizationInfo, formalOutcome, formalVerificationInfo, listMissions, missionBySlug, missionPath, missionSection, missionTaskGroups, openTasks, scoreCode,
 	type MissionKind, type MissionView,
 } from '#lib/records/missions.ts';
-import { formatDuration, inferResponseType, listResponses, priorityClaims, responseStream, responseTypeInfo, type ResponseType } from '#lib/records/responses.ts';
+import { formatDuration, inferResponseType, listResponses, priorityClaims, responseStream, responseTypeInfo, type ResponsesPayload, type ResponseType } from '#lib/records/responses.ts';
 import { RESPONSE_COLLECTIONS, responseCollectionBySlug } from '#lib/records/response-collections.ts';
 import { proposeCitation, type ProposalInput } from '#lib/records/proposals.ts';
 import type { PageRequest } from '#lib/paging.ts';
@@ -444,6 +444,9 @@ export function parseCitationBody(raw: string): ProposalInput {
 	return out as ProposalInput;
 }
 
+const responseCells = (r: ResponsesPayload['items'][number]) =>
+	[r.record_id, r.type, r.date || '-', r.stance || '-', r.author || '-', r.title || r.url, r.site || '-', r.url];
+
 async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; collections?: boolean; collection?: string; cat?: string; priority?: boolean }) {
 	if (opts.priority) {
 		const data = await priorityClaims(db, { limit: 150 });
@@ -513,17 +516,7 @@ async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; col
 	}
 	if (opts.cat) {
 		const data = await listResponses(db, { cat: opts.cat, limit: 150 });
-		const rows = data.items.map((r) => tabbed(
-			r.record_id,
-			r.type,
-			r.date || '-',
-			r.stance || '-',
-			r.author || '-',
-			r.title || r.url,
-			r.site || '-',
-			r.url,
-			r.subject || '-',
-		));
+		const rows = data.items.map((r) => tabbed(...responseCells(r), r.subject || '-'));
 		const header = `Linked responses in ${opts.cat} (${rows.length}): record_id\ttype\tdate\tstance\tauthor\ttitle\tsite\turl\tsubject`;
 		const next = 'Next: get responses, get responses/cat/<category>, search "cat:' + opts.cat + ' is:discussed", or get <record_id> for full excerpts.';
 		return {
@@ -538,16 +531,7 @@ async function getResponsesPath(db: Db, opts: { responseType?: ResponseType; col
 	}
 	const data = await listResponses(db, { type: opts.responseType, limit: 150 });
 	const meta = responseTypeInfo(opts.responseType);
-	const rows = data.items.map((r) => tabbed(
-		r.record_id,
-		r.type,
-		r.date || '-',
-		r.stance || '-',
-		r.author || '-',
-		r.title || r.url,
-		r.site || '-',
-		r.url,
-	));
+	const rows = data.items.map((r) => tabbed(...responseCells(r)));
 	const summary = `Total linked responses: ${data.counts.total} (talks ${data.counts.talk}, workshops ${data.counts.workshop}, blogs ${data.counts.blog}, papers ${data.counts.paper}, forum ${data.counts.forum}, posts ${data.counts.post})`;
 	const header = `${meta ? `${meta.label}s` : 'Linked responses'} (${rows.length} of ${opts.responseType ? data.counts[opts.responseType] : data.counts.total}): record_id\ttype\tdate\tstance\tauthor\ttitle\tsite\turl`;
 	const next = 'Next: get responses/talks, get responses/workshops, get responses/collections, get responses/blogs, search "is:ai-generated response:talk", or get <record_id> for full excerpts.';

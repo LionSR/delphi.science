@@ -135,6 +135,13 @@ export type ResolvedModelQuery =
 	| { kind: 'provider'; id: string; label: string }
 	| { kind: 'substring'; raw: string };
 
+function asFamily(id: string): ResolvedModelQuery {
+	const { label, provider } = FAMILY_BY_ID.get(id)!;
+	return { kind: 'family', id, label, provider };
+}
+
+const asProvider = (id: string): ResolvedModelQuery => ({ kind: 'provider', id, label: PROVIDER_BY_ID.get(id)!.name });
+
 /**
  * Resolves any user-typed `model:` query (provider, model family, exact version, or human alias like
  * "Opus 5.5", "claude-opus-5-5", "Astra 6.3", "Gemini Neon 4", "codex") into an indexed target.
@@ -145,37 +152,22 @@ export function resolveModelQuery(raw: string): ResolvedModelQuery {
 	if (!nk) return { kind: 'substring', raw };
 
 	// Provider links use the provider ID, even when it also appears as a model alias (e.g. Harmonic).
-	const provider = PROVIDER_BY_ID.get(nk);
-	if (provider) return { kind: 'provider', id: provider.id, label: provider.name };
+	if (PROVIDER_BY_ID.has(nk)) return asProvider(nk);
 
 	const modId = MODEL_ALIAS.get(nk) ?? MODEL_ALIAS.get(nl);
+	const famId = FAMILY_ALIAS.get(nk) ?? FAMILY_ALIAS.get(nl);
+	const provId = PROVIDER_ALIAS.get(nk) ?? PROVIDER_ALIAS.get(nl);
 	if (modId) {
 		const mod = MODEL_BY_ID.get(modId)!;
-		const famId = FAMILY_ALIAS.get(nk) ?? FAMILY_ALIAS.get(nl);
 		if (famId && (mod.id === famId || !mod.version || (famId === 'gpt-6' && nk.replace(/\s+/g, '-') === 'gpt-6'))) {
-			const fam = FAMILY_BY_ID.get(famId)!;
-			return { kind: 'family', id: fam.id, label: fam.label, provider: fam.provider };
+			return asFamily(famId);
 		}
-		const provId = PROVIDER_ALIAS.get(nk) ?? PROVIDER_ALIAS.get(nl);
-		if (provId && (mod.id === provId || GENERIC_PROVIDER_MODEL_IDS.has(mod.id))) {
-			const prov = PROVIDER_BY_ID.get(provId)!;
-			return { kind: 'provider', id: prov.id, label: prov.name };
-		}
+		if (provId && (mod.id === provId || GENERIC_PROVIDER_MODEL_IDS.has(mod.id))) return asProvider(provId);
 		return { kind: 'model', id: mod.id, label: mod.label, provider: mod.provider };
 	}
 
-	const famId = FAMILY_ALIAS.get(nk) ?? FAMILY_ALIAS.get(nl);
-	if (famId) {
-		const fam = FAMILY_BY_ID.get(famId)!;
-		return { kind: 'family', id: fam.id, label: fam.label, provider: fam.provider };
-	}
-
-	const provId = PROVIDER_ALIAS.get(nk) ?? PROVIDER_ALIAS.get(nl);
-	if (provId) {
-		const prov = PROVIDER_BY_ID.get(provId)!;
-		return { kind: 'provider', id: prov.id, label: prov.name };
-	}
-
+	if (famId) return asFamily(famId);
+	if (provId) return asProvider(provId);
 	return { kind: 'substring', raw: raw.trim() };
 }
 

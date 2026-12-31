@@ -224,6 +224,19 @@ const listedWork = (r: ExplicitNoneRow) => ({
 	authors: Array.isArray(r.authors) ? r.authors.slice(0, 4).map(String) : [],
 });
 
+/** The 16 most used languages or tools, with what the catalogue says of each. */
+function mostUsed<Info extends { label: string; color: string }, Extra extends object>(
+	used: ReadonlyMap<string, ProviderBucket>, infoOf: (id: string) => Info | undefined, extra: (info: Info | undefined) => Extra,
+) {
+	return [...used.entries()]
+		.map(([id, { total, byProvider }]) => {
+			const info = infoOf(id);
+			return { id, label: info?.label ?? id, color: info?.color ?? '#64748B', ...extra(info), total, byProvider };
+		})
+		.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
+		.slice(0, 16);
+}
+
 /** Below this, a share by field says more about chance than about the field. */
 const MIN_FIELD_DECLARATIONS = 30;
 
@@ -510,34 +523,8 @@ export function aggregateBaseRows(
 			.filter((f) => f.total >= MIN_FIELD_DECLARATIONS)
 			.sort((a, b) => b.total - a.total || a.field.localeCompare(b.field)),
 		codeStats: { withLanguage, withTool },
-		codeLanguages: [...langMap.entries()]
-			.map(([id, v]) => {
-				const meta = codeLanguageInfo(id);
-				return {
-					id,
-					label: meta?.label ?? id,
-					color: meta?.color ?? '#64748B',
-					kind: meta?.kind ?? 'language',
-					total: v.total,
-					byProvider: v.byProvider,
-				};
-			})
-			.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
-			.slice(0, 16),
-		codeTools: [...toolMap.entries()]
-			.map(([id, v]) => {
-				const meta = codeToolInfo(id);
-				return {
-					id,
-					label: meta?.label ?? id,
-					color: meta?.color ?? '#64748B',
-					category: meta?.category ?? 'tool',
-					total: v.total,
-					byProvider: v.byProvider,
-				};
-			})
-			.sort((a, b) => b.total - a.total || a.label.localeCompare(b.label))
-			.slice(0, 16),
+		codeLanguages: mostUsed(langMap, codeLanguageInfo, (info) => ({ kind: info?.kind ?? 'language' })),
+		codeTools: mostUsed(toolMap, codeToolInfo, (info) => ({ category: info?.category ?? 'tool' })),
 	};
 }
 

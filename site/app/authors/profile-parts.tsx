@@ -40,6 +40,7 @@ export function groupWorksByFamily<T extends SortableWork>(works: T[]): { key: s
 	}
 	return groups;
 }
+
 export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { name: string; citingSource?: string; works?: string }) {
 	const params = new URLSearchParams();
 	if (citingSource) params.set('source', citingSource);
@@ -49,6 +50,22 @@ export function AuthorBreadcrumbs({ name, citingSource = '', works = '' }: { nam
 }
 
 const SORT_OPTIONS = [['cited', 'Citations'], ['newest', 'Newest'], ['oldest', 'Oldest'], ['title', 'Title']] as const;
+
+type Option = { value: string; label: string };
+
+/** A menu that narrows the works, left out when there is nothing to choose. */
+function Choice({ label, name, all, options, active }: { label: string; name: string; all: string; options: Option[]; active: string }) {
+	if (!options.length) return null;
+	return (
+		<label>
+			{label}
+			<select name={name} defaultValue={active}>
+				<option value="">{all}</option>
+				{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+			</select>
+		</label>
+	);
+}
 
 export function PublicationSortForm({
 	action,
@@ -66,9 +83,9 @@ export function PublicationSortForm({
 	sort: string;
 	citingSource?: string;
 	works?: string;
-	releaseOptions?: { value: string; label: string }[];
-	familyOptions?: { value: string; label: string }[];
-	fieldOptions?: { value: string; label: string }[];
+	releaseOptions?: Option[];
+	familyOptions?: Option[];
+	fieldOptions?: Option[];
 	activeRelease?: string;
 	activeFamily?: string;
 	activeField?: string;
@@ -77,33 +94,9 @@ export function PublicationSortForm({
 		<form action={action} method="get" className="author-publication-sort">
 			{citingSource && <input type="hidden" name="source" value={citingSource} />}
 			{works && <input type="hidden" name="works" value={works} />}
-			{releaseOptions.length > 0 && (
-				<label>
-					Release
-					<select name="release" defaultValue={activeRelease}>
-						<option value="">All releases</option>
-						{releaseOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-					</select>
-				</label>
-			)}
-			{familyOptions.length > 0 && (
-				<label>
-					OpenAI’s result family
-					<select name="family" defaultValue={activeFamily}>
-						<option value="">All families</option>
-						{familyOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-					</select>
-				</label>
-			)}
-			{fieldOptions.length > 0 && (
-				<label>
-					Field
-					<select name="field" defaultValue={activeField}>
-						<option value="">All fields</option>
-						{fieldOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-					</select>
-				</label>
-			)}
+			<Choice label="Release" name="release" all="All releases" options={releaseOptions} active={activeRelease} />
+			<Choice label="OpenAI’s result family" name="family" all="All families" options={familyOptions} active={activeFamily} />
+			<Choice label="Field" name="field" all="All fields" options={fieldOptions} active={activeField} />
 			<label>
 				Sort
 				<select name="sort" defaultValue={sort}>

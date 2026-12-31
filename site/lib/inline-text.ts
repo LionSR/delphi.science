@@ -170,11 +170,14 @@ function readMarkdownLink(s: string, start: number): [string, string, number] | 
 	return [label, url, closeParen + 1];
 }
 
+/** Whether a math span can start at `i`: `$`, `\(` or `\[`. */
+const opensMath = (s: string, i: number) => (s[i] === '$' || (s[i] === '\\' && (s[i + 1] === '(' || s[i + 1] === '['))) && !isEscaped(s, i);
+
 /** Finds closing `delim` (`**`, `__`, or `*`) outside math and code spans, starting at `from`. */
 function findClosingDelim(s: string, from: number, delim: '**' | '__' | '*'): number {
 	let i = from;
 	while (i < s.length) {
-		if ((s[i] === '$' || (s[i] === '\\' && (s[i + 1] === '(' || s[i + 1] === '['))) && !isEscaped(s, i)) {
+		if (opensMath(s, i)) {
 			const end = findMathEnd(s, i);
 			if (end > 0) {
 				i = end;
@@ -241,7 +244,7 @@ function tokenize(s: string, depth = 0): Token[] {
 	let i = 0;
 	while (i < s.length) {
 		// 1. Math spans: preserved verbatim for MathJax.
-		if ((s[i] === '$' || (s[i] === '\\' && (s[i + 1] === '(' || s[i + 1] === '['))) && !isEscaped(s, i)) {
+		if (opensMath(s, i)) {
 			const end = findMathEnd(s, i);
 			if (end > 0) {
 				flush();

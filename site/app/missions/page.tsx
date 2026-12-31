@@ -10,6 +10,7 @@ import { listMissions, missionPath, openTasks, REPRODUCTIONS_PATH } from '#lib/r
 import { breadcrumbJsonLd, missionsJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { NAME } from '#lib/view.ts';
 import { MissionCard } from './mission-card.tsx';
+import { MissionData } from './mission-data.tsx';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,10 +50,7 @@ export default async function MissionsPage() {
 					{ href: '/submit?tab=mission', label: 'Connect your project', icon: 'code' },
 					{ href: '/submit', label: 'Submit a solution', icon: 'paper' },
 				]} />
-				<SideList title="Data" links={[
-					{ href: '/missions.txt', label: 'Plain text', icon: 'paper' },
-					{ href: '/api/v1/missions', label: 'JSON', icon: 'code' },
-				]} />
+				<MissionData />
 			</PageSide>
 			<div className="page-main">
 				{missions.length

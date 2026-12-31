@@ -114,7 +114,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 			},
 		),
 		publicRecordFilters(),
-		person ? savedQueries(d, person.login).then((s) => queryLines(s.text), () => []) : Promise.resolve<string[]>([]),
+		person ? savedQueries(d, person.login).then((s) => queryLines(s.text)) : Promise.resolve<string[]>([]),
 	]);
 	const { sources, subjects, flags, providers, topModels, aiUses, languages } = filters;
 	const { res, error } = found;

@@ -254,13 +254,7 @@ export async function ModelsView({ searchParams, section = 'versions', basePath 
 							headingId="recent-acks-heading"
 							title="Recent AI declarations"
 							items={recentAcknowledgements.map((item) => ({
-								id: item.id,
-								title: item.title,
-								source: item.source,
-								published: item.published,
-								subject: item.subject,
-								authors: item.authors,
-								ack: item.ack,
+								...item,
 								badgeRecord: {
 									ai_providers: item.providers,
 									ai_model_ids: item.modelIds,
@@ -277,13 +271,7 @@ export async function ModelsView({ searchParams, section = 'versions', basePath 
 							moreHref={searchHref('is:no-ai-declared')}
 							moreLabel={`All ${fmt(disclosure.explicitNone)} works`}
 							items={disclosure.recentExplicitNone.map((item) => ({
-								id: item.id,
-								title: item.title,
-								source: item.source,
-								published: item.published,
-								subject: item.subject,
-								authors: item.authors,
-								ack: item.ack,
+								...item,
 								badgeRecord: { ai_disclosure: 'explicit_none', ai_acknowledgement: item.ack },
 							}))}
 						/>

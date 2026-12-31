@@ -26,14 +26,18 @@ type Context = {
 	searchParams: Promise<{ source?: string | string[]; works?: string | string[]; sort?: string | string[]; page?: string | string[]; release?: string | string[]; family?: string | string[]; field?: string | string[] }>;
 };
 
+/** The part of an author's works that the address asks for. */
+const scopeOf = (query: Awaited<Context['searchParams']>) => ({
+	source: one(query.source), works: parseAuthorWorkScope(one(query.works)), release: one(query.release), family: one(query.family), field: one(query.field),
+}) satisfies AuthorProfileScope;
+
 export async function generateMetadata({ params, searchParams }: Context): Promise<Metadata> {
 	const [{ name }, query] = await Promise.all([params, searchParams]);
-	const citingSource = one(query.source);
-	const works = parseAuthorWorkScope(one(query.works));
-	const release = one(query.release), family = one(query.family), field = one(query.field);
+	const scope = scopeOf(query);
+	const { source: citingSource, works } = scope;
 	const sort = one(query.sort);
 	const page = pageParam(one(query.page));
-	const profile = await publicAuthorProfile(authorKey(decodeSegment(name)), { source: citingSource, works, release, family, field });
+	const profile = await publicAuthorProfile(authorKey(decodeSegment(name)), scope);
 	if (!profile) return {};
 	const sourceLabel = citingSource ? ` from ${source(citingSource).name}` : '';
 	const worksLabel = aiWorksLabel(works);
@@ -46,7 +50,7 @@ export async function generateMetadata({ params, searchParams }: Context): Promi
 		path: authorPath(profile.key),
 		type: 'profile',
 		ownImage: true,
-		noIndex: Boolean(citingSource || works || release || family || field || (sort && sort !== 'cited') || page > 1),
+		noIndex: Object.values(scope).some(Boolean) || Boolean(sort && sort !== 'cited') || page > 1,
 	});
 }
 
@@ -72,10 +76,8 @@ async function DeclaredImpact({ provider }: { provider: string }) {
 export default async function Author({ params, searchParams }: Context) {
 	const [{ name: rawName }, query] = await Promise.all([params, searchParams]);
 	const key = authorKey(decodeSegment(rawName));
-	const citingSource = one(query.source);
-	const works = parseAuthorWorkScope(one(query.works));
-	const release = one(query.release), family = one(query.family), field = one(query.field);
-	const scope: AuthorProfileScope = { source: citingSource, works, release, family, field };
+	const scope = scopeOf(query);
+	const { source: citingSource, works, release, family, field } = scope;
 	const bundle = await publicAuthorProfileWithSources(key, scope);
 	if (!bundle) notFound();
 	if (bundle.profile.key !== key) permanentRedirect(authorPath(bundle.profile.key, scope));

@@ -10,6 +10,7 @@ import { listMissions, REPRODUCTIONS_PATH, VERIFICATION_MODES, type Verification
 import { REPRODUCTION_OUTCOMES } from '#lib/records/proposals.ts';
 import { breadcrumbJsonLd, pageMetadata, reproductionsJsonLd } from '#lib/records/seo.ts';
 import { NAME } from '#lib/view.ts';
+import { MissionData } from '../mission-data.tsx';
 import { ReportFilters, Reports } from './reports.tsx';
 
 export const dynamic = 'force-dynamic';
@@ -59,10 +60,7 @@ export default async function ReproductionsPage({ searchParams }: { searchParams
 			<PageSide label="Report filters" summary="Filter reports">
 				<ReportFilters counts={counts} {...filters} />
 				<SideList title="Take part" links={[{ href: '/submit?tab=report', label: 'Submit a reproduction', icon: 'paper' }]} />
-				<SideList title="Data" links={[
-					{ href: '/missions.txt', label: 'Plain text', icon: 'paper' },
-					{ href: '/api/v1/missions', label: 'JSON', icon: 'code' },
-				]} />
+				<MissionData />
 			</PageSide>
 			<div className="page-main">
 				<Reports reproductions={reproductions} counts={counts} {...filters} rawPage={params.page} />

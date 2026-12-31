@@ -190,7 +190,7 @@ class Modelled(test_index.Stored):
         source, key = rid.split("/", 1)
         entry = {"source": source, "key": key, "url": f"https://example.org/{key}", "title": f"Title of {key}", **fields}
         store.save(Ref(rid), entry)
-        store.upsert_record(store.conn(), build_mod.to_item(entry))
+        store.upsert_record(store.conn().cursor(), build_mod.to_item(entry))
 
     def record(self, rid: str) -> dict[str, Any]:
         return store.conn().execute("SELECT record FROM open_index.records WHERE id = %s", [rid]).fetchone()[0]

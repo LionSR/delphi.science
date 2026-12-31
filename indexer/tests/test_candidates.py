@@ -355,8 +355,8 @@ class Finding(unittest.TestCase):
         paper = rec("openai-math", "VP-and-VNP", "VP != VNP")
         lean = rec("lean", "anthropics__formal-math__vp-vnp", "VP != VNP in Lean",
                    formalizes=[{"identifier": "https://github.com/openai/math/tree/main/preprints/VP-and-VNP-November-23-2026"}])
-        comp = RS.companion_map([paper, lean], load_db=False)
-        self.assertEqual(comp.get("openai-math/VP-and-VNP"), ["lean/anthropics__formal-math__vp-vnp"])
+        comp = RS.CompanionPropagator.build([paper, lean])
+        self.assertEqual(comp.edges.get("openai-math/VP-and-VNP"), ["lean/anthropics__formal-math__vp-vnp"])
         cand = RS.candidate("https://example.org/review", "Review of VP != VNP", ["Ada"], "2026-12-17", "Nice review.", "Blog",
                            records=["openai-math/VP-and-VNP"])
         text = RS.report([cand], RS.Matcher([]), {"openai-math/VP-and-VNP": paper}, set(), *WEEK, [],

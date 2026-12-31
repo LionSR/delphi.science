@@ -71,10 +71,9 @@ def crawl_non_arxiv(
     pal_cache = extract_palomar_cached_map() if "palomar" in sources else {}
     print(f"  cached hexagon={len(hex_cache)}, palomar={len(pal_cache)}", flush=True)
 
-    has_discl = store.has_column(c, "records", "ai_disclosure")
     skip_clause = (
         " AND (ai_disclosure = '' OR (source = 'anthropic-science' AND ai_model_ids = ARRAY['claude']))"
-        if (skip_checked and has_discl)
+        if skip_checked
         else ""
     )
     params: list[Any] = [sources]
@@ -274,9 +273,8 @@ def crawl_arxiv(
 ) -> int:
     c = store.conn()
     since = (dt.date.today() - dt.timedelta(days=days)).isoformat() if days else since
-    sel_discl = "ai_disclosure" if store.has_column(c, "records", "ai_disclosure") else "''"
     rows = c.execute(
-        f"SELECT id, subject, published, ai_model_ids, {sel_discl} FROM open_index.records WHERE source = 'arxiv' AND NOT gone"
+        "SELECT id, subject, published, ai_model_ids, ai_disclosure FROM open_index.records WHERE source = 'arxiv' AND NOT gone"
     ).fetchall()
 
     subj_by_aid: dict[str, str] = {}
@@ -429,21 +427,20 @@ def crawl_arxiv(
 
 def print_stats() -> int:
     c = store.conn()
-    if store.has_column(c, "records", "ai_disclosure"):
-        print("AI disclosure status (all live records):")
-        for state, n in c.execute(
-            """
-            SELECT CASE WHEN ai_disclosure <> '' THEN ai_disclosure
-                        WHEN cardinality(ai_providers) > 0 THEN 'declared'
-                        ELSE 'unchecked' END AS st,
-                   count(*)::int
-            FROM open_index.records
-            WHERE NOT gone
-            GROUP BY 1
-            ORDER BY 2 DESC
-            """
-        ).fetchall():
-            print(f"  {state:16s} {n:7d}")
+    print("AI disclosure status (all live records):")
+    for state, n in c.execute(
+        """
+        SELECT CASE WHEN ai_disclosure <> '' THEN ai_disclosure
+                    WHEN cardinality(ai_providers) > 0 THEN 'declared'
+                    ELSE 'unchecked' END AS st,
+               count(*)::int
+        FROM open_index.records
+        WHERE NOT gone
+        GROUP BY 1
+        ORDER BY 2 DESC
+        """
+    ).fetchall():
+        print(f"  {state:16s} {n:7d}")
     tot = c.execute("SELECT count(*)::int FROM open_index.records WHERE NOT gone AND cardinality(ai_providers) > 0").fetchone()[0]
     multi = c.execute("SELECT count(*)::int FROM open_index.records WHERE NOT gone AND cardinality(ai_providers) >= 2").fetchone()[0]
     print(f"Records with ai_providers: {tot} (multi-lab: {multi})")

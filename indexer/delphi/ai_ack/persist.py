@@ -255,17 +255,12 @@ def _prepare_record_batch(
     batch_ids: list[str],
     updates: dict[str, dict[str, Any]],
     *,
-    has_model_ids_col: bool,
-    has_disclosure_col: bool,
-    has_rel_table: bool,
     prefer_new_ack: bool,
     replace_models: bool,
     allow_downgrade: bool = False,
 ) -> tuple[list[list[str]], list[str], list[list[str]]]:
-    sel_mids = "ai_model_ids" if has_model_ids_col else "'{}'::text[]"
-    sel_discl = "ai_disclosure" if has_disclosure_col else "''::text"
     rec_rows = c.execute(
-        f"SELECT id, record, ai_providers, {sel_mids}, {sel_discl} FROM open_index.records WHERE id = ANY(%s)",
+        "SELECT id, record, ai_providers, ai_model_ids, ai_disclosure FROM open_index.records WHERE id = ANY(%s)",
         [batch_ids],
     ).fetchall()
 
@@ -288,7 +283,7 @@ def _prepare_record_batch(
         idx_mids = expand_index_model_ids(canon_mids)
         col_discl = effective_disclosure(merged)
 
-        if has_rel_table and (col_provs or list(cur_provs or [])):
+        if col_provs or cur_provs:
             rel_ids_to_sync.append(rid)
             for row in normalized_model_rows(rid, col_provs, canon_mids):
                 for i, val in enumerate(row):
@@ -296,9 +291,9 @@ def _prepare_record_batch(
 
         if (
             not changed
-            and list(cur_provs or []) == col_provs
-            and list(cur_mids or []) == idx_mids
-            and (not has_disclosure_col or str(cur_discl or "") == col_discl)
+            and cur_provs == col_provs
+            and cur_mids == idx_mids
+            and cur_discl == col_discl
         ):
             continue
         rec_json = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
@@ -324,20 +319,6 @@ def persist_updates(
     if not updates:
         return 0, 0, 0
     ids = sorted(updates.keys())
-    for attempt in range(2):
-        try:
-            c = store.conn()
-            has_model_ids_col = store.has_column(c, "records", "ai_model_ids")
-            has_disclosure_col = store.has_column(c, "records", "ai_disclosure")
-            has_rel_table = bool(c.execute(
-                "SELECT 1 FROM information_schema.tables WHERE table_schema = 'open_index' AND table_name = 'record_ai_models'"
-            ).fetchone())
-            break
-        except psycopg.OperationalError:
-            store.reset()
-            if attempt == 1:
-                raise
-
     entries_written = records_written = model_rows_written = 0
 
     for start in range(0, len(ids), batch_size):
@@ -357,14 +338,10 @@ def persist_updates(
                     c,
                     batch_ids,
                     updates,
-                    has_model_ids_col=has_model_ids_col,
-                    has_disclosure_col=has_disclosure_col,
-                    has_rel_table=has_rel_table,
                     prefer_new_ack=prefer_new_ack,
                     replace_models=replace_models,
                     allow_downgrade=allow_downgrade,
                 )
-                r_ids, r_provs_json, r_mids_json, r_discls, r_recs, r_hashes = r_cols
 
                 ew_batch = rw_batch = mw_batch = 0
                 with c.transaction(), c.cursor() as cur:
@@ -380,37 +357,24 @@ def persist_updates(
                         )
                         ew_batch += cur.rowcount
 
-                    if r_ids:
-                        set_clauses = [
-                            "ai_providers = ARRAY(SELECT jsonb_array_elements_text(u.provs::jsonb))",
-                            "record = u.rec::jsonb",
-                            "content_hash = u.chash",
-                        ]
-                        col_names = ["id", "provs", "rec", "chash"]
-                        col_types = ["%s::text[]"] * 4
-                        params: list[Any] = [r_ids, r_provs_json, r_recs, r_hashes]
-                        if has_model_ids_col:
-                            set_clauses.append("ai_model_ids = ARRAY(SELECT jsonb_array_elements_text(u.mids::jsonb))")
-                            col_names.append("mids")
-                            col_types.append("%s::text[]")
-                            params.append(r_mids_json)
-                        if has_disclosure_col:
-                            set_clauses.append("ai_disclosure = u.discl")
-                            col_names.append("discl")
-                            col_types.append("%s::text[]")
-                            params.append(r_discls)
+                    if r_cols[0]:
                         cur.execute(
-                            f"""
+                            """
                             UPDATE open_index.records AS r
-                            SET {', '.join(set_clauses)}
-                            FROM unnest({', '.join(col_types)}) AS u({', '.join(col_names)})
+                            SET ai_providers = ARRAY(SELECT jsonb_array_elements_text(u.provs::jsonb)),
+                                ai_model_ids = ARRAY(SELECT jsonb_array_elements_text(u.mids::jsonb)),
+                                ai_disclosure = u.discl,
+                                record = u.rec::jsonb,
+                                content_hash = u.chash
+                            FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::text[], %s::text[])
+                                AS u(id, provs, mids, discl, rec, chash)
                             WHERE r.id = u.id
                             """,
-                            params,
+                            r_cols,
                         )
                         rw_batch += cur.rowcount
 
-                    if has_rel_table and rel_ids_to_sync:
+                    if rel_ids_to_sync:
                         cur.execute(
                             "DELETE FROM open_index.record_ai_models WHERE record_id = ANY(%s)",
                             [rel_ids_to_sync],

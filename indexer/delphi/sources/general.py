@@ -33,7 +33,7 @@ def owner_name(login: str) -> str:
     """A GitHub account's display name (Anthropic for anthropics), or its login when it has none."""
     try:
         return clean(SB.get_json(f"https://api.github.com/users/{login}").get("name")) or login
-    except (NotFound, SourceError):
+    except NotFound:
         return login
 
 
@@ -71,16 +71,13 @@ def _claimed_github_repos() -> set[str]:
     """Lowercased owner/repo slugs already canonically represented by app/* or standalone lean/* records."""
     import delphi.db.store as store
 
-    try:
-        rows = store.conn().execute(
-            """
-            SELECT source, url, coalesce(record->>'repo', '')
-            FROM open_index.records
-            WHERE NOT gone AND source IN ('app', 'lean')
-            """
-        ).fetchall()
-    except (Exception, SystemExit):
-        return set()
+    rows = store.conn().execute(
+        """
+        SELECT source, url, coalesce(record->>'repo', '')
+        FROM open_index.records
+        WHERE NOT gone AND source IN ('app', 'lean')
+        """
+    ).fetchall()
     claimed: set[str] = set()
     for src, url, repo in rows:
         if src == "lean" and CC.GH_SUBPATH_RE.search(url or ""):
@@ -267,21 +264,17 @@ class GitHub(Source):
         try:
             listing = SB.get_json(f"https://api.github.com/repos/{repo}/contents/")
             files = {f["name"] for f in listing} if isinstance(listing, list) else set()
-        except (NotFound, SourceError):
+        except NotFound:  # an empty repository
             files = set()
-        cff: dict[str, Any] = {}
-        if "CITATION.cff" in files:
-            try:
-                cff = _parse_citation_cff(SB.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/CITATION.cff"))
-            except (NotFound, SourceError):
-                cff = {}
         import delphi.missions as M
 
         def _fetch_raw(rel_path: str) -> str | None:
             try:
                 return SB.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/{rel_path}")
-            except (NotFound, SourceError):
+            except NotFound:
                 return None
+
+        cff = _parse_citation_cff(_fetch_raw("CITATION.cff") or "") if "CITATION.cff" in files else {}
 
         homepage = str(d.get("homepage") or "").strip()
         manifest_file, mission = M.discover_repo_mission(repo, branch, files, _fetch_raw, homepage=homepage)
@@ -317,13 +310,10 @@ class GitHub(Source):
         summary = trim(d.get("description")) or cff.get("summary") or ""
         readme_txt = ""
         if "README.md" in files and (not summary or (is_lean and not has_fyaml)):
-            try:
-                readme_txt = SB.get_text(f"https://raw.githubusercontent.com/{repo}/{branch}/README.md")
-                if not summary:
-                    _, para = readme_lead(readme_txt)
-                    summary = trim(markdown_text(para))
-            except (NotFound, SourceError):
-                pass
+            readme_txt = _fetch_raw("README.md") or ""
+            if not summary:
+                _, para = readme_lead(readme_txt)
+                summary = trim(markdown_text(para))
         if is_lean and not has_fyaml and readme_txt:
             import delphi.manifests as RP
 

@@ -72,7 +72,7 @@ class MetadataTasks(test_index.Stored):
         source, key = rid.split("/", 1)
         entry = {"source": source, "key": key, "url": f"https://example.org/{key}", "title": "A paper", **fields}
         store.save(Ref(rid), entry)
-        store.upsert_record(store.conn(), build_mod.to_item(entry))
+        store.upsert_record(store.conn().cursor(), build_mod.to_item(entry))
         return entry
 
     def task(self, rid: str = "arxiv/2601.00001"):

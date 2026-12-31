@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import delphi.core.taxonomy as TX
-from delphi.sources import AnthropicCryptoNotes, Source, clean, detect, markdown_text, normalize_paragraphs, normalize_summary, normalize_title, trim
+import delphi.sources.base as SB
+from delphi.sources import AnthropicCryptoNotes, GitHub, Source, clean, detect, markdown_text, normalize_paragraphs, normalize_summary, normalize_title, trim
 from delphi.sources.problems_physics import PhysicsOpenProblems
 
 
@@ -112,6 +114,22 @@ class SourcesTextTests(unittest.TestCase):
             normalize_summary("The identity is\n\n```math\nx^2 + y^2 = z^2\n```"),
             "The identity is $$x^2 + y^2 = z^2$$",
         )
+
+    def test_a_missing_subject_list_stops_the_crypto_notes_instead_of_refiling_them(self) -> None:
+        def read(url: str, **_: object) -> str:
+            if url.endswith("mathematics.md"):
+                raise SB.NotFound(url)
+            return "# A note\n\nIt proves something."
+
+        with patch.object(SB, "get_text", side_effect=read), self.assertRaisesRegex(SB.SourceError, "mathematics.md is missing"):
+            AnthropicCryptoNotes().fetch("000018-pke-from-three-xors")
+
+    def test_a_repository_that_cannot_be_read_is_not_stored_without_its_files(self) -> None:
+        repo = {"full_name": "org/lab", "name": "lab", "html_url": "https://github.com/org/lab", "owner": {"login": "org"}, "created_at": "2026-10-01T00:00:00Z"}
+        with patch.object(SB, "get_json", side_effect=SB.SourceError("HTTP 502")), self.assertRaises(SB.SourceError):
+            GitHub().from_api(repo)
+        with patch.object(SB, "get_json", side_effect=SB.NotFound("empty repository")):
+            self.assertEqual(GitHub().from_api(repo)["title"], "Lab")
 
     def test_anthropic_crypto_notes_detect_and_parse(self) -> None:
         src, key = detect("https://github.com/anthropics/crypto-notes/tree/main/notes/000018-pke-from-three-xors")

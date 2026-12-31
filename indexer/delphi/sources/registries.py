@@ -180,7 +180,7 @@ class Palomar(Source):
     def _full(self, e: dict[str, Any]) -> dict[str, Any] | None:
         try:
             return SB.get_json(f"{self.DATA}/{e['path']}") if e.get("path") else None
-        except (NotFound, SourceError):
+        except NotFound:
             return None
 
     def fetch(self, key: str) -> dict[str, Any]:
@@ -292,7 +292,7 @@ class Formalization(Source):
                     f"https://api.github.com/repos/{repo}/commits?path={urllib.parse.quote(folder)}&per_page=100",
                     max_age=3600,
                 )
-            except (NotFound, SourceError):
+            except NotFound:
                 commits = []
             if isinstance(commits, list) and commits:
                 dates = [
@@ -406,8 +406,8 @@ class AnthropicCryptoNotes(Source):
         mapping: dict[str, str] = {}
         try:
             math_md = SB.get_text(f"{self.RAW}/notes/{self.INDEX_FOLDER}/mathematics.md", max_age=3600)
-        except (NotFound, SourceError):
-            return mapping
+        except NotFound:  # says nothing about the note being read, so it must not mark that note gone
+            raise SourceError(f"{self.REPO}: {self.INDEX_FOLDER}/mathematics.md is missing; the layout may have changed") from None
         current = "cs.CC"
         for line in math_md.splitlines():
             if line.startswith("### "):
@@ -459,11 +459,7 @@ class AnthropicCryptoNotes(Source):
     def fetch(self, key: str) -> dict[str, Any]:
         if not self.NOTE_DIR_RE.match(key) or key.startswith("000000-"):
             raise NotFound(f"{self.REPO}: {key}")
-        try:
-            readme = SB.get_text(f"{self.RAW}/notes/{key}/README.md", max_age=3600)
-        except (NotFound, SourceError) as exc:
-            raise NotFound(f"{self.REPO}: {key}") from exc
-        return self._parse_readme(key, readme)
+        return self._parse_readme(key, SB.get_text(f"{self.RAW}/notes/{key}/README.md", max_age=3600))
 
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         listing = SB.get_json(f"https://api.github.com/repos/{self.REPO}/contents/notes", max_age=3600)
@@ -808,7 +804,8 @@ class AiXivOnline(Source):
     def harvest(self, query: str | None, limit: int) -> Iterator[dict[str, Any]]:
         """Yields high-signal native aiXiv.online papers (verified repo, editors' pick, or reproduced)."""
         seen: set[str] = set()
-        for p in itertools.chain(self._reproduced(), self._native(max_scan=max(limit * 10, 2000))):
+        reproduced = SB.get_json(f"{self.API}?reproduced=1&limit=100", max_age=3600).get("papers") or []
+        for p in itertools.chain(reproduced, self._native(max_scan=max(limit * 10, 2000))):
             aid = re.sub(r"v\d+$", "", str(p.get("aixiv_id") or "").strip(), flags=re.I)
             if not aid or aid in seen or not self._is_high_signal_native(p):
                 continue
@@ -816,13 +813,6 @@ class AiXivOnline(Source):
             yield self._entry(p)
             if len(seen) >= limit:
                 return
-
-    def _reproduced(self) -> list[dict[str, Any]]:
-        """Independently reproduced papers; none if the site cannot list them."""
-        try:
-            return SB.get_json(f"{self.API}?reproduced=1&limit=100", max_age=3600).get("papers") or []
-        except (SourceError, NotFound):
-            return []
 
     def _native(self, max_scan: int) -> Iterator[dict[str, Any]]:
         """Native submissions, newest first."""

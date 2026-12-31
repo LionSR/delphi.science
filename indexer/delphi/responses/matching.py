@@ -79,7 +79,8 @@ class CompanionPropagator:
         }
 
     @classmethod
-    def build(cls, entries: Iterable[dict[str, Any]], *, load_db: bool = True) -> CompanionPropagator:
+    def build(cls, entries: Iterable[dict[str, Any]], pairs: Iterable[tuple[str, str]] = ()) -> CompanionPropagator:
+        """Links entries by their `formalizes` and `same_as`, and the given pairs of record ids."""
         graph: dict[str, set[str]] = {}
 
         def link(a: str, b: str) -> None:
@@ -98,19 +99,8 @@ class CompanionPropagator:
                 for target in linked_ids([url]):
                     if not target.startswith("https://"):
                         link(rid, target)
-        if load_db:
-            try:
-                rows = store.conn().execute(
-                    "SELECT c.citing_id, c.cited_id FROM open_index.citations c "
-                    "JOIN open_index.records r1 ON r1.id = c.citing_id "
-                    "JOIN open_index.records r2 ON r2.id = c.cited_id "
-                    "WHERE (r1.source IN ('anthropic-science', 'web') AND r2.source IN ('arxiv', 'hexagon', 'palomar', 'openai-math', 'lean', 'github')) "
-                    "OR (c.same_group = true AND r1.source IN ('lean', 'github') AND r2.source IN ('openai-math', 'hexagon', 'palomar', 'arxiv', 'cogentic', 'web'))"
-                ).fetchall()
-                for a, b in rows:
-                    link(a, b)
-            except (Exception, SystemExit):
-                pass
+        for a, b in pairs:
+            link(a, b)
         return cls({k: sorted(v) for k, v in graph.items()})
 
     def expand(
@@ -132,9 +122,15 @@ class CompanionPropagator:
         return [*direct, *extra]
 
 
-def companion_map(entries: Iterable[dict[str, Any]], *, load_db: bool = True) -> dict[str, list[str]]:
-    """Returns the raw bidirectional companion adjacency list for indexed entries."""
-    return CompanionPropagator.build(entries, load_db=load_db).edges
+def cited_companions() -> list[tuple[str, str]]:
+    """Pairs of records one result was published as: a lab's announcement and its paper, a proof in Lean and its source."""
+    return store.conn().execute(
+        "SELECT c.citing_id, c.cited_id FROM open_index.citations c "
+        "JOIN open_index.records r1 ON r1.id = c.citing_id "
+        "JOIN open_index.records r2 ON r2.id = c.cited_id "
+        "WHERE (r1.source IN ('anthropic-science', 'web') AND r2.source IN ('arxiv', 'hexagon', 'palomar', 'openai-math', 'lean', 'github')) "
+        "OR (c.same_group = true AND r1.source IN ('lean', 'github') AND r2.source IN ('openai-math', 'hexagon', 'palomar', 'arxiv', 'cogentic', 'web'))"
+    ).fetchall()
 
 
 Match = tuple[float, str, dict[str, Any]]  # score, how it was found, and the record's entry

@@ -353,7 +353,6 @@ def discover_cohort_arxiv_candidates(
 ) -> dict[str, set[str]]:
     """Selects high-signal arXiv cohorts (formalized, discussed, or repeat AI-declaring authors)."""
     c = store.conn()
-    has_discl = store.has_column(c, "records", "ai_disclosure")
     params: list[Any] = [since]
     extra_clauses: list[str] = ["(published IS NULL OR published >= %s::date)"]
     if until:
@@ -362,7 +361,7 @@ def discover_cohort_arxiv_candidates(
     if division:
         extra_clauses.append("division = %s")
         params.append(division)
-    if skip_existing and has_discl:
+    if skip_existing:
         extra_clauses.append("ai_disclosure = ''")
     where = " AND ".join(extra_clauses)
 
@@ -382,10 +381,9 @@ def discover_cohort_arxiv_candidates(
 
     if cohort == "ai-authors":
         generic = {"openai", "anthropic", "google", "google deepmind", "deepmind", "unknown", "anonymous"}
-        decl_cond = "(ai_disclosure = 'declared' OR cardinality(ai_providers) > 0)" if has_discl else "cardinality(ai_providers) > 0"
         counts: dict[str, int] = {}
         for (authors,) in c.execute(
-            f"SELECT record->'authors' FROM open_index.records WHERE NOT gone AND {decl_cond}"
+            "SELECT record->'authors' FROM open_index.records WHERE NOT gone AND (ai_disclosure = 'declared' OR cardinality(ai_providers) > 0)"
         ).fetchall():
             if not isinstance(authors, list):
                 continue

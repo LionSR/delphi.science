@@ -9,7 +9,7 @@ from typing import Callable, Iterable
 import delphi.sources as S
 from delphi.index.common import rid as rid_of
 from delphi.responses.base import SKIP_SOURCES, SearchContext, StrategyRegistry, live, new_papers
-from delphi.responses.matching import CompanionPropagator, Matched, Matcher, attached, report, reported
+from delphi.responses.matching import CompanionPropagator, Matched, Matcher, attached, cited_companions, report, reported
 
 
 def find_responses(
@@ -35,7 +35,7 @@ def find_responses(
             if e.get("url"):
                 linked[S.identity(e["url"])] = e
 
-    propagator = CompanionPropagator.build([*entries, *linked.values()])
+    propagator = CompanionPropagator.build([*entries, *linked.values()], cited_companions())
     missing_comp = sorted(
         {cid for rid in {rid_of(e) for e in linked.values()} for cid in propagator.edges.get(rid, ()) if cid not in linked}
     )

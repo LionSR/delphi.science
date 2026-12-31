@@ -607,7 +607,8 @@ def promote_cross_source_merged(conn: Any, *, dry_run: bool = False) -> dict[str
                 set_fields={"work_of": master_id, "work_relation": rel},
                 remove_keys=("merged_into",),
             )
-            store.upsert_record(conn, item, update=True)
+            with conn.cursor() as cur:
+                store.upsert_record(cur, item, update=True)
             upsert_work_link(conn, master_id, master_title, rid, rel)
             promoted += 1
 

@@ -55,7 +55,6 @@ from .hubs import (
 from .matching import (
     CompanionPropagator,
     Matcher,
-    companion_map,
     report,
     reported,
 )
@@ -123,7 +122,6 @@ __all__ = [
     "candidate",
     "candidates_from_citation_rows",
     "citing",
-    "companion_map",
     "default_registry",
     "fetch_feed",
     "inspire_paper",

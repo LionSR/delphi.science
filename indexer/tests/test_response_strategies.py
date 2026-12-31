@@ -6,8 +6,12 @@ import datetime as dt
 import io
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
+
+import psycopg
 
 import candidates as C
+import delphi.db.store as store
 import delphi.responses as RS
 
 
@@ -49,6 +53,13 @@ class StrategyArchitecture(unittest.TestCase):
         self.assertEqual(res.counts, {"Hub One": 1, "Blog One": 1})
         self.assertEqual(len(res.errors), 1)
         self.assertIn("Broken Source", res.errors[0])
+
+    def test_a_lost_database_is_reported_as_not_searched_instead_of_finding_nothing(self) -> None:
+        database = [RS.CitationGraphStrategy(), RS.UnlinkedProblemStrategy()]
+        with mock.patch.object(store, "conn", side_effect=psycopg.OperationalError("connection lost")):
+            res = RS.StrategyRegistry(database).run(RS.SearchContext(dt.date(2026, 12, 18), dt.date(2026, 12, 20)))
+        self.assertEqual((res.candidates, len(res.errors)), ([], 2))
+        self.assertIn("Citation graph (OperationalError: connection lost)", res.errors)
 
     def test_default_registry_and_cli_list_strategies(self) -> None:
         reg = RS.default_registry()
@@ -164,7 +175,8 @@ class StrategyArchitecture(unittest.TestCase):
                 "We prove Schanuel's conjecture.",
             ),
         ]
-        st = RS.UnlinkedProblemStrategy(load_pairs_fn=lambda ctx: (problems, papers))
+        st = RS.UnlinkedProblemStrategy()
+        self.enterContext(mock.patch.object(st, "_query_pairs", return_value=(problems, papers)))
         cands = st.find(RS.SearchContext(dt.date(2026, 12, 11), dt.date(2026, 12, 21)))
         matched = {(c["records"][0], c["how"]) for c in cands}
         self.assertEqual(

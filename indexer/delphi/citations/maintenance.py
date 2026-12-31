@@ -34,25 +34,13 @@ def sync_stars(*, dry_run: bool = False) -> int:
         print("Error: GITHUB_TOKEN / GH_TOKEN / gh auth required for GraphQL star sync.", file=sys.stderr)
         return 1
     c = store.conn()
-    has_col = store.has_column(c, "records", "stars")
-    if has_col:
-        rows = c.execute(
-            """
-            SELECT id, source, url, coalesce(record->>'repo', ''), coalesce((record->>'stars')::int, 0), stars
-            FROM open_index.records
-            WHERE NOT gone AND source IN ('github', 'lean', 'app', 'palomar')
-            """
-        ).fetchall()
-    else:
-        rows = [
-            (*r, r[4]) for r in c.execute(
-                """
-                SELECT id, source, url, coalesce(record->>'repo', ''), coalesce((record->>'stars')::int, 0)
-                FROM open_index.records
-                WHERE NOT gone AND source IN ('github', 'lean', 'app', 'palomar')
-                """
-            ).fetchall()
-        ]
+    rows = c.execute(
+        """
+        SELECT id, source, url, coalesce(record->>'repo', ''), coalesce((record->>'stars')::int, 0), stars
+        FROM open_index.records
+        WHERE NOT gone AND source IN ('github', 'lean', 'app', 'palomar')
+        """
+    ).fetchall()
 
     pal_counts: Counter[str] = Counter()
     parsed_rows: list[tuple[str, str, str, str, int, int, bool]] = []
@@ -122,35 +110,21 @@ def sync_stars(*, dry_run: bool = False) -> int:
         for rid, manifest in manifests:
             store.patch_record_json(cur, rid, {"reproduction_manifest": manifest})
     if clear_ids:
-        if has_col:
-            c.execute("UPDATE open_index.records SET stars = 0, record = record - 'stars' WHERE id = ANY(%s)", [clear_ids])
-        else:
-            c.execute("UPDATE open_index.records SET record = record - 'stars' WHERE id = ANY(%s)", [clear_ids])
+        c.execute("UPDATE open_index.records SET stars = 0, record = record - 'stars' WHERE id = ANY(%s)", [clear_ids])
         c.execute("UPDATE open_index.entries SET entry = entry - 'stars', version = version + 1, updated_at = now() WHERE id = ANY(%s) AND entry ? 'stars'", [clear_ids])
     for i in range(0, len(updates), 200):
         chunk = updates[i:i + 200]
         ids = [x[0] for x in chunk]
         st_arr = [x[1] for x in chunk]
-        if has_col:
-            c.execute(
-                """
-                WITH u AS (SELECT * FROM unnest(%s::text[], %s::integer[]) AS x(id, stars))
-                UPDATE open_index.records r
-                SET stars = u.stars, record = r.record || jsonb_build_object('stars', u.stars)
-                FROM u WHERE r.id = u.id
-                """,
-                [ids, st_arr],
-            )
-        else:
-            c.execute(
-                """
-                WITH u AS (SELECT * FROM unnest(%s::text[], %s::integer[]) AS x(id, stars))
-                UPDATE open_index.records r
-                SET record = r.record || jsonb_build_object('stars', u.stars)
-                FROM u WHERE r.id = u.id
-                """,
-                [ids, st_arr],
-            )
+        c.execute(
+            """
+            WITH u AS (SELECT * FROM unnest(%s::text[], %s::integer[]) AS x(id, stars))
+            UPDATE open_index.records r
+            SET stars = u.stars, record = r.record || jsonb_build_object('stars', u.stars)
+            FROM u WHERE r.id = u.id
+            """,
+            [ids, st_arr],
+        )
         c.execute(
             """
             WITH u AS (SELECT * FROM unnest(%s::text[], %s::integer[]) AS x(id, stars))

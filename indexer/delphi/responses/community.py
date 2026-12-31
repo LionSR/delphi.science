@@ -70,23 +70,13 @@ def bluesky_record_targets(end: dt.date, *, live_fn=live) -> list[tuple[dict[str
     """Records to check on Bluesky by URL: undiscussed high-cited records first, then recent lab and discussed records."""
     cutoff = (end - dt.timedelta(days=30)).isoformat()
     targets: dict[str, str] = {}
-    try:
+    for undiscussed in ("discussed = 0 AND ", ""):
         rows = store.conn().execute(
-            "SELECT id, url FROM open_index.records WHERE discussed = 0 AND citations_count > 0 AND url IS NOT NULL "
+            f"SELECT id, url FROM open_index.records WHERE {undiscussed}citations_count > 0 AND url <> '' "
             "ORDER BY citations_count DESC LIMIT 40"
         ).fetchall()
         for rid, url in rows:
-            if url:
-                targets.setdefault(url, rid)
-        rows = store.conn().execute(
-            "SELECT id, url FROM open_index.records WHERE citations_count > 0 AND url IS NOT NULL "
-            "ORDER BY citations_count DESC LIMIT 40"
-        ).fetchall()
-        for rid, url in rows:
-            if url:
-                targets.setdefault(url, rid)
-    except (Exception, SystemExit):
-        pass
+            targets.setdefault(url, rid)
     recent = sorted(
         live_fn("source = ANY(%s) AND entry->>'published' >= %s", [list(BSKY_RECENT_SOURCES), cutoff]),
         key=lambda e: e.get("published") or "",

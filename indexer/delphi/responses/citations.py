@@ -321,11 +321,7 @@ class DatabaseCitationStrategy(DiscoveryStrategy):
         raise NotImplementedError
 
     def find(self, ctx: SearchContext) -> list[Candidate]:
-        try:
-            rows = self.query_rows(ctx)
-        except (Exception, SystemExit):
-            return []
-        return candidates_from_citation_rows(rows, max_per_target=self.max_per_target)
+        return candidates_from_citation_rows(self.query_rows(ctx), max_per_target=self.max_per_target)
 
 
 class CitationGraphStrategy(DatabaseCitationStrategy):
@@ -422,10 +418,8 @@ class UnlinkedProblemStrategy(DiscoveryStrategy):
     def __init__(
         self,
         *,
-        load_pairs_fn: Callable[[SearchContext], tuple[list[tuple[str, str, str]], list[tuple[str, str, str, str, str, str]]]] | None = None,
         max_candidates: int = 40,
     ):
-        self._load_pairs = load_pairs_fn
         self.max_candidates = max_candidates
 
     def _query_pairs(self, ctx: SearchContext) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str, str, str, str]]]:
@@ -450,10 +444,7 @@ class UnlinkedProblemStrategy(DiscoveryStrategy):
         return problems, papers
 
     def find(self, ctx: SearchContext) -> list[Candidate]:
-        try:
-            problems, papers = self._load_pairs(ctx) if self._load_pairs else self._query_pairs(ctx)
-        except (Exception, SystemExit):
-            return []
+        problems, papers = self._query_pairs(ctx)
 
         indexed_papers: list[tuple[tuple[str, str, str, str, str, str], set[str], str]] = []
         for row in papers:

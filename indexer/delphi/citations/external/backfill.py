@@ -248,15 +248,14 @@ def backfill_formalized_arxiv(*, limit: int = 500, dry_run: bool = False) -> int
 
 def _query_unindexed_citing_arxiv_keys(conn: Any, target_sources: list[str], limit: int) -> list[str]:
     """Queries unindexed citing `arxiv/<id>` keys that cite AI/formal/code works."""
-    elig_sql = "AND c.eligible" if store.has_column(conn, "citations", "eligible") else ""
     rows = conn.execute(
-        f"""
+        """
         SELECT DISTINCT c.citing_key
         FROM open_index.citations c
         JOIN open_index.records r ON r.id = c.cited_id
         WHERE c.citing_source = 'arxiv'
           AND c.citing_id IS NULL
-          {elig_sql}
+          AND c.eligible
           AND (r.source = ANY(%s) OR r.origin = 'ai-generated')
         ORDER BY c.citing_key DESC
         LIMIT %s

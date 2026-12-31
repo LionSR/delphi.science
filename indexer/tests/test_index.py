@@ -1184,6 +1184,24 @@ class Store(Stored):
         with patch.object(arxiv, "_feed", return_value=(0, [])), self.assertRaises(S.NotFound):
             arxiv.fetch("2601.00001")
 
+    def test_a_source_that_does_not_answer_never_marks_a_record_gone(self) -> None:
+        for key in ("000018-pke-from-three-xors", "000019-removed-note"):
+            ref = Ref(f"anthropic-crypto-notes/{key}")
+            common_mod.save(ref, {**self.entry(key), "source": "anthropic-crypto-notes", "domain": "cs.CC", "refreshed": "2026-01-01"})
+
+        def read(url: str, **_: object) -> str:
+            if "000019" in url:
+                raise SB.NotFound(url)
+            raise SB.SourceError(f"HTTP 502 from {url}")
+
+        out = io.StringIO()
+        with patch.object(SB, "get_text", side_effect=read), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            ingest.refresh(7, 10, False, source="anthropic-crypto-notes")
+        kept = store.get("anthropic-crypto-notes/000018-pke-from-three-xors")[1]
+        self.assertEqual((kept.get("gone"), kept["refreshed"]), (None, "2026-01-01"))
+        self.assertTrue(store.get("anthropic-crypto-notes/000019-removed-note")[1]["gone"])
+        self.assertIn("skipped  anthropic-crypto-notes/000018-pke-from-three-xors: HTTP 502", out.getvalue())
+
     def test_an_arxiv_harvest_waits_longer_each_time_and_says_why_it_stopped(self) -> None:
         with patch.object(S.BY_NAME["arxiv"], "_feed", side_effect=S.SourceError("HTTP 503")), patch("delphi.sources.general.time.sleep") as sleep:
             with self.assertRaisesRegex(S.SourceError, "HTTP 503"):
@@ -1195,7 +1213,7 @@ class Store(Stored):
         store.conn().execute("TRUNCATE open_index.records CASCADE")
         for key in keys:
             common_mod.save(Ref(f"web/{key}"), self.entry(key, **kw))
-        store.upsert_records(store.conn(), [build_mod.to_item(e) for _, e in common_mod.load()])
+        store.upsert_records(store.conn().cursor(), [build_mod.to_item(e) for _, e in common_mod.load()])
 
     def test_formalizations_are_written_only_where_they_change(self) -> None:
         self.served("flagged", formalized=True)  # formalized, but with no link yet

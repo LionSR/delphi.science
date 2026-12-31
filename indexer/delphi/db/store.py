@@ -190,23 +190,15 @@ def added_today(login: str, day: str) -> int:
                           [login, day]).fetchone()[0]
 
 
-def has_column(cur: Any, table: str, column: str) -> bool:
-    """True when `open_index.<table>.<column>` exists in the current database schema."""
-    return bool(cur.execute(
-        "SELECT 1 FROM information_schema.columns WHERE table_schema = 'open_index' AND table_name = %s AND column_name = %s",
-        [table, column],
-    ).fetchone())
+_RECORD_COLUMNS = (
+    "id", "source", "url", "title", "authors", "abstract", "tags", "subject", "division", "domain", "published",
+    "category", "origin", "family", "agent_ready", "formalized", "verified", "withdrawn", "gone",
+    "stars", "ai_providers", "ai_model_ids", "ai_disclosure", "languages", "code_tools", "record", "content_hash",
+)
 
 
-def _record_row(
-    item: dict[str, Any],
-    include_stars: bool,
-    include_ai_providers: bool = False,
-    include_ai_model_ids: bool = False,
-    include_ai_disclosure: bool = False,
-    include_languages: bool = False,
-    include_code_tools: bool = False,
-) -> list[Any]:
+def _record_row(item: dict[str, Any]) -> list[Any]:
+    """The values of _RECORD_COLUMNS for one record."""
     rec_json = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
     content_hash = hashlib.sha256(rec_json.encode("utf-8")).hexdigest()
     pub = item.get("published") if re.match(r"^\d{4}-\d{2}-\d{2}$", str(item.get("published") or "")) else None
@@ -225,13 +217,7 @@ def _record_row(
         item.get("category") or "research", item.get("origin") or "", item.get("family") or "",
         bool(item.get("agent_ready")), bool(item.get("formalized")), bool(item.get("verified")),
         bool(item.get("withdrawn")), bool(item.get("gone")),
-        *([stars] if include_stars else []),
-        *([providers] if include_ai_providers else []),
-        *([model_ids] if include_ai_model_ids else []),
-        *([ai_disclosure] if include_ai_disclosure else []),
-        *([languages] if include_languages else []),
-        *([code_tools] if include_code_tools else []),
-        Jsonb(item), content_hash,
+        stars, providers, model_ids, ai_disclosure, languages, code_tools, Jsonb(item), content_hash,
     ]
 
 
@@ -239,49 +225,15 @@ def upsert_records(cur: Any, items: list[dict[str, Any]], *, update: bool = Fals
     """Batch-inserts (or updates when `update=True`) records in open_index.records with column parity to load.ts."""
     if not items:
         return
-    include_stars = has_column(cur, "records", "stars")
-    include_ai_providers = has_column(cur, "records", "ai_providers")
-    include_ai_model_ids = has_column(cur, "records", "ai_model_ids")
-    include_ai_disclosure = has_column(cur, "records", "ai_disclosure")
-    include_languages = has_column(cur, "records", "languages")
-    include_code_tools = has_column(cur, "records", "code_tools")
-    cols = [
-        "id", "source", "url", "title", "authors", "abstract", "tags", "subject", "division", "domain", "published",
-        "category", "origin", "family", "agent_ready", "formalized", "verified", "withdrawn", "gone",
-        *(["stars"] if include_stars else []),
-        *(["ai_providers"] if include_ai_providers else []),
-        *(["ai_model_ids"] if include_ai_model_ids else []),
-        *(["ai_disclosure"] if include_ai_disclosure else []),
-        *(["languages"] if include_languages else []),
-        *(["code_tools"] if include_code_tools else []),
-        "record", "content_hash",
-    ]
     conflict = (
-        "DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "id")
+        "DO UPDATE SET " + ", ".join(f"{c} = excluded.{c}" for c in _RECORD_COLUMNS if c != "id")
         if update else "DO NOTHING"
     )
-    placeholders = ", ".join(["%s"] * len(cols))
-    sql = f"INSERT INTO open_index.records ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT (id) {conflict}"
-    rows = [
-        _record_row(
-            item,
-            include_stars,
-            include_ai_providers,
-            include_ai_model_ids,
-            include_ai_disclosure,
-            include_languages,
-            include_code_tools,
-        )
-        for item in items
-    ]
-    if hasattr(cur, "executemany"):
-        cur.executemany(sql, rows)
-    elif hasattr(cur, "cursor"):
-        with cur.cursor() as c:
-            c.executemany(sql, rows)
-    else:
-        for row in rows:
-            cur.execute(sql, row)
+    cur.executemany(
+        f"INSERT INTO open_index.records ({', '.join(_RECORD_COLUMNS)}) VALUES ({', '.join(['%s'] * len(_RECORD_COLUMNS))}) "
+        f"ON CONFLICT (id) {conflict}",
+        [_record_row(item) for item in items],
+    )
 
 
 def upsert_record(cur: Any, item: dict[str, Any], *, update: bool = False) -> None:

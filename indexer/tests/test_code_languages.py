@@ -7,6 +7,7 @@ from unittest import mock
 
 import delphi.code_languages as CL
 import delphi.sources as S
+import delphi.sources.base as SB
 
 
 class CodeLanguages(unittest.TestCase):
@@ -85,7 +86,7 @@ class CodeLanguages(unittest.TestCase):
                 return [{"name": "pyproject.toml"}, {"name": "README.md"}]
             raise S.NotFound(url)
 
-        with mock.patch.object(S, "get_json", fake_get_json):
+        with mock.patch.object(SB, "get_json", fake_get_json):
             entry = S.GitHub().from_api({
                 "full_name": "org/sim-lab",
                 "name": "sim-lab",

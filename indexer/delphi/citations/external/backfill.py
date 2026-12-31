@@ -20,6 +20,7 @@ from delphi.citations.external.arxiv_promote import (
     _collect_unlinked_formalizes,
     _resolve_arxiv_targets,
     _upsert_promoted_entry,
+    aliased_ids,
     citing_arxiv_id_from_key,
     fetch_arxiv_metadata_batch,
     promotable_ai_target,
@@ -358,24 +359,6 @@ def _query_cited_ai_candidates(conn: Any, *, min_citations: int, limit: int) -> 
     return [(tid, n, pair) for tid, n in rows if (pair := promotable_ai_target(tid))][:limit]
 
 
-def _load_existing_same_as(conn: Any) -> set[str]:
-    """Loads all live `same_as` alias IDs currently attached to indexed records."""
-    return {
-        r[0]
-        for r in conn.execute(
-            """
-            SELECT elem
-            FROM open_index.records r,
-                 LATERAL jsonb_array_elements_text(
-                   CASE WHEN jsonb_typeof(r.record->'same_as') = 'array'
-                     THEN r.record->'same_as' ELSE '[]'::jsonb END
-                 ) AS elem
-            WHERE NOT r.gone AND r.record ? 'same_as'
-            """
-        ).fetchall()
-    }
-
-
 def _is_filtered_github_raw(raw: dict[str, Any]) -> tuple[bool, str]:
     """Returns `(should_skip, repo_slug)` for fetched GitHub metadata representing non-research/monorepo/profile repos."""
     repo_slug = raw["key"].replace("__", "/", 1)
@@ -440,7 +423,7 @@ def index_cited_ai(*, min_citations: int = 1, limit: int = 100, dry_run: bool = 
     print(f"Found {len(candidates)} unindexed AI/formal/software targets cited >= {min_citations} time(s).", flush=True)
     if not candidates:
         return 0
-    existing_same = _load_existing_same_as(conn)
+    existing_same = aliased_ids(conn)
     day = SB.today()
     added = aliased = failed = skipped = 0
     for tid, n_citing, (src, key) in candidates:

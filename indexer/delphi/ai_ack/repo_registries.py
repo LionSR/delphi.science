@@ -9,7 +9,7 @@ import delphi.sources as S
 
 from . import github_signals
 from .cache import ai_cache, cache_root
-from .registry_common import _NONE_FOUND, _make_payload
+from .registry_common import _NONE_FOUND, _make_payload, _signal_payload
 from .catalog import (
     MODEL_BY_ID,
     ids_to_providers_and_labels,
@@ -18,9 +18,8 @@ from .catalog import (
 from .extract import (
     extract_disclosure_from_sections,
     extract_pdf_ack,
-    markdown_to_sections,
 )
-from .github_signals import extract_formalization_yaml_ai, github_repo_exact_case
+from .github_signals import github_repo_exact_case
 
 CURATED_REPO_AI_DISCLOSURES: dict[str, dict[str, Any]] = {
     "gbdl/ds-frontier": {
@@ -80,22 +79,11 @@ def _extract_palomar(
     elif rec.get("summary"):
         texts.append(("Palomar abstract", str(rec["summary"])))
 
-    for field in ("repo", "url"):
-        if exact := github_repo_exact_case(str(rec.get(field) or "")):
-            slugs.extend([exact, exact.lower()])
-
-    readme_url = ""
-    yaml_hit: dict[str, Any] | None = None
-    for md, rurl in github_signals.cached_github_texts(
+    slugs.extend(github_signals.github_slugs(str(rec.get("repo") or ""), str(rec.get("url") or "")))
+    sections, readme_url, yaml_hit = github_signals.read_repository(
         slugs, branches=tuple(branches), subdir=subdir, allow_fetch=(allow_network and fetch_readmes)
-    ):
-        if rurl.lower().endswith("/formalization.yaml"):
-            if yaml_hit is None:
-                yaml_hit = extract_formalization_yaml_ai(md, url=rurl)
-            continue
-        if not readme_url:
-            readme_url = rurl
-        texts.extend((h or "README", b) for h, b in markdown_to_sections(md))
+    )
+    texts.extend((h or "README", b) for h, b in sections)
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
     coauthors = github_signals.github_ai_coauthors(slugs, allow_network=allow_network)
@@ -121,7 +109,7 @@ def _extract_palomar(
             url=str(rec.get("url") or "") if from_palomar else readme_url,
             extracted_at=today,
         )
-    if commit_hit or yaml_hit or coauthors:
+    if signal := commit_hit or yaml_hit or coauthors:
         provs, mids, labels = ids_to_providers_and_labels([
             *((yaml_hit or {}).get("ai_model_ids") or []),
             *((commit_hit or {}).get("ai_model_ids") or []),
@@ -129,20 +117,7 @@ def _extract_palomar(
         ])
         if not provs and yaml_hit:
             provs = yaml_hit["ai_providers"]
-        chosen = commit_hit or yaml_hit or coauthors
-        assert chosen is not None
-        ack = chosen["ai_acknowledgement"]
-        return _make_payload(
-            disclosure="declared",
-            providers=provs,
-            model_ids=mids,
-            models=labels,
-            source=ack["source"],
-            section=ack["section"],
-            quote=ack["quote"],
-            url=ack["url"],
-            extracted_at=ack["extracted_at"],
-        )
+        return _signal_payload(signal, provs, mids, labels)
     if not hit:
         return None
     if hit["ai_disclosure"] == "none_found":
@@ -164,10 +139,7 @@ def _extract_palomar(
 def _extract_repo_record(
     rec: dict[str, Any], src: str, *, allow_network: bool, fetch_readmes: bool, today: str
 ) -> dict[str, Any] | None:
-    slugs: list[str] = []
-    for field in ("repo", "url"):
-        if exact := github_repo_exact_case(str(rec.get(field) or "")):
-            slugs.extend([exact, exact.lower()])
+    slugs = github_signals.github_slugs(str(rec.get("repo") or ""), str(rec.get("url") or ""))
     low_slug = slugs[-1] if slugs else ""
 
     if low_slug in CURATED_REPO_AI_DISCLOSURES:
@@ -188,18 +160,10 @@ def _extract_repo_record(
     texts: list[tuple[str, str]] = []
     if rec.get("summary"):
         texts.append(("Description", f"{rec.get('title') or ''}. {rec['summary']}"))
-    readme_url = ""
-    yaml_hit: dict[str, Any] | None = None
-    for md, rurl in github_signals.cached_github_texts(
+    sections, readme_url, yaml_hit = github_signals.read_repository(
         slugs, allow_fetch=(allow_network and (fetch_readmes or src in ("app", "lean")))
-    ):
-        if rurl.lower().endswith("/formalization.yaml"):
-            if yaml_hit is None:
-                yaml_hit = extract_formalization_yaml_ai(md, url=rurl)
-            continue
-        if not readme_url:
-            readme_url = rurl
-        texts.extend(markdown_to_sections(md))
+    )
+    texts.extend(sections)
 
     hit = extract_disclosure_from_sections(texts, is_ml_paper=False, allow_body_fallback=True)
     declared_hit = hit is not None and hit["ai_disclosure"] == "declared"
@@ -246,21 +210,8 @@ def _extract_repo_record(
         else:
             return None
 
-    if not declared_hit:
-        chosen = commit_hit or yaml_hit or coauthors
-        if chosen:
-            ack = chosen["ai_acknowledgement"]
-            return _make_payload(
-                disclosure="declared",
-                providers=provs,
-                model_ids=mids,
-                models=labels,
-                source=ack["source"],
-                section=ack["section"],
-                quote=ack["quote"],
-                url=ack["url"],
-                extracted_at=ack["extracted_at"],
-            )
+    if not declared_hit and (signal := commit_hit or yaml_hit or coauthors):
+        return _signal_payload(signal, provs, mids, labels)
 
     return _make_payload(
         disclosure="declared",

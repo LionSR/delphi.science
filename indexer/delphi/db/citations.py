@@ -143,6 +143,33 @@ def upsert_citations(
     return len(payload)
 
 
+_REFERENCE_UPSERT_SQL = """
+INSERT INTO open_index.record_references
+  (citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence)
+SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence
+FROM jsonb_to_recordset(%s::jsonb) AS x(
+  citing_id text, ref_index integer, raw_text text, parsed jsonb, target_id text, target_url text,
+  resolved_id text, relation text, extractor text, match_method text, confidence real
+)
+ON CONFLICT (citing_id, ref_index) DO UPDATE SET
+  raw_text = excluded.raw_text,
+  parsed = excluded.parsed,
+  target_id = excluded.target_id,
+  target_url = excluded.target_url,
+  resolved_id = coalesce(excluded.resolved_id, open_index.record_references.resolved_id),
+  relation = excluded.relation,
+  extractor = excluded.extractor,
+  match_method = coalesce(excluded.match_method, open_index.record_references.match_method),
+  confidence = excluded.confidence,
+  extracted_at = now()
+"""
+
+
+def upsert_references(rows: list[dict[str, Any]]) -> None:
+    """Upserts references read from a paper into open_index.record_references. A match found earlier is kept."""
+    store.retrying(lambda conn: conn.execute(_REFERENCE_UPSERT_SQL, [Jsonb(rows)]))
+
+
 # ---- Unified open_index.reproductions SQL persistence ----
 
 # A result its own author reported stays verified, once someone else verified it, until its outcome changes.
@@ -294,6 +321,24 @@ def upsert_reproductions(
         return _run(cursor)
     with store.conn().cursor() as cur:
         return _run(cur)
+
+
+def drop_superseded_reproductions(cursor: Any, rows: list[dict[str, Any]], syncs: list[str]) -> int:
+    """Deletes what these automatic syncs linked between the same target and source as one of `rows`, a curated report."""
+    dropped = 0
+    for row in rows:
+        if row["source_record_id"]:
+            cursor.execute(
+                """
+                DELETE FROM open_index.reproductions
+                WHERE target_id = %s AND source_record_id = %s
+                  AND artifact_url <> %s
+                  AND coalesce(metrics->>'sync', '') = ANY(%s)
+                """,
+                [row["target_id"], row["source_record_id"], row["artifact_url"], syncs],
+            )
+            dropped += cursor.rowcount or 0
+    return dropped
 
 
 def prune_manifest_reproductions(

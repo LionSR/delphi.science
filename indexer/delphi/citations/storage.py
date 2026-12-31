@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import re
-import time
 from collections import Counter
 from typing import Any
 
-import psycopg
 from psycopg.types.json import Jsonb
 
 import delphi.core as CC
@@ -177,40 +175,8 @@ def upsert_batch(
     if dry_run:
         return len(ref_payload), len(cit_payload)
 
-    for attempt in range(3):
-        try:
-            with store.conn().cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO open_index.record_references
-                      (citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence)
-                    SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence
-                    FROM jsonb_to_recordset(%s::jsonb) AS x(
-                      citing_id text, ref_index integer, raw_text text, parsed jsonb, target_id text, target_url text,
-                      resolved_id text, relation text, extractor text, match_method text, confidence real
-                    )
-                    ON CONFLICT (citing_id, ref_index) DO UPDATE SET
-                      raw_text = excluded.raw_text,
-                      parsed = excluded.parsed,
-                      target_id = excluded.target_id,
-                      target_url = excluded.target_url,
-                      resolved_id = coalesce(excluded.resolved_id, open_index.record_references.resolved_id),
-                      relation = excluded.relation,
-                      extractor = excluded.extractor,
-                      match_method = coalesce(excluded.match_method, open_index.record_references.match_method),
-                      confidence = excluded.confidence,
-                      extracted_at = now()
-                    """,
-                    [Jsonb(ref_payload)],
-                )
-                if cit_payload:
-                    citation_db.upsert_citations(cit_payload, mode="enrich", cursor=cur)
-            break
-        except (psycopg.OperationalError, psycopg.errors.ReadOnlySqlTransaction):
-            store.reset()
-            if attempt == 2:
-                raise
-            time.sleep(1.5 * (attempt + 1))
+    citation_db.upsert_references(ref_payload)
+    citation_db.upsert_citations(cit_payload, mode="enrich")
     return len(ref_payload), len(cit_payload)
 
 

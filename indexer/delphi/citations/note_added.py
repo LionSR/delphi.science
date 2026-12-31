@@ -18,8 +18,7 @@ import delphi.core as CC
 import delphi.sources as S
 import delphi.sources.base as SB
 from delphi.citations.resolver import Resolver
-from delphi.core import schema
-from delphi.core.constants import INSPIRE_LIT
+from delphi.core import inspire as inspire_search, schema
 from delphi.core.openalex import openalex_arxiv_id, openalex_works_url
 from delphi.sources.arxiv_html import latexml_text
 
@@ -783,83 +782,6 @@ def _read_cached_html_file(path: Path) -> str | None:
     return latexml_text(raw) if _HTML_PREFILTER_RE.search(raw) else None
 
 
-def discover_inspire_note_added_candidates(
-    indexed_arxiv_ids: set[str],
-    *,
-    since: str = "2026-01-01",
-    until: str = "",
-    max_pages: int = 8,
-    refresh: bool = False,
-    cache_root: Path | None = None,
-) -> dict[str, set[str]]:
-    """Queries INSPIRE-HEP full-text for 'note added' phrases with date-window bisection."""
-    from delphi.ai_ack.arxiv import date_windows
-    from delphi.ai_ack.cache import ai_cache
-
-    eff_cache = (cache_root / "citations" / "ai-ack") if cache_root else ai_cache()
-    found: dict[str, set[str]] = {}
-    cap = max(1, max_pages) * 100
-
-    def _query_window(qterm: str, w_start: str, w_end: str) -> None:
-        date_clause = f"de >= {w_start} and de < {w_end}"
-        first_params = urllib.parse.urlencode({
-            "q": f"({qterm}) and {date_clause}",
-            "size": 100,
-            "page": 1,
-            "fields": "arxiv_eprints",
-        })
-        first_data = CC.cached_json(
-            f"{INSPIRE_LIT}?{first_params}",
-            "inspire-note-added",
-            timeout=20,
-            refresh=refresh,
-            cache_root=eff_cache,
-            user_agent=SB.USER_AGENT,
-        )
-        total_hits = int(((first_data or {}).get("hits") or {}).get("total") or 0)
-        d_start = dt.date.fromisoformat(w_start)
-        d_end = dt.date.fromisoformat(w_end)
-        if total_hits > cap and (d_end - d_start).days > 1:
-            mid = (d_start + dt.timedelta(days=(d_end - d_start).days // 2)).isoformat()
-            _query_window(qterm, w_start, mid)
-            _query_window(qterm, mid, w_end)
-            return
-
-        for page in range(1, max_pages + 1):
-            if page == 1:
-                data = first_data
-            else:
-                params = urllib.parse.urlencode({
-                    "q": f"({qterm}) and {date_clause}",
-                    "size": 100,
-                    "page": page,
-                    "fields": "arxiv_eprints",
-                })
-                data = CC.cached_json(
-                    f"{INSPIRE_LIT}?{params}",
-                    "inspire-note-added",
-                    timeout=20,
-                    refresh=refresh,
-                    cache_root=eff_cache,
-                    user_agent=SB.USER_AGENT,
-                )
-            hits = ((data or {}).get("hits") or {}).get("hits") or []
-            for h in hits:
-                eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
-                if eprints and eprints[0].get("value"):
-                    aid = CC.strip_ver(str(eprints[0]["value"]))
-                    if aid in indexed_arxiv_ids:
-                        found.setdefault(aid, set()).add("inspire_ft")
-            if len(hits) < 100:
-                break
-            time.sleep(0.12)
-
-    for w_start, w_end in date_windows(since, until, chunk_days=62):
-        for qterm in INSPIRE_NOTE_ADDED_QUERIES:
-            _query_window(qterm, w_start, w_end)
-    return found
-
-
 def discover_openalex_candidates(
     *,
     since: str = "2026-01-01",
@@ -868,7 +790,6 @@ def discover_openalex_candidates(
     queries: Iterable[str] = OPENALEX_NOTE_ADDED_QUERIES,
     max_pages: int = 50,
     refresh: bool = False,
-    cache_root: Path | None = None,
 ) -> list[str]:
     """Queries OpenAlex full-text search across all arXiv fields for 'Note added' candidates.
 
@@ -881,7 +802,6 @@ def discover_openalex_candidates(
 
     from delphi.ai_ack.cache import ai_cache
 
-    eff_cache = (cache_root / "citations" / "ai-ack") if cache_root else ai_cache()
     mailto = os.environ.get("OPENALEX_MAILTO", "").strip() or "admin@delphi.science"
     use_cursor = bool(os.environ.get("OPENALEX_API_KEY", "").strip())
     per_page = 200
@@ -905,7 +825,7 @@ def discover_openalex_candidates(
             "openalex-note-added",
             timeout=20,
             refresh=refresh,
-            cache_root=eff_cache,
+            cache_root=ai_cache(),
             user_agent=SB.USER_AGENT,
         )
         return data if isinstance(data, dict) else None
@@ -1072,8 +992,6 @@ def _apply_db_writes(
     allow_disputing: bool = False,
 ) -> tuple[int, int, int, int]:
     """Upserts verified note_added citation edges and optionally attaches responses onto target entries."""
-    from psycopg.types.json import Jsonb
-
     import delphi.db.citations as citation_db
     import delphi.db.store as store
     from delphi.citations.storage import build_citation_row
@@ -1129,31 +1047,7 @@ def _apply_db_writes(
         by_target.setdefault(tid, []).append(edge)
 
     for i in range(0, len(ref_payload), 1000):
-        chunk = Jsonb(ref_payload[i : i + 1000])
-        store.retrying(lambda conn: conn.execute(
-            """
-            INSERT INTO open_index.record_references
-              (citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence)
-            SELECT citing_id, ref_index, raw_text, parsed, target_id, target_url, resolved_id, relation, extractor, match_method, confidence
-            FROM jsonb_to_recordset(%s::jsonb) AS x(
-              citing_id text, ref_index integer, raw_text text, parsed jsonb, target_id text, target_url text,
-              resolved_id text, relation text, extractor text, match_method text, confidence real
-            )
-            ON CONFLICT (citing_id, ref_index) DO UPDATE SET
-              raw_text = excluded.raw_text,
-              parsed = excluded.parsed,
-              target_id = excluded.target_id,
-              target_url = excluded.target_url,
-              resolved_id = coalesce(excluded.resolved_id, open_index.record_references.resolved_id),
-              relation = excluded.relation,
-              extractor = excluded.extractor,
-              match_method = coalesce(excluded.match_method, open_index.record_references.match_method),
-              confidence = excluded.confidence,
-              extracted_at = now()
-            """,
-            [chunk],
-        ))
-
+        citation_db.upsert_references(ref_payload[i : i + 1000])
     for i in range(0, len(cit_payload), 1000):
         citation_db.upsert_citations(cit_payload[i : i + 1000], mode="enrich")
 
@@ -1212,7 +1106,7 @@ def scan(
     """Scans cached arXiv HTML, OpenAlex/INSPIRE full-text, or abstracts for 'Note added' cross-references."""
     import delphi.db.store as store
     from delphi.ai_ack.arxiv import fetch_arxiv_html
-    from delphi.ai_ack.cache import set_cache_root
+    from delphi.ai_ack.cache import ai_cache, set_cache_root
     from delphi.citations.resolver import load_resolver
 
     if not (cached_only or inspire or openalex or abstracts or ids):
@@ -1330,7 +1224,6 @@ def scan(
                     since=since,
                     until=until,
                     limit=None,
-                    cache_root=root_cache,
                 )
                 oa_indexed = [aid for aid in oa_ids if aid in arxiv_meta]
                 discovered_ids.update(oa_indexed)
@@ -1340,14 +1233,16 @@ def scan(
                     flush=True,
                 )
             if inspire:
-                cand_map = discover_inspire_note_added_candidates(
-                    set(arxiv_meta),
+                noted = arxiv_meta.keys() & inspire_search.fulltext_arxiv_ids(
+                    INSPIRE_NOTE_ADDED_QUERIES,
                     since=since,
                     until=until,
-                    cache_root=root_cache,
+                    bucket="inspire-note-added",
+                    cache_root=ai_cache(),
+                    user_agent=SB.USER_AGENT,
                 )
-                discovered_ids.update(cand_map)
-                print(f"INSPIRE full-text discovered {len(cand_map):,} indexed arXiv candidates.", flush=True)
+                discovered_ids.update(noted)
+                print(f"INSPIRE full-text discovered {len(noted):,} indexed arXiv candidates.", flush=True)
             if openalex and inspire:
                 print(f"Combined unique indexed arXiv candidates: {len(discovered_ids):,}.", flush=True)
             for aid in sorted(discovered_ids):

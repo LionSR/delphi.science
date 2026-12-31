@@ -18,6 +18,7 @@ import delphi.ai_ack.lab_registries as lab_registries
 import delphi.ai_ack.persist as persist_mod
 import delphi.ai_ack.registries as registries
 import delphi.core as CC
+import delphi.core.inspire as inspire
 import delphi.index.consolidate as consolidate
 import delphi.sources as S
 
@@ -519,7 +520,7 @@ class TestThreeStateAiDisclosure(unittest.TestCase):
         self.assertEqual(res["ai_providers"], ["other"])
 
     def test_date_windows_splits_full_year_into_bounded_chunks(self) -> None:
-        wins = arxiv_mod.date_windows("2026-01-01", "2026-08-01", chunk_days=62)
+        wins = inspire.date_windows("2026-01-01", "2026-08-01", chunk_days=62)
         self.assertEqual(wins[0][0], "2026-01-01")
         self.assertEqual(wins[-1][1], "2026-08-01")
         self.assertGreaterEqual(len(wins), 3)
@@ -980,7 +981,7 @@ class TestRound3RecallAndBisection(unittest.TestCase):
         with (
             mock.patch.object(AA_ARXIV, "INSPIRE_ACK_QUERIES", ('ft "claude"',)),
             mock.patch.object(AA_ARXIV.CC, "cached_json", side_effect=fake_cached_json),
-            mock.patch.object(AA_ARXIV.time, "sleep", lambda _s: None),
+            mock.patch.object(inspire.time, "sleep", lambda _s: None),
         ):
             found = arxiv_mod.discover_inspire_arxiv_candidates(
                 {"2610.00001", "2610.00002"},
@@ -991,6 +992,17 @@ class TestRound3RecallAndBisection(unittest.TestCase):
             )
         self.assertEqual(sorted(found.keys()), ["2610.00001", "2610.00002"])
         self.assertEqual(len(calls), 3)
+
+    def test_a_paper_that_could_not_be_read_is_read_again(self) -> None:
+        page = "<h2>Acknowledgements</h2><p>We thank our colleagues.</p>"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cache_mod, "_CACHE_OVERRIDE", Path(tmp)):
+            with mock.patch.object(arxiv_mod.CC, "cached_bytes", return_value=None):  # arXiv does not answer
+                self.assertIsNone(arxiv_mod.inspect_arxiv_paper("2601.99998"))
+            self.assertEqual(list((Path(tmp) / "ai-ack" / "parsed").iterdir()), [])
+            with mock.patch.object(arxiv_mod, "fetch_arxiv_html", return_value=(page, "https://arxiv.org/html/2601.99998")) as fetch:
+                first = arxiv_mod.inspect_arxiv_paper("2601.99998")
+                self.assertEqual(arxiv_mod.inspect_arxiv_paper("2601.99998"), first)
+                fetch.assert_called_once()
 
     def test_inspect_arxiv_falls_back_to_pdf_when_eprint_is_pdf(self) -> None:
         import delphi.ai_ack.arxiv as AA_ARXIV

@@ -20,7 +20,7 @@ from .catalog import (
     normalize_declared_models,
     prune_subsumed_model_ids,
 )
-from .extract import extract_from_plain_text
+from .extract import extract_from_plain_text, markdown_to_sections
 
 GH_CASE_RE = re.compile(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git|/|$)", re.I)
 GITHUB_AI_BOT_MODELS = {
@@ -116,6 +116,27 @@ def cached_github_texts(
             if found:
                 break
     return found
+
+
+def github_slugs(*urls: str) -> list[str]:
+    """The owner/repo each URL names, as written and in lower case: the cache may hold either."""
+    return [slug for url in urls if (exact := github_repo_exact_case(url)) for slug in (exact, exact.lower())]
+
+
+def read_repository(
+    slugs: list[str], *, branches: tuple[str, ...] = ("main", "master"), subdir: str = "", allow_fetch: bool
+) -> tuple[list[tuple[str, str]], str, dict[str, Any] | None]:
+    """The sections of a repository's documents, the URL of the first one, and what its formalization.yaml declares."""
+    sections: list[tuple[str, str]] = []
+    readme_url = ""
+    declared: dict[str, Any] | None = None
+    for text, url in cached_github_texts(slugs, branches=branches, subdir=subdir, allow_fetch=allow_fetch):
+        if url.lower().endswith("/formalization.yaml"):
+            declared = declared or extract_formalization_yaml_ai(text, url=url)
+            continue
+        readme_url = readme_url or url
+        sections.extend(markdown_to_sections(text))
+    return sections, readme_url, declared
 
 
 def _cached_github_api_json(api_url: str, bucket: str, *, allow_network: bool) -> Any:

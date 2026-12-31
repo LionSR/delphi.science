@@ -52,6 +52,11 @@ def _make_payload(
     return payload
 
 
+def _signal_payload(signal: dict[str, Any], providers: list[str], model_ids: list[str], models: list[str]) -> dict[str, Any]:
+    """A declaration whose evidence is what the repository itself says: its commits, coauthors or formalization.yaml."""
+    return _make_payload(disclosure="declared", providers=providers, model_ids=model_ids, models=models, **signal["ai_acknowledgement"])
+
+
 def _read_json_cache_dir(bucket: str) -> list[dict[str, Any]]:
     cache_dir = cache_root() / bucket
     if not cache_dir.exists():

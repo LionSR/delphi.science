@@ -11,7 +11,7 @@ import delphi.sources as S
 
 from . import github_signals
 from .cache import ai_cache, cache_root
-from .registry_common import _NONE_FOUND, _make_payload
+from .registry_common import _NONE_FOUND, _make_payload, _signal_payload
 from .catalog import (
     MODEL_BY_ID,
     ids_to_providers_and_labels,
@@ -21,9 +21,7 @@ from .catalog import (
 from .extract import (
     extract_disclosure_from_sections,
     extract_from_plain_text,
-    markdown_to_sections,
 )
-from .github_signals import extract_formalization_yaml_ai, github_repo_exact_case
 
 
 def hexagon_tool_strings(work: dict[str, Any]) -> list[str]:
@@ -188,26 +186,14 @@ def _extract_aixiv_online(
                 if proc.get(k_note):
                     proc_notes.append(("aiXiv AI process", str(proc[k_note])))
             repo_obj = adata.get("repository") if isinstance(adata.get("repository"), dict) else {}
-            if exact := github_repo_exact_case(str(repo_obj.get("url") or "")):
-                slugs.extend([exact, exact.lower()])
+            slugs.extend(github_signals.github_slugs(str(repo_obj.get("url") or "")))
     if not fetched_api:
         raw_models.extend(str(m) for m in (rec.get("ai_models") or []))
-    if exact := github_repo_exact_case(str(rec.get("repo") or "")):
-        slugs.extend([exact, exact.lower()])
+    slugs.extend(github_signals.github_slugs(str(rec.get("repo") or "")))
 
-    provs, mids, labels = normalize_declared_models(raw_models)
-    readme_url = ""
-    yaml_hit: dict[str, Any] | None = None
-    for md, rurl in github_signals.cached_github_texts(
-        slugs, allow_fetch=(allow_network and fetch_readmes)
-    ):
-        if rurl.lower().endswith("/formalization.yaml"):
-            if yaml_hit is None:
-                yaml_hit = extract_formalization_yaml_ai(md, url=rurl)
-            continue
-        if not readme_url:
-            readme_url = rurl
-        proc_notes.extend(markdown_to_sections(md))
+    _, mids, _ = normalize_declared_models(raw_models)
+    sections, readme_url, yaml_hit = github_signals.read_repository(slugs, allow_fetch=(allow_network and fetch_readmes))
+    proc_notes.extend(sections)
     if rec.get("summary"):
         proc_notes.append(("Abstract", str(rec["summary"])))
 
@@ -228,21 +214,8 @@ def _extract_aixiv_online(
 
     url = str(rec.get("url") or f"https://aixiv.online/abs/{key}")
     if provs:
-        if not declared_hit:
-            chosen = commit_hit or yaml_hit
-            if chosen:
-                ack = chosen["ai_acknowledgement"]
-                return _make_payload(
-                    disclosure="declared",
-                    providers=provs,
-                    model_ids=mids,
-                    models=labels,
-                    source=ack["source"],
-                    section=ack["section"],
-                    quote=ack["quote"],
-                    url=ack["url"],
-                    extracted_at=ack["extracted_at"],
-                )
+        if not declared_hit and (signal := commit_hit or yaml_hit):
+            return _signal_payload(signal, provs, mids, labels)
         return _make_payload(
             disclosure="declared",
             providers=provs,

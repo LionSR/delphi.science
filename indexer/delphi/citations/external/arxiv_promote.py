@@ -57,29 +57,18 @@ def _upsert_promoted_entry(cur: Any, entry: dict[str, Any], item: dict[str, Any]
     store.upsert_record(cur, item)
 
 
-def _cache_path() -> Path:
-    return ARXIV_META_CACHE
-
-
 def _load_arxiv_meta_cache() -> dict[str, dict[str, Any]]:
-    path = _cache_path()
+    if not ARXIV_META_CACHE.exists():
+        return {}
     try:
-        if path.exists():
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return data
-    except (OSError, ValueError):
-        pass
-    return {}
+        return json.loads(ARXIV_META_CACHE.read_text(encoding="utf-8"))
+    except ValueError:  # a run that was stopped while writing it
+        return {}
 
 
 def _save_arxiv_meta_cache(cache: dict[str, dict[str, Any]]) -> None:
-    path = _cache_path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    except (OSError, ValueError):
-        pass
+    ARXIV_META_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    ARXIV_META_CACHE.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
 
 
 def _clean_arxiv_ids(arxiv_ids: list[str]) -> list[str]:
@@ -138,16 +127,9 @@ def fetch_arxiv_metadata_batch(
     return out
 
 
-def _existing_arxiv_record_ids(conn: Any, candidate_rids: list[str]) -> set[str]:
-    """Returns candidate `arxiv/<id>` values already present directly or via `record->'same_as'`."""
-    existing_ids = {
-        r[0]
-        for r in conn.execute(
-            "SELECT id FROM open_index.records WHERE id = ANY(%s)",
-            [candidate_rids],
-        ).fetchall()
-    }
-    existing_same = {
+def aliased_ids(conn: Any, among: list[str] | None = None) -> set[str]:
+    """The ids that live records list in `same_as`: all of them, or those in `among`."""
+    return {
         r[0]
         for r in conn.execute(
             """
@@ -157,12 +139,40 @@ def _existing_arxiv_record_ids(conn: Any, candidate_rids: list[str]) -> set[str]
                    CASE WHEN jsonb_typeof(r.record->'same_as') = 'array'
                      THEN r.record->'same_as' ELSE '[]'::jsonb END
                  ) AS elem
-            WHERE NOT r.gone AND r.record ? 'same_as' AND elem = ANY(%s)
+            WHERE NOT r.gone AND r.record ? 'same_as' AND (%s::text[] IS NULL OR elem = ANY(%s))
             """,
+            [among, among],
+        ).fetchall()
+    }
+
+
+def _existing_arxiv_record_ids(conn: Any, candidate_rids: list[str]) -> set[str]:
+    """Returns candidate `arxiv/<id>` values already present directly or via `record->'same_as'`."""
+    existing_ids = {
+        r[0]
+        for r in conn.execute(
+            "SELECT id FROM open_index.records WHERE id = ANY(%s)",
             [candidate_rids],
         ).fetchall()
     }
-    return existing_ids | existing_same
+    return existing_ids | aliased_ids(conn, candidate_rids)
+
+
+def index_works(conn: Any, works: list[dict[str, Any]], *, added_by: str, dry_run: bool = False) -> list[dict[str, Any]]:
+    """Adds works read from their source to the entries and the records; returns the records."""
+    from delphi.index import to_item
+
+    day = SB.today()
+    added = [
+        (item, entry) for work in works
+        if (item := to_item(entry := {**work, "added": day, "added_by": added_by, "refreshed": day}))
+    ]
+    if added and not dry_run:
+        store.add_all([(item["id"], entry) for item, entry in added])
+        with conn.cursor() as cur:
+            store.upsert_records(cur, [item for item, _ in added])
+        conn.commit()
+    return [item for item, _ in added]
 
 
 def promote_arxiv_targets(
@@ -179,9 +189,6 @@ def promote_arxiv_targets(
     (`sync-prove2me`), and `formalizes[]` backlinking (`backfill-formalized-arxiv`).
     Skips IDs already present in `records.id` or consolidated via `record->'same_as'`.
     """
-    from delphi.index import to_item as _to_item
-
-
     clean_ids = _clean_arxiv_ids(arxiv_ids)
     if not clean_ids:
         return []
@@ -190,35 +197,10 @@ def promote_arxiv_targets(
     if not missing:
         return []
 
-    fetched: dict[str, dict[str, Any]] = {}
-    if prefetched:
-        for aid in missing:
-            if aid in prefetched:
-                fetched[aid] = prefetched[aid]
-    to_fetch = [aid for aid in missing if aid not in fetched]
-    if to_fetch:
-        fetched.update(fetch_arxiv_metadata_batch(to_fetch))
-
-    day = SB.today()
-    entry_pairs: list[tuple[str, dict[str, Any]]] = []
-    items: list[dict[str, Any]] = []
-    for aid in missing:
-        raw = fetched.get(aid)
-        if not raw:
-            continue
-        entry = {**raw, "added": day, "added_by": added_by, "refreshed": day}
-        item = _to_item(entry)
-        if not item:
-            continue
-        entry_pairs.append((item["id"], entry))
-        items.append(item)
-
-    if not dry_run and items:
-        store.add_all(entry_pairs)
-        with conn.cursor() as cur:
-            store.upsert_records(cur, items)
-        conn.commit()
-    return items
+    works = {aid: prefetched[aid] for aid in missing if aid in prefetched} if prefetched else {}
+    if to_fetch := [aid for aid in missing if aid not in works]:
+        works.update(fetch_arxiv_metadata_batch(to_fetch))
+    return index_works(conn, [works[aid] for aid in missing if works.get(aid)], added_by=added_by, dry_run=dry_run)
 
 
 def _collect_unlinked_formalizes(

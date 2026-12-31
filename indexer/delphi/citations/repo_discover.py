@@ -35,7 +35,7 @@ def gh_code_search(query: str, *, per_page: int = 30, refresh: bool = False) -> 
             return json.loads(path.read_text()).get("items") or []
         except json.JSONDecodeError:
             pass
-    tok = None or CC.active_github_token()
+    tok = CC.active_github_token()
     if not tok:
         return []
     # GitHub Code Search allows ~10 requests/minute for authenticated users: pace safely at 6.5s.
@@ -63,8 +63,10 @@ def gh_code_search(query: str, *, per_page: int = 30, refresh: bool = False) -> 
                 print(f"  [rate-limit] GitHub code search sleeping {delay:.0f}s...", file=sys.stderr, flush=True)
                 time.sleep(delay)
                 continue
+            print(f"  GitHub code search for {query!r} failed: {err}", file=sys.stderr, flush=True)
             return []
-        except (OSError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as err:
+            print(f"  GitHub code search for {query!r} failed: {err}", file=sys.stderr, flush=True)
             return []
     return []
 

@@ -548,7 +548,7 @@ class TestOpenAlexDiscovery(unittest.TestCase):
             mock.patch("delphi.citations.resolver.load_resolver", return_value=fake_resolver),
             mock.patch("delphi.citations.note_added._load_arxiv_candidates", return_value=arxiv_meta) as m_load,
             mock.patch("delphi.citations.note_added.discover_openalex_candidates", return_value=["2610.00001", "2610.99999"]) as m_oa,
-            mock.patch("delphi.citations.note_added.discover_inspire_note_added_candidates", return_value={"2610.00001": {"inspire_ft"}, "2610.00002": {"inspire_ft"}}) as m_ins,
+            mock.patch("delphi.core.inspire.fulltext_arxiv_ids", return_value={"2610.00001", "2610.00002"}) as m_ins,
             mock.patch("delphi.ai_ack.arxiv.fetch_arxiv_html", return_value=(SAMPLE_SECTION_HTML, "https://arxiv.org/html/2610.00001")) as m_fetch,
             mock.patch("delphi.citations.note_added._apply_db_writes", return_value=(1, 1, 1, 0)) as m_apply,
         ):

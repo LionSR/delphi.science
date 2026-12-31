@@ -193,19 +193,7 @@ def sync_curated(
 
     if not dry_run and valid_reports:
         with c.cursor() as cur:
-            # Remove lower-grade duplicates (`lean-links` / `formalizes-backfill`) on the same (target, source).
-            for row in valid_reports:
-                if row["source_record_id"]:
-                    cur.execute(
-                        """
-                        DELETE FROM open_index.reproductions
-                        WHERE target_id = %s AND source_record_id = %s
-                          AND artifact_url <> %s
-                          AND coalesce(metrics->>'sync', '') = ANY(%s)
-                        """,
-                        [row["target_id"], row["source_record_id"], row["artifact_url"], list(SUPERSEDED_SYNCS)],
-                    )
-                    superseded += cur.rowcount or 0
+            superseded = citation_db.drop_superseded_reproductions(cur, valid_reports, list(SUPERSEDED_SYNCS))
             citation_db.upsert_reproductions(valid_reports, cursor=cur)
             if cit_rows:
                 citation_db.upsert_citations(cit_rows, mode="enrich", cursor=cur)

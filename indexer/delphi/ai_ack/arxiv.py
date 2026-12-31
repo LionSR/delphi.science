@@ -8,7 +8,6 @@ import io
 import json
 import re
 import tarfile
-import time
 import urllib.parse
 from typing import Any, Iterable
 
@@ -16,7 +15,7 @@ import delphi.core as CC
 import delphi.db.store as store
 import delphi.sources.arxiv_html as arxiv_html
 import delphi.sources.base as SB
-from delphi.core.constants import INSPIRE_LIT
+from delphi.core import inspire
 from delphi.sources.base import today as today_iso
 
 from .cache import ai_cache, arxiv_cit_cache, cache_root, effective_disclosure
@@ -127,21 +126,6 @@ LOCAL_ARXIV_ABSTRACT_RE = (
 )
 
 
-def date_windows(since: str, until: str = "", chunk_days: int = 62) -> list[tuple[str, str]]:
-    """Splits [since, until) into bounded date windows so high-volume queries never truncate older months."""
-    start = dt.date.fromisoformat(since)
-    end = dt.date.fromisoformat(until) if until else (dt.date.today() + dt.timedelta(days=1))
-    if end <= start:
-        return [(start.isoformat(), (start + dt.timedelta(days=1)).isoformat())]
-    windows: list[tuple[str, str]] = []
-    cur = start
-    while cur < end:
-        nxt = min(end, cur + dt.timedelta(days=chunk_days))
-        windows.append((cur.isoformat(), nxt.isoformat()))
-        cur = nxt
-    return windows
-
-
 def filter_candidates_by_date(
     candidates: Iterable[str],
     pub_by_aid: dict[str, str],
@@ -180,68 +164,17 @@ def discover_inspire_arxiv_candidates(
     refresh: bool = False,
     mode: str = "all",
 ) -> dict[str, set[str]]:
-    queries = _select_queries(mode, INSPIRE_ACK_QUERIES, INSPIRE_NO_AI_QUERIES)
-    found: dict[str, set[str]] = {}
-    cap = max(1, max_pages) * 100
-
-    def _query_window(qterm: str, w_start: str, w_end: str) -> None:
-        date_clause = f"de >= {w_start} and de < {w_end}"
-        first_params = urllib.parse.urlencode({
-            "q": f"({qterm}) and {date_clause}",
-            "size": 100,
-            "page": 1,
-            "fields": "arxiv_eprints",
-        })
-        first_data = CC.cached_json(
-            f"{INSPIRE_LIT}?{first_params}",
-            "inspire-ack",
-            timeout=20,
-            refresh=refresh,
-            cache_root=ai_cache(),
-            user_agent=SB.USER_AGENT,
-        )
-        total_hits = int(((first_data or {}).get("hits") or {}).get("total") or 0)
-        d_start = dt.date.fromisoformat(w_start)
-        d_end = dt.date.fromisoformat(w_end)
-        if total_hits > cap and (d_end - d_start).days > 1:
-            mid = (d_start + dt.timedelta(days=(d_end - d_start).days // 2)).isoformat()
-            _query_window(qterm, w_start, mid)
-            _query_window(qterm, mid, w_end)
-            return
-
-        for page in range(1, max_pages + 1):
-            if page == 1:
-                data = first_data
-            else:
-                params = urllib.parse.urlencode({
-                    "q": f"({qterm}) and {date_clause}",
-                    "size": 100,
-                    "page": page,
-                    "fields": "arxiv_eprints",
-                })
-                data = CC.cached_json(
-                    f"{INSPIRE_LIT}?{params}",
-                    "inspire-ack",
-                    timeout=20,
-                    refresh=refresh,
-                    cache_root=ai_cache(),
-                    user_agent=SB.USER_AGENT,
-                )
-            hits = ((data or {}).get("hits") or {}).get("hits") or []
-            for h in hits:
-                eprints = ((h.get("metadata") or {}).get("arxiv_eprints")) or []
-                if eprints and eprints[0].get("value"):
-                    aid = CC.strip_ver(str(eprints[0]["value"]))
-                    if aid in indexed_arxiv_ids:
-                        found.setdefault(aid, set()).add("inspire_ft")
-            if len(hits) < 100:
-                break
-            time.sleep(0.12)
-
-    for w_start, w_end in date_windows(since, until, chunk_days=62):
-        for qterm in queries:
-            _query_window(qterm, w_start, w_end)
-    return found
+    found = inspire.fulltext_arxiv_ids(
+        _select_queries(mode, INSPIRE_ACK_QUERIES, INSPIRE_NO_AI_QUERIES),
+        since=since,
+        until=until,
+        max_pages=max_pages,
+        refresh=refresh,
+        bucket="inspire-ack",
+        cache_root=ai_cache(),
+        user_agent=SB.USER_AGENT,
+    )
+    return {aid: {"inspire_ft"} for aid in found & indexed_arxiv_ids}
 
 
 def discover_arxiv_comment_candidates(
@@ -257,7 +190,7 @@ def discover_arxiv_comment_candidates(
 ) -> dict[str, set[str]]:
     """Queries arXiv metadata Comments (co:) across all subjects (including pure math.*), with pagination & bisection."""
     queries = _select_queries(mode, ARXIV_COMMENT_POSITIVE_QUERIES, ARXIV_COMMENT_NO_AI_QUERIES)
-    windows = date_windows(since, until, chunk_days=124) if since else [("", "")]
+    windows = inspire.date_windows(since, until, chunk_days=124) if since else [("", "")]
     found: dict[str, set[str]] = {}
     page_size = max(1, max_results)
     page_limit = max(1, max_pages)
@@ -315,14 +248,10 @@ def discover_arxiv_comment_candidates(
             return
         tot_m = re.search(r"<opensearch:totalResults[^>]*>(\d+)</opensearch:totalResults>", first_xml, re.I)
         total_results = int(tot_m.group(1)) if tot_m else 0
-        if w_start and w_end and total_results > cap:
-            d_start = dt.date.fromisoformat(w_start)
-            d_end = dt.date.fromisoformat(w_end)
-            if (d_end - d_start).days > 1:
-                mid = (d_start + dt.timedelta(days=(d_end - d_start).days // 2)).isoformat()
-                _query_window(qterm, w_start, mid)
-                _query_window(qterm, mid, w_end)
-                return
+        if w_start and w_end and total_results > cap and (parts := inspire.halves(w_start, w_end)):
+            for part in parts:
+                _query_window(qterm, *part)
+            return
 
         for page_idx in range(page_limit):
             xml = first_xml if page_idx == 0 else _fetch_page(qterm, date_filter, page_idx * page_size)
@@ -616,33 +545,28 @@ def inspect_arxiv_paper(
     result: dict[str, Any] | None = None
 
     page_html, html_url = fetch_arxiv_html(arxiv_id, refresh=refresh, offline=offline)
+    read = bool(page_html)
     if page_html:
         hit = extract_disclosure_from_sections(html_to_sections(page_html), is_ml_paper=is_ml, allow_body_fallback=True)
         if hit:
             result = build_arxiv_result(hit, source_kind="arxiv_html", url=html_url, today=today)
-
-    if result is None and not page_html:
-        tex, _, pdf_from_eprint = fetch_arxiv_tex(arxiv_id, refresh=refresh, offline=offline)
+    else:
+        tex, _, pdf_bytes = fetch_arxiv_tex(arxiv_id, refresh=refresh, offline=offline)
         if tex:
             hit = extract_disclosure_from_sections(tex_to_sections(tex), is_ml_paper=is_ml, allow_body_fallback=True)
             if hit:
                 result = build_arxiv_result(hit, source_kind="arxiv_tex", url=f"https://arxiv.org/abs/{arxiv_id}", today=today)
-        elif pdf_from_eprint:
-            pdf_hit = extract_pdf_ack(pdf_from_eprint, is_ml_paper=is_ml)
-            if pdf_hit:
-                result = build_arxiv_result(pdf_hit, source_kind="arxiv_pdf", url=f"https://arxiv.org/pdf/{arxiv_id}.pdf", today=today)
         else:
-            pdf_bytes, pdf_url = fetch_arxiv_pdf(arxiv_id, refresh=refresh, offline=offline)
-            if pdf_bytes:
-                pdf_hit = extract_pdf_ack(pdf_bytes, is_ml_paper=is_ml)
-                if pdf_hit:
-                    result = build_arxiv_result(pdf_hit, source_kind="arxiv_pdf", url=pdf_url, today=today)
+            pdf_url = f"https://arxiv.org/pdf/{arxiv_id}.pdf"
+            if not pdf_bytes:
+                pdf_bytes, pdf_url = fetch_arxiv_pdf(arxiv_id, refresh=refresh, offline=offline)
+            pdf_hit = extract_pdf_ack(pdf_bytes, is_ml_paper=is_ml) if pdf_bytes else None
+            if pdf_hit:
+                result = build_arxiv_result(pdf_hit, source_kind="arxiv_pdf", url=pdf_url, today=today)
+        read = bool(tex or pdf_bytes)
 
-    if not offline or page_html or result is not None:
-        try:
-            cache_file.write_text(json.dumps({"v": PARSER_VERSION, "result": result}, ensure_ascii=False), encoding="utf-8")
-        except OSError:
-            pass
+    if read:  # a paper that could not be read is tried again next time
+        cache_file.write_text(json.dumps({"v": PARSER_VERSION, "result": result}, ensure_ascii=False), encoding="utf-8")
 
     if comment and (result is None or effective_disclosure(result) == "none_found"):
         cmt_hit = extract_arxiv_comment_disclosure(comment, is_ml=is_ml)

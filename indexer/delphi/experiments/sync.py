@@ -12,7 +12,7 @@ from delphi.core.http import cached_json
 from delphi.core.identity import arxiv_key, authors_overlap, clean_text, normalize_doi
 from delphi.core.openalex import openalex_abstract, openalex_arxiv_id, openalex_authors, openalex_work_url, openalex_works_url
 from delphi.db import store
-from delphi.db.citations import upsert_citations, upsert_reproductions
+from delphi.db.citations import drop_superseded_reproductions, upsert_citations, upsert_reproductions
 from delphi.experiments.extract import (
     CANDIDATE_ABSTRACT_RE,
     CANDIDATE_TITLE_RE,
@@ -51,10 +51,9 @@ def promote_doi_targets(
     dry_run: bool = False,
 ) -> list[dict[str, Any]]:
     """Promotes unindexed DOI records (`doi/<prefix>__<suffix>`) via doi.org CSL-JSON with OpenAlex fallback."""
-    from delphi.index import to_item as _to_item
     import delphi.sources as S
     import delphi.sources.base as SB
-
+    from delphi.citations.external.arxiv_promote import index_works
 
     clean_keys = list(dict.fromkeys(k.strip().lower() for k in doi_keys if k and "__" in k))
     if not clean_keys:
@@ -69,9 +68,7 @@ def promote_doi_targets(
         return []
 
     doi_source = S.Doi()
-    day = SB.today()
-    entry_pairs: list[tuple[str, dict[str, Any]]] = []
-    items: list[dict[str, Any]] = []
+    works: list[dict[str, Any]] = []
 
     for key in missing:
         doi = key.replace("__", "/")
@@ -102,19 +99,8 @@ def promote_doi_targets(
         if not raw or not raw.get("title"):
             print(f"  [skip-doi-fetch] doi/{key}", flush=True)
             continue
-        entry = {**raw, "added": day, "added_by": added_by, "refreshed": day}
-        item = _to_item(entry)
-        if not item:
-            continue
-        entry_pairs.append((item["id"], entry))
-        items.append(item)
-
-    if not dry_run and items:
-        store.add_all(entry_pairs)
-        with conn.cursor() as cur:
-            store.upsert_records(cur, items)
-        conn.commit()
-    return items
+        works.append(raw)
+    return index_works(conn, works, added_by=added_by, dry_run=dry_run)
 
 
 def _record_meta(item: dict[str, Any]) -> dict[str, Any]:
@@ -224,18 +210,7 @@ def sync_curated(
 
     if not dry_run and valid_reports:
         with c.cursor() as cur:
-            for row in valid_reports:
-                if row["source_record_id"]:
-                    cur.execute(
-                        """
-                        DELETE FROM open_index.reproductions
-                        WHERE target_id = %s AND source_record_id = %s
-                          AND artifact_url <> %s
-                          AND coalesce(metrics->>'sync', '') = %s
-                        """,
-                        [row["target_id"], row["source_record_id"], row["artifact_url"], AUTO_SYNC_TAG],
-                    )
-                    superseded += cur.rowcount or 0
+            superseded = drop_superseded_reproductions(cur, valid_reports, [AUTO_SYNC_TAG])
             upsert_reproductions(valid_reports, cursor=cur)
             if cit_rows:
                 upsert_citations(cit_rows, mode="enrich", cursor=cur)

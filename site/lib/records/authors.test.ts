@@ -562,7 +562,7 @@ describe('author citation profiles', () => {
 		let asked = 0;
 		try {
 			await db.query("UPDATE open_index.citations SET eligible = false WHERE citing_source = 'hexagon'");
-			await db.query("UPDATE open_index.author_directory_state SET refreshed_at = now() - interval '5 minutes'");
+			await db.query("UPDATE open_index.author_directory_state SET refreshed_at = now() - interval '10 minutes'");
 			const snapshot = await authorDirectory(db, { source: 'hexagon' }, () => asked++);
 			assert.deepEqual(snapshot, old);
 			assert.equal(asked, 1);

@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import {
@@ -819,4 +820,15 @@ describe('author citation profiles', () => {
 			await adb.close();
 		}
 	});
+});
+
+test('an author page says what to do with the papers before it lists them, and a paper has both things it names', () => {
+	const read = (file: string) => readFileSync(new URL(`../../app/${file}`, import.meta.url), 'utf8');
+	const page = read('authors/[name]/page.tsx');
+	const heading = page.indexOf('id="publications-heading"'), step = page.indexOf('<AuthorNextStep />'), list = page.indexOf('publications(shown, first)');
+	assert.ok(heading > 0 && heading < step && step < list);
+	assert.match(read('authors/profile-parts.tsx'), /comment on it or have your agent review it\. <a href="\/connect">/);
+	const record = read('record-discussion.tsx');
+	assert.match(record, /<PostForm kind="record"/);
+	assert.match(record, /id="agent-review"/);
 });

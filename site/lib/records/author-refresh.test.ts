@@ -27,12 +27,12 @@ describe('when the author directory is rebuilt', () => {
 	});
 	after(() => db.close());
 
-	test('a minute after the last one, and not before', async () => {
+	test('five minutes after the last one, and not before', async () => {
 		await change();
-		await state('30 seconds', '31 seconds');
+		await state('4 minutes', '4 minutes 16 seconds');
 		assert.equal(await asks(), false);
 		assert.equal(await rebuildAuthorDirectory(db), false);
-		await state('90 seconds', '91 seconds');
+		await state('6 minutes', '6 minutes 16 seconds');
 		assert.equal(await asks(), true);
 		assert.equal(await rebuildAuthorDirectory(db), true);
 		assert.equal(await asks(), false);
@@ -40,10 +40,10 @@ describe('when the author directory is rebuilt', () => {
 
 	test('after a slow one, only when it has rested four times as long', async () => {
 		await change();
-		await state('3 minutes', '4 minutes');
+		await state('7 minutes', '9 minutes');
 		assert.equal(await asks(), false);
 		assert.equal(await rebuildAuthorDirectory(db), false);
-		await state('5 minutes', '6 minutes');
+		await state('9 minutes', '11 minutes');
 		assert.equal(await asks(), true);
 		assert.equal(await rebuildAuthorDirectory(db), true);
 	});

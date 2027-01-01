@@ -511,7 +511,7 @@ describe('citations schema and sorting', () => {
 			const changed = await read();
 			assert.equal(changed?.byline?.[0].has_profile, true);
 			assert.equal(asked, 0);
-			await db.query("UPDATE open_index.author_directory_state SET refreshed_at = now() - interval '5 minutes'");
+			await db.query("UPDATE open_index.author_directory_state SET refreshed_at = now() - interval '10 minutes'");
 			await read();
 			assert.equal(asked, 1);
 			assert.equal(await rebuildAuthorDirectory(db), true);

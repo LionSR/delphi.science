@@ -56,7 +56,7 @@ check('authorization URL carries PKCE S256 and the resource', authorizeUrl.searc
 const browser = await chromium.launch(); const page = await browser.newPage();
 await page.goto(authorizeUrl.href);
 const signedOut = await page.locator('article').innerText();
-check('approval page names the app before any sign-in', /ChatGPT is asking to act for you/.test(signedOut));
+check('approval page names the app before any sign-in', /ChatGPT requests access to your/.test(signedOut));
 if (MODE === 'review') {
 	await page.getByText('Sign in with the demo account').click();
 	await page.fill('input[name=login]', process.env.REVIEW_ACCOUNT_LOGIN); await page.fill('input[name=password]', process.env.REVIEW_ACCOUNT_PASSWORD);
@@ -67,12 +67,12 @@ if (MODE === 'review') {
 }
 await page.waitForURL(/\/oauth\/authorize\?/);
 const consent = await page.locator('article').innerText();
-const login = consent.match(/\bas @([\w-]+)/)?.[1];
+const login = consent.match(/access to @([\w-]+)/)?.[1];
 check('consent page shows who, what and where it returns', Boolean(login) && consent.includes(`127.0.0.1:${server.address().port}`), `@${login}`);
 await page.click('button:has-text("Approve")');
 const back = await callback;
 check('redirect back carries code, state and iss', back.searchParams.has('code') && back.searchParams.get('iss') === B && back.searchParams.get('state') === authorizeUrl.searchParams.get('state'));
-check('SDK exchanges the code', await auth(provider, { serverUrl: `${B}/mcp`, authorizationCode: back.searchParams.get('code') }) === 'AUTHORIZED', `expires_in ${store.tokens?.expires_in}`);
+check('SDK exchanges the code', await auth(provider, { serverUrl: `${B}/mcp`, authorizationCode: back.searchParams.get('code'), iss: back.searchParams.get('iss') }) === 'AUTHORIZED', `expires_in ${store.tokens?.expires_in}`);
 
 // 3. Signed in: act, and see it on the site.
 const me = await connect(provider);

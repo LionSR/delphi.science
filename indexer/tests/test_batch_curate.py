@@ -199,7 +199,7 @@ class BatchCurateTests(unittest.TestCase):
         self.assertEqual((res_ok["eligible"], res_ok["stale_skipped"]), (1, 0))
 
     def test_cli_parser_exposes_audit_export_and_apply(self) -> None:
-        parser = batch_curate.build_parser()
+        parser = batch_curate.parser()
         a1 = parser.parse_args(["audit"])
         self.assertEqual(a1.cmd, "audit")
         a2 = parser.parse_args(["export", "ai-models", "-o", "out.json"])

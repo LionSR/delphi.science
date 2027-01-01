@@ -221,6 +221,72 @@ class SourcesTextTests(unittest.TestCase):
             "Calculating the floor of y**(1/m)",
         )
 
+    def test_openai_math_nested_parts_and_oqp_multiline_entries_parse(self) -> None:
+        from unittest.mock import patch
+        from delphi.sources.registries import OpenAIMath
+        from delphi.sources.problems_physics import OpenQuantumProblems
+
+        pad = "".join(
+            f"&emsp;[Paper {i}](preprints/Paper-{i}-December-30-2026/paper.pdf) Summary {i}.</td></tr></tbody>\n"
+            for i in range(100)
+        )
+        contents = (
+            "**389. The arithmetic tensor curve.**</td></tr></tbody>\n"
+            "&emsp;[I. First part](preprints/The-arithmetic-tensor-curve-December-30-2026/I/paper.pdf) Summary I.</td></tr></tbody>\n"
+            "&emsp;[VII.A. Companion](preprints/The-arithmetic-tensor-curve-December-30-2026/VII.A/paper.pdf) Summary VII.A.</td></tr></tbody>\n"
+            + pad
+        )
+        overview = r"\cataloguesection{Number Theory}{1}\resultentry{389}"
+        lean = "id: ../preprints/The-arithmetic-tensor-curve-December-30-2026/I/paper.pdf\n"
+        history = "**Withdrawals**\n**Fixes**\n"
+
+        def fake_om_text(url: str, max_age: int = 0) -> str:
+            if url.endswith("CONTENTS.md"):
+                return contents
+            if url.endswith("overview.tex"):
+                return overview
+            if url.endswith("formalization.yaml"):
+                return lean
+            if url.endswith("history.md"):
+                return history
+            raise AssertionError(url)
+
+        with patch("delphi.sources.registries.SB.get_text", side_effect=fake_om_text):
+            cat = OpenAIMath().catalogue
+        self.assertEqual(len(cat), 102)
+        self.assertIn("The-arithmetic-tensor-curve__I", cat)
+        self.assertIn("The-arithmetic-tensor-curve__VII.A", cat)
+        self.assertTrue(
+            cat["The-arithmetic-tensor-curve__VII.A"]["pdf"].endswith(
+                "/preprints/The-arithmetic-tensor-curve-December-30-2026/VII.A/paper.pdf"
+            )
+        )
+
+        cat_js = (
+            'const CATEGORIES = [{ slug: "c", name: "Complexity", code: "A" }];\n'
+            'const LITERATURE_UPDATES = [];\n'
+            'const PROBLEMS = [\n'
+            '  { id: "A60", title: "One", statement: `S1` },\n'
+            '  {\n    id: "A61", title: "Two", statement: `S2`\n  },\n'
+            '];\n'
+        )
+        sitemap = "<loc>https://openquantumproblems.com/p/A60</loc><loc>https://openquantumproblems.com/p/A61</loc>"
+
+        def fake_oqp_text(url: str, max_age: int = 0) -> str:
+            if url.endswith("problems.js"):
+                return cat_js
+            if url.endswith("crossrefs.js"):
+                return ""
+            if url.endswith("sitemap.xml"):
+                return sitemap
+            if url.endswith("cat-c.js"):
+                return cat_js
+            raise AssertionError(url)
+
+        with patch("delphi.sources.problems_physics.SB.get_text", side_effect=fake_oqp_text):
+            oqp_cat = OpenQuantumProblems()._catalog()
+        self.assertEqual(sorted(oqp_cat.keys()), ["A60", "A61"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -536,7 +536,7 @@ class OpenQuantumProblems(CatalogSource):
         records, seen = {}, set()
         for category in categories:
             page = SB.get_text(f"{self.RAW}/cat-{category['slug']}.js")
-            starts = list(re.finditer(r'^  \{ id: "[A-Z]+\d+"', page, re.M))
+            starts = list(re.finditer(r'^  \{\s*id:\s*"[A-Z]+\d+"', page, re.M))
             for i, m in enumerate(starts):
                 block = page[m.start():starts[i + 1].start() if i + 1 < len(starts) else len(page)]
                 key = self._string(block, "id")

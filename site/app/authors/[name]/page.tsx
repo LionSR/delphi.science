@@ -11,7 +11,7 @@ import { publicAuthorProfile, publicAuthorProfileWithSources, publicModelAnalyti
 import { authorProfileJsonLd, breadcrumbJsonLd, organizationProfileJsonLd, pageMetadata } from '#lib/records/seo.ts';
 import { decodeSegment, recordPath, source } from '#lib/view.ts';
 import { Pager, PAGE_SIZE, pageParam } from '#lib/pager.ts';
-import { AuthorBreadcrumbs, groupWorksByFamily, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
+import { AuthorBreadcrumbs, AuthorNextStep, groupWorksByFamily, one, PublicationCard, PublicationSortForm, sortAndPageWorks } from '../profile-parts.tsx';
 import { aiWorksLabel, AUTHOR_WORK_SCOPE_LABELS } from '../scope-labels.ts';
 import { Define } from '#app/define.tsx';
 import { CitationChart } from '../citation-chart.tsx';
@@ -240,6 +240,7 @@ export default async function Author({ params, searchParams }: Context) {
 				<div className="publications-heading">
 					<h2 id="publications-heading">Publications</h2>
 				</div>
+				{shown.length > 0 && <AuthorNextStep />}
 				<PublicationSortForm
 					action={authorPath(profile.key)}
 					sort={sort}

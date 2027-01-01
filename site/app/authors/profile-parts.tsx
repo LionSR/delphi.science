@@ -115,6 +115,11 @@ export function PublicationSortForm({
 	);
 }
 
+/** Many readers come here from a search for the name: what they can do with the papers listed below. */
+export function AuthorNextStep() {
+	return <p className="count">Open a paper to comment on it or have your agent review it. <a href="/connect">Connect your agent</a> to post from it.</p>;
+}
+
 export function PublicationCard({ work, impact, sharedLogos }: { work: SortableWork; impact?: ReactNode; sharedLogos?: boolean }) {
 	const tag = source(work.source);
 	const hasAi = Boolean(work.aiProviders?.length || work.aiDisclosure === 'explicit_none' || work.aiDisclosure === 'declared');

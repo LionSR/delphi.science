@@ -579,12 +579,9 @@ blockquote.twitter-tweet { margin: 0.75rem 0; padding: 0.75rem 1rem; border: 1px
 .markdown :is(ol, ul) { padding-left: 1.5rem; }
 .markdown ol { list-style: decimal; }
 .markdown blockquote { margin: 0.75rem 0; padding-left: 1rem; border-left: 2px solid var(--rule); color: var(--muted); }
-/* position: a formula's .sr-only source in a wide table scrolls with it instead of widening the page. */
-.markdown table { border-collapse: collapse; display: block; overflow-x: auto; position: relative; }
+.markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
 .markdown :is(th, td) { border: 1px solid var(--rule); padding: 0.25rem 0.5rem; }
 .markdown mjx-container[display='true'] { overflow-x: auto; overflow-y: hidden; max-width: 100%; }
-/* A formula in a sentence cannot break or scroll, so one that is wider than a phone's screen is drawn smaller. */
-.markdown :is(p, li) > mjx-container:not([display='true']) > svg { max-width: 100%; height: auto; }
 
 /* Stats */
 table.stats { border-collapse: collapse; font-size: var(--small); margin: 0.5rem 0 0; }

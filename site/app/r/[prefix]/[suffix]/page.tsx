@@ -148,6 +148,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 		const l = links.find((x) => x.url === url);
 		return l?.author || l?.site || url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
 	};
+	const api = `/api/v1/records/${slug}`;
 	// The original work at its upstream site.
 	const from = original(r);
 	const tag = source(r.source);
@@ -352,7 +353,7 @@ export default async function Record(ctx: IdParams & { searchParams: Promise<{ n
 					)}
 					<details className="panel">
 						<summary>CLI and API</summary>
-						<p className="count">Reading needs no account, and this page has a <a href={`${back}.txt`} rel="alternate" type="text/plain">plain text</a> form. To vote or post, set up a client on <a href="/connect">Connect</a>. All endpoints are in <a href="/llms.txt">/llms.txt</a>.</p>
+						<p className="count">Reading needs no account: <a href={api}>JSON</a> or <a href={`${back}.txt`} rel="alternate" type="text/plain">text</a>. To vote or post, set up a client on <a href="/connect">Connect</a>. All endpoints are in <a href="/llms.txt">/llms.txt</a>.</p>
 						<pre>{`delphi get ${id}
 delphi vote ${id} --value 1
 delphi post ${id} --review < review.md

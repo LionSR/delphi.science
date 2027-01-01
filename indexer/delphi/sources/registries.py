@@ -78,25 +78,27 @@ class OpenAIMath(Source):
                 family, family_title = fam[1], clean(fam[2])
                 continue
             # Folder names can contain parentheses ("CAT(0)"), so a link ends at ".pdf)".
-            ms = re.search(r"&emsp;\[(.+?)\]\(preprints/([^/]+)/([^/]+?)\.pdf\)\s*(.*)", block, re.S)
+            # Multi-part families (e.g. family 389) nest parts under preprints/<folder>/<part>/<file>.pdf.
+            ms = re.search(r"&emsp;\[(.+?)\]\(preprints/([^/]+)/(?:([^/]+)/)?([^/]+?)\.pdf\)\s*(.*)", block, re.S)
             if not ms or not family:
                 continue
-            folder, file = ms[2], ms[3]
-            key = self.DATED.sub("", folder)
+            folder, part, file = ms[2], ms[3] or "", ms[4]
+            sub = f"{folder}/{part}" if part else folder
+            key = f"{self.DATED.sub('', folder)}__{part}" if part else self.DATED.sub("", folder)
             if key in records:  # two editions both listed, or two papers in one folder: keep both
-                key = folder if file == "paper" else f"{folder}__{file}"
+                key = sub.replace("/", "__") if file == "paper" else f"{sub.replace('/', '__')}__{file}"
             records[key] = self.entry(
                 key,
-                url=f"https://github.com/{self.REPO}/tree/main/preprints/{folder}",
-                pdf=f"https://github.com/{self.REPO}/blob/main/preprints/{folder}/{file}.pdf",
+                url=f"https://github.com/{self.REPO}/tree/main/preprints/{sub}",
+                pdf=f"https://github.com/{self.REPO}/blob/main/preprints/{sub}/{file}.pdf",
                 title=clean(ms[1]),
                 authors=["OpenAI"],
-                summary=trim(ms[4]),
+                summary=trim(ms[5]),
                 domain=discipline.get(family, ""),
                 published=self._date(folder),
                 family=family,
                 family_title=family_title,
-                formalized=folder in formalized,
+                formalized=folder in formalized or sub in formalized,
             )
         listed = contents.count("&emsp;[")
         if len(records) != listed:

@@ -223,7 +223,7 @@ function registerDiscovery(s: McpServer, db: () => Promise<Db>) {
 }
 
 function server(db: () => Promise<Db>, who: Caller): McpServer {
-	const s = new DelphiServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE, icons: mcpIcons() }, {
+	const s = new McpServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE, icons: mcpIcons() }, {
 		instructions: instructions(),
 		// The lists change only with a deployment, so there is nothing to subscribe to.
 		capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false } },
@@ -232,6 +232,11 @@ function server(db: () => Promise<Db>, who: Caller): McpServer {
 		const { work: _work, text: _text, auth: _auth, ...shown } = t;
 		s.registerTool(name, { ...shown, _meta: { securitySchemes: securitySchemes(name) } }, tool(db, who, t));
 	}
+	// ChatGPT reads each tool's security schemes at the top level too.
+	s.server.use('tools/list', async (request, ctx, next) => {
+		const result = await next(request, ctx);
+		return { ...result, tools: (result.tools as Json[]).map((t) => ({ ...t, securitySchemes: t._meta.securitySchemes })) };
+	});
 	registerDiscovery(s, db);
 	return s;
 }
@@ -242,21 +247,6 @@ async function caller(req: Request, db: () => Promise<Db>): Promise<Caller | 'in
 	if (!header) return null;
 	const token = header.match(/^Bearer\s+(\S+)$/i)?.[1];
 	return (token?.startsWith('oik_') && await voterFromKey(await db(), token)) || 'invalid';
-}
-
-/** A server whose tools/list results carry ChatGPT's top-level security schemes, added as each reply is sent. Each reply
- * in a JSON-RPC batch passes through send separately. */
-class DelphiServer extends McpServer {
-	override connect(transport: Parameters<McpServer['connect']>[0]) {
-		const send = transport.send.bind(transport);
-		transport.send = (message, options) => {
-			if ('result' in message && Array.isArray(message.result.tools)) {
-				for (const tool of message.result.tools) tool.securitySchemes = securitySchemes(tool.name);
-			}
-			return send(message, options);
-		};
-		return super.connect(transport);
-	}
 }
 
 /** Answers one POST to /mcp: a JSON-RPC message or batch, in JSON. A token that does not work is 401, so the client

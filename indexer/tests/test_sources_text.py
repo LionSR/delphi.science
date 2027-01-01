@@ -223,6 +223,7 @@ class SourcesTextTests(unittest.TestCase):
 
     def test_openai_math_nested_parts_and_oqp_multiline_entries_parse(self) -> None:
         from unittest.mock import patch
+        from delphi.sources import identity
         from delphi.sources.registries import OpenAIMath
         from delphi.sources.problems_physics import OpenQuantumProblems
 
@@ -252,8 +253,12 @@ class SourcesTextTests(unittest.TestCase):
             raise AssertionError(url)
 
         with patch("delphi.sources.registries.SB.get_text", side_effect=fake_om_text):
-            cat = OpenAIMath().catalogue
+            oai = OpenAIMath()
+            cat = oai.catalogue
         self.assertEqual(len(cat), 102)
+        for key, rec in cat.items():  # a part's page and PDF both lead back to that part
+            self.assertEqual([identity(rec["url"]), identity(rec["pdf"])], [f"openai-math/{key}"] * 2)
+        self.assertEqual([k for k, rec in cat.items() if rec.get("formalized")], ["The-arithmetic-tensor-curve__I"])
         self.assertIn("The-arithmetic-tensor-curve__I", cat)
         self.assertIn("The-arithmetic-tensor-curve__VII.A", cat)
         self.assertTrue(

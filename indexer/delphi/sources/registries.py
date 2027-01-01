@@ -39,13 +39,16 @@ class OpenAIMath(Source):
     name, label, origin = "openai-math", "OpenAI Math", "ai-generated"
     REPO, RAW = "openai/math", "https://raw.githubusercontent.com/openai/math/main"
     # Any branch or commit of the repository, and the community's mirror with its reactions to each paper.
-    patterns = [r"^(?:https?://)?(?:github\.com/openai/math/(?:blob|tree)|raw\.githubusercontent\.com/openai/math)/[^/]+/preprints/([^/]+?)(?:/.*)?$",
+    # A family in parts keeps each part in a folder with its Roman numeral: preprints/<folder>/VII.A.
+    patterns = [r"^(?:https?://)?(?:github\.com/openai/math/(?:blob|tree)|raw\.githubusercontent\.com/openai/math)/[^/]+/preprints/"
+                r"([^/]+)(?:/(?P<part>[IVXLC]+(?:\.[A-Z])?)(?=/|$))?(?:/.*)?$",
                 r"^(?:https?://)?mathcommunity\.github\.io/oai-math-revised/papers/([^/]+?)(?:/.*)?$"]
     MONTHS = "January February March April May June July August September October November December".split()
     DATED = re.compile(rf"-({'|'.join(MONTHS)})-(\d{{1,2}})-(\d{{4}})$")
 
     def key_of(self, m: re.Match[str]) -> str:
-        return self.DATED.sub("", m.group(1))
+        part = m.groupdict().get("part")
+        return self.DATED.sub("", m.group(1)) + (f"__{part}" if part else "")
 
     def _date(self, folder: str) -> str:
         m = self.DATED.search(folder)
@@ -68,7 +71,7 @@ class OpenAIMath(Source):
                 current = m[1]
             elif current:
                 discipline[m[2]] = current
-        formalized = set(re.findall(r"id: \.\./preprints/([^/\s]+)/", lean))
+        formalized = set(re.findall(r"id: \.\./preprints/(\S+)/", lean))  # <folder>, or <folder>/<part>
 
         records: dict[str, dict[str, Any]] = {}
         family = family_title = ""
@@ -98,7 +101,7 @@ class OpenAIMath(Source):
                 published=self._date(folder),
                 family=family,
                 family_title=family_title,
-                formalized=folder in formalized or sub in formalized,
+                formalized=sub in formalized,
             )
         listed = contents.count("&emsp;[")
         if len(records) != listed:

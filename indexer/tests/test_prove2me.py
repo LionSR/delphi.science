@@ -379,6 +379,20 @@ class TestProve2me(unittest.TestCase):
         )
         self.assertFalse(ok_ising)
 
+        # A paper in parts: a mission on part I does not match part VII.A.
+        folder = "preprints/The-arithmetic-tensor-curve-December-30-2026"
+        part_ids = {**empty_ids, "openai_paths": [f"{folder}/I/paper.pdf"]}
+        for part, expected in (("I", True), ("VII.A", False)):
+            ok_part, _ = matching_mod.verify_match(
+                {"id": "m2b", "name": "The arithmetic tensor curve I", "missionType": "ResearchPaper"},
+                {"outcome": "proved", "goal_ids": empty_ids, "primary_ids": part_ids, "all_ids": part_ids,
+                 "primary_text": "OpenAI tensor curve.", "full_text": "OpenAI tensor curve."},
+                {"id": f"openai-math/The-arithmetic-tensor-curve__{part}", "source": "openai-math",
+                 "url": f"https://github.com/openai/math/tree/main/{folder}/{part}", "title": f"{part}. A part", "authors": ["OpenAI"]},
+                "token_overlap",
+            )
+            self.assertEqual(ok_part, expected, part)
+
         # 3. OpenAI mission must not match an unrelated non-OpenAI arXiv paper mentioned in References.
         ok_cat, reason_cat = matching_mod.verify_match(
             {"id": "m3", "name": "Catalan’s constant is irrational — OpenAI Lean", "missionType": "ResearchPaper"},

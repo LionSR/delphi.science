@@ -110,6 +110,19 @@ class TestCitations(unittest.TestCase):
             refs = extractors.extract_openai_math({"id": "openai-math/Sharp-nodal-length", "url": f"https://github.com/openai/math/tree/main/preprints/{folder}"})
         self.assertEqual([r["parsed"]["citation_key"] for r in refs], ["Br78"])
 
+    def test_openai_math_part_has_its_own_references(self) -> None:
+        folder = "The-arithmetic-tensor-curve-December-30-2026"
+        paths = [f"{folder}/{part}/paper.tex" for part in ("I", "VII", "VII.A")]
+
+        def text(url: str, bucket: str, **kw: object) -> str:
+            return f"\\bibitem{{in-{url.split('/')[-2]}}} A. Author, Title."
+
+        for part in ("I", "VII", "VII.A"):
+            rec = {"id": f"openai-math/The-arithmetic-tensor-curve__{part}", "url": f"https://github.com/openai/math/tree/main/preprints/{folder}/{part}"}
+            with mock.patch.object(extractors, "openai_math_tree", return_value={folder: paths}), mock.patch.object(CC, "cached_text", text):
+                refs = extractors.extract_openai_math(rec)
+            self.assertEqual([r["parsed"]["citation_key"] for r in refs], [f"in-{part}"])
+
     def test_parse_numbered_pdf_references(self) -> None:
         text = """
         References and prior art

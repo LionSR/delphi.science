@@ -8,12 +8,14 @@ const SOURCES = [...AI_RESEARCH_SOURCE_LIST];
 /** A rebuild gives up after this. Below Vercel's limit of 300 seconds, so that the failure is still logged. */
 const TIME_LIMIT = '240s';
 
-/** SQL on author_directory_state: a rebuild may start. After a success it rests for a minute, or four times as long as
- * the rebuild took, so that a long import does not keep the database rebuilding. After a failure it rests ten minutes.
+/** SQL on author_directory_state: a rebuild may start. After a success it rests for five minutes, or four times as long
+ * as the rebuild took, so that a long import does not keep the database rebuilding. With a rest of one minute it took
+ * more than ten seconds 51 times in a day (1 January 2027), and the slowest pages took twice as long meanwhile. After a
+ * failure it rests ten minutes.
  * `sources` is the parameter that holds the source list; another list means that the site has a new source. */
 export const rebuildDue = (sources: string) => `(
 	(sources <> ${sources}::text[]
-	  OR refreshed_at < now() - greatest(interval '1 minute', 4 * (refreshed_at - coalesce(attempted_at, refreshed_at))))
+	  OR refreshed_at < now() - greatest(interval '5 minutes', 4 * (refreshed_at - coalesce(attempted_at, refreshed_at))))
 	AND (attempted_at IS NULL OR attempted_at <= refreshed_at OR attempted_at < now() - interval '10 minutes'))`;
 
 /** Rebuild now, whenever the last one was. False when nothing changed or another connection is rebuilding.

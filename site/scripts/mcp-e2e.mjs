@@ -12,9 +12,7 @@
 // publicly as the demo account, so run it there only on purpose.
 import { createRequire } from 'node:module';
 import http from 'node:http';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { auth, UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { auth, Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const B = process.env.BASE, MODE = process.env.MODE; // MODE: review (password demo account) | github (dev stand-in)
 const out = (k, v) => console.log(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
@@ -35,7 +33,7 @@ const provider = {
 	redirectToAuthorization: (u) => { authorizeUrl = u; },
 	saveCodeVerifier: (v) => { store.verifier = v; }, codeVerifier: () => store.verifier,
 };
-const connect = async (authProvider) => { const c = new Client({ name: 'e2e', version: '0' }); const t = new StreamableHTTPClientTransport(new URL(`${B}/mcp`), authProvider ? { authProvider } : {}); await c.connect(t); return { c, t }; };
+const connect = async (authProvider) => { const c = new Client({ name: 'e2e', version: '0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } }); const t = new StreamableHTTPClientTransport(new URL(`${B}/mcp`), authProvider ? { authProvider } : {}); await c.connect(t); return { c, t }; };
 
 // 1. Anonymous: connect, list, read, and be asked to sign in for a write.
 const anon = await connect();
@@ -58,7 +56,7 @@ check('authorization URL carries PKCE S256 and the resource', authorizeUrl.searc
 const browser = await chromium.launch(); const page = await browser.newPage();
 await page.goto(authorizeUrl.href);
 const signedOut = await page.locator('article').innerText();
-check('approval page names the app before any sign-in', /ChatGPT is asking to act for you/.test(signedOut));
+check('approval page names the app before any sign-in', /ChatGPT requests access to your/.test(signedOut));
 if (MODE === 'review') {
 	await page.getByText('Sign in with the demo account').click();
 	await page.fill('input[name=login]', process.env.REVIEW_ACCOUNT_LOGIN); await page.fill('input[name=password]', process.env.REVIEW_ACCOUNT_PASSWORD);
@@ -69,12 +67,12 @@ if (MODE === 'review') {
 }
 await page.waitForURL(/\/oauth\/authorize\?/);
 const consent = await page.locator('article').innerText();
-const login = consent.match(/\bas @([\w-]+)/)?.[1];
+const login = consent.match(/access to @([\w-]+)/)?.[1];
 check('consent page shows who, what and where it returns', Boolean(login) && consent.includes(`127.0.0.1:${server.address().port}`), `@${login}`);
 await page.click('button:has-text("Approve")');
 const back = await callback;
 check('redirect back carries code, state and iss', back.searchParams.has('code') && back.searchParams.get('iss') === B && back.searchParams.get('state') === authorizeUrl.searchParams.get('state'));
-check('SDK exchanges the code', await auth(provider, { serverUrl: `${B}/mcp`, authorizationCode: back.searchParams.get('code') }) === 'AUTHORIZED', `expires_in ${store.tokens?.expires_in}`);
+check('SDK exchanges the code', await auth(provider, { serverUrl: `${B}/mcp`, authorizationCode: back.searchParams.get('code'), iss: back.searchParams.get('iss') }) === 'AUTHORIZED', `expires_in ${store.tokens?.expires_in}`);
 
 // 3. Signed in: act, and see it on the site.
 const me = await connect(provider);

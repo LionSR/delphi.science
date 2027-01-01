@@ -1,10 +1,10 @@
-// The MCP server at /mcp (Streamable HTTP, stateless, JSON responses): six tools, each one verb over paths
+// The MCP server at /mcp (Streamable HTTP, stateless, JSON responses; MCP 2026-07-28, and the revisions before it for
+// clients that still open with initialize): six tools, each one verb over paths
 // (lib/api/paths.ts). search, get and log read and need no account (but for get me, me/queries, and log with to:@me). post, edit and vote act for a person and need a
 // Bearer token: an agent key from the device flow, or the one a plugin gets by OAuth (lib/accounts/oauth.ts). Schemas
 // and wording come from the OpenAPI document in lib/api/openapi.ts, and the tools call the same functions as the REST
 // routes, so moderation and limits are shared.
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { createMcpHandler, isLegacyRequest, McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { inputSchema, operationById, spec, VERBS, type Auth } from './openapi.ts';
 import { CodedError, QueryError } from '#lib/errors.ts';
@@ -223,11 +223,20 @@ function registerDiscovery(s: McpServer, db: () => Promise<Db>) {
 }
 
 function server(db: () => Promise<Db>, who: Caller): McpServer {
-	const s = new McpServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE, icons: mcpIcons() }, { instructions: instructions() });
+	const s = new McpServer({ name: 'delphi', title: NAME, version: '2.0.0', websiteUrl: SITE, icons: mcpIcons() }, {
+		instructions: instructions(),
+		// The lists change only with a deployment, so there is nothing to subscribe to.
+		capabilities: { tools: { listChanged: false }, resources: { listChanged: false }, prompts: { listChanged: false } },
+	});
 	for (const [name, t] of Object.entries(TOOLS)) {
 		const { work: _work, text: _text, auth: _auth, ...shown } = t;
 		s.registerTool(name, { ...shown, _meta: { securitySchemes: securitySchemes(name) } }, tool(db, who, t));
 	}
+	// ChatGPT reads each tool's security schemes at the top level too.
+	s.server.use('tools/list', async (request, ctx, next) => {
+		const result = await next(request, ctx);
+		return { ...result, tools: (result.tools as Json[]).map((t) => ({ ...t, securitySchemes: t._meta.securitySchemes })) };
+	});
 	registerDiscovery(s, db);
 	return s;
 }
@@ -240,18 +249,6 @@ async function caller(req: Request, db: () => Promise<Db>): Promise<Caller | 'in
 	return (token?.startsWith('oik_') && await voterFromKey(await db(), token)) || 'invalid';
 }
 
-/** Add ChatGPT's top-level security schemes to list results before the SDK serializes
- * them. Each reply in a JSON-RPC batch passes through send separately. */
-class ToolTransport extends WebStandardStreamableHTTPServerTransport {
-	override send(...args: Parameters<WebStandardStreamableHTTPServerTransport['send']>) {
-		const [message] = args;
-		if ('result' in message && Array.isArray(message.result.tools)) {
-			for (const tool of message.result.tools) tool.securitySchemes = securitySchemes(tool.name);
-		}
-		return super.send(...args);
-	}
-}
-
 /** Answers one POST to /mcp: a JSON-RPC message or batch, in JSON. A token that does not work is 401, so the client
  * signs in again; no token at all is a reader. */
 export async function handle(req: Request, db: () => Promise<Db>): Promise<Response> {
@@ -260,12 +257,17 @@ export async function handle(req: Request, db: () => Promise<Db>): Promise<Respo
 		return Response.json({ jsonrpc: '2.0', error: { code: -32001, message: 'This token is unknown, revoked or expired. Sign in again, or send no Authorization header to read.' }, id: null },
 			{ status: 401, headers: { 'WWW-Authenticate': challenge('invalid_token', 'The access token is unknown, revoked or expired') } });
 	}
-	const s = server(db, who);
-	const transport = new ToolTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-	await s.connect(transport);
-	try {
-		return await transport.handleRequest(req);
-	} finally {
-		await s.close();
+	// A request from before 2026-07-28: initialize, batches and JSON replies, as those clients have always had here.
+	if (await isLegacyRequest(req)) {
+		const s = server(db, who);
+		const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+		await s.connect(transport);
+		try {
+			return await transport.handleRequest(req);
+		} finally {
+			await s.close();
+		}
 	}
+	// A subscription would hold a function open and never say anything: none is accepted.
+	return createMcpHandler(() => server(db, who), { legacy: 'reject', maxSubscriptions: 0 }).fetch(req);
 }

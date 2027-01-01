@@ -7,6 +7,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { load } from '#lib/records/load.ts';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { handle } from './mcp.ts';
 import { mcpServerCard } from './mcp-card.ts';
 import { closed } from './schema.ts';
@@ -52,6 +53,29 @@ test('the server names its logo, and the registry file and the server card name 
 	assert.deepEqual(serverInfo.icons, [{ src: 'https://delphi.science/logo.png', mimeType: 'image/png', sizes: ['512x512'] }]);
 	assert.deepEqual(serverInfo.icons, JSON.parse(readFileSync('../server.json', 'utf8')).icons);
 	assert.deepEqual(serverInfo.icons, mcpServerCard().serverInfo.icons);
+});
+
+test('a 2026-07-28 client, which sends no initialize, discovers, lists and calls the same tools, in JSON', async () => {
+	const types = new Set<string | null>();
+	const replies: Json[] = [];
+	const fetchHere = async (url: string | URL, init?: RequestInit) => {
+		const res = await handle(new Request(url, init), async () => noDb);
+		types.add(res.headers.get('content-type'));
+		replies.push(await res.clone().json() as Json);
+		return res;
+	};
+	const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+	await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), { fetch: fetchHere }));
+	const { tools } = await client.listTools();
+	// The client drops the fields it does not know, so they are read from the reply itself.
+	for (const tool of replies.at(-1)!.result.tools) assert.deepEqual(tool.securitySchemes, tool._meta.securitySchemes, tool.name);
+	assert.deepEqual(tools.map((t) => t.name), Object.keys(await listTools()));
+	const refused = await client.callTool({ name: 'vote', arguments: { id: 'app/x', value: 1 } });
+	assert.ok(refused.isError && Array.isArray(refused._meta?.['mcp/www_authenticate']));
+	// A stream that could never say anything is refused, not held open.
+	await assert.rejects(client.listen({ toolsListChanged: true }), /Subscription limit reached/);
+	assert.deepEqual([...types], ['application/json']);
+	await client.close();
 });
 
 const ajv = addFormats(new Ajv2020({ strict: false, allErrors: true }));

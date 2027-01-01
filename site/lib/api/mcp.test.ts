@@ -7,6 +7,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { load } from '#lib/records/load.ts';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { handle } from './mcp.ts';
 import { mcpServerCard } from './mcp-card.ts';
 import { closed } from './schema.ts';
@@ -52,6 +53,33 @@ test('the server names its logo, and the registry file and the server card name 
 	assert.deepEqual(serverInfo.icons, [{ src: 'https://delphi.science/logo.png', mimeType: 'image/png', sizes: ['512x512'] }]);
 	assert.deepEqual(serverInfo.icons, JSON.parse(readFileSync('../server.json', 'utf8')).icons);
 	assert.deepEqual(serverInfo.icons, mcpServerCard().serverInfo.icons);
+});
+
+test('a 2026-07-28 client, which sends no initialize, discovers, lists and calls the same tools, in JSON', async () => {
+	const types = new Set<string | null>();
+	const fetchHere = async (url: string | URL, init?: RequestInit) => {
+		const res = await handle(new Request(url, init), async () => noDb);
+		types.add(res.headers.get('content-type'));
+		return res;
+	};
+	const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+	await client.connect(new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), { fetch: fetchHere }));
+	const { tools } = await client.listTools();
+	assert.deepEqual(tools.map((t) => t.name), Object.keys(await listTools()));
+	const refused = await client.callTool({ name: 'vote', arguments: { id: 'app/x', value: 1 } });
+	assert.ok(refused.isError && Array.isArray(refused._meta?.['mcp/www_authenticate']));
+	assert.deepEqual([...types], ['application/json']);
+	await client.close();
+
+	const post = async (method: string, params: object = {}) => (await handle(new Request('http://localhost/mcp', {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': method },
+		body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: { ...params, _meta: {
+			'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} } } }),
+	}), async () => noDb)).json() as Promise<Json>;
+	for (const tool of (await post('tools/list')).result.tools) assert.deepEqual(tool.securitySchemes, tool._meta.securitySchemes, tool.name);
+	// A stream that could never say anything is refused, not held open.
+	assert.ok((await post('subscriptions/listen', { notifications: { toolsListChanged: true } })).error);
 });
 
 const ajv = addFormats(new Ajv2020({ strict: false, allErrors: true }));

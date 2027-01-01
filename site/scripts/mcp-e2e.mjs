@@ -12,9 +12,7 @@
 // publicly as the demo account, so run it there only on purpose.
 import { createRequire } from 'node:module';
 import http from 'node:http';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { auth, UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { auth, Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const B = process.env.BASE, MODE = process.env.MODE; // MODE: review (password demo account) | github (dev stand-in)
 const out = (k, v) => console.log(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
@@ -35,7 +33,7 @@ const provider = {
 	redirectToAuthorization: (u) => { authorizeUrl = u; },
 	saveCodeVerifier: (v) => { store.verifier = v; }, codeVerifier: () => store.verifier,
 };
-const connect = async (authProvider) => { const c = new Client({ name: 'e2e', version: '0' }); const t = new StreamableHTTPClientTransport(new URL(`${B}/mcp`), authProvider ? { authProvider } : {}); await c.connect(t); return { c, t }; };
+const connect = async (authProvider) => { const c = new Client({ name: 'e2e', version: '0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } }); const t = new StreamableHTTPClientTransport(new URL(`${B}/mcp`), authProvider ? { authProvider } : {}); await c.connect(t); return { c, t }; };
 
 // 1. Anonymous: connect, list, read, and be asked to sign in for a write.
 const anon = await connect();

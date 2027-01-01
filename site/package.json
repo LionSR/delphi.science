@@ -31,7 +31,7 @@
     "@fontsource/rye": "^5.3.1",
     "@fontsource/special-elite": "^5.3.1",
     "@fontsource/stix-two-text": "^5.3.1",
-    "@modelcontextprotocol/sdk": "1.32.1",
+    "@modelcontextprotocol/server": "2.6.0",
     "@octokit/oauth-methods": "6.0.5",
     "@vercel/analytics": "2.0.1",
     "@vercel/functions": "4.0.6",
@@ -53,6 +53,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.3.15",
     "@electric-sql/pglite-socket": "0.0.21",
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "26.6.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",

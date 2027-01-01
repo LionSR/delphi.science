@@ -269,7 +269,13 @@ def export_missing_ai_models(conn: Any) -> dict[str, Any]:
             for i, ((q, rm), ids) in enumerate(groups.items())
         ],
         "catalog": [
-            {"id": m["id"], "label": m["label"], "provider": m["provider"], "kind": m.get("kind", "model")}
+            {
+                "id": m["id"],
+                "label": m["label"],
+                "provider": m["provider"],
+                "kind": m.get("kind", "model"),
+                "aliases": list(m.get("aliases") or ()),
+            }
             for m in MODELS
         ],
     }

@@ -48,3 +48,11 @@ test('the README has the title of the site, and its pictures are in the reposito
 	assert.ok(files.length > 4);
 	for (const file of files) assert.ok(existsSync(`../${file}`), file);
 });
+
+test('a phone shows the scene of the home page and leaves out the others', () => {
+	const css = readFileSync('app/globals.css', 'utf8');
+	const phone = css.split('@media ').find((block) => block.startsWith('(width < 40rem)') && block.includes('.place {'));
+	assert.match(phone ?? '', /\n\t\.place \{ display: none; \}/);
+	assert.match(phone ?? '', /\n\t\.welcome \.place \{ display: block;/);
+	assert.match(readFileSync('app/page.tsx', 'utf8'), /<section className="welcome">[\s\S]*?<Place page="\/" \/>\s*<\/section>/);
+});

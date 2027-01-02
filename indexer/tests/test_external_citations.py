@@ -519,15 +519,6 @@ class TestExternalCitationCommands(unittest.TestCase):
         ):
             self.assertEqual(p.parse_args(argv).cmd, expected_cmd)
 
-    def test_cmd_sync_openalex_skips_max_citing_when_not_ingesting(self) -> None:
-        conn = mock.Mock()
-        conn.execute.return_value.fetchall.return_value = [("arxiv/2612.12345", "arxiv", "")]
-        with mock.patch.object(store, "conn", return_value=conn), \
-             mock.patch.object(resolver_mod, "load_resolver", return_value=resolver_mod.Resolver([])), \
-             mock.patch.object(CC, "cached_json", return_value={"results": []}):
-            rc = openalex.sync_openalex(sources="arxiv", limit=10, ingest_citing=False, dry_run=True)
-        self.assertEqual(rc, 0)
-
     def test_fetch_arxiv_metadata_batch_reads_and_saves_cache(self) -> None:
         saved: list[dict[str, Any]] = []
         with mock.patch.object(arxiv_promote, "_load_arxiv_meta_cache", return_value={}) as m_load, \

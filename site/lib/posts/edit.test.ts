@@ -50,6 +50,3 @@ test('ownership boundaries precede moderation, even for no-op retries', async ()
 	assert.equal(calls, 0);
 	await write(p.id, p.revision, 'The authorized bot corrects its own calculation.');
 });
-
-test('invalid and missing targets cannot be used as an IDOR', async () => {
-});

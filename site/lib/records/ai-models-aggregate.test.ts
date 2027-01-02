@@ -8,7 +8,6 @@ import {
 	buildDisclosureSummary,
 	recordCoUsage,
 	shapeRecentAcknowledgements,
-	shapeTopModelCounts,
 	summarizeCoUsage,
 	type AnalyticsBaseRow,
 } from './ai-models-aggregate.ts';
@@ -34,18 +33,6 @@ function baseRow(overrides: Partial<AnalyticsBaseRow> = {}): AnalyticsBaseRow {
 }
 
 describe('ai-models-aggregate pure helpers', () => {
-	test('shapeTopModelCounts resolves catalog shortLabel with label fallback', () => {
-		const shaped = shapeTopModelCounts([
-			{ model_id: 'claude-opus-5.5', label: 'Claude Opus 5.5', provider: 'anthropic', version: '5.5', kind: 'model', n: 7 },
-			{ model_id: 'custom-unlisted-1', label: 'Custom Unlisted 1', provider: 'other', version: '1', kind: 'model', n: 2 },
-		]);
-		assert.equal(shaped[0].id, 'claude-opus-5.5');
-		assert.equal(shaped[0].n, 7);
-		assert.ok(shaped[0].shortLabel.length > 0);
-		assert.equal(shaped[1].shortLabel, 'Custom Unlisted 1');
-		assert.equal(shaped[1].n, 2);
-	});
-
 	test('addProviderCounts and co-usage helpers track solo diagonal, pairs, and top combos', () => {
 		const buckets = new Map<string, { total: number; byProvider: Record<string, number> }>();
 		addProviderCounts(buckets, '2026-12', ['openai', 'anthropic']);

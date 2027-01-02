@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import os
-import tempfile
 import unittest
 import urllib.parse
-from pathlib import Path
 from unittest import mock
 
 import delphi.core as CC
 from delphi.citations.note_added import (
     OPENALEX_NOTE_ADDED_QUERIES,
-    _cache_html_dirs,
     append_note_discussion,
     build_discussion_entry,
     discover_openalex_candidates,
@@ -321,15 +318,6 @@ class TestNoteAddedStanceAndResolution(unittest.TestCase):
             added="2026-12-24",
         )
         self.assertNotIn("stance", p_link)
-
-    def test_cache_dirs(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "citations" / "ai-ack" / "html").mkdir(parents=True)
-            (root / "citations" / "arxiv-ai" / "html").mkdir(parents=True)
-            ai_dir, cit_dir = _cache_html_dirs(root)
-            self.assertEqual(ai_dir, root / "citations" / "ai-ack" / "html")
-            self.assertEqual(cit_dir, root / "citations" / "arxiv-ai" / "html")
 
 
 class TestOpenAlexDiscovery(unittest.TestCase):

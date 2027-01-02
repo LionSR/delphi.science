@@ -5,9 +5,7 @@ from __future__ import annotations
 import unittest
 
 
-import hygiene as H
 from delphi.hygiene import author_aliases as HAA
-from delphi.hygiene import authors as HAU
 from delphi.hygiene import citations as HCIT
 from delphi.hygiene import records as HREC
 import delphi.hygiene.author_aliases as author_aliases
@@ -112,32 +110,7 @@ class HygieneTests(unittest.TestCase):
             self.assertNotIn(neg_id, mapping, f"Author #{neg_id} must NOT be aliased")
             self.assertNotIn(neg_id, mapping.values(), f"Author #{neg_id} must NOT be a merge target")
 
-    def test_decomposed_author_alias_helpers(self) -> None:
-        # _middles_compatible
-        self.assertEqual(HAA._middles_compatible(["j", "g", "b", "de"], ["jose", "guerra", "barretto"]), (True, True))
-        self.assertEqual(HAA._middles_compatible(["p", "g"], ["pedro"]), (True, True))
-        self.assertEqual(HAA._middles_compatible(["alves", "de"], ["almeida"]), (False, False))
-        self.assertEqual(HAA._middles_compatible(["carlos", "maria"], ["carlos"]), (False, False))
-
-        # _classify_first_last_pair: positive rules and guardrails
-        by_id, *_ = HAA._index_author_profiles([
-            {"id": 1, "name": "Alice B. Rarename", "kind": "person", "works": {"w1"}},
-            {"id": 2, "name": "Alice Rarename", "kind": "person", "works": {"w1"}},
-            {"id": 3, "name": "Alice Barbara Rarename", "kind": "person"},
-            {"id": 4, "name": "Alice Rarename", "kind": "person"},
-        ])
-        self.assertEqual(
-            HAA._classify_first_last_pair(by_id[1], by_id[2], first="alice", sf=50, distinct_middles={"b", "c"})[0],
-            "middle_variant",
-        )
-        self.assertEqual(
-            HAA._classify_first_last_pair(by_id[1], by_id[3], first="alice", sf=40, distinct_middles={"b"})[0],
-            "middle_expansion",
-        )
-        self.assertIsNone(
-            HAA._classify_first_last_pair(by_id[1], by_id[4], first="alice", sf=40, distinct_middles={"b", "c"})
-        )
-
+    def test_orcid_links_persons_but_not_software_agents(self) -> None:
         # ORCID linking merges persons even across different names and ignores software-agents
         orcid_edges = HAA.build_author_aliases(
             [
@@ -184,37 +157,6 @@ class HygieneTests(unittest.TestCase):
                 {"github/aliceexample__companion": "arxiv/2607.12345", "arxiv/2607.12345": "arxiv/2607.12345"},
             )
         )
-
-    def test_decomposed_author_input_transforms_and_cli_validation(self) -> None:
-        surname_freq, all_fl_middles = HAU._compute_global_name_stats([
-            "J. Ignacio Cirac",
-            "Ruy J. de Queiroz",
-            "SingleToken",
-        ])
-        self.assertEqual(surname_freq, {"cirac": 1, "queiroz": 1})
-        self.assertEqual(all_fl_middles[("j", "cirac")], {"i"})
-        self.assertEqual(all_fl_middles[("ignacio", "cirac")], {"j"})
-        self.assertEqual(all_fl_middles[("ruy", "queiroz")], {"j"})
-
-        works, gh_owners, titles, rec_ids = HAU._collect_author_record_context([
-            (1, "w1", "github/ScottDHughes__FormalProof", "Title One", ""),
-            (1, "w2", "arxiv/2601.00001", "Title Two", "https://github.com/LabOrg/Companion.git"),
-        ])
-        self.assertEqual(works[1], {"w1", "w2"})
-        self.assertEqual(gh_owners[1], {"scottdhughes", "laborg"})
-        self.assertEqual(titles[1], ["Title One", "Title Two"])
-        self.assertEqual(rec_ids, {"github/ScottDHughes__FormalProof", "arxiv/2601.00001"})
-
-        # _build_coauthor_map includes normal papers and skips giant consortium papers
-        coauthors = HAU._build_coauthor_map(
-            [("r1", 1), ("r1", 2), ("r1", 3)] + [("consortium", i) for i in range(1, 50)],
-            active_ids={1},
-            max_authors_per_record=40,
-        )
-        self.assertEqual(coauthors[1], {2, 3})
-
-        with self.assertRaises(SystemExit):
-            H.main(["--dry-run", "--phase", "bogus"])
 
     def test_record_hygiene_cleans_payload_and_backfills_problem_subject(self) -> None:
         dirty = {

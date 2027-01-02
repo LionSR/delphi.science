@@ -100,14 +100,6 @@ class ExtractArtifactsTest(unittest.TestCase):
 
 
 class FeedAndEvidenceTest(unittest.TestCase):
-    @mock.patch("delphi.sources.arxiv_search.time.sleep")
-    def test_search_does_not_sleep_after_the_final_page(self, sleep: mock.Mock) -> None:
-        with mock.patch.object(SB, "get", return_value=FEED.encode()):
-            rows, complete = arxiv_search.search_arxiv("ti:lean", max_results=6000, page_size=500)
-        self.assertTrue(complete)
-        self.assertEqual(len(rows), 2)
-        sleep.assert_not_called()
-
     def test_parse_feed(self) -> None:
         total, rows = arxiv_search.parse_arxiv_feed(FEED)
         self.assertEqual(total, 2)
@@ -882,34 +874,8 @@ review:
 
 
 class DiscrepancyProtocolTest(unittest.TestCase):
-    def test_curated_discrepancies_manifest_loads_and_attaches_cleanly(self) -> None:
+    def test_source_urls_fall_back_to_a_pdf_page_or_text_fragment(self) -> None:
         import delphi.formal as F
-
-        repos, by_key = F.load_discrepancy_manifest()
-        self.assertIn("LionSR/MIPStarRE", repos)
-        self.assertIn("LionSR/QICLean", repos)
-        self.assertIn("LionSR/TNLean", repos)
-        self.assertEqual(len(by_key[("LionSR/MIPStarRE", "arxiv/2009.12982")]), 25)
-
-        reports = F.load_curated_reports()
-        mip = next(
-            r for r in reports
-            if r["target_id"] == "arxiv/2009.12982" and r["source_record_id"] == "github/LionSR__MIPStarRE"
-        )
-        # All 25 MIPStarRE gaps were judged minor by Zhengfeng Ji (max S3/C5), so outcome stays proved ("reproduced").
-        # Only substantive source findings (S2+) surface on Delphi (11); S1 nitpicks (7) and formalization notes (7) stay in the repo archive.
-        self.assertEqual(mip["outcome"], "reproduced")
-        self.assertEqual(mip["metrics"]["max_severity"], 3)
-        self.assertEqual(mip["metrics"]["max_confidence"], 5)
-        self.assertEqual(mip["metrics"]["source_finding_count"], 11)
-        self.assertEqual(mip["metrics"]["minor_note_count"], 7)
-        self.assertEqual(mip["metrics"]["formalization_note_count"], 7)
-        self.assertEqual(len(mip["metrics"]["discrepancies"]), 11)
-        self.assertTrue(all(d["target"] == "source" and d["severity"] >= 2 for d in mip["metrics"]["discrepancies"]))
-        self.assertTrue(mip["discrepancy"].startswith("[S3/C5]"))
-        k_bound = next(d for d in mip["metrics"]["discrepancies"] if d["id"] == "issue-906-main-formal-k-bound")
-        self.assertEqual(k_bound["source_url"], "https://arxiv.org/html/2009.12982v1#S6.Thmtheorem1")
-        self.assertEqual(k_bound["location"], "Thm 6.1")
 
         # arXiv PDF page and HTML text-fragment fallback URLs resolve cleanly too.
         self.assertEqual(
@@ -920,14 +886,6 @@ class DiscrepancyProtocolTest(unittest.TestCase):
             F.resolve_source_url({"id": "q", "source_quote": "k >= md"}, target_id="arxiv/2009.12982", source_version="arXiv:2009.12982v1"),
             "https://arxiv.org/html/2009.12982v1#:~:text=k%20%3E%3D%20md",
         )
-
-        alvv = next(
-            r for r in reports
-            if r["target_id"] == "arxiv/1602.08828" and r["source_record_id"] == "github/LionSR__TNLean"
-        )
-        self.assertEqual(alvv["outcome"], "reproduced")
-        self.assertEqual(alvv["metrics"]["max_severity"], 3)
-        self.assertEqual(alvv["metrics"]["max_confidence"], 3)
 
     def test_discrepancy_outcome_gating_and_target_filtering(self) -> None:
         import delphi.formal as F

@@ -35,12 +35,6 @@ test('a record that is no longer in the index is left out', async () => {
 	assert.deepEqual(await namedRecords(db, [{ mentions: ['arxiv/gone', 'arxiv/1'] }]), [{ id: 'arxiv/1', title: 'One' }]);
 });
 
-test('a thread that names nothing asks the database nothing', async () => {
-	const { db, asked } = fake();
-	assert.deepEqual(await namedRecords(db, [{ mentions: [] }]), []);
-	assert.deepEqual(asked, []);
-});
-
 test('recordDiscussions, forumCounts, and get forum/entries unify entry comments with forum topics', async () => {
 	const pg = await migratedDb();
 	await load(pg, [

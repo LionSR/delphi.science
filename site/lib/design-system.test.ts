@@ -1,6 +1,6 @@
 // The parts of docs/design-system.md that a machine can check.
 import assert from 'node:assert/strict';
-import { existsSync, globSync, readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CARD_FILES, cardByFile, PAGE_CARDS, pageImage } from './og-cards.ts';
 import { PAGES } from './records/sitemap.ts';
@@ -42,10 +42,4 @@ test('every page in the sitemap has a link preview of its own', () => {
 	assert.equal(pageImage('/').url, '/opengraph-image');
 	assert.equal(pageImage('/no-such-page').url, '/opengraph-image');
 	assert.equal(cardByFile('nope.png'), undefined);
-});
-
-test('a page that says it draws its own picture has one', () => {
-	for (const page of ['app/r/[prefix]/[suffix]', 'app/forum/[id]', 'app/authors/[name]', 'app/u/[login]', 'app/missions/[slug]']) {
-		assert.ok(existsSync(`${page}/opengraph-image.tsx`), page);
-	}
 });

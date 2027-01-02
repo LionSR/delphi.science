@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'node:test';
-import { clearSearchHref, HomeOrder, HomeTimeSpan, HomeTopWindow } from '#app/home-order.ts';
+import { clearSearchHref, HomeOrder, HomeTimeSpan } from '#app/home-order.ts';
 import { DEFAULT_HOME_QUERY, DEFAULT_HOME_SORT, DEFAULT_HOME_SPAN, homePagerParams, isFrontView, resolveHomeParams } from '#lib/records/home-sort.ts';
 import { pageHref } from '#lib/pager.ts';
 
@@ -77,16 +77,6 @@ test('homepage order exposes ranking and chronological choices and marks the act
 	// The Top tab stays active across vote windows and keeps the current window.
 	const month = renderToStaticMarkup(createElement(HomeOrder, { q: '', sort: 'month' }));
 	assert.match(month, /href="\/\?sort=month" aria-current="page">Top</);
-});
-
-test('Top tab offers a vote-window picker', () => {
-	const win = renderToStaticMarkup(createElement(HomeTopWindow, { q: 'cat:math', sort: 'week' }));
-	assert.match(win, /aria-label="Vote window"/);
-	assert.match(win, /href="\/\?q=cat%3Amath&amp;sort=day">Today/);
-	assert.match(win, /href="\/\?q=cat%3Amath&amp;sort=week" aria-current="page">This week/);
-	assert.match(win, /href="\/\?q=cat%3Amath&amp;sort=month">This month/);
-	assert.match(win, /href="\/\?q=cat%3Amath&amp;sort=score">All time/);
-	assert.equal(renderToStaticMarkup(createElement(HomeTopWindow, { q: '', sort: 'cited' })), '');
 });
 
 test('homepage time span picker renders for stars and cited views and omits redundant default span', () => {

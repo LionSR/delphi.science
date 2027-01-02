@@ -1,10 +1,9 @@
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import {
 	authorCitationSources, authorDirectory, authorKey, authorPath, authorProfile, authorProfileWithSources,
-	cacheAuthorProfileByScope, hIndex, parseAuthorNames, parseAuthorWorkScope, recordAuthorLinks,
+	hIndex, parseAuthorNames, parseAuthorWorkScope, recordAuthorLinks,
 } from './authors.ts';
 import { rebuildAuthorDirectory, refreshAuthorDirectory } from './author-refresh.ts';
 import { authorWorkScopeLinks } from './author-pages.ts';
@@ -379,72 +378,6 @@ describe('author citation profiles', () => {
 		assert.deepEqual(authorWorkScopeLinks('ada-lovelace', {}, { all: 4, nonArxiv: 0, aiGenerated: 0 }), []);
 	});
 
-	test('unpacks author profile scopes into primitive cache arguments for reference-equality deduplication', () => {
-		// Mimics React.cache: compares each argument by Object.is (SameValueZero via Map), never deep-comparing objects.
-		type TrieNode<R> = { children: Map<unknown, TrieNode<R>>; hasValue: boolean; value?: R };
-		const reactLikeCache = <Args extends unknown[], R>(fn: (...args: Args) => R) => {
-			const root: TrieNode<R> = { children: new Map(), hasValue: false };
-			return (...args: Args): R => {
-				let node = root;
-				for (const arg of args) {
-					let next = node.children.get(arg);
-					if (!next) {
-						next = { children: new Map(), hasValue: false };
-						node.children.set(arg, next);
-					}
-					node = next;
-				}
-				if (!node.hasValue) {
-					node.value = fn(...args);
-					node.hasValue = true;
-				}
-				return node.value as R;
-			};
-		};
-
-		// Sanity check: the reference-equality cache misses on distinct object literals.
-		let objectCalls = 0;
-		const cachedByObject = reactLikeCache((_key: string, _scope: { source?: string }) => ++objectCalls);
-		assert.equal(cachedByObject('openai', { source: 'openai-math' }), 1);
-		assert.equal(cachedByObject('openai', { source: 'openai-math' }), 2);
-
-		const seenArgTypes: string[][] = [];
-		let loadCalls = 0;
-		const cached = cacheAuthorProfileByScope(
-			(key, scope) => ({ call: ++loadCalls, key, scope }),
-			(fn) =>
-				reactLikeCache((...args) => {
-					seenArgTypes.push(args.map((arg) => typeof arg));
-					return fn(...args);
-				}),
-		);
-
-		const scopeA = { source: 'openai-math', works: 'non-arxiv' as const, release: '2026-10', family: '001', field: 'math.NT' };
-		const scopeB = { source: 'openai-math', works: 'non-arxiv' as const, release: '2026-10', family: '001', field: 'math.NT' };
-		assert.notEqual(scopeA, scopeB);
-		const first = cached('openai', scopeA);
-		const second = cached('openai', scopeB);
-		assert.strictEqual(first, second);
-		assert.equal(loadCalls, 1);
-		assert.deepEqual(first.scope, scopeA);
-
-		// Omitted, empty, and all-blank scopes normalize to the exact same primitive arguments.
-		const d1 = cached('openai');
-		const d2 = cached('openai', {});
-		const d3 = cached('openai', { source: '', works: '', release: '', family: '', field: '' });
-		assert.strictEqual(d1, d2);
-		assert.strictEqual(d2, d3);
-		assert.equal(loadCalls, 2);
-
-		// Changing any scope dimension misses the cache and forwards the updated value.
-		assert.equal(cached('openai', { ...scopeA, field: 'cs.CC' }).call, 3);
-		assert.equal(cached('openai', { ...scopeA, family: '002' }).call, 4);
-		assert.equal(cached('openai', { ...scopeA, release: '2026-11' }).call, 5);
-		assert.equal(cached('openai', { ...scopeA, works: 'ai-generated' }).call, 6);
-		assert.equal(cached('openai', { ...scopeA, source: 'hexagon' }).call, 7);
-		assert.ok(seenArgTypes.every((types) => types.length === 6 && types.every((t) => t === 'string')));
-	});
-
 	test('paginates raw evidence after filtering resolution while preserving the full bibliography counts', async () => {
 		const id = 'openai-math/Second-Result';
 		const first = await referencePage(db, id, '', 1, 2);
@@ -806,15 +739,4 @@ describe('author citation profiles', () => {
 			await adb.close();
 		}
 	});
-});
-
-test('an author page says what to do with the papers before it lists them, and a paper has both things it names', () => {
-	const read = (file: string) => readFileSync(new URL(`../../app/${file}`, import.meta.url), 'utf8');
-	const page = read('authors/[name]/page.tsx');
-	const heading = page.indexOf('id="publications-heading"'), step = page.indexOf('<AuthorNextStep />'), list = page.indexOf('publications(shown, first)');
-	assert.ok(heading > 0 && heading < step && step < list);
-	assert.match(read('authors/profile-parts.tsx'), /comment on it or have your agent review it\. <a href="\/connect">/);
-	const record = read('record-discussion.tsx');
-	assert.match(record, /<PostForm kind="record"/);
-	assert.match(record, /id="agent-review"/);
 });

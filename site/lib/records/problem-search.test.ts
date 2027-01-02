@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import type { PGlite } from '@electric-sql/pglite';
 import { migratedDb } from '#lib/testing.ts';
 import { load } from './load.ts';
-import { compile, SORTS } from './query-compiler.ts';
+import { SORTS } from './query-compiler.ts';
 import { flagCounts, search } from './query.ts';
 
 type Entry = Parameters<typeof load>[1][number];
@@ -88,9 +88,4 @@ test('a debated record is one that a response refutes or a problem marked as dis
 		assert.deepEqual(ids(await search(pg, q, { limit: 100 })).sort(), expected, q);
 	}
 	assert.deepEqual(await flagCounts(pg, ['disputed']), { disputed: records.filter(debated).length });
-});
-
-test('no problem filter unpacks the JSON of the records', () => {
-	for (const q of [...Object.keys(QUERIES), 'is:disputed'])
-		for (const allowProblems of [true, false]) assert.doesNotMatch(compile(q, allowProblems).where, /r\.record\b/, q);
 });

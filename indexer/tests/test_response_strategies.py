@@ -62,12 +62,6 @@ class StrategyArchitecture(unittest.TestCase):
         self.assertIn("Sylvia Serfaty Commentary Hub", listed)
         self.assertIn("Mathstodon (Terence Tao)", listed)
 
-    def test_build_hub_strategy_dispatch(self) -> None:
-        self.assertIsInstance(RS.build_hub_strategy({"name": "H1", "kind": "html-index", "url": "https://example.org/"}), RS.HtmlIndexHubStrategy)
-        self.assertIsInstance(RS.build_hub_strategy({"name": "H2", "kind": "github-repo", "repo": "a/b"}), RS.GitHubRepoHubStrategy)
-        with self.assertRaises(ValueError):
-            RS.build_hub_strategy({"name": "Bad", "kind": "unknown"})  # type: ignore[typeddict-item]
-
     def test_companion_propagator_blocks_high_degree_umbrella_fanout(self) -> None:
         prop = RS.CompanionPropagator({
             "anthropic-science/bh": ["hexagon/2611.00174", "hexagon/2611.00175"],

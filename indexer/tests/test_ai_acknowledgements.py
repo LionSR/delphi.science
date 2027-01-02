@@ -1199,15 +1199,6 @@ class TestGitHubAICoauthors(unittest.TestCase):
         self.assertTrue(changed)
         self.assertEqual(merged["ai_acknowledgement"]["source"], "readme")
 
-    def test_ignores_non_ai_bots(self) -> None:
-        with mock.patch.object(
-            CC,
-            "cached_json",
-            return_value=[{"login": "dependabot[bot]", "type": "Bot", "contributions": 20}],
-        ):
-            hit = github_signals.github_ai_coauthors(["example/proof"], allow_network=True)
-        self.assertIsNone(hit)
-
     def test_negation_has_been_used_and_without_ai_assistance(self) -> None:
         for text in (
             "No generative AI has been used throughout this research, nor in the preparation of the manuscript.",

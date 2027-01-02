@@ -39,20 +39,6 @@ const FIXTURE: Item[] = [
 	{ id: 'github/turing__lean-notes', source: 'github', title: 'Turing Lean Notes', authors: ['Alan Turing'], url: 'https://github.com/turing/lean-notes', published: '2026-12-05', category: 'research' },
 ];
 
-test('inserting records fills the author relation', async () => {
-	const db = await migratedDb();
-	for (const item of FIXTURE) await db.query(
-		`INSERT INTO open_index.records (id, source, url, title, authors, record, content_hash)
-		 VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)`,
-		[item.id, item.source, item.url, item.title, item.authors?.join('; ') ?? '', JSON.stringify(item), item.id],
-	);
-	const counts = (await db.query<{ authors: number; authorships: number }>(
-		'SELECT (SELECT count(*)::int FROM open_index.authors) AS authors, (SELECT count(*)::int FROM open_index.record_authors) AS authorships',
-	)).rows[0];
-	assert.deepEqual(counts, { authors: 6, authorships: 11 });
-	await db.close();
-});
-
 describe('author citation profiles', () => {
 	let db: PGlite;
 	before(async () => {

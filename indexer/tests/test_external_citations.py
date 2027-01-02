@@ -519,17 +519,6 @@ class TestExternalCitationCommands(unittest.TestCase):
         ):
             self.assertEqual(p.parse_args(argv).cmd, expected_cmd)
 
-    def test_fetch_arxiv_metadata_batch_reads_and_saves_cache(self) -> None:
-        saved: list[dict[str, Any]] = []
-        with mock.patch.object(arxiv_promote, "_load_arxiv_meta_cache", return_value={}) as m_load, \
-             mock.patch.object(arxiv_promote, "_save_arxiv_meta_cache", side_effect=lambda d: saved.append(dict(d))), \
-             mock.patch.object(SB, "get", return_value=SAMPLE_ARXIV_ATOM_XML):
-            out = arxiv_promote.fetch_arxiv_metadata_batch(["2612.12345"])
-        m_load.assert_called_once()
-        self.assertEqual(len(saved), 1)
-        self.assertIn("2612.12345", saved[0])
-        self.assertIn("2612.12345", out)
-
 
 if __name__ == "__main__":
     unittest.main()

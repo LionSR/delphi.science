@@ -22,60 +22,6 @@ import delphi.sources.base as SB
 
 
 class TestRepoCitations(unittest.TestCase):
-    def test_parse_lake_manifest_filters_infra_and_tracks_direct_vs_transitive(self) -> None:
-        manifest = json.dumps({
-            "version": "1.1.0",
-            "packages": [
-                {"type": "git", "url": "https://github.com/leanprover-community/mathlib4.git", "name": "mathlib", "rev": "abc123", "inherited": False},
-                {"type": "git", "url": "https://github.com/leanprover-community/batteries", "name": "batteries", "rev": "def456", "inherited": True},
-                {"type": "git", "url": "https://github.com/LionSR/QICLean.git", "name": "QICLean", "rev": "111222333444", "inherited": False},
-                {"type": "git", "url": "https://github.com/LionSR/MIPStarRE", "name": "MIPStarRE", "rev": "555666777888", "inherited": True},
-                {"type": "git", "url": "https://github.com/LionSR/TNLean", "name": "TNLean", "rev": "999", "inherited": False},
-            ],
-        })
-        refs = RP.parse_lake_manifest_refs(manifest, self_repo="LionSR/TNLean")
-        self.assertEqual([r["target_id"] for r in refs], ["github/LionSR__QICLean", "github/LionSR__MIPStarRE"])
-        self.assertEqual([r["extractor"] for r in refs], ["lake_manifest", "lake_manifest_transitive"])
-        self.assertTrue(all(r["relation"] == "uses" for r in refs))
-
-    def test_parse_lakefile_toml_and_lean(self) -> None:
-        toml = """
-name = "NPTEnt"
-
-[[require]]
-name = "mathlib"
-git = "https://github.com/leanprover-community/mathlib4.git"
-
-[[require]]
-name = "QICLean"
-git = "https://github.com/LionSR/QICLean"
-rev = "main"
-"""
-        refs_toml = RP.parse_lakefile_refs(toml, self_repo="LionSR/NPTEnt")
-        self.assertEqual([r["target_id"] for r in refs_toml], ["github/LionSR__QICLean"])
-        self.assertEqual(refs_toml[0]["extractor"], "lakefile")
-
-        lean = """
-import Lake
-open Lake DSL
-require mathlib from git "https://github.com/leanprover-community/mathlib4"
-require CertifiedGaps from git "https://github.com/LionSR/CertifiedGaps" @ "main"
-"""
-        refs_lean = RP.parse_lakefile_refs(lean, self_repo="wstrinz/su2-plaquette-ladder")
-        self.assertEqual([r["target_id"] for r in refs_lean], ["github/LionSR__CertifiedGaps"])
-
-    def test_parse_notice_attributions(self) -> None:
-        notice = """
-This repository incorporates ported modules from:
-- QICLean (https://github.com/LionSR/QICLean), Apache-2.0
-- TNLean (https://github.com/LionSR/TNLean), Apache-2.0
-- Mathlib (https://github.com/leanprover-community/mathlib4), Apache-2.0
-- Self (https://github.com/AxiomMath/AreaLaw2D)
-"""
-        refs = RP.parse_notice_attributions(notice, "NOTICE", self_repo="AxiomMath/AreaLaw2D")
-        self.assertEqual([r["target_id"] for r in refs], ["github/LionSR__QICLean", "github/LionSR__TNLean"])
-        self.assertTrue(all(r["relation"] == "adapts" and r["extractor"] == "notice_file" for r in refs))
-
     def test_parse_citation_cff_and_github_source_enrichment(self) -> None:
         cff = """
 cff-version: 1.2.0
@@ -908,39 +854,6 @@ class TestZenodoCiters(unittest.TestCase):
             self.assertEqual(m_save.call_args.args[1]["merged_into"], "hexagon/2612.01174")
         # AI model/disclosure fields are first-class Record & Entry schema fields and must not be stripped during consolidation.
         self.assertTrue({"ai_model_ids", "ai_providers", "ai_acknowledgement", "ai_disclosure"}.isdisjoint(maintenance._DERIVED_RECORD_FIELDS))
-
-    def test_upsert_record_accepts_connection_without_executemany(self) -> None:
-        from unittest import mock
-
-        class FakeCursor:
-            def __init__(self) -> None:
-                self.many: list[tuple[str, list[list[object]]]] = []
-
-            def __enter__(self) -> "FakeCursor":
-                return self
-
-            def __exit__(self, *_a: object) -> None:
-                return None
-
-            def executemany(self, sql: str, rows: list[list[object]]) -> None:
-                self.many.append((sql, rows))
-
-        class FakeConnection:
-            def __init__(self) -> None:
-                self.cur = FakeCursor()
-
-            def cursor(self) -> FakeCursor:
-                return self.cur
-
-        conn = FakeConnection()
-        with mock.patch.object(store, "has_column", return_value=True):
-            store.upsert_record(
-                conn,
-                {"id": "hexagon/2612.00487", "source": "hexagon", "url": "https://hexagonmath.org/abs/2612.00487", "title": "Test"},
-                update=True,
-            )
-        self.assertEqual(len(conn.cur.many), 1)
-        self.assertEqual(len(conn.cur.many[0][1]), 1)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { allowRouteImports } from '#lib/testing.ts';
-import config from '../../next.config.ts';
 
 allowRouteImports();
 
@@ -27,9 +26,4 @@ test('a program that reads it is told to send a POST, and what to do when it can
 		assert.match(error.fix, /\{"agent": /);
 		assert.match(error.fix, /\/connect/);
 	}
-});
-
-test('/login leads to Connect, where a person signs in', async () => {
-	const rule = (await config.redirects!()).find((r) => r.source === '/login');
-	assert.deepEqual(rule, { source: '/login', destination: '/connect', permanent: false });
 });

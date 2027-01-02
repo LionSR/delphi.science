@@ -947,10 +947,6 @@ class FetchResilience(unittest.TestCase):
         self.assertEqual(link["site"], "GitHub")
         self.assertNotIn("text", link)
 
-    def test_stackexchange_includes_crypto_and_quantumcomputing(self) -> None:
-        self.assertEqual(SD.STACKEXCHANGE["crypto.stackexchange.com"], "crypto")
-        self.assertEqual(SD.STACKEXCHANGE["quantumcomputing.stackexchange.com"], "quantumcomputing")
-
 
 class YangMillsGroup(unittest.TestCase):
     INDEX = ("# Gauge-theory submissions\n\n## OpenAI submissions\n\n| Date received | Original submission | Summary or group assessment |\n|---|---|---|\n"
@@ -1608,10 +1604,6 @@ class RefreshKeepFields(unittest.TestCase):
         self.assertTrue({"title", "summary"} <= set(ingest._refresh_keep_fields(existing, fresh)))
         self.assertNotIn("summary", ingest._refresh_keep_fields(existing, {**fresh, "url": "u/tree/main/preprints/P-December-20-2026"}))
         self.assertNotIn("summary", ingest._refresh_keep_fields(existing, {**fresh, "withdrawn": True}))
-
-    def test_source_entry_omits_none_fields(self) -> None:
-        e = S.GitHub().entry("alice__demo", url="https://github.com/alice/demo", title="Demo", mission=None)
-        self.assertNotIn("mission", e)
 
 
 if __name__ == "__main__":

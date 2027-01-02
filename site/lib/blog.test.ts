@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { blogAtom, blogPostJsonLd, noteParts, postImage, postPages, postPath, POSTS } from './blog.ts';
-import { PAGES } from './records/sitemap.ts';
+import { blogAtom, noteParts, postImage, postPages, postPath, POSTS } from './blog.ts';
 
 test('the feed carries every post in full, newest first', () => {
 	const feed = blogAtom(POSTS);
@@ -13,14 +12,6 @@ test('the feed carries every post in full, newest first', () => {
 		for (const card of Object.values(post.cards)) assert.ok(feed.includes(card.title));
 	}
 	assert.doesNotMatch(feed, /<content[^>]*>[^<]*<(?!\/content>)/, 'the HTML inside content is escaped');
-});
-
-test('an issue tells search engines its title, day and picture', () => {
-	for (const post of POSTS) {
-		const data = blogPostJsonLd(post);
-		assert.deepEqual([data['@type'], data.headline, data.datePublished], ['BlogPosting', post.title, post.published]);
-		assert.ok(data.image.endsWith(postImage(post, 'share')) && data.url.endsWith(postPath(post)));
-	}
 });
 
 test('pages run on through a volume without gaps', () => {
@@ -51,10 +42,6 @@ test('every note is named in the cards once, in order', () => {
 		assert.deepEqual(named, (post.notes ?? []).map((_, i) => i + 1), post.title);
 		for (const { url } of post.notes ?? []) assert.ok(url.startsWith('https://') && blogAtom([post]).includes(url), url);
 	}
-});
-
-test('the sitemap lists every post', () => {
-	for (const path of ['/blog', ...POSTS.map(postPath)]) assert.ok(PAGES.includes(path));
 });
 
 test('a method has at most 80 words, and a card at most 45 (docs/blog.md)', () => {

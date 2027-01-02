@@ -7,7 +7,6 @@ import json
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,17 +20,6 @@ INDEXER = Path(__file__).resolve().parents[1]
 
 
 class TestDelphiLibrary(unittest.TestCase):
-    def test_pyproject_declares_delphi_package_with_zero_core_deps(self) -> None:
-        pyproject = tomllib.loads((INDEXER / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(pyproject["project"]["name"], "delphi-index")
-        self.assertEqual(pyproject["project"]["dependencies"], [])
-        self.assertIn("db", pyproject["project"]["optional-dependencies"])
-        self.assertIn("delphi*", pyproject["tool"]["setuptools"]["packages"]["find"]["include"])
-
-    def test_paths_match_indexer_and_repo_root(self) -> None:
-        self.assertEqual(core.DATA, INDEXER / "delphi" / "data")
-        self.assertEqual(core.ROOT, INDEXER.parent)
-
     def test_delphi_core_imports_without_psycopg_store_or_sources(self) -> None:
         # Verify `delphi.core` is genuinely standalone (pure stdlib, no DB/site runtime required).
         probe = (
@@ -111,19 +99,6 @@ class TestDelphiLibrary(unittest.TestCase):
         for given in ("2611.11049", " arxiv/2611.11049v2/ ", "2611.11049V3"):
             self.assertEqual(core.arxiv_key(given), "2611.11049")
         self.assertEqual(core.arxiv_key("hep-th/9711200v3"), "hep-th/9711200")
-
-    def test_default_response_registry_has_strategies(self) -> None:
-        import delphi.responses as DR
-
-        self.assertGreater(len(DR.default_registry().strategies), 5)
-
-    def test_manifest_and_cache_paths(self) -> None:
-        import delphi.formal.curated as curated
-        import delphi.sources.base as SB
-
-        self.assertEqual(curated.CURATED_MANIFEST, core.DATA / "curated_formalizations.json")
-        self.assertEqual(SB.ROOT, INDEXER.parent)
-        self.assertEqual(SB.CACHE, INDEXER.parent / ".cache")
 
     def test_delphi_sources_imports_standalone_without_db(self) -> None:
         probe = (

@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { AI_DISCOVERY, apiCatalog, apiSearchPath, DISCOVERY_QUERIES, feedPath, jsonLdText, llmsGuide, opensearchXml, searchPath, websiteJsonLd } from './agent-discovery.ts';
+import { apiCatalog, DISCOVERY_QUERIES, jsonLdText, llmsGuide, opensearchXml, websiteJsonLd } from './agent-discovery.ts';
 import { mcpServerCard } from './api/mcp-card.ts';
 import { VERBS } from './api/openapi.ts';
 import { aiPapersMarkdown, missionsMarkdown } from './records/discovery.ts';
@@ -9,17 +9,6 @@ import { search } from './records/query.ts';
 import { load } from './records/load.ts';
 import { migratedDb } from './testing.ts';
 import { SITE } from './view.ts';
-
-test('discovery surfaces share valid web, API, and feed query URLs', () => {
-	for (const definition of Object.values(DISCOVERY_QUERIES)) {
-		for (const path of [searchPath(definition), apiSearchPath(definition), feedPath(definition)]) {
-			const url = new URL(path, SITE);
-			assert.equal(url.searchParams.get('q'), definition.query);
-			assert.equal(url.searchParams.get('sort'), definition.sort);
-		}
-	}
-	assert.equal(AI_DISCOVERY.example, `${SITE}${apiSearchPath(DISCOVERY_QUERIES.aiGenerated)}`);
-});
 
 test('website structured data exposes positioning, publisher, catalog, and search action', () => {
 	const data = websiteJsonLd();

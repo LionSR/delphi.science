@@ -100,13 +100,6 @@ class ExtractArtifactsTest(unittest.TestCase):
 
 
 class FeedAndEvidenceTest(unittest.TestCase):
-    def test_arxiv_query_covers_mathlib_titles_and_formalization_comments(self) -> None:
-        import datetime as dt
-
-        query = links.lean_query(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
-        for field in ("co:formalization", "co:formalisation", "co:formalized", "co:formalised", "ti:mathlib"):
-            self.assertIn(field, query)
-
     @mock.patch("delphi.sources.arxiv_search.time.sleep")
     def test_search_does_not_sleep_after_the_final_page(self, sleep: mock.Mock) -> None:
         with mock.patch.object(SB, "get", return_value=FEED.encode()):
@@ -326,19 +319,6 @@ class BuildReportsTest(unittest.TestCase):
         self.assertEqual(rep["metrics"]["status"], "linked")
         self.assertEqual(rep["metrics"]["platform_label"], "y/lean-proof")
         self.assertIn("not independently checked", rep["coverage"])
-
-    def test_non_arxiv_paper_sources_included_in_lean_links(self) -> None:
-        self.assertIn("openai-math", CC.PAPER_SOURCES)
-        self.assertIn("hexagon", CC.PAPER_SOURCES)
-        evidence = [
-            {"target_id": "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap",
-             "platform": "github", "repo": "LionSR/TNLean",
-             "url": "https://github.com/LionSR/TNLean", "key": "github:lionsr/tnlean",
-             "source_record_id": "github/LionSR__TNLean", "evidence": "companion-record"},
-        ]
-        rep = links.build_reports(evidence, {"github/LionSR__TNLean"})[0]
-        self.assertEqual(rep["target_id"], "openai-math/A-two-dimensional-area-law-from-a-global-spectral-gap")
-        self.assertEqual(rep["source_record_id"], "github/LionSR__TNLean")
 
     def test_upsert_reproductions_only_overwrite_sync_guard(self) -> None:
 

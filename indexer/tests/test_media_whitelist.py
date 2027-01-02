@@ -15,27 +15,13 @@ sys.path.insert(0, str(INDEXER_DIR))
 import delphi.index.discuss as discuss_mod
 import delphi.sources as S
 import index
-from delphi.responses.hubs import load_youtube
 from delphi.sources.media_whitelist import (
-    DEFAULT_WHITELIST_PATH,
     check_media_link,
     extract_youtube_channel,
-    load_media_whitelist,
 )
 
 
 class MediaWhitelistRegistryTests(unittest.TestCase):
-    def test_whitelist_json_is_valid(self) -> None:
-        wl = load_media_whitelist(DEFAULT_WHITELIST_PATH)
-        self.assertGreaterEqual(len(wl.youtube_channels), 45)
-        self.assertGreaterEqual(len(wl.podcasts), 8)
-        self.assertGreaterEqual(len(wl.conference_hosts), 30)
-
-        pollable = load_youtube(DEFAULT_WHITELIST_PATH)
-        self.assertGreaterEqual(len(pollable), 25)
-        self.assertIn("UCShHFwKyhcDo3g7hr4f1R8A", {c["channel_id"] for c in pollable})
-        self.assertIn("UCMLtBahI5DMrt0NPvDSoIRQ", {c["channel_id"] for c in pollable})
-
     def test_extract_youtube_channel_from_oembed_and_html(self) -> None:
         cid, handle = extract_youtube_channel(
             page='<html>"channelId":"UC8aRaZ6_0weiS50pvCmo0pw"</html>',

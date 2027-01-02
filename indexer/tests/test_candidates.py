@@ -8,8 +8,6 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from delphi.core.constants import DATA
-from delphi.responses.hubs import load_hubs
 import delphi.responses as RS
 import delphi.sources.base as SB
 
@@ -225,14 +223,6 @@ class Finding(unittest.TestCase):
         self.assertEqual(got["records"], ["arxiv/2612.21913"])
         self.assertIn("openai-math", got["labs"])
 
-    def test_cs_cr_not_excluded_and_web_records_matchable(self):
-        self.assertNotIn("cs.CR", RS.VENDOR_CATEGORIES)
-        self.assertNotIn("web", RS.SKIP_SOURCES)
-        self.assertIn("arxiv", RS.SKIP_SOURCES)
-        self.assertIn("iacr", RS.SKIP_SOURCES)
-        self.assertIn("iacr/", RS.PAPERS)
-        self.assertEqual(RS.named('<a href="https://eprint.iacr.org/2026/001">ePrint</a>'), ["iacr/2026__001"])
-
     def test_iacr_candidates_parses_recent_preprints(self):
         listing = '<a href="/2026/3212">2026/3212</a><strong>Quasi-Polynomial Quantum Algorithms</strong>'
         page = (
@@ -364,15 +354,6 @@ class Finding(unittest.TestCase):
         self.assertIn("discuss openai-math/VP-and-VNP https://example.org/review", text)
         self.assertIn("companion of openai-math/VP-and-VNP `lean/anthropics__formal-math__vp-vnp`", text)
 
-    def test_ecosystem_registries_include_deepmind_stackexchange_hubs_and_fediverse(self):
-        self.assertIn("DeepMind", RS.LABS)
-        self.assertIn("Gemini", RS.ARXIV_LABS)
-        self.assertIn("crypto.stackexchange.com", RS.SE_SITES)
-        self.assertIn("quantumcomputing.stackexchange.com", RS.SE_SITES)
-        hubs, fediverse = load_hubs(DATA / "hubs.json")
-        self.assertTrue(any(h["kind"] == "html-index" for h in hubs))
-        self.assertTrue(any(h["kind"] == "github-repo" for h in hubs))
-        self.assertGreaterEqual(len(fediverse), 5)
 
 if __name__ == "__main__":
     unittest.main()

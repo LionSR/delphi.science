@@ -107,19 +107,17 @@ test('paper structured data preserves AI provenance, organization links, respons
 	assert.match(String((formalLd.comment as { name?: string }[])?.[0]?.name), /Formal verification \(Prove2me\): disproved \(Lean-checked\)/);
 });
 
-test('research software uses SoftwareSourceCode structured data', () => {
-	const data = recordJsonLd({ ...paper, source: 'github', category: 'library', repo: 'https://github.com/example/project' }, 'github/example__project');
-	assert.equal(data['@type'], 'SoftwareSourceCode');
-	assert.ok('codeRepository' in data);
-	assert.equal(data.codeRepository, 'https://github.com/example/project');
-	assert.equal('abstract' in data, false);
-});
-
-test('datasets use Dataset structured data', () => {
-	const data = recordJsonLd({ ...paper, source: 'zenodo', category: 'dataset', url: 'https://zenodo.org/records/12345' }, 'zenodo/12345');
-	assert.equal(data['@type'], 'Dataset');
-	assert.ok('abstract' in data);
-	assert.equal('codeRepository' in data, false);
+test('software and datasets have their own structured data types', () => {
+	for (const [source, category, type, code, abstract] of [
+		['github', 'library', 'SoftwareSourceCode', true, false],
+		['zenodo', 'dataset', 'Dataset', false, true],
+	] as const) {
+		const data = recordJsonLd({ ...paper, source, category, repo: code ? 'https://github.com/example/project' : undefined }, `${source}/example`);
+		assert.equal(data['@type'], type);
+		assert.equal('codeRepository' in data, code, source);
+		assert.equal('abstract' in data, abstract, source);
+		if ('codeRepository' in data) assert.equal(data.codeRepository, 'https://github.com/example/project');
+	}
 });
 
 test('homepage metadata deduplicates feed=global and non-default sorts while indexing curated filters', () => {

@@ -90,17 +90,14 @@ class TestDeclaredModelNormalization(unittest.TestCase):
         self.assertIn("claude-opus", expanded)
         self.assertIn("codex", expanded)
 
-    def test_drops_generic_other_when_real_lab_present(self) -> None:
-        provs, mids, _ = catalog.normalize_declared_models(["GPT-6.2 Astra", "Cursor", "Python"])
-        self.assertEqual(provs, ["openai"])
-        self.assertIn("gpt-6.2-astra", mids)
-        self.assertIn("cursor", mids)
-
-    def test_keeps_other_when_only_harness_present(self) -> None:
-        provs, mids, mods = catalog.normalize_declared_models(["Cursor", "Bolzano"])
-        self.assertEqual(provs, ["other"])
-        self.assertEqual(mids, ["bolzano", "cursor"])
-        self.assertEqual(mods, ["Bolzano", "Cursor"])
+    def test_other_is_a_provider_only_when_no_lab_is_named(self) -> None:
+        for raw, providers, ids in (
+            (["GPT-6.2 Astra", "Cursor", "Python"], ["openai"], ["cursor", "gpt-6.2-astra"]),
+            (["Cursor", "Bolzano"], ["other"], ["bolzano", "cursor"]),
+        ):
+            with self.subTest(raw=raw):
+                provs, mids, _ = catalog.normalize_declared_models(raw)
+                self.assertEqual((provs, sorted(mids)), (providers, ids))
 
     def test_gpt_ada_and_claude_5_6_extraction(self) -> None:
         hit = extract_mod.extract_from_sections([

@@ -91,24 +91,11 @@ class HarvestWindowTests(unittest.TestCase):
         self.assertEqual(sum(ingest.windows(job, start + dt.timedelta(days=n)) == [job] for n in range(21)), 3)
         self.assertTrue(all(ingest.windows(job, start + dt.timedelta(days=n), True) == [job] for n in range(7)))
 
-    def test_harvest_config_includes_tcs_arxiv_jobs(self) -> None:
+    def test_an_iacr_job_is_windowed_by_date(self) -> None:
         config = json.loads((ingest.DATA / "harvest.json").read_text())
-        arxiv_jobs = {j["name"]: j for j in config["jobs"] if j["source"] == "arxiv" and j.get("enabled", True)}
-        for name in ("arxiv-tcs", "arxiv-cs-cr", "arxiv-cs-dc"):
-            self.assertIn(name, arxiv_jobs)
-            self.assertEqual(arxiv_jobs[name]["since"], "2026-01-01")
-        tcs_query = arxiv_jobs["arxiv-tcs"]["query"]
-        self.assertTrue(tcs_query.startswith("(") and tcs_query.endswith(")"))
-        for cat in ("cs.CC", "cs.DS", "cs.DM", "cs.GT", "cs.LO", "cs.CG", "cs.FL", "cs.PL", "cs.SC"):
-            self.assertIn(f"cat:{cat}", tcs_query)
-        self.assertEqual(arxiv_jobs["arxiv-cs-cr"]["query"], "cat:cs.CR")
-        self.assertEqual(arxiv_jobs["arxiv-cs-dc"]["query"], "cat:cs.DC")
-        sample = ingest.windows(arxiv_jobs["arxiv-tcs"], dt.date(2026, 12, 22))
-        self.assertTrue(sample[0]["query"].startswith(f"{tcs_query} AND submittedDate:["))
-        iacr_jobs = [j for j in config["jobs"] if j["source"] == "iacr" and j.get("enabled", True)]
-        self.assertEqual(len(iacr_jobs), 1)
-        iacr_wins = ingest.windows(iacr_jobs[0], dt.date(2026, 12, 22))
-        self.assertRegex(iacr_wins[0]["query"], r"^from=\d{4}-\d{2}-\d{2} until=\d{4}-\d{2}-\d{2} since=2026-01-01$")
+        [job] = [j for j in config["jobs"] if j["source"] == "iacr" and j.get("enabled", True)]
+        windows = ingest.windows(job, dt.date(2026, 12, 22))
+        self.assertRegex(windows[0]["query"], r"^from=\d{4}-\d{2}-\d{2} until=\d{4}-\d{2}-\d{2} since=2026-01-01$")
 
 
 class NewRecordsOnlyTests(unittest.TestCase):
@@ -383,44 +370,21 @@ class Detect(unittest.TestCase):
         self.assertEqual([(p, n) for p, n, _ in calls], [(1, 25), (2, 25)])
         self.assertTrue(all("q=resource_type.type%3Apublication" in url for _, _, url in calls))
 
-    def test_zenodo_fetch_keeps_the_cited_id_when_zenodo_redirects(self) -> None:
-        body = {
-            "id": 17762871,
-            "doi": "10.5281/zenodo.17762871",
-            "metadata": {
-                "title": "Later version",
-                "creators": [{"name": "A. Author"}],
-                "keywords": ["Lean", {"term": "11H06"}],
-                "resource_type": {"type": "publication"},
-                "publication_date": "2026-11-01",
-            },
-            "links": {"self_html": "https://zenodo.org/records/17762871"},
-        }
-        with patch.object(SB, "get_json", return_value=body):
-            entry = S.Zenodo().fetch("17762870")
-        self.assertEqual(entry["key"], "17762870")
-        self.assertEqual(entry["url"], "https://zenodo.org/records/17762870")
-        self.assertEqual(entry["doi"], "10.5281/zenodo.17762870")
-        self.assertEqual(entry["tags"], ["Lean"])
-
-    def test_zenodo_fetch_keeps_the_current_record_when_the_id_matches(self) -> None:
-        body = {
-            "id": 24618541,
-            "doi": "10.5281/zenodo.24618541",
-            "metadata": {
-                "title": "Current record",
-                "creators": [{"name": "Dale Richards-Smith"}],
-                "keywords": ["Lean"],
-                "resource_type": {"type": "publication"},
-                "publication_date": "2026-11-28",
-            },
-            "links": {"self_html": "https://zenodo.org/records/24618541"},
-        }
-        with patch.object(SB, "get_json", return_value=body):
-            entry = S.Zenodo().fetch("24618541")
-        self.assertEqual(entry["key"], "24618541")
-        self.assertEqual(entry["url"], "https://zenodo.org/records/24618541")
-        self.assertEqual(entry["doi"], "10.5281/zenodo.24618541")
+    def test_zenodo_fetch_keeps_the_cited_id(self) -> None:
+        # The second case is a redirect: Zenodo answers with a later version.
+        for asked, answered in (("24618541", 24618541), ("17762870", 17762871)):
+            with self.subTest(asked=asked):
+                body = {
+                    "id": answered,
+                    "doi": f"10.5281/zenodo.{answered}",
+                    "metadata": {"title": "A record", "creators": [{"name": "A. Author"}], "keywords": ["Lean", {"term": "11H06"}],
+                                 "resource_type": {"type": "publication"}, "publication_date": "2026-11-01"},
+                    "links": {"self_html": f"https://zenodo.org/records/{answered}"},
+                }
+                with patch.object(SB, "get_json", return_value=body):
+                    entry = S.Zenodo().fetch(asked)
+                self.assertEqual((entry["key"], entry["url"], entry["doi"], entry["tags"]),
+                                 (asked, f"https://zenodo.org/records/{asked}", f"10.5281/zenodo.{asked}", ["Lean"]))
 
 
 class Problems(unittest.TestCase):

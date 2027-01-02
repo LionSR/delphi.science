@@ -9,55 +9,39 @@ import delphi.datasets as D
 
 
 class CanonicalRepositoryTest(unittest.TestCase):
-    def test_zenodo_doi_and_record_urls_share_an_identity(self) -> None:
-        for url in (
-            "https://doi.org/10.5281/zenodo.22691914",
-            "https://zenodo.org/record/22691914",
-            "https://zenodo.org/records/22691914?download=1",
-        ):
+    def test_links_are_reduced_to_a_canonical_repository(self) -> None:
+        zenodo = ("https://zenodo.org/records/22691914", "zenodo")
+        edmond = "https://edmond.mpg.de/dataset.xhtml?persistentId=doi:10.123/example"
+        cases = [
+            ("https://doi.org/10.5281/zenodo.22691914", zenodo),
+            ("https://zenodo.org/record/22691914", zenodo),
+            ("https://zenodo.org/records/22691914?download=1", zenodo),
+            ("https://github.com/Research-Group/paper-code/tree/main/figures", ("https://github.com/Research-Group/paper-code", "github")),
+            ("https://huggingface.co/datasets/group/results/tree/main", ("https://huggingface.co/datasets/group/results", "huggingface")),
+            (edmond, (edmond, "edmond")),
+            # Feedback trackers of arXiv's HTML are not research repositories.
+            ("https://github.com/arXiv/html_feedback/issues/1", None),
+            ("https://github.com/brucemiller/LaTeXML/issues/1", None),
+        ]
+        for url, want in cases:
             with self.subTest(url=url):
-                self.assertEqual(D.canonical_repository(url), ("https://zenodo.org/records/22691914", "zenodo"))
+                self.assertEqual(D.canonical_repository(url), want)
         self.assertEqual(D.candidate_record_id("https://zenodo.org/records/22691914"), "zenodo/22691914")
-
-    def test_code_repository_is_reduced_to_its_root(self) -> None:
-        self.assertEqual(
-            D.canonical_repository("https://github.com/Research-Group/paper-code/tree/main/figures"),
-            ("https://github.com/Research-Group/paper-code", "github"),
-        )
         self.assertEqual(D.candidate_record_id("https://github.com/Research-Group/paper-code"), "github/Research-Group__paper-code")
-
-    def test_huggingface_dataset_and_external_repositories(self) -> None:
-        self.assertEqual(
-            D.canonical_repository("https://huggingface.co/datasets/group/results/tree/main"),
-            ("https://huggingface.co/datasets/group/results", "huggingface"),
-        )
-        self.assertEqual(
-            D.canonical_repository("https://edmond.mpg.de/dataset.xhtml?persistentId=doi:10.123/example"),
-            ("https://edmond.mpg.de/dataset.xhtml?persistentId=doi:10.123/example", "edmond"),
-        )
-
-    def test_arxiv_feedback_is_not_a_research_repository(self) -> None:
-        self.assertIsNone(D.canonical_repository("https://github.com/arXiv/html_feedback/issues/1"))
-        self.assertIsNone(D.canonical_repository("https://github.com/brucemiller/LaTeXML/issues/1"))
 
 
 class RepositoryClassificationTest(unittest.TestCase):
     PAPER = {"subject": "quant-ph", "tags": ["quant-ph", "cond-mat.str-el"]}
 
-    def test_software_inherits_paper_subject_and_library_category(self) -> None:
-        entry = {"source": "zenodo", "domain": "software", "tags": []}
-        enriched = D.enrich_repository_entry(entry, [self.PAPER], extracted_at="2026-12-21")
-        self.assertEqual(D.repository_category(enriched), "library")
-        self.assertEqual(enriched["review"]["category"], "library")
-        self.assertEqual(enriched["review"]["subject"], "quant-ph")
-        self.assertEqual(enriched["tags"], ["quant-ph", "cond-mat.str-el"])
-
-    def test_dataset_has_its_own_category(self) -> None:
-        entry = {"source": "zenodo", "domain": "dataset", "tags": []}
-        enriched = D.enrich_repository_entry(entry, [self.PAPER], extracted_at="2026-12-21")
-        self.assertEqual(D.repository_category(enriched), "dataset")
-        self.assertEqual(enriched["review"]["category"], "dataset")
-        self.assertEqual(enriched["review"]["subject"], "quant-ph")
+    def test_software_and_datasets_inherit_the_paper_subject_under_their_own_category(self) -> None:
+        for domain, category in (("software", "library"), ("dataset", "dataset")):
+            with self.subTest(domain=domain):
+                entry = {"source": "zenodo", "domain": domain, "tags": []}
+                enriched = D.enrich_repository_entry(entry, [self.PAPER], extracted_at="2026-12-21")
+                self.assertEqual(D.repository_category(enriched), category)
+                self.assertEqual(enriched["review"]["category"], category)
+                self.assertEqual(enriched["review"]["subject"], "quant-ph")
+                self.assertEqual(enriched["tags"], ["quant-ph", "cond-mat.str-el"])
 
     def test_existing_subject_and_tags_are_preserved(self) -> None:
         entry = {"source": "zenodo", "domain": "dataset", "tags": ["existing"],

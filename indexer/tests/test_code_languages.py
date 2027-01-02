@@ -10,26 +10,21 @@ import delphi.sources as S
 
 
 class CodeLanguages(unittest.TestCase):
-    def test_normalize_linguist_filters_boilerplate_and_shell(self) -> None:
-        edges = [
-            {"size": 90000, "node": {"name": "TeX"}},
-            {"size": 45000, "node": {"name": "Python"}},
-            {"size": 12000, "node": {"name": "Cuda"}},
-            {"size": 5000, "node": {"name": "Shell"}},
-            {"size": 1000, "node": {"name": "C++"}},
-            {"size": 800, "node": {"name": "Makefile"}},
+    def test_normalize_linguist_languages(self) -> None:
+        mostly_tex = [{"size": size, "node": {"name": name}} for name, size in (
+            ("TeX", 90000), ("Python", 45000), ("Cuda", 12000), ("Shell", 5000), ("C++", 1000), ("Makefile", 800))]
+        cases = [
+            # TeX and Makefile ignored, Shell dropped (under 50% beside real languages), C++ under the 5% threshold.
+            (mostly_tex, ["python", "cuda"]),
+            ({"Shell": 8000, "Python": 2000}, ["shell", "python"]),
+            ({"Lean": 50000, "Python": 6000}, ["lean", "python"]),
+            ({"Rocq Prover": 40000, "OCaml": 10000}, ["rocq", "ocaml"]),
+            ({"Coq": 40000}, ["rocq"]),
+            ({"Wolfram Language": 12000}, ["mathematica"]),
         ]
-        # TeX/Makefile ignored, Shell dropped (<50% alongside real languages), C++ below 5% threshold.
-        self.assertEqual(CL.normalize_linguist_languages(edges), ["python", "cuda"])
-
-    def test_normalize_linguist_preserves_shell_when_primary(self) -> None:
-        self.assertEqual(CL.normalize_linguist_languages({"Shell": 8000, "Python": 2000}), ["shell", "python"])
-
-    def test_normalize_linguist_proof_assistants(self) -> None:
-        self.assertEqual(CL.normalize_linguist_languages({"Lean": 50000, "Python": 6000}), ["lean", "python"])
-        self.assertEqual(CL.normalize_linguist_languages({"Rocq Prover": 40000, "OCaml": 10000}), ["rocq", "ocaml"])
-        self.assertEqual(CL.normalize_linguist_languages({"Coq": 40000}), ["rocq"])
-        self.assertEqual(CL.normalize_linguist_languages({"Wolfram Language": 12000}), ["mathematica"])
+        for given, want in cases:
+            with self.subTest(given=given):
+                self.assertEqual(CL.normalize_linguist_languages(given), want)
 
     def test_extract_code_stack_negation_and_disambiguation(self) -> None:
         # Negated language should be excluded.

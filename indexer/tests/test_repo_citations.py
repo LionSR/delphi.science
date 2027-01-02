@@ -88,11 +88,6 @@ preferred-citation:
         for cat in ("dududuguo/Awesome-lean4", "leanprover/reservoir-index", "ricfulop/mit-cba-gigalean", "SorryDB/sorrydb-data"):
             self.assertTrue(CC.is_catalog_repo(cat), cat)
         self.assertFalse(CC.is_catalog_repo("AxiomMath/AreaLaw2D", "NOTICE"))
-        # Strict NOTICE filename guard must reject prose files containing "noticed".
-        for good_notice in ("NOTICE", "NOTICE.md", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.md", "LICENSES/leanpool-NOTICE.txt"):
-            self.assertTrue(repo_extract.is_notice_path(good_notice), good_notice)
-        for bad_notice in ("Underrated repos noticed by Superstars.md", "README.md", "notes/unnoticed.txt"):
-            self.assertFalse(repo_extract.is_notice_path(bad_notice), bad_notice)
 
     def test_non_research_github_repo_filter(self) -> None:
         # Developer tooling, package managers, sandboxes, Lean infra, DB drivers, AoC, and static sites are excluded.
@@ -807,13 +802,14 @@ class TestZenodoCiters(unittest.TestCase):
         self.assertEqual((hit, method, conf), ("app/APP-261217-0000", "id", 1.0))
 
     def test_is_notice_path_strict_filter(self) -> None:
-        for ok in ("NOTICE", "NOTICE.md", "NOTICE.txt", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.txt", "projects/lean/pdeatlas-b/NOTICE", "ATTRIBUTION.md"):
+        for ok in ("NOTICE", "NOTICE.md", "NOTICE.txt", "THIRD_PARTY.md", "THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.md", "LICENSES/leanpool-NOTICE.txt", "projects/lean/pdeatlas-b/NOTICE", "ATTRIBUTION.md"):
             self.assertTrue(repo_extract.is_notice_path(ok), ok)
         for bad in (
             "Underrated repos noticed by Superstars.md",
             "Blog_data/zulip/math_distillation_challenge/Third_party_packages_for_Stage_2.json",
             "docs/2611/1120/sources/c-ns-lean-notice.headers",
             "README.md",
+            "notes/unnoticed.txt",
         ):
             self.assertFalse(repo_extract.is_notice_path(bad), bad)
 

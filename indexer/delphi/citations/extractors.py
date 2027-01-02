@@ -159,7 +159,9 @@ def extract_openai_math(rec: dict[str, Any]) -> list[dict[str, Any]]:
         folder = hits[-1] if hits else ""
     if not folder or folder not in tree:
         return []
-    paths = tree[folder]
+    part = re.match(S.OpenAIMath.patterns[0], url)
+    inside = f"{folder}/{part['part']}/" if part and part["part"] else f"{folder}/"
+    paths = [p for p in tree[folder] if p.startswith(inside)]
     bibs = sorted(p for p in paths if p.endswith(".bib"))
     out = []
     if bibs:

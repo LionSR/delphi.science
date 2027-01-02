@@ -289,7 +289,7 @@ def verify_match(
         folder_slug = ""
         if m_folder:
             parts = m_folder.group(1).lower().split("/")
-            folder_slug = parts[1] if parts[0] == "preprints" and len(parts) > 1 else parts[0]
+            folder_slug = "/".join(parts[1:]) if parts[0] == "preprints" and len(parts) > 1 else parts[0]
         if folder_slug and any(f"/{folder_slug}/" in f"/{p}/" or p.endswith(f"/{folder_slug}") or p == folder_slug for p in all_openai_paths):
             openai_match = True
         elif title_exact and (all_openai_paths or "openai" in prim_low):

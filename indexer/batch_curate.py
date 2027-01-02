@@ -48,6 +48,7 @@ from delphi.batch.export import (
     export_summaries,
     export_tags,
 )
+from delphi.cli import run
 
 EXPORTERS = {
     "subjects": export_subjects,
@@ -75,9 +76,9 @@ APPLIERS = {
 }
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Audit, export, and apply validated batch curation on Delphi.science.")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Audit, export, and apply validated batch curation on Delphi.science.")
+    sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("audit", help="Print live Postgres curation gap totals.")
 
@@ -100,7 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_set = sub.add_parser("settle", help="List the answers that wait for a person, or approve and dismiss some by name.")
     p_set.add_argument("--approve", nargs="+", default=[], metavar="NAME")
     p_set.add_argument("--dismiss", nargs="+", default=[], metavar="NAME")
-    return parser
+    return p
 
 
 def publish(text: str) -> None:
@@ -111,14 +112,39 @@ def publish(text: str) -> None:
             f.write(text + "\n")
 
 
-def run_daily(args: argparse.Namespace) -> int:
+def audit() -> int:
+    print(json.dumps(audit_gaps(store.conn()), indent=2, ensure_ascii=False))
+    return 0
+
+
+def export(*, kind: str, out: Path) -> int:
+    data: Any = EXPORTERS[kind](store.conn())
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    count = len(data["items"]) if isinstance(data, dict) and "items" in data else len(data)
+    print(json.dumps({"cmd": "export", "kind": kind, "count": count, "out": str(out)}, ensure_ascii=False))
+    return 0
+
+
+def apply_batch(*, kind: str, input: Path, auto: bool, apply: bool) -> int:
+    payload = json.loads(input.read_text(encoding="utf-8"))
+    conn = store.conn()
+    only_receptions = {"auto": auto} if kind == "receptions" else {}
+    stats = APPLIERS[kind](conn, payload, dry_run=not apply, **only_receptions)
+    if apply:
+        conn.commit()
+    print(json.dumps({"cmd": "apply", "kind": kind, "dry_run": not apply, **stats}, ensure_ascii=False))
+    return 0
+
+
+def run_daily(*, only: list[str], limit: int | None, allow_paid_deepseek: bool, max_cost_usd: str | None) -> int:
     enabled, cap = deepseek.generation_settings()
-    if args.max_cost_usd is not None:
-        cap = deepseek.parse_usd(args.max_cost_usd, "--max-cost-usd must be a finite nonnegative number")
-    deepseek.GENERATION_BUDGET = deepseek.GenerationBudget(enabled or args.allow_paid_deepseek, cap)
+    if max_cost_usd is not None:
+        cap = deepseek.parse_usd(max_cost_usd, "--max-cost-usd must be a finite nonnegative number")
+    deepseek.GENERATION_BUDGET = deepseek.GenerationBudget(enabled or allow_paid_deepseek, cap)
     deepseek.GENERATION_BUDGET.require_enabled()
     CC.set_github_token(CC.github_token())  # evidence of citation proposals is read from GitHub
-    results, failed = daily.run(args.only, limit=args.limit)
+    results, failed = daily.run(only, limit=limit)
     publish(daily.report(results, daily.waiting(store.conn())))
     for r in results:
         if r.error:
@@ -126,39 +152,23 @@ def run_daily(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def settle(*, approve: list[str], dismiss: list[str]) -> int:
+    unknown = daily.settle(approve, dismiss)
+    publish(daily.report([], daily.waiting(store.conn())) if not unknown else f"Not waiting: {', '.join(unknown)}\n")
+    return 1 if unknown else 0
+
+
+COMMANDS = {
+    "audit": audit,
+    "export": export,
+    "apply": apply_batch,
+    "run": run_daily,
+    "settle": settle,
+}
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    conn = store.conn()
-
-    if args.cmd == "run":
-        return run_daily(args)
-
-    if args.cmd == "settle":
-        unknown = daily.settle(args.approve, args.dismiss)
-        publish(daily.report([], daily.waiting(conn)) if not unknown else f"Not waiting: {', '.join(unknown)}\n")
-        return 1 if unknown else 0
-
-    if args.cmd == "audit":
-        print(json.dumps(audit_gaps(conn), indent=2, ensure_ascii=False))
-        return 0
-
-    if args.cmd == "export":
-        data: Any = EXPORTERS[args.kind](conn)
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        count = len(data["items"]) if isinstance(data, dict) and "items" in data else len(data)
-        print(json.dumps({"cmd": "export", "kind": args.kind, "count": count, "out": str(args.out)}, ensure_ascii=False))
-        return 0
-
-    payload = json.loads(args.input.read_text(encoding="utf-8"))
-    kwargs: dict[str, Any] = {"dry_run": not args.apply}
-    if args.kind == "receptions":
-        kwargs["auto"] = args.auto
-    stats = APPLIERS[args.kind](conn, payload, **kwargs)
-    if args.apply:
-        conn.commit()
-    print(json.dumps({"cmd": "apply", "kind": args.kind, "dry_run": not args.apply, **stats}, ensure_ascii=False))
-    return 0
+    return run(parser(), COMMANDS, argv)
 
 
 if __name__ == "__main__":
